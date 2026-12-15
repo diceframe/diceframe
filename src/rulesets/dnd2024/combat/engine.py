@@ -1370,11 +1370,11 @@ class Dnd2024CombatEngine(
         check_bonus_rolls = condition_check_bonus_rolls(
             self.catalog.conditions, target.get("conditions") or {}, "saving_throw", rng,
         )
-        check_bonus = sum(row["roll"] for row in check_bonus_rolls)
         # 光环在受伤结算的这一刻求值：Shield、Uncanny Dodge、Divine Smite
         # 都先改完伤害再来这里，所以四个入口拿到的都是同一份位置与条件。
         aura = self._saving_throw_aura_bonus(instance, combat, target)
-        total = roll + modifier + check_bonus + int(aura["bonus"])
+        check_bonus = sum(row["roll"] for row in check_bonus_rolls)
+        total = roll + modifier + check_bonus + int(aura["bonus"]) + (item_bonus := self._concentration_item_bonus(target))
         success = total >= dc
         events: list[dict[str, Any]] = [{
             "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
@@ -1382,7 +1382,7 @@ class Dnd2024CombatEngine(
             "natural": roll, "modifier": modifier,
             **({"advantage_sources": advantage_sources} if advantage_sources else {}),
             "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
-            "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"],
+            "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"], **({"item_bonus": item_bonus} if item_bonus else {}),
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
         }]

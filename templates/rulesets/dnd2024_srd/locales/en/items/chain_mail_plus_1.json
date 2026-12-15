@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "chain_mail_plus_1"
+  },
+  "fields": {
+    "name": "Chain Mail +1"
+  }
+}

@@ -25,6 +25,7 @@
     "light_hammer": {"category": "simple", "damage": "1d4", "damage_type": "bludgeoning", "two_handed": false, "loading": false, "light": true, "range": 5, "long_range": 60, "thrown_range": 20, "mastery": "nick"},
     "longbow": {"category": "martial", "damage": "1d8", "damage_type": "piercing", "two_handed": true, "loading": false, "range": 150, "long_range": 600, "ranged": true, "heavy": true, "ammunition_item_ref": "item:arrows", "mastery": "slow"},
     "longsword": {"category": "martial", "damage": "1d8", "damage_type": "slashing", "two_handed": false, "loading": false, "range": 5, "mastery": "sap", "damage_two_handed": "1d10"},
+    "longsword_plus_1": {"category": "martial", "damage": "1d8", "damage_type": "slashing", "two_handed": false, "loading": false, "range": 5, "mastery": "sap", "damage_two_handed": "1d10"},
     "mace": {"category": "simple", "damage": "1d6", "damage_type": "bludgeoning", "two_handed": false, "loading": false, "range": 5, "mastery": "sap"},
     "maul": {"category": "martial", "damage": "2d6", "damage_type": "bludgeoning", "two_handed": true, "loading": false, "heavy": true, "range": 5, "mastery": "topple"},
     "morningstar": {"category": "martial", "damage": "1d8", "damage_type": "piercing", "two_handed": false, "loading": false, "range": 5, "mastery": "sap"},

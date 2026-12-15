@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_protection"
+  },
+  "fields": {
+    "name": "Cloak of Protection"
+  }
+}

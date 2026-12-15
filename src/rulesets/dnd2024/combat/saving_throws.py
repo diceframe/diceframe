@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from src.engine.dice_identity import dice_for
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from ..features.resources import long_effect_active
+from ..items.worn import worn_save_bonus
 from .effect_items import (
     ORDER_APPLICATION,
     ORDER_PLAIN,
@@ -43,6 +44,16 @@ class CombatSavingThrowsMixin:
     """Saving throws, ability checks, death saves and the resource/repeat-save handling around them."""
 
     __slots__ = ()
+
+    def _concentration_item_bonus(self, actor: dict[str, Any]) -> int:
+        """The worn bonus on a concentration save; fourth path behind one reader.
+
+        The ordinary save, death save and Relentless Rage save already read
+        ``worn_save_bonus``.  Keeping the fourth path here means the concentration
+        handler can stay in the engine without a second ``items.worn`` import.
+        """
+
+        return worn_save_bonus(actor)
     # S0-EFFECT1 P3：唯一应用点定义在 hit_resolution 的 mixin 上，这里声明给
     # 类型检查器；运行时同一个引擎实例上就有。
     _apply_effect_items: Any
@@ -641,9 +652,13 @@ class CombatSavingThrowsMixin:
         # 快照里只有 DC 和豁免属性，这两项不随移动变化。
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
         cover = self._cover_save_bonus(instance, combat, actor, ability)
+        # IT-2：穿戴物品的平坦加值。它是独立的一项而不是并进 ``modifier``：
+        # ``modifier`` 是角色卡派生（属性+熟练），把穿戴态塞进去会让"脱下物品
+        # 后 derived 不刷新"成为新 bug。来源追溯走 ``worn`` 投影，不另建列表。
+        item_bonus = worn_save_bonus(actor)
         total = (
             roll + modifier + check_bonus
-            + int(aura["bonus"]) + int(cover["bonus"])
+            + int(aura["bonus"]) + int(cover["bonus"]) + item_bonus
         )
         total, replacement = self._strength_total_replacement(actor, ability, total)
         legendary = self._legendary_resistance_events(
@@ -669,6 +684,9 @@ class CombatSavingThrowsMixin:
         if int(cover["bonus"]):
             check_event["cover_bonus"] = int(cover["bonus"])
             check_event["cover_sources"] = cover["sources"]
+        # 条件性加键：没有穿戴物品的角色，事件形状与引入本片之前一字不变。
+        if item_bonus:
+            check_event["item_bonus"] = item_bonus
         if save_sources:
             check_event["advantage_mode"] = save_mode
             check_event["advantage_sources"] = save_sources
@@ -797,11 +815,12 @@ class CombatSavingThrowsMixin:
         # rather than folded into ``modifier`` so the event still shows a bare
         # d20 plus separately-attributable sources.
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
+        item_bonus = worn_save_bonus(actor)
         modifier = (
             int(actor["proficiency_bonus"])
             if self.features.saving_throw_proficiency_all(character) else 0
         )
-        total = roll + modifier + check_bonus + int(aura["bonus"])
+        total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
         check_event = {
             "type": "check.resolved", "kind": "death_save", "actor_id": actor_id,
             "rolls": [value for value in (first, second) if value is not None],
@@ -814,6 +833,8 @@ class CombatSavingThrowsMixin:
             "success": roll != 1 and (roll >= crit_threshold or total >= 10),
             "roll_id": f"death_save:{actor_id}:1",
         }
+        if item_bonus:
+            check_event["item_bonus"] = item_bonus
         if advantage_sources:
             check_event["advantage_mode"] = "advantage"
             check_event["advantage_sources"] = [
@@ -977,7 +998,8 @@ class CombatSavingThrowsMixin:
         )
         bonus = sum(row["roll"] for row in bonus_rolls)
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
-        total = natural + modifier + bonus + int(aura["bonus"])
+        item_bonus = worn_save_bonus(actor)
+        total = natural + modifier + bonus + int(aura["bonus"]) + item_bonus
         success = total >= dc
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "saving_throw", "actor_id": actor_id,
@@ -989,6 +1011,8 @@ class CombatSavingThrowsMixin:
             "total": total, "target": dc, "success": success,
             "feature_id": "relentless_rage", "trigger": "zero_hp",
         }
+        if item_bonus:
+            check["item_bonus"] = item_bonus
         if sources:
             check["advantage_mode"] = mode
             check["advantage_sources"] = sources

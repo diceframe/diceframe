@@ -13,6 +13,7 @@ from src.rulesets.dnd2024.features import CombatCapabilityView
 from ..character.builder import ability_modifier
 from ..character.derivation import derive_armor_class
 from ..character.pact_weapon import carried_pact_weapon_ref
+from ..items.worn import apply_worn_projection, refresh_worn_after_shape
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
@@ -478,7 +479,7 @@ class CombatViewMixin:
             view["spell_grants"] = []
             view["free_cast_slots"] = []
             view["slots"] = {}
-        return view
+        return refresh_worn_after_shape(view, character, self.bundle)
 
     def _armor_class_without(
         self, character: dict[str, Any], merged_refs: list[str],
@@ -762,7 +763,7 @@ class CombatViewMixin:
         # `features_for` 只走 by_class——所以必须在这里按 `sources.species_ref`
         # 查实体补上，否则"精灵在黑暗里看得见"这条规则没有任何东西去实现。
         view["senses"] = sense_declarations(self, view, declared=species_senses(self, character))
-        return view
+        return apply_worn_projection(view, character, self.bundle)
 
     @staticmethod
     def _spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]:

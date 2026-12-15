@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "gauntlets_of_ogre_power"
+  },
+  "fields": {
+    "name": "食人魔力量护手"
+  }
+}
