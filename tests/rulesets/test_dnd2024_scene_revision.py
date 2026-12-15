@@ -311,19 +311,19 @@ def test_replace_samples_under_the_scenes_recorded_night(monkeypatch) -> None:
     instance = _travel_instance("u1")
     _walk_to(instance, 80)
     assert _scene(instance)["night"] is True
-    seen: dict[str, object] = {}
+    captured: dict[str, object] = {}
     real = scene_revision.sample_replacement
 
-    def spy(table, environment, tier, rng, *, night=None, exclude=()):
-        seen["night"] = night
-        return real(table, environment, tier, rng, night=night, exclude=exclude)
+    def spy(table, environment, tier, rng, *, night=None, exclude=(), seen=()):
+        captured["night"] = night
+        return real(table, environment, tier, rng, night=night, exclude=exclude, seen=seen)
 
     monkeypatch.setattr(scene_revision, "sample_replacement", spy)
 
     assert _revise(instance, "replace", rng=_Rolls(89))["ok"]
     # 同一条合成表、同一时辰：抽样用的天色来自停点掷出时记下的 night，
     # 不是「现在钟点 + 欠下的场景时间」算出来的那个。
-    assert seen["night"] is True
+    assert captured["night"] is True
 
 
 def test_replace_numbers_occurrences_by_the_ledger() -> None:

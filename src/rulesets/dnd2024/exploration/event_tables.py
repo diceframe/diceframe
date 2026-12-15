@@ -54,6 +54,7 @@ from src.rulesets.dnd2024.exploration.journey import (
     TravelRefusal,
     party_sheets,
     roll_leg,
+    seen_row_ids,
     travel_context,
 )
 
@@ -181,7 +182,7 @@ def roll_leg_for_instance(
 
     context = travel if isinstance(travel, TravelContext) else travel_context(travel)
     chosen = choice or choose_event_table(bundle, context, content)
-    combat_status, request_status, trace = _leg_state(instance)
+    combat_status, request_status, trace, seen = _leg_state(instance)
     try:
         return roll_leg(
             party_pulse(party_sheets(instance)), trace, rng,
@@ -191,6 +192,7 @@ def roll_leg_for_instance(
             start_minutes=plan.start_minutes, total_minutes=plan.minutes,
             nodes=plan.route, node_minutes=plan.node_minutes,
             scheduled=context.scheduled if context is not None else (),
+            seen=seen,
         )
     except EventTableError as exc:
         # 表在装载期已经验过；走到这里说明环境与表在同一存档里对不上。
@@ -270,8 +272,8 @@ def _require_environment(table: EncounterTable, environment: str, label: str) ->
         )
 
 
-def _leg_state(instance: Any) -> tuple[str, str, Any]:
-    """Combat status, pending request status, and the encounter trace."""
+def _leg_state(instance: Any) -> tuple[str, str, Any, tuple[str, ...]]:
+    """Combat status, pending request status, trace, and seen road rows."""
 
     raw = ruleset_runtime.read_state(instance)
     state = raw if isinstance(raw, Mapping) else {}
@@ -283,6 +285,7 @@ def _leg_state(instance: Any) -> tuple[str, str, Any]:
         str(combat.get("status") or "none"),
         str(request.get("status") or ""),
         encounter_trace(state),
+        seen_row_ids(state.get("journey")),
     )
 
 

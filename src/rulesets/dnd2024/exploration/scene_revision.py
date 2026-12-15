@@ -29,6 +29,8 @@ from src.rulesets.dnd2024.exploration.halted import MAX_SCENE_MINUTES, current_h
 from src.rulesets.dnd2024.exploration.journey import (
     TravelRefusal,
     party_sheets,
+    remember_seen_row,
+    seen_row_ids,
     travel_context,
 )
 from src.rulesets.events import EventBatchError, stable_batch_id
@@ -178,6 +180,7 @@ def resolve_revision(
                 table, environment, tier, rng,
                 night=night,
                 exclude=(str(scene.get("id") or ""),),
+                seen=seen_row_ids(state.get("journey")),
             )
         except EventTableError as exc:
             return _refusal("no_replacement_scene", str(exc))
@@ -339,6 +342,7 @@ def apply_scene_revoked(snapshot: dict[str, Any], event: Mapping[str, Any]) -> N
     if isinstance(journey, dict):
         journey["scene_minutes"] = 0
     _clear_pending_request(state, occurrence)
+    remember_seen_row(journey, event.get("row_id"))
 
 
 def apply_scene_replaced(snapshot: dict[str, Any], event: Mapping[str, Any]) -> None:
@@ -359,6 +363,8 @@ def apply_scene_replaced(snapshot: dict[str, Any], event: Mapping[str, Any]) -> 
     # 新场景的耗时是这笔账的新数目：顶层 ``scene_minutes`` 是续走/预览读的那份。
     if isinstance(journey, dict):
         journey["scene_minutes"] = minutes
+    remember_seen_row(journey, event.get("row_id"))
+    remember_seen_row(journey, new_scene.get("id"))
 
 
 def _replacement_scene(raw: Mapping[str, Any]) -> tuple[dict[str, Any], int]:

@@ -277,30 +277,47 @@ class EncounterScene:
 RoadEvent = EncounterScene
 
 
-def sample_event(
-    table: EncounterTable, environment: str, tier: str, rng: Any,
-    night: bool | None = None,
+def _scene_from_row(
+    row: EncounterRow, rng: Any, seen: Sequence[str] = (),
 ) -> EncounterScene:
-    """One d100, one row, one rolled present list.  The roll is the randomness."""
+    """The row's opening, or its second act when the party has met it before.
 
-    return sample_encounter(table, environment, tier, rng, night=night)
+    ``again`` only replaces the opening and who is present; the row keeps its
+    id, cost, facts and time condition, so the ledger and source names do not
+    change between the first and later meetings.
+    """
 
-
-def sample_encounter(
-    table: EncounterTable, environment: str, tier: str, rng: Any,
-    night: bool | None = None,
-) -> EncounterScene:
-    roll = int(rng.randint(ROLL_MIN, ROLL_MAX))
-    row = table.row_for(environment, tier, roll, night=night)
-    present = _roll_present(row.present, rng)
+    seen_ids = {str(item) for item in seen}
+    again = row.again if row.id in seen_ids else None
+    premise = again.premise if again is not None else row.premise
+    entries = again.present if again is not None else row.present
+    present = _roll_present(entries, rng)
     return EncounterScene(
         id=row.id,
-        premise=row.premise,
+        premise=premise,
         present=tuple(present),
         minutes=row.minutes,
         ops=row.outcomes,
         when=dict(row.when),
     )
+
+
+def sample_event(
+    table: EncounterTable, environment: str, tier: str, rng: Any,
+    night: bool | None = None, *, seen: Sequence[str] = (),
+) -> EncounterScene:
+    """One d100, one row, one rolled present list.  The roll is the randomness."""
+
+    return sample_encounter(table, environment, tier, rng, night=night, seen=seen)
+
+
+def sample_encounter(
+    table: EncounterTable, environment: str, tier: str, rng: Any,
+    night: bool | None = None, *, seen: Sequence[str] = (),
+) -> EncounterScene:
+    roll = int(rng.randint(ROLL_MIN, ROLL_MAX))
+    row = table.row_for(environment, tier, roll, night=night)
+    return _scene_from_row(row, rng, seen)
 
 
 #: A replacement draw must land on a different moment than the one it replaces.
@@ -312,11 +329,13 @@ MAX_REPLACEMENT_DRAWS = 1000
 def sample_replacement(
     table: EncounterTable, environment: str, tier: str, rng: Any, *,
     night: bool | None = None, exclude: Sequence[str] = (),
+    seen: Sequence[str] = (),
 ) -> tuple[int, EncounterScene]:
     """One d100 that avoids ``exclude`` rows, with the number that drew it.
 
     A GM replacement re-rolls on the same composed table, in the same landscape
     and time of day as the original draw; only the excluded row is ruled out.
+    A row the party has already met opens its ``again`` act, same as a walk.
     """
 
     skipped = {str(item) for item in exclude if str(item)}
@@ -336,21 +355,14 @@ def sample_replacement(
         row = table.row_for(environment, tier, roll, night=night)
         if row.id in skipped:
             continue
-        present = _roll_present(row.present, rng)
-        return roll, EncounterScene(
-            id=row.id,
-            premise=row.premise,
-            present=tuple(present),
-            minutes=row.minutes,
-            ops=row.outcomes,
-            when=dict(row.when),
-        )
+        return roll, _scene_from_row(row, rng, seen)
     raise EventTableError("could not draw a replacement row")
 
 
 def sample_event_for(
     table: EncounterTable | None, levels: Sequence[int], rng: Any, *,
     environment: str = "", night: bool | None = None,
+    seen: Sequence[str] = (),
 ) -> EncounterScene | None:
     """Sample for this party, or ``None`` when the table cannot answer.
 
@@ -367,7 +379,7 @@ def sample_event_for(
         return None
     if chosen not in table.environments:
         raise EventTableError(f"encounter table has no environment: {chosen!r}")
-    return sample_encounter(table, chosen, tier, rng, night=night)
+    return sample_encounter(table, chosen, tier, rng, night=night, seen=seen)
 
 
 def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EncounterRow, ...]:

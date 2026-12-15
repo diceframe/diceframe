@@ -73,7 +73,6 @@ from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
 )
-from src.rulesets.dnd2024.exploration.halted import validate_halt
 from src.rulesets.dnd2024.exploration.scene_lifecycle import (
     TRAVEL_RESUME_INTENT_TYPE, apply_travel_resumed, ensure_not_halted, resume_travel, validate_resume)
 from src.rulesets.dnd2024.exploration.scene_revision import (
@@ -85,6 +84,7 @@ from src.rulesets.dnd2024.exploration.journey import (
     TravelRefusal,
     resolve_travel,
     travel_context,
+    travel_journey_record,
 )
 from src.rulesets.dnd2024.exploration.revive_effects import (
     UNSUPPORTED_MESSAGE,
@@ -1405,51 +1405,14 @@ class Dnd2024ExplorationEngine:
     def _apply_travel(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
         """Write the leg the resolver costed.  Never recompute it here.
 
-        ``segments`` depends on the departure time, which is an input to the
-        resolution, not something the reducer can recover from the event.  If
-        the reducer recomputed it, a replay at a different clock would silently
-        disagree with the original receipt.
+        The record builder lives in ``journey.travel_journey_record``: it
+        validates the halt and carries ``seen`` forward across legs without
+        re-sampling, keeping this reducer a thin hand-off.
         """
 
-        segments = int(event["segments"])
-        if segments < 1:
-            raise EventBatchError("a journey must cross at least one travel day")
-        rolled = int(event.get("rolled", 0) or 0)
-        triggered = int(event.get("triggered", 0) or 0)
-        if not 0 <= triggered <= rolled <= segments:
-            raise EventBatchError("journey counters are inconsistent")
-        journey: dict[str, Any] = {
-            "segments": segments,
-            "rolled": rolled,
-            "triggered": triggered,
-            "destination": str(event.get("destination_marker") or ""),
-            # 总是有这个键：读者不必区分"走到终点"与"旧存档没这个字段"。
-            "halt": None,
-        }
-        # 一次停走只有一种形状。随机遭遇与预设遭遇都走这里，二者都不再各带
-        # 一份"判定记录"，所以这里没有第二个分支要互斥。
-        halt = validate_halt(
-            event.get("halt"), limit=int(event.get("minutes", 0) or 0), route=event.get("route") or (),
-            transport=event.get("transport"), pace=event.get("pace"),
-            scene_minutes=event["scene_minutes"] if "scene_minutes" in event else None)
-        if halt is not None:
-            journey["halt"] = halt
-        # 停点欠下的场景时间。停的那一刻不结算（时钟只走到事发那一分钟），
-        # 所以这笔账必须跟着快照活下来，否则读档就再也补不回来。reducer 只记
-        # 账、不推进时钟：扣费是组合根的事，重放一条事件不该再动一次钟。
-        scene_minutes = event.get("scene_minutes", 0)
-        if (
-            isinstance(scene_minutes, bool)
-            or not isinstance(scene_minutes, int)
-            or scene_minutes < 0
-        ):
-            raise EventBatchError("journey scene minutes are invalid")
-        if halt is None and scene_minutes:
-            # 没有停点就没有场景：一次走到终点的旅程不该欠任何人时间。
-            raise EventBatchError("a completed walk cannot owe scene minutes")
-        # 总是有这个键，理由与 ``halt`` 相同：读者不必区分"没欠"与"旧存档"。
-        journey["scene_minutes"] = int(scene_minutes)
-        snapshot["ruleset_state"]["journey"] = journey
+        snapshot["ruleset_state"]["journey"] = travel_journey_record(
+            event, snapshot["ruleset_state"].get("journey"),
+        )
 
     def _companion_canonical(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:
         companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})

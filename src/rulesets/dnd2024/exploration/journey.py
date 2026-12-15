@@ -52,12 +52,14 @@ from src.rulesets.dnd2024.encounters.rhythm import (
     PartyPulse,
     trigger_decision,
 )
+from src.rulesets.dnd2024.exploration.halted import validate_halt
 from src.rulesets.dnd2024.exploration.travel import (
     DEFAULT_PACE,
     JourneyPlan,
     TravelError,
     plan_journey,
 )
+from src.rulesets.events import EventBatchError
 
 TRAVEL_INTENT_TYPE = "exploration.travel"
 #: One logical day.  ``advance_world_time`` refuses more than this per call, so
@@ -194,6 +196,95 @@ def party_sheets(instance: Any) -> list[Mapping[str, Any]]:
         if isinstance(sheet, Mapping):
             sheets.append(sheet)
     return sheets
+
+
+def seen_row_ids(journey: Any) -> tuple[str, ...]:
+    """Row ids the party has already met on the road, in first-seen order.
+
+    Missing or malformed data reads as empty rather than raising: a save made
+    before ``seen`` existed simply has no second acts yet.
+    """
+
+    raw = journey.get("seen") if isinstance(journey, Mapping) else None
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    seen: list[str] = []
+    for item in raw:
+        row_id = str(item).strip() if isinstance(item, str) else ""
+        if row_id and row_id not in seen:
+            seen.append(row_id)
+    return tuple(seen)
+
+
+def remember_seen_row(journey: Any, row_id: Any) -> None:
+    """Add a randomly opened row id to ``journey.seen``, if not already there."""
+
+    if not isinstance(journey, dict):
+        return
+    value = str(row_id or "").strip()
+    if not value:
+        return
+    seen = list(seen_row_ids(journey))
+    if value not in seen:
+        seen.append(value)
+    journey["seen"] = seen
+
+
+def travel_journey_record(event: Mapping[str, Any], prior: Any) -> dict[str, Any]:
+    """The journey snapshot a ``dnd2024.travel.completed`` event writes.
+
+    ``segments`` depends on the departure time, which is an input to the
+    resolution, not something the reducer can recover from the event.  If the
+    reducer recomputed it, a replay at a different clock would silently
+    disagree with the original receipt.  ``seen`` is the exception: it is
+    carried from the previous journey and extended with a random row the halt
+    opened, never re-sampled.
+    """
+
+    segments = int(event["segments"])
+    if segments < 1:
+        raise EventBatchError("a journey must cross at least one travel day")
+    rolled = int(event.get("rolled", 0) or 0)
+    triggered = int(event.get("triggered", 0) or 0)
+    if not 0 <= triggered <= rolled <= segments:
+        raise EventBatchError("journey counters are inconsistent")
+    journey: dict[str, Any] = {
+        "segments": segments,
+        "rolled": rolled,
+        "triggered": triggered,
+        "destination": str(event.get("destination_marker") or ""),
+        # 总是有这个键：读者不必区分"走到终点"与"旧存档没这个字段"。
+        "halt": None,
+        "seen": list(seen_row_ids(prior)),
+    }
+    # 停点欠下的场景时间。停的那一刻不结算（时钟只走到事发那一分钟），
+    # 所以这笔账必须跟着快照活下来，否则读档就再也补不回来。reducer 只记
+    # 账、不推进时钟：扣费是组合根的事，重放一条事件不该再动一次钟。
+    scene_minutes = event.get("scene_minutes", 0)
+    if (
+        isinstance(scene_minutes, bool)
+        or not isinstance(scene_minutes, int)
+        or scene_minutes < 0
+    ):
+        raise EventBatchError("journey scene minutes are invalid")
+    # 一次停走只有一种形状。随机遭遇与预设遭遇都走这里，二者都不再各带
+    # 一份"判定记录"，所以这里没有第二个分支要互斥。
+    halt = validate_halt(
+        event.get("halt"), limit=int(event.get("minutes", 0) or 0), route=event.get("route") or (),
+        transport=event.get("transport"), pace=event.get("pace"),
+        scene_minutes=scene_minutes if "scene_minutes" in event else None)
+    if halt is not None:
+        journey["halt"] = halt
+    if halt is None and scene_minutes:
+        # 没有停点就没有场景：一次走到终点的旅程不该欠任何人时间。
+        raise EventBatchError("a completed walk cannot owe scene minutes")
+    # 总是有这个键，理由与 ``halt`` 相同：读者不必区分"没欠"与"旧存档"。
+    journey["scene_minutes"] = int(scene_minutes)
+    if halt is not None:
+        scene = halt.get("scene")
+        if isinstance(scene, Mapping) and str(scene.get("source") or "").startswith("random:"):
+            remember_seen_row(journey, scene.get("id"))
+    return journey
 
 
 @dataclass(frozen=True)
@@ -504,6 +595,7 @@ def roll_leg(
     nodes: Sequence[str] = (),
     node_minutes: Sequence[int] = (),
     scheduled: Sequence[Mapping[str, Any]] = (),
+    seen: Sequence[str] = (),
 ) -> LegRoll:
     """Walk each travel day in order; the first scene to open ends the walk.
 
@@ -563,7 +655,7 @@ def roll_leg(
             table, pulse.levels, rng,
             environment=environment,
             night=is_night(start_minutes + low) if bounds else None,
-            start_minutes=start_minutes, segment=index,
+            start_minutes=start_minutes, segment=index, seen=seen,
         )
         if opened is None:
             # 表无法回答（无表/无环境/无档位）时，这一段不打开场景；GAP 见任务书。
@@ -609,6 +701,7 @@ def _random_scene(
     night: bool | None,
     start_minutes: int,
     segment: int,
+    seen: Sequence[str] = (),
 ) -> tuple[dict[str, Any], int, list[Mapping[str, Any]]] | None:
     """The open scene, its cost, and the facts it writes.
 
@@ -624,7 +717,7 @@ def _random_scene(
     if not chosen or not tier or chosen not in table.environments:
         return None
     scene: EncounterScene = sample_encounter(
-        table, chosen, tier, rng, night=night,
+        table, chosen, tier, rng, night=night, seen=seen,
     )
     payload = {
         "occurrence_id": f"random:{start_minutes}:{segment}:{scene.id}",
@@ -758,9 +851,12 @@ __all__ = [
     "edge_pairs",
     "journey_segments",
     "party_sheets",
+    "remember_seen_row",
     "resolve_travel",
     "roll_leg",
+    "seen_row_ids",
     "segment_bounds",
     "stop_ref",
     "travel_context",
+    "travel_journey_record",
 ]
