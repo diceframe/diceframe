@@ -7,6 +7,14 @@ import logging
 import re
 from typing import Any, Iterable
 
+from .item_instances import (
+    ItemIdentityError,
+    ensure_item_instance_ids,
+    find_instance_row,
+    mint_item_instance_id,
+    parse_item_target,
+)
+
 logger = logging.getLogger("trpg")
 
 # GM 常把数量直接写进物品串（"回复药水x5"、"地图×2"）。识别并剥离这个后缀，
@@ -101,10 +109,13 @@ def equipment_entry(item_name: str, declared_damage: int = 0) -> dict:
 
 
 def append_unique_equipment(character_sheet: dict, item_name: str) -> None:
+    ensure_item_instance_ids(character_sheet)
     equipment = character_sheet.setdefault("equipment", [])
     if any(item.get("name") == item_name for item in equipment):
         return
-    equipment.append(equipment_entry(item_name))
+    entry = equipment_entry(item_name)
+    entry["instance_id"] = mint_item_instance_id(character_sheet)
+    equipment.append(entry)
 
 
 def append_inventory_item(
@@ -116,76 +127,26 @@ def append_inventory_item(
     qty: int = 1,
     item_ref: str = "",
 ) -> None:
+    """Append a new inventory row carrying its own instance identity.
+
+    Rows are never merged across grants: the generic layer cannot know which
+    item definitions carry per-instance ruleset state, and merging two grants
+    would collapse two state slots into one.  A single grant of ``qty=N`` is
+    one stack instance that keeps ``qty``; display-level aggregation by name
+    (``item_counts``) is unaffected.
+    """
+
     qty = max(1, int(qty or 1))
     item_ref = str(item_ref or "")
+    ensure_item_instance_ids(character_sheet)
     inventory = character_sheet.setdefault("inventory", [])
-    # 同名同类的行优先精确匹配（name+effect+category），其次放宽 effect：
-    # 角色卡初始行常带 effect 文案而 loot/购买授予不带，recap 的公开视图
-    # （item_counts）本来就按名字聚合，入库不应因 effect 差异拆出碎片行。
-    #
-    # 身份（item_ref）参与合并键：同名但规则身份不同的两件物品不能合并，
-    # 带身份的新奖励也不能被同名的旧无身份行吸收 —— 否则规则效果会串到
-    # 另一件物品上。数量仍由本层（character/economy authority）维护。
-    exact_matches = [
-        item for item in inventory
-        if item.get("name") == item_name and item.get("category", "") == category
-    ]
-    if item_ref:
-        for item in exact_matches:
-            if (
-                str(item.get("item_ref") or "") == item_ref
-                and item.get("effect", "") == effect
-            ):
-                item["qty"] = int(item.get("qty", 1)) + qty
-                return
-    elif len(exact_matches) == 1 and exact_matches[0].get("effect", "") == effect:
-        exact_matches[0]["qty"] = int(exact_matches[0].get("qty", 1)) + qty
-        return
-    candidates = [
-        item for item in inventory
-        if (
-            item.get("name") == item_name
-            and item.get("category", "") == category
-            and (
-                not item_ref
-                or not str(item.get("item_ref") or "")
-                or str(item.get("item_ref") or "") == item_ref
-            )
-        )
-    ]
-    # A one-sided ref is not a conflict: loot/purchase grants may omit
-    # identity, and the existing row's canonical ref must win.  Two different
-    # refs never merge, and multiple candidate identities stay ambiguous.
-    target = None
-    if item_ref:
-        exact = [
-            item for item in candidates
-            if str(item.get("item_ref") or "") == item_ref
-        ]
-        if exact:
-            target = exact[0]
-        else:
-            anonymous = [item for item in candidates if not item.get("item_ref")]
-            target = anonymous[0] if len(anonymous) == 1 else None
-    elif len(candidates) == 1:
-        target = candidates[0]
-    else:
-        # An identity-less grant next to a row that already carries a ref:
-        # merging into the one anonymous row keeps the sheet from growing a
-        # new identity-less row on every repeat grant.  Several anonymous
-        # rows stay ambiguous and append, as before.
-        anonymous = [
-            item for item in candidates if not str(item.get("item_ref") or "")
-        ]
-        target = anonymous[0] if len(anonymous) == 1 else None
-    if target is not None:
-        if not target.get("effect") and effect:
-            target["effect"] = effect
-        if item_ref and not target.get("item_ref"):
-            target["item_ref"] = item_ref
-        target["qty"] = int(target.get("qty", 1)) + qty
-        return
-    new_item = {"name": item_name, "qty": qty, "effect": effect, "quality": quality}
+    new_item = {
+        "name": item_name,
+        "qty": qty,
+        "effect": effect,
+        "quality": quality,
+        "instance_id": mint_item_instance_id(character_sheet),
+    }
     if category:
         new_item["category"] = category
     if item_ref:
@@ -370,35 +331,43 @@ def _row_carries_ref(row: Any, item_ref: str) -> bool:
 
 
 def _find_inventory_row(
-    inventory: list, item_name: str, item_ref: str = "",
+    inventory: list, item_name: str, item_ref: str = "", instance_id: str = "",
 ) -> tuple[int | None, dict | None]:
-    """按 canonical item_key 优先、名称其次找一行 qty>0 的库存。
+    """按实例 id、canonical item_key 或名称找一行 qty>0 的库存。
 
-    声明了 ``item_ref`` 时只按身份取件：同名但不同身份的两行必须能被区分，
-    否则装备会取到另一件物品。没有身份时保留按名匹配（旧档兼容），但同名
-    多行且身份不同 = 无法唯一定位，一律 fail closed 而不是取第一行。
+    指定 ``instance_id`` 时按实例精确定位；否则按 ``item_ref`` 或名称查找，
+    但只在唯一匹配时成功：同名或同 ref 多行 = 无法唯一定位，一律 fail
+    closed 而不是取第一行。
     """
 
     from src.compat.item_names import canonical_item_key
 
+    if instance_id:
+        found = find_instance_row(inventory, instance_id)
+        if found is None:
+            return None, None
+        index, row = found
+        if int(row.get("qty", 0) or 0) <= 0:
+            return None, None
+        if item_ref and not _row_carries_ref(row, item_ref):
+            return None, None
+        return index, row
+
     wanted_ref = str(item_ref or "")
     if wanted_ref:
-        for index, row in enumerate(inventory):
-            if not isinstance(row, dict) or int(row.get("qty", 0) or 0) <= 0:
-                continue
-            if str(row.get("item_ref") or "") == wanted_ref:
-                return index, row
-        # ``inventory_ref_counts`` derives ``item:<item_key>`` for anonymous
-        # rows, so validation counts a row this function could not find and
-        # the take only failed later at apply time.  Derive the same ref here
-        # for anonymous rows; rows carrying a different explicit ref are
-        # never touched, so identity isolation is preserved.
-        for index, row in enumerate(inventory):
-            if not isinstance(row, dict) or int(row.get("qty", 0) or 0) <= 0:
-                continue
-            derived = _anonymous_row_ref(row)
-            if derived and derived == wanted_ref:
-                return index, row
+        matches = [
+            (index, row)
+            for index, row in enumerate(inventory)
+            if isinstance(row, dict)
+            and int(row.get("qty", 0) or 0) > 0
+            and _row_carries_ref(row, wanted_ref)
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            logger.warning(
+                "背包存在多行同身份物品，需要指定实例，拒绝取件: %s", wanted_ref,
+            )
         return None, None
 
     wanted_key = canonical_item_key(item_name) or ""
@@ -408,61 +377,83 @@ def _find_inventory_row(
         if not isinstance(row, dict) or int(row.get("qty", 0) or 0) <= 0:
             continue
         row_key = str(row.get("item_key") or "")
-        if wanted_key and row_key and row_key == wanted_key:
-            return index, row
-        if str(row.get("name") or "").strip().casefold() == wanted_name:
+        if (
+            (wanted_key and row_key and row_key == wanted_key)
+            or str(row.get("name") or "").strip().casefold() == wanted_name
+        ):
             matches.append((index, row))
-    if len(matches) > 1 and len({str(row.get("item_ref") or "") for _, row in matches}) > 1:
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
         logger.warning(
-            "背包存在同名但身份不同的多行，无法唯一定位，拒绝取件: %s", item_name,
+            "背包存在同名多行，需要指定身份，拒绝取件: %s", item_name,
         )
-        return None, None
-    return matches[0] if matches else (None, None)
+    return None, None
+
+
+def _split_target(item_ref: str, instance_id: str) -> tuple[str, str]:
+    """Accept ``item:<id>@inst-<n>`` in ``item_ref`` as an instance target."""
+
+    raw = str(item_ref or "")
+    if "@" in raw:
+        base, embedded = parse_item_target(raw)
+        return base, instance_id or (embedded or "")
+    return raw, instance_id
 
 
 def take_from_inventory(
     character_sheet: dict, item_name: str, item_ref: str = "",
+    *, instance_id: str = "",
 ) -> dict | None:
     """从背包取走 1 件物品，返回携带完整 metadata 的条目副本。
 
     qty 永远不会变成负数；数量减到 0 时移除该行。找不到返回 None。
+    ``qty > 1`` 时拆出的一件获得新 instance id，原堆保留原 id 与剩余
+    数量；``qty == 1`` 时整行移出并保留原 id。``item_ref`` 可为寻址串
+    ``item:<id>@inst-<n>``，等价于同时传入 ``item_ref`` 与 ``instance_id``。
     """
 
+    item_ref, instance_id = _split_target(item_ref, instance_id)
+    ensure_item_instance_ids(character_sheet)
     inventory = character_sheet.setdefault("inventory", [])
-    index, row = _find_inventory_row(inventory, item_name, item_ref)
+    index, row = _find_inventory_row(
+        inventory, item_name, item_ref, instance_id=instance_id,
+    )
     if index is None or row is None:
         return None
     entry = copy.deepcopy(row)
-    row["qty"] = int(row.get("qty", 1) or 1) - 1
-    if row["qty"] <= 0:
+    qty = int(row.get("qty", 1) or 1)
+    if qty > 1:
+        row["qty"] = qty - 1
+        entry["qty"] = 1
+        entry["instance_id"] = mint_item_instance_id(character_sheet)
+    else:
         inventory.pop(index)
-    entry["qty"] = 1
+        entry["qty"] = 1
+        if not entry.get("instance_id"):
+            entry["instance_id"] = mint_item_instance_id(character_sheet)
     return entry
 
 
 def return_equipment_to_inventory(character_sheet: dict, entry: dict) -> None:
-    """把装备条目放回背包：整条 metadata 随行，不从名字重猜属性。"""
+    """把装备条目放回背包：整条 metadata 与实例身份随行，不与其他行合并。"""
 
     name = str(entry.get("name") or "").strip()
     if not name:
         return
+    ensure_item_instance_ids(character_sheet)
     inventory = character_sheet.setdefault("inventory", [])
     entry = copy.deepcopy(entry)
     entry["qty"] = 1
-    entry_ref = str(entry.get("item_ref") or "")
-    for row in inventory:
-        if (
-            isinstance(row, dict)
-            and str(row.get("name") or "").strip().casefold() == name.casefold()
-            and str(row.get("item_ref") or "") == entry_ref
-        ):
-            row["qty"] = int(row.get("qty", 0) or 0) + 1
-            for key, value in entry.items():
-                # 行里已有的字段不动（避免覆盖同名牌的既有属性），
-                # 只补齐行缺失的装备 metadata（item_key/damage/type/slot…）。
-                if key not in row:
-                    row[key] = value
-            return
+    instance_id = entry.get("instance_id")
+    if not instance_id:
+        instance_id = mint_item_instance_id(character_sheet)
+        entry["instance_id"] = instance_id
+    if any(
+        isinstance(row, dict) and row.get("instance_id") == instance_id
+        for row in inventory
+    ):
+        raise ItemIdentityError(f"duplicate item instance id: {instance_id!r}")
     inventory.append(entry)
 
 
@@ -554,6 +545,7 @@ def equip_owned_item(
     legacy_gain: bool = False,
     rule=None,
     item_ref: str = "",
+    instance_id: str = "",
 ) -> bool:
     """装备一件背包里的物品：inventory -1，目标槽旧装备返回背包。
 
@@ -567,7 +559,10 @@ def equip_owned_item(
     name = str(item_name or "").strip()
     if not name:
         return False
-    entry = take_from_inventory(character_sheet, name, item_ref)
+    ensure_item_instance_ids(character_sheet)
+    entry = take_from_inventory(
+        character_sheet, name, item_ref, instance_id=instance_id,
+    )
     if entry is None:
         if not legacy_gain:
             logger.warning("忽略装备未拥有物品: %s", name)
@@ -579,6 +574,7 @@ def equip_owned_item(
             name, int(custom_damage or 0),
         )
         entry["qty"] = 1
+        entry["instance_id"] = mint_item_instance_id(character_sheet)
     slot = str(slot or "").strip().lower()
     if slot and slot not in EQUIPMENT_SLOTS:
         logger.warning("未知装备槽位 %s，已丢弃（由服务端推断）: %s", slot, name)
@@ -601,58 +597,89 @@ def equip_owned_item(
     return True
 
 
-def unequip_item(character_sheet: dict, item_name: str) -> bool:
+def unequip_item(
+    character_sheet: dict, item_name: str, *, instance_id: str = "",
+) -> bool:
     """卸下当前装备中的一件并放回背包；未装备时 warning + no-op。"""
 
     from src.compat.item_names import canonical_item_key
 
     name = str(item_name or "").strip()
-    if not name:
+    if not name and not instance_id:
         return False
-    wanted_key = canonical_item_key(name) or ""
-    wanted_name = name.casefold()
+    ensure_item_instance_ids(character_sheet)
     equipment = character_sheet.setdefault("equipment", [])
-    entry = next(
-        (
+    if instance_id:
+        found = find_instance_row(equipment, instance_id)
+        entry = found[1] if found is not None else None
+    else:
+        wanted_key = canonical_item_key(name) or ""
+        wanted_name = name.casefold()
+        matches = [
             item for item in equipment
             if isinstance(item, dict)
             and (
                 (wanted_key and str(item.get("item_key") or "") == wanted_key)
                 or str(item.get("name") or "").strip().casefold() == wanted_name
             )
-        ),
-        None,
-    )
+        ]
+        entry = matches[0] if len(matches) == 1 else None
     if entry is None:
-        logger.warning("忽略卸下未装备的物品: %s", name)
+        logger.warning("忽略卸下未装备的物品: %s", name or instance_id)
         return False
     equipment.remove(entry)
     return_equipment_to_inventory(character_sheet, entry)
     return True
 
 
-def remove_destroyed_item(character_sheet: dict, item_ref: str) -> bool:
-    """Drop every live backpack/equipment row that carries ``item_ref``.
+def remove_destroyed_item(
+    character_sheet: dict, item_ref: str, *, instance_id: str = "",
+) -> bool:
+    """Drop one destroyed row (by instance) or the unique row carrying a ref.
 
-    A row without an explicit ref carries the ``item:<item_key>`` ref the
-    counts derive for it (see ``_find_inventory_row``); leaving such a row
-    behind would let reconciliation write the destroyed ref back.  Rows with
-    a different explicit ref are never touched.
-
-    Returns whether anything was removed.  Replaying the same batch removes
-    nothing and must not fail, so this never raises on a missing row.
+    A legacy event without ``instance_id`` is only replayed when exactly one
+    live row matches its ref; multiple copies are ambiguous and fail closed
+    instead of guessing which one was destroyed.  A missing row is a replay
+    no-op, not an error.
     """
 
     target = str(item_ref or "")
-    if not target:
+    if "@" in target:
+        target, embedded = parse_item_target(target)
+        instance_id = instance_id or (embedded or "")
+    if not target and not instance_id:
         return False
+    ensure_item_instance_ids(character_sheet)
     removed = False
     for key in ("inventory", "equipment"):
         rows = character_sheet.get(key)
         if not isinstance(rows, list):
             continue
-        kept = [row for row in rows if not _row_carries_ref(row, target)]
-        if len(kept) != len(rows):
-            character_sheet[key] = kept
+        if instance_id:
+            matches = [
+                index for index, row in enumerate(rows)
+                if isinstance(row, dict) and row.get("instance_id") == instance_id
+            ]
+            if not matches:
+                continue
+            index = matches[0]
+            if target and not _row_carries_ref(rows[index], target):
+                raise ItemIdentityError(
+                    f"item instance {instance_id!r} does not carry {target!r}"
+                )
+            rows.pop(index)
+            removed = True
+            continue
+        matches = [
+            index for index, row in enumerate(rows)
+            if _row_carries_ref(row, target)
+        ]
+        if len(matches) > 1:
+            raise ItemIdentityError(
+                f"cannot destroy {target!r} without an instance_id: "
+                f"{len(matches)} live rows match"
+            )
+        if matches:
+            rows.pop(matches[0])
             removed = True
     return removed

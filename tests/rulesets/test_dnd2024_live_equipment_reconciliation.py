@@ -126,26 +126,56 @@ class _Game:
         self._applier._load_rule = lambda instance: SimpleNamespace(
             rule_id="dnd2024_srd", template={},
         )
+        self._bought: dict[str, str] = {}
 
     # -- actions ---------------------------------------------------------
     def apply(self, update: dict) -> None:
         self._applier.apply_state_update(self.instance, update)
 
-    def buy(self, item_name: str) -> None:
+    def buy(self, item_name: str) -> str:
         """Economy delivery: the item lands in the backpack, nothing is worn."""
 
+        before = {
+            row.get("instance_id")
+            for row in self.sheet.get("inventory") or []
+            if isinstance(row, dict)
+        }
         self.apply({"loot": [
             {"player": "p1", "item": item_name, "category": "equipment"},
         ]})
+        for row in reversed(self.sheet.get("inventory") or []):
+            if (
+                isinstance(row, dict)
+                and row.get("name") == item_name
+                and row.get("instance_id") not in before
+            ):
+                bought = str(row.get("instance_id") or "")
+                self._bought[item_name] = bought
+                return bought
+        return ""
 
-    def equip(self, item_name: str) -> None:
+    def equip(self, item_name: str, instance_id: str = "") -> None:
+        # S0-ID1：同款多件是各自独立的实例；"买来就穿"指定刚买到的那一件。
+        if not instance_id:
+            rows = [
+                row for row in self.sheet.get("inventory") or []
+                if isinstance(row, dict) and row.get("name") == item_name
+            ]
+            if len(rows) == 1:
+                instance_id = str(rows[0].get("instance_id") or "")
+            elif rows:
+                instance_id = self._bought.get(item_name, "")
         self.apply({"players": {"p1": {
-            "equipment_ops": [{"op": "equip", "name": item_name}],
+            "equipment_ops": [{
+                "op": "equip", "name": item_name, "instance_id": instance_id,
+            }],
         }}})
 
-    def unequip(self, item_name: str) -> None:
+    def unequip(self, item_name: str, instance_id: str = "") -> None:
         self.apply({"players": {"p1": {
-            "equipment_ops": [{"op": "unequip", "name": item_name}],
+            "equipment_ops": [{
+                "op": "unequip", "name": item_name, "instance_id": instance_id,
+            }],
         }}})
 
     def strip(self) -> None:

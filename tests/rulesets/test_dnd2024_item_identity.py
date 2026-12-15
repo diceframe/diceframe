@@ -206,31 +206,34 @@ def test_same_name_different_identity_never_merges_or_guesses() -> None:
     sheet = {"inventory": [], "equipment": []}
     grant_classified_item(sheet, "Sword", "equipment", item_ref="item:longsword")
     grant_classified_item(sheet, "Sword", "equipment", item_ref="item:rapier")
-    # 同名同身份才累加。
+    # S0-ID1：同名同 ref 的每次授予也是各自独立的实例（不再跨行累加 qty）。
     grant_classified_item(sheet, "Sword", "equipment", item_ref="item:longsword")
 
     rows = [row for row in sheet["inventory"] if row["name"] == "Sword"]
-    assert len(rows) == 2
-    assert {row["item_ref"] for row in rows} == {"item:longsword", "item:rapier"}
-    assert {row["item_ref"]: row["qty"] for row in rows} == {
-        "item:longsword": 2, "item:rapier": 1,
-    }
+    assert len(rows) == 3
+    assert [row["instance_id"] for row in rows] == ["inst-1", "inst-2", "inst-3"]
+    assert [row["item_ref"] for row in rows] == [
+        "item:longsword", "item:rapier", "item:longsword",
+    ]
+    assert all(row["qty"] == 1 for row in rows)
 
-    # 只有名字、无法唯一定位 → 拒绝，且不改变任何状态。
+    # 只有名字（或裸 ref）而有多行同名 → 无法唯一定位，拒绝且不改状态。
     before = [dict(row) for row in sheet["inventory"]]
     assert equip_owned_item(sheet, "Sword") is False
+    assert equip_owned_item(sheet, "Sword", item_ref="item:longsword") is False
     assert sheet["inventory"] == before
     assert sheet["equipment"] == []
 
-    # 带身份取件命中正确的那一行。
-    assert equip_owned_item(sheet, "Sword", item_ref="item:rapier") is True
+    # 用寻址串/实例 id 取件命中指定的那一行。
+    assert equip_owned_item(
+        sheet, "Sword", item_ref="item:rapier@inst-2",
+    ) is True
     equipped = sheet["equipment"][0]
     assert equipped["item_ref"] == "item:rapier"
-    assert {row["item_ref"]: row["qty"] for row in sheet["inventory"]} == {
-        "item:longsword": 2,
-    }
+    assert equipped["instance_id"] == "inst-2"
+    assert [row["instance_id"] for row in sheet["inventory"]] == ["inst-1", "inst-3"]
 
-    # 卸回背包时身份随行，不会被同名行吸收。
+    # 卸回背包时实例身份随行，不会被同名行吸收，也不产生新实例。
     from src.commands.state_items import return_equipment_to_inventory
 
     return_equipment_to_inventory(sheet, equipped)
@@ -240,6 +243,7 @@ def test_same_name_different_identity_never_merges_or_guesses() -> None:
     ]
     assert len(rapier_rows) == 1
     assert rapier_rows[0]["qty"] == 1
+    assert rapier_rows[0]["instance_id"] == "inst-2"
 
 
 # --------------------------------------------------------------------------

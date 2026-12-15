@@ -219,6 +219,14 @@ def _to_character_card(character: dict, source: str = "") -> dict[str, Any]:
     ):
         value = cs.get(key, character.get(key, default))
         card[key] = copy.deepcopy(value)
+    # Item instance identity: the per-sheet counter must travel with the rows
+    # it numbered, otherwise minting after a card round-trip could collide.
+    if "item_instance_sequence" in cs or "item_instance_sequence" in character:
+        sequence = cs.get(
+            "item_instance_sequence",
+            character.get("item_instance_sequence", 0),
+        )
+        card["item_instance_sequence"] = copy.deepcopy(sequence)
     for key in ("rule_id", "rule_name", "rule_version", "mechanics", "language"):
         value = character.get(key, cs.get(key, ""))
         if value not in (None, ""):
