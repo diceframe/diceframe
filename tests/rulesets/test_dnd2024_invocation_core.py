@@ -66,6 +66,30 @@ def _sheet(
     return runtime, sheet
 
 
+def _level_one_sheet(picks: list | None = None) -> tuple[Dnd2024Runtime, dict]:
+    """1 级魔契师，按建卡向导提交的形状写成，可以带上祈唤选择。"""
+
+    runtime = Dnd2024Runtime()
+    draft = monk_draft(runtime)
+    draft.update(
+        class_ref=WARLOCK,
+        class_skill_refs=["skill:arcana", "skill:deception"],
+        class_tool_refs=[],
+        equipment_package_ref="equipment_package:warlock_a",
+        base_abilities=dict(ABILITIES),
+        name="Warlock",
+        class_spell_choices=_spell_choices(runtime, 1),
+    )
+    if picks is not None:
+        draft["feature_choices"] = [{
+            "owner": WARLOCK,
+            "feature_id": POOL,
+            "choice_id": CHOICE_ID,
+            "selected_refs": list(picks),
+        }]
+    return runtime, runtime.finalize_character(None, draft)
+
+
 def _plan(
     runtime: Dnd2024Runtime,
     sheet: dict,
@@ -719,6 +743,96 @@ def test_a_level_one_build_can_take_its_invocation() -> None:
     assert record["granted_level"] == 1
     resolver = Dnd2024ClassFeatureResolver(runtime.load_bundle(LOCALE))
     assert "eldritch_mind" in {item.id for item in resolver.features_for(character)}
+
+
+def test_a_level_one_invocation_survives_save_and_reload() -> None:
+    """1 级选的祈唤过 save/load 不能丢：重建只搬建卡槽，池记录被一起漏掉了。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    assert _pool_record(sheet["ruleset_character"])["selected_refs"] == [
+        "feature:eldritch_mind",
+    ]
+
+    for _ in range(2):
+        sheet = runtime.normalize_character_submission(None, sheet)
+    record = _pool_record(sheet["ruleset_character"])
+    assert record["selected_refs"] == ["feature:eldritch_mind"]
+    assert record["granted_level"] == 1
+
+
+def test_a_level_one_pick_survives_level_up_and_reload() -> None:
+    """1 级的祈唤要跟着卡升到 2 级再存读一次，不能一升级就变成打不开的卡。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    preview, choices = _plan(runtime, sheet, picks=[
+        {"ref": "feature:agonizing_blast", "object_ref": "spell:eldritch_blast"},
+        "feature:fiendish_vigor",
+    ])
+    assert preview["ok"] is True, preview["errors"]
+    advanced = runtime.apply_advancement(None, sheet, choices)
+    before = _pool_record(advanced["ruleset_character"])
+    assert len(before["selected_refs"]) == 3
+    assert "feature:eldritch_mind" in before["selected_refs"]
+
+    for _ in range(2):
+        advanced = runtime.normalize_character_submission(None, advanced)
+    after = _pool_record(advanced["ruleset_character"])
+    assert after["selected_refs"] == before["selected_refs"]
+    assert after["granted_level"] == 2
+    resolver = Dnd2024ClassFeatureResolver(runtime.load_bundle(LOCALE))
+    owned = {definition.id for definition in resolver.features_for(advanced["ruleset_character"])}
+    assert {"agonizing_blast", "eldritch_mind", "fiendish_vigor"} <= owned
+
+
+def test_a_first_level_up_replacement_survives_reload() -> None:
+    """2 级换掉 1 级选的那条：重放时换人已折进完整集合，不该再要求"你拥有它"才能换。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    preview, choices = _plan(
+        runtime, sheet,
+        picks=[
+            {"ref": "feature:agonizing_blast", "object_ref": "spell:eldritch_blast"},
+            "feature:fiendish_vigor",
+        ],
+        replace={
+            "drop": "feature:eldritch_mind",
+            "add": {
+                "ref": "feature:eldritch_spear",
+                "object_ref": "spell:eldritch_blast",
+            },
+        },
+    )
+    assert preview["ok"] is True, preview["errors"]
+    advanced = runtime.apply_advancement(None, sheet, choices)
+    before = _pool_record(advanced["ruleset_character"])
+    assert len(before["selected_refs"]) == 3
+    assert "feature:eldritch_mind" not in before["selected_refs"]
+
+    for _ in range(2):
+        advanced = runtime.normalize_character_submission(None, advanced)
+    after = _pool_record(advanced["ruleset_character"])
+    assert after["selected_refs"] == before["selected_refs"]
+    assert "feature:eldritch_mind" not in after["selected_refs"]
+
+
+def test_a_level_one_sheet_cannot_smuggle_a_level_two_option() -> None:
+    """记录搬回来时要照旧按 1 级校验，不能因为"重建"就收下 2 级的祈唤。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    record = _pool_record(sheet["ruleset_character"])
+    record["selected_refs"] = ["feature:agonizing_blast"]
+
+    with pytest.raises(ValueError, match="not available at level 1"):
+        runtime.normalize_character_submission(None, sheet)
+
+
+def test_a_level_one_sheet_without_a_pick_still_saves() -> None:
+    """老 1 级卡没有池记录：重建要容忍，否则本切片之前建的卡全都打不开。"""
+
+    runtime, sheet = _level_one_sheet()
+    for _ in range(2):
+        sheet = runtime.normalize_character_submission(None, sheet)
+    assert (sheet["ruleset_character"]["features"] or {}).get("feature_choices") == []
 
 
 def test_the_builder_offers_the_level_one_slot() -> None:
