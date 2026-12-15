@@ -125,6 +125,7 @@ files = [
     "src/rulesets/dnd2024/encounters/composition.py",
     "src/rulesets/dnd2024/encounters/scene_view.py",
     "src/rulesets/dnd2024/exploration/journey.py",
+    "src/rulesets/dnd2024/exploration/scene_lifecycle.py",
     "src/rulesets/dnd2024/exploration/event_tables.py",
     "src/rulesets/dnd2024/exploration/journey_preview.py",
     "src/rulesets/dnd2024/content/journey_authoring.py",

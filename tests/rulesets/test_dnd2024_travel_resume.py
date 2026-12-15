@@ -83,7 +83,7 @@ def test_continuing_costs_only_the_road_left() -> None:
 
 
 def test_the_second_walk_picks_up_where_the_first_stopped() -> None:
-    """两次 commit_travel：第一次停在半路，第二次从那里续，总时长回到 300。"""
+    """停在半路后只有显式 resume 能续：从停点接着走，总时长回到 300。"""
 
     instance = _instance("u1")
     first = _walk(instance, "mill", _Scripted([0.0, 0.5]))
@@ -91,10 +91,13 @@ def test_the_second_walk_picks_up_where_the_first_stopped() -> None:
     assert _location(instance) == "beacon"
     assert _clock(instance) == 150
 
-    second = ruleset_travel.commit_travel(
+    second = ruleset_travel.commit_resume(
         instance, RUNTIME,
-        _intent("mill", intent_id="travel-2", expected_version=1), _Quiet(),
-        {"network": _line(), "markers": {}},
+        {
+            "intent_id": "travel-resume-2", "type": "travel.resume",
+            "submitted_by": "gm", "actor_id": "player:u1", "expected_version": 1,
+        },
+        _Quiet(), {"network": _line(), "markers": {}},
     )
 
     assert second["ok"], second

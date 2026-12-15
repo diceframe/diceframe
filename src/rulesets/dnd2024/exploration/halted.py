@@ -29,8 +29,57 @@ def _count(raw: Mapping[str, Any], key: str, what: str) -> int:
     return value
 
 
+_TRANSPORTS = frozenset({"foot", "horse"})
+_PACES = frozenset({"slow", "normal", "fast"})
+MAX_SCENE_MINUTES = 1440
+
+
+def current_halt(state: Any) -> dict[str, Any] | None:
+    """The journey's open-or-closed halt record, or ``None``.
+
+    A plain read of the persisted snapshot: it repairs nothing and never
+    materializes a state slot.  Callers read it from ``ruleset_runtime``'s
+    detached copy.
+    """
+
+    if not isinstance(state, Mapping):
+        return None
+    journey = state.get("journey")
+    halt = journey.get("halt") if isinstance(journey, Mapping) else None
+    return dict(halt) if isinstance(halt, Mapping) else None
+
+
+def _transport(raw: Any) -> str:
+    if raw is None or raw == "":
+        return "foot"
+    value = str(raw)
+    if value not in _TRANSPORTS:
+        raise HaltedError("journey halt transport is invalid")
+    return value
+
+
+def _pace(raw: Any) -> str:
+    if raw is None or raw == "":
+        return "normal"
+    value = str(raw)
+    if value not in _PACES:
+        raise HaltedError("journey halt pace is invalid")
+    return value
+
+
+def _scene_minutes(raw: Any) -> int:
+    if raw is None:
+        # Old events predate the field: a halt whose scene cost was never
+        # stored has cost zero, not an invented number.
+        return 0
+    if isinstance(raw, bool) or not isinstance(raw, int) or not 0 <= raw <= MAX_SCENE_MINUTES:
+        raise HaltedError("journey halt scene minutes are invalid")
+    return raw
+
+
 def validate_halt(
     raw: Any, *, limit: int, route: Sequence[str],
+    transport: Any = None, pace: Any = None, scene_minutes: Any = None,
 ) -> dict[str, Any] | None:
     """The halt record, or ``None`` when the walk reached its destination.
 
@@ -38,6 +87,12 @@ def validate_halt(
     half; ``route`` is the planned walk.  A halt past ``limit`` means "stopped
     early and arrived", a halt off ``route`` means the clock and the place
     disagree, and both are refused rather than repaired.
+
+    ``transport`` / ``pace`` / ``scene_minutes`` arrive from the receipt's own
+    top-level fields (old receipts miss them and default to foot / normal / 0).
+    ``scene_minutes`` is the unsettled cost of the scene the party is standing
+    in: the reducer copies it into the halt, and only an explicit resume or a
+    revision closes the scene and zeroes it.
 
     There is no second reason to stop.  A random encounter and a scripted one
     both stop the walk and both arrive here, so the old "hit and halted are
@@ -76,6 +131,9 @@ def validate_halt(
         "walked_minutes": walked,
         "remaining_minutes": left,
         "destination": str(raw.get("destination") or route[-1]),
+        "transport": _transport(transport),
+        "pace": _pace(pace),
+        "scene_minutes": _scene_minutes(scene_minutes),
         "scene": _scene(raw.get("scene")),
     }
     edge = _edge(raw.get("edge"), at_ref=ref, route=route)
@@ -186,4 +244,10 @@ def _edge(raw: Any, *, at_ref: str, route: Sequence[str]) -> dict[str, Any] | No
 validate_halted = validate_halt
 
 
-__all__ = ["HaltedError", "validate_halt", "validate_halted"]
+__all__ = [
+    "HaltedError",
+    "MAX_SCENE_MINUTES",
+    "current_halt",
+    "validate_halt",
+    "validate_halted",
+]

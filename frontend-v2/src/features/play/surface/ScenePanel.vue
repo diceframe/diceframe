@@ -41,6 +41,7 @@ const emit = defineEmits<{
   'lore-click': [name: string]
   'scene-started': []
   'scene-requested': []
+  'scene-resumed': []
 }>()
 
 const { locale, t } = useLocale()
@@ -169,6 +170,7 @@ async function applyAsBackground(item: SceneGalleryItem) {
           :encounter-pending="encounterPending"
           @started="emit('scene-started')"
           @requested="emit('scene-requested')"
+          @resumed="emit('scene-resumed')"
         />
         <TravelPanel
           v-if="gameKey && mapLocations.length"

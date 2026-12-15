@@ -1294,6 +1294,7 @@ export const zhCN = {
   sceneCardBlocked: '超预算，不能开战：{reasons}',
   sceneCardPending: '已有一份待确认的遭遇请求，请在战斗准备里确认。',
   sceneCardStartCombat: '进入战斗',
+  sceneCardResume: '继续旅行',
   sceneCardRequestCheck: '发起检定',
   sceneCardCheckKind: '检定',
   sceneCardCheckChoose: '选择属性或技能',

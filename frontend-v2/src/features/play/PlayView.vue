@@ -1397,6 +1397,7 @@ function onPlayKeydown(event: KeyboardEvent) {
       :run-id="String(game.detail.value?.run_id || '')" :players="game.players.value"
       @scene-started="refreshRulesetGameplay(); game.refresh(true)"
       @scene-requested="game.refresh(true)"
+      @scene-resumed="refreshRulesetGameplay(); game.refresh(true)"
       @close="showScenePanel = false" @open-map="showScenePanel = false; openMap()"
       @open-background="showScenePanel = false; openMapBackgroundEditor()"
       @open-board="openBoardScene" @background-saved="refreshMapAfterBackground"

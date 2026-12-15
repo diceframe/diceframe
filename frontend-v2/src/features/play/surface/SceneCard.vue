@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { MapLocation, RulesetGameplayScene } from '@/api/types'
 import { errorMessage } from '@/api/client'
 import { submitRulesetIntent } from '@/api/rulesets'
+import { resumeTravel } from '@/api/travel'
 import { useLocale } from '@/composables/useLocale'
 import { createManualRollRequest } from '@/features/play/manual-rolls/api'
 import { ABILITY_OPTIONS, SKILL_OPTIONS, type CheckOption } from '@/features/play/manual-rolls/checkOptions'
@@ -35,7 +36,7 @@ const props = withDefaults(defineProps<{
   encounterPending: false,
 })
 
-const emit = defineEmits<{ started: []; requested: [] }>()
+const emit = defineEmits<{ started: []; requested: []; resumed: [] }>()
 
 const { locale, t } = useLocale()
 
@@ -108,6 +109,25 @@ async function startCombat(): Promise<void> {
       encounter_instance_id: `wilderness:${props.scene.occurrence_id}`,
     })
     emit('started')
+  } catch (cause: unknown) {
+    failure.value = errorMessage(cause)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function resumeJourney(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  failure.value = ''
+  notice.value = ''
+  try {
+    const result = await resumeTravel(props.gameKey, {})
+    if (!result.ok) {
+      failure.value = result.error || t('travelFailed')
+      return
+    }
+    emit('resumed')
   } catch (cause: unknown) {
     failure.value = errorMessage(cause)
   } finally {
@@ -230,6 +250,9 @@ async function sendCheck(): Promise<void> {
       </button>
       <button type="button" data-testid="scene-card-request-check" :disabled="busy" @click="openCheck">
         {{ t('sceneCardRequestCheck') }}
+      </button>
+      <button type="button" data-testid="scene-card-resume" :disabled="busy" @click="resumeJourney">
+        {{ t('sceneCardResume') }}
       </button>
     </div>
 
