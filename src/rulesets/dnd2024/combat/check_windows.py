@@ -1855,8 +1855,23 @@ class CombatCheckWindowsMixin:
                 })
         next_decision = decision.get("next_decision")
         if isinstance(next_decision, dict):
+            next_decision = deepcopy(next_decision)
+            held = next_decision.get("damage_event")
+            if isinstance(held, dict):
+                # 后面的命中触发窗口持有同一份伤害：重掷结果（以及记账）必须
+                # 在它提交前写进去，否则 Savage 的重掷会被提交路径丢掉。
+                held["amount"] = int(damage_event["amount"])
+                held["delta"] = -int(damage_event["amount"])
+                if "rolls" in damage_event:
+                    held["rolls"] = list(damage_event["rolls"])
+                for key in (
+                    "damage_rerolls", "damage_reroll_picked",
+                    "damage_reroll_source", "feature_uses",
+                ):
+                    if key in damage_event:
+                        held[key] = deepcopy(damage_event[key])
             events.append({
-                "type": "dnd2024.decision.pending", **deepcopy(next_decision),
+                "type": "dnd2024.decision.pending", **next_decision,
             })
             return events
         target = self._actor_view(instance, combat, str(decision["target_id"]))

@@ -51,7 +51,7 @@ HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 #: ``extra_damage`` 的 ``type`` 是法术 ``damage_type`` 在归一那一刻的副本，结算里
 #: **没有读者**：额外那一段并进同一棵伤害树，抗性/免疫按整棵树一个类型定价
-#: （见 `triggered_spells._triggered_spell_events`）。留着是因为效应项要能自述
+#: （见 `hit_triggers._hit_trigger_spell_damage`）。留着是因为效应项要能自述
 #: "这段是什么伤害"；真出现额外段与本体不同型的法术，该拆第二个伤害事件，不是
 #: 在这里给 readers 加分支。
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
@@ -324,6 +324,12 @@ ORDER_RAGE = (
 ORDER_INNATE_SORCERY = (
     "type", "target_id", "condition", "source_actor_id", "paid_with",
     "expires_at_minute",
+)
+
+#: 命中触发窗口的特性条件（S0-HT1）：`duration` 在 `source_actor_id` 之前，
+#: `feature_id` 排最后（与施放侧相反，与 ORDER_PLAIN 同形再加来源特性）。
+ORDER_HIT_TRIGGER = (
+    "type", "target_id", "condition", "duration", "source_actor_id", "feature_id",
 )
 
 #: Smite of Protection：触发法术与"半掩蔽"三项都排在 `feature_id` 之后。
@@ -873,9 +879,7 @@ def normalize_outcome_row(row: dict[str, Any]) -> list[dict[str, Any]]:
 SPELL_CASTING_SECTIONS: dict[str, frozenset[str]] = {
     # S0-SP10：`cast_dash` 是"施放当刻顺带做一次 Dash"，属于施放程序而不是
     # 效应：它不落在任何目标身上，也不占效应项（Expeditious Retreat 的第一句）。
-    # F34c：`pact_weapon_only`（Eldritch Smite）回答"什么时候能放"——只在
-    # 契约武器命中后——同样不是落在目标身上的载荷，所以归 procedure。
-    "procedure": frozenset({"mode", "trigger", "cast_dash", "pact_weapon_only"}),
+    "procedure": frozenset({"mode", "trigger", "cast_dash"}),
     "targeting": frozenset({"range", "target_count", "repeat_targets"}),
     "upcast": frozenset({
         "upcast_damage", "upcast_target_count", "upcast_healing",
@@ -911,11 +915,6 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "healing", "add_spell_ability",
     "temp_hp",
     "condition", "condition_duration", "condition_on_success",
-    # F34c：Eldritch Smite 的"可以把 Huge 或更小的目标打倒地"。两个键只改
-    # 条件那一项（是否施加、对多大的目标施加），由命中触发尾段直接读
-    # `effect`，不往 item 上贴：贴成 item 维度会让同一次法术的伤害项也被
-    # 体型 gate 掉，那是把"不倒地"写成"不打伤害"。
-    "condition_optional", "condition_size_at_most",
     "ends_on",
     "removes_conditions",
     "push",

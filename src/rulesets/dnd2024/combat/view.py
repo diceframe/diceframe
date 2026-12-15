@@ -5,8 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
-from .invocation_effects import free_cast_scope, hit_spell_window_open, spell_slot_route
-from .triggered_spells import free_cast_resource
+from .invocation_effects import free_cast_scope, spell_slot_route
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
@@ -36,7 +35,7 @@ from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_SPELL_CLASS,
     fly_speed_from,
 )
-from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
+from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_caster, spellcasting_projection
 
 from . import statblock
 from .area_settlement import anchored_on_target
@@ -982,13 +981,13 @@ class CombatViewMixin:
             "consecrations_supported": False,
         }
 
-    def _spell_statuses(self, instance, actor, economy, trigger=None, *, is_current=True):
+    def _spell_statuses(self, instance, actor, economy, *, is_current=True):
         """Known spells remain visible even when no cast is currently legal."""
         if actor["kind"] not in {"player", "companion"}:
             return []
         available = {
             row["spell_ref"]
-            for row in self._available_spells(instance, actor, economy, trigger)
+            for row in self._available_spells(instance, actor, economy)
         }
         statuses = []
         for ref in actor["spell_refs"]:
@@ -1005,10 +1004,8 @@ class CombatViewMixin:
                 reason = "raging"
             elif shape_of(effect).window is Window.ON_BEING_HIT:
                 reason = "requires_being_hit"
-            elif shape_of(effect).window is Window.ON_HIT and not trigger:
+            elif shape_of(effect).window is Window.ON_HIT:
                 reason = "requires_melee_hit"
-            elif trigger and shape_of(effect).window is not Window.ON_HIT:
-                reason = "finish_melee_hit"
             elif ref not in available:
                 cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
                 reason = "action_spent" if not slot_available(economy, cost) else "slot_already_spent" if economy.get("slot_spell_cast") else "no_spell_slot"
@@ -1303,7 +1300,6 @@ class CombatViewMixin:
 
     def _available_spells(
         self, instance: Any, actor: dict[str, Any], economy: dict[str, Any],
-        trigger: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         if actor["kind"] not in {"player", "companion"}:
             return []
@@ -1316,10 +1312,11 @@ class CombatViewMixin:
             effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
             if spell is None or effect is None:
                 continue
-            # 窗口判据（含 F34c 的契约武器限定）走共享判据；区域/分辨率另问形状。
-            if not hit_spell_window_open(effect, trigger):
-                continue
+            # 只有 CAST 窗口的法术能经 cast_spell 直施；ON_HIT 与 ON_BEING_HIT
+            # 各自只在自己的窗口（命中触发 / 受击反应）里出现。
             shape = shape_of(effect)
+            if shape.window is not Window.CAST:
+                continue
             cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
             if not slot_available(economy, cost):
                 continue
@@ -1409,8 +1406,6 @@ class CombatViewMixin:
                     row["range_base"] = int(effect["range"])
                 if effect.get("resist_choice"):
                     row["resist_choice"] = list(effect["resist_choice"])
-                if shape.window is Window.ON_HIT:
-                    row["trigger_target_id"] = trigger["target_id"]
                 if shape.resolution is Resolution.ATTACK:
                     # Lucky is a feat resource, so it never appears in the
                     # actor's class-resource rows; ask the same authoritative

@@ -3685,12 +3685,16 @@ validate → resolve → events → reducer
 
 not “the AI said the monster dealt 8 damage, so subtract 8.”
 
-`combat/triggered_spells.py` owns spells added after a melee hit. `divine_smite`
-uses a `melee_hit_spell` decision in the existing `pending_decisions` state:
-the attack and base damage are rolled once; the server owns the target, critical,
-and damage context. Casting or declining commits the damage and applicable
+`combat/hit_triggers.py` owns the unified post-hit trigger window (the
+`hit_trigger` decision; `combat/hit_trigger_candidates.py` builds its candidates
+from declarative feature triggers and from `Window.ON_HIT` spells such as
+`divine_smite`): a hit may pick several triggers in sequence, recomputing the
+remaining rows and effective costs after each pick, and only `done` commits the
+hit atomically. The attack and base damage are rolled once; the server owns the
+target, critical, and damage context. The commit lands the damage and applicable
 bonus action, spell slot or class use in one EventBatch, with one concentration
-check for the attack's combined damage. Automation never answers a human's decision.
+check for the attack's combined damage. `combat/triggered_spells.py` keeps the
+spell-trigger cost and settlement fragment. Automation never answers a human's decision.
 Feature/rest catalogs declare the level-two `paladins_smite` grant, one free use,
 and Long Rest recovery. Lorebooks and LLMs cannot grant it. Combat spell projections
 report unavailable reasons rather than hiding prepared spells with no legal cast.
@@ -3759,9 +3763,9 @@ Attack add-ons register in `features/attack_declarations.py`. New intents select
 `stunning_strike`, `quivering_palm`, or `hurl_through_hell`. The registry validates IDs
 and intent surfaces without changing rule timing: Sacred Weapon affects the current roll,
 while Stunning Strike spends Focus after a hit. Legacy flags remain accepted as compatibility
-inputs, but cannot be mixed with the ID array. Hit-spell decisions still read declarations from
-`attack_hit_triggers` on held damage. This field is absent from committed damage events
-and non-GM decision projections.
+inputs, but cannot be mixed with the ID array. The hit-trigger window's commit and hit settlement
+still read declarations from `attack_hit_triggers` on held damage. This field is absent from
+committed damage events and non-GM decision projections.
 
 ---
 

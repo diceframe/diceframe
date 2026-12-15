@@ -19,10 +19,9 @@ coverage is computed, not written down.  Three inputs, one output:
 - ``spell_effects`` in the combat catalog -- what the engine can resolve;
 - the gap ledger -- which bucket a missing spell belongs to, hence its phase.
 
-A class feature may also grant a "spell" that is not one of the 339 (Eldritch
-Smite is an invocation): its `spell_effects` row is legitimate and its id is
-read from the feature's ``always_prepared`` declaration, so the reverse-drift
-check keeps meaning "someone renamed an id in one place".
+S0-HT1 removed the one synthesized feature spell (Eldritch Smite is now a
+declarative hit trigger), so ``spell_effects`` is exactly a subset of the 339
+catalog spells.
 
 Run it plain for the report, ``--json`` for machines, ``--check`` to fail a build
 that lost coverage.  The check is a ratchet, like the file-size one: adding
@@ -46,10 +45,6 @@ SPELL_CATALOG = (
 COMBAT_CATALOG = (
     ROOT / "templates/rulesets/dnd2024_srd/content/combat_catalogs/srd_combat_core.json"
 )
-FEATURE_CATALOG = (
-    ROOT / "templates/rulesets/dnd2024_srd/content/class_feature_catalogs"
-    "/srd_class_features.json"
-)
 GAP_LEDGER = (
     ROOT / "templates/rulesets/dnd2024_srd/content/spell_catalogs/spell_gap.json"
 )
@@ -59,7 +54,8 @@ GAP_LEDGER = (
 #: 每加一条法术，验收时**必须**跟着抬一次（`S0SP_PLAN.md` §3）。建脚本时写的是
 #: 62，之后 SP5/SP7/SP8/SP9 四片都没抬，于是这个棘轮在 72 条实现上仍然只要求
 #: 62 ——丢 10 条也不会红。S0-SP10 一次补齐到 75，之后随各片落地逐次上调。
-BASELINE_EFFECTS = 78
+#: S0-HT1 去掉被法术化的 Eldritch Smite（不是法术），78 → 77。
+BASELINE_EFFECTS = 77
 
 #: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
 #: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的
@@ -135,25 +131,6 @@ def _load_spells() -> list[Spell]:
 def _load_effects() -> set[str]:
     data = json.loads(COMBAT_CATALOG.read_text(encoding="utf-8"))
     return set(data.get("spell_effects") or {})
-
-
-def _load_feature_spell_ids() -> set[str]:
-    """Spell ids class features grant that the spell catalog does not carry.
-
-    Same declaration the engine reads (`always_prepared`, ``"<level>:spell:<id>"``).
-    Only the ids *outside* the catalog matter here; the rest are ordinary grants.
-    """
-
-    data = json.loads(FEATURE_CATALOG.read_text(encoding="utf-8"))
-    ids: set[str] = set()
-    for klass in (data.get("classes") or {}).values():
-        for feature in klass.get("features") or ():
-            parameters = feature.get("parameters") or {}
-            for declared in parameters.get("always_prepared") or ():
-                parts = str(declared).split(":")
-                if len(parts) == 3 and parts[1] == "spell" and parts[2]:
-                    ids.add(parts[2])
-    return ids
 
 
 def _primitives(values: Any, where: str) -> tuple[str, ...]:
@@ -249,9 +226,7 @@ def build_report() -> dict[str, Any]:
     # 账本里的 id 必须都在目录里；否则账本与目录已经漂移，覆盖率会算错。
     stray = sorted(set(ledger.bucket_of) - catalog_ids)
 
-    # 特性授予的"法术"（Eldritch Smite）不是目录法术，但它的效果是真实的实现；
-    # 不并进来，反向漂移检查会把它误报成"有人改了 id 却只改了一处"。
-    known = catalog_ids | _load_feature_spell_ids()
+    known = catalog_ids
     if stray:
         raise SystemExit(
             "spell gap ledger names spells the catalog does not have: "

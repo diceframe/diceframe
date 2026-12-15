@@ -243,11 +243,6 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "extra_damage", "extra_damage_creature_types", "upcast_damage",
             "condition", "condition_duration", "save_repeat", "save_repeat_at",
             "target_creature_types",
-            # F34c（Eldritch Smite）：这三个键只有命中触发的伤害法术才成立。
-            # 前两个只改条件那一项（是否施加、对多大的目标施加），由
-            # `triggered_spells` 的尾段在伤害之后读；`pact_weapon_only` 是
-            # 施放窗口的限定（只在契约武器命中后），`_available_spells` 读它。
-            "condition_optional", "condition_size_at_most", "pact_weapon_only",
             # Shining Smite 是"命中触发 + 专注"：触发窗口说的是*什么时候*
             # 结算，专注说的是*之后还活多久*，两者不冲突。
             "concentration",

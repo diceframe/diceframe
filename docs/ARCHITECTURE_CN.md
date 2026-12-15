@@ -3623,10 +3623,13 @@ validate → resolve → events → reducer
 
 而不是“AI 说怪物打了 8 点，所以扣 8”。
 
-近战命中后追加的法术由 `combat/triggered_spells.py` 负责。`divine_smite`
-使用既有 `pending_decisions` 的 `melee_hit_spell` 决策：攻击检定与基础伤害骰只掷一次，
-目标、重击与基础伤害均来自服务端；追加施法或放弃后，在同一 EventBatch 内提交伤害、
-附赠动作及法术位/职业次数，并按本次攻击的总伤害只做一次专注检定。真人决策不会由自动回合代替。
+命中后触发的统一窗口由 `combat/hit_triggers.py` 负责（`hit_trigger` 决策，候选在
+`combat/hit_trigger_candidates.py` 由特性声明与 `Window.ON_HIT` 法术共同提供）：窗内可依次
+选多个触发（声明式特性触发或 `divine_smite` 这类真正是法术的触发），每次选择后重算剩余
+候选与有效成本，直到 `done` 才原子提交。攻击检定与基础伤害骰只掷一次，目标、重击与基础
+伤害均来自服务端；提交时在同一 EventBatch 内落地伤害、附赠动作及法术位/职业次数，并按本次
+攻击的总伤害只做一次专注检定。`combat/triggered_spells.py` 保留法术触发的成本/结算片段。
+真人决策不会由自动回合代替。
 `paladins_smite` 的二级授予、固定一次免费使用及长休恢复由 feature/rest catalogs 声明；
 资料册或 LLM 不授予此能力。已准备法术的战斗投影会报告不可用原因，不再因暂时无合法施法动作而消失。
 怪物与 NPC 档案可选 `creature_type` 使用 canonical 类型；遭遇实例保留该字段，至圣斩对
@@ -3678,7 +3681,7 @@ validate → resolve → events → reducer
 `brutal_strike`、`stunning_strike`、`quivering_palm` 和 `hurl_through_hell`。
 注册表校验 ID 和入口，但不改变各选项的规则时机；例如神圣武器影响本次掷骰，
 震慑打击在命中后扣 Focus。旧布尔字段只作为兼容输入，不得与 ID 数组混用。
-命中法术决策继续从暂存伤害的 `attack_hit_triggers` 读取声明；该字段不进入
+命中触发窗口的提交与命中结算继续从暂存伤害的 `attack_hit_triggers` 读取声明；该字段不进入
 最终伤害事件或非 GM 的决策投影。
 
 ---

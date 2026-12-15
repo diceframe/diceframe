@@ -104,6 +104,7 @@
     "eldritch_invocations": "Eldritch Invocations",
     "eldritch_master": "Eldritch Master",
     "eldritch_smite": "Eldritch Smite",
+    "lifedrinker": "Lifedrinker",
     "elemental_affinity": "Elemental Affinity",
     "elemental_fury": "Elemental Fury",
     "elusive": "Elusive",
@@ -3313,15 +3314,28 @@
             "invocation_requires_invocations": [
               "feature:pact_of_the_blade"
             ],
-            "always_prepared": [
-              "5:spell:eldritch_smite"
+            "damage_dice": "1d8",
+            "damage_types": [
+              "force"
             ],
-            "spell_casting_time": "Bonus Action, which you take immediately after hitting a creature with your Pact Weapon",
-            "spell_level": 1,
-            "spell_school": "evocation",
-            "spell_range": "Self",
-            "spell_components": [],
-            "spell_duration": "Instantaneous"
+            "once_per_turn": true,
+            "attack_kinds": [
+              "pact_weapon"
+            ],
+            "hit_trigger_cost": {
+              "resources": [
+                {
+                  "spell_slot": "choice"
+                }
+              ]
+            },
+            "damage_dice_per_slot_level": "1d8",
+            "hit_trigger_condition": {
+              "condition": "prone",
+              "optional": true,
+              "size_at_most": "huge",
+              "duration": "until_stand"
+            }
           }
         },
         {
@@ -3346,8 +3360,36 @@
             "attack_kinds": [
               "pact_weapon"
             ],
-            "hit_choice_mode": "window",
-            "hit_choice_heal": {
+            "hit_trigger_heal": {
+              "die": "hit_die",
+              "add_ability": "con",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "id": "lifedrinker",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 9,
+          "source_ref": "srd-5.2.1:p73:lifedrinker",
+          "summary": "Prerequisite: Level 9+ Warlock, Pact of the Blade Invocation. Once per turn when you hit a creature with your pact weapon, you can deal an extra 1d6 Necrotic, Psychic, or Radiant damage (your choice) to the creature, and you can expend one of your Hit Point Dice to roll it and regain a number of Hit Points equal to the roll plus your Constitution modifier (minimum of 1 Hit Point).",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "invocation_requires_invocations": [
+              "feature:pact_of_the_blade"
+            ],
+            "damage_dice": "1d6",
+            "damage_types": [
+              "necrotic",
+              "psychic",
+              "radiant"
+            ],
+            "once_per_turn": true,
+            "attack_kinds": [
+              "pact_weapon"
+            ],
+            "hit_trigger_heal": {
               "die": "hit_die",
               "add_ability": "con",
               "minimum": 1
@@ -3796,7 +3838,11 @@
             "once_per_turn": true,
             "attack_kinds": [
               "weapon"
-            ]
+            ],
+            "hit_trigger_upgrade": {
+              "feature": "improved_blessed_strikes",
+              "parameter": "divine_strike_dice"
+            }
           }
         },
         {
@@ -4027,7 +4073,11 @@
             "attack_kinds": [
               "weapon",
               "beast_form"
-            ]
+            ],
+            "hit_trigger_upgrade": {
+              "feature": "improved_elemental_fury",
+              "parameter": "primal_strike_dice"
+            }
           }
         },
         {

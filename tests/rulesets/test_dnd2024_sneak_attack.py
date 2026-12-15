@@ -17,7 +17,7 @@ import pytest
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
 from src.rulesets.dnd2024.combat.reaction_spells import HIT_REACTION_DECISION
-from src.rulesets.dnd2024.combat.triggered_spells import HIT_SPELL_DECISION
+from src.rulesets.dnd2024.combat.hit_triggers import HIT_TRIGGER_DECISION
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from dnd2024_monk_common import SequenceRng, advance, monk_instance, with_equipment
@@ -606,7 +606,7 @@ def test_divine_smite_decline_and_cast_both_keep_sneak_attack_once(mode: str) ->
     pending = next(
         event for event in events if event["type"] == "dnd2024.decision.pending"
     )
-    assert pending["kind"] == HIT_SPELL_DECISION
+    assert pending["kind"] == HIT_TRIGGER_DECISION
     assert pending["damage_event"]["amount"] == 4 + 3 + 5
     hp_before = _actor_hp(instance, "enemy:goblin-1")
 
@@ -616,17 +616,19 @@ def test_divine_smite_decline_and_cast_both_keep_sneak_attack_once(mode: str) ->
             "type": "decision.resolve",
             "expected_version": ruleset_runtime.state(instance)["version"],
             "submitted_by": "gm", "decision_id": pending["decision_id"],
-            "option": "decline",
+            "option": "done",
         })
         assert _actor_hp(instance, "enemy:goblin-1") == hp_before - (4 + 3 + 5)
     else:
         events = _apply(engine, instance, {
             "intent_id": "smite-cast",
-            "type": "cast_spell",
+            "type": "decision.resolve",
             "expected_version": ruleset_runtime.state(instance)["version"],
-            "submitted_by": "gm", "actor_id": "player:gm",
-            "spell_ref": "spell:divine_smite", "target_id": "enemy:goblin-1",
-            "slot_level": 1,
+            "submitted_by": "gm", "decision_id": pending["decision_id"],
+            "option": "choice",
+            "trigger": {
+                "trigger_id": "spell:divine_smite", "slot_level": 1,
+            },
         }, rolls=[3, 4])
         radiant = next(
             event for event in events if event.get("damage_type") == "radiant"

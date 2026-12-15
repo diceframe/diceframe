@@ -981,7 +981,7 @@ def test_matrix_21_a_refused_cast_spends_nothing_and_a_cast_is_never_refunded(
 def test_matrix_22_one_cast_uses_exactly_one_free_source(
     runtime: Dnd2024Runtime,
 ) -> None:
-    from src.rulesets.dnd2024.combat.triggered_spells import free_cast_resource
+    from src.rulesets.dnd2024.spells.casting import free_cast_resource
 
     engine, instance = _combat_wizard(runtime, 20)
     character = _player(instance)

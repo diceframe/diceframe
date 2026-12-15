@@ -53,8 +53,7 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .readiness import required_encounter_player_ids
-from .hit_choices import HIT_CHOICE_DECISION
-from .triggered_spells import HIT_SPELL_DECISION, hit_spell_decision
+from .hit_triggers import HIT_TRIGGER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .visibility import public_pending_decisions
 
@@ -87,15 +86,13 @@ class CombatAvailabilityMixin:
         def _automatic_hit_reaction(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
         ) -> dict[str, Any] | None: ...
-        def _automatic_hit_spell(self, instance, combat, decision, version): ...
-        def _automatic_hit_choice(
+        def _automatic_hit_trigger(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
             version: int,
         ) -> dict[str, Any] | None: ...
         def _available_attacks(self, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _available_spells(
             self, instance: Any, actor: dict[str, Any], economy: dict[str, Any],
-            trigger: dict[str, Any] | None = None,
         ) -> list[dict[str, Any]]: ...
         def _canonical_actor(self, instance: Any, actor: dict[str, Any]) -> dict[str, Any]: ...
         def _class_resource_current(self, character: dict[str, Any], resource_id: str) -> int: ...
@@ -384,7 +381,7 @@ class CombatAvailabilityMixin:
             gm_pending = [
                 item for item in combat.get("pending_decisions", [])
                 if item.get("assigned_to") == actor_id
-                and item.get("kind") not in {HIT_SPELL_DECISION, HIT_REACTION_DECISION}
+                and item.get("kind") not in {HIT_TRIGGER_DECISION, HIT_REACTION_DECISION}
             ]
             if gm_pending:
                 return [*communication, {
@@ -404,19 +401,8 @@ class CombatAvailabilityMixin:
             if item.get("assigned_to") == actor_id
         ]
         if pending:
-            if pending[0].get("kind") == HIT_SPELL_DECISION:
-                spells = self._available_spells(
-                    instance, self._actor_view(instance, combat, current),
-                    combat.get("economy", {}), pending[0],
-                )
-                return [*communication, {"type": "decision.resolve", "expected_version": version,
-                        "decisions": public_pending_decisions(
-                            pending, viewer_id=actor_id, viewer_is_gm=viewer_is_gm,
-                        )}, *([{
-                            "type": "cast_spell", "actor_id": current, "expected_version": version,
-                            "spells": [row for row in spells if row["mode"] == "triggered_damage"],
-                            "targets": self._all_targets(instance, combat),
-                        }] if any(row["mode"] == "triggered_damage" for row in spells) else [])]
+            # 命中触发窗口（hit_trigger）与其它待决窗口一样经 decision.resolve
+            # 结算：候选与成本都在决策的公开投影里，不再另附 cast_spell 动作。
             return [*communication, {
                 "type": "decision.resolve", "label": "Resolve reaction",
                 "expected_version": version,
@@ -642,9 +628,7 @@ class CombatAvailabilityMixin:
                     if blocked:
                         entry["unavailable_choice_ids"] = blocked
                 actions.append(entry)
-        spells = self._available_spells(
-            instance, actor, economy, hit_spell_decision(combat, current),
-        )
+        spells = self._available_spells(instance, actor, economy)
         # 当前标记与"能不能转移"由服务端给出：客户端不该自己从专注里推断
         # "这个目标归零了没有"。这条入口不能跟着 ``spells`` 一起消失：免费
         # 次数与法术位都花光之后，转移标记仍是一次合法提交，而过去只有在
@@ -1137,10 +1121,8 @@ class CombatAvailabilityMixin:
         pending = list(combat.get("pending_decisions") or [])
         if pending:
             decision = pending[0]
-            if decision.get("kind") == HIT_SPELL_DECISION:
-                return self._automatic_hit_spell(instance, combat, decision, version)
-            if decision.get("kind") == HIT_CHOICE_DECISION:
-                return self._automatic_hit_choice(instance, combat, decision, version)
+            if decision.get("kind") == HIT_TRIGGER_DECISION:
+                return self._automatic_hit_trigger(instance, combat, decision, version)
             if decision.get("kind") == HIT_REACTION_DECISION:
                 return self._automatic_hit_reaction(instance, combat, decision, version)
             if decision.get("kind") == CHECK_WINDOW_DECISION:

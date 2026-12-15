@@ -1231,14 +1231,18 @@ def test_a_pending_damage_window_keeps_its_follow_up_through_a_save_load(
     assert damage_decision["kind"] == "damage_window"
 
     follow_up = {
-        "decision_id": "melee-hit:follow-up",
-        "kind": "melee_hit_spell",
+        "decision_id": "hit-trigger:follow-up:0",
+        "kind": "hit_trigger",
         "actor_id": "player:gm",
         "target_id": "enemy:goblin-1",
         "assigned_to": "gm",
-        "options": ["decline"],
+        "options": ["choice", "done"],
         "damage_event": deepcopy(damage_decision["damage_event"]),
         "critical": False,
+        "picks": [],
+        "triggers": [],
+        "intent_id": "damage-window:follow-up",
+        "attack": {"weapon": {}},
     }
     _state(instance)["combat"]["pending_decisions"][0]["next_decision"] = deepcopy(follow_up)
 
@@ -1268,7 +1272,7 @@ def test_a_pending_damage_window_keeps_its_follow_up_through_a_save_load(
     assert "dnd2024.class_resource.spent" not in [event["type"] for event in events]
     assert "resource.changed" not in [event["type"] for event in events]
     chained = _pending(restored)[0]
-    assert chained["kind"] == "melee_hit_spell"
+    assert chained["kind"] == "hit_trigger"
     assert chained["decision_id"] == follow_up["decision_id"]
 
 

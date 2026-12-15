@@ -170,7 +170,6 @@ class CombatSpellResolutionMixin:
         def _sundering_bonus(
             self, target: dict[str, Any], actor_id: str,
         ) -> tuple[int, str]: ...
-        def _triggered_spell_events(self, instance, combat, intent, rng): ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
         spells: Dnd2024SpellCatalog
@@ -741,7 +740,11 @@ class CombatSpellResolutionMixin:
         # 所以这里读表而不是比字符串：分派错了不会"落到下一个分支"。
         shape = shape_of(effect)
         if shape.window is Window.ON_HIT:
-            return self._triggered_spell_events(instance, combat, intent, rng)
+            # ON_HIT 法术只能在命中触发窗口里选（`combat/hit_triggers.py`），
+            # 不走直施路径；校验层已拒绝，这里是 fail closed 的最后一道。
+            raise CombatIntentError(
+                "triggered spells are chosen in the hit trigger window"
+            )
         if intent.get("retarget_mark"):
             # 转移标记不是再施一次法：它是同一个法术实例换了个目标，所以
             # 不扣任何施法资源，也不重置剩余时长。

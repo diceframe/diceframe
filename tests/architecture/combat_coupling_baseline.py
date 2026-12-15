@@ -81,8 +81,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     # S0-F34c: Eldritch Smite 的 Prone 是可选，选不选只能由意图声明；读取点
     # 与 `spell_push_ft` 同一形状（结算 + 校验）。等 GAP-43 把法术意图键迁到
     # 声明层时一起搬。
-    DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "intent_switch", "spell_apply_condition"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "spell_apply_condition"),
     # ``origin`` 是一个战场坐标，不是特性词汇：守护它的 capability 校验必须读
     # 这个字段才能判距离。登记在此而不是让 validation 去猜目标。
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "origin"),
@@ -150,7 +148,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     # GAP-43 D: re-key existing reads moved with martial actions.
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "feature_literal", "feature_value:rage"),
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "feature_literal", "has_feature:radiant_strikes"),
-    DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "intent_switch", "rider_damage_type"),
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "intent_switch", "unarmed_damage_type"),
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "kind_branch", "cunning_strike"),
@@ -299,10 +296,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/support_actions.py", "feature_literal", "feature_value:bardic_inspiration"),
     DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "feature_literal", "feature_value:smite_of_protection"),
     DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "feature_literal", "has_feature:smite_of_protection"),
-    DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "intent_switch", "actor_id"),
-    DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "intent_switch", "intent_id"),
-    DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "intent_switch", "slot_level"),
-    DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "intent_switch", "spell_ref"),
     # 4.3（validation.py → 五个 validation_* mixin）：同一条读取按新路径改登记，
     # 条目 85 → 101。多出的 16 条不是新增读取：11 个 intent key 因为方法分居
     # 两个模块，按文件登记时在新边界两侧各记一次（actor_id / condition / mode /
@@ -371,7 +364,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "reckless_attack"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "resist_type"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "retarget_mark"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "rider_damage_type"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "rider_move"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "ritual"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "second_target_id"),
