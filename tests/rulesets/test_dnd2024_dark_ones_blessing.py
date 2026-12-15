@@ -20,6 +20,7 @@ from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 from dnd2024_monk_common import (
     SequenceRng,
+    addressed_weapon_ref,
     advancement_choices,
     goblin,
     monk_draft,
@@ -139,7 +140,8 @@ def attack(
         "intent_id": intent_id, "type": "attack",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": submitter(actor_id), "actor_id": actor_id,
-        "target_id": target_id, "weapon_ref": weapon,
+        "target_id": target_id,
+        "weapon_ref": addressed_weapon_ref(instance, actor_id, weapon),
     }, SequenceRng(list(rolls)))
     assert resolved["ok"], resolved
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"]
@@ -875,7 +877,8 @@ def test_the_trigger_consumes_no_dice() -> None:
             "intent_id": f"attack:{sheet}", "type": "attack",
             "expected_version": ruleset_runtime.state(instance)["version"],
             "submitted_by": "gm", "actor_id": "player:gm",
-            "target_id": "enemy:goblin-1", "weapon_ref": "item:dagger",
+            "target_id": "enemy:goblin-1",
+            "weapon_ref": addressed_weapon_ref(instance, "player:gm", "item:dagger"),
         }, rng)
         assert resolved["ok"], resolved
         draws.append(rng.draws)

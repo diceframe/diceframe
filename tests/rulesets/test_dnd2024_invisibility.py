@@ -17,6 +17,7 @@ from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 from dnd2024_monk_common import (
     SequenceRng,
+    addressed_weapon_ref,
     advancement_choices,
     goblin,
     monk_draft,
@@ -183,7 +184,7 @@ def attack(engine, instance, *, actor_id: str, target_id: str, weapon=None, atta
         "actor_id": actor_id, "target_id": target_id,
     }
     if weapon:
-        request["weapon_ref"] = weapon
+        request["weapon_ref"] = addressed_weapon_ref(instance, actor_id, weapon)
     if attack_id:
         request["attack_id"] = attack_id
     return resolve(engine, instance, request, rolls)

@@ -7,8 +7,15 @@ from typing import TYPE_CHECKING, Any
 from src.engine.modules import ruleset_runtime
 
 from ..character.builder import ability_modifier
-from ..character.attunement import owned_ref_counts
 from ..character.derivation import proficiency_bonus
+from ..character.item_targets import (
+    ItemTargetError,
+    canonical_equipment_items,
+    item_definition_id,
+    resolve_item_target_in,
+    split_target,
+    target_for_instance,
+)
 from ..features.attack_declarations import (
     PACT_OF_THE_BLADE,
     PACT_WEAPON_DAMAGE_KEY,
@@ -52,6 +59,8 @@ from .primitives import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    from src.rulesets.bundle import LoadedRulesetBundle
 
     from ..features.resolver import Dnd2024ClassFeatureResolver
 
@@ -252,6 +261,7 @@ class CombatOngoingEffectsMixin:
     if TYPE_CHECKING:
         # Implemented by the shared combat authority and view mixins.
         features: Dnd2024ClassFeatureResolver
+        bundle: LoadedRulesetBundle
         catalog: Any
         _logical_minutes: Callable[[Any], int]
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
@@ -999,13 +1009,14 @@ class CombatOngoingEffectsMixin:
     # convenience, and a client that submits a ref it was never offered must be
     # refused for the same reason the panel hid it.
 
-    def _bondable_refs(self, instance: Any, actor: dict[str, Any]) -> list[str]:
-        """Every ref this actor may bond right now, in equipment order.
+    def _bondable_instances(
+        self, instance: Any, actor: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Every equipped melee weapon instance this actor may bond right now.
 
-        A pact weapon is a Simple or Martial *Melee* weapon the character owns
-        exactly once.  The last clause is attunement's boundary, not a new one:
-        the live layer cannot tell two copies of one ref apart, so a character
-        holding two longswords may bond neither.
+        A pact weapon is a Simple or Martial *Melee* weapon the character has
+        equipped.  Two copies of the same weapon are two distinct options;
+        the other qualification rules stay server-side.
         """
 
         kind, raw_id = _actor_kind(str(actor["actor_id"]))
@@ -1013,66 +1024,102 @@ class CombatOngoingEffectsMixin:
             return []
         sheet = instance.get_character_sheet(raw_id)
         canonical = _canonical(sheet)
-        counts = owned_ref_counts(sheet)
-        refs: list[str] = []
-        for raw in (canonical.get("equipment") or {}).get("item_refs") or []:
-            ref = str(raw)
-            weapon = self.catalog.weapons.get(ref.removeprefix("item:"))
+        options: list[dict[str, Any]] = []
+        for entry in canonical_equipment_items(canonical):
+            ref = str(entry.get("item_ref") or "")
+            item_id = item_definition_id(ref)
+            weapon = self.catalog.weapons.get(item_id)
             if weapon is None or bool(weapon.get("ranged")):
                 continue
             if str(weapon.get("category") or "") not in {"simple", "martial"}:
                 continue
-            if int(counts.get(ref, 0) or 0) != 1:
-                continue
-            refs.append(ref)
-        return refs
+            instance_id = str(entry.get("instance_id") or "")
+            item = self.bundle.get("item", item_id) or {}
+            options.append({
+                "item_ref": ref,
+                "instance_id": instance_id,
+                "item_target": (
+                    target_for_instance(ref, instance_id) if instance_id else ref
+                ),
+                "name": str(item.get("name") or weapon.get("name") or ref),
+            })
+        return options
+
+    def _resolve_pact_bind(
+        self, payload_field: str, instance: Any, actor: dict[str, Any],
+        intent: dict[str, Any],
+    ) -> tuple[str, str, str]:
+        raw = str(intent.get(payload_field) or "")
+        if not raw.startswith("item:"):
+            return "", "", "a pact weapon must be a simple or martial weapon"
+        try:
+            base, _embedded = split_target(raw)
+        except ItemTargetError as exc:
+            return "", "", str(exc)
+        weapon = self.catalog.weapons.get(item_definition_id(base))
+        if weapon is None:
+            return "", "", "a pact weapon must be a simple or martial weapon"
+        if bool(weapon.get("ranged")):
+            return "", "", "a pact weapon must be a melee weapon"
+        if str(weapon.get("category") or "") not in {"simple", "martial"}:
+            return "", "", "a pact weapon must be a simple or martial weapon"
+        kind, raw_id = _actor_kind(str(actor["actor_id"]))
+        if kind != "player" or raw_id not in (getattr(instance, "players", {}) or {}):
+            return "", "", "a pact weapon must be a weapon you own"
+        sheet = instance.get_character_sheet(raw_id)
+        items = canonical_equipment_items(_canonical(sheet))
+        entries = [
+            {
+                "instance_id": entry.get("instance_id"),
+                "item_ref": str(entry.get("item_ref") or ""),
+            }
+            for entry in items
+        ]
+        try:
+            resolved = resolve_item_target_in(entries, raw)
+        except ItemTargetError as exc:
+            return "", "", str(exc)
+        if resolved is None:
+            return "", "", "the pact weapon is not in your equipment"
+        return (
+            str(resolved.get("instance_id") or ""),
+            str(resolved.get("item_ref") or ""),
+            "",
+        )
 
     def _validate_pact_weapon_bind(
         self, payload_field: str, instance: Any, actor: dict[str, Any],
         intent: dict[str, Any],
     ) -> str:
-        """Why this weapon cannot become the pact weapon, or ``""``.
+        """Why this weapon cannot become the pact weapon, or ``""``."""
 
-        The two rules the SRD states about the weapon itself come first: a
-        longbow refused as "not owned exactly once" would name the wrong
-        problem.  Carrying comes before counting, because a ref that is not in
-        the equipment list at all would otherwise be reported as zero copies --
-        true, but not the reason.
-        """
-
-        ref = str(intent.get(payload_field) or "")
-        if not ref.startswith("item:"):
-            return "a pact weapon must be a simple or martial weapon"
-        weapon = self.catalog.weapons.get(ref.removeprefix("item:"))
-        if weapon is None:
-            return "a pact weapon must be a simple or martial weapon"
-        if bool(weapon.get("ranged")):
-            return "a pact weapon must be a melee weapon"
-        if str(weapon.get("category") or "") not in {"simple", "martial"}:
-            return "a pact weapon must be a simple or martial weapon"
-        kind, raw_id = _actor_kind(str(actor["actor_id"]))
-        if kind != "player" or raw_id not in (getattr(instance, "players", {}) or {}):
-            return "a pact weapon must be a weapon you own exactly once"
-        sheet = instance.get_character_sheet(raw_id)
-        equipped = {
-            str(row)
-            for row in (_canonical(sheet).get("equipment") or {}).get("item_refs") or []
-        }
-        if ref not in equipped:
-            return "the pact weapon is not in your equipment"
-        if int(owned_ref_counts(sheet).get(ref, 0) or 0) != 1:
-            return "a pact weapon must be a weapon you own exactly once"
-        return ""
+        _instance, _ref, error = self._resolve_pact_bind(
+            payload_field, instance, actor, intent,
+        )
+        return error
 
     def _pact_weapon_bind_events(
         self, payload_field: str, actor: dict[str, Any], intent: dict[str, Any],
+        instance: Any = None,
     ) -> list[dict[str, Any]]:
         """Record the bond.  Re-binding is the SRD's own way to end the old one."""
 
+        item_ref = ""
+        instance_id = ""
+        if instance is not None:
+            instance_id, item_ref, error = self._resolve_pact_bind(
+                payload_field, instance, actor, intent,
+            )
+            if error:
+                raise CombatIntentError(error)
+        if not item_ref:
+            raw = str(intent.get(payload_field) or "")
+            item_ref = raw.split("@", 1)[0]
         return [{
             "type": "dnd2024.pact_weapon.bound",
             "actor_id": str(actor["actor_id"]),
-            "item_ref": str(intent[payload_field]),
+            "item_ref": item_ref,
+            **({"instance_id": instance_id} if instance_id else {}),
         }]
 
     def _validate_pact_weapon_damage(

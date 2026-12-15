@@ -9,7 +9,7 @@ from typing import Any, Mapping
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import AttunementError
 from src.rulesets.dnd2024.character.attunement import apply_short_rest_attunement
-from src.rulesets.dnd2024.character.attunement import owned_ref_counts
+from src.rulesets.dnd2024.character.item_targets import owned_item_instances
 from src.rulesets.dnd2024.forms import KnownFormsError, bootstrap_known_forms, replace_one
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.combat.catalog import DAMAGE_TYPES
@@ -700,11 +700,13 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
     def _recharge_items(
         self, character: dict[str, Any], payload: dict[str, Any], rest: str,
     ) -> list[dict[str, Any]]:
-        held_refs = {
-            ref for ref, count in owned_ref_counts(payload).items() if count > 0
+        held = {
+            str(entry["instance_id"]): str(entry["item_ref"])
+            for entry in owned_item_instances(payload, character)
+            if entry.get("instance_id") and int(entry.get("qty", 0) or 0) > 0
         }
         try:
-            return recharge_for_rest(character, self.bundle, held_refs, rest)
+            return recharge_for_rest(character, self.bundle, held, rest)
         except ChargesError as exc:
             raise RestError(str(exc)) from None
 

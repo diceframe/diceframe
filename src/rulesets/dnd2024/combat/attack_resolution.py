@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from ..character.item_targets import first_owned_instance_id
 from .effect_items import (
     ORDER_SOURCE_FEATURE,
     EffectSource,
@@ -1104,12 +1105,18 @@ class CombatAttackResolutionMixin:
             })
         ammo_ref = weapon.get("ammunition_item_ref")
         if ammo_ref and actor["kind"] == "player":
-            events.append({
+            ammo_instance = first_owned_instance_id(
+                instance.get_character_sheet(actor["id"]), str(ammo_ref),
+            )
+            event: dict[str, Any] = {
                 "type": "dnd2024.item.consumed",
                 "actor_id": actor_id,
                 "item_ref": str(ammo_ref),
                 "amount": 1,
-            })
+            }
+            if ammo_instance:
+                event["instance_id"] = ammo_instance
+            events.append(event)
         if spend_luck:
             events.append({
                 "type": "dnd2024.class_resource.spent", "actor_id": actor_id,

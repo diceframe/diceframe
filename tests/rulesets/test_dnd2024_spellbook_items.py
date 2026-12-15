@@ -27,6 +27,7 @@ from tests.rulesets.test_dnd2024_item_activation import (
     _charged_potion,
     _reconcile,
     _start,
+    _state_key,
 )
 
 
@@ -262,6 +263,7 @@ def test_use_magic_device_waives_the_charge_in_combat_too() -> None:
     instance = _instance(sheet)
     engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
     _start(engine, instance)
+    charged_key = _state_key(instance.get_character_sheet("gm"), item_ref)
 
     resolved = engine.resolve_intent(instance, {
         "intent_id": "umd-combat", "type": "activate_item", "expected_version": 1,
@@ -276,7 +278,7 @@ def test_use_magic_device_waives_the_charge_in_combat_too() -> None:
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
     charges = instance.get_character_sheet("gm")["ruleset_character"][
         "equipment"
-    ]["item_state"][item_ref]["charges"]
+    ]["item_state"][charged_key]["charges"]
     assert charges["current"] == 2
 
 
@@ -291,6 +293,7 @@ def test_combat_spends_the_declared_charge_on_a_low_roll() -> None:
     instance = _instance(sheet)
     engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
     _start(engine, instance)
+    charged_key = _state_key(instance.get_character_sheet("gm"), item_ref)
 
     resolved = engine.resolve_intent(instance, {
         "intent_id": "umd-combat-low", "type": "activate_item", "expected_version": 1,
@@ -305,7 +308,7 @@ def test_combat_spends_the_declared_charge_on_a_low_roll() -> None:
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
     charges = instance.get_character_sheet("gm")["ruleset_character"][
         "equipment"
-    ]["item_state"][item_ref]["charges"]
+    ]["item_state"][charged_key]["charges"]
     assert charges["current"] == 1
 
 

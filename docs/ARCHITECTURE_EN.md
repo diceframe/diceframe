@@ -3565,7 +3565,7 @@ Equipment prerequisites are handled by:
 src/rulesets/dnd2024/features/equipment.py
 ```
 
-which reads canonical `equipment.item_refs` and weapon profiles from the combat catalog, such as:
+which reads canonical `equipment.items` (the per-instance projection, de-duplicated by base ref; `equipment.item_refs` is kept as a compatibility view for older readers) and weapon profiles from the combat catalog, such as:
 
 ```text
 weapon category

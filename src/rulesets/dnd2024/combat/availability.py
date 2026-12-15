@@ -6,9 +6,10 @@ import logging
 from typing import TYPE_CHECKING, Any, Mapping
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.character.attunement import (
-    attuned_refs,
-    item_requires_attunement,
-    owned_ref_counts,
+    attuned_instances, attuned_refs, item_requires_attunement,
+)
+from src.rulesets.dnd2024.character.item_targets import (
+    item_definition_id, owned_item_instances, target_for_instance,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
     cunning_strike_capacity,
@@ -132,9 +133,9 @@ class CombatAvailabilityMixin:
         def _form_item_mode(
             self, instance: Any, actor_id: str, item_ref: str,
         ) -> str: ...
-        def _bondable_refs(
+        def _bondable_instances(
             self, instance: Any, actor: dict[str, Any],
-        ) -> list[str]: ...
+        ) -> list[dict[str, Any]]: ...
         def _hostile_targets(
             self, instance: Any, combat: dict[str, Any], actor_id: str,
         ) -> list[dict[str, Any]]: ...
@@ -264,10 +265,9 @@ class CombatAvailabilityMixin:
                 {"kind": kind, "field": field, "options": levels} if levels else None
             )
         if kind == "item":
-            # Pact of the Blade：候选是"你已经拥有、能当契约刃"的那几把。
-            # 面板拿不到这件知识而不该自己算——它不是"装备里所有武器"，
-            # 远程武器与同款两件都在排除之列。
-            bondable = self._bondable_refs(instance, actor)
+            # Pact of the Blade：候选是"你装备着、能当契约刃"的每一个实例；
+            # 同款两件各自是一条可区分的选项。
+            bondable = self._bondable_instances(instance, actor)
             return (
                 {"kind": kind, "field": field, "options": bondable}
                 if bondable else None
@@ -946,15 +946,18 @@ class CombatAvailabilityMixin:
             return []
         payload = self._activation_payload(instance, actor)
         canonical = self._canonical_actor(instance, actor)
-        owned = owned_ref_counts(payload)
-        attuned = attuned_refs(canonical)
+        owned = owned_item_instances(payload, canonical)
+        attuned_inst = attuned_instances(canonical)
+        attuned_base = attuned_refs(canonical)
         items: list[dict[str, Any]] = []
-        for item_ref, count in sorted(owned.items()):
-            if count < 1:
+        for entry in sorted(owned, key=lambda row: (row["item_ref"], row["instance_id"])):
+            if int(entry.get("qty", 0) or 0) < 1:
                 continue
+            item_ref = str(entry["item_ref"])
+            instance_id = str(entry.get("instance_id") or "")
             if self._form_item_mode(instance, actor["actor_id"], item_ref) in {"merge", "drop"}:
                 continue
-            item = self.bundle.get("item", item_ref.removeprefix("item:"))
+            item = self.bundle.get("item", item_definition_id(item_ref))
             if not isinstance(item, dict):
                 continue
             try:
@@ -968,22 +971,23 @@ class CombatAvailabilityMixin:
             cost = declaration["cost"]
             if not slot_available(economy, cost):
                 continue
-            if (
-                item_requires_attunement(self.bundle, item_ref)
-                and item_ref not in attuned
-            ):
-                continue
+            if item_requires_attunement(self.bundle, item_ref):
+                ok = instance_id in attuned_inst if instance_id else item_ref in attuned_base
+                if not ok:
+                    continue
             charge_cost = declaration.get("charge_cost")
             if maximum is not None:
-                if charge_cost is None or count > 1:
+                if charge_cost is None:
                     continue
-                current = charges_of(canonical, item_ref)
+                current = charges_of(canonical, instance_id or item_ref)
                 if current is None or current < int(charge_cost):
                     continue
             elif charge_cost is not None:
                 continue
             items.append({
                 "item_ref": item_ref,
+                "instance_id": instance_id,
+                "item_target": target_for_instance(item_ref, instance_id),
                 "name": str(item.get("name") or item_ref),
                 "cost": cost,
                 "target": declaration["target"],
@@ -1015,15 +1019,15 @@ class CombatAvailabilityMixin:
             return []
         light_refs = [
             str(used) for used in record.get("weapon_refs") or []
-            if (self.catalog.weapons.get(str(used).removeprefix("item:")) or {}).get("light")
+            if (self.catalog.weapons.get(item_definition_id(used)) or {}).get("light")
         ]
         if not light_refs:
             return []
         offhand = [
-            weapon for weapon in self._available_attacks(actor)
-            if weapon.get("light")
-            # 与校验同一条判据：至少要有一把"用过且不同"的 Light 武器当参照。
-            and any(ref != str(weapon.get("weapon_ref") or "") for ref in light_refs)
+            w for w in self._available_attacks(actor)
+            if w.get("light") and any(
+                item_definition_id(ref) != item_definition_id(w.get("weapon_ref") or "")
+                for ref in light_refs)
         ]
         if not offhand:
             return []

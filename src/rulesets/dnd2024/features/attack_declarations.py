@@ -19,6 +19,21 @@ if TYPE_CHECKING:
     from .resolver import Dnd2024ClassFeatureResolver
 
 
+#: Intent fields that may name the weapon an attack uses (addressed target or
+#: bare ref); kept here so combat modules never hard-code the payload vocabulary.
+ATTACK_WEAPON_FIELDS = ("weapon_ref", "item_ref")
+
+
+def declared_weapon_target(intent: Mapping[str, Any]) -> str:
+    """The weapon target an attack intent declares, in field priority order."""
+
+    for field in ATTACK_WEAPON_FIELDS:
+        value = intent.get(field)
+        if value:
+            return str(value)
+    return ""
+
+
 class HitOperations(Protocol):
     def _hurl_through_hell_hit_events(
         self, instance: Any, combat: dict[str, Any], attacker: dict[str, Any],

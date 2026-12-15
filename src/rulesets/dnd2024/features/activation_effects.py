@@ -80,6 +80,7 @@ class EffectOperations(Protocol):
 
     def _pact_weapon_bind_events(
         self, payload_field: str, actor: dict[str, Any], intent: dict[str, Any],
+        instance: Any = None,
     ) -> list[dict[str, Any]]: ...
 
 
@@ -117,7 +118,7 @@ def bind_pact_weapon(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
 ) -> list[dict[str, Any]]:
     return context.operations._pact_weapon_bind_events(
-        capability.payload_field, context.actor, context.intent,
+        capability.payload_field, context.actor, context.intent, context.instance,
     )
 
 

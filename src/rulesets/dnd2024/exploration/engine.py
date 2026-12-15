@@ -24,14 +24,22 @@ from src.rulesets.dnd2024.combat.effect_items import (
 )
 from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
-    attuned_refs,
+    attuned_instances,
     canonical_item_ref,
-    inventory_ref_counts,
     item_requires_attunement,
+)
+from src.rulesets.dnd2024.character.item_targets import (
+    ItemTargetError,
+    apply_live_item_events,
+    item_definition_id,
+    owned_item_instances,
+    remove_destroyed_from_canonical,
+    resolve_owned_item_target,
+    split_target,
+    target_for_instance,
 )
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.health_display import sync_health_display
-from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.dnd2024.combat.action_adapter import (
     formula_node_from_dice_formula,
     heal_ability_modifier_node,
@@ -100,16 +108,23 @@ EXPLORATION_INTENT_TYPES = frozenset({
 })
 
 _ITEM_EVENT_FIELDS = {
-    "dnd2024.item.consumed": frozenset({"type", "actor_id", "item_ref", "amount"}),
-    "dnd2024.item.activated": frozenset({"type", "actor_id", "item_ref", "target_id", "cost"}),
-    "dnd2024.item.charge_spent": frozenset({"type", "actor_id", "item_ref", "amount"}),
+    "dnd2024.item.consumed": frozenset({
+        "type", "actor_id", "item_ref", "instance_id", "amount",
+    }),
+    "dnd2024.item.activated": frozenset({
+        "type", "actor_id", "item_ref", "instance_id", "target_id", "cost",
+    }),
+    "dnd2024.item.charge_spent": frozenset({
+        "type", "actor_id", "item_ref", "instance_id", "amount",
+    }),
     "dnd2024.item.charge_roll": frozenset({
-        "type", "actor_id", "item_ref", "declared", "roll", "threshold", "waived",
+        "type", "actor_id", "item_ref", "instance_id", "declared", "roll",
+        "threshold", "waived",
     }),
     "dnd2024.item.destroy_check": frozenset({
-        "type", "actor_id", "item_ref", "roll", "threshold", "destroyed",
+        "type", "actor_id", "item_ref", "instance_id", "roll", "threshold", "destroyed",
     }),
-    "dnd2024.item.destroyed": frozenset({"type", "actor_id", "item_ref"}),
+    "dnd2024.item.destroyed": frozenset({"type", "actor_id", "item_ref", "instance_id"}),
 }
 
 # 探索态没有敌方 actor；伤害/豁免/法术攻击模式的确定性结算需要敌对目标，
@@ -410,13 +425,17 @@ class Dnd2024ExplorationEngine:
         """Project legally activatable held potions for the existing action dock."""
 
         payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
-        owned = inventory_ref_counts(payload)
-        attuned = attuned_refs(canonical)
+        owned = owned_item_instances(payload, canonical)
+        attuned = attuned_instances(canonical)
         items: list[dict[str, Any]] = []
-        for item_ref, count in sorted(owned.items()):
-            if count < 1:
+        for entry in sorted(
+            owned, key=lambda row: (str(row["item_ref"]), str(row["instance_id"])),
+        ):
+            if int(entry.get("qty", 0) or 0) < 1 or entry.get("container") != "inventory":
                 continue
-            item = self.bundle.get("item", item_ref.removeprefix("item:"))
+            item_ref = str(entry["item_ref"])
+            instance_id = str(entry.get("instance_id") or "")
+            item = self.bundle.get("item", item_definition_id(item_ref))
             if not isinstance(item, dict):
                 continue
             try:
@@ -431,19 +450,21 @@ class Dnd2024ExplorationEngine:
                 continue
             if declaration["target"] != "self":
                 continue
-            if item_requires_attunement(self.bundle, item_ref) and item_ref not in attuned:
+            if item_requires_attunement(self.bundle, item_ref) and instance_id not in attuned:
                 continue
             charge_cost = declaration.get("charge_cost")
             if maximum is not None:
-                if charge_cost is None or count > 1:
+                if charge_cost is None:
                     continue
-                current = charges_of(canonical, item_ref)
+                current = charges_of(canonical, instance_id)
                 if current is None or current < int(charge_cost):
                     continue
             elif charge_cost is not None:
                 continue
             items.append({
                 "item_ref": item_ref,
+                "instance_id": instance_id,
+                "item_target": target_for_instance(item_ref, instance_id),
                 "name": str(item.get("name") or item_ref),
                 "cost": declaration["cost"],
                 "target": declaration["target"],
@@ -705,10 +726,10 @@ class Dnd2024ExplorationEngine:
         """Out of combat only self-targeted healing potions are mechanical."""
 
         try:
-            item_ref = canonical_item_ref(intent.get("item_ref"))
-        except AttunementError as exc:
+            base_ref, _embedded = split_target(intent.get("item_ref"))
+        except ItemTargetError as exc:
             raise ExplorationIntentError(str(exc)) from None
-        item = self.bundle.get("item", item_ref.removeprefix("item:"))
+        item = self.bundle.get("item", item_definition_id(base_ref))
         if not isinstance(item, dict):
             raise ExplorationIntentError("item is not defined in the active bundle")
         try:
@@ -730,20 +751,22 @@ class Dnd2024ExplorationEngine:
         payload = instance.get_character_sheet(uid)
         # Consumables are taken from the backpack by apply, so only inventory
         # rows are an authoritative consumable stop; equipment refs are not.
-        owned = inventory_ref_counts(payload).get(item_ref, 0)
-        if owned < 1:
-            raise ExplorationIntentError("item is not carried")
-        if item_requires_attunement(self.bundle, item_ref) and item_ref not in attuned_refs(canonical):
+        try:
+            instance_id, item_ref = resolve_owned_item_target(
+                payload, canonical, intent.get("item_ref"), inventory_only=True,
+            )
+        except ItemTargetError as exc:
+            raise ExplorationIntentError(str(exc)) from None
+        if (
+            item_requires_attunement(self.bundle, item_ref)
+            and instance_id not in attuned_instances(canonical)
+        ):
             raise ExplorationIntentError("item requires attunement")
         charge_cost = declaration.get("charge_cost")
         if maximum is not None:
             if charge_cost is None:
                 raise ExplorationIntentError("charged item activation requires charge_cost")
-            if owned > 1:
-                raise ExplorationIntentError(
-                    "cannot activate a charged item carried in multiple copies"
-                )
-            current = charges_of(canonical, item_ref)
+            current = charges_of(canonical, instance_id)
             if current is None:
                 raise ExplorationIntentError("item charges are not initialized")
             if current < int(charge_cost):
@@ -1028,8 +1051,15 @@ class Dnd2024ExplorationEngine:
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
         actor_id = _canonical_actor_id(intent["actor_id"])
-        item_ref = canonical_item_ref(intent.get("item_ref"))
-        item = self.bundle.get("item", item_ref.removeprefix("item:"))
+        canonical = self._canonical_of(instance, actor_id)
+        payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
+        try:
+            instance_id, item_ref = resolve_owned_item_target(
+                payload, canonical, intent.get("item_ref"), inventory_only=True,
+            )
+        except ItemTargetError as exc:  # pragma: no cover - validation guards this
+            raise ExplorationIntentError(str(exc)) from None
+        item = self.bundle.get("item", item_definition_id(item_ref))
         declaration = validate_activation_declaration(item)
         if declaration is None:  # pragma: no cover - validation guards this
             raise ExplorationIntentError("item cannot be activated")
@@ -1041,9 +1071,7 @@ class Dnd2024ExplorationEngine:
         if maximum is not None and charge_cost is not None:
             declared = int(charge_cost)
             spent = declared
-            waiver = charge_waiver_roll(
-                self._canonical_of(instance, actor_id), self.features, rng,
-            )
+            waiver = charge_waiver_roll(canonical, self.features, rng)
             if waiver is not None:
                 roll, threshold = waiver
                 waived = roll >= threshold
@@ -1052,23 +1080,24 @@ class Dnd2024ExplorationEngine:
                 # 与战斗内同一骰迹：掷了就记，1–5 也要能看见。
                 events.append({
                     "type": "dnd2024.item.charge_roll", "actor_id": actor_id,
-                    "item_ref": item_ref, "declared": declared,
-                    "roll": roll, "threshold": threshold, "waived": waived,
+                    "item_ref": item_ref, "instance_id": instance_id,
+                    "declared": declared, "roll": roll,
+                    "threshold": threshold, "waived": waived,
                 })
             if spent:
                 events.append({
                     "type": "dnd2024.item.charge_spent", "actor_id": actor_id,
-                    "item_ref": item_ref, "amount": spent,
+                    "item_ref": item_ref, "instance_id": instance_id,
+                    "amount": spent,
                 })
         if validate_consumable_declaration(item):
             events.append({
                 "type": "dnd2024.item.consumed", "actor_id": actor_id,
-                "item_ref": item_ref, "amount": 1,
+                "item_ref": item_ref, "instance_id": instance_id, "amount": 1,
             })
         node = formula_node_from_dice_formula(declaration["effect"]["healing"])
         healing, rolls = roll_damage_node(node, rng)
         healing = max(1, healing)
-        canonical = self._canonical_of(instance, actor_id)
         resources = canonical.get("resources", {})
         before = int(resources.get("hp", 0) or 0)
         maximum_hp = int(resources.get("max_hp", 0) or 0)
@@ -1085,18 +1114,19 @@ class Dnd2024ExplorationEngine:
         ))
         events.append({
             "type": "dnd2024.item.activated", "actor_id": actor_id,
-            "item_ref": item_ref, "target_id": actor_id,
-            "cost": declaration["cost"],
+            "item_ref": item_ref, "instance_id": instance_id,
+            "target_id": actor_id, "cost": declaration["cost"],
         })
         # 与战斗内同一语义、同一事件形状：效果结算完毕后才判定销毁。
         if spent is not None:
-            current = charges_of(self._canonical_of(instance, actor_id), item_ref)
+            current = charges_of(canonical, instance_id)
             if current is not None:
                 remaining = current - spent
                 events.extend(destroy_check_events(
                     item,
                     actor_id=actor_id,
                     item_ref=item_ref,
+                    instance_id=instance_id,
                     remaining_charges=remaining if remaining >= 0 else None,
                     rng=rng,
                 ))
@@ -1142,33 +1172,15 @@ class Dnd2024ExplorationEngine:
         if not duplicate:
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
-            from src.commands.state_items import (
-                remove_destroyed_item,
-                take_from_inventory,
-            )
-
             updated_sheets: dict[str, dict[str, Any]] = {}
             for uid, canonical in updated["characters"].items():
                 if uid not in instance.players:
                     continue
                 sheet = deepcopy(instance.get_character_sheet(uid))
                 sheet["ruleset_character"] = deepcopy(canonical)
-                for event in batch.get("events") or []:
-                    if (
-                        str(event.get("type") or "") == "dnd2024.item.consumed"
-                        and str(event.get("actor_id") or "") == f"player:{uid}"
-                    ):
-                        for _ in range(int(event.get("amount", 1) or 1)):
-                            taken = take_from_inventory(sheet, "", str(event["item_ref"]))
-                            if taken is None:
-                                raise EventBatchError(
-                                    f"item is no longer carried: {event['item_ref']}"
-                                )
-                    elif (
-                        str(event.get("type") or "") == "dnd2024.item.destroyed"
-                        and str(event.get("actor_id") or "") == f"player:{uid}"
-                    ):
-                        remove_destroyed_item(sheet, str(event["item_ref"]))
+                apply_live_item_events(
+                    sheet, batch.get("events") or [], f"player:{uid}",
+                )
                 sync_health_display(sheet, canonical)
                 updated_sheets[uid] = sheet
             ruleset_runtime.replace_state(instance, ruleset_state)
@@ -1333,35 +1345,18 @@ class Dnd2024ExplorationEngine:
             if unknown:
                 raise EventBatchError(f"unknown {event_type} field: {unknown[0]}")
             if event_type == "dnd2024.item.destroyed":
-                # 与战斗侧同一落账：按 ref 移除物品，并清掉充能状态与同调绑定。
+                # 与战斗侧同一落账：按实例移除物品，并清掉充能状态与同调绑定。
                 # 不落账的话，探索里耗尽最后一格的物品会"事件说毁了、物品还在"。
                 kind, raw_id = str(event["actor_id"]).split(":", 1)
                 if kind != "player":
                     raise EventBatchError("exploration item destruction is player-only")
-                canonical = snapshot["characters"][raw_id]
                 try:
-                    destroyed_ref = canonical_item_ref(event["item_ref"])
-                except AttunementError as exc:
+                    remove_destroyed_from_canonical(
+                        snapshot["characters"][raw_id], event["item_ref"],
+                        event.get("instance_id"),
+                    )
+                except ItemTargetError as exc:
                     raise EventBatchError(str(exc)) from None
-                equipment = canonical.get("equipment")
-                if isinstance(equipment, dict):
-                    refs = equipment.get("item_refs")
-                    if isinstance(refs, list):
-                        equipment["item_refs"] = [
-                            ref for ref in refs if ref != destroyed_ref
-                        ]
-                    state = equipment.get("item_state")
-                    if isinstance(state, dict):
-                        state.pop(destroyed_ref, None)
-                attunement = canonical.get("attunement")
-                if isinstance(attunement, dict):
-                    bound = attunement.get("refs")
-                    if isinstance(bound, list):
-                        attunement["refs"] = [
-                            ref for ref in bound if ref != destroyed_ref
-                        ]
-                # 与战斗侧同一落账：物品没了，契约刃绑定也不能留下。
-                clear_pact_weapon(canonical)
                 return
             if event_type != "dnd2024.item.charge_spent":
                 # 数量扣减由 apply_batch 通过 live backpack 权威接口落账。
@@ -1379,7 +1374,10 @@ class Dnd2024ExplorationEngine:
             if maximum is None:
                 raise EventBatchError("item has no charges")
             state = (canonical.get("equipment") or {}).get("item_state")
-            charges = state.get(item_ref) if isinstance(state, dict) else None
+            instance_id = str(event.get("instance_id") or "")
+            if not instance_id and isinstance(state, dict) and item_ref in state:
+                instance_id = item_ref  # legacy ref-keyed state
+            charges = state.get(instance_id) if isinstance(state, dict) else None
             entry = charges.get("charges") if isinstance(charges, dict) else None
             current = entry.get("current") if isinstance(entry, dict) else None
             try:

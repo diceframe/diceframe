@@ -119,6 +119,20 @@ def _reconcile(runtime: Dnd2024Runtime, sheet: dict) -> None:
     )
 
 
+def _state_key(character: dict, ref: str) -> str:
+    """The instance id that now keys ``item_state`` for one owned ref."""
+
+    for container in ("inventory", "equipment"):
+        for row in character.get(container) or []:
+            if row.get("item_ref") == ref and row.get("instance_id"):
+                return str(row["instance_id"])
+    canonical = character.get("ruleset_character") or character
+    for entry in ((canonical.get("equipment") or {}).get("items") or []):
+        if entry.get("item_ref") == ref and entry.get("instance_id"):
+            return str(entry["instance_id"])
+    raise KeyError(ref)
+
+
 def _instance(sheet: dict) -> GameInstance:
     instance = GameInstance(
         game_key=("test", "dnd2024-item-remediation", "bot"),
@@ -312,15 +326,16 @@ def test_recharge_clamps_corrupt_current_with_audit() -> None:
     _carry(sheet, {WAND: 1})
     _reconcile(runtime, sheet)
     canonical = sheet["ruleset_character"]
-    canonical["equipment"]["item_state"][WAND]["charges"]["current"] = 9
+    wand_key = _state_key(sheet, WAND)
+    canonical["equipment"]["item_state"][wand_key]["charges"]["current"] = 9
 
     events = recharge_for_rest(
-        canonical, runtime.load_bundle("en"), {WAND}, "long",
+        canonical, runtime.load_bundle("en"), {wand_key: WAND}, "long",
     )
 
     # 旧存档的 current 高于当前内容上限：收敛到上限并保留原值审计，
     # 不再让整次休息失败。
-    assert canonical["equipment"]["item_state"][WAND]["charges"]["current"] == 3
+    assert canonical["equipment"]["item_state"][wand_key]["charges"]["current"] == 3
     assert events[0]["before"] == 9
     assert events[0]["after"] == 3
 
@@ -335,16 +350,18 @@ def test_recharge_isolates_a_corrupt_item_from_healthy_ones() -> None:
     _reconcile(runtime, sheet)
     canonical = sheet["ruleset_character"]
     state = canonical["equipment"]["item_state"]
-    state["item:aaa_wand"]["charges"]["current"] = 1
-    state["item:zzz_wand"]["charges"]["current"] = 9
+    good_key = _state_key(sheet, "item:aaa_wand")
+    bad_key = _state_key(sheet, "item:zzz_wand")
+    state[good_key]["charges"]["current"] = 1
+    state[bad_key]["charges"]["current"] = 9
 
     events = recharge_for_rest(
         canonical, runtime.load_bundle("en"),
-        {"item:aaa_wand", "item:zzz_wand"}, "long",
+        {good_key: "item:aaa_wand", bad_key: "item:zzz_wand"}, "long",
     )
 
-    assert state["item:aaa_wand"]["charges"]["current"] == 2
-    assert state["item:zzz_wand"]["charges"]["current"] == 3
+    assert state[good_key]["charges"]["current"] == 2
+    assert state[bad_key]["charges"]["current"] == 3
     assert {event["item_ref"] for event in events} == {
         "item:aaa_wand", "item:zzz_wand",
     }
@@ -356,27 +373,28 @@ def test_zero_quantity_never_initialises_or_recharges() -> None:
     _carry(sheet, {WAND: 0})
     _reconcile(runtime, sheet)
     canonical = sheet["ruleset_character"]
-    assert WAND not in (canonical.get("equipment", {}).get("item_state") or {})
+    assert not (canonical.get("equipment", {}).get("item_state") or {})
+    wand_key = _state_key(sheet, WAND)
 
-    canonical.setdefault("equipment", {}).setdefault("item_state", {})[WAND] = {
+    canonical.setdefault("equipment", {}).setdefault("item_state", {})[wand_key] = {
         "charges": {"current": 0},
     }
     result = runtime.complete_rest(None, sheet, "long", {})
-    assert result["character"]["ruleset_character"]["equipment"]["item_state"][WAND][
+    assert result["character"]["ruleset_character"]["equipment"]["item_state"][wand_key][
         "charges"
     ]["current"] == 0
     assert not [e for e in result["events"] if e["type"] == "recharge_item"]
 
-    _carry(sheet, {WAND: 1})
+    sheet["inventory"][0]["qty"] = 1
     assert Dnd2024CharacterStateReconciler(runtime.load_bundle("en")).reconcile(
         sheet, frozenset({"equipment"}),
     ) is None
-    assert canonical["equipment"]["item_state"][WAND]["charges"]["current"] == 0
-    canonical["equipment"]["item_state"][WAND]["charges"]["current"] = 1
+    assert canonical["equipment"]["item_state"][wand_key]["charges"]["current"] == 0
+    canonical["equipment"]["item_state"][wand_key]["charges"]["current"] = 1
     assert Dnd2024CharacterStateReconciler(runtime.load_bundle("en")).reconcile(
         sheet, frozenset({"equipment"}),
     ) is None
-    assert canonical["equipment"]["item_state"][WAND]["charges"]["current"] == 1
+    assert canonical["equipment"]["item_state"][wand_key]["charges"]["current"] == 1
 
 
 def test_zero_quantity_cannot_use_a_residual_item_state() -> None:
@@ -490,8 +508,10 @@ def test_available_intents_project_only_legal_item_activations() -> None:
     assert all(item["name"] for item in activation["items"])
     assert activation["targets"]
 
-    canonical = instance.get_character_sheet("gm")["ruleset_character"]
-    canonical["equipment"]["item_state"][WAND]["charges"]["current"] = 0
+    character = instance.get_character_sheet("gm")
+    canonical = character["ruleset_character"]
+    wand_key = _state_key(character, WAND)
+    canonical["equipment"]["item_state"][wand_key]["charges"]["current"] = 0
     actions = engine.available_intents(instance, "gm")
     activation = next(item for item in actions if item["type"] == "activate_item")
     assert {item["item_ref"] for item in activation["items"]} == {POTION}

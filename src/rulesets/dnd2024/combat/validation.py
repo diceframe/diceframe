@@ -8,13 +8,9 @@ from typing import TYPE_CHECKING, Any
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.content.contracts import CREATURE_TYPES
 
-from ..character.attunement import (
-    AttunementError,
-    attuned_refs,
-    canonical_item_ref,
-    inventory_ref_counts,
-    item_requires_attunement,
-    owned_ref_counts,
+from ..character.attunement import attuned_instances, item_requires_attunement
+from ..character.item_targets import (
+    ItemTargetError, item_definition_id, resolve_owned_item_target, split_target,
 )
 from .action_adapter import validate_damage_formula
 from . import spatial
@@ -1564,13 +1560,13 @@ class CombatValidationMixin(
         if actor["kind"] not in {"player", "companion"}:
             raise CombatIntentError("item activation is not available to this actor")
         try:
-            item_ref = canonical_item_ref(intent.get("item_ref"))
-        except AttunementError as exc:
+            base_ref, _embedded = split_target(intent.get("item_ref"))
+        except ItemTargetError as exc:
             raise CombatIntentError(str(exc)) from None
-        item = self.bundle.get("item", item_ref.removeprefix("item:"))
+        item = self.bundle.get("item", item_definition_id(base_ref))
         if not isinstance(item, dict):
             raise CombatIntentError("item is not defined in the active bundle")
-        form_mode = self._form_item_mode(instance, actor["actor_id"], item_ref)
+        form_mode = self._form_item_mode(instance, actor["actor_id"], base_ref)
         if form_mode == "merge":
             # merged 的含义就是"没有效果"，不是"在 UI 里藏起来"：连激活也不行。
             raise CombatIntentError(
@@ -1606,30 +1602,31 @@ class CombatValidationMixin(
         canonical = self._canonical_actor(instance, actor)
         payload = self._activation_payload(instance, actor)
         # Consumables are removed from the live inventory when the batch is
-        # applied.  Equipment rows and canonical equipment refs are not a
-        # backpack take path, so a consumable must prove an inventory copy here
+        # applied, so a consumable must prove an inventory instance here
         # instead of passing validation and failing after the roll.
-        counted = inventory_ref_counts(payload) if consumable else owned_ref_counts(payload)
-        owned = counted.get(item_ref, 0)
-        if owned < 1:
-            raise CombatIntentError("item is not carried")
-        if item_requires_attunement(self.bundle, item_ref) and item_ref not in attuned_refs(canonical):
+        try:
+            instance_id, item_ref = resolve_owned_item_target(
+                payload, canonical, intent.get("item_ref"),
+                inventory_only=bool(consumable and actor["kind"] == "player"),
+            )
+        except ItemTargetError as exc:
+            raise CombatIntentError(str(exc)) from None
+        if (
+            item_requires_attunement(self.bundle, item_ref)
+            and instance_id not in attuned_instances(canonical)
+        ):
             raise CombatIntentError("item requires attunement")
         charge_cost = declaration.get("charge_cost")
         if maximum is not None:
             if charge_cost is None:
                 raise CombatIntentError("charged item activation requires charge_cost")
-            if owned > 1:
-                raise CombatIntentError("cannot activate a charged item carried in multiple copies")
-            current = charges_of(canonical, item_ref)
+            current = charges_of(canonical, instance_id)
             if current is None:
                 raise CombatIntentError("item charges are not initialized")
             if current < int(charge_cost):
                 raise CombatIntentError("not enough charges")
         elif charge_cost is not None:
             raise CombatIntentError("item has no charges")
-        if consumable and owned < 1:
-            raise CombatIntentError("item is not carried")
         target_id = str(intent.get("target_id") or actor["actor_id"])
         if declaration["target"] == "self" and target_id != actor["actor_id"]:
             raise CombatIntentError("this item can only target its user")

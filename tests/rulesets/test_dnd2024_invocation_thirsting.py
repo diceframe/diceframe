@@ -26,6 +26,7 @@ from src.rulesets.dnd2024.features.resolver import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 import test_dnd2024_invocation_core as core
+from dnd2024_monk_common import addressed_weapon_ref
 
 LOCALE = "en"
 WARLOCK = "class:warlock"
@@ -98,7 +99,9 @@ def _bind(engine: Any, instance: Any, ref: str) -> dict[str, Any]:
 
 def _attack(engine: Any, instance: Any, ref: str = SWORD, **intent: Any) -> dict[str, Any]:
     return core._cast(engine, instance, {
-        "type": "attack", "weapon_ref": ref, "target_id": GOBLIN, **intent,
+        "type": "attack",
+        "weapon_ref": addressed_weapon_ref(instance, "player:gm", ref),
+        "target_id": GOBLIN, **intent,
     }, rolls=[15, 4])
 
 
@@ -314,7 +317,11 @@ def test_a_granted_strike_is_not_paid_from_the_action_budget(
     combat = ruleset_runtime.state(instance)["combat"]
     actor = engine._actor_view(instance, combat, "player:gm")
     # 用一把*不是*契约武器的武器来问：契约武器的攻击本身当然允许。
-    intent = {"type": "attack", "weapon_ref": DAGGER, "target_id": GOBLIN}
+    intent = {
+        "type": "attack",
+        "weapon_ref": addressed_weapon_ref(instance, "player:gm", DAGGER),
+        "target_id": GOBLIN,
+    }
     # 借机、武艺/疾风连击与授予攻击都不产出 attack.spent，因此也不从这份
     # 额度里付款；调用方用 spends_attack_action 说清楚自己属于哪一类。
     engine._validate_attack(

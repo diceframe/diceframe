@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from ..character.attunement import AttunementError, canonical_item_ref, inventory_ref_counts, owned_ref_counts
+from ..character.item_targets import item_definition_id
 from ..features.attack_declarations import light_extra_attack_source
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from ..features.attack_declarations import (
@@ -92,7 +93,7 @@ class CombatValidationAttackMixin:
             raise CombatIntentError("a shield in the other hand blocks two-handed use")
 
     def _is_weapon_ref(self, ref: str) -> bool:
-        return str(ref).removeprefix("item:") in self.catalog.weapons
+        return item_definition_id(ref) in self.catalog.weapons
 
     def _two_handed_refs(self, actor: dict[str, Any]) -> set[str]:
         """Carried refs whose weapon needs both hands (mounted exception aside)."""
@@ -115,17 +116,48 @@ class CombatValidationAttackMixin:
         if actor["kind"] not in {"player", "companion"}:
             raise CombatIntentError("weapon_swap is not available to this actor")
         carried = {str(ref) for ref in actor.get("equipment_refs") or []}
+        addressed: dict[str, list[str]] = {}
+        for entry in actor.get("equipment_items") or []:
+            if not isinstance(entry, dict):
+                continue
+            base = str(entry.get("item_ref") or "")
+            instance_id = str(entry.get("instance_id") or "")
+            if base and instance_id:
+                addressed.setdefault(base, []).append(f"{base}@{instance_id}")
+        for refs in addressed.values():
+            carried.update(refs)
+
+        def resolve_swap_ref(value: str) -> str:
+            if not value or "@" in value:
+                return value
+            options = addressed.get(value) or []
+            if len(options) == 1:
+                return options[0]
+            if len(options) > 1:
+                raise CombatIntentError(
+                    f"{value} has {len(options)} instances; declare {value}@inst-<n>"
+                )
+            return value
+
+        normalized = swap
         if isinstance(swap, dict):
             draw = str(swap.get("draw") or "")
             stow = str(swap.get("stow") or "")
-            if draw and draw not in carried:
-                raise CombatIntentError("weapon to draw is not carried")
-            if stow and not self._is_weapon_ref(stow):
-                raise CombatIntentError(
-                    "only a weapon can be stowed as part of an attack"
-                )
+            if draw:
+                draw = resolve_swap_ref(draw)
+                if draw not in carried:
+                    raise CombatIntentError("weapon to draw is not carried")
+            if stow:
+                stow = resolve_swap_ref(stow)
+                if not self._is_weapon_ref(stow):
+                    raise CombatIntentError(
+                        "only a weapon can be stowed as part of an attack"
+                    )
+            normalized = {**swap, **({"draw": draw} if swap.get("draw") else {}),
+                          **({"stow": stow} if swap.get("stow") else {})}
         hands, error = apply_swap(
-            actor.get("hands"), swap, two_handed_refs=self._two_handed_refs(actor),
+            actor.get("hands"), normalized,
+            two_handed_refs=self._two_handed_refs(actor),
         )
         if error:
             raise CombatIntentError(error)
@@ -149,12 +181,12 @@ class CombatValidationAttackMixin:
                 ref = str(hands.get(side) or "")
                 if not ref or ref == weapon_ref:
                     continue
-                item = self.bundle.get("item", ref.removeprefix("item:")) or {}
+                item = self.bundle.get("item", item_definition_id(ref)) or {}
                 if item.get("item_type") == "shield":
                     return True
             return False
         for ref in actor.get("equipment_refs") or []:
-            item = self.bundle.get("item", str(ref).removeprefix("item:")) or {}
+            item = self.bundle.get("item", item_definition_id(str(ref))) or {}
             if item.get("item_type") == "shield":
                 return True
         return False
@@ -291,7 +323,7 @@ class CombatValidationAttackMixin:
                 raise CombatIntentError(
                     "the Dual Wielder extra attack needs the feat"
                 )
-            catalog_weapon = self.catalog.weapons.get(ref.removeprefix("item:")) or {}
+            catalog_weapon = self.catalog.weapons.get(item_definition_id(ref)) or {}
             if bool(catalog_weapon.get("ranged")) or bool(catalog_weapon.get("two_handed")):
                 raise CombatIntentError(
                     "a Dual Wielder's extra attack must use a melee weapon "
@@ -311,13 +343,14 @@ class CombatValidationAttackMixin:
             )
         # 参照点是"触发这次追加的那次攻击所用的武器"。同一把武器不能给自己做
         # 参照（无论本回合用它打过几次），非 Light 武器也不是合法参照 —— 两条
-        # 都由这一个过滤表达，不做集合比较、不取末项。
+        # 都由这一个过滤表达，不做集合比较、不取末项。比较按定义 id：同款
+        # 两个实例仍是"同一把武器"，不能互相当第二把 Light 武器。
         enabling = [
             str(used)
             for used in record.get("weapon_refs") or []
-            if str(used) != ref
+            if item_definition_id(str(used)) != item_definition_id(ref)
             and bool(
-                (self.catalog.weapons.get(str(used).removeprefix("item:")) or {}).get("light")
+                (self.catalog.weapons.get(item_definition_id(str(used))) or {}).get("light")
             )
         ]
         if not enabling:

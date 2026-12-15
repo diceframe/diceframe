@@ -528,12 +528,29 @@ def two_handed_weapon_refs(
     both "may this attack happen" and "does Great Weapon Fighting apply", and a
     second copy would eventually disagree with the first.  The mounted lance
     exception lives here because it is part of the same fact.
+
+    Equipped instances are addressed (``item:<id>@inst-<n>``); both the base
+    ref and the addressed ref are included so callers holding either form
+    agree on the same fact.  Weapon definitions are looked up by base id.
     """
 
     refs: set[str] = set()
-    for raw in actor.get("equipment_refs") or []:
-        ref = str(raw)
-        weapon = weapons.get(ref.removeprefix("item:"))
+    candidates: list[str] = []
+    for entry in actor.get("equipment_items") or []:
+        if not isinstance(entry, Mapping):
+            continue
+        base = str(entry.get("item_ref") or "")
+        if not base:
+            continue
+        candidates.append(base)
+        instance_id = str(entry.get("instance_id") or "")
+        if instance_id:
+            candidates.append(f"{base}@{instance_id}")
+    if not candidates:
+        candidates = [str(raw) for raw in actor.get("equipment_refs") or []]
+    for ref in candidates:
+        base = ref.split("@", 1)[0]
+        weapon = weapons.get(base.removeprefix("item:"))
         if not isinstance(weapon, Mapping) or not weapon.get("two_handed"):
             continue
         exception = str(weapon.get("two_handed_exception") or "")

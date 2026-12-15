@@ -7,13 +7,12 @@ attuned magic items (DMG 2024, chapter 7, "Attunement").  The cap is a
 
 Two boundaries are deliberate:
 
-* canonical state is keyed by **item ref**, not by inventory row.  The live
-  layer has no per-instance identity and the canonical equipment projection
-  dedupes by ref, so two copies of the same magic item cannot be told apart.
-  When a character owns more than one copy of the same attunable ref, binding
-  and unbinding are rejected instead of silently making every copy work.
-* every consumer asks :func:`attuned_refs` whether an item is bound.  No other
-  module re-implements that predicate.
+* canonical state is keyed by **item instance target** (``item:<id>@inst-<n>``).
+  Two copies of the same magic item are different instances and each occupies
+  its own slot; binding and unbinding resolve to one concrete instance.
+* every consumer asks :func:`attuned_refs` (definition-level checks) or
+  :func:`attuned_instances` (instance-level checks) whether an item is bound.
+  No other module re-implements those predicates.
 """
 
 from __future__ import annotations
@@ -21,6 +20,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Mapping
 from typing import Any
+
+from .item_targets import (
+    ItemTargetError,
+    ensure_live_item_ids,
+    join_target,
+    owned_item_instances,
+    resolve_owned_item_target,
+    split_target,
+    target_for_instance,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -45,9 +54,26 @@ def canonical_item_ref(value: Any) -> str:
     if ":" not in text:
         raise AttunementError(f"item reference must be explicit: {text!r}")
     kind, item_id = text.split(":", 1)
-    if kind != "item" or not item_id:
+    if kind != "item" or not item_id or "@" in item_id:
         raise AttunementError(f"item reference must be item:<id>: {text!r}")
     return f"item:{item_id}"
+
+
+def canonical_target_ref(value: Any) -> str:
+    """Normalize one attunement target: base ref or addressed instance ref."""
+
+    text = str(value or "").strip()
+    if not text:
+        raise AttunementError("item reference must not be empty")
+    try:
+        base, instance_id = split_target(text)
+    except ItemTargetError as exc:
+        raise AttunementError(str(exc)) from None
+    if instance_id is None:
+        # Validate the base ref shape with the historical rule as well.
+        canonical_item_ref(base)
+        return base
+    return join_target(base, instance_id)
 
 
 def validate_item_declaration(item: Any) -> bool:
@@ -73,8 +99,8 @@ def requires_attunement(item: Any) -> bool:
     return validate_item_declaration(item)
 
 
-def attuned_refs(canonical: Any) -> frozenset[str]:
-    """The only gate: canonical ``attunement.refs`` as a set of item refs.
+def attuned_targets(canonical: Any) -> frozenset[str]:
+    """Canonical ``attunement.refs`` as normalized targets.
 
     A missing or malformed segment is an old or damaged save, not evidence that
     everything is attuned: it degrades to the empty set with a warning.
@@ -93,13 +119,39 @@ def attuned_refs(canonical: Any) -> frozenset[str]:
     if not isinstance(raw_refs, list):
         logger.warning("D&D2024 同调告警: attunement.refs is malformed")
         return frozenset()
-    refs: set[str] = set()
+    targets: set[str] = set()
     for raw in raw_refs:
         try:
-            refs.add(canonical_item_ref(raw))
+            targets.add(canonical_target_ref(raw))
         except AttunementError:
             logger.warning("D&D2024 同调告警: invalid attuned reference ignored: %r", raw)
+    return frozenset(targets)
+
+
+def attuned_refs(canonical: Any) -> frozenset[str]:
+    """Base item refs of the attuned entries (definition-level checks)."""
+
+    refs: set[str] = set()
+    for target in attuned_targets(canonical):
+        try:
+            refs.add(split_target(target)[0])
+        except ItemTargetError:
+            continue
     return frozenset(refs)
+
+
+def attuned_instances(canonical: Any) -> frozenset[str]:
+    """Instance ids of the attuned entries (instance-level checks)."""
+
+    instances: set[str] = set()
+    for target in attuned_targets(canonical):
+        try:
+            _base, instance_id = split_target(target)
+        except ItemTargetError:
+            continue
+        if instance_id is not None:
+            instances.add(instance_id)
+    return frozenset(instances)
 
 
 def attunement_capacity(canonical: Any, resolver: Any) -> int:
@@ -139,34 +191,79 @@ def attunement_state_for_projection(
     omitted only the bound refs are projected.
     """
 
-    state: dict[str, Any] = {"refs": sorted(attuned_refs(canonical))}
+    state: dict[str, Any] = {"refs": sorted(attuned_targets(canonical))}
     if capacity is not None:
         state["capacity"] = int(capacity)
     return state
 
 
 def pending_attunement_refs(
-    equipped_refs: Collection[str], bundle: Any, attuned: Collection[str],
+    equipped_items: Collection[Any], bundle: Any, attuned: Collection[str],
 ) -> list[str]:
-    """Worn items that require attunement but are not currently bound."""
+    """Worn instances that require attunement but are not currently bound."""
 
-    bound = {canonical_item_ref(ref) for ref in attuned}
-    pending: list[str] = []
-    for raw in equipped_refs:
+    bound_targets: set[str] = set()
+    bound_bare_bases: set[str] = set()
+    for raw in attuned:
         try:
-            ref = canonical_item_ref(raw)
-        except AttunementError:
+            base, instance_id = split_target(raw)
+        except ItemTargetError:
+            try:
+                base = canonical_item_ref(raw)
+            except AttunementError:
+                continue
+            bound_bare_bases.add(base)
+            bound_targets.add(base)
             continue
-        item = bundle.get("item", ref.removeprefix("item:"))
+        if instance_id is not None:
+            bound_targets.add(join_target(base, instance_id))
+        else:
+            bound_bare_bases.add(base)
+            bound_targets.add(base)
+    equipped_counts: dict[str, int] = {}
+    equipped: list[tuple[str, str, str | None]] = []
+    for entry in equipped_items:
+        if isinstance(entry, Mapping):
+            base_raw = entry.get("item_ref")
+            instance_id = entry.get("instance_id") or None
+            try:
+                base = split_target(base_raw)[0]
+            except ItemTargetError:
+                continue
+            target = target_for_instance(base, instance_id)
+        else:
+            try:
+                base = split_target(entry)[0]
+            except ItemTargetError:
+                continue
+            instance_id = None
+            target = base
+        equipped_counts[base] = equipped_counts.get(base, 0) + 1
+        equipped.append((base, target, instance_id))
+    pending: list[str] = []
+    for base, target, instance_id in equipped:
+        item = bundle.get("item", base.removeprefix("item:"))
         if item is None:
             continue
-        if requires_attunement(item) and ref not in bound:
-            pending.append(ref)
+        if not requires_attunement(item):
+            continue
+        if target in bound_targets:
+            continue
+        if (
+            base in bound_bare_bases
+            and (instance_id is None or equipped_counts.get(base, 0) == 1)
+        ):
+            continue
+        pending.append(target)
     return pending
 
 
 def item_requires_attunement(bundle: Any, ref: str) -> bool:
-    item = bundle.get("item", canonical_item_ref(ref).removeprefix("item:"))
+    try:
+        base, _instance = split_target(ref)
+    except ItemTargetError:
+        base = canonical_item_ref(ref)
+    item = bundle.get("item", base.removeprefix("item:"))
     return item is not None and requires_attunement(item)
 
 
@@ -279,7 +376,7 @@ def count_requires_attunement_copies(
 
 
 def _refs_list(canonical: Mapping[str, Any]) -> list[str]:
-    return sorted(attuned_refs(canonical))
+    return sorted(attuned_targets(canonical))
 
 
 def _write_refs(canonical: dict[str, Any], refs: Collection[str]) -> None:
@@ -297,49 +394,89 @@ def _validate_request(request: Any) -> tuple[str, str]:
     attune = ""
     unattune = ""
     if request.get("attune") is not None:
-        attune = canonical_item_ref(request["attune"])
+        attune = canonical_target_ref(request["attune"])
     if request.get("unattune") is not None:
-        unattune = canonical_item_ref(request["unattune"])
+        unattune = canonical_target_ref(request["unattune"])
     if not attune and not unattune:
         raise AttunementError("attunement must name an item to bind or unbind")
     return attune, unattune
 
 
-def _guard_single_copy(payload: Any, ref: str, bundle: Any) -> None:
-    copies = count_requires_attunement_copies(payload, ref, bundle)
-    if copies == 0:
-        raise AttunementError(f"character does not own {ref}")
-    if copies > 1:
-        raise AttunementError(
-            f"character owns {copies} copies of {ref}; "
-            "a single attunement cannot cover them"
+def _resolve_bound_instance(
+    payload: Any, canonical: Mapping[str, Any], ref: str,
+) -> str:
+    """Resolve a binding request to the one owned instance target."""
+
+    if isinstance(payload, dict):
+        ensure_live_item_ids(payload)
+    base, embedded = split_target(ref)
+    if embedded is None:
+        copies = sum(
+            int(entry.get("qty", 0) or 0)
+            for entry in owned_item_instances(payload, canonical)
+            if entry.get("item_ref") == base
         )
+        if copies > 1:
+            raise AttunementError(
+                f"{base} has {copies} copies; declare {base}@inst-<n>"
+            )
+    try:
+        instance_id, base = resolve_owned_item_target(payload, canonical, ref)
+    except ItemTargetError as exc:
+        message = str(exc)
+        if message == "item is not carried":
+            raise AttunementError(f"character does not own {ref}") from None
+        raise AttunementError(message) from None
+    return join_target(base, instance_id)
 
 
 def _validate_binding(
     canonical: dict[str, Any], ref: str, payload: Any, bundle: Any,
-) -> None:
-    if not item_requires_attunement(bundle, ref):
-        raise AttunementError(f"{ref} does not require attunement")
-    _guard_single_copy(payload, ref, bundle)
-    if ref in attuned_refs(canonical):
-        raise AttunementError(f"{ref} is already attuned")
+) -> str:
+    base, _instance = split_target(ref)
+    if not item_requires_attunement(bundle, base):
+        raise AttunementError(f"{base} does not require attunement")
+    target = _resolve_bound_instance(payload, canonical, ref)
+    base, instance_id = split_target(target)
+    bound = attuned_targets(canonical)
+    if instance_id in attuned_instances(canonical):
+        raise AttunementError(f"{base} is already attuned")
+    if target in bound or base in bound:
+        raise AttunementError(f"{base} is already attuned")
+    return target
 
 
 def _validate_unbinding(
     canonical: dict[str, Any], ref: str, payload: Any, bundle: Any,
-) -> None:
+) -> str:
     """Unbinding frees a slot and never depends on the item still existing.
 
     An item may have been dropped, sold, stacked, or removed from content
-    since it was bound.  Binding requires ownership and a single copy; unbinding
-    must not, otherwise the slot can never be released and an old save keeps an
+    since it was bound.  Binding requires ownership; unbinding must not,
+    otherwise the slot can never be released and an old save keeps an
     attunement it cannot clear.
     """
 
     del payload, bundle
-    if ref not in attuned_refs(canonical):
-        raise AttunementError(f"{ref} is not attuned")
+    base, instance_id = split_target(ref)
+    bound = attuned_targets(canonical)
+    if instance_id is not None:
+        target = join_target(base, instance_id)
+        if target in bound:
+            return target
+        raise AttunementError(f"{base} is not attuned")
+    matches = sorted(
+        target for target in bound
+        if (split_target(target)[0] == base)
+    )
+    if not matches:
+        raise AttunementError(f"{base} is not attuned")
+    if len(matches) > 1:
+        raise AttunementError(
+            f"{base} has {len(matches)} attuned instances; "
+            f"declare {base}@inst-<n>"
+        )
+    return matches[0]
 
 
 def apply_short_rest_attunement(
@@ -358,23 +495,32 @@ def apply_short_rest_attunement(
     if not attune and not unattune:
         return []
     capacity = attunement_capacity(canonical, resolver)
+    bound_target = ""
+    plain_target = ""
     if unattune:
-        _validate_unbinding(canonical, unattune, payload, bundle)
+        bound_target = _validate_unbinding(canonical, unattune, payload, bundle)
     if attune:
-        _validate_binding(canonical, attune, payload, bundle)
+        plain_target = _validate_binding(canonical, attune, payload, bundle)
 
-    remaining = set(attuned_refs(canonical))
+    remaining = set(attuned_targets(canonical))
     events: list[dict[str, Any]] = []
-    if unattune:
-        remaining.discard(unattune)
+    if bound_target:
+        remaining.discard(bound_target)
+        unattuned_base = split_target(bound_target)[0]
         events.append({
             "type": "unattune_item",
-            "item_ref": unattune,
+            "item_ref": unattuned_base,
+            "instance_id": split_target(bound_target)[1] or "",
             "reason": "swap" if attune else "manual",
         })
-    if attune:
-        remaining.add(attune)
-        events.append({"type": "attune_item", "item_ref": attune})
+    if plain_target:
+        remaining.add(plain_target)
+        attuned_base, attuned_instance = split_target(plain_target)
+        events.append({
+            "type": "attune_item",
+            "item_ref": attuned_base,
+            "instance_id": attuned_instance or "",
+        })
     # 解绑永远允许（即使旧档/特性变化已让现有数量超容量）；只有新增绑定
     # 才需要满足容量。这样失配的旧档可以逐步收敛回合法状态。
     if attune and len(remaining) > capacity:
