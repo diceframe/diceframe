@@ -432,12 +432,13 @@ def test_hostile_class_capability_is_refused(bundle, sheets) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. timed effects stay closed until PR-4 owns their expiry
+# 3. standing effects settle out of combat with a world-clock ending
 # ---------------------------------------------------------------------------
 
 
-def test_timed_buff_spell_is_unsupported_out_of_combat(bundle, sheets) -> None:
+def test_buff_spell_gets_a_field_deadline(bundle, sheets) -> None:
     engine, instance = _setup(bundle, sheets["wizard5"])
+    now = _clock(instance)
 
     resolved = _resolve(
         engine, instance,
@@ -446,24 +447,35 @@ def test_timed_buff_spell_is_unsupported_out_of_combat(bundle, sheets) -> None:
             target_id="self",
         ),
     )
+    events = _apply(engine, instance, resolved)
 
-    assert resolved["ok"] is False
-    assert resolved["code"] == FIELD_ACTION_UNSUPPORTED
+    _field_clean(instance)
+    applied = _of_type(events, "condition.applied")
+    assert len(applied) == 1
+    assert applied[0]["expires_at_minute"] == now + 480
+    assert _canonical(instance)["conditions"]["mage_armored"]["expires_at_minute"] == now + 480
 
 
-def test_timed_field_capability_is_unsupported_out_of_combat(bundle, sheets) -> None:
-    engine, instance = _setup(bundle, sheets["bard7"])
+def test_bardic_grant_settles_out_of_combat_with_expiry(bundle, sheets) -> None:
+    engine, instance = _setup(
+        bundle, sheets["bard7"], others={"ally": sheets["fighter2"]},
+    )
+    now = _clock(instance)
 
     resolved = _resolve(
         engine, instance,
         _intent(
             instance, "class_capability", capability_id="bardic_inspiration",
-            target_id="player:gm",
+            target_id="player:ally",
         ),
     )
+    events = _apply(engine, instance, resolved)
 
-    assert resolved["ok"] is False
-    assert resolved["code"] == FIELD_ACTION_UNSUPPORTED
+    _field_clean(instance)
+    granted = _of_type(events, "dnd2024.bardic.granted")
+    assert len(granted) == 1
+    assert granted[0]["expires_at_minute"] == now + 60
+    assert _combat(instance)["bardic_instances"]
 
 
 def test_reaction_casting_is_not_available_out_of_combat(bundle, sheets) -> None:
@@ -481,7 +493,7 @@ def test_reaction_casting_is_not_available_out_of_combat(bundle, sheets) -> None
     assert resolved["code"] == FIELD_ACTION_UNSUPPORTED
 
 
-def test_timed_wild_shape_assume_is_unsupported_out_of_combat(runtime, bundle) -> None:
+def test_wild_shape_assume_settles_out_of_combat(runtime, bundle) -> None:
     engine, instance = _setup(bundle, _druid_sheet(runtime, 2))
 
     resolved = _resolve(
@@ -489,9 +501,13 @@ def test_timed_wild_shape_assume_is_unsupported_out_of_combat(runtime, bundle) -
         _intent(instance, "class_capability", capability_id="wild_shape_assume",
                 form_ref="wolf"),
     )
+    events = _apply(engine, instance, resolved)
 
-    assert resolved["ok"] is False
-    assert resolved["code"] == FIELD_ACTION_UNSUPPORTED
+    _field_clean(instance)
+    assumed = _of_type(events, "dnd2024.form.assumed")
+    assert len(assumed) == 1
+    assert assumed[0]["form"]["form_ref"] == "wolf"
+    assert _canonical(instance)["forms"]["active"]["form_ref"] == "wolf"
 
 
 def test_font_of_magic_slot_creation_settles_out_of_combat(runtime, bundle) -> None:
@@ -548,6 +564,7 @@ def test_narrative_levelled_spell_spends_its_slot_and_starts_concentration(
 ) -> None:
     engine, instance = _setup(bundle, sheets["wizard5"])
     before = int(_canonical(instance)["spellcasting"]["class"]["slots_current"]["1"])
+    now = _clock(instance)
 
     intent = _intent(
         instance, "cast_spell", spell_ref="spell:detect_magic", slot_level=1,
@@ -560,8 +577,12 @@ def test_narrative_levelled_spell_spends_its_slot_and_starts_concentration(
     assert _seconds(resolved) == 6
     assert int(_canonical(instance)["spellcasting"]["class"]["slots_current"]["1"]) == before - 1
     assert _of_type(events, "dnd2024.spell.narrative")
-    assert _of_type(events, "dnd2024.concentration.started")
-    assert _canonical(instance)["spellcasting"]["class"]["concentration"]["spell_ref"] == "spell:detect_magic"
+    started = _of_type(events, "dnd2024.concentration.started")
+    assert len(started) == 1
+    assert started[0]["expires_at_minute"] == now + 10
+    holder = _canonical(instance)["spellcasting"]["class"]["concentration"]
+    assert holder["spell_ref"] == "spell:detect_magic"
+    assert holder["expires_at_minute"] == started[0]["expires_at_minute"]
 
 
 # ---------------------------------------------------------------------------

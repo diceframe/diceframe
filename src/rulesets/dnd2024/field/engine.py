@@ -19,10 +19,10 @@ of initiative means:
 * the result carries ``time_cost_seconds`` for the service layer to move the
   world clock in the same transaction.
 
-Spells and capabilities whose effect is measured in minutes are deliberately
-not settled here yet: their expiry is not owned by the world-clock sweep, and
-letting them through would ship an effect with no ending at all.  ``PR-4``
-lifts that restriction together with proper deadlines.
+Standing effects get a world-clock deadline here (``field.expiry``): one
+round is one minute outside initiative, and concentration is read from the
+spell catalogue even when no spell effect is declared.  The sweep reuses the
+combat predicates, so the same state never expires by two different rules.
 """
 
 from __future__ import annotations
@@ -39,13 +39,22 @@ from src.rulesets.events import stable_batch_id
 
 from ..character.attunement import AttunementError, canonical_item_ref
 from ..combat.engine import Dnd2024CombatEngine
+from ..combat.ongoing_effects import drop_world_clock_conditions
 from ..combat.primitives import CombatIntentError, actor_kind
+from ..combat.reducer_common import canonical_actor_character
 from ..features.attack_declarations import validate_uses
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
 from ..timeunits import SECONDS_PER_ROUND, casting_time_to_seconds
 from .eligibility import field_action_eligible
+from .expiry import (
+    field_expiry_events,
+    minutes_for_effect,
+    minutes_for_narrative,
+    needs_deadline,
+    stamp_field_expiry,
+)
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
     HOSTILE_ACTION_REQUIRES_COMBAT,
@@ -56,14 +65,6 @@ from .scope import (
 
 #: Ritual casting adds ten minutes to the spell's casting time (SRD).
 RITUAL_SURCHARGE_SECONDS = 10 * 60
-
-#: Field actions the scope predicate allows but whose effect has a duration no
-#: world-clock sweep owns yet (``bardic_grant`` / ``divine_sense`` record an
-#: expiry minute; ``wild_shape_assume`` records ``assumed_at_minute``).  PR-4
-#: removes these from the gate with deadlines.
-_TIMED_FIELD_CAPABILITY_KINDS = frozenset({
-    "bardic_grant", "divine_sense", "wild_shape_assume",
-})
 
 #: Combat-only spell modifiers that are meaningless without turns.
 _COMBAT_ONLY_SPELL_KEYS = ("metamagic", "overchannel", "spend_luck", "retarget_mark")
@@ -85,8 +86,6 @@ _FIELD_DROPPED_EVENTS = frozenset({
     "dnd2024.attack_mark.cleared",
     "dnd2024.movement.granted",
     "dnd2024.position.changed",
-    "dnd2024.bardic.granted",
-    "dnd2024.bardic.consumed",
 })
 
 #: A neutral action economy used only to ask capability / item availability
@@ -348,14 +347,6 @@ class Dnd2024FieldMixin:
         )
         if capability is None:
             raise CombatIntentError("class capability is not available to this actor")
-        if any(
-            action.kind in _TIMED_FIELD_CAPABILITY_KINDS
-            for action in capability.actions
-        ):
-            raise _FieldRefusal(
-                FIELD_ACTION_UNSUPPORTED,
-                "this capability's effect lasts on a clock and is not settled out of combat yet",
-            )
         rider = intent.get("rider_move")
         if rider not in (None, 0):
             raise _FieldRefusal(
@@ -426,16 +417,6 @@ class Dnd2024FieldMixin:
         if error:
             raise CombatIntentError(error)
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
-        if decision.reason == "spell_mode_buff":
-            raise _FieldRefusal(
-                FIELD_ACTION_UNSUPPORTED,
-                "timed spell effects are not settled out of combat yet",
-            )
-        if effect is not None and str(effect.get("mode") or "") == "buff":
-            raise _FieldRefusal(
-                FIELD_ACTION_UNSUPPORTED,
-                "timed spell effects are not settled out of combat yet",
-            )
         ritual = _field_ritual_flag(intent)
         if ritual:
             self._validate_field_ritual(canonical, spell_ref, spell, intent)
@@ -463,6 +444,23 @@ class Dnd2024FieldMixin:
                 (actor.get("font_slots") or {}).get(str(slot_level), 0) or 0
             ) < 1:
                 raise CombatIntentError("the selected spell slot is not available")
+        # A standing field effect cannot borrow a turn boundary to end on.  A
+        # turn-only / concentration-only code with no printed length is refused
+        # rather than shipped as a permanent buff; instantaneous effects stay
+        # legal because they leave no state to expire.
+        if needs_deadline(effect) and minutes_for_effect(effect, spell, slot_level) is None:
+            raise _FieldRefusal(
+                FIELD_ACTION_UNSUPPORTED,
+                "this effect has no world-clock duration out of combat",
+            )
+        if (
+            bool(spell.get("concentration")) and effect is None
+            and minutes_for_narrative(spell) is None
+        ):
+            raise _FieldRefusal(
+                FIELD_ACTION_UNSUPPORTED,
+                "this concentration spell has no world-clock duration out of combat",
+            )
         actor_id = str(actor["actor_id"])
         target_ids = _field_target_ids(intent, actor_id)
         if effect is None:
@@ -540,6 +538,17 @@ class Dnd2024FieldMixin:
         # refusal must leave the authoritative aggregate byte-for-byte alone.
         state = self.initialize_state(instance)
         combat = state["combat"]
+        # Same pre-resolution sweep as the combat path: a buff that ran out
+        # while the party was travelling must not be visible to this cast.
+        expired = self._world_clock_expired_conditions(instance, combat)
+        expiry_events: list[dict[str, Any]] = []
+        if expired:
+            expiry_events = self._world_clock_expiry_events(instance, combat)
+            from src.engine.staged_transaction import fork_domain_state
+
+            instance = fork_domain_state(instance)
+            drop_world_clock_conditions(instance, expired)
+            combat = ruleset_runtime.state(instance)["combat"]
         intent_type = str(intent.get("type") or "")
         actor_id = str(intent.get("actor_id") or "")
         events: list[dict[str, Any]] = [{
@@ -565,11 +574,23 @@ class Dnd2024FieldMixin:
                 ))
             else:
                 events.extend(self._spell_events(instance, combat, normalized, rng))
+            slot_level = (
+                0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
+            )
+            stamp_field_expiry(
+                events, now_minute=self._logical_minutes(instance),
+                spell_ref=spell_ref, spell=spell, effect=effect,
+                slot_level=slot_level,
+            )
         elif intent_type == "class_capability":
             events.extend(self._class_capability_events(instance, combat, normalized, rng))
         else:
             events.extend(self._activate_item_events(instance, combat, normalized, rng))
         events = _field_filter_events(events)
+        events.extend(field_expiry_events(
+            self, instance, combat, include_world_clock=False,
+        ))
+        events[1:1] = expiry_events
         expected = int(intent["expected_version"])
         batch = {
             "batch_id": stable_batch_id(intent, expected),
@@ -612,10 +633,15 @@ class Dnd2024FieldMixin:
                     "type": "dnd2024.concentration.ended", "actor_id": actor_id,
                     "reason": "new_concentration_spell",
                 })
-            events.append({
+            started: dict[str, Any] = {
                 "type": "dnd2024.concentration.started", "actor_id": actor_id,
                 "spell_ref": spell_ref, "target_ids": target_ids,
-            })
+            }
+            minutes = minutes_for_narrative(spell)
+            if minutes is None:  # pragma: no cover - validation guards this
+                raise CombatIntentError("concentration has no world-clock duration")
+            started["expires_at_minute"] = self._logical_minutes(instance) + minutes
+            events.append(started)
         cast_event: dict[str, Any] = {
             "type": "dnd2024.spell.cast", "actor_id": actor_id,
             "spell_ref": spell_ref, "slot_level": slot_level,
@@ -636,6 +662,21 @@ class Dnd2024FieldMixin:
     def _reduce_event(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
         event_type = str(event.get("type") or "")
         if event_type == "dnd2024.spell.narrative":
+            return
+        if (
+            event_type == "dnd2024.concentration.started"
+            and isinstance(event.get("expires_at_minute"), int)
+            and not isinstance(event.get("expires_at_minute"), bool)
+        ):
+            super()._reduce_event(snapshot, event)
+            kind, raw_id = actor_kind(str(event.get("actor_id") or ""))
+            if kind in {"player", "companion"}:
+                holder = concentration_holder(
+                    canonical_actor_character(snapshot, kind, raw_id),
+                )
+                instance = holder.get("concentration")
+                if isinstance(instance, dict):
+                    instance["expires_at_minute"] = int(event["expires_at_minute"])
             return
         if event_type in _ECONOMY_FLAG_EVENTS and not event.get("exchange"):
             combat = snapshot["ruleset_state"]["combat"]

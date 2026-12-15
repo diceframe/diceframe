@@ -234,6 +234,17 @@ def _advance_rest_time(
         instance, minutes,
         advance_adventure_world=dependencies.advance_adventure_world,
     )
+    # Rest crosses hours: any field buff whose printed minute has passed must
+    # go now, not wait for the next action.  The ruleset exposes one opaque
+    # sweep, so this shared service never learns a concrete ruleset's events.
+    rule = dependencies.load_rule_for_game(instance)
+    runtime = (
+        dependencies.ruleset_registry.resolve(rule.template)
+        if rule is not None else None
+    )
+    sweep = getattr(runtime, "expire_world_clock", None)
+    if callable(sweep):
+        sweep(instance)
 
 
 def _validate_hit_dice_counts(character: dict[str, Any], requested: Any) -> dict[str, int]:

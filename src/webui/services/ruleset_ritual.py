@@ -196,6 +196,11 @@ async def _resolve_authority(
             instance, minutes,
             advance_adventure_world=dependencies.advance_adventure_world,
         )
+        # A ritual spends ten minutes; a deadline crossed by that advance must
+        # be swept before the operation is committed.
+        sweep = getattr(runtime, "expire_world_clock", None)
+        if callable(sweep):
+            sweep(instance)
     except Exception as exc:
         instance.put_player(user_id, before_player)
         instance.world_state = before_world

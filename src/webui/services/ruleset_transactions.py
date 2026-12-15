@@ -355,6 +355,26 @@ async def execute_intent_transaction(
                     "time_cost_seconds": cost,
                     "time_advanced_minutes": minutes,
                 }
+            # Field casts settle before the clock moves; a cast that crosses a
+            # deadline must sweep again after the advance.  The ruleset exposes
+            # one opaque runtime method so this service never imports a
+            # concrete ruleset or names one of its event types.
+            expiry_batches: list[dict[str, Any]] = []
+            field_action = any(
+                str(event.get("context") or "") == "field"
+                for event in batch.get("events") or [] if isinstance(event, dict)
+            )
+            sweep = getattr(runtime, "expire_world_clock", None)
+            if minutes and field_action and callable(sweep):
+                expiry = sweep(staged)
+                if isinstance(expiry, dict) and expiry.get("ok"):
+                    applied_expiry = expiry.get("applied_result") or applied
+                    for expiry_batch in expiry.get("event_batches") or []:
+                        if isinstance(expiry_batch, dict):
+                            project_public_batch(
+                                runtime, staged, expiry_batch, applied_expiry,
+                            )
+                            expiry_batches.append(expiry_batch)
 
             project_public_batch(runtime, staged, batch, applied)
             if marks_seat:
@@ -380,11 +400,14 @@ async def execute_intent_transaction(
                     "pending_decision": deepcopy(resolved.get("pending_decision")),
                     "automatic_event_batches": automatic_batches,
                     "automatic_results": automatic_results,
-                    "resolved_event_batches": [batch, *automatic_batches],
+                    "resolved_event_batches": [batch, *expiry_batches, *automatic_batches],
+                    "world_expiry_batches": expiry_batches,
                     **time_fields,
                 },
                 applied=True,
-                memory_batches=tuple([*resolved_batches, *automatic_batches]),
+                memory_batches=tuple([
+                    *resolved_batches, *expiry_batches, *automatic_batches,
+                ]),
             )
 
         try:

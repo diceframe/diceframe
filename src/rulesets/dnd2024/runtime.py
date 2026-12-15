@@ -47,6 +47,7 @@ from src.rulesets.dnd2024.narrative_profile import narrative_profile_excerpt
 from src.rulesets.dnd2024.campaign import CAMPAIGN_INTENT_TYPES, Dnd2024CampaignEngine
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
 from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
+from src.rulesets.dnd2024.field.expiry import expire_world_clock
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
 from src.rulesets.dnd2024.combat import view as combat_view
@@ -184,6 +185,7 @@ class Dnd2024Runtime:
 
     runtime_id = "core:dnd2024"
     runtime_version = 1
+    expire_world_clock = expire_world_clock
     # The generic scene-to-board bridge reads this metadata; the D&D 2024 grid
     # contract is the only owner of its distance metric.
     distance_metric = combat_spatial.DISTANCE_METRIC
