@@ -3380,6 +3380,8 @@ export const zhCN = {
     ROUND_PROCESSING: '回合正在处理中，请稍后重试',
     ADVENTURE_RUNTIME_INIT_FAILED: '冒险初始化失败，对局未做任何改动',
     RULESET_RUNTIME_INIT_FAILED: '规则运行时初始化失败，对局未做任何改动',
+    hostile_action_requires_combat: '该动作针对敌对目标，需要先开启遭遇并投掷先攻。',
+    field_action_unsupported: '该动作目前不支持在战斗外使用。',
     ADVENTURE_WORLD_LOCKED: '当前存档绑定了固定世界冒险；请新建沙盒对局后再切换资料册',
     WORLD_NOT_FOUND: '该世界不存在',
     tactical_scene_not_found: '游戏或场景不存在',

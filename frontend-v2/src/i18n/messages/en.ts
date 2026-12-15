@@ -3380,6 +3380,8 @@ export const en = {
     ROUND_PROCESSING: 'The round is being processed. Try again in a moment.',
     ADVENTURE_RUNTIME_INIT_FAILED: 'The adventure could not be initialized; nothing was changed.',
     RULESET_RUNTIME_INIT_FAILED: 'The ruleset could not be initialized for the new run; nothing was changed.',
+    hostile_action_requires_combat: 'That action targets a hostile creature. Start an encounter and roll initiative.',
+    field_action_unsupported: 'That action is not supported outside combat yet.',
     ADVENTURE_WORLD_LOCKED: 'This save is bound to a fixed-world adventure; start a sandbox game to switch the lorebook.',
     WORLD_NOT_FOUND: 'That world does not exist.',
     tactical_scene_not_found: 'Game or scene not found',
