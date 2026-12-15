@@ -17,6 +17,7 @@ from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.progression.catalog import Dnd2024ProgressionCatalog
 
+from .grant_integrity import validate_subclass_grants_resolve
 from .models import (
     ClassFeatureDefinition,
     ClassFeatureError,
@@ -239,6 +240,10 @@ def validate_declarations(
                     f"{definition.id} references an undeclared class resource: "
                     f"{definition.resource_id}"
                 )
+    validate_subclass_grants_resolve(
+        catalog.features_by_key.values(), progression_catalog,
+    )
+
 
 def validate_owner_grant(
     definition: ClassFeatureDefinition,
