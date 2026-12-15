@@ -1,17 +1,20 @@
 """The spell-coverage report is the only source of truth for fill-in progress.
 
-``scripts/spell_coverage.py`` turns two catalogs plus the gap matrix into numbers,
-so it can lie in two ways: the matrix stops parsing (or starts being read as a
-list of ids when it is prose), and the matrix drifts away from the catalog. Both
-must raise instead of quietly reporting "nothing missing" — a coverage tool that
-under-reports is worse than no tool, because the slice plan reads it before every
-slice.
+``scripts/spell_coverage.py`` turns two catalogs plus a shipped ledger into
+numbers, so it can lie in four ways: the ledger is missing, a bucket is declared
+without saying what it lacks, a spell points at a bucket that does not exist, or
+the ledger drifts away from the catalog.  Every one of those must raise instead
+of quietly reporting "nothing missing" — a coverage tool that under-reports is
+worse than no tool, because the slice plan reads it before every slice.
 
-This pins the real files, and pins the prose rule on a synthetic matrix.
+The ledger used to be a maintainer-internal markdown file, so CI skipped these
+tests and the numbers existed on one machine.  It now ships as
+``content/spell_catalogs/spell_gap.json``; these tests pin that file.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -23,16 +26,8 @@ if str(ROOT) not in sys.path:
 
 import scripts.spell_coverage as spell_coverage
 
-# 矩阵是维护者内部文档，不随仓库分发；没有它的检出（如 CI）跳过这两条
-# 「钉住真实文件」的测试。合成矩阵的解析测试不受影响，继续全量运行。
-requires_shipped_matrix = pytest.mark.skipif(
-    not spell_coverage.GAP_MATRIX.exists(),
-    reason="maintainer-internal SPELL_GAP_MATRIX.md is not distributed with this checkout",
-)
 
-
-@requires_shipped_matrix
-def test_the_shipped_matrix_and_catalogs_produce_a_report() -> None:
+def test_the_shipped_ledger_and_catalogs_produce_a_report() -> None:
     report = spell_coverage.build_report()
 
     assert report["totals"]["spells"] >= 300
@@ -42,39 +37,176 @@ def test_the_shipped_matrix_and_catalogs_produce_a_report() -> None:
     assert report["totals"]["effects_not_in_catalog"] == []
 
 
-@requires_shipped_matrix
 def test_every_undeclared_spell_has_a_bucket() -> None:
-    """矩阵自称"无重复无遗漏"；漏一条，那一条就永远不会出现在排期里。"""
+    """漏一条，那一条就永远不会出现在排期里。"""
 
     report = spell_coverage.build_report()
 
     assert report["unclassified"] == []
 
 
-def test_prose_under_a_bucket_is_not_read_as_spell_ids(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """桶下面的「已落地」说明会点名实现细节，而不是法术 id。
+def test_every_spell_in_the_ledger_still_lacks_an_effect() -> None:
+    """落地一条法术要同时销账。
 
-    S0-SP5 在直填桶下写了一段 ``**已落地**：`armor_class_min` / `tick` …``，
-    脚本把三个词当成法术 id，报「矩阵点名了目录里没有的法术」并 exit 1 ——
-    覆盖率工具当场失效。清单行是纯 ASCII 的 id 串，散文一定含中文，据此分开。
+    账本说 `fireball` 缺 `zone_cells` 而它早就落地了，覆盖率不会算错（已实现的
+    不进缺口），但「它缺什么」从此说谎。这里**直接**对账本与 `spell_effects`
+    求交，不读报告里的同名字段——读报告字段就是拿被测代码的结论证明它自己。
     """
 
-    matrix = tmp_path / "SPELL_GAP_MATRIX.md"
-    matrix.write_text(
-        "# 缺口矩阵\n\n"
-        "### 直填桶 single（2）\n\n"
-        "alpha, beta\n\n"
-        "**已落地（2026-12-06）**：`armor_class_min` 与 `tick`。\n"
-        "续行同样点名 `hit_by_attack`，它也不是法术。\n\n"
-        "### 位移/变形 move（1）\n\n"
-        "gamma\n",
+    ledger = spell_coverage._load_gap()  # noqa: SLF001
+    effects = spell_coverage._load_effects()  # noqa: SLF001
+
+    assert sorted(set(ledger.bucket_of) & effects) == []
+
+
+def _ledger(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "kind": "spell_gap",
+        "id": "srd_spell_gap",
+        "source_ref": "srd-5.2.1",
+        "automation_level": "reference",
+        "buckets": {
+            "direct_fill": {"label": "直填", "missing_primitives": []},
+            "zone": {"label": "持续区域", "missing_primitives": ["zone_cells"]},
+        },
+        "spells": {"acid_splash": "direct_fill", "fireball": "zone"},
+        "overrides": {"fireball": ["two_stage"]},
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (_ledger(buckets={}), "declares no buckets"),
+        (_ledger(spells=None), "has no spells map"),
+        (_ledger(overrides=[]), "overrides must be an object"),
+        (
+            _ledger(buckets={"direct_fill": "直填", "zone": {"missing_primitives": ["zone_cells"]}}),
+            "bucket 'direct_fill' must be an object",
+        ),
+        (
+            _ledger(
+                buckets={
+                    "direct_fill": {"label": "直填", "missing_primitives": []},
+                    "zone": {"label": "区域"},
+                },
+            ),
+            "missing_primitives must be a string array",
+        ),
+        (
+            _ledger(
+                buckets={
+                    "direct_fill": {"label": "直填", "missing_primitives": []},
+                    "zone": {"label": "区域", "missing_primitives": ["telekinesis"]},
+                },
+            ),
+            "unknown primitive",
+        ),
+        (_ledger(spells={"acid_splash": "nope"}), "undeclared bucket"),
+        (_ledger(overrides={"grease": ["two_stage"]}), "does not classify"),
+        (
+            _ledger(
+                buckets={
+                    "direct_fill": {"label": "直填", "missing_primitives": []},
+                    "zone": {"label": "区域", "missing_primitives": []},
+                },
+                overrides={},
+            ),
+            "declares no primitive for any bucket",
+        ),
+    ],
+)
+def test_a_ledger_it_cannot_vouch_for_is_refused(
+    payload: dict[str, object], message: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """每一条都是「静默放行会更贵」的失败模式：
+
+    一个桶不声明缺什么，整片就都成了「只缺数字」；法术指向不存在的桶，
+    那一条就从排期里消失；原语拼错一个字母，统计表里少一行而没人发现。
+    """
+
+    path = tmp_path / "spell_gap.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", path)
+
+    with pytest.raises(SystemExit, match=message):
+        spell_coverage._load_gap()  # noqa: SLF001 - the loader is the unit here
+
+
+def test_a_missing_ledger_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A checkout without the ledger is not a checkout with zero gaps."""
+
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", tmp_path / "missing.json")
+
+    with pytest.raises(SystemExit, match="is missing"):
+        spell_coverage._load_gap()  # noqa: SLF001
+
+
+def test_a_ledger_that_is_not_json_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "spell_gap.json"
+    path.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", path)
+
+    with pytest.raises(SystemExit, match="not valid JSON"):
+        spell_coverage._load_gap()  # noqa: SLF001
+
+
+def test_a_ledger_whose_root_is_not_an_object_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "spell_gap.json"
+    path.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", path)
+
+    with pytest.raises(SystemExit, match="must be an object"):
+        spell_coverage._load_gap()  # noqa: SLF001
+
+
+def test_a_landed_spell_still_in_the_ledger_is_reported_as_unsettled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A landed spell left in the ledger lies about what it still lacks.
+
+    The coverage totals stay right (a landed spell never appears among the
+    gaps), so without this reporting branch nothing except the direct
+    intersection test would notice the stale row.
+    """
+
+    path = tmp_path / "spell_gap.json"
+    path.write_text(
+        json.dumps(_ledger(spells={"fireball": "zone"}), ensure_ascii=False),
         encoding="utf-8",
     )
-    monkeypatch.setattr(spell_coverage, "GAP_MATRIX", matrix)
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", path)
 
-    assert spell_coverage._load_buckets() == {
-        "直填桶 single": {"alpha", "beta"},
-        "位移/变形 move": {"gamma"},
-    }
+    report = spell_coverage.build_report()
+
+    assert report["unsettled"] == ["fireball"]
+    assert all(
+        "fireball" not in ids
+        for buckets in report["missing"].values()
+        for ids in buckets.values()
+    )
+    spell_coverage.print_report(report)
+    assert "未销账（已有机械效果但账本还记着）：fireball" in capsys.readouterr().out
+
+
+def test_the_primitive_vocabulary_is_closed() -> None:
+    """账本里出现的每个原语都必须在这份闭集里，且闭集里不许有重复。"""
+
+    assert len(set(spell_coverage.GAP_PRIMITIVES)) == len(spell_coverage.GAP_PRIMITIVES)
+
+    ledger = spell_coverage._load_gap()  # noqa: SLF001
+    used = {primitive for values in ledger.defaults.values() for primitive in values}
+    for values in ledger.overrides.values():
+        used.update(values)
+
+    assert used <= set(spell_coverage.GAP_PRIMITIVES)
