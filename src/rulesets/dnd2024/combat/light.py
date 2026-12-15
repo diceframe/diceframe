@@ -15,6 +15,11 @@ conversion, so a 20-ft torch stays 20.  ``x``/``y`` are grid cells (the
 application service divides pixels by the grid size) and keep their fraction,
 so a light sitting on a cell boundary stays on that boundary instead of being
 snapped to a cell and shifting every distance by half a step.
+
+S0-GEO10 reads those facts into per-cell tiers (``lit_cells`` -> ``"bright"``
+or ``"dim"``, observer-free and never written back).  The tier-to-level
+judgement (bright -> none, dim -> lightly, dark -> heavily) still belongs to
+``obscurement`` (GEO12), so this module names tiers and never stores them.
 """
 
 from __future__ import annotations
@@ -22,7 +27,14 @@ from __future__ import annotations
 import math
 from typing import Any, Final, Mapping, NoReturn
 
-from .spatial_walls import SpatialError
+from .spatial_walls import (
+    SpatialError,
+    _on_segment,
+    _orientation,
+    door_overrides,
+    point_as_position,
+    wall_blocks,
+)
 
 #: The closed field set of one board light.  A key outside it is refused rather
 #: than dropped: a typo such as ``bright_radius_ft`` would otherwise become a
@@ -123,3 +135,148 @@ def _flag(value: Any, label: str) -> bool:
     if not isinstance(value, bool):
         _fail(f"{label} must be a boolean")
     return value
+
+
+# ---- derived lighting (S0-GEO10) -----------------------------------------
+
+#: Kept below the smallest real distance step (a 1-ft grid is still 0.2 cells):
+#: a centre landing exactly on a radius boundary is inside it, and float noise
+#: from a scene radius such as ``20.0`` must not push it one cell out.
+_BOUNDARY_EPSILON = 1e-9
+
+
+def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
+    """Map each lit cell to its brightest tier: ``"bright"`` or ``"dim"``.
+
+    S0-GEO10.  Pure and observer-free: the same board answers the same cells
+    for every actor, and nothing is written back to ``combat`` (invariant I-4).
+    A cell absent from the mapping is unlit; ``"bright"`` and ``"dim"`` are
+    disjoint and a cell that receives both keeps the brighter one.
+
+    Inputs are the board frozen at ``combat.start`` -- ``board.lights`` (GEO9)
+    and ``board.walls`` -- plus the doors opened during this combat
+    (``combat["doors"]``), so a door opened mid-fight lets light through the
+    same way it lets a sword through.  ``ambient``, zones and ``provides_vision``
+    are deliberately out of scope: GEO12 owns the one exit that folds light,
+    ambient and obscurement into a level; GEO11 owns what a creature can see.
+
+    Geometry rules (each one is a decision, not an accident):
+
+    * A cell is judged at its centre, ``(x + 0.5, y + 0.5)`` in the cell space
+      the walls already use -- the same point a token at cell ``(x, y)``
+      anchors on.  The distance is the board's own metric (Chebyshev: diagonal
+      counts one cell), so lighting agrees with range, cover and movement.
+    * A radius is inclusive: a centre exactly ``bright_radius`` feet from the
+      lamp is bright, exactly ``dim_radius`` is dim.
+    * ``blocked_by_walls`` draws the segment from the lamp to the cell centre
+      on the ``light`` wall channel -- not ``sight`` and not ``move``.
+    * A lamp standing exactly on a wall segment is mounted on that wall: the
+      wall it stands on does not block its own glow, or a sconce drawn on the
+      wall line would light nothing at all.  Every other wall still does.
+    * A light whose ``angle`` is below 360 is treated as a full circle.  The
+      board carries the aperture but no heading (the scene's ``rotation`` was
+      not projected), and guessing a direction would be worse than stating the
+      approximation.  Carrying a heading is a later slice with a board-contract
+      change; this docstring is the contract until then.
+    """
+
+    board = combat.get("board")
+    if not isinstance(board, Mapping):
+        return {}
+    width, height, cell_size = _board_shape(board)
+    if width <= 0 or height <= 0:
+        return {}
+    doors = door_overrides(combat)
+    walls = tuple(
+        wall for wall in (board.get("walls") or ()) if isinstance(wall, Mapping)
+    )
+    cells: dict[tuple[int, int], str] = {}
+    for light in board.get("lights") or ():
+        if not isinstance(light, Mapping):
+            continue
+        lx, ly = float(light["x"]), float(light["y"])
+        bright = float(light["bright_radius"])
+        dim = float(light["dim_radius"])
+        if bright <= 0.0 and dim <= 0.0:
+            continue
+        reach = max(bright, dim) / cell_size
+        # Only the walls that can actually stop this lamp: a light that ignores
+        # walls and the wall it is mounted on are filtered once, not per cell.
+        blocking = (
+            _walls_clear_of_light(walls, lx, ly)
+            if light.get("blocked_by_walls") else ()
+        )
+        ray_board = {"walls": blocking}
+        start = point_as_position({"x": lx, "y": ly})
+        x_from = max(0, math.ceil(lx - 0.5 - reach - _BOUNDARY_EPSILON))
+        x_to = min(width - 1, math.floor(lx - 0.5 + reach + _BOUNDARY_EPSILON))
+        y_from = max(0, math.ceil(ly - 0.5 - reach - _BOUNDARY_EPSILON))
+        y_to = min(height - 1, math.floor(ly - 0.5 + reach + _BOUNDARY_EPSILON))
+        for cx in range(x_from, x_to + 1):
+            for cy in range(y_from, y_to + 1):
+                centre_x, centre_y = cx + 0.5, cy + 0.5
+                feet = max(abs(lx - centre_x), abs(ly - centre_y)) * cell_size
+                if feet <= bright + _BOUNDARY_EPSILON:
+                    tier = "bright"
+                elif feet <= dim + _BOUNDARY_EPSILON:
+                    tier = "dim"
+                else:
+                    continue
+                cell = (cx, cy)
+                if cells.get(cell) == "bright":
+                    continue
+                if blocking and wall_blocks(
+                    ray_board, start,
+                    point_as_position({"x": centre_x, "y": centre_y}),
+                    channel="light", doors=doors,
+                ):
+                    continue
+                if tier == "bright" or cell not in cells:
+                    cells[cell] = tier
+    return cells
+
+
+def _board_shape(board: Mapping[str, Any]) -> tuple[int, int, int]:
+    """``(width, height, cell_size)`` when the board carries usable integers.
+
+    A board that reached a derived reader has already survived
+    ``normalize_board``; answering "no cells" for anything else keeps a theater
+    or half-built combat from raising where its caller only wanted to paint.
+    """
+
+    width = board.get("width")
+    height = board.get("height")
+    cell_size = board.get("cell_size")
+    if isinstance(width, bool) or not isinstance(width, int):
+        return 0, 0, 0
+    if isinstance(height, bool) or not isinstance(height, int):
+        return 0, 0, 0
+    if isinstance(cell_size, bool) or not isinstance(cell_size, int):
+        return 0, 0, 0
+    if width <= 0 or height <= 0 or cell_size <= 0:
+        return 0, 0, 0
+    return width, height, cell_size
+
+
+def _walls_clear_of_light(
+    walls: tuple[Mapping[str, Any], ...], lx: float, ly: float,
+) -> tuple[Mapping[str, Any], ...]:
+    """The walls that may stop a lamp at ``(lx, ly)``.
+
+    A wall whose segment contains the lamp point is the surface the lamp hangs
+    on: rays leaving the lamp touch it only at their origin, and counting that
+    as a crossing would let a wall make its own sconce light nothing.  Segment
+    arithmetic is the shared wall geometry, not a second intersection model.
+    """
+
+    kept: list[Mapping[str, Any]] = []
+    for wall in walls:
+        x0, y0 = float(wall["x0"]), float(wall["y0"])
+        x1, y1 = float(wall["x1"]), float(wall["y1"])
+        on_wall = (
+            _orientation(x0, y0, x1, y1, lx, ly) == 0.0
+            and _on_segment(x0, y0, x1, y1, lx, ly)
+        )
+        if not on_wall:
+            kept.append(wall)
+    return tuple(kept)
