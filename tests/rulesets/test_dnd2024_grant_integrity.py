@@ -19,6 +19,7 @@ decoration.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -64,6 +65,21 @@ def test_a_grant_with_no_declaration_fails_closed() -> None:
     assert "not declared at all" in message
 
 
+def test_a_declaration_under_a_foreign_owner_names_that_owner() -> None:
+    declarations = [SimpleNamespace(id="fast_hands", owner="subclass:assassin")]
+    progression = _progression({
+        "rogue": {
+            "id": "thief",
+            "feature_ids_by_level": {"3": ["fast_hands"]},
+        },
+    })
+
+    with pytest.raises(ClassFeatureError) as excinfo:
+        validate_subclass_grants_resolve(declarations, progression)
+
+    assert "declared only by ['subclass:assassin']" in str(excinfo.value)
+
+
 def test_a_declaration_under_the_class_owner_still_resolves() -> None:
     # fleet_step 是 owner 作用域出现之前的形状：声明在 class:monk 下，由武僧
     # 子职在第 11 级授予。只认 subclass: owner 会把它误判成悬空引用。
@@ -98,7 +114,8 @@ def test_the_real_catalog_covers_every_subclass_grant() -> None:
 
 def test_the_resolver_rejects_an_undeclared_subclass_grant() -> None:
     bundle = Dnd2024Runtime().load_bundle("en")
-    subclasses = bundle.entities["subclass_catalog"]["srd_subclasses"]["subclasses"]
+    entities = deepcopy(bundle.entities)
+    subclasses = entities["subclass_catalog"]["srd_subclasses"]["subclasses"]
     by_level = subclasses["rogue"]["feature_ids_by_level"]
     level_key = next(
         key for key, feature_ids in by_level.items() if "supreme_sneak" in feature_ids
@@ -106,6 +123,7 @@ def test_the_resolver_rejects_an_undeclared_subclass_grant() -> None:
     # 保留原有那条授予：删掉它的报错来自正向检查（"has no grant"），验不到这条。
     by_level[level_key] = [*by_level[level_key], "ghost_feature"]
 
-    # replace() 只为了让派生缓存是新的那份；授予表进的是 entities。
+    # 不改缓存内的 bundle：复制实体图再 replace，派生缓存也是新的一份。
+    patched = replace(bundle, entities=entities)
     with pytest.raises(ClassFeatureError, match="ghost_feature"):
-        Dnd2024ClassFeatureResolver(replace(bundle))
+        Dnd2024ClassFeatureResolver(patched)

@@ -9,6 +9,8 @@ suite, losing one must.
 
 from __future__ import annotations
 
+import json
+
 from scripts import class_feature_coverage as cov
 from scripts.class_feature_coverage import BASELINE_WIRED, main, survey
 
@@ -56,21 +58,58 @@ def test_every_subclass_grant_resolves() -> None:
     assert [row for row in data["subclasses"] if row.get("missing")] == []
 
 
+def _write_json(path, payload) -> None:
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
 def test_check_fails_when_a_subclass_grant_has_no_declaration(
-    monkeypatch, capsys,
+    monkeypatch, capsys, tmp_path,
 ) -> None:
-    # 侵入式：给 survey 塞一条悬空引用，确认 --check 真的读这个字段，而不是
-    # 只比较 wired 计数（那个计数对悬空引用完全不敏感）。
-    data = survey()
-    data["subclasses"].append({
-        "subclass": "probe_subclass", "class": "probe",
-        "level": 9, "feature": "probe_feature", "mechanism": "",
-        "detail": "not in the catalog", "missing": True,
-    })
-    monkeypatch.setattr(cov, "survey", lambda: data)
+    # 驱动真实 survey()/--check：临时子职表里放一条目录里没有的授予，断言
+    # survey 自己标出 missing、--check 据此退出 1，而不是在测试里手写 missing。
+    probe = tmp_path / "srd_subclasses.json"
+    _write_json(probe, {"subclasses": {
+        "rogue": {
+            "id": "probe_subclass",
+            "feature_ids_by_level": {"9": ["probe_feature"]},
+        },
+    }})
+    monkeypatch.setattr(cov, "SUBCLASS_CATALOG", probe)
+
+    rows = [
+        row for row in cov.survey()["subclasses"]
+        if row["feature"] == "probe_feature"
+    ]
+    assert len(rows) == 1
+    assert rows[0]["missing"] is True
+    assert rows[0]["detail"] == "not in the catalog"
+
     assert main(["--check"]) == 1
     err = capsys.readouterr().err
     assert "no declaration" in err
+
+
+def test_a_declaration_under_a_foreign_owner_is_missing(
+    monkeypatch, tmp_path,
+) -> None:
+    # 与 grant_integrity 同作用域：声明挂在别的 owner 下时，resolver 会拒绝，
+    # 脚本也不能因为「同 id 存在」就判为已声明。
+    features = tmp_path / "srd_class_features.json"
+    _write_json(features, {"classes": {"rogue": {"features": [{
+        "id": "probe_feature", "owner": "subclass:someone_else",
+    }]}}})
+    subclasses = tmp_path / "srd_subclasses.json"
+    _write_json(subclasses, {"subclasses": {"rogue": {
+        "id": "probe_subclass",
+        "feature_ids_by_level": {"9": ["probe_feature"]},
+    }}})
+    monkeypatch.setattr(cov, "FEATURE_CATALOG", features)
+    monkeypatch.setattr(cov, "SUBCLASS_CATALOG", subclasses)
+
+    rows = cov.survey()["subclasses"]
+    assert [row["feature"] for row in rows if row.get("missing")] == [
+        "probe_feature",
+    ]
 
 
 def test_check_fails_when_coverage_drops_below_baseline(monkeypatch, capsys) -> None:

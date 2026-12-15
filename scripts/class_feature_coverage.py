@@ -253,7 +253,6 @@ def survey() -> dict[str, Any]:
         for owner, raws in by_owner.items()
         for raw in raws
     }
-    impl_fallback = {str(raw["id"]): raw for raws in by_owner.values() for raw in raws}
     for class_id, sub in sorted((_load(SUBCLASS_CATALOG).get("subclasses") or {}).items()):
         sub_id = str(sub.get("id") or "")
         for level, ids in sorted(
@@ -262,10 +261,12 @@ def survey() -> dict[str, Any]:
         ):
             for feature_id in ids:
                 fid = str(feature_id)
+                # Same owner scope as grant_integrity: a declaration under any
+                # other owner would still be rejected by the resolver, so the
+                # survey must not paper over it by matching on id alone.
                 raw = (
                     impl_by_owner.get((f"subclass:{sub_id}", fid))
                     or impl_by_owner.get((f"class:{class_id}", fid))
-                    or impl_fallback.get(fid)
                 )
                 if raw is None:
                     # 引用悬空：授予表点名了这个 id，目录里却没有声明。这不是
