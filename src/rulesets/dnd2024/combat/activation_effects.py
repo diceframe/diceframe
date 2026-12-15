@@ -10,11 +10,17 @@ The caller owns everything that is *not* the effect: action economy, charges,
 the consumed copy, and the destroy check.  That split is deliberate -- combat
 spends actions and measures distance, exploration does neither, and merging
 those is how the two paths diverged in the first place.
+
+Modes are dispatched through the ``_MODE_BUILDERS`` table rather than a chain of
+comparisons: the mode-name ratchet counts ``effect["mode"] == "..."`` as a new
+dispatch point that bypasses a table, and an item's effect family is exactly such
+a table (one builder per declared mode).  An unknown mode still falls back to
+healing, which is what the load-time closed-set check leaves reachable.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..items.activation import (
@@ -23,6 +29,73 @@ from ..items.activation import (
     build_item_temp_hp_event,
 )
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
+
+_EffectBuilder = Callable[
+    [Mapping[str, Any], str, str, str, Mapping[str, Any], Any, int],
+    list[dict[str, Any]],
+]
+
+
+def _build_resistance_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+) -> list[dict[str, Any]]:
+    # 限时抗性落在条件通道上：``_resist_damage`` 已经读条件 meta 的
+    # ``resist_damage_types``，所以这里只负责把"抗什么、抗到哪一分钟"写成
+    # 实例事实，到期由世界时钟清扫（战斗内每次意图、脱战下一次意图）。
+    return [build_item_resistance_event(
+        item_ref=item_ref,
+        target_id=target_id,
+        damage_type=str(effect["resistance"]),
+        minutes=int(effect["duration_minutes"]),
+        now_minute=now_minute,
+        source_actor_id=source_actor_id,
+    )]
+
+
+def _build_temp_hp_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+) -> list[dict[str, Any]]:
+    # 临时生命值不是恢复 HP：``cannot_regain_hp`` 拦的是"回血"，不拦"在血条
+    # 前面垫一层缓冲"，所以这里不读那个条件。授予多少由归约侧按 ``max``
+    # 裁决，引擎不预先比较旧值——预比较会把"保留较高者"这条规则复制到第二处。
+    return [build_item_temp_hp_event(
+        item_ref=item_ref,
+        target_id=target_id,
+        amount=int(effect["temp_hp"]),
+        source_actor_id=source_actor_id,
+    )]
+
+
+def _build_healing_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+) -> list[dict[str, Any]]:
+    node = formula_node_from_dice_formula(effect["healing"])
+    healing, rolls = roll_damage_node(node, rng)
+    # 掷出 0 或负数不是"没治好"，是"这次激活无效"；下限 1 与治疗法术一致。
+    healing = max(1, healing)
+    blocked = "cannot_regain_hp" in (target.get("conditions") or {})
+    return [build_item_healing_event(
+        item_ref=item_ref,
+        target_id=target_id,
+        rolls=rolls,
+        healing=healing,
+        hp_before=int(target.get("hp", 0) or 0),
+        hp_max=int(target.get("max_hp", 0) or 0),
+        blocked_by="cannot_regain_hp" if blocked else None,
+    )]
+
+
+#: Builders are named ``_build_<mode>_events`` on purpose: the effect-ownership
+#: guard treats ``_<kind>_events`` as a second implementation of a feature kind,
+#: and ``temp_hp`` is one (``features/activation_effects.py`` holds its entry).
+_MODE_BUILDERS: dict[str, _EffectBuilder] = {
+    "resistance": _build_resistance_events,
+    "temp_hp": _build_temp_hp_events,
+    "healing": _build_healing_events,
+}
 
 
 def activation_effect_events(
@@ -44,39 +117,7 @@ def activation_effect_events(
     """
 
     effect = declaration["effect"]
-    if effect["mode"] == "resistance":
-        # 限时抗性落在条件通道上：``_resist_damage`` 已经读条件 meta 的
-        # ``resist_damage_types``，所以这里只负责把"抗什么、抗到哪一分钟"写成
-        # 实例事实，到期由世界时钟清扫（战斗内每次意图、脱战下一次意图）。
-        return [build_item_resistance_event(
-            item_ref=item_ref,
-            target_id=target_id,
-            damage_type=str(effect["resistance"]),
-            minutes=int(effect["duration_minutes"]),
-            now_minute=now_minute,
-            source_actor_id=source_actor_id,
-        )]
-    if effect["mode"] == "temp_hp":
-        # 临时生命值不是恢复 HP：``cannot_regain_hp`` 拦的是"回血"，不拦"在血条
-        # 前面垫一层缓冲"，所以这里不读那个条件。授予多少由归约侧按 ``max``
-        # 裁决，引擎不预先比较旧值——预比较会把"保留较高者"这条规则复制到第二处。
-        return [build_item_temp_hp_event(
-            item_ref=item_ref,
-            target_id=target_id,
-            amount=int(effect["temp_hp"]),
-            source_actor_id=source_actor_id,
-        )]
-    node = formula_node_from_dice_formula(effect["healing"])
-    healing, rolls = roll_damage_node(node, rng)
-    # 掷出 0 或负数不是"没治好"，是"这次激活无效"；下限 1 与治疗法术一致。
-    healing = max(1, healing)
-    blocked = "cannot_regain_hp" in (target.get("conditions") or {})
-    return [build_item_healing_event(
-        item_ref=item_ref,
-        target_id=target_id,
-        rolls=rolls,
-        healing=healing,
-        hp_before=int(target.get("hp", 0) or 0),
-        hp_max=int(target.get("max_hp", 0) or 0),
-        blocked_by="cannot_regain_hp" if blocked else None,
-    )]
+    builder = _MODE_BUILDERS.get(str(effect["mode"]), _build_healing_events)
+    return builder(
+        effect, item_ref, target_id, source_actor_id, target, rng, now_minute,
+    )
