@@ -83,6 +83,15 @@ class EffectOperations(Protocol):
         instance: Any = None,
     ) -> list[dict[str, Any]]: ...
 
+    def _validate_pact_weapon_conjure(
+        self, payload_field: str, instance: Any, actor: dict[str, Any],
+        intent: dict[str, Any],
+    ) -> str: ...
+
+    def _pact_weapon_conjure_events(
+        self, payload_field: str, actor: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
 
 def basic_action(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
@@ -119,6 +128,24 @@ def bind_pact_weapon(
 ) -> list[dict[str, Any]]:
     return context.operations._pact_weapon_bind_events(
         capability.payload_field, context.actor, context.intent, context.instance,
+    )
+
+
+def validate_pact_weapon_conjure(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    """A conjured pact weapon must be a Simple or Martial Melee weapon type."""
+
+    return context.operations._validate_pact_weapon_conjure(
+        capability.payload_field, context.instance, context.actor, context.intent,
+    )
+
+
+def conjure_pact_weapon(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._pact_weapon_conjure_events(
+        capability.payload_field, context.actor, context.intent,
     )
 
 

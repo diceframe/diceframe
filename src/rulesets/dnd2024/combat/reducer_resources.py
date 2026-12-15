@@ -8,11 +8,13 @@ from typing import Any
 from src.rulesets.dnd2024.character.item_targets import (
     ItemTargetError,
     item_definition_id,
+    mint_canonical_instance,
     remove_destroyed_from_canonical,
     resolve_item_event_target,
 )
 from src.rulesets.dnd2024.character.pact_weapon import (
     clear_pact_weapon,
+    record_conjured_pact_weapon,
     record_pact_weapon_bond,
 )
 from src.rulesets.dnd2024.features.models import ClassFeatureError
@@ -28,6 +30,7 @@ from ..items.charges import (
     spend_charges,
     validate_charges_declaration,
 )
+from .pact_conjure import validate_conjure_event_ref
 from .primitives import FEATURE_STATE_KEYS
 from .primitives import actor_kind as _actor_kind
 from .reducer_common import (
@@ -631,6 +634,30 @@ def _reduce_pact_weapon_bound(
     )
 
 
+def _reduce_pact_weapon_conjured(
+    snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
+) -> None:
+    """Mint the conjured weapon's identity and record its bond (S0-F34e).
+
+    The ref is re-checked against the bundle's weapon table because a replayed
+    ledger is a second way in; the instance id comes from the canonical counter
+    so replaying the same persisted state produces the same id.
+    """
+
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind != "player":
+        raise EventBatchError("only a player can conjure a pact weapon")
+    ref, error = validate_conjure_event_ref(ctx.bundle, event.get("item_ref"))
+    if error:
+        raise EventBatchError(error)
+    character = canonical_actor_character(snapshot, kind, raw_id)
+    try:
+        instance_id = mint_canonical_instance(character)
+    except ItemTargetError as exc:
+        raise EventBatchError(str(exc)) from None
+    record_conjured_pact_weapon(character, instance_id, ref)
+
+
 def _reduce_pact_weapon_ended(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -644,6 +671,7 @@ def _reduce_pact_weapon_ended(
 
 RESOURCE_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.pact_weapon.bound": _reduce_pact_weapon_bound,
+    "dnd2024.pact_weapon.conjured": _reduce_pact_weapon_conjured,
     "dnd2024.pact_weapon.ended": _reduce_pact_weapon_ended,
     "dnd2024.heroic_inspiration.changed": _reduce_heroic_inspiration_changed,
     **{event_type: _reduce_item_event for event_type in _ITEM_EVENT_FIELDS},

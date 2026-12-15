@@ -62,6 +62,29 @@ def mint_canonical_instance(container: dict[str, Any]) -> str:
         raise ItemTargetError(str(exc)) from None
 
 
+def sync_item_instance_counter(target: Any, source: Any) -> bool:
+    """Raise ``target``'s minted instance counter to at least ``source``'s.
+
+    The live sheet mints real rows and the canonical root mints ruleset-created
+    instances (a conjured pact weapon); both write ``inst-<n>`` ids into the
+    same character, so a stale counter on either side would mint a colliding
+    id.  Counters only ever move forward; an invalid value is left untouched
+    for the owning validator to reject.
+    """
+
+    if not isinstance(target, dict) or not isinstance(source, Mapping):
+        return False
+    key = _identity_module().ITEM_INSTANCE_SEQUENCE
+    raw = source.get(key, 0)
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return False
+    current = target.get(key, 0)
+    if isinstance(current, bool) or not isinstance(current, int) or current < raw:
+        target[key] = raw
+        return True
+    return False
+
+
 def split_target(raw: Any) -> tuple[str, str | None]:
     """Parse a target using the generic layer's single parser."""
 
@@ -557,6 +580,10 @@ def _legacy_state_plan(
     pact = canonical.get("pact_weapon")
     if isinstance(pact, Mapping) and not pact.get("instance_id"):
         raw_ref = str(pact.get("item_ref") or "")
+        if pact.get("conjured"):
+            # A conjured bond without a minted instance is unusable; never
+            # migrate it onto an equipped weapon that happens to share the ref.
+            return new_item_state, new_attunement, {}
         if raw_ref.startswith("item:") and "@" not in raw_ref:
             try:
                 base, _ = _base_ref_of(raw_ref)

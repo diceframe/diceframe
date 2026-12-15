@@ -29,10 +29,11 @@ from .item_targets import (
     split_target,
     legacy_item_state_conflicts, migrate_legacy_item_state,
     mint_canonical_instance, owned_item_instances, project_equipped_items,
-    split_instance_scoped_stacks, target_for_instance,
+    split_instance_scoped_stacks, sync_item_instance_counter, target_for_instance,
 )
 from .pact_weapon import (
-    clear_pact_weapon, pact_weapon_instance, pact_weapon_ref,
+    attach_conjured_pact_weapon, clear_pact_weapon, pact_weapon_instance,
+    pact_weapon_ref,
 )
 from .derivation import (
     derive_armor_class,
@@ -697,8 +698,16 @@ class Dnd2024CharacterStateReconciler:
             canonical, owned_before, self._equipped_conflict_entries(equipment),
         )
         split_instance_scoped_stacks(sheet, self.bundle)
+        # 两侧各铸各的号：live 行用 sheet 顶层计数器（含上一步拆堆新铸的），
+        # 规则集生成实例（conjured 契约刃）用 canonical 根计数器；对不齐就会
+        # 铸出撞号的 inst。
+        sync_item_instance_counter(sheet, canonical)
+        sync_item_instance_counter(canonical, sheet)
         owned_after = owned_item_instances(sheet, canonical)
         items = self._project_equipped_items(equipment, warnings)
+        # conjured 契约刃没有 live 行：从 canonical 绑定补回投影，否则本次
+        # reconcile 会把自己的绑定判成"脱手"并清掉。
+        items = attach_conjured_pact_weapon(canonical, items)
         canonical_equipment = canonical.setdefault("equipment", {})
         original_items = canonical_equipment.get("items")
         previous_items = deepcopy(original_items)
@@ -980,6 +989,7 @@ class Dnd2024CharacterStateReconciler:
                     "slot": "",
                 }
             items.append(item)
+        items = attach_conjured_pact_weapon(canonical, items)
         # 先算出 owned 供迁移计划使用；items 在迁移计划成功后才写回，任何失败
         # 由 ``reconcile_canonical`` 的快照回滚。
         owned = [

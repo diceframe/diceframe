@@ -102,7 +102,7 @@ TARGET_KINDS = frozenset({
 #: The kinds of extra value a capability may require beyond its target.
 #: Each one names a closed vocabulary the intent must satisfy; the projection
 #: ships the candidate values so a client never invents one.
-CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses", "item"})
+CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses", "item", "weapon"})
 
 #: payload kind -> the intent field that carries it. The field name belongs to
 #: the declaration, not to combat: that is what keeps ``validation.py`` from
@@ -117,6 +117,10 @@ CAPABILITY_PAYLOAD_FIELDS: dict[str, str] = {
     # 但"能不能绑"要读武器目录与持有清单，所以形状检查在 kind handler 里，
     # ``validation.py`` 只把未知种类拒掉。
     "item": "item_ref",
+    # S0-F34e：Pact of the Blade 的 conjure 支路选武器**种类**（定义 ref，不带实例），
+    # 候选来自 combat catalog 的 simple/martial melee 武器表，与「绑定已拥有实例」
+    # 的 item 载荷是两个入口。
+    "weapon": "weapon_ref",
 }
 
 

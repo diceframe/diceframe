@@ -41,6 +41,7 @@ from .effect_items import (
     render_effect_items,
 )
 from ..timeunits import duration_turns, rounds_to_minutes
+from .pact_conjure import validate_conjure_payload
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
@@ -1080,6 +1081,9 @@ class CombatOngoingEffectsMixin:
         canonical = _canonical(sheet)
         options: list[dict[str, Any]] = []
         for entry in canonical_equipment_items(canonical):
+            if entry.get("conjured"):
+                # 规则集生成的 conjured 实例只属于 conjure 绑定，不是可绑定持有物。
+                continue
             ref = str(entry.get("item_ref") or "")
             item_id = item_definition_id(ref)
             weapon = self.catalog.weapons.get(item_id)
@@ -1128,6 +1132,7 @@ class CombatOngoingEffectsMixin:
                 "item_ref": str(entry.get("item_ref") or ""),
             }
             for entry in items
+            if not entry.get("conjured")
         ]
         try:
             resolved = resolve_item_target_in(entries, raw)
@@ -1174,6 +1179,32 @@ class CombatOngoingEffectsMixin:
             "actor_id": str(actor["actor_id"]),
             "item_ref": item_ref,
             **({"instance_id": instance_id} if instance_id else {}),
+        }]
+
+    def _validate_pact_weapon_conjure(
+        self, payload_field: str, instance: Any, actor: dict[str, Any],
+        intent: dict[str, Any],
+    ) -> str:
+        """Why this weapon type cannot be conjured as the pact weapon, or ``""``."""
+
+        kind, raw_id = _actor_kind(str(actor["actor_id"]))
+        if kind != "player" or raw_id not in (getattr(instance, "players", {}) or {}):
+            return "only a player can conjure a pact weapon"
+        _ref, error = validate_conjure_payload(self.catalog, payload_field, intent)
+        return error
+
+    def _pact_weapon_conjure_events(
+        self, payload_field: str, actor: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Conjure and bond one weapon type; the reducer mints its instance."""
+
+        item_ref, error = validate_conjure_payload(self.catalog, payload_field, intent)
+        if error:
+            raise CombatIntentError(error)
+        return [{
+            "type": "dnd2024.pact_weapon.conjured",
+            "actor_id": str(actor["actor_id"]),
+            "item_ref": item_ref,
         }]
 
     def _validate_pact_weapon_damage(
