@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
-from .invocation_effects import free_cast_scope, spell_slot_route
+from .invocation_effects import free_cast_scope, hit_spell_window_open, spell_slot_route
 from .triggered_spells import free_cast_resource
 
 from src.engine.modules import ruleset_runtime
@@ -1320,18 +1320,10 @@ class CombatViewMixin:
             effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
             if spell is None or effect is None:
                 continue
-            # 这一行的每个 mode 判断都问形状：窗口、区域种类、分辨率各是一格。
+            # 窗口判据（含 F34c 的契约武器限定）走共享判据；区域/分辨率另问形状。
+            if not hit_spell_window_open(effect, trigger):
+                continue
             shape = shape_of(effect)
-            if shape.window is Window.ON_HIT and not trigger:
-                continue
-            if shape.window is Window.ON_BEING_HIT:
-                # 只能在被攻击命中时，通过 hit_reaction_spell 决策施放。
-                continue
-            if effect.get("pact_weapon_only") and not (trigger or {}).get("pact_weapon"):
-                # F34c：只在契约武器命中后出现。判据来自窗口决策上的服务端
-                # 标记（`_hit_spell_offer`），所以普通武器/徒手/远程命中时
-                # 这里直接没有可选项——连 decline 决策都不会建。
-                continue
             cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
             if not slot_available(economy, cost):
                 continue
