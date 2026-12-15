@@ -460,8 +460,15 @@ def test_the_halt_lands_in_the_replayed_state() -> None:
         "from": "beacon", "to": "mill",
         "walked_miles": 4.5, "walked_minutes": 90,
     }
-    # 场景块只有身份、出处、题眼、在场者与状态：代价与写入在回执上。
+    # 场景块只有身份、出处、题眼、在场者、地形、天色与状态：代价与写入在回执上。
+    # ``terrain`` 是 S0-TERRAIN 加的：遇战编排只读得到停点里的这个场景，
+    # 地形不在场就等于每一战都退回剧院图。空串是"这张表没说地形"。
+    # ``night`` 是 M6b 加的：天色在掷出停点的那一刻定下来，不在开战时重算。
     assert set(halt["scene"]) == {
-        "occurrence_id", "source", "id", "premise", "present", "status",
+        "occurrence_id", "source", "id", "premise", "present", "terrain",
+        "night", "status",
     }
     assert halt["scene"]["status"] == "open"
+    assert halt["scene"]["terrain"] == "forest"
+    # 02:30 落在夜间（06:00 之前），掷出的天色必须跟着停点落到投影里。
+    assert halt["scene"]["night"] is True

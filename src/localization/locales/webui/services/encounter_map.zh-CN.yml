@@ -1,0 +1,15 @@
+# src/webui/services/encounter_map.py 返回给请求方的提示。
+"zh-CN":
+  tactical_scene_forbidden: "只有 GM 可以准备遭遇地图"
+  tactical_scene_not_found: "游戏不存在"
+  tactical_map_no_pending_encounter: "当前没有待处理的野外遭遇"
+  tactical_map_terrain_missing: "这场遭遇没有指定地形，将使用战术面板"
+  tactical_map_not_found: "该地形尚未提供战术地图，将使用战术面板"
+  tactical_map_spawn_too_small: "出生区放不下全部参战者，将使用战术面板"
+  tactical_map_scene_conflict: "同一遭遇已有内容不同的地图，请清理后重试"
+  tactical_map_scene_invalid: "地图数据无法生成有效场景"
+  tactical_map_actor_invalid: "阵容里有无法摆位的角色"
+  encounter_map_unconfirmed: "准备地图需要显式确认"
+  rewrite_in_progress: "正在重建历史，请稍后重试"
+  stale_run: "游戏已重新开始，请刷新后重试"
+  save_failed: "场景保存失败，已回滚本次修改"

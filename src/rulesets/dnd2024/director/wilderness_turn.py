@@ -75,6 +75,13 @@ async def plan_wilderness_turn(
         "premise": str(scene.get("premise") or ""),
         "present": present,
         "scene_id": str(scene.get("id") or ""),
+        # 场景在哪片地上。提案是它唯一的出口：遇战编排读不到 `halt.scene`，
+        # 只能读这里，所以漏了这一行，地图永远退回剧院图。
+        "terrain": str(scene.get("terrain") or ""),
+        # 掷这个停点时是什么天色。与地形同一个出口、同一个理由：读的人
+        # 只有提案这一条路。``None`` 是那个停点没记过（M6b 之前的存档），
+        # 遇战编排据此画白昼，而不是拿"现在几点"补一个答案出来。
+        "night": scene.get("night") if isinstance(scene.get("night"), bool) else None,
         "encounter_instance_id": "wilderness:" + str(
             scene.get("occurrence_id") or scene.get("id") or ""
         ),
@@ -122,12 +129,42 @@ def open_scene(state: Mapping[str, Any] | None) -> dict[str, Any] | None:
 def request_enemies(
     proposal: Mapping[str, Any] | None, preset_id: str,
 ) -> dict[str, Any]:
-    """The roster a GM-confirmed narrative request carries, or nothing.
+    """What the request carries besides its own status fields.
 
-    A preset request already names its encounter; writing a roster beside the
-    id would create a second answer to "what is in this fight". A roster that
-    fails the profile contract is dropped rather than stored: this is a gate,
-    not a repair shop, and ``combat.start`` would refuse it anyway.
+    Two answers, and they come from the same proposal, so they leave through
+    one door: the staged roster (when there is one) and the ground it stands
+    on.  Splitting them would let "there are enemies but no terrain" exist as
+    a state, and the reader of that state falls back to a flat theater board
+    without saying so.
+
+    The roster half is unchanged: a preset request already names its encounter,
+    so writing a roster beside the id would create a second answer to "what is
+    in this fight", and a roster that fails the profile contract is dropped
+    rather than stored.  Terrain is always written, empty string meaning "this
+    proposal named none" -- the same answer an old save gives when it reads
+    back without the key.
+
+    Night is written only when the stop recorded one.  That is the opposite of
+    terrain, and deliberately so: terrain's empty string is a table saying "no
+    terrain here", while a stop with no night recorded is the ledger having
+    nothing to say -- there is no clock to derive it from after the fact.
+    """
+
+    payload = _roster_payload(proposal, preset_id)
+    payload["terrain"] = str((proposal or {}).get("terrain") or "")
+    night = (proposal or {}).get("night")
+    if isinstance(night, bool):
+        payload["night"] = night
+    return payload
+
+
+def _roster_payload(
+    proposal: Mapping[str, Any] | None, preset_id: str,
+) -> dict[str, Any]:
+    """The verified enemies and their identity, or an empty payload.
+
+    Three ways to have nothing, and all three answer the same thing: a preset
+    request, a proposal with no enemies, and a roster the contract rejects.
     """
 
     if str(preset_id or ""):

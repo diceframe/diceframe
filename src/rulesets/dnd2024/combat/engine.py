@@ -1188,6 +1188,8 @@ class Dnd2024CombatEngine(
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,
+            # 游泳速度与 speed 同生同灭：同一回合同一只生物，一起换、一起消失。
+            "swim_speed": max(0, int(actor.get("swim_speed", 0) or 0)),
             "attacks_remaining": 0, "pact_attacks_remaining": 0, "disengaged": False,
         }
         # 回合开始窗口属于这个回合，因此随经济预算一起生成、一起消失。

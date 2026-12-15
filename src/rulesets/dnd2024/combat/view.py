@@ -637,6 +637,10 @@ class CombatViewMixin:
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边
             # 都不报错。派生值只有一份，投影只搬不重算。
             "speed": max(0, int(character.get("derived", {}).get("speed", 30) or 30)),
+            # 游泳速度是深水计价唯一要看的东西：同一格对农夫收双倍、对鲨鱼
+            # 一文不取。派生值只有一份（``derive_movement_profile``），投影
+            # 只搬不重算；不投影的话战斗侧只能当所有人不会游泳。
+            "swim_speed": max(0, int(character.get("derived", {}).get("swim_speed", 0) or 0)),
             # 飞行不住在静态派生里：它来自 long_effects（每个来源取最高），
             # 到期按世界时钟的绝对分钟判定。
             "fly_speed": fly_speed_from(character, now_minutes),

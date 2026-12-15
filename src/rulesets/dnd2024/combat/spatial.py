@@ -22,6 +22,7 @@ from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
 from .diagonal import FLAT, step_extra_cells
+from .board_terrain import normalize_terrain
 from .light import normalize_lights
 from .spatial_walls import (
     DOOR_STATES,
@@ -138,6 +139,7 @@ def normalize_board(raw: Any) -> dict[str, Any]:
                 wall.get("door_state"), f"walls[{index}].door_state",
             ),
         })
+    terrain = normalize_terrain(raw.get("terrain"))
     return {
         "id": scene_ref,
         "width": width,
@@ -145,6 +147,10 @@ def normalize_board(raw: Any) -> dict[str, Any]:
         "cell_size": cell_size,
         "distance_metric": metric,
         "walls": walls,
+        # Only maps that carry difficult ground get a block at all: an empty
+        # dict would make every board look like it answered "none", which is a
+        # different claim from "this board predates the question".
+        **({"terrain": terrain} if terrain else {}),
         # Scene fact like the walls, frozen at the same moment and for the same
         # reason -- see `combat/light.py`.
         "lights": normalize_lights(raw.get("lights")),

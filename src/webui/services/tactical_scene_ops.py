@@ -88,6 +88,30 @@ async def _broadcast_projection(
         await broadcast(game_key, gm_event, private_uid=gm_uid)
 
 
+def scene_notifier(
+    broadcast: Broadcast | None,
+) -> Callable[[str, Any, dict[str, Any], dict[str, Any] | None], Awaitable[None]] | None:
+    """The post-commit announcement, shaped for callers that may not import us.
+
+    The wilderness map service creates scenes too, and it must announce them the
+    same way this service does -- same event type, same per-viewer split.  It
+    cannot import this module (a service-to-service edge is a reviewed
+    dependency), so the composition side passes this closure in instead.  One
+    implementation of the wire shape, two callers.
+    """
+
+    if broadcast is None:
+        return None
+
+    async def notify(
+        game_key: str, instance: Any, summary: dict[str, Any],
+        document: dict[str, Any] | None,
+    ) -> None:
+        await _broadcast_projection(broadcast, game_key, instance, summary, document)
+
+    return notify
+
+
 async def apply_tactical_scene_op(
     dependencies: TacticalSceneOpDependencies,
     game_key: str,

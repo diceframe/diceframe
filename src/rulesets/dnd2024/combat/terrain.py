@@ -7,12 +7,16 @@ to cross — and has no members, no settlement and no favourites.  It borrows th
 zone's *geometry* (so a spell's mud disappears when the spell does) and is
 priced in the movement layer.
 
-The two prices this module adds to the ruler's distance:
+The prices this module adds to the ruler's distance:
 
 * **Mud.** 2024 charges 1 extra foot per foot actually crossed.  That is a cost
   per foot of *path*, which is why it needs a path: the board's own
   ``spatial.move_cost_ft`` is a straight-line distance and has no notion of what
   lies between the endpoints.
+* **Deep water.** The same shape of price, one extra foot per foot, but it is
+  charged only to a mover that cannot swim -- which is why it needs the mover's
+  own ``swim_speed`` and why the board records the water but never charges for
+  it.  Both prices apply when a cell is both, because the book adds them.
 * **Diagonals.** A table variant (``dnd2024.combat.movement.diagonal``) charges
   a diagonal step more than an orthogonal one.  Unlike mud this is a property
   of the lattice, not of the ground, so it is charged to every walker, flyer
@@ -33,6 +37,12 @@ from typing import Any, Iterable, Mapping
 
 from src.rulesets.dnd2024.options import option_value
 
+from .board_terrain import (
+    board_deep_water_cells,
+    board_difficult_cells,
+    board_in_deep_water,
+    footprint_cells,
+)
 from .diagonal import ALTERNATING, FLAT, extra_cells, step_extra_cells
 from .spatial import (
     SpatialError,
@@ -54,6 +64,7 @@ from .statblock import movement_mode
 __all__ = [
     "DIAGONAL_OPTION",
     "cell_is_difficult",
+    "deep_water_extra_ft",
     "diagonal_mode",
     "difficult_terrain_extra_ft",
     "extra_ft",
@@ -62,12 +73,21 @@ __all__ = [
     "move_cost_ft",
     "movement_mode_of",
     "reachable_cells",
+    "swim_speed_of",
 ]
 
 #: Extra feet per foot crossed, as 2024 states it.  A constant, not a field:
 #: nothing in the content varies it, and a declaration nobody varies is a
 #: declaration nobody reads.
 DIFFICULT_TERRAIN_EXTRA_PER_FT = 1
+
+#: Extra cell prices a deep-water step owes when the mover cannot swim.  One
+#: price per cell means "1 extra foot per foot", which is how the SRD charges
+#: deep water -- and it is a separate constant from the mud above because they
+#: are separate prices that happen to share a number.  A cell that is both bog
+#: and deep water owes both, and that sum (three prices for one five-foot step)
+#: is the "2 extra feet per foot" the book describes.
+DEEP_WATER_EXTRA_PER_STEP = 1
 
 #: The table rule that decides what a diagonal step is worth.  Read here and
 #: nowhere else; the arithmetic it selects lives in :mod:`diagonal`.
@@ -104,6 +124,57 @@ def movement_mode_of(combat: Mapping[str, Any], actor_id: str) -> str:
         merged.update(form["speeds"])
         return movement_mode(merged)
     return movement_mode(speeds)
+
+
+def swim_speed_of(combat: Mapping[str, Any], actor_id: str) -> int:
+    """The swim speed this actor has, from combat state alone.
+
+    Deep water is the one price that asks a question about the mover rather
+    than about the ground, so this is the whole reason the SRD keeps swim speed
+    apart from walk: the same cell costs a farmer double and a shark nothing.
+
+    Enemies answer from the snapshot's ``speeds`` map, merged with an active
+    form's, exactly as ``movement_mode_of`` does -- two readers of one field
+    must not disagree about which legs are worn.
+
+    Everyone else answers from the turn's economy, which carries ``swim_speed``
+    next to ``speed`` because that is where the actor view is already
+    snapshotted once per turn.  A snapshot written before this field existed
+    has no key and answers 0: "this creature cannot swim" is what every pre-lake
+    save meant, and refusing to price its moves would make old tables
+    unplayable.  A creature whose economy belongs to someone else answers 0 too
+    -- the price is asked about the mover, and another turn's numbers are not
+    the mover's.
+    """
+
+    kind, raw_id = actor_kind(str(actor_id))
+    if kind == "enemy":
+        enemies = combat.get("enemies") or {}
+        enemy = enemies.get(raw_id) if isinstance(enemies, Mapping) else None
+        if not isinstance(enemy, Mapping):
+            return 0
+        speeds: Mapping[str, Any] = {}
+        raw_speeds = enemy.get("speeds")
+        if isinstance(raw_speeds, Mapping):
+            speeds = raw_speeds
+        form = enemy.get("form")
+        if isinstance(form, Mapping) and isinstance(form.get("speeds"), Mapping):
+            speeds = {**speeds, **form["speeds"]}
+        return _feet(speeds.get("swim"))
+    economy = combat.get("economy") or {}
+    if not isinstance(economy, Mapping):
+        return 0
+    if str(economy.get("actor_id") or "") != str(actor_id):
+        return 0
+    return _feet(economy.get("swim_speed"))
+
+
+def _feet(raw: Any) -> int:
+    """A speed in feet, with a bool refused rather than counted as one foot."""
+
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return max(0, raw)
 
 
 def diagonal_mode(instance: Any) -> str:
@@ -180,11 +251,14 @@ def extra_ft(
 
     mode = diagonal_mode(instance)
     taken = diagonal_taken(combat)
-    return _diagonal_extra_ft(
-        combat, actor_id, target_cell, mode, taken,
-    ) + difficult_terrain_extra_ft(
+    ground = difficult_terrain_extra_ft(
+        combat, actor_id, target_cell, mode=mode, taken=taken,
+    ) + deep_water_extra_ft(
         combat, actor_id, target_cell, mode=mode, taken=taken,
     )
+    return _diagonal_extra_ft(
+        combat, actor_id, target_cell, mode, taken,
+    ) + ground
 
 
 def grid_path_cells(
@@ -237,24 +311,61 @@ def _cell_is_difficult_in(
     return any(zone_contains_cell(combat, zone, cell, footprint) for zone in zones)
 
 
+def _difficult_marks(combat: Mapping[str, Any]) -> frozenset[tuple[int, int]]:
+    """The cells this board itself marks difficult, parsed once per question."""
+
+    board = combat.get("board")
+    return board_difficult_cells(board) if isinstance(board, Mapping) else frozenset()
+
+
+def _deep_water_marks(combat: Mapping[str, Any]) -> frozenset[tuple[int, int]]:
+    """The cells this board marks deep, parsed once per question."""
+
+    board = combat.get("board")
+    return board_deep_water_cells(board) if isinstance(board, Mapping) else frozenset()
+
+
+def _cell_is_difficult(
+    zones: list[Mapping[str, Any]], marked: frozenset[tuple[int, int]],
+    combat: Mapping[str, Any], cell: tuple[int, int],
+    footprint: Mapping[str, Any] | None,
+) -> bool:
+    """One answer for "is this cell difficult", from both sources.
+
+    The two sources are checked here and nowhere else so the gate, the priced
+    event and the reachable set cannot each know about a different subset of
+    the ground.  ``marked`` is passed in already parsed because the walkers
+    below ask this once per candidate cell.
+    """
+
+    if _cell_is_difficult_in(zones, combat, cell, footprint):
+        return True
+    return any(spot in marked for spot in footprint_cells(cell, footprint))
+
+
 def cell_is_difficult(
     combat: Mapping[str, Any], cell: tuple[int, int],
     footprint: Mapping[str, Any] | None = None,
 ) -> bool:
-    """Whether one grid cell is covered by a difficult-terrain zone.
+    """Whether one grid cell is difficult ground, however it became difficult.
 
-    The cell is asked through ``obscurement.zone_contains_cell``, which asks the
-    same geometry every other "is this inside" question asks.  Any positive
-    overlap counts, so a cell half under a greased floor is difficult: the
-    creature walked through the mud that is in it.
+    Two things make ground expensive and they are not alternatives: a spell's
+    mud sits in a ``difficult_terrain`` zone and disappears with the spell,
+    while a map's bog is a set of cells the scene carries and stays until the
+    GM edits it.  A mover pays for both, so this asks both.
+
+    For a zone, the cell is asked through ``obscurement.zone_contains_cell``,
+    which asks the same geometry every other "is this inside" question asks.
+    Any positive overlap counts, so a cell half under a greased floor is
+    difficult: the creature walked through the mud that is in it.
 
     ``footprint`` is the mover's own size.  A Large creature crossing a muddy
     slab still walks through it when its anchor cell happens to be dry — the
     anchor is where the token is drawn, not where the body is.
     """
 
-    return _cell_is_difficult_in(
-        _difficult_zones(combat), combat, cell, footprint,
+    return _cell_is_difficult(
+        _difficult_zones(combat), _difficult_marks(combat), combat, cell, footprint,
     )
 
 
@@ -285,8 +396,11 @@ def difficult_terrain_extra_ft(
     # No mud means no path to price.  Checking this before anything else also
     # short-circuits a malformed far-off target: without it, an empty board
     # still walks the whole straight line between the mover and the cell.
+    # "Mud" is either source: a spell's zone or the map's own marks.  Asking
+    # only the zones would price a swamp at zero whenever nobody had cast on it.
     zones = _difficult_zones(combat)
-    if not zones:
+    marked = _difficult_marks(combat)
+    if not zones and not marked:
         return 0
     if not is_grid(combat):
         return 0
@@ -311,13 +425,76 @@ def difficult_terrain_extra_ft(
     diagonals = _diagonal_steps(start, target_cell)
     extra = 0
     for index, cell in enumerate(cells):
-        if not _cell_is_difficult_in(zones, combat, cell, footprint):
+        if not _cell_is_difficult(zones, marked, combat, cell, footprint):
             continue
         step = cell_size
         if index < diagonals:
             step += step_extra_cells(mode, taken + index) * cell_size
         extra += step
     return extra * DIFFICULT_TERRAIN_EXTRA_PER_FT
+
+
+def deep_water_extra_ft(
+    combat: Mapping[str, Any], actor_id: str, target_cell: Mapping[str, Any],
+    *, mode: str = FLAT, taken: int = 0,
+) -> int:
+    """Extra feet this move owes for the deep water it crosses.
+
+    The price is the ground's, not the map's: the board only says "this cell is
+    deep", and this function asks the two questions that decide whether anyone
+    pays.  A swimmer pays nothing -- swim speed exists precisely so that water
+    is not an obstacle to a creature built for it -- and a flyer pays nothing
+    for the same reason it is spared the mud: flight funded the budget, so the
+    feet are not on the ground.  A walker without a swim speed pays **one cell
+    price per deep cell crossed**, on top of the distance and on top of any mud.
+
+    **Both charges apply, they do not compete.**  The SRD's "2 extra feet if the
+    water is also difficult terrain" is one extra foot for the water and one for
+    the bog, so a cell that is both costs three prices for one step; taking the
+    maximum would quietly hand the swamp a discount.  Swim speed spares only the
+    water half -- a swimmer still wades through the reeds.
+
+    Each crossed step is charged its own price, not a flat five feet, for the
+    same reason the mud is: under a table rule that prices a diagonal at ten,
+    deep water crossed diagonally costs twenty, otherwise the water would be
+    cheaper to cross sideways.
+
+    Nothing to charge means no path to sample: a board with no deep water
+    answers 0 before it looks at the mover, so a far-off coordinate never
+    becomes a walk along the line between here and there.
+    """
+
+    board = combat.get("board")
+    if not isinstance(board, Mapping):
+        return 0
+    if not board_deep_water_cells(board):
+        return 0
+    if not is_grid(combat):
+        return 0
+    if movement_mode_of(combat, actor_id) != "walk":
+        return 0
+    if swim_speed_of(combat, actor_id) > 0:
+        return 0
+    if "width" not in board or "height" not in board:
+        return 0
+    cell_size = int(board.get("cell_size", 0) or 0)
+    if cell_size <= 0:
+        return 0
+    start = position_of(combat, str(actor_id))
+    footprint = start.get("footprint") if isinstance(start, Mapping) else None
+    if not fits_board(board, {**target_cell, "footprint": footprint}):
+        return 0
+    cells = grid_path_cells(start, target_cell)
+    diagonals = _diagonal_steps(start, target_cell)
+    extra = 0
+    for index, cell in enumerate(cells):
+        if not board_in_deep_water(board, cell, footprint):
+            continue
+        step = cell_size
+        if index < diagonals:
+            step += step_extra_cells(mode, taken + index) * cell_size
+        extra += step
+    return extra * DEEP_WATER_EXTRA_PER_STEP
 
 
 def gate_extra_ft(
@@ -458,6 +635,18 @@ def reachable_cells(
     ]
     walking = movement_mode_of(combat, str(actor_id)) == "walk"
     doors = door_overrides(combat)
+    # Parsed once, not once per candidate cell: this loop asks "is it
+    # difficult" for every neighbour it expands.
+    zones = _difficult_zones(combat) if walking else []
+    marked = _difficult_marks(combat) if walking else frozenset()
+    # Deep water is parsed once for the same reason, and dropped entirely for a
+    # swimmer: "does the water cost me anything" is a fact about the mover, not
+    # about the cell, so it is not a per-cell question at all.
+    deep = (
+        _deep_water_marks(combat)
+        if walking and swim_speed_of(combat, str(actor_id)) <= 0
+        else frozenset()
+    )
     mode = diagonal_mode(instance)
     start_parity = (diagonal_taken(combat) % 2) if mode == ALTERNATING else 0
     start_state = (start_cell, start_parity)
@@ -489,8 +678,14 @@ def reachable_cells(
                 if mode == ALTERNATING:
                     next_parity = (parity + 1) % 2
             step_cost = step_base
-            if walking and cell_is_difficult(combat, target, footprint):
+            if walking and _cell_is_difficult(
+                zones, marked, combat, target, footprint,
+            ):
                 step_cost += step_base * DIFFICULT_TERRAIN_EXTRA_PER_FT
+            if deep and any(
+                spot in deep for spot in footprint_cells(target, footprint)
+            ):
+                step_cost += step_base * DEEP_WATER_EXTRA_PER_STEP
             total = cost + step_cost
             if total > budget:
                 continue
