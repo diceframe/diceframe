@@ -42,6 +42,8 @@ const emit = defineEmits<{
   'scene-started': []
   'scene-requested': []
   'scene-resumed': []
+  'scene-revoked': []
+  'scene-replaced': []
 }>()
 
 const { locale, t } = useLocale()
@@ -171,6 +173,8 @@ async function applyAsBackground(item: SceneGalleryItem) {
           @started="emit('scene-started')"
           @requested="emit('scene-requested')"
           @resumed="emit('scene-resumed')"
+          @revoked="emit('scene-revoked')"
+          @replaced="emit('scene-replaced')"
         />
         <TravelPanel
           v-if="gameKey && mapLocations.length"

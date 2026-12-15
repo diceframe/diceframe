@@ -303,6 +303,51 @@ def sample_encounter(
     )
 
 
+#: A replacement draw must land on a different moment than the one it replaces.
+#: The table is checked for an alternative first, so this is only a guard
+#: against a generator that keeps answering with the excluded row.
+MAX_REPLACEMENT_DRAWS = 1000
+
+
+def sample_replacement(
+    table: EncounterTable, environment: str, tier: str, rng: Any, *,
+    night: bool | None = None, exclude: Sequence[str] = (),
+) -> tuple[int, EncounterScene]:
+    """One d100 that avoids ``exclude`` rows, with the number that drew it.
+
+    A GM replacement re-rolls on the same composed table, in the same landscape
+    and time of day as the original draw; only the excluded row is ruled out.
+    """
+
+    skipped = {str(item) for item in exclude if str(item)}
+    has_alternative = False
+    for candidate in range(ROLL_MIN, ROLL_MAX + 1):
+        try:
+            row = table.row_for(environment, tier, candidate, night=night)
+        except EventTableError:
+            continue
+        if row.id not in skipped:
+            has_alternative = True
+            break
+    if not has_alternative:
+        raise EventTableError("table has no replacement row")
+    for _ in range(MAX_REPLACEMENT_DRAWS):
+        roll = int(rng.randint(ROLL_MIN, ROLL_MAX))
+        row = table.row_for(environment, tier, roll, night=night)
+        if row.id in skipped:
+            continue
+        present = _roll_present(row.present, rng)
+        return roll, EncounterScene(
+            id=row.id,
+            premise=row.premise,
+            present=tuple(present),
+            minutes=row.minutes,
+            ops=row.outcomes,
+            when=dict(row.when),
+        )
+    raise EventTableError("could not draw a replacement row")
+
+
 def sample_event_for(
     table: EncounterTable | None, levels: Sequence[int], rng: Any, *,
     environment: str = "", night: bool | None = None,
@@ -521,6 +566,7 @@ __all__ = [
     "EVENT_TABLE_ID",
     "EVENT_TABLE_KIND",
     "MAX_EVENT_MINUTES",
+    "MAX_REPLACEMENT_DRAWS",
     "EncounterAgain",
     "EncounterRow",
     "EncounterScene",
@@ -532,4 +578,5 @@ __all__ = [
     "sample_encounter",
     "sample_event",
     "sample_event_for",
+    "sample_replacement",
 ]

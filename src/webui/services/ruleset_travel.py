@@ -247,6 +247,14 @@ def _write_blocked(instance: Any) -> dict[str, Any] | None:
     return None
 
 
+def map_travel_context(
+    dependencies: TravelDependencies, instance: Any, uid: str,
+) -> dict[str, Any] | None:
+    """The world-joined travel context for the map this game is showing."""
+
+    return travel_context(instance, _travel_parts(dependencies, instance), uid)
+
+
 def travel_context(
     instance: Any, travel: Mapping[str, Any] | None, uid: str,
 ) -> dict[str, Any] | None:
@@ -975,6 +983,7 @@ __all__ = [
     "commit_travel",
     "decide_live",
     "decide_travel",
+    "map_travel_context",
     "options_live",
     "public_travel_request",
     "read_travel_request",

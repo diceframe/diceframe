@@ -474,6 +474,38 @@ async def api_ruleset_travel_resume(request: web.Request) -> web.Response:
     return web.json_response(result, status=_ruleset_gameplay_status(result))
 
 
+async def _scene_revision(request: web.Request, action: str) -> web.Response:
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    _inst, denied = _gm_only_inst(request, game_key)
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    handler = api.ruleset_scene_revoke if action == "revoke" else api.ruleset_scene_replace
+    result = await handler(
+        game_key, str(request.get("user_id", "") or ""), body,
+    )
+    await _broadcast_ruleset_change(request, game_key, result)
+    return web.json_response(result, status=_ruleset_gameplay_status(result))
+
+
+async def api_ruleset_scene_revoke(request: web.Request) -> web.Response:
+    """Human GM revoke of an open random scene; world facts are never rolled back."""
+
+    return await _scene_revision(request, "revoke")
+
+
+async def api_ruleset_scene_replace(request: web.Request) -> web.Response:
+    """Human GM replace of an open random scene; re-rolls a different row."""
+
+    return await _scene_revision(request, "replace")
+
+
 async def api_ruleset_resolve_decision(request: web.Request) -> web.Response:
     try:
         body = await request.json()

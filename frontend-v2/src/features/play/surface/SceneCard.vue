@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { MapLocation, RulesetGameplayScene } from '@/api/types'
 import { errorMessage } from '@/api/client'
 import { submitRulesetIntent } from '@/api/rulesets'
-import { resumeTravel } from '@/api/travel'
+import { replaceScene, resumeTravel, revokeScene } from '@/api/travel'
 import { useLocale } from '@/composables/useLocale'
 import { createManualRollRequest } from '@/features/play/manual-rolls/api'
 import { ABILITY_OPTIONS, SKILL_OPTIONS, type CheckOption } from '@/features/play/manual-rolls/checkOptions'
@@ -36,13 +36,15 @@ const props = withDefaults(defineProps<{
   encounterPending: false,
 })
 
-const emit = defineEmits<{ started: []; requested: []; resumed: [] }>()
+const emit = defineEmits<{ started: []; requested: []; resumed: []; revoked: []; replaced: [] }>()
 
 const { locale, t } = useLocale()
 
 const busy = ref(false)
 const failure = ref('')
 const notice = ref('')
+
+const revisionReason = ref('')
 
 const checkOpen = ref(false)
 const checkKind = ref('')
@@ -56,6 +58,9 @@ const unpricedNames = computed(() => difficulty.value?.unpriced || [])
 const canFight = computed(() => props.isGm
   && !props.encounterPending
   && Boolean(props.scene.enemies?.length))
+// Revoke/replace apply only to an open random scene; an authored or preset
+// scene has no row to re-roll and keeps its own lifecycle.
+const canRevise = computed(() => props.isGm && String(props.scene.source || '').startsWith('random:'))
 
 function placeName(reference: string): string {
   const found = props.locations.find(item => String(item.id ?? item.name ?? '') === reference)
@@ -128,6 +133,34 @@ async function resumeJourney(): Promise<void> {
       return
     }
     emit('resumed')
+  } catch (cause: unknown) {
+    failure.value = errorMessage(cause)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function reviseJourney(action: 'revoke' | 'replace'): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  failure.value = ''
+  notice.value = ''
+  try {
+    const body: { occurrence_id: string; reason?: string } = {
+      occurrence_id: props.scene.occurrence_id,
+    }
+    const reason = revisionReason.value.trim()
+    if (reason) body.reason = reason
+    const result = action === 'revoke'
+      ? await revokeScene(props.gameKey, body)
+      : await replaceScene(props.gameKey, body)
+    if (!result.ok) {
+      failure.value = result.error || t('travelFailed')
+      return
+    }
+    revisionReason.value = ''
+    if (action === 'revoke') emit('revoked')
+    else emit('replaced')
   } catch (cause: unknown) {
     failure.value = errorMessage(cause)
   } finally {
@@ -254,6 +287,22 @@ async function sendCheck(): Promise<void> {
       <button type="button" data-testid="scene-card-resume" :disabled="busy" @click="resumeJourney">
         {{ t('sceneCardResume') }}
       </button>
+      <template v-if="canRevise">
+        <input
+          v-model="revisionReason"
+          type="text"
+          class="scene-card-reason"
+          data-testid="scene-card-reason"
+          :placeholder="t('sceneCardRevisionReason')"
+          :aria-label="t('sceneCardRevisionReason')"
+        />
+        <button type="button" data-testid="scene-card-revoke" :disabled="busy" @click="reviseJourney('revoke')">
+          {{ t('sceneCardRevoke') }}
+        </button>
+        <button type="button" data-testid="scene-card-replace" :disabled="busy" @click="reviseJourney('replace')">
+          {{ t('sceneCardReplace') }}
+        </button>
+      </template>
     </div>
 
     <form v-if="isGm && checkOpen" class="scene-card-check" data-testid="scene-card-check" @submit.prevent="sendCheck">
@@ -419,6 +468,18 @@ async function sendCheck(): Promise<void> {
 .scene-card-actions button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+.scene-card-reason {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--df-border-soft);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
 }
 .scene-card-check {
   display: grid;

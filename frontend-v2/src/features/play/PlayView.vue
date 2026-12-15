@@ -1398,6 +1398,7 @@ function onPlayKeydown(event: KeyboardEvent) {
       @scene-started="refreshRulesetGameplay(); game.refresh(true)"
       @scene-requested="game.refresh(true)"
       @scene-resumed="refreshRulesetGameplay(); game.refresh(true)"
+      @scene-revoked="refreshRulesetGameplay(); game.refresh(true)" @scene-replaced="refreshRulesetGameplay(); game.refresh(true)"
       @close="showScenePanel = false" @open-map="showScenePanel = false; openMap()"
       @open-background="showScenePanel = false; openMapBackgroundEditor()"
       @open-board="openBoardScene" @background-saved="refreshMapAfterBackground"

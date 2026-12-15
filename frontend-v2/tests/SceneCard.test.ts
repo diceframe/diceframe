@@ -14,10 +14,16 @@ const mocks = vi.hoisted(() => ({
   submitRulesetIntent: vi.fn(),
   createManualRollRequest: vi.fn(),
   resumeTravel: vi.fn(),
+  revokeScene: vi.fn(),
+  replaceScene: vi.fn(),
 }))
 
 vi.mock('@/api/rulesets', () => ({ submitRulesetIntent: mocks.submitRulesetIntent }))
-vi.mock('@/api/travel', () => ({ resumeTravel: mocks.resumeTravel }))
+vi.mock('@/api/travel', () => ({
+  resumeTravel: mocks.resumeTravel,
+  revokeScene: mocks.revokeScene,
+  replaceScene: mocks.replaceScene,
+}))
 vi.mock('@/features/play/manual-rolls/api', () => ({ createManualRollRequest: mocks.createManualRollRequest }))
 vi.mock('@/features/play/manual-rolls/useManualRolls', () => ({ createOperationId: () => 'op-1' }))
 vi.mock('@/api/client', () => ({
@@ -103,9 +109,13 @@ beforeEach(() => {
   mocks.submitRulesetIntent.mockReset()
   mocks.createManualRollRequest.mockReset()
   mocks.resumeTravel.mockReset()
+  mocks.revokeScene.mockReset()
+  mocks.replaceScene.mockReset()
   mocks.submitRulesetIntent.mockResolvedValue({ ok: true })
   mocks.createManualRollRequest.mockResolvedValue({ ok: true, request: {} })
   mocks.resumeTravel.mockResolvedValue({ ok: true })
+  mocks.revokeScene.mockResolvedValue({ ok: true })
+  mocks.replaceScene.mockResolvedValue({ ok: true })
 })
 
 describe('SceneCard', () => {
@@ -243,6 +253,63 @@ describe('SceneCard', () => {
 
     expect(gm.text()).toContain('halt_stale')
     expect(gm.emitted('resumed')).toBeFalsy()
+  })
+
+  it('GM 撤销只送原 occurrence 与原因，成功后通知刷新', async () => {
+    const wrapper = mountCard()
+
+    await wrapper.get('[data-testid="scene-card-reason"]').setValue('table clears it')
+    await wrapper.get('[data-testid="scene-card-revoke"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.revokeScene).toHaveBeenCalledTimes(1)
+    expect(mocks.revokeScene).toHaveBeenCalledWith('g1', {
+      occurrence_id: 'random:0:0:wolf_carcass',
+      reason: 'table clears it',
+    })
+    expect(mocks.replaceScene).not.toHaveBeenCalled()
+    expect(wrapper.emitted('revoked')).toBeTruthy()
+    expect(wrapper.emitted('replaced')).toBeFalsy()
+  })
+
+  it('GM 替换不带原因时省略 reason，成功后通知刷新', async () => {
+    const wrapper = mountCard()
+
+    await wrapper.get('[data-testid="scene-card-replace"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.replaceScene).toHaveBeenCalledTimes(1)
+    expect(mocks.replaceScene).toHaveBeenCalledWith('g1', {
+      occurrence_id: 'random:0:0:wolf_carcass',
+    })
+    expect(mocks.revokeScene).not.toHaveBeenCalled()
+    expect(wrapper.emitted('replaced')).toBeTruthy()
+    expect(wrapper.emitted('revoked')).toBeFalsy()
+  })
+
+  it('玩家视图与非随机场景没有撤销与替换按钮', () => {
+    const player = mountCard({ scene: playerScene(), isGm: false })
+    expect(player.find('[data-testid="scene-card-revoke"]').exists()).toBe(false)
+    expect(player.find('[data-testid="scene-card-replace"]').exists()).toBe(false)
+    expect(player.find('[data-testid="scene-card-reason"]').exists()).toBe(false)
+
+    const authored = mountCard({
+      scene: gmScene({ occurrence_id: 'adventure:gate', source: 'adventure:gate' }),
+    })
+    expect(authored.find('[data-testid="scene-card-revoke"]').exists()).toBe(false)
+    expect(authored.find('[data-testid="scene-card-replace"]').exists()).toBe(false)
+    expect(authored.find('[data-testid="scene-card-resume"]').exists()).toBe(true)
+  })
+
+  it('撤销或替换被拒时显示原因且不触发刷新', async () => {
+    mocks.replaceScene.mockResolvedValue({ ok: false, error: 'table has no replacement row' })
+
+    const wrapper = mountCard()
+    await wrapper.get('[data-testid="scene-card-replace"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('table has no replacement row')
+    expect(wrapper.emitted('replaced')).toBeFalsy()
   })
 
   it('发起检定只预填既有 manual_rolls 创建接口', async () => {

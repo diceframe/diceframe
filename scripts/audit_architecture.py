@@ -85,6 +85,9 @@ SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
     # 旅行必须选"这一局正在显示的那张图"，而选图逻辑只有 maps 有。复制一份
     # 选择器会让面板画 A 图、队伍走 B 图。
     ("src.webui.services.ruleset_travel", "src.webui.services.maps"),
+    # 场景修订与旅行同属「规则集动作」世界事务：替换场景必须复用旅行服务的
+    # 同一份地图/旅程上下文（否则重掷用的表与环境可能和来时那一程不同）。
+    ("src.webui.services.ruleset_scene", "src.webui.services.ruleset_travel"),
     ("src.webui.services.game_controls", "src.webui.services.check_decisions"),
     ("src.webui.services.game_preferences", "src.webui.services.check_decisions"),
 })

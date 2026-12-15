@@ -64,6 +64,7 @@ from src.rulesets.dnd2024.exploration import (
     travel_options as exploration_travel_options,
 )
 from src.rulesets.dnd2024.exploration.event_tables import journey_content
+from src.rulesets.dnd2024.exploration.scene_revision import SCENE_REVISION_INTENT_TYPES, resolve_revision
 from src.rulesets.dnd2024.director import Dnd2024Director
 from src.rulesets.dnd2024.director.planner import (
     plan_adventure_choice,
@@ -492,9 +493,7 @@ class Dnd2024Runtime:
             return cached
         bundle = self._loader.load("dnd2024_srd", locale)
         if bundle.manifest.runtime_id != self.runtime_id:
-            raise ValueError(
-                f"bundle runtime {bundle.manifest.runtime_id} does not match {self.runtime_id}"
-            )
+            raise ValueError(f"bundle runtime {bundle.manifest.runtime_id} does not match {self.runtime_id}")
         from .character.species import validate_species_declarations
         from .items.activation import validate_item_declarations
         from .maps.tactical_map import validate_tactical_maps
@@ -602,10 +601,8 @@ class Dnd2024Runtime:
     def _exploration_engine(
         self, locale: str = "", travel: Any = None, *, instance: Any = None,
     ) -> Dnd2024ExplorationEngine:
-        return Dnd2024ExplorationEngine(
-            self.load_bundle(locale), locale=locale, bundle_validated=True, travel=travel,
-            content=journey_content(self, instance) if instance is not None else None,
-        )
+        return Dnd2024ExplorationEngine(self.load_bundle(locale), locale=locale, bundle_validated=True, travel=travel,
+            content=journey_content(self, instance) if instance is not None else None)
 
     def travel_options(
         self, instance: Any, travel: Any, *, transport: str = "foot", pace: str = "normal",
@@ -1333,9 +1330,7 @@ class Dnd2024Runtime:
         locale = str(getattr(instance, "language", "") or "")
         # Reuse the public combat projection, excluding campaign/Director context.
         combat = self._combat_engine(instance, locale=locale).gameplay_view(instance)["combat"]
-        return {key: combat[key] for key in (
-            "status", "round", "current_actor_id", "initiative", "position_mode", "economy", "actors",
-        )}
+        return {key: combat[key] for key in ("status", "round", "current_actor_id", "initiative", "position_mode", "economy", "actors")}
 
     def on_player_join(self, instance: Any, user_id: str) -> None:
         """Enroll a late-joining character in an already active encounter."""
@@ -1456,6 +1451,10 @@ class Dnd2024Runtime:
         access = self._encounter_access(instance, campaign, intent)
         return self._combat_engine(instance, access, locale).resolve_intent(instance, intent, rng)
 
+    def resolve_scene_revision(self, instance: Any, action: str, request: Mapping[str, Any], rng: Any, *, travel: Any = None) -> dict[str, Any]:
+        locale = str(getattr(instance, "language", "") or "")
+        return resolve_revision(self._exploration_engine(locale, travel, instance=instance), instance, action, request, rng)
+
     def apply_event_batch(
         self, instance: Any, batch: dict[str, Any],
     ) -> dict[str, Any]:
@@ -1486,7 +1485,7 @@ class Dnd2024Runtime:
             uid: deepcopy(instance.get_character_sheet(uid).get("ruleset_character"))
             for uid in getattr(instance, "players", {})
         }
-        if str(batch.get("intent_type") or "") in EXPLORATION_INTENT_TYPES:
+        if str(batch.get("intent_type") or "") in EXPLORATION_INTENT_TYPES | SCENE_REVISION_INTENT_TYPES:
             result = self._exploration_engine(locale).apply_batch(instance, batch)
         elif str(batch.get("intent_type") or "") in CAMPAIGN_INTENT_TYPES:
             campaign_engine = self._campaign_engine(instance, locale)
@@ -1546,8 +1545,9 @@ class Dnd2024Runtime:
             instance, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
         )
         state = ruleset_runtime.read_state(instance)
+        request = state.get("encounter_request")
         view["scene"] = scene_card(state, instance=instance, bundle=bundle, is_gm=viewer_is_gm)
-        if isinstance(request := state.get("encounter_request"), dict):
+        if isinstance(request, dict):
             projected_request = deepcopy(request)
             required_ids = required_encounter_player_ids(instance)
             ready_ids = {

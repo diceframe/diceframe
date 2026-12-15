@@ -71,6 +71,8 @@ from src.webui.routes.game_gameplay_routes import (
     api_ruleset_travel_options,
     api_ruleset_travel_request,
     api_ruleset_travel_resume,
+    api_ruleset_scene_revoke,
+    api_ruleset_scene_replace,
     api_ruleset_resolve_decision,
     api_luck_decision,
     api_check_reveal,
@@ -251,6 +253,13 @@ def register_games(app: web.Application) -> None:
     )
     app.router.add_post(
         "/api/games/{game_key}/travel/resume", api_ruleset_travel_resume
+    )
+    # 场景修订：只有人类 GM 的专用事务能撤销/替换 open 的随机场景。
+    app.router.add_post(
+        "/api/games/{game_key}/scene/revoke", api_ruleset_scene_revoke
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/scene/replace", api_ruleset_scene_replace
     )
     app.router.add_post(
         "/api/games/{game_key}/ruleset/temporary-encounter",

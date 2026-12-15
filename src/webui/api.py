@@ -51,9 +51,8 @@ from src.commands import adventure_effects
 from src.commands.scene_transition import SceneTransitionNarrator
 from src.webui.services import ruleset_characters
 from src.webui.services import ruleset_ritual
-from src.webui.services import ruleset_travel
-from src.webui.services import character_card_import
-from src.webui.services import content_sync
+from src.webui.services import ruleset_scene, ruleset_travel
+from src.webui.services import character_card_import, content_sync
 from src.lorebook.sync import LorebookSyncExporter, LorebookSyncImporter
 from src.webui.services import module_import_adapters
 from src.webui.services._common import _parse_game_key
@@ -3249,6 +3248,12 @@ class WebAPI:
 
     async def ruleset_travel_resume(self, game_key: str, uid: str, body: dict[str, Any]) -> dict[str, Any]:
         return await ruleset_travel.resume_live(self._travel_dependencies, game_key, uid, body)
+
+    async def ruleset_scene_revoke(self, game_key: str, uid: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await ruleset_scene.revoke_live(self._travel_dependencies, game_key, uid, body)
+
+    async def ruleset_scene_replace(self, game_key: str, uid: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await ruleset_scene.replace_live(self._travel_dependencies, game_key, uid, body)
 
     async def ruleset_available_actions(
         self, game_key: str, requester_id: str, requester_is_gm: bool = False,
