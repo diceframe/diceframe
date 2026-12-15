@@ -174,11 +174,13 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
 
 
 def test_every_declared_invocation_is_in_the_whitelist() -> None:
-    """声明与白名单必须互为同一批：任何一边多一项都是没人发现的洞。
+    """祈唤池的声明与白名单必须互为同一批：声明多一项就是没人发现的洞。
 
-    白名单多一项 → 正向检查报"引用了未声明的特性"；声明多一项 → 原来什么
-    都不报，玩家在升级面板上永远看不到它（`option_pool` 只遍历白名单），
-    也永远不会有人发现。所以这条断言写成集合相等，不加"至少"。
+    这条用例针对 `eldritch_invocations` 这个 `count_track` 池：声明多一项时
+    原来什么都不报，玩家在升级面板上永远看不到它（`option_pool` 只遍历白名单），
+    所以断言写成集合相等、不加"至少"。白名单多一项也会被正向检查和
+    `_validate_option_pool` 拦下；非 `count_track` 池的白名单目前只校验"存在
+    同 owner 的特性"，没有校验"是该池的选项"，不在本片范围。
     """
 
     bundle = Dnd2024Runtime().load_bundle(LOCALE)
@@ -234,6 +236,22 @@ def test_a_new_invocation_must_be_added_to_the_whitelist() -> None:
         ClassFeatureError, match="does not list declared option future_invocation",
     ):
         Dnd2024ClassFeatureCatalog.from_bundle(replace(bundle, entities=entities))
+
+
+def test_the_resolver_entry_also_rejects_an_unlisted_option() -> None:
+    """真实入口是装配 resolver；`from_bundle` 只是它内部的一步。"""
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    entities = deepcopy(bundle.entities)
+    raw = entities["class_feature_catalog"]["srd_class_features"]
+    features = raw["classes"]["warlock"]["features"]
+    template = next(item for item in features if item["id"] == "witch_sight")
+    features.append({**deepcopy(template), "id": "future_invocation"})
+
+    with pytest.raises(
+        ClassFeatureError, match="does not list declared option future_invocation",
+    ):
+        Dnd2024ClassFeatureResolver(replace(bundle, entities=entities))
 
 
 def test_a_level_two_warlock_owes_the_whole_track() -> None:
