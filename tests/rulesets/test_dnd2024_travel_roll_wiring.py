@@ -83,7 +83,9 @@ def test_the_walk_records_every_roll() -> None:
     journey = ruleset_runtime.state(instance)["journey"]
     assert (journey["rolled"], journey["triggered"]) == (1, 1)
     assert set(journey) == {
-        "segments", "rolled", "triggered", "destination", "halt",
+        # ``scene_minutes`` 是停点欠下、还没进时钟的场景时间：它必须活过读档，
+        # 否则续走时那笔账再也补不回来。
+        "segments", "rolled", "triggered", "destination", "halt", "scene_minutes",
     }
     halt = journey["halt"]
     # 停点只说"站在哪、场景是什么"；闸门的出处挂在回执（事件）上。

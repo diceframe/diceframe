@@ -58,6 +58,7 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
     validate_destroy_declaration,
 )
+from src.rulesets.dnd2024.exploration.character_events import apply_character_state
 from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
@@ -876,6 +877,9 @@ class Dnd2024ExplorationEngine:
                     "scene_minutes": int(leg.scene_minutes),
                     "world_ops": [dict(op) for op in leg.world_ops],
                     "trigger": dict(leg.trigger) if leg.trigger is not None else None,
+                    # 营地窗口（旅程分钟）：组合据此把「走完了哪个营地」换成
+                    # 一次长休，而它不必认识 ``CAMP_MINUTES`` 或长休的规则。
+                    "camps": [list(span) for span in plan.camps],
                 },
             }
         if str(intent.get("type") or "") == "exploration.activate_item":
@@ -1193,19 +1197,9 @@ class Dnd2024ExplorationEngine:
         if event_type == "dnd2024.character.revived":
             # 探索态没有 combat state，但 P9 的状态语义仍然适用：仅 player、
             # hp 至少 1 且不超上限、清 dead/unconscious/stable/death_saves。
-            kind, raw_id = str(event["actor_id"]).split(":", 1)
-            if kind != "player" or raw_id not in snapshot["characters"]:
-                raise EventBatchError("revived actor must be an existing player")
-            character = snapshot["characters"][raw_id]
-            resources = character.setdefault("resources", {})
-            maximum = int(resources.get("max_hp", 0) or 0)
-            hp = max(1, int(event.get("hp", 1) or 1))
-            if maximum > 0:
-                hp = min(maximum, hp)
-            resources["hp"] = hp
-            conditions = character.setdefault("conditions", {})
-            for condition in ("dead", "unconscious", "stable", "death_saves"):
-                conditions.pop(condition, None)
+            # 语义唯一，实现也唯一——所以抽成了模块函数，不在 orchestrator 里
+            # 再长一段。
+            apply_character_state(snapshot, event)
             return
         if event_type in {
             "dnd2024.free_cast.spent", "dnd2024.feat_spell.free_cast_spent",
@@ -1435,6 +1429,21 @@ class Dnd2024ExplorationEngine:
         )
         if halt is not None:
             journey["halt"] = halt
+        # 停点欠下的场景时间。停的那一刻不结算（时钟只走到事发那一分钟），
+        # 所以这笔账必须跟着快照活下来，否则读档就再也补不回来。reducer 只记
+        # 账、不推进时钟：扣费是组合根的事，重放一条事件不该再动一次钟。
+        scene_minutes = event.get("scene_minutes", 0)
+        if (
+            isinstance(scene_minutes, bool)
+            or not isinstance(scene_minutes, int)
+            or scene_minutes < 0
+        ):
+            raise EventBatchError("journey scene minutes are invalid")
+        if halt is None and scene_minutes:
+            # 没有停点就没有场景：一次走到终点的旅程不该欠任何人时间。
+            raise EventBatchError("a completed walk cannot owe scene minutes")
+        # 总是有这个键，理由与 ``halt`` 相同：读者不必区分"没欠"与"旧存档"。
+        journey["scene_minutes"] = int(scene_minutes)
         snapshot["ruleset_state"]["journey"] = journey
 
     def _companion_canonical(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:

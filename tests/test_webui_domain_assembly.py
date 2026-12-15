@@ -14,6 +14,7 @@ from src.engine.game_instance import GameRegistry
 from src.lorebook.store import LorebookStore
 from src.memory.delta import MemoryStore
 from src.rulesets.builtin import build_default_ruleset_registry
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.webui.api import WebAPI
 from src.webui.assembly.platform_domain import voice_profile_exists
 from src.webui.composition import (
@@ -236,6 +237,99 @@ def test_game_domain_assembles_in_isolation_and_wires_handler_hooks(tmp_path: Pa
     assert bundle.tactical_scene_read_dependencies is not None
     assert bundle.tactical_scene_ops_dependencies is not None
     assert bundle.manual_rolls is not None
+    assert callable(bundle.after_time_step)
+    assert callable(bundle.plan_camp_rests)
+
+    asyncio.run(bundle.hosted_combat_scheduler.close())
+    lorebook.close()
+    memory.close()
+
+
+class _StableClockInstance:
+    """只带 ``after_time_step`` 要读的那几个字段的实例替身。"""
+
+    def __init__(self, wakes_at: int) -> None:
+        sheet = {
+            "ruleset_character": {
+                "resources": {"hp": 0, "max_hp": 10},
+                "conditions": {
+                    "unconscious": {"source": "zero_hp"},
+                    "stable": {
+                        "duration": "until_healed", "wake_roll": 2, "wakes_at": wakes_at,
+                    },
+                },
+            },
+            "ruleset_revision": 0,
+        }
+        self.players: dict[str, Any] = {
+            "gm": {"character_name": "Arden", "character_sheet": sheet},
+        }
+        self.world_state = {
+            "schema_version": 2,
+            "revision": 0,
+            "clock": {"day": 1, "minute": wakes_at},
+        }
+
+    def get_character_sheet(self, uid: str) -> dict[str, Any]:
+        return self.players[uid]["character_sheet"]
+
+    def put_player(self, uid: str, player: dict[str, Any]) -> None:
+        self.players[uid] = player
+
+
+def test_game_domain_time_hooks_wire_dnd2024_only(tmp_path: Path) -> None:
+    """装配层把角色侧时间与营地长休接到 bundle 上，且只对 dnd2024 生效。"""
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    registry = GameRegistry(data_dir / "saves")
+    lorebook = LorebookStore(data_dir / "lorebook.db")
+    memory = MemoryStore(data_dir / "memory.db")
+    rules_dir = tmp_path / "rules"
+    worlds_dir = tmp_path / "worlds"
+    rules_dir.mkdir()
+    worlds_dir.mkdir()
+
+    active_runtime: list[Any] = [Dnd2024Runtime()]
+    bundle = assemble_game_domain(
+        GameDomainDependencies(
+            registry=registry,
+            lorebook=lorebook,
+            memory=memory,
+            rules_dir=rules_dir,
+            worlds_dir=worlds_dir,
+            handler=_RecordingHandler(),
+            plugin_host=SimpleNamespace(
+                list_map_assets=lambda _wid: {"maps": [], "locations": [], "icons": [], "scenes": []},
+            ),
+            config_state=lambda: {"game_defaults": {}},
+            has_config_state=True,
+            load_runtime_for_game=lambda _instance: active_runtime[0],
+        )
+    )
+
+    settled = _StableClockInstance(120)
+    bundle.after_time_step(settled)
+    after = settled.get_character_sheet("gm")
+    assert after["ruleset_character"]["resources"]["hp"] == 1
+    assert after["ruleset_character"]["conditions"] == {}
+    assert after["ruleset_operation_log"][0]["operation_id"] == "stable_wake:gm:120"
+
+    active_runtime[0] = SimpleNamespace(runtime_id="core:other")
+    untouched = _StableClockInstance(120)
+    bundle.after_time_step(untouched)
+    assert untouched.get_character_sheet("gm")["ruleset_character"]["resources"]["hp"] == 0
+    assert "stable" in untouched.get_character_sheet("gm")["ruleset_character"]["conditions"]
+
+    leg = {"camps": [[0, 960]], "minutes": 960}
+    plan = bundle.plan_camp_rests(
+        Dnd2024Runtime(), {"gm": {}}, leg, "travel-camp:test",
+    )
+    assert plan["camps"] == [{"index": 0, "start": 0, "end": 960, "completed": True}]
+    assert plan["skipped"] == [{"uid": "gm", "camp": 0, "reason": "unbound"}]
+    assert bundle.plan_camp_rests(
+        SimpleNamespace(runtime_id="core:other"), {"gm": {}}, leg, "travel-camp:test",
+    ) == {"camps": [], "sheets": {}, "settled": [], "skipped": [], "events": []}
 
     asyncio.run(bundle.hosted_combat_scheduler.close())
     lorebook.close()
@@ -380,6 +474,9 @@ def test_webapi_domain_parity_and_reload_shutdown_wiring(tmp_path: Path) -> None
     assert api_old._adventure_resolver is api_old._content_creator_domain.adventure_resolver
     assert api_old._game_lifecycle is api_old._game_domain.game_lifecycle
     assert api_old._turn_dependencies is api_old._game_domain.turn_dependencies
+    travel_deps = api_old._travel_dependencies
+    assert travel_deps.after_time_step is api_old._game_domain.after_time_step
+    assert travel_deps.plan_camp_rests is api_old._game_domain.plan_camp_rests
 
     # Runtime activation wires imagegen into handler.
     RuntimeComposition.activate_api_runtime(subsystems, api_old)
