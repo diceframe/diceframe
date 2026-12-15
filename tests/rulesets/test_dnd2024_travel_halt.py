@@ -173,9 +173,9 @@ def test_the_scene_cost_is_not_charged_at_the_stop() -> None:
 def _stopped(instance):
     """Walk to mill and stop at the washed-out ford (240-minute scene)."""
 
-    # 77 是 ``ford_washed_out`` 那一行：pier→beacon→mill 共 300 分钟，
-    # 段内取点在 150 分钟处停下，剩 150 分钟的路。
-    result = _walk(instance, "mill", _Scripted([0.0, 0.5], d100=[77]))
+    # 80 是 ``ford_washed_out`` 那一行（内容片重排后为 78–83）：pier→beacon→mill
+    # 共 300 分钟，段内取点在 150 分钟处停下，剩 150 分钟的路。
+    result = _walk(instance, "mill", _Scripted([0.0, 0.5], d100=[80]))
     assert result["ok"], result
     return result
 
@@ -239,7 +239,7 @@ def test_the_scene_time_moves_the_hour_the_next_walk_departs() -> None:
     # 19:50 出发：段 0 = [0, 250)（到午夜），段 1 = [250, 300)。取点 0.96 落在
     # 240 分处 = 23:50，剩 60 分钟的路。
     _set_clock(instance, 1190)
-    stopped = _walk(instance, "mill", _Scripted([0.0, 0.96], d100=[77]))
+    stopped = _walk(instance, "mill", _Scripted([0.0, 0.96], d100=[80]))
     assert stopped["ok"], stopped
     assert stopped["journey"]["halt"]["at"] == 240
     assert stopped["journey"]["halt"]["remaining_minutes"] == 60
@@ -428,7 +428,7 @@ def test_a_journey_cannot_owe_scene_time_without_a_scene() -> None:
 def test_a_negative_scene_cost_is_refused() -> None:
     instance = _instance("u1")
     resolved = RUNTIME.resolve_intent(
-        instance, _intent("mill"), _Scripted([0.0, 0.5], d100=[77]),
+        instance, _intent("mill"), _Scripted([0.0, 0.5], d100=[80]),
         travel={"network": _line(), "origin": "pier", "start_minutes": 0, "markers": {}},
     )
     assert resolved["ok"], resolved
