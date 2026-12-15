@@ -191,9 +191,10 @@ class CombatSpellResolutionMixin:
         Conditions with no owner are removed individually.
 
         ``damage_dealt`` has exactly one call site, and it can only ever be a
-        turn-boundary payout (see ``_damage_dealt_end_events``): an attack roll
-        and a spell cast both fire inside the batch that produces their damage,
-        so a state they end is already gone before that damage lands.
+        turn-boundary payout (see ``ongoing_effects._damage_dealt_end_events``):
+        an attack roll and a spell cast both fire inside the batch that
+        produces their damage, so a state they end is already gone before that
+        damage lands.
         """
 
         events: list[dict[str, Any]] = []
@@ -218,31 +219,6 @@ class CombatSpellResolutionMixin:
                 "reason": "spell_ended_early",
             })
         return events
-
-    def _damage_dealt_end_events(
-        self, instance: Any, combat: dict[str, Any], dealer_id: str,
-    ) -> list[dict[str, Any]]:
-        """The ``damage_dealt`` call site: this creature has just dealt damage.
-
-        Only a persistent tick needs it (``_persistent_tick_events``).  A weapon
-        attack and a spell cast already fire their own code inside the batch
-        that produces the damage, so "I dealt damage" is a fact that batch has
-        already acted on; firing it a second time would only re-ask a question
-        whose answer is already in the event stream.  An effect that pays on the
-        caster's behalf several turns later has neither an attack roll nor a
-        cast behind it at that moment, and that payout is the first point at
-        which anyone can answer "who dealt this damage".
-
-        The view is the dealer's *pre-resolution* one for the same reason the
-        other codes read it there: a state this very payout stamped must not be
-        ended by the damage of the payout that stamped it.
-        """
-
-        try:
-            view = self._actor_view(instance, combat, dealer_id)
-        except CombatIntentError:
-            return []
-        return self._spell_end_trigger_events(view, "damage_dealt")
 
     def _consume_save_markers(
         self, target_id: str, target: dict[str, Any],

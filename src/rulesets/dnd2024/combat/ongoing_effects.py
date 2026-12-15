@@ -264,9 +264,7 @@ class CombatOngoingEffectsMixin:
         _rider_move_events: Callable[[dict[str, Any], dict[str, Any], str, dict[str, Any]], list[dict[str, Any]]]
         _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
         _resist_damage: Callable[[dict[str, Any], int, str], tuple[int, str]]
-        _damage_dealt_end_events: Callable[
-            [Any, dict[str, Any], str], list[dict[str, Any]]
-        ]
+        _spell_end_trigger_events: Callable[[dict[str, Any], str], list[dict[str, Any]]]
         _concentration_events: Callable[
             [Any, dict[str, Any], dict[str, Any], int, Any], list[dict[str, Any]]
         ]
@@ -691,6 +689,27 @@ class CombatOngoingEffectsMixin:
         if defeated and self._last_hostile_defeated(combat, target, total_dealt):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
         return events
+
+    def _damage_dealt_end_events(
+        self, instance: Any, combat: dict[str, Any], dealer_id: str,
+    ) -> list[dict[str, Any]]:
+        """The ``damage_dealt`` call site: this creature has just dealt damage.
+
+        Only a persistent tick needs it: an attack roll and a spell cast already
+        fire inside the batch that produces their damage, so a weapon hit or a
+        cast never reaches here.  A payout on someone else's turn boundary has
+        neither behind it, and it is the first point that can say who dealt it.
+
+        The view is the dealer's *pre-resolution* one for the same reason the
+        other codes read it there: a state this very payout stamped must not be
+        ended by the damage of the payout that stamped it.
+        """
+
+        try:
+            view = self._actor_view(instance, combat, dealer_id)
+        except CombatIntentError:
+            return []
+        return self._spell_end_trigger_events(view, "damage_dealt")
 
     def _world_clock_expired_conditions(
         self, instance: Any, combat: dict[str, Any],
