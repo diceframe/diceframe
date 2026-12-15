@@ -27,6 +27,7 @@ from src.rulesets.dnd2024.resting.character_time import settle_character_time
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.webui.services import ruleset_travel
 from tests.rulesets import test_dnd2024_travel_halt as halt
+from tests.rulesets.dnd2024_monk_common import goblin, monk_draft, monk_instance
 from tests.rulesets.test_dnd2024_combat import SequenceRng, _instance, _start
 
 
@@ -151,6 +152,67 @@ def test_medicine_stability_also_rolls_the_hour() -> None:
     stable = next(item for item in events if item.get("condition") == "stable")
     assert stable["wake_roll"] == 2
     assert stable["wakes_at"] == 120
+
+
+def test_spare_the_dying_claims_its_wake_hour_on_the_event_and_sheet() -> None:
+    """`Spare the Dying` 走 `mode == "stabilize"`，必须与死亡豁免共用同一颗骰。
+
+    这条用例从真实施法入口进：两个玩家开局，施法者先手、队友 0 HP，施放
+    `spell:spare_the_dying`。事件与 canonical 都要带 1d4 的 `wake_roll` 与
+    `wakes_at`——只补事件不落状态，或只落状态不掷骰，到点都不会有人醒。
+    """
+
+    runtime = Dnd2024Runtime()
+    draft = monk_draft(runtime, "en")
+    draft["feat_choice_answers"]["feat:magic_initiate_cleric"] = {
+        "spellcasting_ability": ["wis"],
+        "cantrips": ["sacred_flame", "spare_the_dying"],
+        "level_1_spell": ["bless"],
+    }
+    sheet = runtime.finalize_character(None, draft)
+    engine, instance = monk_instance(runtime, sheet)
+    ally_sheet = deepcopy(sheet)
+    ally_sheet["ruleset_character"]["resources"]["hp"] = 0
+    ally_sheet["ruleset_character"]["conditions"] = {}
+    instance.players["ally"] = {"character_name": "Bryn", "character_sheet": ally_sheet}
+
+    started = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [goblin(position=5)],
+    }, SequenceRng([1, 20, 1]))
+    assert started["ok"], started
+    assert engine.apply_batch(instance, started["event_batch"])["applied"]
+    assert ruleset_runtime.state(instance)["combat"]["initiative"][0] == "player:gm"
+
+    now = world_minutes(instance)
+    version = ruleset_runtime.state(instance)["version"]
+    cast = engine.resolve_intent(instance, {
+        "intent_id": f"cast-spare:{version}", "type": "cast_spell",
+        "expected_version": version, "submitted_by": "gm",
+        "actor_id": "player:gm", "spell_ref": "spell:spare_the_dying",
+        "target_id": "player:ally", "slot_level": 0,
+    }, SequenceRng([3]))
+    assert cast["ok"], cast
+    events = cast["event_batch"]["events"]
+    applied = next(
+        event for event in events
+        if event.get("type") == "condition.applied" and event.get("condition") == "stable"
+    )
+    assert applied["wake_roll"] == 3
+    assert applied["wakes_at"] == now + 180
+
+    assert engine.apply_batch(instance, cast["event_batch"])["applied"]
+    stable = instance.get_character_sheet("ally")["ruleset_character"]["conditions"]["stable"]
+    assert stable["wake_roll"] == 3
+    assert stable["wakes_at"] == now + 180
+
+    woken = settle_character_time(instance, now + 180)
+    assert woken == [{
+        "uid": "ally", "wakes_at": now + 180, "wake_roll": 3, "hp": 1,
+    }]
+    after = instance.get_character_sheet("ally")["ruleset_character"]
+    assert after["resources"]["hp"] == 1
+    assert "stable" not in after["conditions"]
 
 
 def _sleeping(instance, *, wakes_at: int, uid: str = "gm") -> dict:

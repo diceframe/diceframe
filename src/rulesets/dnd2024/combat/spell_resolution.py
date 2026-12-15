@@ -1353,12 +1353,23 @@ class CombatSpellResolutionMixin:
                         dispelled_owners.add(owner)
             elif mode == "stabilize":
                 # Spare the Dying 的落点是"稳定"，与稳定动作同一支形状。
-                events.extend(render_effect(
+                # 1d4 小时是「这次稳定」的结果：骰在变成 stable 这一刻掷，
+                # 玩家当场看到，重放也不重掷；渲染层是纯函数、拿不到 rng，
+                # 所以在渲染之后贴——与稳定动作（`_stabilize_events`）同款，
+                # 不挤进 `ORDER_PLAIN` 那道键序检查。
+                wake = stable_wake(world_minutes(instance), rng)
+                for rendered in render_effect(
                     {"condition": {"code": "stable"},
                      "lifetime": {"duration": "until_healed"}},
                     target_id=target_id, source_actor_id=actor_id,
                     source=EffectSource(order=ORDER_PLAIN),
-                ))
+                ):
+                    if (
+                        rendered.get("type") == "condition.applied"
+                        and rendered.get("condition") == "stable"
+                    ):
+                        rendered.update(wake)
+                    events.append(rendered)
                 succeeded = True
             elif mode == "revive":
                 # 复活不是治疗：不经过 healing 管线、不发 resource.changed。
@@ -1491,12 +1502,6 @@ class CombatSpellResolutionMixin:
                 # 渲染之后贴——渲染器只认目录声明的通用形状。
                 for rendered in events[rendered_from:]:
                     if isinstance(rendered, dict) and rendered.get("type") == "condition.applied":
-                        if rendered.get("condition") == "stable":
-                            # `Spare the Dying` 的全部内容就是"目标变 stable"，而
-                            # 1d4 小时是这次稳定的结果：骰在施放这一刻掷，玩家当场
-                            # 看到，重放不重掷。渲染层是纯函数、拿不到 rng，所以由
-                            # 这里补——与上面那批"渲染之后贴"的记账同一个位置。
-                            rendered.update(stable_wake(world_minutes(instance), rng))
                         self._stamp_persistent_effect(
                             instance, rendered,
                             self.catalog.effects.get(str(rendered["condition"])) or {},
