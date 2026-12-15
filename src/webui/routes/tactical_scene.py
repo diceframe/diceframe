@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from typing import Any
 
 from aiohttp import web
 
-from src.webui.errors import declared_error_code
+from src.webui.errors import declared_error_code, error_payload
 from src.webui.routes._common import _get_api
-from src.webui.services import portable_scene_import, tactical_scene_ops
-from src.webui.services.tactical_scene_ops import TacticalSceneOpDependencies
+from src.webui.services import encounter_map, portable_scene_import, tactical_scene_ops
+from src.webui.services.tactical_scene_ops import TacticalSceneOpDependencies, scene_notifier
 from src.webui.viewer import viewer_for
 
 _STATUS_BY_CODE = {
@@ -28,6 +29,17 @@ _STATUS_BY_CODE = {
     "scene_import_conflict": 409,
     "scene_import_name_conflict": 409,
     "save_failed": 500,
+    # Encounter maps.  The three "no map" codes are 404 on purpose: the caller
+    # degrades to the theater board and shows nothing to the table, so this is
+    # "there is nothing here", not "your request was wrong".
+    "tactical_map_no_pending_encounter": 404,
+    "tactical_map_terrain_missing": 404,
+    "tactical_map_not_found": 404,
+    "tactical_map_spawn_too_small": 422,
+    "tactical_map_scene_invalid": 422,
+    "tactical_map_actor_invalid": 422,
+    "tactical_map_scene_conflict": 409,
+    "encounter_map_unconfirmed": 400,
 }
 
 
@@ -196,7 +208,60 @@ async def api_tactical_scene_quick_battle(request: web.Request) -> web.Response:
     return web.json_response(result, status=_status(result))
 
 
+async def api_encounter_map_prepare(request: web.Request) -> web.Response:
+    """Build the tactical scene a pending wilderness encounter will start on.
+
+    A single GM click, but not an accidental one: `confirm` must be true, the
+    same rule the import route follows.  This writes a scene, and the scene list
+    is the table's, so a stray POST must not fill it.
+
+    `activate` defaults to false -- the usual caller starts the fight right
+    after, and the board is addressed by `scene_ref`, so the party's exploration
+    scene is never taken away.  A GM who wants the table to see the picture
+    before anything happens passes `activate: true`.
+    """
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    viewer = viewer_for(request, api.get_game_instance(game_key))
+    body = await _json_body(request)
+    if body.get("confirm") is not True:
+        return web.json_response(
+            error_payload(
+                "webui.services.encounter_map.encounter_map_unconfirmed",
+                code="encounter_map_unconfirmed",
+            ),
+            status=_STATUS_BY_CODE["encounter_map_unconfirmed"],
+        )
+    result = await encounter_map.prepare_encounter_map(
+        _encounter_map_dependencies(api, request.app.get("connection_pool")),
+        game_key, viewer,
+        activate=body.get("activate") is True,
+    )
+    return web.json_response(result, status=_status(result))
+
+
+def _encounter_map_dependencies(
+    api: Any, pool: Any,
+) -> encounter_map.EncounterMapDependencies:
+    """The composed seams plus the app-scoped broadcast channel.
+
+    Everything that can be decided at startup is assembled once; the channel is
+    per-application, so it is attached here rather than taught to the assembly
+    layer.  `replace` keeps one dependency list, not two.
+    """
+
+    broadcast = getattr(pool, "broadcast", None) if pool is not None else None
+    return replace(
+        api.encounter_map_dependencies,
+        notify_scene_changed=scene_notifier(broadcast),
+    )
+
+
 def register_tactical_scene(app: web.Application) -> None:
+    app.router.add_post(
+        "/api/games/{game_key}/encounter-map/prepare", api_encounter_map_prepare,
+    )
     app.router.add_post(
         "/api/games/{game_key}/tactical-scenes/quick-battle",
         api_tactical_scene_quick_battle,

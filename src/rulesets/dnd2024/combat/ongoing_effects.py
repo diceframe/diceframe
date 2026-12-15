@@ -7,8 +7,14 @@ from typing import TYPE_CHECKING, Any
 from src.engine.modules import ruleset_runtime
 
 from ..character.builder import ability_modifier
+from ..character.attunement import owned_ref_counts
 from ..character.derivation import proficiency_bonus
-from ..features.attack_declarations import SACRED_WEAPON, declaration_value
+from ..features.attack_declarations import (
+    PACT_OF_THE_BLADE,
+    PACT_WEAPON_DAMAGE_KEY,
+    SACRED_WEAPON,
+    declaration_value,
+)
 from ..features.resources import long_effect_active, resource_state
 from .action_adapter import (
     formula_node_from_dice_formula,
@@ -38,6 +44,7 @@ from .primitives import (
     WORLD_CLOCK_DURATIONS,
     CombatIntentError,
     actor_kind as _actor_kind,
+    canonical as _canonical,
     duration_turns,
     stamp_expiry_tier,
     world_minutes,
@@ -245,6 +252,7 @@ class CombatOngoingEffectsMixin:
     if TYPE_CHECKING:
         # Implemented by the shared combat authority and view mixins.
         features: Dnd2024ClassFeatureResolver
+        catalog: Any
         _logical_minutes: Callable[[Any], int]
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
         _actor_view: Callable[[Any, dict[str, Any], str], dict[str, Any]]
@@ -256,6 +264,7 @@ class CombatOngoingEffectsMixin:
         _rider_move_events: Callable[[dict[str, Any], dict[str, Any], str, dict[str, Any]], list[dict[str, Any]]]
         _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
         _resist_damage: Callable[[dict[str, Any], int, str], tuple[int, str]]
+        _spell_end_trigger_events: Callable[[dict[str, Any], str], list[dict[str, Any]]]
         _concentration_events: Callable[
             [Any, dict[str, Any], dict[str, Any], int, Any], list[dict[str, Any]]
         ]
@@ -585,6 +594,10 @@ class CombatOngoingEffectsMixin:
         total_dealt = 0
         defeat_source = ""
         defeated = False
+        # 谁在这次结算里真的把伤害打了出去。同一批只记一次：两条 tick 由
+        # 同一个人付，答案只能是"他打了伤害"这一个事实，不能变成两条
+        # `concentration.ended`。
+        dealt_by: set[str] = set()
         for condition_id, meta in list((target.get("conditions") or {}).items()):
             if not isinstance(meta, dict):
                 continue
@@ -640,8 +653,19 @@ class CombatOngoingEffectsMixin:
                 events.extend(self._concentration_events(
                     instance, combat, target, damage, rng,
                 ))
+                # `damage_dealt` 的调用点。攻击检定与施法各自的批次里已经先
+                # 触发过一次（`attack_roll` / `spell_cast`），只有回合边界上
+                # 的持续伤害是"没有攻击、也没有施法"的伤害：它由几个回合前
+                # 施放的效应在别人回合的边界上付出来。付款人不是当前行动者，
+                # 是写下这条 tick 的人。
+                dealer_id = str(row.get("source_actor_id") or "")
+                if dealer_id and dealer_id not in dealt_by:
+                    dealt_by.add(dealer_id)
+                    events.extend(
+                        self._damage_dealt_end_events(instance, combat, dealer_id),
+                    )
                 total_dealt += damage
-                defeat_source = str(row.get("source_actor_id") or "")
+                defeat_source = dealer_id
                 if (
                     target.get("kind") == "enemy"
                     and int(target.get("hp", 0) or 0) - total_dealt <= 0
@@ -665,6 +689,27 @@ class CombatOngoingEffectsMixin:
         if defeated and self._last_hostile_defeated(combat, target, total_dealt):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
         return events
+
+    def _damage_dealt_end_events(
+        self, instance: Any, combat: dict[str, Any], dealer_id: str,
+    ) -> list[dict[str, Any]]:
+        """The ``damage_dealt`` call site: this creature has just dealt damage.
+
+        Only a persistent tick needs it: an attack roll and a spell cast already
+        fire inside the batch that produces their damage, so a weapon hit or a
+        cast never reaches here.  A payout on someone else's turn boundary has
+        neither behind it, and it is the first point that can say who dealt it.
+
+        The view is the dealer's *pre-resolution* one for the same reason the
+        other codes read it there: a state this very payout stamped must not be
+        ended by the damage of the payout that stamped it.
+        """
+
+        try:
+            view = self._actor_view(instance, combat, dealer_id)
+        except CombatIntentError:
+            return []
+        return self._spell_end_trigger_events(view, "damage_dealt")
 
     def _world_clock_expired_conditions(
         self, instance: Any, combat: dict[str, Any],
@@ -983,6 +1028,120 @@ class CombatOngoingEffectsMixin:
                 extra=(("channel_effect", "intimidating_presence"),),
             ))
         return events
+
+    # ---- Pact of the Blade -------------------------------------------------
+    #
+    # The bond names one carried ref.  Everything below re-derives that from
+    # the sheet instead of trusting the panel: the candidate list is a
+    # convenience, and a client that submits a ref it was never offered must be
+    # refused for the same reason the panel hid it.
+
+    def _bondable_refs(self, instance: Any, actor: dict[str, Any]) -> list[str]:
+        """Every ref this actor may bond right now, in equipment order.
+
+        A pact weapon is a Simple or Martial *Melee* weapon the character owns
+        exactly once.  The last clause is attunement's boundary, not a new one:
+        the live layer cannot tell two copies of one ref apart, so a character
+        holding two longswords may bond neither.
+        """
+
+        kind, raw_id = _actor_kind(str(actor["actor_id"]))
+        if kind != "player" or raw_id not in (getattr(instance, "players", {}) or {}):
+            return []
+        sheet = instance.get_character_sheet(raw_id)
+        canonical = _canonical(sheet)
+        counts = owned_ref_counts(sheet)
+        refs: list[str] = []
+        for raw in (canonical.get("equipment") or {}).get("item_refs") or []:
+            ref = str(raw)
+            weapon = self.catalog.weapons.get(ref.removeprefix("item:"))
+            if weapon is None or bool(weapon.get("ranged")):
+                continue
+            if str(weapon.get("category") or "") not in {"simple", "martial"}:
+                continue
+            if int(counts.get(ref, 0) or 0) != 1:
+                continue
+            refs.append(ref)
+        return refs
+
+    def _validate_pact_weapon_bind(
+        self, payload_field: str, instance: Any, actor: dict[str, Any],
+        intent: dict[str, Any],
+    ) -> str:
+        """Why this weapon cannot become the pact weapon, or ``""``.
+
+        The two rules the SRD states about the weapon itself come first: a
+        longbow refused as "not owned exactly once" would name the wrong
+        problem.  Carrying comes before counting, because a ref that is not in
+        the equipment list at all would otherwise be reported as zero copies --
+        true, but not the reason.
+        """
+
+        ref = str(intent.get(payload_field) or "")
+        if not ref.startswith("item:"):
+            return "a pact weapon must be a simple or martial weapon"
+        weapon = self.catalog.weapons.get(ref.removeprefix("item:"))
+        if weapon is None:
+            return "a pact weapon must be a simple or martial weapon"
+        if bool(weapon.get("ranged")):
+            return "a pact weapon must be a melee weapon"
+        if str(weapon.get("category") or "") not in {"simple", "martial"}:
+            return "a pact weapon must be a simple or martial weapon"
+        kind, raw_id = _actor_kind(str(actor["actor_id"]))
+        if kind != "player" or raw_id not in (getattr(instance, "players", {}) or {}):
+            return "a pact weapon must be a weapon you own exactly once"
+        sheet = instance.get_character_sheet(raw_id)
+        equipped = {
+            str(row)
+            for row in (_canonical(sheet).get("equipment") or {}).get("item_refs") or []
+        }
+        if ref not in equipped:
+            return "the pact weapon is not in your equipment"
+        if int(owned_ref_counts(sheet).get(ref, 0) or 0) != 1:
+            return "a pact weapon must be a weapon you own exactly once"
+        return ""
+
+    def _pact_weapon_bind_events(
+        self, payload_field: str, actor: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Record the bond.  Re-binding is the SRD's own way to end the old one."""
+
+        return [{
+            "type": "dnd2024.pact_weapon.bound",
+            "actor_id": str(actor["actor_id"]),
+            "item_ref": str(intent[payload_field]),
+        }]
+
+    def _validate_pact_weapon_damage(
+        self, intent: dict[str, Any], actor: dict[str, Any], weapon: dict[str, Any],
+    ) -> None:
+        """The three-way damage choice applies to the bonded weapon only.
+
+        Declared per attack rather than stored: the SRD gives the choice
+        "whenever you attack with the bonded weapon", so nothing about "this
+        weapon deals Psychic" may survive into the next swing.  The closed set
+        comes from the declaration, not from the engine -- the same field tells
+        the panel what to offer.
+        """
+
+        choice = intent.get(PACT_WEAPON_DAMAGE_KEY)
+        if choice is None:
+            return
+        if not weapon.get("pact_weapon"):
+            raise CombatIntentError("this attack does not use the pact weapon")
+        character = self._feature_character(actor)
+        allowed = [
+            str(value) for value in (
+                self.features.feature_value(
+                    character, PACT_OF_THE_BLADE, "pact_weapon_damage_types",
+                    ["necrotic", "psychic", "radiant"],
+                ) or []
+            )
+        ]
+        if str(choice) not in allowed:
+            raise CombatIntentError(
+                "the declared pact weapon damage type is not available"
+            )
 
     def _validate_sacred_weapon(
         self, intent: dict[str, Any], actor: dict[str, Any],

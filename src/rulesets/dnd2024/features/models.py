@@ -101,7 +101,7 @@ TARGET_KINDS = frozenset({
 #: The kinds of extra value a capability may require beyond its target.
 #: Each one names a closed vocabulary the intent must satisfy; the projection
 #: ships the candidate values so a client never invents one.
-CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses"})
+CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses", "item"})
 
 #: payload kind -> the intent field that carries it. The field name belongs to
 #: the declaration, not to combat: that is what keeps ``validation.py`` from
@@ -111,6 +111,11 @@ CAPABILITY_PAYLOAD_FIELDS: dict[str, str] = {
     "form": "form_ref",
     "slot_level": "slot_level",
     "uses": "uses",
+    # Pact of the Blade 绑一把**你已经拥有的**武器：载荷是它自己的 ref，而不是
+    # 一件新物品。候选来自装备投影，服务端重算合法性。值本身需要一个 ref 形状，
+    # 但"能不能绑"要读武器目录与持有清单，所以形状检查在 kind handler 里，
+    # ``validation.py`` 只把未知种类拒掉。
+    "item": "item_ref",
 }
 
 
@@ -399,6 +404,14 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "invocation_requires_invocations": ("str_list",),
     "invocation_concentration_advantage": ("bool",),
     "invocation_free_cast_maximized": ("bool",),
+    "invocation_free_cast_self_only": ("bool",),
+    # Pact of the Blade：绑定武器可以改成的伤害类型闭集。放参数而不是引擎
+    # 常量——面板与校验读同一份声明，将来加一种类型不必改两处。
+    "pact_weapon_damage_types": ("str_list",),
+    # 契约武器在 Attack action 里的攻击次数（Thirsting 2、Devouring 3）。
+    # 不复用 ``attacks_per_action``：那个键属于职业 Extra Attack，"任何武器都
+    # 这么多次"；本键的语义是"只有契约武器这么多次"，两者不能共用一个读点。
+    "pact_weapon_attacks": ("int",),
     # 感官参数跟 Feral Senses 同一个契约：``<code>_range_ft`` 必须是正数。
     "truesight_range_ft": ("int",),
     # 免槽施法表是通用机制，不是祈唤专属；池的选项允许声明它。
@@ -905,6 +918,22 @@ def _validate_feature_choices(
                     raise ClassFeatureError(
                         f"{definition.id}.choice references an undeclared feature: {ref}"
                     )
+            # 反方向：声明了 `option_of` 却没进白名单的选项，玩家永远看不到它，
+            # 也不报错——上面那个循环只问"白名单里的每一项都存在"，不问"存在的
+            # 每一项都在白名单里"。空白名单不必短路：`feature_option` 的空清单在
+            # 解析阶段就被拒绝（`enabled_options must be a non-empty array`）。
+            whitelisted = {ref[len("feature:"):] for ref in choice.enabled_options}
+            unlisted = sorted(
+                other.id for other in features
+                if other.owner == definition.owner
+                and other.option_of == definition.id
+                and other.id not in whitelisted
+            )
+            if unlisted:
+                raise ClassFeatureError(
+                    f"{definition.id} does not list declared option "
+                    f"{unlisted[0]} in choice.enabled_options"
+                )
             if choice.count_track:
                 _validate_option_pool(definition, choice, features, bundle)
             continue

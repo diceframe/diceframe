@@ -847,20 +847,40 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             "ruleset_character": canonical,
         }
 
-    @property
-    def _creation_choice_kinds(self) -> dict[tuple[str, str], str]:
-        """``{(owner, feature id): choice kind}`` for the choices creation can answer."""
+    def _creation_choice_kinds(
+        self, *, include_pools: bool = False,
+    ) -> dict[tuple[str, str], str]:
+        """``{(owner, feature id): choice kind}`` for the choices creation can answer.
+
+        ``include_pools`` adds the counted pools (``eldritch_invocations``).
+        Their record belongs to creation only at level 1, where the pick is a
+        creation answer and nothing else carries it; from level 2 on the replay
+        re-plans every pool from the advancement history, and moving the record
+        into the level-1 re-derivation would validate a later-level pick against
+        level 1 and refuse the card.
+        """
 
         kinds: dict[tuple[str, str], str] = {}
         for definition in Dnd2024ClassFeatureResolver(
             self.bundle,
         ).catalog.features_by_key.values():
-            if definition.choice is not None and not definition.choice.count_track:
-                kinds.setdefault((definition.owner, definition.id), definition.choice.kind)
+            if definition.choice is None:
+                continue
+            if definition.choice.count_track and not include_pools:
+                continue
+            kinds.setdefault((definition.owner, definition.id), definition.choice.kind)
         return kinds
 
-    def normalize_submission(self, character: dict[str, Any]) -> dict[str, Any]:
-        """Rebuild a submitted sheet from canonical choices, never derived client values."""
+    def normalize_submission(
+        self, character: dict[str, Any], *, keep_pool_records: bool = False,
+    ) -> dict[str, Any]:
+        """Rebuild a submitted sheet from canonical choices, never derived client values.
+
+        ``keep_pool_records`` moves the counted-pool records into the rebuilt
+        draft.  The caller sets it for a level-1 sheet, where the pool pick *is*
+        a creation answer and nothing else carries it; the level-up path leaves
+        it off because the replay re-plans every pool from the history.
+        """
 
         canonical = character.get("ruleset_character")
         if not isinstance(canonical, dict):
@@ -889,6 +909,15 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
         class_level = class_levels[0]
         if not isinstance(class_level, dict):
             raise ValueError("professional character class choice is invalid")
+        # 重建只搬建卡路径能校验的槽。1 级的计数池（祈唤）也是建卡答案，
+        # 由调用方打开；升级路径不开，因为每一级的池都由历史重放重新规划。
+        allowed_creation_keys = {
+            key
+            for key, kind in self._creation_choice_kinds(
+                include_pools=keep_pool_records,
+            ).items()
+            if kind in {"skill_proficiency", "language", "feature_option"}
+        }
         draft = {
             "locale": str(canonical.get("locale") or self.bundle.locale),
             "name": str(identity.get("name") or character.get("character_name") or ""),
@@ -938,12 +967,13 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                     "feature_choices",
                 ) or []
                 if isinstance(record, dict)
-                # 只搬建卡路径能校验的三类槽（技能 / 语言 / 二选一）。
-                # `advancement_feat` 的槽由 `feat_refs` 承载，重建时从那里
-                # 重新发放；一起搬进来只会被当成"这个角色没有的槽"。
-                and self._creation_choice_kinds.get(
-                    (str(record.get("owner") or ""), str(record.get("feature_id") or "")), "",
-                ) in {"skill_proficiency", "language", "feature_option"}
+                # 只搬建卡路径能校验的槽（技能 / 语言 / 二选一，以及调用方
+                # 打开的计数池）。`advancement_feat` 的槽由 `feat_refs` 承载，
+                # 重建时从那里重新发放；一起搬进来只会被当成"这个角色没有的槽"。
+                and (
+                    str(record.get("owner") or ""),
+                    str(record.get("feature_id") or ""),
+                ) in allowed_creation_keys
             ],
         }
         return self.finalize(draft)

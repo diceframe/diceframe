@@ -14,9 +14,11 @@ from typing import Any, Mapping
 DOOR_STATES = frozenset({"closed", "open", "locked"})
 _DOOR_STATE_BY_CODE = {0: "closed", 1: "open", 2: "locked"}
 #: What a wall can be asked to block. ``move`` is a creature walking through,
-#: ``sight`` is a line of vision or of effect. They are independent facts:
-#: Wall of Force stops the first and not the second, Wall of Thorns the reverse.
-WALL_CHANNELS = frozenset({"move", "sight"})
+#: ``sight`` is a line of vision or of effect, ``light`` is a lamp's glow.
+#: They are independent facts: Wall of Force stops the first and not the
+#: second, a curtain the second and not the first, and a wall of stone all
+#: three.  ``sound`` is the fourth FVTT channel and nothing reads it yet.
+WALL_CHANNELS = frozenset({"move", "sight", "light"})
 
 
 class SpatialError(ValueError):
@@ -166,12 +168,14 @@ def _blocks_on_channel(
         return False
     if channel == "move":
         return bool(wall.get("blocks_movement", True))
-    # Sight defaults with movement, not against it: the boards that lack the
-    # key are the ones written before the channel existed, and `wall_blocks`
-    # gave one answer for every wall back then. `apply_started` re-normalises
-    # on every event reduce, so answering "does not block" here would put an
-    # archer's line through stone the moment an old save is reloaded.
-    return bool(wall.get("blocks_sight", True))
+    # `sight` / `light` are named after their channel, and default the same way
+    # `move` does: a board that reached this point had every wall stopping every
+    # channel back when the field did not exist, and `apply_started` re-normalises
+    # an old board on every event reduce -- answering "does not block" here would
+    # silently change the rules of a fight already in a save.  `channel` has been
+    # checked against the closed set above, so this cannot spell a key that does
+    # not exist.
+    return bool(wall.get(f"blocks_{channel}", True))
 
 
 def point_as_position(point: Mapping[str, Any]) -> dict[str, float]:

@@ -16,7 +16,7 @@ RAGE_MAX_ROUNDS = 100
 # 掷先攻时可以选择使用的开场能力。声明只能出现在 combat.start 的
 # ``initiative_choices`` 里，且只能表达"用不用"，不能带任何数量或骰值。
 INITIATIVE_CHOICES = frozenset({"uncanny_metabolism", "persistent_rage"})
-# 15 级持久狂怒的狂暴用这个 duration 记账：它不靠每回合续期维持，
+# 15 级的持久狂暴用这个 duration 记账：它不靠每回合续期维持，
 # 只被 Unconscious 与真实穿上重甲提前结束。
 PERSISTENT_RAGE_DURATION = "persistent_rage"
 
@@ -99,7 +99,7 @@ TURN_UNDEAD_DURATION = "turn_undead"
 TURN_UNDEAD_MAX_ROUNDS = 10
 DIVINE_SENSE_CONDITION = "divine_sense"
 DIVINE_SENSE_DURATION = "divine_sense"
-# 神圣武器绑定的是一把具体的武器引用，因此它是"持有者身上 + weapon_ref"的
+# 圣洁武器绑定的是一把具体的武器引用，因此它是"持有者身上 + weapon_ref"的
 # 一段状态，按世界时钟计时（十分钟），也按装备协调结束（不再携带该武器）。
 SACRED_WEAPON_CONDITION = "sacred_weapon"
 SACRED_WEAPON_DURATION = "sacred_weapon"

@@ -9,9 +9,16 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.features.resources import long_effect_active
 
+from .board_terrain import board_cell_obscurement
 from .check_modes import condition_flags
 from .cover import cover_row
-from .spatial import door_overrides, first_blocking_wall, is_grid, position_of
+from .spatial import (
+    SpatialError,
+    door_overrides,
+    first_blocking_wall,
+    is_grid,
+    position_of,
+)
 from .obscurement import (
     best_obscurement,
     effective_level,
@@ -74,9 +81,39 @@ def query_obscurement_row(
             continue
         levels.append(str(zone.get("level") or "none"))
         sources.append(f"zone:{zone_id}")
+    # Last, because a declaration and a zone are things someone cast; the map
+    # is just where the creature is standing.  It is still a source: a player
+    # in a fog bank has disadvantage whether or not anyone declared it.
+    mapped = _board_obscurement(combat, str(actor_id))
+    if mapped != "none":
+        levels.append(mapped)
+        sources.append("board")
     if not levels:
         return obscurement_row("none")
     return obscurement_row(best_obscurement(levels), sources)
+
+
+def _board_obscurement(combat: Mapping[str, Any], actor_id: str) -> str:
+    """The obscurement this actor's own cell carries, from the map alone.
+
+    Silent when the actor has no seat on the board: theater combat has no
+    positions at all, and a grid combat queried before placement has none for
+    this actor yet.  Neither is an error -- ``query_obscurement_row`` is asked
+    about creatures the map has never heard of.
+    """
+
+    board = combat.get("board")
+    if not actor_id or not isinstance(board, Mapping):
+        return "none"
+    try:
+        position = position_of(combat, actor_id)
+    except SpatialError:
+        return "none"
+    cell = (int(position.get("x") or 0), int(position.get("y") or 0))
+    footprint = position.get("footprint")
+    return board_cell_obscurement(
+        board, cell, footprint if isinstance(footprint, Mapping) else None,
+    )
 
 
 def query_effective_obscurement(

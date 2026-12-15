@@ -1584,6 +1584,28 @@ export interface RulesetGridBoard {
   cell_size: number
   distance_metric: string
   walls?: RulesetGridWall[]
+  /**
+   * The map's own ground, in whole cells (S0-TERRAIN2). Absent on every board
+   * that predates the layer; the client must treat absence as "none", never as
+   * "unknown".
+   *
+   * `difficult` and `obscured` are separate facts: a bog costs movement and
+   * hides nothing, a fog bank hides and costs nothing. A level with no cells
+   * is never written, so `obscured.heavily` missing means the map marks none.
+   *
+   * `deep_water` (S0-TERRAIN4) is a third fact with a price that depends on the
+   * *mover*, not on the cell: a swimmer crosses it for free. The client draws
+   * it; only the server decides what it costs, because only the server knows
+   * who is swimming.
+   */
+  terrain?: {
+    difficult?: Array<[number, number]>
+    deep_water?: Array<[number, number]>
+    obscured?: {
+      lightly?: Array<[number, number]>
+      heavily?: Array<[number, number]>
+    }
+  }
   scene_revision?: number
 }
 
@@ -1751,10 +1773,10 @@ export interface RulesetCombatAction extends JsonObject {
 
 /** One payload kind, the intent field that carries it, and its legal values. */
 export interface RulesetCapabilityPayload extends JsonObject {
-  kind: 'form' | 'slot_level' | 'uses'
+  kind: 'form' | 'slot_level' | 'uses' | 'item'
   /** Intent key for the chosen value (e.g. `form_ref`); the server owns it. */
   field: string
-  options: Array<{ ref: string; name: string; cr: string }> | number[]
+  options: Array<{ ref: string; name: string; cr: string }> | number[] | string[]
 }
 
 /**

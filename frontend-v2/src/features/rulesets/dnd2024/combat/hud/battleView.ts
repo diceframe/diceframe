@@ -237,6 +237,23 @@ export function gridCellKey(x: number, y: number): string {
   return `${x},${y}`
 }
 
+/**
+ * The cells the map itself marks difficult (S0-TERRAIN2).
+ *
+ * Absent means none: every board written before the layer, and every theater
+ * board, has no terrain block at all.
+ */
+export function difficultCellKeys(board: RulesetGridBoard): Set<string> {
+  const marked = board.terrain?.difficult || []
+  return new Set(marked.map(([x, y]) => gridCellKey(x, y)))
+}
+
+/** The cells the map marks as deep water, keyed for the reachability hint. */
+export function deepWaterCellKeys(board: RulesetGridBoard): Set<string> {
+  const marked = board.terrain?.deep_water || []
+  return new Set(marked.map(([x, y]) => gridCellKey(x, y)))
+}
+
 interface GridPlacement {
   x: number
   y: number
@@ -350,11 +367,29 @@ export function gridReachableCells(
     for (const [cx, cy] of footprintCells(placementOf(token))) occupied.add(gridCellKey(cx, cy))
   }
   const walls = board.walls || []
+  // The fallback is a straight-line estimate, so the bog price is charged once
+  // per target rather than once per crossed cell: a lower bound, which shows
+  // fewer cells than the server allows. Fewer is safe -- the player cannot
+  // click a cell that the real price would have refused.
+  const bogged = difficultCellKeys(board)
+  const soaked = deepWaterCellKeys(board)
   for (let x = 0; x + start.w <= board.width; x += 1) {
     for (let y = 0; y + start.h <= board.height; y += 1) {
       if (x === start.x && y === start.y) continue
-      if (movePriceFt(start, { x, y }, cellSize, diagonal) > budget) continue
       const target: GridPlacement = { x, y, w: start.w, h: start.h }
+      const overBog = footprintCells(target).some(([cx, cy]) => bogged.has(gridCellKey(cx, cy)))
+      // Deep water is charged the same way and for the same reason: one price
+      // per target, which is a lower bound on the real per-cell price. A
+      // swimmer is charged here too, so the hint can hide a cell they could
+      // actually use -- fewer is safe, and the server's own set is what gates
+      // the click whenever it exists.
+      const overWater = footprintCells(target).some(
+        ([cx, cy]) => soaked.has(gridCellKey(cx, cy)),
+      )
+      const price = movePriceFt(start, { x, y }, cellSize, diagonal)
+        + (overBog ? cellSize : 0)
+        + (overWater ? cellSize : 0)
+      if (price > budget) continue
       if (footprintCells(target).some(([cx, cy]) => occupied.has(gridCellKey(cx, cy)))) continue
       if (gridWallBlocks(walls, start, target, { w: start.w, h: start.h })) continue
       reachable.add(gridCellKey(x, y))

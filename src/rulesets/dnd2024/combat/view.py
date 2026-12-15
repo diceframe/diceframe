@@ -5,16 +5,19 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
+from .invocation_effects import free_cast_scope, spell_slot_route
 from .triggered_spells import free_cast_resource
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
 from ..character.builder import ability_modifier
 from ..character.derivation import derive_armor_class
+from ..character.pact_weapon import carried_pact_weapon_ref
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
 )
+from src.rulesets.dnd2024.features.attack_declarations import PACT_OF_THE_BLADE
 from src.rulesets.dnd2024.features.combat import martial_arts_profile
 from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID,
@@ -26,6 +29,7 @@ from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_proje
 
 from . import statblock
 from .area_settlement import anchored_on_target
+from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
 from .check_modes import marked_target_id, sense_declarations, species_senses
 from .obscurement import affecting_zones, zone_contains
@@ -50,17 +54,14 @@ from .primitives import (
 from .targeting import takes_chosen_targets
 
 
-BENEFICIAL_MODES = frozenset({"healing", "buff", "stabilize", "temp_hp", "teleport", "revive"})
-
-
 def _target_side(mode: str) -> str:
-    """Server-owned target side for a spell effect, matching validation."""
+    """Server-owned target side for a spell effect, matching validation.
 
-    if mode in BENEFICIAL_MODES:
-        return "ally"
-    if mode == "dispel":
-        return "any"
-    return "enemy"
+    这张分类此前在 `validation_spells` 里还有一份内联副本（"只能对友方"那条
+    检查）；两份都对，但不保证同时改。现在两份都读 `spell_shapes` 的 `side`。
+    """
+
+    return SPELL_MODE_SHAPES[mode].side.value
 
 
 #: 事件类型 → 它把哪个字段写成"被点名的生物"。
@@ -636,6 +637,10 @@ class CombatViewMixin:
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边
             # 都不报错。派生值只有一份，投影只搬不重算。
             "speed": max(0, int(character.get("derived", {}).get("speed", 30) or 30)),
+            # 游泳速度是深水计价唯一要看的东西：同一格对农夫收双倍、对鲨鱼
+            # 一文不取。派生值只有一份（``derive_movement_profile``），投影
+            # 只搬不重算；不投影的话战斗侧只能当所有人不会游泳。
+            "swim_speed": max(0, int(character.get("derived", {}).get("swim_speed", 0) or 0)),
             # 飞行不住在静态派生里：它来自 long_effects（每个来源取最高），
             # 到期按世界时钟的绝对分钟判定。
             "fly_speed": fly_speed_from(character, now_minutes),
@@ -667,6 +672,15 @@ class CombatViewMixin:
                 character.get("proficiencies", {}).get("weapon_category_refs") or []
             ),
             "equipment_refs": list(character.get("equipment", {}).get("item_refs") or []),
+            # Pact of the Blade 的绑定是角色卡事实（`ruleset_character.pact_weapon`）。
+            # 投影的是"还在装备清单里"的那个 ref：卖出或丢弃之后 Cha、熟练与
+            # 类型选择必须同时消失，而不是等下一次协调才发现。同一个判断里也
+            # 要求特性还在——升级时换掉这条祈唤，残留的绑定不该继续生效。
+            "pact_weapon_ref": (
+                carried_pact_weapon_ref(character)
+                if self.features.has_feature(character, PACT_OF_THE_BLADE)
+                else ""
+            ),
             "spell_refs": casting["spell_refs"],
             "class_spell_refs": casting["class_spell_refs"],
             "slots": deepcopy(class_magic.get("slots_current") or {}),
@@ -875,6 +889,7 @@ class CombatViewMixin:
         benefitting = {
             str(ref) for ref in actor.get("martial_arts_weapon_refs") or []
         }
+        bonded = str(actor.get("pact_weapon_ref") or "")
         result = []
         for ref in actor["equipment_refs"]:
             weapon_id = str(ref).removeprefix("item:")
@@ -893,6 +908,16 @@ class CombatViewMixin:
                         damage_die=str(actor.get("martial_arts_die") or ""),
                         ability_choice=actor.get("unarmed_ability_choice") or (),
                     )
+                if bonded and str(ref) == bonded:
+                    # 契约刃：魅力**可以**替代力量/敏捷，不是必须。V1 与 Martial
+                    # Arts 同一条口径——给出候选项，由 `attack_ability()` 取修正
+                    # 值最高者；因为 Cha 不会比 Str/Dex 更差，这等价于"用魅力"，
+                    # 却不需要在意图里加一个开关，也不会让客户端传 modifier 进来。
+                    profile = {
+                        **profile,
+                        "ability_choice": ["str", "dex", "cha"],
+                        "pact_weapon": True,
+                    }
                 result.append(profile)
         unarmed = self._unarmed_strike(actor)
         if unarmed is not None:
@@ -979,11 +1004,11 @@ class CombatViewMixin:
                 reason = "not_your_turn"
             elif "rage" in actor["conditions"]:
                 reason = "raging"
-            elif effect["mode"] == "reaction_defense":
+            elif shape_of(effect).window is Window.ON_BEING_HIT:
                 reason = "requires_being_hit"
-            elif effect["mode"] == "triggered_damage" and not trigger:
+            elif shape_of(effect).window is Window.ON_HIT and not trigger:
                 reason = "requires_melee_hit"
-            elif trigger and effect["mode"] != "triggered_damage":
+            elif trigger and shape_of(effect).window is not Window.ON_HIT:
                 reason = "finish_melee_hit"
             elif ref not in available:
                 cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
@@ -1295,9 +1320,11 @@ class CombatViewMixin:
             effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
             if spell is None or effect is None:
                 continue
-            if effect["mode"] == "triggered_damage" and not trigger:
+            # 这一行的每个 mode 判断都问形状：窗口、区域种类、分辨率各是一格。
+            shape = shape_of(effect)
+            if shape.window is Window.ON_HIT and not trigger:
                 continue
-            if effect["mode"] == "reaction_defense":
+            if shape.window is Window.ON_BEING_HIT:
                 # 只能在被攻击命中时，通过 hit_reaction_spell 决策施放。
                 continue
             cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
@@ -1307,7 +1334,13 @@ class CombatViewMixin:
                 int(level) for level, count in actor["slots"].items()
                 if int(count) > 0 and int(level) >= int(spell["level"]) and not economy.get("slot_spell_cast")
             ] if spell["level"] > 0 else [0]
-            if spell["level"] > 0 and not economy.get("slot_spell_cast"):
+            slot_route = spell_slot_route(actor, ref)
+            if spell["level"] > 0 and not slot_route:
+                # 免槽行让法术"可以施放"，但它**不是**法术位路径（Armor of
+                # Shadows 的 Mage Armor 只能免费放）。列出一个服务端会拒的槽
+                # 比不列更糟：玩家点了才知道不行。
+                available_slots = []
+            if spell["level"] > 0 and slot_route and not economy.get("slot_spell_cast"):
                 # 临时槽在普通槽表之外，但施法时它是真槽：不并进来，玩家就
                 # 看得到"我造了个槽"却选不了它。
                 for level, count in (actor.get("font_slots") or {}).items():
@@ -1333,7 +1366,17 @@ class CombatViewMixin:
                 }
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
-                if effect["mode"] == "area":
+                elif not spell_slot_route(actor, ref):
+                    # 这个法术对这名角色没有别的施放路径，只有免槽行：每一行都
+                    # 自限时，面板就不该把盟友列成候选（Armor of Shadows）。
+                    # 反过来说，法术本身没被改动——法师的 Mage Armor 仍可给盟友。
+                    scope = free_cast_scope(
+                        self.features, self._feature_character(actor),
+                        list(actor.get("free_cast_slots") or ()), ref,
+                    )
+                    if scope:
+                        row["target_scope"] = scope
+                if shape.zone is ZoneKind.SETTLED:
                     # 区域法术的"对谁"不由目标列表决定，由几何决定；而几何里有一项
                     # 施放时才定：贴面立方（"originating from you"）朝哪边展开。
                     # 不投影出去，面板只能把它当成"选个目标"的普通法术——雷鸣波
@@ -1373,9 +1416,9 @@ class CombatViewMixin:
                     row["range_base"] = int(effect["range"])
                 if effect.get("resist_choice"):
                     row["resist_choice"] = list(effect["resist_choice"])
-                if effect["mode"] == "triggered_damage":
+                if shape.window is Window.ON_HIT:
                     row["trigger_target_id"] = trigger["target_id"]
-                if effect["mode"] == "spell_attack":
+                if shape.resolution is Resolution.ATTACK:
                     # Lucky is a feat resource, so it never appears in the
                     # actor's class-resource rows; ask the same authoritative
                     # pool lookup the attack/death-save declarations use.
@@ -1399,7 +1442,17 @@ class CombatViewMixin:
                 # `class_refs` 里的 Wizard，不是 `school == evocation`。
                 row["overchannel_available"] = bool(
                     max_slot and effect.get("damage")
-                    and effect["mode"] in {"spell_attack", "saving_throw", "automatic_damage"}
+                    # 三格：攻击、豁免、自动。`AUTOMATIC` 那一格装 11 个 mode，
+                    # 其中只有 `automatic_damage` 与 `triggered_damage` 带
+                    # `damage`，所以这里实际收进来的是这两族——比 main 按 mode
+                    # 名点名时多出触发型（今天不可达：三条触发法术都是 paladin，
+                    # 而下面认的是 Wizard）。区域不在这里，而 `validation_spells`
+                    # 的同类判断要把区域收进来再单独验"是否即时结算"——两者问的
+                    # 不是同一个问题：那边问"这条规则能不能用"，这里问"面板要不要
+                    # 显示这个按钮"。
+                    and shape.resolution in {
+                        Resolution.ATTACK, Resolution.SAVE, Resolution.AUTOMATIC,
+                    }
                     and OVERCHANNEL_SPELL_CLASS in spell["class_refs"]
                     and eligible_slots
                 )

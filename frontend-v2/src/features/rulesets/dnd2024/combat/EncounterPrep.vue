@@ -11,7 +11,7 @@ import {
   SparklesOutline,
 } from '@vicons/ionicons5'
 import { planRulesetTemporaryEncounter } from '@/features/rulesets/dnd2024/api'
-import { fetchActiveTacticalScene, type TacticalSceneProjection } from '@/api/tacticalScene'
+import { fetchActiveTacticalScene, prepareEncounterMap, type TacticalSceneProjection } from '@/api/tacticalScene'
 import type {
   JsonObject,
   RulesetGameplayResponse,
@@ -19,6 +19,7 @@ import type {
   RulesetTemporaryEncounterEnemy,
 } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { useToast } from '@/composables/useToast'
 import Modal from '@/components/ui/Modal.vue'
 import { combatCopy } from './combatCopy'
 import { friendlyCombatError, intentId, localizedTerm as localizedTermFor } from './combatSupport'
@@ -40,6 +41,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ navigate: [target: 'campaign'] }>()
 const { locale, t } = useLocale()
+const toast = useToast()
 const router = (getCurrentInstance()?.appContext.config.globalProperties as { $router?: Router } | undefined)?.$router
 const tacticalSceneTo = computed(() => ({
   path: '/tactical-scene',
@@ -437,10 +439,28 @@ async function confirmAiEncounter(): Promise<void> {
 // 叙事触发的野外遭遇：阵容已经由服务端掷定并校验，确认只做一件事——
 // 用这份阵容进入现有 combat.start。不打 temporary_encounter 标记：那表示
 // "AI 写的 stat block，请重走收紧校验"，而这里的是目录引用。
+//
+// 地图是第二步，而且失败不阻塞开战：野外遭遇的主路径是叙事，棋盘是增强
+// (任务书 §6.6)。准备失败就把 scene_ref 与 position_mode 一起省掉，退回
+// theater；玩家仍然能看到这场战斗，只是没有那张图。
+//
+// 提示走 toast 而不是面板内的一行字：确认之后战斗随即开始，整个面板会被
+// `combat.status === 'active'` 隐藏，写在面板里的提示会跟着消失——那等于没提示。
+async function prepareEncounterMapOrSkip(): Promise<string> {
+  try {
+    return (await prepareEncounterMap(props.gameKey)).scene_id
+  } catch (error) {
+    // 服务端已经把码翻成了本语言的文案（包括"该地形尚未提供战术地图"）。
+    toast.warning(error instanceof Error ? error.message : String(error))
+    return ''
+  }
+}
+
 async function confirmNarrativeEncounter(): Promise<void> {
   const request = gameplay.value?.encounter_request
   const enemies = narrativeRoster.value
   if (!request || !enemies.length) return
+  const sceneRef = await prepareEncounterMapOrSkip()
   const payload: JsonObject = {
     intent_id: intentId(), type: 'combat.start',
     expected_version: gameplay.value?.state_version ?? 0,
@@ -450,7 +470,14 @@ async function confirmNarrativeEncounter(): Promise<void> {
   if (request.encounter_instance_id) {
     payload.encounter_instance_id = request.encounter_instance_id
   }
-  if (useGridCombat.value && gridSceneStatus.value.ready) payload.position_mode = 'grid'
+  if (sceneRef) {
+    // 遭遇图默认不接管 active，所以 gridSceneStatus 看不到它；board 由
+    // scene_ref 显式指出，这就是 M4b 加那个字段的原因。
+    payload.scene_ref = sceneRef
+    payload.position_mode = 'grid'
+  } else if (useGridCombat.value && gridSceneStatus.value.ready) {
+    payload.position_mode = 'grid'
+  }
   await props.submit(payload)
 }
 

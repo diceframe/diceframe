@@ -73,9 +73,13 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
   function capabilityPayloadOptions(): Array<number | string> {
     const payload = selectedCapability.value?.payload
     if (!payload) return []
-    return payload.kind === 'form'
-      ? (payload.options as Array<{ ref?: string }>).map(row => String(row.ref || ''))
-      : (payload.options as number[]).map(row => Number(row))
+    if (payload.kind === 'form') {
+      return (payload.options as Array<{ ref?: string }>).map(row => String(row.ref || ''))
+    }
+    if (payload.kind === 'item') {
+      return (payload.options as string[]).map(row => String(row))
+    }
+    return (payload.options as number[]).map(row => Number(row))
   }
 
   /**
@@ -123,7 +127,7 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     if (declared) {
       const field = String(declared.field || '')
       if (!field) return
-      payload[field] = declared.kind === 'form'
+      payload[field] = declared.kind === 'form' || declared.kind === 'item'
         ? String(capabilityPayloadChoice.value || '')
         : Number(capabilityPayloadChoice.value)
     }

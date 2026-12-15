@@ -604,3 +604,146 @@ def test_legacy_grid_combat_without_a_scene_revision_fails_closed(sheet) -> None
     assert result["scene_sync"]["code"] == "tactical_scene_revision_unknown"
     assert event is None
     assert _token(instance, "token_hero")["position"]["x"] == 100.0
+
+# --- choosing the board: an encounter map that is not the active scene -----
+#
+# 遇战编排默认不接管 active_scene_ref（任务书 §6.7），所以战斗 board 必须能被
+# 显式指向。客户端传的是"读哪张场景"，不是坐标——board 依旧整份由场景生成。
+
+
+def _encounter_payload() -> dict:
+    """The chapel, re-keyed as an encounter map the compiler built."""
+
+    payload = _scene_payload()
+    payload["canonical_id"] = "scene:glade"
+    payload["display_name"] = "Glade"
+    payload["flags"] = {"dnd2024": {"wilderness_variant": {
+        "terrain": "forest", "map_id": "forest_clearing", "occurrence_id": "random:0:0:wolves",
+    }}}
+    for key in ("token_hero", "token_goblin"):
+        payload["placeables"]["tokens"][key]["canonical_id"] = key
+    return payload
+
+
+def _two_scenes(instance) -> None:
+    """One active chapel and one inactive encounter map, both real scenes."""
+
+    tactical_scene.apply_op(
+        instance, {"kind": "tactical_scene_create", "scene": _scene_payload()},
+        expected_revision=0,
+    )
+    tactical_scene.apply_op(
+        instance, {"kind": "tactical_scene_set_active", "scene_id": "scene:chapel"},
+        expected_revision=1,
+    )
+    tactical_scene.apply_op(
+        instance, {"kind": "tactical_scene_create", "scene": _encounter_payload()},
+        expected_revision=2,
+    )
+
+
+@pytest.fixture()
+def two_scenes(sheet):
+    _engine, instance = _instance(sheet)
+    _two_scenes(instance)
+    assert tactical_scene.active_scene_ref(instance) == "scene:chapel"
+    return instance
+
+
+def test_the_named_scene_supplies_the_board_not_the_active_one(two_scenes) -> None:
+    """显式 ref 优先：这就是遭遇图不必接管 active 的原因。"""
+
+    board, positions = ruleset_gameplay._scene_grid_start(
+        two_scenes, RUNTIME, scene_ref="scene:glade",
+    )
+
+    assert board["id"] == "scene:glade"
+    assert board["width"] == 12 and board["height"] == 9
+    # 位置来自那张场景的两个 token，不是 chapel 的。
+    assert len(positions) == 2
+
+
+def test_an_unknown_scene_ref_is_an_error_not_a_fallback(two_scenes) -> None:
+    """查不到的 ref 必须报错。回落 active 会让战斗在玩家正在探索的图上开打。"""
+
+    with pytest.raises(ruleset_gameplay._SceneBoardError):
+        ruleset_gameplay._scene_grid_start(
+            two_scenes, RUNTIME, scene_ref="scene:nowhere",
+        )
+
+
+def test_an_empty_scene_ref_still_uses_the_active_scene(two_scenes) -> None:
+    """不传 ref 时行为与改前一致：读 active。"""
+
+    board, _positions = ruleset_gameplay._scene_grid_start(two_scenes, RUNTIME)
+
+    assert board["id"] == "scene:chapel"
+
+
+def test_the_bind_accepts_an_encounter_map_the_compiler_built(sheet) -> None:
+    _engine, instance = _instance(sheet)
+    _two_scenes(instance)
+    intent = {
+        "type": "combat.start", "position_mode": "grid", "scene_ref": "scene:glade",
+    }
+
+    assert ruleset_gameplay._bind_grid_start_input(RUNTIME, instance, intent) is None
+    assert intent["board"]["id"] == "scene:glade"
+    # ref 被消费掉：它不属于 combat.start 的字段，不该继续往引擎里传。
+    assert "scene_ref" not in intent
+
+
+def test_the_bind_refuses_a_scene_the_compiler_did_not_build(sheet) -> None:
+    """手写场景只能走 active 那条老路，不能被 ref 点名。"""
+
+    _engine, instance = _instance(sheet)
+    _two_scenes(instance)
+    intent = {
+        "type": "combat.start", "position_mode": "grid", "scene_ref": "scene:chapel",
+    }
+
+    error = ruleset_gameplay._bind_grid_start_input(RUNTIME, instance, intent)
+
+    assert error is not None
+    assert error["code"] == "TACTICAL_SCENE_BOARD_UNAVAILABLE"
+    assert "board" not in intent
+
+
+def test_the_bind_refuses_an_unknown_scene_ref(sheet) -> None:
+    _engine, instance = _instance(sheet)
+    _two_scenes(instance)
+    intent = {
+        "type": "combat.start", "position_mode": "grid", "scene_ref": "scene:nowhere",
+    }
+
+    error = ruleset_gameplay._bind_grid_start_input(RUNTIME, instance, intent)
+
+    assert error is not None
+    assert error["code"] == "TACTICAL_SCENE_BOARD_UNAVAILABLE"
+
+
+def test_a_scene_with_dnd2024_flags_but_no_map_is_still_refused(sheet) -> None:
+    """M3 的场景带 ``flags.dnd2024.board_terrain``，但它不是遭遇地图。
+
+    「有 dnd2024 的 flags」与「是编译器造的地图」是两件事。前者只要有人标过
+    困难地形就成立，后者才意味着这份 board 是遇战编排要的那张。
+    """
+
+    _engine, instance = _instance(sheet)
+    _two_scenes(instance)
+    terrain_only = _scene_payload()
+    terrain_only["canonical_id"] = "scene:clearing"
+    terrain_only["flags"] = {"dnd2024": {"board_terrain": {"difficult": [[2, 2]]}}}
+    tactical_scene.apply_op(
+        instance, {"kind": "tactical_scene_create", "scene": terrain_only},
+        expected_revision=3,
+    )
+
+    intent = {
+        "type": "combat.start", "position_mode": "grid", "scene_ref": "scene:clearing",
+    }
+
+    error = ruleset_gameplay._bind_grid_start_input(RUNTIME, instance, intent)
+
+    assert error is not None
+    assert error["code"] == "TACTICAL_SCENE_BOARD_UNAVAILABLE"

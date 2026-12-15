@@ -12,9 +12,14 @@ import type { TacticalSceneProjection } from '@/api/tacticalScene'
 const apiBlobMock = vi.fn()
 const fetchActiveTacticalSceneMock = vi.fn()
 const fetchTacticalScenesMock = vi.fn()
+const prepareEncounterMapMock = vi.fn()
+
+const toastWarningMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }),
+  useToast: () => ({
+    success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: toastWarningMock,
+  }),
 }))
 
 vi.mock('@/api/client', async () => {
@@ -31,6 +36,7 @@ vi.mock('@/api/tacticalScene', async () => {
     ...actual,
     fetchActiveTacticalScene: (...args: unknown[]) => fetchActiveTacticalSceneMock(...args),
     fetchTacticalScenes: (...args: unknown[]) => fetchTacticalScenesMock(...args),
+    prepareEncounterMap: (...args: unknown[]) => prepareEncounterMapMock(...args),
   }
 })
 
@@ -185,8 +191,86 @@ describe('tactical scene UX integration', () => {
     }))
   })
 
-  it('routes the GameSidebar map drawer through the single scene panel entry', async () => {
-    const router = makeRouter()
+  // 叙事遇战：地图是第二步，且失败不阻塞开战（任务书 §6.6）。这两条用例把
+  // 两个方向都钉住——准备成功时 board 由 scene_ref 指出（不依赖 active），
+  // 准备失败时连 position_mode 一起省掉，退回 theater。
+  const pendingEncounter = {
+    ok: true,
+    gameplay: {
+      state_version: 4,
+      combat: { status: 'idle' },
+      encounter_access: { mode: 'sandbox' },
+      encounter_request: {
+        status: 'pending',
+        terrain: 'forest',
+        encounter_instance_id: 'random:120:0:forest_wolves',
+        enemies: [{ id: 'enemy:wolf1', name: 'Wolf' }],
+        readiness: { all_ready: true },
+      },
+    },
+    available_actions: [{ type: 'combat.start' }],
+  } as never
+
+  it('starts on the prepared map even though no scene is active', async () => {
+    fetchActiveTacticalSceneMock.mockResolvedValue(null)
+    prepareEncounterMapMock.mockResolvedValue({
+      ok: true,
+      scene_id: 'wild.forest.c0ffee01',
+      variant: 'forest_clearing',
+      token_count: 2,
+      activated: false,
+      idempotent: false,
+      scene: squareScene(),
+    })
+    const submit = vi.fn().mockResolvedValue(true)
+
+    const wrapper = mount(EncounterPrep, {
+      props: {
+        gameKey: 'g-1', actorId: 'gm1', isGm: true, busy: false, submit,
+        data: pendingEncounter,
+      },
+      global: { plugins: [i18n, makeRouter()] },
+    })
+    await flushPromises()
+
+    await wrapper.find('.wilderness-bridge button').trigger('click')
+    await flushPromises()
+
+    expect(prepareEncounterMapMock).toHaveBeenCalledWith('g-1')
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'combat.start',
+      scene_ref: 'wild.forest.c0ffee01',
+      position_mode: 'grid',
+    }))
+  })
+
+  it('still starts the fight on the theater board when no map can be built', async () => {
+    fetchActiveTacticalSceneMock.mockResolvedValue(null)
+    prepareEncounterMapMock.mockRejectedValue(new Error('该地形尚未提供战术地图，将使用战术面板'))
+    toastWarningMock.mockClear()
+    const submit = vi.fn().mockResolvedValue(true)
+
+    const wrapper = mount(EncounterPrep, {
+      props: {
+        gameKey: 'g-1', actorId: 'gm1', isGm: true, busy: false, submit,
+        data: pendingEncounter,
+      },
+      global: { plugins: [i18n, makeRouter()] },
+    })
+    await flushPromises()
+
+    await wrapper.find('.wilderness-bridge button').trigger('click')
+    await flushPromises()
+
+    const payload = submit.mock.calls[0][0] as Record<string, unknown>
+    expect(payload.type).toBe('combat.start')
+    expect(payload.scene_ref).toBeUndefined()
+    expect(payload.position_mode).toBeUndefined()
+    // 提示走 toast：确认之后面板会被战斗状态隐藏，写在面板里的字会跟着消失。
+    expect(toastWarningMock).toHaveBeenCalledWith('该地形尚未提供战术地图，将使用战术面板')
+  })
+
+  it('routes the GameSidebar map drawer through the single scene panel entry', async () => {    const router = makeRouter()
     const wrapper = mount(GameSidebar, {
       props: {
         detail: { game_key: 'g-42', state: 'active_action', scene: 'Tavern' } as never,

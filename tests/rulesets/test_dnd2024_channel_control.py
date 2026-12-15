@@ -35,7 +35,7 @@ from test_dnd2024_survivor import _instance
 
 # 15/14/13/12/10/8 各用一次：标准数组的唯一合法排列由 builder 校验。
 PALADIN_ABILITIES = {"str": 13, "dex": 10, "con": 14, "int": 8, "wis": 12, "cha": 15}
-# 魅力为负的圣武士：神圣武器的最低 +1 与斥退敌人的"至少一个目标"都靠它验证。
+# 魅力为负的圣武士：圣洁武器的最低 +1 与斥退敌人的"至少一个目标"都靠它验证。
 PALADIN_LOW_CHA = {"str": 15, "dex": 14, "con": 13, "int": 10, "wis": 12, "cha": 8}
 CLERIC_ABILITIES = {"str": 8, "dex": 12, "con": 14, "int": 10, "wis": 15, "cha": 13}
 # 感知为负的牧师：灼烧亡灵固定一颗 d8。
@@ -463,7 +463,7 @@ def test_abjure_foes_is_the_only_new_capability(sheets, features) -> None:
         )
     }
     assert "abjure_foes" in paladin
-    # 神圣武器与守护至圣斩都不是独立能力：一个挂在攻击意图上，一个挂在施法上。
+    # 圣洁武器与守护至圣斩都不是独立能力：一个挂在攻击意图上，一个挂在施法上。
     assert "sacred_weapon" not in paladin
     assert "smite_of_protection" not in paladin
 
@@ -630,7 +630,7 @@ def test_the_bonus_follows_the_ref_not_the_weapon_name(sheets) -> None:
     events = _apply(engine, instance, resolved)
     _decline_hit_spell(engine, instance, "player:ally")
     check = _of_type(events, "check.resolved")[0]
-    # 力量 13 → +1，熟练 +2；没有任何神圣武器加值。
+    # 力量 13 → +1，熟练 +2；没有任何圣洁武器加值。
     assert check["modifier"] == 3
     assert "sacred_weapon_bonus" not in check
 
@@ -643,7 +643,7 @@ def test_a_negative_charisma_still_grants_plus_one(sheets) -> None:
     check = _of_type(events, "check.resolved")[0]
     assert check["sacred_weapon_bonus"] == 1
 
-    # 同一角色、同一掷，不激活时少 1：加值确实是神圣武器给的。
+    # 同一角色、同一掷，不激活时少 1：加值确实是圣洁武器给的。
     plain_engine, plain = _setup(sheet)
     _start(plain_engine, plain)
     baseline, _ = _attack(plain_engine, plain, MELEE)

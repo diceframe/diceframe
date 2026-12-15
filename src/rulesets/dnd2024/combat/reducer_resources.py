@@ -9,6 +9,10 @@ from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
     canonical_item_ref,
 )
+from src.rulesets.dnd2024.character.pact_weapon import (
+    clear_pact_weapon,
+    record_pact_weapon_bond,
+)
 from src.rulesets.dnd2024.features.models import ClassFeatureError
 from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
@@ -97,6 +101,10 @@ def _reduce_item_event(
                 attunement["refs"] = [
                     ref for ref in bound if ref != destroyed_ref
                 ]
+        # 同调名单会让位，契约刃也要：只清 item_refs 不清绑定的话，同一 ref
+        # 重新入装时 `_end_dropped_pact_weapon` 见 ref 还在 carried 里就返回空，
+        # 绑定会不带附赠动作复活（reducer_health 的死亡/复活同理）。
+        clear_pact_weapon(character)
         return
     if event_type != "dnd2024.item.charge_spent":
         # 数量扣减由 apply_batch 通过 live backpack 权威接口落账；
@@ -525,7 +533,39 @@ def _reduce_free_cast_spent(
         raise EventBatchError(str(exc)) from exc
 
 
+def _reduce_pact_weapon_bound(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """Write the bond onto the canonical character.
+
+    Canonical, not the live sheet: the bond outlives a rest and a level up, and
+    the combat reducer is already writing canonical actors.  The ref is checked
+    here as well as at intent time because a replayed ledger is a second way in.
+    """
+
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind != "player":
+        raise EventBatchError("only a player can bond a pact weapon")
+    ref = str(event.get("item_ref") or "")
+    if not ref.startswith("item:"):
+        raise EventBatchError("a pact weapon bond needs a canonical item ref")
+    record_pact_weapon_bond(canonical_actor_character(snapshot, kind, raw_id), ref)
+
+
+def _reduce_pact_weapon_ended(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """Drop the bond.  Idempotent: an audit event for an already-clear bond is a no-op."""
+
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind not in {"player", "companion"}:
+        return
+    clear_pact_weapon(canonical_actor_character(snapshot, kind, raw_id))
+
+
 RESOURCE_HANDLERS: dict[str, EventHandler] = {
+    "dnd2024.pact_weapon.bound": _reduce_pact_weapon_bound,
+    "dnd2024.pact_weapon.ended": _reduce_pact_weapon_ended,
     "dnd2024.heroic_inspiration.changed": _reduce_heroic_inspiration_changed,
     **{event_type: _reduce_item_event for event_type in _ITEM_EVENT_FIELDS},
     "dnd2024.action.used": _reduce_enemy_action_used,

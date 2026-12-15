@@ -12,12 +12,12 @@ from src.engine import module_hooks
 from src.engine.modules import game_config
 from src.engine.staged_transaction import StagedGameTransaction
 from src.engine.modules import ruleset_runtime
+from src.engine.world_events import advance_game_time
 from src.engine.world_state import clock_to_minutes, world_clock
 from src.webui.ruleset_draft_validation import validate_draft_shape
 from src.webui.ruleset_rest_projection import public_rest_session, saved_rest_session
 from src.localization.messages import t
 from src.webui.errors import error_payload
-from src.webui.services.world_time import advance_game_time
 
 if TYPE_CHECKING:
     from src.rulesets.registry import RulesetRuntimeRegistry

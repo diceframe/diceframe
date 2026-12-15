@@ -16,6 +16,7 @@
   runtime_missing_requester_boundary: "The authoritative ruleset runtime lacks the requester identity and projection boundary"
   runtime_no_event_batch: "The ruleset runtime did not return a valid event batch"
   save_not_bound_to_runtime: "The save is not bound to the current authoritative ruleset runtime"
+  scene_ref_not_an_encounter_map: "The named scene is not an encounter map of this game"
   story_has_formal_encounter: "The current story is already bound to a formal encounter and cannot be replaced with a temporary one"
   temporary_encounter_ai_failed: "The AI failed to generate a temporary encounter; you can still choose a free-form encounter manually"
   temporary_encounter_gm_only: "Only the GM can generate a temporary encounter"

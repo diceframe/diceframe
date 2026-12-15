@@ -12,7 +12,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 from src.webui.ruleset_draft_validation import validate_draft_shape
 from src.adventures import binding_matches
@@ -548,17 +548,123 @@ def _token_actor_id(token: Any) -> str:
     return ""
 
 
+def _scene_board_terrain(document: Mapping[str, Any]) -> dict[str, Any]:
+    """The map's own ground, as the scene recorded it.
+
+    It lives in ``flags`` because that is where a scene says something only one
+    ruleset understands; the host does not interpret it, it only moves it into
+    the board the ruleset reads.  Cells that are not a pair of integers are
+    dropped here rather than refused: the ruleset already validates whatever
+    reaches its board, and a hand-edited scene that names a stray cell should
+    not make the whole combat unstartable.
+
+    Empty for every scene that predates the layer, which is what keeps old
+    saves replaying unchanged.  A level whose list is empty is dropped, so the
+    board never claims "this map is clear here" -- it simply says nothing.
+    """
+
+    flags = document.get("flags") or {}
+    block = (flags.get("dnd2024") or {}).get("board_terrain") or {}
+    if not isinstance(block, Mapping):
+        return {}
+    terrain: dict[str, Any] = {}
+    difficult = _int_cells(block.get("difficult"))
+    if difficult:
+        terrain["difficult"] = difficult
+    obscured = block.get("obscured")
+    if isinstance(obscured, Mapping):
+        levels = {
+            str(level): cells
+            for level, raw_cells in obscured.items()
+            if (cells := _int_cells(raw_cells))
+        }
+        if levels:
+            terrain["obscured"] = levels
+    deep_water = _int_cells(block.get("deep_water"))
+    if deep_water:
+        terrain["deep_water"] = deep_water
+    return terrain
+
+
+def _int_cells(raw: Any) -> list[list[int]]:
+    """Whole cells from a stored list, dropping anything that is not one."""
+
+    if not isinstance(raw, list):
+        return []
+    cells: list[list[int]] = []
+    for cell in raw:
+        if not isinstance(cell, (list, tuple)) or len(cell) != 2:
+            continue
+        x, y = cell
+        if isinstance(x, int) and isinstance(y, int):
+            cells.append([x, y])
+    return cells
+
+
+def _scene_lights(document: dict[str, Any], cell_px: int) -> list[dict[str, Any]]:
+    """The lights a board carries, in cells and feet.
+
+    Two lights are dropped rather than projected, both because the board is a
+    rules snapshot and not a picture of the editor:
+
+    * ``hidden`` -- the GM has staged the light and not revealed it.  The board
+      is frozen at ``combat.start``, so revealing it later could not reach this
+      fight anyway; letting it light cells now would reveal it early.
+    * zero radius on both rings -- a light that lights nothing is not a fact.
+
+    Radii stay in feet, exactly as the scene holds them.  Positions become
+    cells and keep their fraction: a lamp on a cell boundary is on that
+    boundary, and rounding it would move every distance measured from it.
+    """
+
+    lights: list[dict[str, Any]] = []
+    for key, light in (document["placeables"].get("lights") or {}).items():
+        if light.get("hidden"):
+            continue
+        radius = light.get("radius") or {}
+        bright = float(radius.get("bright") or 0.0)
+        dim = float(radius.get("dim") or 0.0)
+        if bright <= 0.0 and dim <= 0.0:
+            continue
+        anchor = light["position"]
+        raw_angle = light.get("angle")
+        lights.append({
+            "id": str(light.get("canonical_id") or key),
+            "x": float(anchor["x"]) / cell_px,
+            "y": float(anchor["y"]) / cell_px,
+            "bright_radius": bright,
+            "dim_radius": dim,
+            # Kept as a fact even though nothing reads it yet: a bullseye
+            # lantern is not a circle, and dropping the angle here would make
+            # that unanswerable where it matters (S0-GEO10).  Only a missing
+            # angle means a full circle -- an explicit 0 is a direction too.
+            "angle": 360.0 if raw_angle is None else float(raw_angle),
+            "provides_vision": bool(light.get("provides_vision")),
+            "blocked_by_walls": bool(light.get("blocked_by_walls")),
+        })
+    return lights
+
+
 def _scene_grid_start(
     instance: Any,
     runtime: Any | None = None,
+    *,
+    scene_ref: str = "",
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Take the bound scene's square grid snapshot for an explicit combat.start.
 
     The ruleset never imports the scene package; this application service hands
     the grid over as plain data.  Pixels are converted to cells here.
+
+    ``scene_ref`` names the board explicitly, which is how an encounter map is
+    used without ever making it active.  An unknown ref is an error rather than
+    a fall back to the active scene: a caller that asked for a board and got a
+    different one has no way to notice, and the fight would start on the map
+    the party was exploring.
     """
 
-    scene_ref = tactical_scene.active_scene_ref(instance)
+    if not scene_ref:
+        scene_ref = tactical_scene.active_scene_ref(instance)
     if not isinstance(scene_ref, str) or not scene_ref:
         raise _SceneBoardError("no active Tactical Scene is bound")
     raw = tactical_scene.scenes(instance).get(scene_ref)
@@ -598,6 +704,7 @@ def _scene_grid_start(
             # 是「零 = 不挡」，所以归零在这一处发生，引擎往后只认布尔。
             "blocks_movement": int(restrictions.get("move", 0) or 0) != 0,
             "blocks_sight": int(restrictions.get("sight", 0) or 0) != 0,
+            "blocks_light": int(restrictions.get("light", 0) or 0) != 0,
             # 门同样保留原始整数：`door` 是类型（0 无 / 1 门 / 2 暗门），
             # `door_state` 是状态（0 关 / 1 开 / 2 锁）。把它们变成词是
             # `normalize_board` 的事，那一步才知道「开」意味着四通道归零。
@@ -625,9 +732,16 @@ def _scene_grid_start(
     distance_metric = str(
         getattr(runtime, "distance_metric", "") or "grid"
     )
+    terrain = _scene_board_terrain(document)
     board = {
         "id": scene_ref, "width": width, "height": height,
         "cell_size": cell_size, "distance_metric": distance_metric, "walls": walls,
+        # Only a scene that marks ground carries a terrain block; absence is
+        # "this map has none", which is every board that predates it.
+        **({"terrain": terrain} if terrain else {}),
+        # Lamps travel with the walls: both are scene facts frozen here, and
+        # both are needed by a replay that has no scene to read (S0-GEO9).
+        "lights": _scene_lights(document, cell_px),
         # The revision captured here is the write-back fence: if the scene
         # moves under the combat, the final positions are not written back.
         "scene_revision": tactical_scene.revision(instance),
@@ -648,13 +762,41 @@ def _bind_grid_start_input(runtime: Any, instance: Any, intent: dict[str, Any]) 
     modes = getattr(getattr(runtime, "capabilities", None), "combat_spatial_modes", ())
     if "grid" not in modes:
         return _error("SPATIAL_MODE_UNAVAILABLE", "this rules runtime does not declare grid combat")
+    requested = str(intent.pop("scene_ref", "") or "").strip()
+    if requested and not _encounter_map_scene(instance, requested):
+        # The ref only chooses which board to read; the board itself still comes
+        # from the scene.  Refusing anything without the wilderness flag keeps a
+        # client from opening a scene the encounter compiler never built.
+        return _error(
+            "TACTICAL_SCENE_BOARD_UNAVAILABLE",
+            t("webui.services.ruleset_gameplay.scene_ref_not_an_encounter_map"),
+        )
     try:
-        board, positions = _scene_grid_start(instance, runtime)
+        board, positions = _scene_grid_start(instance, runtime, scene_ref=requested)
     except _SceneBoardError as exc:
         return _error("TACTICAL_SCENE_BOARD_UNAVAILABLE", str(exc))
     intent["board"] = board
     intent["spatial_positions"] = positions
     return None
+
+
+def _encounter_map_scene(instance: Any, scene_ref: str) -> bool:
+    """Whether ``scene_ref`` is an encounter map this game owns.
+
+    Two conditions, both already recorded by the compiler: the scene exists in
+    this instance, and it was built from a wilderness map definition.  A scene
+    the GM authored by hand is not one of these, so it can only be started the
+    old way, through ``active_scene_ref``.
+    """
+
+    raw = tactical_scene.scenes(instance).get(scene_ref)
+    if not isinstance(raw, dict):
+        return False
+    flags = raw.get("flags") or {}
+    block = flags.get("dnd2024") if isinstance(flags, dict) else None
+    if not isinstance(block, dict):
+        return False
+    return isinstance(block.get("wilderness_variant"), dict)
 
 
 def _ended_grid_combat(instance: Any) -> dict[str, Any] | None:

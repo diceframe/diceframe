@@ -16,7 +16,9 @@ from .check_modes import owned_mark, vision_codes
 from .environment import wall_cover_row
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
+from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from .triggered_spells import free_cast_resource, hit_spell_decision
+from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 
 
@@ -53,7 +55,9 @@ class CombatValidationSpellsMixin:
 
         if not (intent.get("metamagic") or []):
             return
-        if effect.get("mode") == "triggered_damage":
+        # 只有"命中触发"这一格会被拒：反应防御走的是挨打窗口，不在本方法的
+        # 管辖里，写成 `window is not CAST` 会顺手把它也拒掉——那是另一个改动。
+        if shape_of(effect).window is Window.ON_HIT:
             # 触发型法术（至圣斩等）走另一条结算路径，不经过 _spell_events 的
             # 效果处理；接受超魔只会"扣了点、什么也没改"，所以直接拒绝。
             raise CombatIntentError("metamagic cannot modify a triggered spell")
@@ -67,7 +71,7 @@ class CombatValidationSpellsMixin:
             )
         except MetamagicError as exc:
             raise CombatIntentError(str(exc)) from None
-        if effect.get("mode") == "area":
+        if shape_of(effect).zone is ZoneKind.SETTLED:
             # 瞬时区域在施放里就地结算：`cast_area_events` 把这次施放的 intent
             # 与超魔计划一起交给结算，所以 Empowered / Overchannel 真的会发生
             # （结算用同一棵伤害树、同一个掷骰函数，而且只掷一次）。
@@ -220,7 +224,7 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("no invocation can push with a spell here")
         if not self.features.owns_binding(character, carrier.id, spell_ref):
             raise CombatIntentError("that invocation is not bound to this cantrip")
-        if str(effect.get("mode") or "") != "spell_attack":
+        if shape_of(effect).resolution is not Resolution.ATTACK:
             raise CombatIntentError("this invocation needs a cantrip with an attack roll")
         cap = int(carrier.parameters.get("invocation_push_distance_ft", 0) or 0)
         if raw > cap:
@@ -245,26 +249,30 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("spell is not deterministically automated yet")
         if spell_ref not in actor["spell_refs"]:
             raise CombatIntentError("spell is not prepared or known by the actor")
+        # 后面每一条判断都问形状，不再比 mode 字面量：分辨率、窗口、区域种类
+        # 各是 `spell_shapes` 的一格，抄错在这里是 AttributeError 而不是
+        # 静默落到下一个分支。
+        shape = shape_of(effect)
         self._validate_metamagic(intent, actor, spell, effect, combat)
-        if effect["mode"] == "reaction_defense":
+        if shape.window is Window.ON_BEING_HIT:
             raise CombatIntentError("this spell is cast as a reaction when you are hit")
         error = validate_uses(
             self.features, self._feature_character(actor), intent, "cast_spell",
-            attack_roll=effect["mode"] == "spell_attack",
+            attack_roll=shape.resolution is Resolution.ATTACK,
         )
         if error:
             raise CombatIntentError(error)
         trigger = hit_spell_decision(combat, actor["actor_id"])
-        if effect["mode"] == "triggered_damage" and trigger is None:
+        if shape.window is Window.ON_HIT and trigger is None:
             raise CombatIntentError("this spell requires a pending melee hit")
-        if trigger is not None and effect["mode"] != "triggered_damage":
+        if trigger is not None and shape.window is not Window.ON_HIT:
             raise CombatIntentError("resolve the melee hit spell decision first")
         if intent.get("retarget_mark"):
             # 转移标记是一次独立的声明：它复用同一个法术实例，因此不走
             # 施法成本、目标数量与免费次数那一整套。
             self._validate_mark_retarget(instance, combat, intent, actor, economy, effect)
             return
-        if intent.get("spend_luck") and effect["mode"] != "spell_attack":
+        if intent.get("spend_luck") and shape.resolution is not Resolution.ATTACK:
             raise CombatIntentError("spend_luck requires a spell attack roll")
         self._validate_lucky_spend(instance, intent, actor)
         plan = self._metamagic_plan(
@@ -309,6 +317,16 @@ class CombatValidationSpellsMixin:
         target_ids: list[str] = [
             str(item or "") for item in target_values if str(item or "")
         ]
+        # 免槽行让法术"可以施放"，不等于学会了它（Armor of Shadows 的 Mage
+        # Armor 只能免费放，且自限挂在**支付这次施法的**免槽行上，不挂在共用
+        # 的法术效果上）。
+        refusal = cast_route_refusal(
+            self.features, self._feature_character(actor), actor, slot_level,
+            spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
+            target_ids, str(actor["actor_id"]),
+        )
+        if refusal:
+            raise CombatIntentError(refusal)
         required_count = int(effect.get("target_count", 1) or 1)
         upcast_targets = int(effect.get("upcast_target_count", 0) or 0)
         if not upcast_targets and bool(effect.get("upcast_target_bonus")):
@@ -327,17 +345,18 @@ class CombatValidationSpellsMixin:
         # 正是这个仓库反复要消灭的形态——所以宁可拒绝，并说清还没接。
         has_point, has_direction = spatial.has_placement_input(intent)
         if has_point or has_direction:
-            placement_mode = str(effect.get("mode") or "")
-            if placement_mode == "obscuring_zone":
+            # 收落点的只有 `SETTLED` 那一格：`OBSCURING` 还没接（说清"以后
+            # 再接"，不假装收下），其余分辨率连几何都不该收到。
+            if shape.zone is ZoneKind.OBSCURING:
                 raise CombatIntentError(
                     "point placement is not wired for obscuring zones yet:"
                     " accept it later, or send no area_origin"
                 )
-            if placement_mode != "area":
+            if shape.zone is not ZoneKind.SETTLED:
                 raise CombatIntentError(
-                    f"only area spells take a placement ({placement_mode} does not)"
+                    f"only area spells take a placement ({effect['mode']} does not)"
                 )
-        if effect.get("mode") == "area":
+        if shape.zone is ZoneKind.SETTLED:
             # 区域法术的受影响者由几何决定，所以不再要求 1..N 个目标；但
             # `target_ids` 仍保留：`subject: chosen`（sleep 的 "of your choice"）
             # 要的就是"区域内、且被选中"的那几个人。
@@ -403,7 +422,7 @@ class CombatValidationSpellsMixin:
             has_duplicates and not effect.get("repeat_targets")
         ):
             raise CombatIntentError(f"spell requires 1 to {required_count} unique targets")
-        if effect["mode"] == "triggered_damage" and target_ids != [trigger["target_id"]]:
+        if shape.window is Window.ON_HIT and target_ids != [trigger["target_id"]]:
             raise CombatIntentError("this spell must target the creature hit by the melee attack")
         self._validate_repelling_blast(actor, intent, spell_ref, effect)
         for target_id in target_ids:
@@ -415,9 +434,7 @@ class CombatValidationSpellsMixin:
                 # 直接指定为目标"，而绝大多数法术要求"你能看见的一个生物"。
                 # 区域法术不在这里——它选的是源点，能不能铺过去属于 E3。
                 raise CombatIntentError("a wall blocks the line to that target")
-            if effect["mode"] in {
-                "healing", "buff", "stabilize", "temp_hp", "teleport", "revive",
-            }:
+            if shape.side is Side.ALLY:
                 if target_side != actor_side:
                     raise CombatIntentError("healing and beneficial spells require an allied target")
                 if effect["mode"] == "revive":
@@ -427,9 +444,12 @@ class CombatValidationSpellsMixin:
                         raise CombatIntentError("revive spells require a dead target")
                 elif "dead" in target.get("conditions", {}):
                     raise CombatIntentError("dead targets require a resurrection effect")
-            elif target_side == actor_side and effect["mode"] not in {
-                "dispel", "obscuring_zone",
-            }:
+            elif target_side == actor_side and not (
+                # 旧集合是 `{dispel, obscuring_zone}`：前者谁都不挑（`Side.ANY`），
+                # 后者不区分敌我（区域只借目标坐标定圆心）。其余分辨率一律要求
+                # 敌对目标。
+                shape.side is Side.ANY or shape.zone is ZoneKind.OBSCURING
+            ):
                 # 区域法术只借用目标所在的坐标来定圆心，不区分敌我：
                 # 一团雾盖住自己也盖住敌人。
                 raise CombatIntentError("offensive spells require a hostile target")
@@ -448,11 +468,14 @@ class CombatValidationSpellsMixin:
             if target["hp"] <= 0 and effect["mode"] not in {
                 "healing", "buff", "stabilize", "dispel", "revive",
             }:
+                # 这不是第三份 `Side` 副本：`temp_hp` 与 `teleport` 都是友方
+                # （`Side.ALLY`）却对倒下的目标无意义，而 `dispel` 是 `ANY`。
+                # 这一格问的是"目标已倒地时这一族还起不起作用"，四格没有这一格。
                 raise CombatIntentError("spell target is not active")
             allowed_types = effect.get("target_creature_types")
             if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
                 raise CombatIntentError("the spell target's creature type is not eligible")
-            if effect["mode"] != "triggered_damage":
+            if shape.window is not Window.ON_HIT:
                 # 射程是特性可能改写过的值（德鲁伊 15 的元素之怒），不是目录原文。
                 self._require_range(
                     combat, actor["actor_id"], target_id,
@@ -486,11 +509,15 @@ class CombatValidationSpellsMixin:
             # 列表归属来自官方目录的 `class_refs`；学派不是门槛。
             if OVERCHANNEL_SPELL_CLASS not in spell["class_refs"]:
                 raise CombatIntentError("overchannel only applies to Wizard spells")
+            # 这一格仍按 mode 名判：它问的不是"怎么定结果"，而是"取满"这条
+            # 专有规则允许哪几族（`triggered_damage` 也有 damage 键，但"取满"
+            # 是那一次施放买的东西，触发窗口里没有这一次施放）。改成
+            # resolution 会把触发型放进来。
             if effect["mode"] not in {
                 "spell_attack", "saving_throw", "automatic_damage", "area",
             } or not (effect.get("damage") or settlement_damage(effect)):
                 raise CombatIntentError("this spell does not deal damage")
-            if effect["mode"] == "area" and not area_settles_at_cast(effect):
+            if shape.zone is ZoneKind.SETTLED and not area_settles_at_cast(effect):
                 # 区域只在施放当下掷一次伤害；之后每一次触发掷的是同一个法术
                 # 实例的新一次伤害，而"取满"是那一次施放买的东西。
                 raise CombatIntentError(

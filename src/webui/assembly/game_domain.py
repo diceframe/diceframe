@@ -14,6 +14,7 @@ from typing import Any
 
 from src.adventures.scene_context import AdventureSceneContext
 from src.commands.hosted_combat import HostedCombatScheduler
+from src.engine.modules import ruleset_runtime
 from src.game_preferences import validate_preferences
 from src.game_profiles.service import ProfileDependencies, ProfileService
 from src.gameplays.builtin import DEFAULT_GAMEPLAYS
@@ -27,6 +28,7 @@ from src.webui.services import (
     character_cards,
     characters,
     check_reveals,
+    encounter_map as encounter_map_service,
     foundry_import as foundry_import_service,
     game_controls,
     game_lifecycle,
@@ -147,6 +149,7 @@ class GameDomainBundle:
     game_query_dependencies: game_queries.GameQueryDependencies
     tactical_scene_read_dependencies: tactical_scene_read_service.TacticalSceneReadDependencies
     tactical_scene_ops_dependencies: tactical_scene_ops_service.TacticalSceneOpDependencies
+    encounter_map_dependencies: encounter_map_service.EncounterMapDependencies
     foundry_import_dependencies: foundry_import_service.FoundryImportDependencies
     character_dependencies: characters.CharacterDependencies
     storytelling: storytelling.StorytellingService
@@ -173,6 +176,40 @@ class GameDomainBundle:
     turn_dependencies: turns.TurnDependencies
     map_dependencies: maps.MapDependencies
     game_lifecycle: game_lifecycle.GameLifecycleService
+    # 时间推进之后的域侧总反应：角色侧到期语义先落账，冒险门禁再评估。
+    # 旅行、休息、仪式、回合推进、资源恢复都从这一个钩子走，谁也不必自己
+    # 记着"推进完还要结算角色"。
+    after_time_step: Callable[[Any], Any]
+    # 营地走完就承载一次长休的规划器：旅行服务只负责写回，不认识「长休」。
+    plan_camp_rests: Callable[..., dict[str, Any]]
+
+
+def wilderness_geometry_for(
+    instance: Any, terrain: str, occurrence_id: str, locale: str,
+    *, get_runtime: Callable[[Any], Any],
+) -> dict[str, Any] | None:
+    """Ruleset geometry for one encounter, or ``None`` when it has no map.
+
+    This is the only place that may know dnd2024 ships its maps inside a ruleset
+    bundle: the encounter-map service is generic, so it receives the answer as a
+    callable instead of importing a concrete ruleset.  The sequence rows ->
+    variant -> geometry stays on the ruleset side (``wilderness_geometry``), so
+    narrowing by terrain cannot drift away from hashing the variant.
+
+    ``get_runtime`` is a parameter rather than a closure of convenience: it is
+    the one seam this function needs from the application, and passing it in
+    keeps the function testable without assembling a whole WebAPI.
+    """
+
+    from src.rulesets.dnd2024.maps.tactical_map import wilderness_geometry
+
+    runtime = get_runtime(instance)
+    load_bundle = getattr(runtime, "load_bundle", None)
+    if not callable(load_bundle):
+        return None
+    language = str(locale or getattr(instance, "language", "") or "")
+    bundle = load_bundle(language)
+    return wilderness_geometry(bundle, terrain=terrain, occurrence_id=occurrence_id)
 
 
 def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
@@ -247,6 +284,50 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             return None
         return adventure_runtime.advance_adventure_world(runtime_deps, instance)
 
+    def _settle_due_character_time(instance: Any) -> Any:
+        """角色侧的时间语义：时钟走过某刻时，谁该醒来。
+
+        `advance_world_time` 结算的是世界（facts / scheduled_events / processes），
+        它够不到角色 sheet；这一层补那条腿。只对 dnd2024 生效——别的 ruleset
+        没有这套到期语义，硬塞会造出一个没人认领的字段。
+        """
+
+        runtime = load_runtime_for_game(instance)
+        if getattr(runtime, "runtime_id", "") != "core:dnd2024":
+            return None
+        # 延迟导入：组装层不该因为存在 dnd2024 就把它的模块拉进每次启动路径。
+        from src.engine.world_state import clock_to_minutes, world_clock
+        from src.rulesets.dnd2024.resting.character_time import settle_character_time
+
+        target = clock_to_minutes(world_clock(getattr(instance, "world_state", None)))
+        return settle_character_time(instance, target)
+
+    def _after_time_step(instance: Any) -> Any:
+        """时间推进之后的域侧总反应。
+
+        顺序是刻意的：角色先落账，门禁再评估——门禁可能读「队伍是否还有意识」
+        这种条件，先评估会看到一分钟前的状态。
+        """
+
+        _settle_due_character_time(instance)
+        return _advance_adventure_world(instance)
+
+    def _plan_camp_rests(
+        runtime: Any, sheets: dict[str, Any], leg: Any, operation_prefix: str,
+    ) -> dict[str, Any]:
+        """营地走完就承载一次长休：把「营地是时间」换成「谁恢复」。
+
+        只对 dnd2024 生效：别的 ruleset 没有「营地 = 16 小时、含 8 小时长休」
+        这套数据，硬塞进去等于替它编规则。返回空计划是**答案**，不是缺省值。
+        """
+
+        if getattr(runtime, "runtime_id", "") != "core:dnd2024":
+            return {"camps": [], "sheets": {}, "settled": [], "skipped": [], "events": []}
+        # 延迟导入：理由同 ``_settle_due_character_time``。
+        from src.rulesets.dnd2024.resting.journey_camps import plan_leg_camps
+
+        return plan_leg_camps(runtime, sheets, leg, operation_prefix)
+
     ai_seat_runtime = AISeatRuntime(config_state=get_config_state)
     ai_seats = AISeatService(
         AISeatDependencies(
@@ -281,7 +362,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             get_instance=get_game_instance,
             save_instance=deps.registry.save,
             load_rule=load_rule_for_game,
-            advance_adventure_world=_advance_adventure_world,
+            advance_adventure_world=_after_time_step,
         )
     )
     run_story = RunStoryService(
@@ -327,6 +408,32 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     tactical_scene_ops_deps = tactical_scene_ops_service.TacticalSceneOpDependencies(
         get_instance=get_game_instance,
         save_instance=deps.registry.save,
+    )
+
+    def _wilderness_map(
+        instance: Any, terrain: str, occurrence_id: str, locale: str,
+    ) -> dict[str, Any] | None:
+        return wilderness_geometry_for(
+            instance, terrain, occurrence_id, locale,
+            get_runtime=load_runtime_for_game,
+        )
+
+    def _encounter_request(instance: Any) -> dict[str, Any] | None:
+        """The pending wilderness encounter, or ``None``.
+
+        Read from the ruleset slot rather than through a combat view: this scene
+        is what the fight starts *from*, so the fight does not exist yet.
+        """
+
+        state = ruleset_runtime.read_state(instance)
+        request = state.get("encounter_request") if isinstance(state, dict) else None
+        return request if isinstance(request, dict) else None
+
+    encounter_map_deps = encounter_map_service.EncounterMapDependencies(
+        get_instance=get_game_instance,
+        save_instance=deps.registry.save,
+        wilderness_map=_wilderness_map,
+        encounter_request=_encounter_request,
     )
     foundry_import_deps = foundry_import_service.FoundryImportDependencies(
         get_instance=get_game_instance,
@@ -418,7 +525,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         save_instance=deps.registry.save,
         load_rule_for_game=load_rule_for_game,
         ruleset_registry=ruleset_registry,
-        advance_adventure_world=_advance_adventure_world,
+        advance_adventure_world=_after_time_step,
     )
     live_ruleset_ritual_deps = ruleset_ritual.LiveRulesetRitualDependencies(
         get_instance=deps.registry.get,
@@ -426,7 +533,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         save_instance=deps.registry.save,
         load_rule_for_game=load_rule_for_game,
         ruleset_registry=ruleset_registry,
-        advance_adventure_world=_advance_adventure_world,
+        advance_adventure_world=_after_time_step,
     )
 
     mem_service = memory_service.MemoryService(
@@ -774,6 +881,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         game_query_dependencies=game_query_deps,
         tactical_scene_read_dependencies=tactical_scene_read_deps,
         tactical_scene_ops_dependencies=tactical_scene_ops_deps,
+        encounter_map_dependencies=encounter_map_deps,
         foundry_import_dependencies=foundry_import_deps,
         character_dependencies=character_deps,
         storytelling=storytelling_service,
@@ -800,4 +908,6 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         turn_dependencies=turn_deps,
         map_dependencies=map_deps,
         game_lifecycle=game_lifecycle_service,
+        after_time_step=_after_time_step,
+        plan_camp_rests=_plan_camp_rests,
     )
