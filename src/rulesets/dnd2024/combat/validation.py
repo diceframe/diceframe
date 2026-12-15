@@ -1307,7 +1307,7 @@ class CombatValidationMixin(
                     f"uses must be between 1 and {max(1, ceiling)}"
                 )
             return
-        raise CombatIntentError(f"unknown capability payload: {kind}")
+        assert kind == "item", f"unknown capability payload: {kind}"
     def _validate_drag(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], drag_id: str,
     ) -> None:

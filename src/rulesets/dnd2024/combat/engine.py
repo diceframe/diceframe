@@ -22,11 +22,13 @@ from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import attuned_refs
+from src.rulesets.dnd2024.character.pact_weapon import pact_weapon_ref
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
     merge_live_character_projection,
 )
+from src.rulesets.dnd2024.combat.attack_budget import attack_budget
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.encounters import monster_records
 from src.rulesets.dnd2024.features.combat import spell_slot_count
@@ -102,6 +104,14 @@ def _death_attunement_events(
             {"type": "unattune_item", "item_ref": ref, "reason": "death"}
             for ref in lost
         )
+        # 契约刃同样在死亡时结束。reducer 已经把状态清掉了，这条只是补进
+        # ledger：没有它，日志里查不到"为什么这一击不再用魅力"。
+        if pact_weapon_ref(previous) and not pact_weapon_ref(canonical):
+            events.append({
+                "type": "dnd2024.pact_weapon.ended",
+                "actor_id": _player_actor(uid),
+                "reason": "death",
+            })
     return events, dead_uids
 
 
@@ -1178,11 +1188,9 @@ class Dnd2024CombatEngine(
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,
-            # 深水要问"这个人会不会游泳"，而回合经济已经是这只生物本回合
-            # 那份快照（``speed`` 就在旁边）。放在这里而不是新开一份状态：
-            # 同一回合的同一只生物，速度与游泳速度必须一起换、一起消失。
+            # 游泳速度与 speed 同生同灭：同一回合同一只生物，一起换、一起消失。
             "swim_speed": max(0, int(actor.get("swim_speed", 0) or 0)),
-            "attacks_remaining": 0, "disengaged": False,
+            "attacks_remaining": 0, "pact_attacks_remaining": 0, "disengaged": False,
         }
         # 回合开始窗口属于这个回合，因此随经济预算一起生成、一起消失。
         window = self._turn_start_window(actor)
@@ -1242,13 +1250,18 @@ class Dnd2024CombatEngine(
         weapon: dict[str, Any] | None = None, attacks_per_action: int = 0,
         nick_extra: bool = False, free: bool = False, cleave_extra: bool = False,
     ) -> dict[str, Any]:
+        # Thirsting/Devouring：这次动作开多少额度、其中多少只能用契约武器花。
+        total, pact_only = attack_budget(
+            self.features, self._feature_character(actor), weapon,
+            attacks_per_action or self._attacks_per_action(actor), kind=str(actor["kind"]),
+        )
         return {
             "type": "dnd2024.attack.spent", "actor_id": actor["actor_id"],
             **({"free": True} if free else {}),
             "resource": resource or self._spend_action_resource(combat),
-            "attacks_per_action": (
-                attacks_per_action or self._attacks_per_action(actor)
-            ),
+            "attacks_per_action": total,
+            **({"pact_attacks_per_action": pact_only} if pact_only else {}),
+            **({"pact_weapon": True} if (weapon or {}).get("pact_weapon") else {}),
             # 归约需要知道"这一击用的是不是 Light 武器"，才能回答下一问：
             # "本回合还允许 Light 追加攻击吗"。
             "light_weapon": bool((weapon or {}).get("light")),

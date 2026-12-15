@@ -13,7 +13,8 @@ only five ways that happens:
   ``advancement_feat`` / a counted pool), so the mechanism is the planner's;
 - ``check_modifiers`` -- the check pipeline reads the declaration;
 - ``resource_id`` -- a resource the rest/spend path already knows;
-- ``parameters`` -- at least one declared key has a reader in ``src/``.
+- ``parameters`` -- at least one declared key has a reader in ``src/`` (a
+  literal lookup, or a single-hole ``f"{x}_suffix"`` lookup template).
 
 Anything else is a gap: it is displayed in the level-up panel and does nothing.
 Counting them is not the same as "the id appears in the source" -- a capability
@@ -33,7 +34,7 @@ import sys
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 FEATURE_CATALOG = (
@@ -49,6 +50,9 @@ CLASS_CATALOG = (
 SOURCE = ROOT / "src/rulesets/dnd2024"
 
 #: 带机制的条目数。只许涨：删特性或改 id 都要显式下调这一行。
+#: F-3 收紧判据后仍是 137：``feral_senses.blindsight_range_ft`` 只由
+#: ``check_modes.sense_declarations`` 的 ``f"{code}_range_ft"`` 模板读取，
+#: 形状校验不算机制，但那条动态键是真读者。
 BASELINE_WIRED = 137
 
 #: 声明了但引擎不认的机制（``invocation_effect_status`` != complete）。
@@ -114,20 +118,177 @@ def _extract_code_strings(source_text: str) -> set[str]:
     return found
 
 
+#: Modules whose identifiers are only *shape-checked*.  A validation function
+#: proves a declaration is well formed, never that the engine acts on it --
+#: counting them is how ``feral_senses.blindsight_range_ft`` stayed "wired"
+#: while all of its readers only assert that the value equals 30.
+VALIDATION_ONLY = frozenset({"features/validation.py"})
+
+_KEY_METHODS = frozenset({"get", "pop", "setdefault"})
+
+
 @lru_cache(maxsize=1)
-def _quoted_identifiers() -> frozenset[str]:
-    """Every non-docstring string literal in the ruleset source, once."""
+def _code_identifiers() -> frozenset[str]:
+    """Every non-docstring string literal in the ruleset source, once.
+
+    Shape-validation modules are skipped: they spell a key or an id in order
+    to reject a bad value, which is not a mechanism.
+    """
 
     found: set[str] = set()
     for path in sorted(SOURCE.rglob("*.py")):
+        if path.relative_to(SOURCE).as_posix() in VALIDATION_ONLY:
+            continue
         found.update(_extract_code_strings(path.read_text(encoding="utf-8", errors="ignore")))
     return frozenset(found)
 
 
-def _mentions(key: str) -> bool:
-    """Whether any module quotes this identifier."""
+def _extract_key_reads(source_text: str) -> set[str]:
+    """String constants the code *looks up as keys*, not merely spells.
 
-    return key in _quoted_identifiers()
+    Only two AST shapes qualify, because spelling a name is what faked
+    coverage before: ``params["key"]`` and ``params.get("key")`` (also
+    ``pop`` / ``setdefault``).  A subscript chain reusing either result is
+    covered by the walk; the right-hand side of a plain assignment is not.
+    """
+
+    try:
+        tree = ast.parse(source_text)
+    except SyntaxError:
+        return set()
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Subscript):
+            if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                found.add(node.slice.value.strip())
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in _KEY_METHODS
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                found.add(node.args[0].value.strip())
+    return found
+
+
+@lru_cache(maxsize=1)
+def _key_reads() -> frozenset[str]:
+    """Every key looked up by code the engine actually runs."""
+
+    found: set[str] = set()
+    for path in sorted(SOURCE.rglob("*.py")):
+        if path.relative_to(SOURCE).as_posix() in VALIDATION_ONLY:
+            continue
+        found.update(_extract_key_reads(path.read_text(encoding="utf-8", errors="ignore")))
+    return frozenset(found)
+
+
+def _fstring_affix(node: ast.JoinedStr) -> tuple[str, str] | None:
+    """Literal prefix/suffix of a one-hole f-string, when either is >= 3 chars.
+
+    ``f"{code}_range_ft"`` -> ``("", "_range_ft")``; ``f"ability_bonus_{ability}"``
+    -> ``("ability_bonus_", "")``.  Templates with zero or several holes, or
+    with only a one-character literal run, name no key a reader can match on.
+    """
+
+    parts: list[tuple[str, str]] = []
+    holes = 0
+    for value in node.values:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            parts.append(("c", value.value))
+        else:
+            parts.append(("v", ""))
+            holes += 1
+    if holes != 1:
+        return None
+    prefix = parts[0][1] if parts[0][0] == "c" else ""
+    suffix = parts[-1][1] if parts[-1][0] == "c" else ""
+    if len(prefix) < 3:
+        prefix = ""
+    if len(suffix) < 3:
+        suffix = ""
+    if not prefix and not suffix:
+        return None
+    return prefix, suffix
+
+
+def _extract_dynamic_key_patterns(source_text: str) -> tuple[set[str], set[str]]:
+    """Prefixes/suffixes of keys composed at a lookup site.
+
+    ``check_modes.sense_declarations`` reads ``parameters.get(f"{code}_range_ft")``
+    once per sense kind, so no literal ``blindsight_range_ft`` exists outside
+    shape validation even though the engine does act on it.  Only a one-hole
+    f-string used as a lookup key (``.get`` / ``pop`` / ``setdefault`` /
+    subscript) counts; a formatted message is not a reader.
+    """
+
+    try:
+        tree = ast.parse(source_text)
+    except SyntaxError:
+        return set(), set()
+    prefixes: set[str] = set()
+    suffixes: set[str] = set()
+    for node in ast.walk(tree):
+        template: ast.JoinedStr | None = None
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.JoinedStr):
+            template = node.slice
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in _KEY_METHODS
+                and node.args
+                and isinstance(node.args[0], ast.JoinedStr)
+            ):
+                template = node.args[0]
+        if template is None:
+            continue
+        affix = _fstring_affix(template)
+        if affix is None:
+            continue
+        prefix, suffix = affix
+        if prefix:
+            prefixes.add(prefix)
+        if suffix:
+            suffixes.add(suffix)
+    return prefixes, suffixes
+
+
+@lru_cache(maxsize=1)
+def _dynamic_key_affixes() -> tuple[frozenset[str], frozenset[str]]:
+    """Every lookup template the engine actually runs, outside shape checks."""
+
+    prefixes: set[str] = set()
+    suffixes: set[str] = set()
+    for path in sorted(SOURCE.rglob("*.py")):
+        if path.relative_to(SOURCE).as_posix() in VALIDATION_ONLY:
+            continue
+        found_prefixes, found_suffixes = _extract_dynamic_key_patterns(
+            path.read_text(encoding="utf-8", errors="ignore")
+        )
+        prefixes |= found_prefixes
+        suffixes |= found_suffixes
+    return frozenset(prefixes), frozenset(suffixes)
+
+
+def _is_read_key(key: str) -> bool:
+    """A literal lookup or a template-composed lookup -- shape checks excluded."""
+
+    if key in _key_reads():
+        return True
+    prefixes, suffixes = _dynamic_key_affixes()
+    return any(key.startswith(prefix) for prefix in prefixes) or any(
+        key.endswith(suffix) for suffix in suffixes
+    )
+
+
+def _mentions(key: str) -> bool:
+    """Whether any non-validating module quotes this identifier."""
+
+    return key in _code_identifiers()
 
 
 def _choice_wired(choice: dict[str, Any]) -> bool:
@@ -141,7 +302,34 @@ def _choice_wired(choice: dict[str, Any]) -> bool:
     return bool(choice.get("handled_by") or choice.get("count_track") or choice.get("kind"))
 
 
-def _classify(raw: dict[str, Any]) -> tuple[str, str]:
+def _upgrade_carrier(raw: dict[str, Any], peers: Sequence[dict[str, Any]]) -> str:
+    """The feature whose parameter upgrade grants this entry, if any.
+
+    A few catalog entries only mark the level at which an earlier declaration
+    gets stronger: ``improved_cunning_strike`` declares no parameter of its
+    own, while ``cunning_strike`` carries ``upgrade_level: 11`` and its readers
+    consume that.  Without this attribution the entry reads as a gap although
+    the engine does act on it; the carrier must itself have a read parameter,
+    otherwise the claim "upgraded by something that does nothing" is empty.
+    """
+
+    level = int(raw.get("minimum_level") or 0)
+    if not level:
+        return ""
+    for other in peers:
+        if other.get("id") == raw.get("id"):
+            continue
+        parameters = other.get("parameters") or {}
+        if int(parameters.get("upgrade_level") or 0) != level:
+            continue
+        if any(_is_read_key(key) for key in parameters):
+            return f"{other['id']} upgrades at level {level}"
+    return ""
+
+
+def _classify(
+    raw: dict[str, Any], peers: Sequence[dict[str, Any]] = (),
+) -> tuple[str, str]:
     """(mechanism, detail). An empty mechanism means the feature does nothing."""
 
     if raw.get("capabilities"):
@@ -156,9 +344,12 @@ def _classify(raw: dict[str, Any]) -> tuple[str, str]:
     parameters = raw.get("parameters") or {}
     # 键名是读者，值也可能是读者：`damage_dice_track: "sneak_attack_dice"` 里
     # 真正被代码引用的是后者；但排除高频通用词（如 "action"/"self"）防止误判。
+    # 键必须是被**查表读取**（`params["k"]` / `params.get("k")`，或
+    # `params.get(f"{x}_suffix")` 这类单占位模板），光是拼写出来的键名
+    # （白名单集合、错误消息）不算。
     readers = [
         key for key, value in parameters.items()
-        if _mentions(key)
+        if _is_read_key(key)
         or (
             isinstance(value, str)
             and value.lower() not in _GENERIC_PARAMETER_VALUES
@@ -173,9 +364,12 @@ def _classify(raw: dict[str, Any]) -> tuple[str, str]:
     if resource_id:
         return "", f"resource {resource_id} has no reader"
     if _mentions(str(raw["id"])):
-        # 最后一条退路：代码直接按特性 id 判断（`weapon_mastery` 的掌握数量
-        # 来自 class 声明，特性条目本身是空的）。
+        # 代码直接按特性 id 分派（`weapon_mastery` 的掌握数量来自 class 声明，
+        # 特性条目本身是空的）。
         return "reference", str(raw["id"])
+    upgraded = _upgrade_carrier(raw, peers)
+    if upgraded:
+        return "upgrade", upgraded
     if parameters:
         return "", f"no reader for {sorted(parameters)[:2]}"
     return "", "no declaration at all"
@@ -223,7 +417,7 @@ def survey() -> dict[str, Any]:
                 # 池子的选项单独按供需统计，否则 "祈唤有 8 个选项" 会被读成
                 # "邪术师多了 8 个特性"。
                 continue
-            mechanism, detail = _classify(raw)
+            mechanism, detail = _classify(raw, raws)
             report.features.append(Feature(
                 id=str(raw["id"]), owner=owner,
                 level=int(raw.get("minimum_level") or 0),
@@ -253,7 +447,6 @@ def survey() -> dict[str, Any]:
         for owner, raws in by_owner.items()
         for raw in raws
     }
-    impl_fallback = {str(raw["id"]): raw for raws in by_owner.values() for raw in raws}
     for class_id, sub in sorted((_load(SUBCLASS_CATALOG).get("subclasses") or {}).items()):
         sub_id = str(sub.get("id") or "")
         for level, ids in sorted(
@@ -262,16 +455,22 @@ def survey() -> dict[str, Any]:
         ):
             for feature_id in ids:
                 fid = str(feature_id)
+                # Same owner scope as grant_integrity: a declaration under any
+                # other owner would still be rejected by the resolver, so the
+                # survey must not paper over it by matching on id alone.
                 raw = (
                     impl_by_owner.get((f"subclass:{sub_id}", fid))
                     or impl_by_owner.get((f"class:{class_id}", fid))
-                    or impl_fallback.get(fid)
                 )
                 if raw is None:
+                    # 引用悬空：授予表点名了这个 id，目录里却没有声明。这不是
+                    # "有声明但没机制"，加载期会直接拒绝——分开标记，因为两者
+                    # 的处置完全不同（补声明 vs 补机制）。
                     subclasses.append({
                         "subclass": sub.get("id"), "class": class_id,
                         "level": int(level), "feature": feature_id,
                         "mechanism": "", "detail": "not in the catalog",
+                        "missing": True,
                     })
                     continue
                 mechanism, detail = _classify(raw)
@@ -327,7 +526,11 @@ def _print_report(data: dict[str, Any]) -> None:
 
     print("\n== 子职缺口 ==")
     for row in data["subclasses"]:
-        print(f"  {row['subclass']:26} L{row['level']:<2} {row['feature']:24} {row['detail']}")
+        mark = "  <-- MISSING" if row.get("missing") else ""
+        print(
+            f"  {row['subclass']:26} L{row['level']:<2} {row['feature']:24}"
+            f" {row['detail']}{mark}"
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -344,6 +547,14 @@ def main(argv: list[str] | None = None) -> int:
         _print_report(data)
 
     if args.check:
+        missing = [row for row in data["subclasses"] if row.get("missing")]
+        if missing:
+            print(
+                f"subclass grants with no declaration: {len(missing)}"
+                " (run without --check for the list)",
+                file=sys.stderr,
+            )
+            return 1
         wired = sum(entry["wired"] for entry in data["classes"].values())
         if wired < BASELINE_WIRED:
             print(

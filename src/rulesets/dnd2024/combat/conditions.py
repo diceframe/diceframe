@@ -631,7 +631,7 @@ class CombatConditionsMixin:
             previous_conditions = self._conditions(snapshot, combat, previous_actor_id)
             rage = previous_conditions.get("rage")
             if isinstance(rage, dict) and rage.get("duration") == PERSISTENT_RAGE_DURATION:
-                # 持久狂怒：不靠攻击或附赠动作续期，单纯 Incapacitated /
+                # 持久狂暴：不靠攻击或附赠动作续期，单纯 Incapacitated /
                 # Stunned / Paralyzed 也不结束；只有 Unconscious 或真的穿上
                 # 重甲结束。剩余轮数每轮照常递减，没有旧 Rage 那条"进入的那个
                 # 回合免费"的豁免——10 分钟是从进入那一刻起算的 100 轮。

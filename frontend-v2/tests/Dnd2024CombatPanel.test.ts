@@ -2048,7 +2048,7 @@ interface CapabilityFixture {
   label: string
   costs: Array<Record<string, unknown>>
   requiresTarget?: boolean
-  payload?: { kind: 'form' | 'slot_level' | 'uses'; field: string; options: unknown[] }
+  payload?: { kind: 'form' | 'slot_level' | 'uses' | 'item'; field: string; options: unknown[] }
   targetKind?: string
   originLimitFt?: number
 }
@@ -2258,6 +2258,30 @@ describe('D&D 2024 combat panel class capabilities', () => {
     wrapper.unmount()
   })
 
+  it('submits the chosen item ref and never rounds it into a number', async () => {
+    const wrapper = await mountMonk(monkResponse({
+      focus: 2,
+      capabilities: [{
+        id: 'pact_weapon_bind', label: 'Pact Weapon',
+        costs: capabilityCosts(false), requiresTarget: false,
+        payload: { kind: 'item', field: 'item_ref', options: ['dagger', 'longsword'] },
+      }],
+    }))
+
+    await (await capabilityButtons(wrapper))[0]!.trigger('click')
+    const select = wrapper.get('[data-testid=capability-payload-item]')
+    expect((select.element as HTMLSelectElement).value).toBe('dagger')
+    await select.setValue('longsword')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'pact_weapon_bind', item_ref: 'longsword',
+    })
+    wrapper.unmount()
+  })
+
   it('sends an origin for a position-targeted capability, clamped to its range', async () => {
     const wrapper = await mountMonk(monkResponse({
       focus: 2,
@@ -2423,7 +2447,7 @@ describe('D&D 2024 combat decisions and declarations', () => {
   it('renders a damage window with its held damage and submits decline', async () => {
     const data = response('active') as any
     data.gameplay.combat.actors[0].class_resources = [
-      { id: 'bardic_inspiration', name: '诗人激励', current: 2, maximum: 3 },
+      { id: 'bardic_inspiration', name: '吟游诗人激励', current: 2, maximum: 3 },
     ]
     const decision = {
       decision_id: 'damage-window:cutting_words_damage:intent:player:gm', kind: 'damage_window',
@@ -2440,7 +2464,7 @@ describe('D&D 2024 combat decisions and declarations', () => {
     expect(card.text()).toContain('伤害结果窗口')
     expect(card.text()).toContain('语出惊人 · 伤害')
     expect(card.text()).toContain('12')
-    expect(card.text()).toContain('诗人激励 2 / 3')
+    expect(card.text()).toContain('吟游诗人激励 2 / 3')
     expect(card.text()).toContain('d8')
     const decline = card.findAll('button').find(item => item.text() === '放弃')!
     await decline.trigger('click')

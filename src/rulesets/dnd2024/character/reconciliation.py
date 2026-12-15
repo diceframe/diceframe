@@ -22,6 +22,7 @@ from typing import Any
 
 from .attunement import attuned_refs, attunement_capacity, owned_ref_counts
 from .attunement import attunement_state_for_projection, pending_attunement_refs
+from .pact_weapon import clear_pact_weapon, pact_weapon_ref
 from .derivation import (
     derive_armor_class,
     derive_armor_training_state,
@@ -40,7 +41,7 @@ _MAX_OPERATION_LOG = 32
 # inventory，不进入规则投影。
 _PROJECTED_ITEM_TYPES = frozenset({"weapon", "armor", "shield", "focus"})
 
-# 神圣武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
+# 圣洁武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
 # 唯一知道"这件物品还在不在身上"的地方，因此"脱手即结束"也在这里做，而不是
 # 等下一次战斗回合去猜。
 SACRED_WEAPON_CONDITION = "sacred_weapon"
@@ -70,6 +71,28 @@ def _end_dropped_weapon_bindings(
         return []
     conditions.pop(SACRED_WEAPON_CONDITION, None)
     return [weapon_ref or SACRED_WEAPON_CONDITION]
+
+def _end_dropped_pact_weapon(
+    canonical: Mapping[str, Any], carried_refs: Sequence[str],
+) -> str:
+    """Drop the pact weapon bond once its weapon is no longer carried.
+
+    Sold, dropped, transferred and simply unequipped all converge on one fact:
+    the ref left ``equipment.item_refs``.  Picking the weapon back up does not
+    restore the bond -- the SRD restores it only through the feature's Bonus
+    Action -- so this deletes rather than suspends.
+    """
+
+    if not isinstance(canonical, dict):
+        return ""
+    ref = pact_weapon_ref(canonical)
+    if not ref:
+        return ""
+    if ref in {str(row) for row in carried_refs}:
+        return ""
+    clear_pact_weapon(canonical)
+    return ref
+
 
 # Ruleset item type -> generic equipment slot.
 #
@@ -450,9 +473,11 @@ class Dnd2024CharacterStateReconciler:
         self._annotate_live_rows(equipment)
         self._annotate_live_rows(inventory)
         item_refs = self._project_equipped_refs(equipment, warnings)
-        # 脱手结束神圣武器：读的是刚投影出来的携带清单，不是上一层写的旧值，
+        # 脱手结束圣洁武器：读的是刚投影出来的携带清单，不是上一层写的旧值，
         # 所以"卖出/卸下/转移"任何一条路径都在同一次协调里结束它。
         ended_bindings = _end_dropped_weapon_bindings(canonical, item_refs)
+        # 契约刃同样按 ref 记账：卖出、丢弃、转移、卸下都在这一处收敛。
+        ended_pact_weapon = _end_dropped_pact_weapon(canonical, item_refs)
 
         rules = self._armor_rules(canonical, item_refs, warnings)
         if rules is None:
@@ -537,6 +562,7 @@ class Dnd2024CharacterStateReconciler:
             and mirror_attunement == projected_attunement
             and canonical_equipment.get("item_state") == previous_item_state
             and not ended_bindings
+            and not ended_pact_weapon
         ):
             return None
 
@@ -591,6 +617,7 @@ class Dnd2024CharacterStateReconciler:
             "revision": revision,
             "warnings": warnings,
             "ended_weapon_bindings": ended_bindings,
+            "ended_pact_weapon": ended_pact_weapon,
         }
 
     def reconcile_canonical(

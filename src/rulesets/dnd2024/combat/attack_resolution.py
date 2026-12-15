@@ -27,7 +27,8 @@ from src.rulesets.dnd2024.features.feat_parameters import (
     grapple_with_unarmed_damage,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
-    BRUTAL_STRIKE, LIGHT_EXTRA_ATTACK, SACRED_WEAPON, declaration_value,
+    BRUTAL_STRIKE, LIGHT_EXTRA_ATTACK, PACT_WEAPON_DAMAGE_KEY, SACRED_WEAPON,
+    declaration_value,
 light_extra_attack_source,
     unarmed_option,
 )
@@ -923,11 +924,16 @@ class CombatAttackResolutionMixin:
                 is_ranged_weapon = bool(weapon.get("ranged"))
                 ability = self.attack_ability(actor, weapon)
                 modifier = ability_modifier(actor["abilities"][ability])
-                if weapon.get("unarmed") or (
-                    f"weapon_category:{weapon.get('category')}" in actor["weapon_category_refs"]
+                if (
+                    weapon.get("unarmed")
+                    or weapon.get("pact_weapon")
+                    or f"weapon_category:{weapon.get('category')}" in actor["weapon_category_refs"]
                 ):
                     # 徒手打击是每个 player-like actor 都会使用的天然攻击：熟练
-                    # 加值始终生效，不依赖 weapon_category 熟练列表。
+                    # 加值始终生效，不依赖 weapon_category 熟练列表。契约刃同理
+                    # 但理由不同：SRD 写的是"*until the bond ends*, you have
+                    # proficiency with the weapon"——那是绑定给的一份熟练，不是
+                    # 角色的职业熟练，所以解绑后必须立刻消失。
                     proficiency = actor["proficiency_bonus"]
                 else:
                     proficiency = 0
@@ -946,7 +952,7 @@ class CombatAttackResolutionMixin:
                     # 两用武器双手持用换用更大的骰式；validation 已保证只有声明
                     # damage_two_handed 的武器才允许声明该意图。
                     damage_formula = str(weapon.get("damage_two_handed") or damage_formula)
-                # 神圣武器只祝福被绑定的那一把：加值是攻击检定上的独立加成，
+                # 圣洁武器只祝福被绑定的那一把：加值是攻击检定上的独立加成，
                 # 不改属性、不改熟练，也不波及同名的另一把武器。
                 sacred_bonus = self._sacred_weapon_bonus(
                     actor, str(weapon.get("weapon_ref") or ""),
@@ -961,6 +967,12 @@ class CombatAttackResolutionMixin:
                         # 选择只改本次该武器的伤害类型：武器骰不变、数量不变，
                         # 也不会把别的 rider 的既定类型一起改写。
                         damage_type = "radiant"
+                pact_damage = str(intent.get(PACT_WEAPON_DAMAGE_KEY) or "")
+                if pact_damage and weapon.get("pact_weapon"):
+                    # 契约刃的三选一同走"只改这一骰"的位置：骰式、骰数与 rider
+                    # 的既定类型都不动。`pact_weapon` 标记只在绑定武器上存在，
+                    # 所以这里不需要再比一次 ref——校验用的是同一个标记。
+                    damage_type = pact_damage
                 range_disadvantage = self.attack_range_disadvantage(weapon, distance)
         else:
             weapon = next(item for item in actor["attacks"] if item["id"] == intent["attack_id"])
@@ -1120,7 +1132,7 @@ class CombatAttackResolutionMixin:
             # 否则事件里再也看不出这一掷吃过破甲一击。
             check_event["sundering_bonus"] = sundering_bonus
         if sacred_bonus:
-            # 神圣武器是真实攻击加值（已计入 modifier），这里只留一份可审计的
+            # 圣洁武器是真实攻击加值（已计入 modifier），这里只留一份可审计的
             # 来源，让日志看得出这一掷里有多少来自被祝福的武器。
             check_event["sacred_weapon_bonus"] = sacred_bonus
         if int(cover["armor_class_bonus"]):

@@ -575,8 +575,8 @@ describe('ProfessionalCharacterCenter', () => {
         },
         { id: 'monks_focus', name: '武僧专注', summary: '获得专注点。' },
         { id: 'flurry_of_blows', name: '疾风连击', summary: '消耗 1 点专注进行两次徒手打击。' },
-        { id: 'patient_defense', name: '坚守防御', summary: '' },
-        { id: 'step_of_the_wind', name: '疾风步', summary: '' },
+        { id: 'patient_defense', name: '坚强防御', summary: '' },
+        { id: 'step_of_the_wind', name: '疾步如风', summary: '' },
       ],
       class_resources: [
         { id: 'focus_points', name: '专注点', current: 2, maximum: 2 },
@@ -595,8 +595,8 @@ describe('ProfessionalCharacterCenter', () => {
 
     expect(wrapper.get('.class-feature-section').text()).toContain('武艺')
     expect(wrapper.get('.class-feature-section').text()).toContain('疾风连击')
-    expect(wrapper.get('.class-feature-section').text()).toContain('坚守防御')
-    expect(wrapper.get('.class-feature-section').text()).toContain('疾风步')
+    expect(wrapper.get('.class-feature-section').text()).toContain('坚强防御')
+    expect(wrapper.get('.class-feature-section').text()).toContain('疾步如风')
     expect(wrapper.get('.class-feature-section').text()).toContain('武艺骰 1d6')
     expect(wrapper.get('.class-feature-section').text()).toContain('攻击属性')
     expect(wrapper.findAll('.class-feature-card')).toHaveLength(5)

@@ -897,7 +897,7 @@ class Dnd2024Runtime:
         except (TypeError, ValueError) as exc:
             raise ValueError("professional character level is invalid") from exc
         if level <= 1:
-            rebuilt = builder.normalize_submission(character)["ruleset_character"]
+            rebuilt = builder.normalize_submission(character, keep_pool_records=True)["ruleset_character"]
             spell_choices = build.get("class_spell_choices") if isinstance(build, dict) else None
             try:
                 rebuilt = self._configure_class_spells(bundle, rebuilt, spell_choices)
@@ -1640,12 +1640,12 @@ class Dnd2024Runtime:
             "channel_effect", "maximized", "rider", "rider_target_id",
             "pool_total", "allocated_amount", "slot_level", "source_spell_ref",
             "turn_effect_preserved",
-            # 神圣武器的绑定对象与攻击加值、以及它"只报事实不参与判定"的
+            # 圣洁武器的绑定对象与攻击加值、以及它"只报事实不参与判定"的
             # 光照字段；掩蔽加值与来源同理。
             "weapon_ref", "sacred_weapon_bonus", "bright_light_radius",
             "dim_light_beyond", "light_automation",
             "cover_bonus", "cover_sources",
-            # 不屈之力只改写总值：公开 feed 需要能说明"这个 18 来自属性而非骰面"，
+            # 不屈勇武只改写总值：公开 feed 需要能说明"这个 18 来自属性而非骰面"，
             # 所以三个审计数字与原天然骰并存，任何一方都不覆盖另一方。
             "ordinary_total", "replacement_score", "total_replaced",
         }

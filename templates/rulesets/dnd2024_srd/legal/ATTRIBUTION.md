@@ -31,3 +31,29 @@ ability, utilize, craft and contents entries that table declares. Data comes
 from dnd5eapi's 2024 `tools` category and is redistributed under the same
 CC-BY-4.0 terms as the SRD. Regenerate with
 `scripts/rulesets/import_srd_tools.py`.
+
+## Chinese terminology
+
+Chinese names for classes, invocations, spells and other rules terms follow the
+wording of 《5E不全书》 (https://github.com/DND5eChm/DND5e_chm), the community
+Chinese translation compilation, so that players can match this project's
+interface against a source they already read. Where the two differ, the 2024
+books in that project (`玩家手册2024/`, `城主指南2024/`, `怪物图鉴2025/`) are the
+reference, not its older 2014 pages.
+
+This is a terminology alignment and nothing more. No prose from that project is
+copied into this repository: every rule description under `locales/zh-CN/` is
+written from SRD 5.2.1 and from the mechanism this project actually implements.
+For scale, the whole zh-CN overlay is about 400 KB across 247 files and its
+longest single string is one sentence of roughly seventy characters -- names and
+short phrases, not paragraphs.
+
+《5E不全书》 distributes its compilation under GPL-3.0. Nothing here is derived
+from it at the level of copyrightable expression, and no GPL-3.0 material is
+redistributed with DiceFrame. Its license is therefore not reproduced in
+`THIRD_PARTY_NOTICES.md`, which covers code dependencies only.
+
+If you add or change a Chinese term, keep it a term: a word or a short phrase.
+Copying a paragraph of that project's text would change the license position of
+this repository, not just its wording, and would also break the SRD-only
+attribution above.

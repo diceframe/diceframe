@@ -166,7 +166,7 @@ def test_both_labels_exist_in_both_locales(runtime) -> None:
 
     assert english.label("roving") == "Roving"
     assert english.label("second_story_work") == "Second-Story Work"
-    assert chinese.label("roving") == "游走"
+    assert chinese.label("roving") == "越野"
     assert chinese.label("second_story_work") == "飞檐走壁"
 
 

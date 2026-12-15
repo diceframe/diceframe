@@ -60,7 +60,16 @@ def validate_halt(
     if left > 0 and ref == str(route[-1]):
         # The party cannot be standing at the destination with road still owed.
         raise HaltedError("journey halt is at the destination with road remaining")
+    # 纯走路走到了第几分钟。``at`` 回答「时钟到哪」，这个数回答「走到哪」——
+    # halt 时两者不同（路上事件会推后钟点），而营地要用后者筛，否则停点被推
+    # 后会多算一个没走完的营地。旧事件没有这个字段，退化成 ``at``：那时也还
+    # 没有营地结算。与 ``edge.walked_minutes`` 不是一个基准——那个是走进当前
+    # 这条边花了多少。
     walked = _count(raw, "walked_minutes", "walked minutes") if "walked_minutes" in raw else at
+    if walked > at:
+        # 走的路不能比钟点多。两条腿各写一个数，写反了就是作者或旧迁移的错，
+        # 拒掉比让营地多算一格好。
+        raise HaltedError("journey halt walked past its own minute")
     record: dict[str, Any] = {
         "at": at,
         "at_ref": ref,

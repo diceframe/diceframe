@@ -23,6 +23,7 @@ from typing import Any, Iterable, Mapping
 
 from .diagonal import FLAT, step_extra_cells
 from .board_terrain import normalize_terrain
+from .light import normalize_lights
 from .spatial_walls import (
     DOOR_STATES,
     WALL_CHANNELS,
@@ -125,6 +126,12 @@ def normalize_board(raw: Any) -> dict[str, Any]:
                 wall.get("blocks_sight"),
                 f"walls[{index}].blocks_sight", default=True,
             ),
+            # Same default, same reason: a board that predates the channel had
+            # every wall stopping light.
+            "blocks_light": _board_flag(
+                wall.get("blocks_light"),
+                f"walls[{index}].blocks_light", default=True,
+            ),
             "door": _board_flag(
                 wall.get("door"), f"walls[{index}].door", default=False,
             ),
@@ -144,6 +151,9 @@ def normalize_board(raw: Any) -> dict[str, Any]:
         # dict would make every board look like it answered "none", which is a
         # different claim from "this board predates the question".
         **({"terrain": terrain} if terrain else {}),
+        # Scene fact like the walls, frozen at the same moment and for the same
+        # reason -- see `combat/light.py`.
+        "lights": normalize_lights(raw.get("lights")),
         **_scene_revision(raw),
     }
 
