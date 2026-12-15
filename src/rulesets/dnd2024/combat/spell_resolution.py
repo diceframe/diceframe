@@ -190,9 +190,11 @@ class CombatSpellResolutionMixin:
         cascade removes every condition the owner had applied (to all targets).
         Conditions with no owner are removed individually.
 
-        ``damage_dealt`` is a declared trigger code without its own call site:
-        every damage in the engine originates from an attack roll or a spell
-        cast, and both of those already trigger first.
+        ``damage_dealt`` has exactly one call site, and it can only ever be a
+        turn-boundary payout (see ``ongoing_effects._damage_dealt_end_events``):
+        an attack roll and a spell cast both fire inside the batch that
+        produces their damage, so a state they end is already gone before that
+        damage lands.
         """
 
         events: list[dict[str, Any]] = []
