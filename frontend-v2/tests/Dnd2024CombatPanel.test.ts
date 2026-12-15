@@ -2164,7 +2164,7 @@ interface CapabilityFixture {
   label: string
   costs: Array<Record<string, unknown>>
   requiresTarget?: boolean
-  payload?: { kind: 'form' | 'slot_level' | 'uses' | 'item'; field: string; options: unknown[] }
+  payload?: { kind: 'form' | 'slot_level' | 'uses' | 'item' | 'weapon'; field: string; options: unknown[] }
   targetKind?: string
   originLimitFt?: number
 }
