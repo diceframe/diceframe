@@ -76,7 +76,7 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     if (payload.kind === 'form') {
       return (payload.options as Array<{ ref?: string }>).map(row => String(row.ref || ''))
     }
-    if (payload.kind === 'item') {
+    if (payload.kind === 'item' || payload.kind === 'weapon') {
       return capabilityItemOptions().map(option => option.target)
     }
     return (payload.options as number[]).map(row => Number(row))
@@ -87,11 +87,12 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     label: string
   }
 
-  // 服务端按实例投影 item 载荷（item_ref / item_target / name）；旧的裸字符串
-  // 选项仍按原样读取，但选项值一律提交寻址串，两件同款靠它区分。
+  // 服务端按实例投影 item 载荷（item_ref / item_target / name），weapon 载荷
+  // 按武器种类投影（item_ref / name）；旧的裸字符串选项仍按原样读取，但选项值
+  // 一律提交寻址串，两件同款靠它区分。
   function capabilityItemOptions(): CapabilityItemOption[] {
     const payload = selectedCapability.value?.payload
-    if (!payload || payload.kind !== 'item') return []
+    if (!payload || (payload.kind !== 'item' && payload.kind !== 'weapon')) return []
     const rows = payload.options as unknown as Array<
       string | { item_ref?: string; item_target?: string; name?: string }
     >
@@ -105,7 +106,8 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
   }
 
   function capabilityPayloadLabel(value: number | string): string {
-    if (selectedCapability.value?.payload?.kind === 'item') {
+    if (selectedCapability.value?.payload?.kind === 'item'
+      || selectedCapability.value?.payload?.kind === 'weapon') {
       const match = capabilityItemOptions().find(
         option => option.target === String(value),
       )
@@ -159,7 +161,7 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     if (declared) {
       const field = String(declared.field || '')
       if (!field) return
-      payload[field] = declared.kind === 'form' || declared.kind === 'item'
+      payload[field] = declared.kind === 'form' || declared.kind === 'item' || declared.kind === 'weapon' || declared.kind === 'weapon'
         ? String(capabilityPayloadChoice.value || '')
         : Number(capabilityPayloadChoice.value)
     }
