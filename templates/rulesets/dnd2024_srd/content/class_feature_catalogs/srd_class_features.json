@@ -3114,15 +3114,24 @@
             "replace_per_level": 1,
             "enabled_options": [
               "feature:agonizing_blast",
+              "feature:armor_of_shadows",
+              "feature:ascendant_step",
               "feature:devil_s_sight",
               "feature:devouring_blade",
               "feature:eldritch_mind",
               "feature:eldritch_spear",
               "feature:fiendish_vigor",
               "feature:lessons_of_the_first_ones",
+              "feature:mask_of_many_faces",
+              "feature:master_of_myriad_forms",
+              "feature:misty_visions",
+              "feature:one_with_shadows",
+              "feature:otherworldly_leap",
               "feature:pact_of_the_blade",
               "feature:repelling_blast",
               "feature:thirsting_blade",
+              "feature:visions_of_distant_realms",
+              "feature:whispers_of_the_grave",
               "feature:witch_sight"
             ]
           }
@@ -3140,6 +3149,128 @@
             "invocation_binds": "known_cantrip",
             "invocation_cantrip_deals_damage": true,
             "invocation_damage_bonus_ability": "cha"
+          }
+        },
+        {
+          "id": "armor_of_shadows",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 1,
+          "source_ref": "srd-5.2.1:p72:armor-of-shadows",
+          "summary": "You can cast Mage Armor on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "free_cast_slots": [
+              "armor_of_shadows:1:unlimited:0:spell:mage_armor"
+            ],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "ascendant_step",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p72:ascendant-step",
+          "summary": "Prerequisite: Level 5+ Warlock. You can cast Levitate on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "vertical_axis",
+            "free_cast_slots": ["ascendant_step:2:unlimited:0:spell:levitate"],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "mask_of_many_faces",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 2,
+          "source_ref": "srd-5.2.1:p72:mask-of-many-faces",
+          "summary": "Prerequisite: Level 2+ Warlock. You can cast Disguise Self without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "appearance_layer",
+            "free_cast_slots": ["mask_of_many_faces:1:unlimited:0:spell:disguise_self"]
+          }
+        },
+        {
+          "id": "master_of_myriad_forms",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p72:master-of-myriad-forms",
+          "summary": "Prerequisite: Level 5+ Warlock. You can cast Alter Self without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "form_override",
+            "free_cast_slots": ["master_of_myriad_forms:2:unlimited:0:spell:alter_self"]
+          }
+        },
+        {
+          "id": "misty_visions",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 2,
+          "source_ref": "srd-5.2.1:p74:misty-visions",
+          "summary": "Prerequisite: Level 2+ Warlock. You can cast Silent Image without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "illusion_layer",
+            "free_cast_slots": ["misty_visions:1:unlimited:0:spell:silent_image"]
+          }
+        },
+        {
+          "id": "one_with_shadows",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p74:one-with-shadows",
+          "summary": "Prerequisite: Level 5+ Warlock. While you're in an area of Dim Light or Darkness, you can cast Invisibility on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "light_model",
+            "free_cast_slots": ["one_with_shadows:2:unlimited:0:spell:invisibility"],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "otherworldly_leap",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 2,
+          "source_ref": "srd-5.2.1:p74:otherworldly-leap",
+          "summary": "Prerequisite: Level 2+ Warlock. You can cast Jump on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "movement_pricing",
+            "free_cast_slots": ["otherworldly_leap:1:unlimited:0:spell:jump"],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "visions_of_distant_realms",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 9,
+          "source_ref": "srd-5.2.1:p74:visions-of-distant-realms",
+          "summary": "Prerequisite: Level 9+ Warlock. You can cast Arcane Eye without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "sensor_entity",
+            "free_cast_slots": ["visions_of_distant_realms:4:unlimited:0:spell:arcane_eye"]
+          }
+        },
+        {
+          "id": "whispers_of_the_grave",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 7,
+          "source_ref": "srd-5.2.1:p74:whispers-of-the-grave",
+          "summary": "Prerequisite: Level 7+ Warlock. You can cast Speak with Dead without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "corpse_dialogue",
+            "free_cast_slots": ["whispers_of_the_grave:3:unlimited:0:spell:speak_with_dead"]
           }
         },
         {

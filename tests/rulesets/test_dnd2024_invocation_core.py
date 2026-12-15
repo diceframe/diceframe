@@ -176,25 +176,30 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     choice = parent.choice
     assert choice.count_track == POOL
     assert choice.replace_per_level == 1
-    assert len(choice.enabled_options) == 11
+    assert len(choice.enabled_options) == 20
     levels = {
         ref[len("feature:"):]: resolver.catalog.features_by_key[
             (WARLOCK, ref[len("feature:"):])
         ].minimum_level
         for ref in choice.enabled_options
     }
-    # SRD 只给 Eldritch Mind 与 Pact of the Blade 之外的四项写了 "Level 2+
-    # Warlock"，Witch Sight 是 15 级；这两条原文没有前置行，1 级就能选。
-    # Thirsting / Devouring 是 5 / 12 级，且都带前置祈唤（F34b）。
+    # SRD 只有 Eldritch Mind、Armor of Shadows 与 Pact of the Blade 没写
+    # "Prerequisite" 行，1 级就能选；其余按原文（Witch Sight 15 级，Devouring
+    # 12 级，Visions 9 级，Whispers 7 级，Thirsting 5 级）。
     assert levels["eldritch_mind"] == 1
+    assert levels["armor_of_shadows"] == 1
     assert levels["pact_of_the_blade"] == 1
     assert {
         key: value for key, value in levels.items()
-        if key not in {"eldritch_mind", "pact_of_the_blade"}
+        if key not in {"eldritch_mind", "armor_of_shadows", "pact_of_the_blade"}
     } == {
-        "agonizing_blast": 2, "devil_s_sight": 2, "devouring_blade": 12,
-        "eldritch_spear": 2, "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
-        "repelling_blast": 2, "thirsting_blade": 5, "witch_sight": 15,
+        "agonizing_blast": 2, "ascendant_step": 5, "devil_s_sight": 2,
+        "devouring_blade": 12, "eldritch_spear": 2, "fiendish_vigor": 2,
+        "lessons_of_the_first_ones": 2, "mask_of_many_faces": 2,
+        "master_of_myriad_forms": 5, "misty_visions": 2, "one_with_shadows": 5,
+        "otherworldly_leap": 2, "repelling_blast": 2, "thirsting_blade": 5,
+        "visions_of_distant_realms": 9, "whispers_of_the_grave": 7,
+        "witch_sight": 15,
     }
 
     catalog = bundle.get("progression_catalog", "srd_classes")
@@ -950,9 +955,12 @@ def test_the_builder_offers_the_level_one_slot() -> None:
     assert slot["count"] == 1
     assert slot["total"] == 1
     available = {row["value"] for row in slot["options"] if row["available"]}
-    # 1 级只有 Eldritch Mind 与 Pact of the Blade（原文都无前置）；其余六项
-    # 是 2 级，Witch Sight 15 级。
-    assert available == {"feature:eldritch_mind", "feature:pact_of_the_blade"}
+    # 1 级只有原文无前置的那三条：Eldritch Mind、Armor of Shadows 与 Pact of
+    # the Blade；其余要 2 级，Witch Sight 15 级。
+    assert available == {
+        "feature:eldritch_mind", "feature:armor_of_shadows",
+        "feature:pact_of_the_blade",
+    }
 
 
 def test_a_level_one_build_cannot_take_a_level_two_option() -> None:
@@ -1040,7 +1048,7 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
             "spellcasting": {"class": {"cantrip_refs": list(CANTRIPS)}},
         },
         target_level=2,
-        track_total=8,
+        track_total=10,
         submitted=None,
         replacement=None,
         spells=spells,
@@ -1048,11 +1056,14 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
     )
     assert plan.requirement is not None
     # 两把伤害戏法：agonizing×2、spear×1、repelling×2，加上 mind、vigor、
-    # pact_of_the_blade = 8。选项行有 11 条，可填的组合仍只有 8 个——lessons
-    # 是 guided，Thirsting（5 级）与 Devouring（12 级）在这一级被等级挡住。
-    assert len(definition.choice.enabled_options) == 11
-    assert plan.requirement["count"] == 8
-    assert plan.requirement["shortfall"] == 0
+    # armor of shadows、pact of the blade = 9；witch_sight 要大 15 级，这一刻
+    # 不算。八条待法术本体的祈唤是 not_automated，Devil's Sight 与 Lessons
+    # 是 guided，都不可选，也不进这个容量；Thirsting（5 级）与 Devouring
+    # （12 级）被等级挡住。总需求设为 10（超过当前内容能填的 9 次），容量把
+    # count 压到 9、shortfall 记 1——若按选项行数（20）算，count 会是 10。
+    assert len(definition.choice.enabled_options) == 20
+    assert plan.requirement["count"] == 9
+    assert plan.requirement["shortfall"] == 1
 
 
 def test_two_options_granted_together_may_depend_on_each_other() -> None:

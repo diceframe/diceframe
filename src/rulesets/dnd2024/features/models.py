@@ -404,6 +404,7 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "invocation_requires_invocations": ("str_list",),
     "invocation_concentration_advantage": ("bool",),
     "invocation_free_cast_maximized": ("bool",),
+    "invocation_free_cast_self_only": ("bool",),
     # Pact of the Blade：绑定武器可以改成的伤害类型闭集。放参数而不是引擎
     # 常量——面板与校验读同一份声明，将来加一种类型不必改两处。
     "pact_weapon_damage_types": ("str_list",),

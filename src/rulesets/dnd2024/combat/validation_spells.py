@@ -18,6 +18,7 @@ from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from .triggered_spells import free_cast_resource, hit_spell_decision
+from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 
 
@@ -316,6 +317,16 @@ class CombatValidationSpellsMixin:
         target_ids: list[str] = [
             str(item or "") for item in target_values if str(item or "")
         ]
+        # 免槽行让法术"可以施放"，不等于学会了它（Armor of Shadows 的 Mage
+        # Armor 只能免费放，且自限挂在**支付这次施法的**免槽行上，不挂在共用
+        # 的法术效果上）。
+        refusal = cast_route_refusal(
+            self.features, self._feature_character(actor), actor, slot_level,
+            spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
+            target_ids, str(actor["actor_id"]),
+        )
+        if refusal:
+            raise CombatIntentError(refusal)
         required_count = int(effect.get("target_count", 1) or 1)
         upcast_targets = int(effect.get("upcast_target_count", 0) or 0)
         if not upcast_targets and bool(effect.get("upcast_target_bonus")):
