@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.rulesets.dnd2024.encounters.composition import TableLayer, compose_table
 from src.rulesets.dnd2024.encounters.events import (
     EncounterTable,
     EventTableError,
@@ -128,21 +129,27 @@ def test_two_unconditional_rows_on_one_number_are_refused() -> None:
         _table(rows)
 
 
-def test_a_number_without_a_fallback_is_refused() -> None:
+def _compose(rows: list[dict]) -> EncounterTable:
+    return compose_table("forest", [TableLayer("biome", _table(rows), "forest")]).table
+
+
+def test_a_number_without_a_fallback_is_refused_at_composition() -> None:
+    """单层可以把兜底留给下层；合成完仍没有无条件行，就是这一格没人兜。"""
+
     rows = [
         _row((1, 50), "quiet_road"),
         _row((1, 100), "night_camp", when={"time": "night"}),
     ]
 
     with pytest.raises(EventTableError, match="51 without a fallback row"):
-        _table(rows)
+        _compose(rows)
 
 
-def test_a_number_nobody_wrote_is_still_reported_as_uncovered() -> None:
+def test_a_number_nobody_wrote_is_still_reported_as_uncovered_at_composition() -> None:
     rows = [_row((1, 50), "cart")]
 
     with pytest.raises(EventTableError, match="uncovered, first: 51"):
-        _table(rows)
+        _compose(rows)
 
 
 def test_an_unknown_when_key_is_refused() -> None:

@@ -164,6 +164,7 @@
     "natures_veil": "Nature's Veil",
     "natures_ward": "Nature's Ward",
     "oath_of_devotion_spells": "Oath of Devotion Spells",
+    "lifedrinker": "Lifedrinker",
     "open_hand_technique": "Open Hand Technique",
     "pact_magic": "Pact Magic",
     "pact_of_the_blade": "Pact of the Blade",
@@ -3124,6 +3125,7 @@
               "feature:eldritch_spear",
               "feature:fiendish_vigor",
               "feature:lessons_of_the_first_ones",
+              "feature:lifedrinker",
               "feature:mask_of_many_faces",
               "feature:master_of_myriad_forms",
               "feature:misty_visions",
@@ -3320,6 +3322,36 @@
             "spell_range": "Self",
             "spell_components": [],
             "spell_duration": "Instantaneous"
+          }
+        },
+        {
+          "id": "lifedrinker",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 9,
+          "source_ref": "srd-5.2.1:p73:lifedrinker",
+          "summary": "Prerequisite: Level 9+ Warlock, Pact of the Blade Invocation. Once per turn when you hit a creature with your pact weapon, you can deal an extra 1d6 Necrotic, Psychic, or Radiant damage (your choice) to the creature, and you can expend one of your Hit Point Dice to roll it and regain a number of Hit Points equal to the roll plus your Constitution modifier (minimum of 1 Hit Point).",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "invocation_requires_invocations": [
+              "feature:pact_of_the_blade"
+            ],
+            "damage_dice": "1d6",
+            "damage_types": [
+              "necrotic",
+              "psychic",
+              "radiant"
+            ],
+            "once_per_turn": true,
+            "attack_kinds": [
+              "pact_weapon"
+            ],
+            "hit_choice_mode": "window",
+            "hit_choice_heal": {
+              "die": "hit_die",
+              "add_ability": "con",
+              "minimum": 1
+            }
           }
         },
         {

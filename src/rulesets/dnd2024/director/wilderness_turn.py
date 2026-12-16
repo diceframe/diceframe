@@ -34,12 +34,7 @@ logger = logging.getLogger(__name__)
 
 from ..combat.primitives import CombatIntentError
 from ..combat.validation import validate_enemy_profiles
-from ..encounters import (
-    EncounterPricing,
-    EncounterStagingError,
-    preview_roster,
-    stage_encounter,
-)
+from ..encounters import EncounterPricing, open_scene, preview_roster, stage_scene
 
 
 async def plan_wilderness_turn(
@@ -88,42 +83,16 @@ async def plan_wilderness_turn(
     }
     if not present:
         return proposal
-    try:
-        staged = stage_encounter(present, pricing.catalog, premise=proposal["premise"])
-    except EncounterStagingError as exc:
+    staged = stage_scene(present, pricing, premise=proposal["premise"])
+    if not staged:
         # 内容写了一个目录里没有的名字：场景照常开场，只是这一段没有可开打的阵容。
         # 把整条叙事回合打成 500 只会让玩家看不见路上到底有什么。
-        logger.warning("wilderness scene could not be staged: %s", exc)
         return proposal
-    proposal["title"] = staged.title
-    proposal["roster"] = [dict(line) for line in staged.roster]
-    proposal["enemies"] = [deepcopy(enemy) for enemy in staged.enemies]
+    proposal.update(staged)
     proposal["difficulty"] = preview_roster(
         pricing, present, source="wilderness",
     ).as_dict()
     return proposal
-
-
-def open_scene(state: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The scene the journey is standing in, if it is still open.
-
-    Read from the journey snapshot rather than from the request: a closed scene
-    is not a scene, and a caller that could claim otherwise could re-open a road
-    the party already walked on from.
-    """
-
-    if not isinstance(state, Mapping):
-        return None
-    journey = state.get("journey")
-    if not isinstance(journey, Mapping):
-        return None
-    halt = journey.get("halt")
-    scene = halt.get("scene") if isinstance(halt, Mapping) else None
-    if not isinstance(scene, Mapping):
-        return None
-    if str(scene.get("status") or "") != "open":
-        return None
-    return dict(scene)
 
 
 def request_enemies(
@@ -188,6 +157,12 @@ def _roster_payload(
     encounter_id = str((proposal or {}).get("encounter_instance_id") or "")
     if encounter_id:
         payload["encounter_instance_id"] = encounter_id
+    # 标题、阵容摘要与价格由提案层算好，请求原样带着走：卡片读它的时候
+    # 不能再定价一遍，否则卡片与 ``combat.start`` 就成了两份答案。
+    for key in ("title", "roster", "difficulty"):
+        value = (proposal or {}).get(key)
+        if value:
+            payload[key] = deepcopy(value)
     return payload
 
 

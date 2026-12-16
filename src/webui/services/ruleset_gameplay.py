@@ -1194,11 +1194,12 @@ async def submit_intent(
         'adventure.completion_suggestion.dismiss',
     }
     instance, rule, runtime, effective_requester, error = _context(
-        dependencies, game_key, requester_id, requester_is_gm,
-        adventure_command=is_adventure_command,
-    )
+        dependencies, game_key, requester_id, requester_is_gm, adventure_command=is_adventure_command)
     if error:
         return error
+    # 续走是 GM 的世界事务：关场景、结算耗时并推进时钟，不能走通用意图入口。
+    if isinstance(body, dict) and str(body.get("type") or "") == "travel.resume":
+        return _error("TRAVEL_REQUIRES_TRAVEL_ENDPOINT", "travel.resume must be submitted through the travel endpoint")
     # Adventure v2 completion is a GM-authorized application command that
     # deliberately reuses the normal authenticated intent endpoint.  It is not
     # a ruleset runtime event and therefore must be dispatched before the

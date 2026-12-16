@@ -70,6 +70,7 @@ from src.webui.routes.game_gameplay_routes import (
     api_ruleset_travel_decide,
     api_ruleset_travel_options,
     api_ruleset_travel_request,
+    api_ruleset_travel_resume,
     api_ruleset_resolve_decision,
     api_luck_decision,
     api_check_reveal,
@@ -247,6 +248,9 @@ def register_games(app: web.Application) -> None:
     )
     app.router.add_post(
         "/api/games/{game_key}/travel/decide", api_ruleset_travel_decide
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/travel/resume", api_ruleset_travel_resume
     )
     app.router.add_post(
         "/api/games/{game_key}/ruleset/temporary-encounter",

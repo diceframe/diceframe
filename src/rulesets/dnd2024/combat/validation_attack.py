@@ -18,6 +18,7 @@ from ..features.attack_declarations import (
 from .primitives import (
     CombatIntentError,
     rider_attack_kind,
+    rider_declarations,
     save_action_target_size_error,
     size_at_most_step,
     two_handed_weapon_refs,
@@ -893,26 +894,16 @@ class CombatValidationAttackMixin:
                 )
 
         if rider_type is not None:
-            allowed_types: set[str] = set()
-            kind = rider_attack_kind(weapon)
-            for feature_id in ("divine_strike", "primal_strike"):
-                if not self.features.has_feature(character, feature_id):
-                    continue
-                kinds = {
-                    str(value) for value in self.features.feature_value(
-                        character, feature_id, "attack_kinds", [],
-                    ) or []
-                }
-                if kind not in kinds and not (
-                    kind != "unarmed_strike" and "weapon" in kinds
-                ):
-                    # 这一击不在该 rider 的 attack_kinds 里：声明它就是声明了一件
-                    # 结算期会静默丢掉的事，必须当场拒绝。
-                    continue
-                values = self.features.feature_value(
-                    character, feature_id, "damage_types", [],
-                ) or []
-                allowed_types.update(str(value) for value in values)
+            # 只在攻击意图里自选的 rider 才算白名单；``hit_choice_mode:
+            # "window"`` 的特性（Lifedrinker）只能在命中后的窗口里选，在这里
+            # 声明它就是绕过窗口，按"不在白名单"拒绝。
+            allowed_types = {
+                value
+                for _definition, contract in rider_declarations(
+                    self.features, character, weapon, timing="attack_intent",
+                )
+                for value in contract["damage_types"]
+            }
             if rider_type not in allowed_types:
                 raise CombatIntentError(
                     "the declared rider damage type is not available"

@@ -17,6 +17,10 @@ It deliberately does not:
   instance it is handed is read, never written; the caller decides whether the
   report is worth acting on.
 
+The report also carries the compiled table (``composed``): which layer each
+final d100 span came from (common -> biome -> module) and which numbers a
+module's own rows took over.
+
 What it does not promise: that the prose is any good, that the encounters are
 fair, or that the module is fun.  It proves the deterministic path is wired.
 """
@@ -112,6 +116,8 @@ def _report(
             ),
         },
         "table": choice.record(),
+        # 合成后的最终表：作者要看到自己那几行挤掉了哪一格、剩下哪些格来自哪一层。
+        "composed": choice.composition.record() if choice.composition else None,
         "rolled": leg.rolled,
         "triggered": leg.triggered,
         "halt": leg.halt,

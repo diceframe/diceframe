@@ -4,7 +4,8 @@
 2. **行不能写时钟。** ``advance_time`` 会绕过到期结算；时长走 ``minutes``，
    而且要到 resume 时才结算，不在停点结算。
 3. **行只能写 `road.*` 事实。** 否则一行内容就能改 `actor:<uid>.location`。
-4. **表要铺满抽骰空间，且每格有无条件兜底。** 少一格不是"路上没事"，是内容漏了。
+4. **单层可以不满；合成后的表要铺满抽骰空间，且每格有无条件兜底。** 少一格不是
+   "路上没事"，是内容漏了——但那一格可以由下层（内核 default / 地形 / 模组）来填。
 """
 
 from __future__ import annotations
@@ -67,9 +68,12 @@ def _two_rows(**first: object) -> EncounterTable:
 # coverage and shape
 # ----------------------------------------------------------------------
 
-def test_rows_must_cover_the_whole_d100() -> None:
-    with pytest.raises(EventTableError, match="uncovered"):
-        _table([_row((1, 99))])
+def test_a_single_layer_may_leave_rolls_for_a_lower_layer() -> None:
+    """一层只写自己的格：1–99 只写一行是合法的，空白留给合成时的下层填。"""
+
+    table = _table([_row((1, 99))])
+
+    assert [row.id for row in table.rows("forest", "1-4")] == ["some_event"]
 
 
 def test_rows_must_not_overlap() -> None:
@@ -187,9 +191,26 @@ def shipped(bundle):
 
 
 def test_the_shipped_table_covers_every_roll(shipped) -> None:
-    rows = shipped.rows("forest", "1-4")
-    covered = [roll for row in rows for roll in range(row.low, row.high + 1)]
-    assert sorted(covered) == list(range(1, 101))
+    """单层（default / forest）可以不满，合成后的表必须铺满 1–100。"""
+
+    from src.rulesets.dnd2024.encounters.composition import compose_journey_table
+
+    for environment in ("default", "forest"):
+        table = compose_journey_table(environment=environment, builtin=shipped).table
+        rows = table.rows(environment, "1-4")
+        covered = [roll for row in rows for roll in range(row.low, row.high + 1)]
+        assert sorted(covered) == list(range(1, 101)), environment
+
+
+def test_the_shipped_forest_is_a_layer_on_top_of_the_common_one(shipped) -> None:
+    """forest 只写林地特有的行；渡口、神社、商队、绞架这些通用格来自 default。"""
+
+    forest = {row.id for row in shipped.rows("forest", "1-4")}
+    default = {row.id for row in shipped.rows("default", "1-4")}
+
+    assert {"deer_crossing", "brown_bear_territory", "charcoal_burners"} <= forest
+    assert {"ford_washed_out", "roadside_shrine", "merchant_caravan", "crossroads_gallows"} <= default
+    assert not (forest & default)
 
 
 def test_the_shipped_rows_keep_their_sentence_and_their_absence(
@@ -197,7 +218,7 @@ def test_the_shipped_rows_keep_their_sentence_and_their_absence(
 ) -> None:
     """两种行都要在：有人物的，和只有一句话的。少一种就是把场景又变回遭遇。"""
 
-    rows = shipped.rows("forest", "1-4")
+    rows = shipped.rows("forest", "1-4") + shipped.rows("default", "1-4")
     assert any(row.present for row in rows), "no row may bring anyone"
     assert any(not row.present for row in rows), "every row brings someone"
 
@@ -206,19 +227,25 @@ def test_every_shipped_creature_exists_in_the_catalog(bundle, shipped) -> None:
     """掷到一个目录里没有的名字，是这张表坏了，不是这一场没有敌人。"""
 
     catalog = monster_records(bundle)
-    for row in shipped.rows("forest", "1-4"):
-        for being in row.present:
-            assert being.creature in catalog, (row.id, being.creature)
+    for environment in ("default", "forest"):
+        for row in shipped.rows(environment, "1-4"):
+            for being in row.present:
+                assert being.creature in catalog, (row.id, being.creature)
 
 
 def test_every_shipped_row_writes_only_road_facts(shipped) -> None:
-    for row in shipped.rows("forest", "1-4"):
-        for op in row.ops:
-            assert str(op["key"]).startswith("road."), row.event_id
+    for environment in ("default", "forest"):
+        for row in shipped.rows(environment, "1-4"):
+            for op in row.ops:
+                assert str(op["key"]).startswith("road."), row.event_id
 
 
 def test_shipped_event_ids_are_unique(shipped) -> None:
-    ids = [row.event_id for row in shipped.rows("forest", "1-4")]
+    ids = [
+        row.event_id
+        for environment in ("default", "forest")
+        for row in shipped.rows(environment, "1-4")
+    ]
     assert len(ids) == len(set(ids))
 
 

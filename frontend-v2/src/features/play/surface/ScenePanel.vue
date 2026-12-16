@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import type { MapData, SceneGalleryItem } from '@/api/types'
+import type { MapData, RulesetGameplayScene, SceneGalleryItem } from '@/api/types'
 import { errorMessage } from '@/api/client'
 import { fetchTacticalScenes, type TacticalSceneProjection } from '@/api/tacticalScene'
 import { fetchGeneratedImages, useGeneratedImageAsMapBackground } from '@/api/generatedImages'
@@ -11,14 +11,27 @@ import Modal from '@/components/ui/Modal.vue'
 import MapGraph from '@/components/play/MapGraph.vue'
 import SceneImageBlock from '@/components/play/SceneImageBlock.vue'
 import TravelPanel from '@/components/play/TravelPanel.vue'
+import SceneCard from './SceneCard.vue'
 import { scenePanelCopy } from './copy'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   gameKey: string
   map?: MapData | null
   currentScene?: string
   isGm?: boolean
-}>()
+  /** 停点开放场景（gameplay.scene，服务端已按视角裁剪）；没有就不渲染卡片。 */
+  scene?: RulesetGameplayScene | null
+  sceneVersion?: number
+  encounterPending?: boolean
+  runId?: string
+  players?: Array<{ user_id: string; character_name?: string }>
+}>(), {
+  scene: null,
+  sceneVersion: 0,
+  encounterPending: false,
+  runId: '',
+  players: () => [],
+})
 const emit = defineEmits<{
   close: []
   'open-map': []
@@ -26,6 +39,9 @@ const emit = defineEmits<{
   'open-board': [sceneId: string]
   'background-saved': []
   'lore-click': [name: string]
+  'scene-started': []
+  'scene-requested': []
+  'scene-resumed': []
 }>()
 
 const { locale, t } = useLocale()
@@ -142,6 +158,20 @@ async function applyAsBackground(item: SceneGalleryItem) {
           <button type="button" data-testid="scene-panel-open-large" @click="emit('open-map')">{{ copy.openLarge }}</button>
           <button v-if="isGm" type="button" data-testid="scene-panel-background" @click="emit('open-background')">{{ copy.background }}</button>
         </div>
+        <SceneCard
+          v-if="scene"
+          :game-key="gameKey"
+          :scene="scene"
+          :is-gm="isGm"
+          :locations="mapLocations"
+          :players="players"
+          :run-id="runId"
+          :state-version="sceneVersion"
+          :encounter-pending="encounterPending"
+          @started="emit('scene-started')"
+          @requested="emit('scene-requested')"
+          @resumed="emit('scene-resumed')"
+        />
         <TravelPanel
           v-if="gameKey && mapLocations.length"
           :game-key="gameKey"

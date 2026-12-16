@@ -650,6 +650,9 @@ class CombatViewMixin:
             "hp": int(resources.get("hp", 0) or 0),
             "max_hp": int(resources.get("max_hp", 0) or 0),
             "temp_hp": int(resources.get("temp_hp", 0) or 0),
+            # S0-F34d：Hit Point Dice 剩余数与骰型是角色卡事实，战斗内消费
+            # （声明式命中选项的 Hit Die 治疗）与视图都要读同一份投影。
+            "hit_dice": deepcopy(resources.get("hit_dice") or {}),
             "armor_class": int(character.get("derived", {}).get("armor_class", 10) or 10),
             # 护甲力量惩罚已经由 ``derive_speed`` 扣过一次。战斗侧若在这里
             # 再减一遍 ``armor_training.speed_penalty``，角色卡与战斗就会报出
@@ -1272,7 +1275,7 @@ class CombatViewMixin:
             "build": actor.get("build") or {},
             "features": features,
             "abilities": actor.get("abilities") or {},
-            "resources": {"class": class_state},
+            "resources": {"class": class_state, "hit_dice": deepcopy(actor.get("hit_dice") or {})},
             "spellcasting": {"class": {
                 "slots_current": actor.get("slots") or {},
                 "slots_max": actor.get("slots_max") or {},

@@ -74,10 +74,11 @@ from src.rulesets.dnd2024.exploration.event_tables import (
     roll_leg_for_instance,
 )
 from src.rulesets.dnd2024.exploration.halted import validate_halt
+from src.rulesets.dnd2024.exploration.scene_lifecycle import (
+    TRAVEL_RESUME_INTENT_TYPE, apply_travel_resumed, ensure_not_halted, resume_travel, validate_resume)
 from src.rulesets.dnd2024.exploration.journey import (
     TRAVEL_INTENT_TYPE,
     LegRoll,
-    TravelContext,
     TravelPlan,
     TravelRefusal,
     resolve_travel,
@@ -107,7 +108,7 @@ from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch
 
 EXPLORATION_INTENT_TYPES = frozenset({
     "exploration.cast_spell", "exploration.activate_item", "exploration.roll_treasure",
-    TRAVEL_INTENT_TYPE,
+    TRAVEL_INTENT_TYPE, TRAVEL_RESUME_INTENT_TYPE,
 })
 
 _ITEM_EVENT_FIELDS = {
@@ -503,14 +504,16 @@ class Dnd2024ExplorationEngine:
                 f"state version conflict: expected {expected}, current {state.get('version')}"
             )
         if state["combat"].get("status") == "active":
-            action = (
-                "treasure rolling"
-                if intent.get("type") == "exploration.roll_treasure"
-                else "exploration casting"
-            )
+            action = {
+                "exploration.roll_treasure": "treasure rolling", TRAVEL_INTENT_TYPE: "travel",
+                TRAVEL_RESUME_INTENT_TYPE: "resuming a journey"}.get(str(intent.get("type") or ""), "exploration casting")
             raise ExplorationIntentError(f"{action} requires no active combat")
         if str(intent.get("type") or "") == "exploration.roll_treasure":
             self._validate_roll_treasure(instance, intent)
+            return
+        if str(intent.get("type") or "") == TRAVEL_RESUME_INTENT_TYPE:
+            if problem := validate_resume(instance, intent, travel_context(self.travel)):
+                raise ExplorationIntentError(problem)
             return
         travelling = str(intent.get("type") or "") == TRAVEL_INTENT_TYPE
         actor_id = str(intent.get("actor_id") or "")
@@ -622,11 +625,6 @@ class Dnd2024ExplorationEngine:
             if effect.get("target_scope") == "self" and targets != [actor_id]:
                 raise ExplorationIntentError("this spell can only target the caster")
 
-    def _travel_context(self) -> TravelContext | None:
-        """The injected mapping as a context, or ``None`` when unusable."""
-
-        return travel_context(self.travel)
-
     def _validate_travel(self, instance: Any, intent: dict[str, Any]) -> None:
         """A walk is validated by costing it: there is no cheaper proof.
 
@@ -636,23 +634,19 @@ class Dnd2024ExplorationEngine:
         """
 
         try:
-            resolve_travel(instance, intent, self._travel_context())
+            ensure_not_halted(instance)
+            resolve_travel(instance, intent, travel_context(self.travel))
         except TravelRefusal as exc:
             raise ExplorationIntentError(str(exc)) from None
 
     def _roll_leg(self, instance: Any, plan: TravelPlan, rng: Any) -> LegRoll:
         """Ask the encounter gate once per segment, before anything is written.
 
-        The party's pulse is read at departure and reused for the whole walk:
-        travel is atomic, so there is no mid-journey settlement point that
-        could change it (§6.2).  Which table answers, and in which landscape,
-        is decided by the same selector a preview uses.
+        The party's pulse is read at departure and reused for the whole walk,
+        which is atomic; the same selector picks the table a preview uses.
         """
 
-        return roll_leg_for_instance(
-            instance, plan, rng,
-            bundle=self.bundle, content=self.content, travel=self.travel,
-        )
+        return roll_leg_for_instance(instance, plan, rng, bundle=self.bundle, content=self.content, travel=self.travel)
 
     def _validate_roll_treasure(self, instance: Any, intent: dict[str, Any]) -> None:
         """Rolling a treasure table is a GM settlement action, never a combat intent."""
@@ -857,12 +851,14 @@ class Dnd2024ExplorationEngine:
                     intent, intent_id, expected, events, "exploration.roll_treasure",
                 ),
             }
+        if str(intent.get("type") or "") == TRAVEL_RESUME_INTENT_TYPE:
+            return resume_travel(instance, intent, travel_context(self.travel), rng, self._roll_leg, self._batch)
         actor_id = _canonical_actor_id(intent["actor_id"])
         if str(intent.get("type") or "") == TRAVEL_INTENT_TYPE:
             expected = int(intent["expected_version"])
             intent_id = str(intent.get("intent_id") or "")
             try:
-                plan = resolve_travel(instance, intent, self._travel_context())
+                plan = resolve_travel(instance, intent, travel_context(self.travel))
                 # 选表失败（地图指的表不存在 / 环境对不上）也是"这一程走不了"，
                 # 不该让面板收到 500：它和"没有路"是同一类拒绝。
                 leg = self._roll_leg(instance, plan, rng)
@@ -1209,6 +1205,9 @@ class Dnd2024ExplorationEngine:
         event_type = str(event["type"])
         if event_type in {"intent.submitted", "dnd2024.spell.cast", "dnd2024.spell.narrative"}:
             return
+        if event_type == "dnd2024.travel.resumed":
+            apply_travel_resumed(snapshot, event)
+            return
         if event_type == "dnd2024.travel.completed":
             self._apply_travel(snapshot, event)
             return
@@ -1428,9 +1427,9 @@ class Dnd2024ExplorationEngine:
         # 一次停走只有一种形状。随机遭遇与预设遭遇都走这里，二者都不再各带
         # 一份"判定记录"，所以这里没有第二个分支要互斥。
         halt = validate_halt(
-            event.get("halt"), limit=int(event.get("minutes", 0) or 0),
-            route=event.get("route") or (),
-        )
+            event.get("halt"), limit=int(event.get("minutes", 0) or 0), route=event.get("route") or (),
+            transport=event.get("transport"), pace=event.get("pace"),
+            scene_minutes=event["scene_minutes"] if "scene_minutes" in event else None)
         if halt is not None:
             journey["halt"] = halt
         # 停点欠下的场景时间。停的那一刻不结算（时钟只走到事发那一分钟），

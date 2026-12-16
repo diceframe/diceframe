@@ -161,14 +161,18 @@ def test_a_module_event_table_is_a_catalog_kind(tmp_path: Path) -> None:
     assert record["environments"]["coastal_road"]["1-4"][1]["minutes"] == 120
 
 
-def test_a_table_that_does_not_cover_d100_is_refused(tmp_path: Path) -> None:
-    holes = _table(rows=[{"roll": [1, 50], "id": "quiet_road", "premise": "Empty."}])
+def test_a_module_table_may_leave_rolls_to_the_common_layer(tmp_path: Path) -> None:
+    """单层可以不满：1–50 留给内核 default 层填，不报错。"""
 
-    with pytest.raises(CatalogLoadError) as caught:
-        _catalog(tmp_path, holes)
+    partial = _table(rows=[{"roll": [1, 50], "id": "quiet_road", "premise": "Empty."}])
 
-    # 覆盖规则只有一份：错误来自 EncounterTable 自己的那一句。
-    assert "uncovered" in str(caught.value)
+    catalogue = _catalog(tmp_path, partial)
+
+    record = catalogue.sources()[0].lookup("event_table", "harbor_road_events")
+    assert record is not None
+    assert record["environments"]["coastal_road"]["1-4"] == [
+        {"roll": [1, 50], "id": "quiet_road", "premise": "Empty."}
+    ]
 
 
 def test_a_row_may_not_name_something_outside_the_road(tmp_path: Path) -> None:
@@ -235,7 +239,11 @@ def test_no_claim_uses_the_builtin_table() -> None:
 
     assert choice.builtin is True
     assert choice.table is not None
-    assert "forest" in choice.table.environments
+    # 不写 journey 落在 common 层（default 环境）。
+    assert "default" in choice.table.environments
+    assert choice.environment == "default"
+    assert choice.composition is not None
+    assert choice.composition.layers == ("common",)
 
 
 def test_a_declared_table_wins_over_the_builtin(tmp_path: Path) -> None:
@@ -327,6 +335,69 @@ def test_a_bare_ref_resolves_in_the_owning_module_only(tmp_path: Path) -> None:
     assert choice.source == SOURCE
 
 
+def test_a_partial_module_table_is_filled_by_the_common_layer(tmp_path: Path) -> None:
+    """模组只写几行特色行，其余格由内核 default 层填。"""
+
+    record = _table(rows=[
+        {"roll": [1, 10], "id": "coastal_harbor_gull", "premise": "Gulls lift inland."},
+    ])
+    content = _content(tmp_path, record)
+
+    choice = choose_event_table(
+        RUNTIME.load_bundle("en"),
+        travel_context(_travel(environment="coastal_road", ref="event_table:harbor_road_events")),
+        content,
+    )
+
+    assert choice.table is not None
+    assert choice.table.row_for("coastal_road", "1-4", 5).id == "coastal_harbor_gull"
+    # 50 落内核 common 层（45–62 一格），不是"这一格没人写"。
+    assert choice.table.row_for("coastal_road", "1-4", 50).id == "abandoned_camp"
+    assert choice.composition is not None
+    assert choice.composition.layers == ("common", "module")
+
+
+def test_a_module_row_takes_over_the_common_slot_it_names(tmp_path: Path) -> None:
+    record = _table(rows=[
+        {"roll": [1, 10], "id": "coastal_harbor_gull", "premise": "Gulls lift inland."},
+    ])
+    content = _content(tmp_path, record)
+
+    choice = choose_event_table(
+        RUNTIME.load_bundle("en"),
+        travel_context(_travel(environment="coastal_road", ref="event_table:harbor_road_events")),
+        content,
+    )
+
+    composed = choice.composition
+    assert composed is not None
+    rows = [(row.low, row.high, row.id, row.layer) for row in composed.rows]
+    assert (1, 10, "coastal_harbor_gull", "module") in rows
+    # 被模组挤掉 1–10 之后，common 的 1–22 行只剩 11–22。
+    assert (11, 22, "distant_smoke", "common") in rows
+    assert not any(row_id == "distant_smoke" and low <= 10 for low, _high, row_id, _layer in rows)
+
+
+def test_a_module_tier_the_stack_cannot_cover_is_refused(tmp_path: Path) -> None:
+    """模组声明内核没有的一档却只写了几行：合成后不满，这一程走不了。"""
+
+    record = _table(tiers=("1-4", "5-10"))
+    record["environments"]["coastal_road"]["5-10"] = [
+        {"roll": [1, 10], "id": "high_road_only", "premise": "A troll on the bridge."},
+    ]
+    content = _content(tmp_path, record)
+
+    with pytest.raises(TravelRefusal) as caught:
+        choose_event_table(
+            RUNTIME.load_bundle("en"),
+            travel_context(_travel(environment="coastal_road", ref="event_table:harbor_road_events")),
+            content,
+        )
+
+    assert caught.value.code == "event_table_incomplete"
+    assert "uncovered" in str(caught.value)
+
+
 # ---------------------------------------------------------------------------
 # 3. 预演：同一 seed 同结果，不写任何东西
 # ---------------------------------------------------------------------------
@@ -370,6 +441,26 @@ def test_a_different_seed_changes_the_dice_not_the_road(tmp_path: Path) -> None:
     assert first["route"]["minutes"] == second["route"]["minutes"]
     assert first["route"]["surfaces"] == second["route"]["surfaces"]
     assert first["table"] == second["table"]
+
+
+def test_the_preview_prints_the_compiled_table_with_its_layers(tmp_path: Path) -> None:
+    record = _table(rows=[
+        {"roll": [1, 10], "id": "coastal_harbor_gull", "premise": "Gulls lift inland."},
+    ])
+    report = _preview(
+        _instance(3),
+        _travel(environment="coastal_road", ref="event_table:harbor_road_events"),
+        seed=0, tmp_path=tmp_path, record=record,
+    )
+
+    assert report["ok"] is True
+    composed = report["composed"]
+    assert composed["environment"] == "coastal_road"
+    assert composed["layers"] == ["common", "module"]
+    assert {
+        "tier": "1-4", "roll": [1, 10], "id": "coastal_harbor_gull", "layer": "module",
+    } in composed["rows"]
+    assert report["table"]["layers"] == ["common", "module"]
 
 
 def test_the_preview_names_the_table_it_actually_used(tmp_path: Path) -> None:

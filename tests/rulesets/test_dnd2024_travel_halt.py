@@ -181,12 +181,29 @@ def _stopped(instance):
 
 
 def _walk_on(instance, destination: str, intent_id: str, version: int, rng):
-    """Walk again, the way a resume arrives: a fresh intent at the new version."""
+    """Walk again as a fresh intent at the new version (only valid with no halt)."""
 
     return ruleset_travel.commit_travel(
         instance, RUNTIME,
         _intent(destination, intent_id=intent_id, expected_version=version),
         rng, {"network": _line(), "markers": {}},
+    )
+
+
+def _resume_on(instance, destination: str | None = None):
+    """Leave the open scene the way the GM does: one explicit ``travel.resume``."""
+
+    intent = {
+        "intent_id": "travel-resume-2",
+        "type": "travel.resume",
+        "submitted_by": "gm",
+        "actor_id": "player:u1",
+        "expected_version": 1,
+    }
+    if destination is not None:
+        intent["destination"] = destination
+    return ruleset_travel.commit_resume(
+        instance, RUNTIME, intent, _Quiet(), {"network": _line(), "markers": {}},
     )
 
 
@@ -217,12 +234,12 @@ def test_the_next_walk_charges_the_scene_the_halt_left_open() -> None:
     instance = _instance("u1")
     _stopped(instance)
 
-    resumed = _walk_on(instance, "mill", "travel-2", 1, _Quiet())
+    resumed = _resume_on(instance)
 
     assert resumed["ok"], resumed
     # 走路本身还是 12 − 4.5 = 7.5 英里 = 150 分钟，没有把场景时间摊进来。
     assert int(resumed["travel"]["minutes"]) == 150
-    assert int(resumed["scene_settled"]) == 240
+    assert int(resumed["travel"]["scene_minutes"]) == 240
     assert _clock(instance) == 150 + 240 + 150
     # 账已结清：新快照不欠任何人时间。
     assert ruleset_runtime.state(instance)["journey"]["scene_minutes"] == 0
@@ -245,7 +262,7 @@ def test_the_scene_time_moves_the_hour_the_next_walk_departs() -> None:
     assert stopped["journey"]["halt"]["remaining_minutes"] == 60
     assert _clock(instance) == 1430
 
-    resumed = _walk_on(instance, "mill", "travel-2", 1, _Quiet())
+    resumed = _resume_on(instance)
 
     assert resumed["ok"], resumed
     # 03:50 动身，走 60 分钟，一段：没有第二个旅行日可言。
@@ -253,23 +270,49 @@ def test_the_scene_time_moves_the_hour_the_next_walk_departs() -> None:
     assert _clock(instance) == 1430 + 240 + 60
 
 
+def test_the_scene_debt_is_counted_once_when_the_walk_crosses_midnight() -> None:
+    """欠下的 240 分钟只算一次：出发钟点 = 停点钟点 + 场景时间。
+
+    停点 19:10、欠 240 → 23:10 动身，再走 60 分钟跨过午夜 = 两段。若把债务在
+    ``travel_context`` 与续走规划里各加一次，出发会变成 03:10，同样的路只剩
+    一段，跨午夜的骰子也少掷一次。
+    """
+
+    instance = _instance("u1")
+    _set_clock(instance, 910)  # 15:10 出发，段 0 内 240 分处 = 19:10 停在涉水点
+    stopped = _walk(instance, "mill", _Scripted([0.0, 0.8], d100=[80]))
+    assert stopped["ok"], stopped
+    assert _clock(instance) == 1150
+    assert stopped["journey"]["halt"]["remaining_minutes"] == 60
+
+    resumed = _resume_on(instance)
+
+    assert resumed["ok"], resumed
+    assert int(resumed["journey"]["segments"]) == 2
+    assert _clock(instance) == 1150 + 240 + 60
+
+
 def test_a_settled_scene_is_not_charged_again() -> None:
     """下一程不继承上一程的账：``scene_minutes`` 随快照整份替换，不是累加。"""
 
     instance = _instance("u1")
     _stopped(instance)
-    assert _walk_on(instance, "mill", "travel-2", 1, _Quiet())["ok"]
+    assert _resume_on(instance)["ok"]
 
     back = _walk_on(instance, "pier", "travel-3", 2, _Quiet())
 
     assert back["ok"], back
     assert int(back["scene_settled"]) == 0
     # 补扣过一次的 240 没有再出现：只剩 mill→pier 的 300 分钟行军。
-    assert _clock(instance) == 540 + 300
+    assert _clock(instance) == 150 + 240 + 150 + 300
 
 
-def test_a_replayed_walk_does_not_charge_the_scene_twice() -> None:
-    """同一次意图重放走不到扣费那一步：第一次已经动过时钟了。"""
+def test_a_repeated_walk_does_not_charge_the_scene_twice() -> None:
+    """停点未关时普通旅行被拒，也不替任何旧意图补扣场景时间。
+
+    场景时间的唯一出口是显式续走；再投一次普通旅行拿到的是
+    ``journey_halted``，时钟与欠账都留在原地。
+    """
 
     instance = _instance("u1")
     _stopped(instance)
@@ -279,7 +322,7 @@ def test_a_replayed_walk_does_not_charge_the_scene_twice() -> None:
         {"network": _line(), "markers": {}},
     )
 
-    assert again.get("replayed") is True, again
+    assert again["ok"] is False and again["code"] == "journey_halted"
     assert _clock(instance) == 150
     assert ruleset_runtime.state(instance)["journey"]["scene_minutes"] == 240
 
@@ -469,6 +512,9 @@ def test_the_halt_lands_in_the_replayed_state() -> None:
         "night", "status",
     }
     assert halt["scene"]["status"] == "open"
-    assert halt["scene"]["terrain"] == "forest"
+    # 合成路表里 ``default`` 是公共层：``_walk`` 没指定环境，森林层在 100 点
+    # 没有自己的行，落到公共层的 ``crossroads_gallows``；地形记的是实际掷出行
+    # 的那张表。
+    assert halt["scene"]["terrain"] == "default"
     # 02:30 落在夜间（06:00 之前），掷出的天色必须跟着停点落到投影里。
     assert halt["scene"]["night"] is True

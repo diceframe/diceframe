@@ -1849,6 +1849,60 @@ export interface RulesetEncounterPreview extends JsonObject {
   difficulty?: string
 }
 
+/** 开放场景里公开的在场者：呈现名 + 数量，不含 stat block。 */
+export interface RulesetScenePresentLine {
+  creature_id: string
+  count: number
+  name: string
+}
+
+/** 一条阵容摘要（名字 / 挑战等级 / 数量）；挑战等级只给 GM。 */
+export interface RulesetSceneRosterLine {
+  name: string
+  cr: string
+  count: number
+}
+
+/**
+ * `preview_roster(...).as_dict()` 的原样投影（S10 决策 C）：
+ * 卡片不自算 XP、阈值或难度词。`present` 为空时整块为 `null`；
+ * `unpriced` 非空表示无法定价，`difficulty` 为空字符串而不是「便宜」。
+ */
+export interface RulesetGameplaySceneDifficulty {
+  source: string
+  declared_difficulty: string
+  difficulty: string
+  xp: number
+  thresholds: Record<string, number>
+  blocked: boolean
+  reasons: string[]
+  unpriced: string[]
+  roster: RulesetSceneRosterLine[]
+}
+
+/**
+ * `gameplay.scene`：停点开放场景的只读投影（S10 §4.4）。
+ * 服务端按视角裁剪：玩家视图没有 `title` / `roster` / `enemies` / `difficulty`。
+ */
+export interface RulesetGameplayScene {
+  occurrence_id: string
+  source: string
+  id: string
+  premise: string
+  status: 'open' | string
+  present: RulesetScenePresentLine[]
+  at_ref: string
+  at: number
+  remaining_minutes: number
+  destination: string
+  edge?: { from?: string; to?: string; walked_miles?: number; walked_minutes?: number } | null
+  /** GM-only：staged 阵容的标题（“2 × Wolf”）。 */
+  title?: string
+  roster?: RulesetSceneRosterLine[]
+  enemies?: RulesetTemporaryEncounterEnemy[]
+  difficulty?: RulesetGameplaySceneDifficulty | null
+}
+
 export interface RulesetTemporaryEncounterAttack extends JsonObject {
   id?: string
   name?: string
@@ -2107,9 +2161,18 @@ export interface RulesetGameplayView {
     confidence?: number
     ready_player_ids?: string[]
     readiness?: RulesetEncounterReadiness
+    /** GM 视图：叙事提案算好的阵容标题 / 摘要 / 价格；玩家视图不带。 */
+    title?: string
+    roster?: RulesetSceneRosterLine[]
+    difficulty?: RulesetGameplaySceneDifficulty | null
     /** GM 视图：服务端掷定并校验过的内联阵容；玩家视图不带此字段。 */
     enemies?: RulesetTemporaryEncounterEnemy[]
   } | null
+  /**
+   * 停点开放场景的只读卡片投影（S10 §4.4）。没有开放场景（或无可续旅程）
+   * 时为 `null`；GM 多出 `title` / `roster` / `enemies` / `difficulty`。
+   */
+  scene?: RulesetGameplayScene | null
   recent_combat_events?: RulesetCombatEvent[]
   director?: { context?: JsonObject; proposal?: RulesetDirectorProposal }
   campaign?: RulesetCampaignView

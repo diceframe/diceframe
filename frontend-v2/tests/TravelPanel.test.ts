@@ -100,6 +100,19 @@ describe('TravelPanel', () => {
     expect(wrapper.text()).toBe('')
   })
 
+  it('停点存在（journey_halted）时整块隐藏，不再提供注定被拒的普通旅行', async () => {
+    mocks.travelOptions.mockResolvedValue({
+      ok: false, code: 'journey_halted', error_code: 'journey_halted',
+      destinations: [], unreachable: [], request: null,
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('.travel-panel').exists()).toBe(false)
+    expect(mocks.requestTravel).not.toHaveBeenCalled()
+  })
+
   it('支持旅程的地图照常显示，不会因为可选隐藏而整块消失', async () => {
     const wrapper = mountPanel({ hideWhenUnavailable: true })
     await flushPromises()

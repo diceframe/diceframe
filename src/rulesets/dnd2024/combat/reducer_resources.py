@@ -523,6 +523,45 @@ def _reduce_free_cast_spent(
         raise EventBatchError(str(exc)) from exc
 
 
+def _reduce_hit_die_spent(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """Spend one canonical Hit Point Die in combat (S0-F34d hit-choice heal).
+
+    The count check makes a replay or a forged event fail closed: the batch's
+    ``before_count`` must be the live count, and one event spends exactly one
+    die.  Anything else raises and ``apply_batch`` rolls the whole batch back.
+    """
+
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind not in {"player", "companion"}:
+        raise EventBatchError("only player/companion Hit Point Dice are canonical")
+    resources = canonical_actor_character(snapshot, kind, raw_id)["resources"]
+    hit_dice = resources.get("hit_dice")
+    if not isinstance(hit_dice, dict):
+        raise EventBatchError("character hit dice are missing")
+    die = str(event.get("die") or "")
+    if die not in hit_dice:
+        raise EventBatchError(f"character has no {die} Hit Point Die")
+    current = int(hit_dice[die] or 0)
+    before = event.get("before_count")
+    after = event.get("after_count")
+    if isinstance(before, bool) or not isinstance(before, int) or before != current:
+        raise EventBatchError("Hit Point Die count does not match the spend")
+    if isinstance(after, bool) or not isinstance(after, int) or after != before - 1 or after < 0:
+        raise EventBatchError("a Hit Point Die spend must consume exactly one die")
+    roll = event.get("roll")
+    sides = int(die[1:]) if die[:1] == "d" and die[1:].isdigit() else 0
+    if (
+        isinstance(roll, bool)
+        or not isinstance(roll, int)
+        or sides <= 0
+        or not 1 <= roll <= sides
+    ):
+        raise EventBatchError("Hit Point Die roll is invalid")
+    hit_dice[die] = after
+
+
 def _reduce_pact_weapon_bound(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -584,4 +623,5 @@ RESOURCE_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.spell.font_slot_created": _reduce_font_slot_created,
     "dnd2024.feat_spell.free_cast_spent": _reduce_feat_spell_free_cast_spent,
     "dnd2024.free_cast.spent": _reduce_free_cast_spent,
+    "dnd2024.hit_die.spent": _reduce_hit_die_spent,
 }

@@ -57,7 +57,7 @@ from src.rulesets.dnd2024.content.provider import (
     adventure_local_records,
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
-from src.rulesets.dnd2024.encounters import EncounterPricing
+from src.rulesets.dnd2024.encounters import EncounterPricing, scene_card
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
@@ -1545,8 +1545,9 @@ class Dnd2024Runtime:
         view = combat_engine.gameplay_view(
             instance, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
         )
-        request = ruleset_runtime.read_state(instance).get("encounter_request")
-        if isinstance(request, dict):
+        state = ruleset_runtime.read_state(instance)
+        view["scene"] = scene_card(state, instance=instance, bundle=bundle, is_gm=viewer_is_gm)
+        if isinstance(request := state.get("encounter_request"), dict):
             projected_request = deepcopy(request)
             required_ids = required_encounter_player_ids(instance)
             ready_ids = {
@@ -1589,8 +1590,8 @@ class Dnd2024Runtime:
             view.pop("encounter_presets", None)
             # 阵容是 stat block；身份 ``wilderness:12:2`` 是元信息（掷表来的、第 2 个选项）。
             if isinstance(view.get("encounter_request"), dict):
-                view["encounter_request"].pop("enemies", None)
-                view["encounter_request"].pop("encounter_instance_id", None)
+                for key in ("enemies", "roster", "difficulty", "encounter_instance_id"):
+                    view["encounter_request"].pop(key, None)
         director = self.director_proposal(instance, campaign)
         # Gameplay clients need the recommendation, not the Director's
         # bounded copy of every player action. Full context stays LLM-only.

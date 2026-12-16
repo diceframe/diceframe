@@ -67,6 +67,7 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .readiness import required_encounter_player_ids
+from .hit_choices import HIT_CHOICE_DECISION
 from .triggered_spells import HIT_SPELL_DECISION, hit_spell_decision
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .visibility import public_pending_decisions
@@ -101,6 +102,10 @@ class CombatAvailabilityMixin:
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
         ) -> dict[str, Any] | None: ...
         def _automatic_hit_spell(self, instance, combat, decision, version): ...
+        def _automatic_hit_choice(
+            self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+            version: int,
+        ) -> dict[str, Any] | None: ...
         def _available_attacks(self, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _available_spells(
             self, instance: Any, actor: dict[str, Any], economy: dict[str, Any],
@@ -1188,6 +1193,8 @@ class CombatAvailabilityMixin:
             decision = pending[0]
             if decision.get("kind") == HIT_SPELL_DECISION:
                 return self._automatic_hit_spell(instance, combat, decision, version)
+            if decision.get("kind") == HIT_CHOICE_DECISION:
+                return self._automatic_hit_choice(instance, combat, decision, version)
             if decision.get("kind") == HIT_REACTION_DECISION:
                 return self._automatic_hit_reaction(instance, combat, decision, version)
             if decision.get("kind") == CHECK_WINDOW_DECISION:

@@ -3238,22 +3238,17 @@ class WebAPI:
             lambda i: road_scenes_for_save(i, self._adventure_runtime_dependencies.resolve_binding),
             self._game_domain.after_time_step, self._game_domain.plan_camp_rests)
 
-    async def ruleset_travel_options(
-        self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal",
-    ) -> dict[str, Any]:
-        return await ruleset_travel.options_live(
-            self._travel_dependencies, game_key, uid, is_gm, transport=transport, pace=pace)
+    async def ruleset_travel_options(self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal") -> dict[str, Any]:
+        return await ruleset_travel.options_live(self._travel_dependencies, game_key, uid, is_gm, transport=transport, pace=pace)
 
-    async def ruleset_travel_request(
-        self, game_key: str, uid: str, is_gm: bool, body: dict[str, Any],
-    ) -> dict[str, Any]:
-        return await ruleset_travel.request_live(
-            self._travel_dependencies, game_key, uid, is_gm, body)
+    async def ruleset_travel_request(self, game_key: str, uid: str, is_gm: bool, body: dict[str, Any]) -> dict[str, Any]:
+        return await ruleset_travel.request_live(self._travel_dependencies, game_key, uid, is_gm, body)
 
-    async def ruleset_travel_decide(
-        self, game_key: str, uid: str, body: dict[str, Any],
-    ) -> dict[str, Any]:
+    async def ruleset_travel_decide(self, game_key: str, uid: str, body: dict[str, Any]) -> dict[str, Any]:
         return await ruleset_travel.decide_live(self._travel_dependencies, game_key, body)
+
+    async def ruleset_travel_resume(self, game_key: str, uid: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await ruleset_travel.resume_live(self._travel_dependencies, game_key, uid, body)
 
     async def ruleset_available_actions(
         self, game_key: str, requester_id: str, requester_is_gm: bool = False,

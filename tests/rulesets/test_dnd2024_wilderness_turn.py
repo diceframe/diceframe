@@ -207,6 +207,26 @@ def test_the_request_carries_a_verified_roster(bundle) -> None:
     assert payload["encounter_instance_id"] == "wilderness:3:1"
 
 
+def test_the_request_carries_the_price_the_proposal_worked_out(bundle) -> None:
+    """卡片/准备界面读的是请求里的价格，不是第二条定价路径。"""
+
+    catalog = monster_records(bundle)
+    wolf = dict(catalog["wolf"])
+    wolf["id"] = "wolf-1"
+    wolf["profile_id"] = "wolf"
+    proposal = {
+        "enemies": [wolf],
+        "encounter_instance_id": "wilderness:3:1",
+        "title": "1 × Wolf",
+        "roster": [{"name": "Wolf", "cr": "1/4", "count": 1}],
+        "difficulty": {"blocked": True, "reasons": ["over budget"]},
+    }
+    payload = request_enemies(proposal, "")
+    assert payload["title"] == "1 × Wolf"
+    assert payload["roster"] == [{"name": "Wolf", "cr": "1/4", "count": 1}]
+    assert payload["difficulty"] == {"blocked": True, "reasons": ["over budget"]}
+
+
 def test_a_preset_request_does_not_also_carry_a_roster(bundle) -> None:
     catalog = monster_records(bundle)
     wolf = dict(catalog["wolf"])

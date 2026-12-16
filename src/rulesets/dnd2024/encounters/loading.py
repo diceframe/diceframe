@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .budget import EncounterBudget, EncounterBudgetError
+from .composition import compose_journey_table
 from .events import EVENT_TABLE_KIND, EncounterTable
 
 
@@ -71,5 +72,9 @@ def load_event_table(bundle: Any, table_id: str) -> EncounterTable | None:
     for entity in bundle.list(EVENT_TABLE_KIND):
         if not isinstance(entity, dict) or str(entity.get("id") or "") != table_id:
             continue
-        return EncounterTable.from_entity(entity)
+        table = EncounterTable.from_entity(entity)
+        # 单层可以不满，但规则包要为空中的每一个地形都交出铺满 d100 的组合表。
+        for environment in table.environments:
+            compose_journey_table(environment=environment, builtin=table)
+        return table
     return None

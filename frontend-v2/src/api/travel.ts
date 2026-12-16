@@ -51,3 +51,17 @@ export function decideTravel(
     body: JSON.stringify(body),
   })
 }
+
+/**
+ * GM explicit resume of a halted journey: closes the open scene, settles its
+ * cost, and walks the rest of the road (optionally to a new destination).
+ */
+export function resumeTravel(
+  gameKey: string,
+  body: { destination?: string; actor_id?: string } = {},
+): Promise<TravelMutation> {
+  return api<TravelMutation>(travelPath(gameKey, 'resume'), {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
