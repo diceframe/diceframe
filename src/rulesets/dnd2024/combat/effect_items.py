@@ -293,7 +293,7 @@ ORDER_WARDING = (
     "armor_class_bonus",
 )
 
-#: Hide 的结果：`ends_on` 写在末尾，说明"攻击或施法即暴露"。
+#: Hide 的结果：`ends_on` 写在末尾，说明"攻击、造成伤害或施法即暴露"。
 ORDER_HIDE = (
     "type", "target_id", "condition", "duration", "source_actor_id", "ends_on",
 )

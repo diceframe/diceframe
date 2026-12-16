@@ -165,7 +165,7 @@ class CombatStealthActionsMixin:
             events.extend(render_effect(
                 {"condition": {"code": "invisible"},
                  "lifetime": {"duration": "combat",
-                              "ends_on": ["attack_roll", "spell_cast"]}},
+                              "ends_on": ["attack_roll", "damage_dealt", "spell_cast"]}},
                 target_id=actor_id, source_actor_id=actor_id,
                 source=EffectSource(order=ORDER_HIDE),
             ))

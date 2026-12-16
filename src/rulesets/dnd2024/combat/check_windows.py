@@ -1272,12 +1272,12 @@ class CombatCheckWindowsMixin:
             events.append({"type": "dnd2024.decision.pending", **next_window})
             return events
         if check.get("success") and str(settlement.get("kind") or "") == "hide":
-            # Hide 的隐匿规则：条件码、时长与"攻击/施法即暴露"都是机制，
+            # Hide 的隐匿规则：条件码、时长与"攻击/造成伤害/施法即暴露"都是机制，
             # 所以在代码里构造 item；事件仍由同一个渲染器拼。
             events.extend(render_effect(
                 {"condition": {"code": "invisible"},
                  "lifetime": {"duration": "combat",
-                              "ends_on": ["attack_roll", "spell_cast"]}},
+                              "ends_on": ["attack_roll", "damage_dealt", "spell_cast"]}},
                 target_id=str(decision["actor_id"]),
                 source_actor_id=str(decision["actor_id"]),
                 source=EffectSource(order=ORDER_HIDE),
