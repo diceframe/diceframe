@@ -71,7 +71,9 @@ def _engine():
 
 def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     effects = _effects()
-    assert len(effects) == 78
+    # S0-HT1 removed Eldritch Smite from `spell_effects`; every remaining row
+    # is a catalog spell (77 after the rebase).
+    assert len(effects) == 77
     assert {effect["range_kind"] for effect in effects.values()} <= SPELL_RANGE_KINDS
     touches = frozenset(
         name for name, effect in effects.items()
@@ -79,9 +81,6 @@ def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     )
     assert touches == SHIPPED_TOUCH
     assert all(effects[name]["range"] == 5 for name in touches)
-    # Eldritch Smite is an invocation-granted spell effect without a spell
-    # catalog row; it is applied on a melee hit, so its range is Self.
-    assert effects["eldritch_smite"]["range_kind"] == "self"
 
 
 def test_every_mode_shape_admits_the_range_semantic() -> None:
