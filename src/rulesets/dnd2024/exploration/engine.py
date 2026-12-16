@@ -68,6 +68,8 @@ from src.rulesets.dnd2024.exploration.event_tables import (
 from src.rulesets.dnd2024.exploration.halted import validate_halt
 from src.rulesets.dnd2024.exploration.scene_lifecycle import (
     TRAVEL_RESUME_INTENT_TYPE, apply_travel_resumed, ensure_not_halted, resume_travel, validate_resume)
+from src.rulesets.dnd2024.exploration.scene_revision import (
+    SCENE_REVISION_EVENT_TYPES, apply_scene_revision_event)
 from src.rulesets.dnd2024.exploration.journey import (
     TRAVEL_INTENT_TYPE,
     LegRoll,
@@ -1196,6 +1198,9 @@ class Dnd2024ExplorationEngine:
         if event_type == "dnd2024.travel.resumed":
             apply_travel_resumed(snapshot, event)
             return
+        if event_type in SCENE_REVISION_EVENT_TYPES:
+            apply_scene_revision_event(snapshot, event)
+            return
         if event_type == "dnd2024.travel.completed":
             self._apply_travel(snapshot, event)
             return
@@ -1206,10 +1211,7 @@ class Dnd2024ExplorationEngine:
             # 再长一段。
             apply_character_state(snapshot, event)
             return
-        if event_type in {
-            "dnd2024.free_cast.spent", "dnd2024.feat_spell.free_cast_spent",
-            "dnd2024.class_resource.spent",
-        }:
+        if event_type in {"dnd2024.free_cast.spent", "dnd2024.feat_spell.free_cast_spent", "dnd2024.class_resource.spent"}:
             kind, raw_id = str(event["actor_id"]).split(":", 1)
             if kind != "player" or raw_id not in snapshot["characters"]:
                 raise EventBatchError("exploration casting is player-only")

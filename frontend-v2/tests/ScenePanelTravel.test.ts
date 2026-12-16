@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   requestTravel: vi.fn(),
   decideTravel: vi.fn(),
   resumeTravel: vi.fn(),
+  revokeScene: vi.fn(),
+  replaceScene: vi.fn(),
 }))
 
 vi.mock('../src/api/travel', () => mocks)
@@ -150,5 +152,31 @@ describe('ScenePanel 里的旅程', () => {
 
     expect(mocks.resumeTravel).toHaveBeenCalledWith('g1', {})
     expect(wrapper.emitted('scene-resumed')).toBeTruthy()
+  })
+
+  it('卡片里的撤销与替换冒泡成各自的刷新事件', async () => {
+    mocks.revokeScene.mockResolvedValue({ ok: true })
+    mocks.replaceScene.mockResolvedValue({ ok: true })
+    const wrapper = mountPanel(MAP, {
+      isGm: true,
+      scene: {
+        occurrence_id: 'random:0:0:wolf_carcass', source: 'random:wolf_carcass', id: 'wolf_carcass',
+        premise: 'A carcass has dragged them out of the treeline.', status: 'open',
+        present: [{ creature_id: 'wolf', count: 2, name: 'Wolf' }],
+        at_ref: 'beacon', at: 150, remaining_minutes: 150, destination: 'mill',
+      },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="scene-card-revoke"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('scene-revoked')).toBeTruthy()
+
+    await wrapper.get('[data-testid="scene-card-replace"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('scene-replaced')).toBeTruthy()
+    expect(mocks.replaceScene).toHaveBeenCalledWith('g1', {
+      occurrence_id: 'random:0:0:wolf_carcass',
+    })
   })
 })

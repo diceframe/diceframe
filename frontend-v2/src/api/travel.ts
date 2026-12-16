@@ -14,6 +14,10 @@ function travelPath(gameKey: string, action: string): string {
   return `/games/${encodeURIComponent(gameKey)}/travel/${action}`
 }
 
+function scenePath(gameKey: string, action: string): string {
+  return `/games/${encodeURIComponent(gameKey)}/scene/${action}`
+}
+
 export function travelOptions(
   gameKey: string,
   params: { transport?: string; pace?: string } = {},
@@ -61,6 +65,35 @@ export function resumeTravel(
   body: { destination?: string; actor_id?: string } = {},
 ): Promise<TravelMutation> {
   return api<TravelMutation>(travelPath(gameKey, 'resume'), {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/**
+ * Human GM only: mark an open random scene as no longer standing. Nothing that
+ * already happened is rewound; the occurrence stays in the ledger.
+ */
+export function revokeScene(
+  gameKey: string,
+  body: { occurrence_id: string; reason?: string },
+): Promise<TravelMutation> {
+  return api<TravelMutation>(scenePath(gameKey, 'revoke'), {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/**
+ * Human GM only: close the open random scene and roll a fresh row from the
+ * same table (excluding the current row). The roll is recorded in the event,
+ * so a replay never rolls again.
+ */
+export function replaceScene(
+  gameKey: string,
+  body: { occurrence_id: string; reason?: string },
+): Promise<TravelMutation> {
+  return api<TravelMutation>(scenePath(gameKey, 'replace'), {
     method: 'POST',
     body: JSON.stringify(body),
   })
