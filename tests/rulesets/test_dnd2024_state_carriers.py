@@ -364,10 +364,10 @@ def test_an_unarmed_strike_gets_nothing(sheet) -> None:
 def test_a_thrown_weapon_at_thirty_feet_carries_it_too(sheet) -> None:
     """Distance does not drop the rider -- and the vocabulary half is unit-tested below.
 
-    The engine classifies a thrown javelin as ``melee_weapon`` (its item dict has
-    `range`/`thrown_range`, not a `ranged` flag), so this case proves "range does
-    not matter", not "the ranged kind works".  Pretending otherwise would be the
-    kind of test that passes for the wrong reason.
+    A thrown javelin past its reach now classifies as ``ranged_weapon``, and
+    Divine Favor declares the ``weapon`` family (melee and ranged), so this case
+    proves the family covers a thrown use at 30 feet; the vocabulary unit test
+    below pins the ranged kind itself.
     """
 
     _engine, _instance, events = _buff_then_hit(
@@ -382,9 +382,8 @@ def test_a_thrown_weapon_at_thirty_feet_carries_it_too(sheet) -> None:
 def test_the_attack_kind_vocabulary_has_exactly_one_reading() -> None:
     """"weapon" is a family name: melee *and* ranged, never Unarmed Strike.
 
-    Pinned as a unit because no shipped spell declares `ranged_weapon`, and the
-    only equipped ranged-ish weapon in the fixture (a javelin) classifies as
-    melee -- an integration test cannot reach the case.
+    Pinned as a unit because no shipped rider declares `ranged_weapon`, and the
+    fixture's javelin only becomes ranged when thrown past its melee reach.
     """
 
     assert rider_attack_kind({"ranged": True}) == "ranged_weapon"

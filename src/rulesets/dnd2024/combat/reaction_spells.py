@@ -24,7 +24,13 @@ from .effect_items import (
     render_effect,
 )
 from .check_modes import condition_check_bonus_rolls, condition_flags
-from .primitives import CombatIntentError, actor_kind, enemy_actor, player_actor as _player_actor
+from .primitives import (
+    CombatIntentError,
+    actor_kind,
+    enemy_actor,
+    player_actor as _player_actor,
+    weapon_attack_is_ranged,
+)
 from ..spells.casting import free_cast_resource
 
 
@@ -41,24 +47,23 @@ _CARRYING_TAIL_KEYS = frozenset({
 })
 
 
-def attack_is_ranged(weapon: dict[str, Any]) -> bool:
-    """Whether this profile counts as a ranged attack for reaction ranges.
+def attack_is_ranged(
+    weapon: dict[str, Any], distance: int | None = None,
+) -> bool:
+    """Whether this attack counts as ranged for the reaction windows.
 
-    Stat-block attacks are deep-copied as-is by ``_available_attacks`` and
-    carry ``range`` / ``long_range`` but no ``ranged`` flag, so keying the
-    redirect's 60-foot range off ``weapon["ranged"]`` alone would make every
-    monster bow a melee attack.  The SRD catalog stores a melee attack as
-    ``{"range": 5, "long_range": 5}`` and a reach weapon as 10/10, so the
-    question is whether the attack's own reach goes beyond melee -- never
-    whether a long range exists at all, which every melee stat block has.
-    A thrown melee weapon is not included: the engine cannot tell "stabbed
-    with it" from "threw it", and guessing ranged would hand the monk a
-    60-foot redirect for a dagger fight.
+    Both reaction decisions depend on it: a monster's Parry only blocks a melee
+    attack, and Deflect Attacks redirects farther when the original attack was
+    ranged.  The question is delegated to the single
+    :func:`primitives.weapon_attack_is_ranged` classification (S0-RG2/RG3), so
+    stat-block bows without a ``ranged`` flag, dual-form stat-block attacks and
+    thrown melee weapons are answered exactly as the close-combat gate and the
+    hit riders answer them: a thrown dagger past its reach is ranged, while a
+    dagger fight in reach stays melee.  ``distance=None`` fails closed to the
+    in-hand form for the dual-form weapons.
     """
 
-    if bool(weapon.get("ranged")):
-        return True
-    return int(weapon.get("range", 5) or 5) > 10
+    return weapon_attack_is_ranged(weapon, distance)
 
 # 受击反应特性效果注册表：条目 = 参数名 + 声明的效果种类。
 # 注册表之外不存在硬编码特性分支；新受击反应特性 = 注册表行 + 目录声明。
