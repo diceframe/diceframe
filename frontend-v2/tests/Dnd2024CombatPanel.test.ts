@@ -2164,7 +2164,7 @@ interface CapabilityFixture {
   label: string
   costs: Array<Record<string, unknown>>
   requiresTarget?: boolean
-  payload?: { kind: 'form' | 'slot_level' | 'uses' | 'item'; field: string; options: unknown[] }
+  payload?: { kind: 'form' | 'slot_level' | 'uses' | 'item' | 'weapon'; field: string; options: unknown[] }
   targetKind?: string
   originLimitFt?: number
 }
@@ -2435,6 +2435,37 @@ describe('D&D 2024 combat panel class capabilities', () => {
     expect(mocks.submit.mock.calls[0][1]).toMatchObject({
       type: 'class_capability', capability_id: 'pact_weapon_bind',
       item_ref: 'item:dagger@inst-2',
+    })
+    wrapper.unmount()
+  })
+
+  it('renders weapon type names and submits the chosen item_ref string', async () => {
+    const wrapper = await mountMonk(monkResponse({
+      focus: 2,
+      capabilities: [{
+        id: 'pact_weapon_conjure', label: 'Conjure Pact Weapon',
+        costs: capabilityCosts(false), requiresTarget: false,
+        payload: {
+          kind: 'weapon', field: 'weapon_ref',
+          options: [
+            { item_ref: 'item:dagger', name: 'Dagger' },
+            { item_ref: 'item:longsword', name: 'Longsword' },
+          ],
+        },
+      }],
+    }))
+
+    await (await capabilityButtons(wrapper))[0]!.trigger('click')
+    const select = wrapper.get('[data-testid=capability-payload-weapon]')
+    expect(select.findAll('option').map(row => row.text())).toEqual(['Dagger', 'Longsword'])
+    expect((select.element as HTMLSelectElement).value).toBe('item:dagger')
+    await select.setValue('item:longsword')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'pact_weapon_conjure', weapon_ref: 'item:longsword',
     })
     wrapper.unmount()
   })

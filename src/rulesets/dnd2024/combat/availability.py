@@ -13,6 +13,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 )
 from src.rulesets.dnd2024.features import CombatCapabilityView, FeatureCapability
 from src.rulesets.dnd2024.features.resources import resource_state
+from .pact_conjure import conjure_weapon_options
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
 from . import apex, spatial
@@ -260,6 +261,13 @@ class CombatAvailabilityMixin:
             return (
                 {"kind": kind, "field": field, "options": bondable}
                 if bondable else None
+            )
+        if kind == "weapon":
+            # S0-F34e：conjure 支路的候选是武器种类，不是已拥有实例。
+            options = conjure_weapon_options(self.catalog, self.bundle)
+            return (
+                {"kind": kind, "field": field, "options": options}
+                if options else None
             )
         if kind == "uses":
             character = self._capability_character(instance, actor)

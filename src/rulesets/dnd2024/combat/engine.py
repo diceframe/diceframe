@@ -22,7 +22,9 @@ from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import attuned_targets
-from src.rulesets.dnd2024.character.item_targets import apply_live_item_events
+from src.rulesets.dnd2024.character.item_targets import (
+    apply_live_item_events, sync_item_instance_counter,
+)
 from src.rulesets.dnd2024.character.pact_weapon import pact_weapon_ref
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import (
@@ -847,6 +849,9 @@ class Dnd2024CombatEngine(
                 existing = deepcopy(instance.get_character_sheet(uid))
                 projection = merge_live_character_projection(existing, self._project_character(canonical))
                 existing.update(projection)
+                # conjure 在 canonical 根上领了 inst 号：live 计数器立刻追上，
+                # 否则战斗后新获得的真实物品可能复用同一个 id。
+                sync_item_instance_counter(existing, canonical)
                 if uid in dead_uids:
                     # 死亡清空同调后 AC 必须立刻回落到未同调值，不能等下一次
                     # 换装或休息才纠正。名字索引必须覆盖全部 locale，否则旧

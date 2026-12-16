@@ -1824,7 +1824,7 @@ export interface RulesetCapabilityItemOption extends JsonObject {
 }
 
 export interface RulesetCapabilityPayload extends JsonObject {
-  kind: 'form' | 'slot_level' | 'uses' | 'item'
+  kind: 'form' | 'slot_level' | 'uses' | 'item' | 'weapon'
   /** Intent key for the chosen value (e.g. `form_ref`); the server owns it. */
   field: string
   options:

@@ -204,6 +204,11 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     "bind_pact_weapon": KindHandler(
         resolve=effects.bind_pact_weapon, validate=effects.validate_pact_weapon_bind,
     ),
+    # S0-F34e：conjure 支路选武器种类，服务端铸造实例并绑定；合法性同样由
+    # 武器表与行动者回答。
+    "conjure_pact_weapon": KindHandler(
+        resolve=effects.conjure_pact_weapon, validate=effects.validate_pact_weapon_conjure,
+    ),
     "resistance_all": KindHandler(resolve=effects.resistance_all),
     "quivering_palm_end": KindHandler(
         resolve=effects.quivering_palm_end, validate=effects.validate_quivering_palm_end,
