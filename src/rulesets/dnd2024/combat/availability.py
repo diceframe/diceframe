@@ -5,12 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Mapping
 from src.engine.player_control import is_ai_controlled
-from src.rulesets.dnd2024.character.attunement import (
-    attuned_instances, attuned_refs, item_requires_attunement,
-)
-from src.rulesets.dnd2024.character.item_targets import (
-    item_definition_id, owned_item_instances, target_for_instance,
-)
+from src.rulesets.dnd2024.character.item_targets import item_definition_id
 from src.rulesets.dnd2024.features.attack_declarations import (
     cunning_strike_capacity,
     cunning_strike_options,
@@ -20,17 +15,8 @@ from src.rulesets.dnd2024.features import CombatCapabilityView, FeatureCapabilit
 from src.rulesets.dnd2024.features.resources import resource_state
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
-from src.rulesets.dnd2024.items.activation import (
-    ItemActivationError,
-    validate_activation_declaration,
-    validate_consumable_declaration,
-)
-from src.rulesets.dnd2024.items.charges import (
-    ChargesError,
-    charges_of,
-    validate_charges_declaration,
-)
 from . import apex, spatial
+from .item_dock import project_item_activation_rows
 from .terrain import diagonal_mode
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from .check_modes import (
@@ -949,55 +935,15 @@ class CombatAvailabilityMixin:
 
         if actor["kind"] != "player":
             return []
-        payload = self._activation_payload(instance, actor)
-        canonical = self._canonical_actor(instance, actor)
-        owned = owned_item_instances(payload, canonical)
-        attuned_inst = attuned_instances(canonical)
-        attuned_base = attuned_refs(canonical)
-        items: list[dict[str, Any]] = []
-        for entry in sorted(owned, key=lambda row: (row["item_ref"], row["instance_id"])):
-            if int(entry.get("qty", 0) or 0) < 1:
-                continue
-            item_ref = str(entry["item_ref"])
-            instance_id = str(entry.get("instance_id") or "")
-            if self._form_item_mode(instance, actor["actor_id"], item_ref) in {"merge", "drop"}:
-                continue
-            item = self.bundle.get("item", item_definition_id(item_ref))
-            if not isinstance(item, dict):
-                continue
-            try:
-                declaration = validate_activation_declaration(item)
-                validate_consumable_declaration(item)
-                maximum = validate_charges_declaration(item)
-            except (ItemActivationError, ChargesError):
-                continue
-            if declaration is None:
-                continue
-            cost = declaration["cost"]
-            if not slot_available(economy, cost):
-                continue
-            if item_requires_attunement(self.bundle, item_ref):
-                ok = instance_id in attuned_inst if instance_id else item_ref in attuned_base
-                if not ok:
-                    continue
-            charge_cost = declaration.get("charge_cost")
-            if maximum is not None:
-                if charge_cost is None:
-                    continue
-                current = charges_of(canonical, instance_id or item_ref)
-                if current is None or current < int(charge_cost):
-                    continue
-            elif charge_cost is not None:
-                continue
-            items.append({
-                "item_ref": item_ref,
-                "instance_id": instance_id,
-                "item_target": target_for_instance(item_ref, instance_id),
-                "name": str(item.get("name") or item_ref),
-                "cost": cost,
-                "target": declaration["target"],
-            })
-        return items
+        return project_item_activation_rows(
+            self.bundle,
+            self._activation_payload(instance, actor),
+            self._canonical_actor(instance, actor),
+            economy,
+            lambda item_ref: self._form_item_mode(
+                instance, actor["actor_id"], item_ref,
+            ),
+        )
 
     def _light_extra_attack_rows(
         self, instance: Any, actor: dict[str, Any], combat: dict[str, Any],

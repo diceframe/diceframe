@@ -45,7 +45,7 @@ THIRSTING = "feature:thirsting_blade"
 CAPABILITY = "pact_weapon_bind"
 
 SWORD = "item:longsword"
-DAGGER = "item:dagger"
+SICKLE = "item:sickle"
 GOBLIN = "enemy:goblin-1"
 SPELL = "spell:eldritch_smite"
 HIT_DIE_EVENT = "dnd2024.hit_die.spent"
@@ -240,11 +240,13 @@ def _fresh_round_attack(engine, instance, ref: str, rolls=(15, 4)) -> dict:
 def test_a_non_pact_weapon_miss_and_unarmed_hit_offer_no_window(
     runtime: Dnd2024Runtime,
 ) -> None:
-    engine, instance = _warlock(runtime, SWORD, DAGGER)
+    # 基础配装里有两把匕首（两个实例），裸 `item:dagger` 在实例寻址下是歧义引用；
+    # 这里考的是"命中用的不是契约武器"，用配装里唯一一把未绑定的镰刀即可。
+    engine, instance = _warlock(runtime, SWORD)
     _bind(engine, instance)
-    _attack(engine, instance, DAGGER)
+    _attack(engine, instance, SICKLE)
     assert _pending(instance) == []
-    _fresh_round_attack(engine, instance, DAGGER)
+    _fresh_round_attack(engine, instance, SICKLE)
     assert _pending(instance) == []
     _fresh_round_attack(engine, instance, "unarmed_strike")
     assert _pending(instance) == []

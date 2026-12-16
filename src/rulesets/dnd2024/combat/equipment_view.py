@@ -140,3 +140,13 @@ def declared_attack_profile(
         ):
             return item
     return None
+
+
+def worn_damage_bonus(actor: Mapping[str, Any], weapon: Mapping[str, Any]) -> int:
+    """Worn-item damage bonus for the weapon in hand, keyed by item definition."""
+
+    worn = actor.get("worn")
+    bonuses = worn.get("damage_bonus") if isinstance(worn, Mapping) else None
+    if not isinstance(bonuses, Mapping):
+        return 0
+    return int(bonuses.get(item_definition_id(weapon.get("weapon_ref")), 0) or 0)
