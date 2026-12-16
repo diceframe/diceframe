@@ -149,4 +149,5 @@ def worn_damage_bonus(actor: Mapping[str, Any], weapon: Mapping[str, Any]) -> in
     bonuses = worn.get("damage_bonus") if isinstance(worn, Mapping) else None
     if not isinstance(bonuses, Mapping):
         return 0
-    return int(bonuses.get(item_definition_id(weapon.get("weapon_ref")), 0) or 0)
+    weapon_ref = str(weapon.get("weapon_ref") or "").split("@", 1)[0]
+    return int(bonuses.get(weapon_ref, 0) or 0)
