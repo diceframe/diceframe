@@ -27,6 +27,7 @@ import pytest
 from src.engine.player_control import set_control
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat.hit_trigger_candidates import (
+    actor_hit_dice_pool,
     available_hit_die,
     hit_dice_pool,
 )
@@ -612,11 +613,21 @@ def test_a_shaped_actors_string_hit_dice_does_not_hide_the_canonical_pool(
 ) -> None:
     # Wild Shape keeps the character's Hit Point Dice, but `_shaped_view`
     # writes the form's hit-dice text ("2d8") into the actor view's slot.
-    # The pool reader normalises a non-mapping slot to empty instead of
-    # crashing, and a well-formed mapping is read die by die.
+    # The canonical sheet still owns the pool, so heal availability must not
+    # silently drop to zero while shaped.
     assert hit_dice_pool({"hit_dice": "2d8"}) == {}
     assert hit_dice_pool({"hit_dice": {"d8": 3}}) == {"d8": 3}
     assert hit_dice_pool({}) == {}
+    engine, instance = _warlock(runtime, SWORD)
+    _canonical(instance)["resources"]["hit_dice"] = {"d8": 3, "d6": 1}
+    shaped = {"kind": "player", "actor_id": "player:gm", "hit_dice": "2d8"}
+    assert actor_hit_dice_pool(engine, instance, shaped) == {"d8": 3, "d6": 1}
+    # An actor with no canonical sheet falls back to the view's mapping.
+    enemy = {"kind": "enemy", "actor_id": "enemy:goblin-1", "hit_dice": "2d8"}
+    assert actor_hit_dice_pool(engine, instance, enemy) == {}
+    assert actor_hit_dice_pool(
+        engine, instance, {"kind": "enemy", "hit_dice": {"d6": 2}},
+    ) == {"d6": 2}
 
 
 def test_residual_hit_choice_declaration_keys_fail_closed(
@@ -624,8 +635,8 @@ def test_residual_hit_choice_declaration_keys_fail_closed(
 ) -> None:
     runtime_bundle = runtime.load_bundle(LOCALE)
     for edit, message in (
-        ({"hit_choice_mode": "window"}, "does not support hit_choice_mode"),
-        ({"hit_choice_heal": {"die": "d8"}}, "does not support hit_choice_heal"),
+        ({"hit_choice_mode": "window"}, "unknown invocation key: hit_choice_mode"),
+        ({"hit_choice_heal": {"die": "d8"}}, "unknown invocation key: hit_choice_heal"),
         ({"hit_trigger_heal": {"die": "d8"}}, "invalid hit trigger declaration"),
     ):
         entities = deepcopy(runtime_bundle.entities)

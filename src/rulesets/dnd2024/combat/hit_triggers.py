@@ -47,10 +47,10 @@ from .effect_items import (
 from .hit_trigger_candidates import (
     FEATURE_TRIGGER_PREFIX,
     SPELL_TRIGGER_PREFIX,
+    actor_hit_dice_pool,
     available_hit_die,
     candidate_rows,
     effective_state,
-    hit_dice_pool,
 )
 from .primitives import CombatIntentError, actor_kind, size_at_most
 from .spell_damage import damage_node_for
@@ -169,6 +169,9 @@ class CombatHitTriggersMixin:
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
         def _all_targets(self, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]: ...
         def _current_actor(self, combat: dict[str, Any]) -> str: ...
+        def _canonical_for_actor(
+            self, instance: Any, actor_id: str,
+        ) -> dict[str, Any]: ...
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -729,7 +732,7 @@ class CombatHitTriggersMixin:
         """Spend one Hit Point Die, roll it, and heal ``roll + ability`` (min)."""
 
         actor = self._actor_view(instance, combat, attacker_id)
-        hit_dice = hit_dice_pool(actor)
+        hit_dice = actor_hit_dice_pool(self, instance, actor)
         die = str(meta.get("die") or "hit_die")
         if die == "hit_die":
             die, sides = available_hit_die(hit_dice)

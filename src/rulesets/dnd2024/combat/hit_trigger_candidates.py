@@ -48,6 +48,30 @@ def hit_dice_pool(actor: Mapping[str, Any]) -> dict[str, int]:
     return {str(die): int(count or 0) for die, count in raw.items()}
 
 
+def actor_hit_dice_pool(
+    engine: Any, instance: Any, actor: Mapping[str, Any],
+) -> dict[str, int]:
+    """The actor's Hit Point Dice, preferring the canonical character sheet.
+
+    Wild Shape keeps the character's Hit Point Dice, but ``_shaped_view``
+    writes the form's hit-dice text (``"2d8"``) into the actor view's slot, so
+    a non-mapping view value is not "no pool" while a canonical sheet exists.
+    Actors without a canonical sheet (enemies) fall back to the view's mapping.
+    """
+
+    if actor.get("kind") in {"player", "companion"}:
+        character = engine._canonical_for_actor(
+            instance, str(actor.get("actor_id") or ""),
+        )
+        resources = (
+            character.get("resources") if isinstance(character, Mapping) else None
+        )
+        raw = resources.get("hit_dice") if isinstance(resources, Mapping) else None
+        if isinstance(raw, Mapping):
+            return hit_dice_pool({"hit_dice": raw})
+    return hit_dice_pool(actor)
+
+
 def available_hit_die(hit_dice: Mapping[str, Any]) -> tuple[str, int]:
     """The first Hit Die the pool can spend, and its sides (``""``/0 if none)."""
 
@@ -113,7 +137,7 @@ def effective_state(
             for row in actor.get("spell_grants") or []
             if isinstance(row, Mapping)
         ],
-        hit_dice=hit_dice_pool(actor),
+        hit_dice=actor_hit_dice_pool(engine, instance, actor),
     )
     for pick in picks or []:
         if not isinstance(pick, Mapping):
