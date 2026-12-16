@@ -943,6 +943,13 @@ class CombatAttackResolutionMixin:
                     # 战斗风格专长的远程武器加值是特性投影字段：只在真远程武器
                     # 生效，投掷近战武器不适用（与上方 Thrown 语义划分一致）。
                     attack_bonus += int(actor.get("ranged_attack_bonus") or 0)
+                # 穿戴物品的加值只属于"用这件物品发动的那一次攻击"（IT-1）：
+                # 按本次引用的 ref 取，绝不串到同名的另一把武器上。
+                attack_bonus += int(
+                    (actor.get("worn") or {}).get("attack_bonus", {}).get(
+                        str(weapon.get("weapon_ref") or ""), 0,
+                    )
+                )
                 # 一次攻击的伤害是一到两段。玩家武器只有一段，形态（野兽的
                 # ``attacks[]``）可以带第二段；同一个读取函数让两条路都不用
                 # 关心数据形状。

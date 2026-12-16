@@ -38,6 +38,8 @@ MASTERY_BY_WEAPON = {
     "javelin": "slow",
     "longbow": "slow",
     "longsword": "sap",
+    # 魔法武器沿用同款凡俗武器的精通词条（+1 只加数值，不改词条）。
+    "longsword_plus_1": "sap",
     "mace": "sap",
     "quarterstaff": "topple",
     "scimitar": "nick",

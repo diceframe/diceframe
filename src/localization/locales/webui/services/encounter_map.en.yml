@@ -1,0 +1,15 @@
+# Messages returned by src/webui/services/encounter_map.py.
+"en":
+  tactical_scene_forbidden: "Only the GM can prepare an encounter map"
+  tactical_scene_not_found: "Game not found"
+  tactical_map_no_pending_encounter: "There is no pending wilderness encounter"
+  tactical_map_terrain_missing: "This encounter named no terrain; the tactical panel is used"
+  tactical_map_not_found: "No tactical map exists for this terrain yet; the tactical panel is used"
+  tactical_map_spawn_too_small: "The spawn area cannot seat everyone; the tactical panel is used"
+  tactical_map_scene_conflict: "This encounter already has a map with different content; clean it up and retry"
+  tactical_map_scene_invalid: "The map data cannot produce a valid scene"
+  tactical_map_actor_invalid: "The roster names an actor that cannot be placed"
+  encounter_map_unconfirmed: "Preparing a map must be confirmed explicitly"
+  rewrite_in_progress: "History is being rebuilt; retry later"
+  stale_run: "The game restarted; refresh and retry"
+  save_failed: "Saving the scene failed; this change was rolled back"

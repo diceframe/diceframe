@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "shield_plus_1",
+  "source_ref": "dmg-2024:treasure:shield-plus-1",
+  "automation_level": "deterministic",
+  "item_type": "shield",
+  "ac_bonus": 3,
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

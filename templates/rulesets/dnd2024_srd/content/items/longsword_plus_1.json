@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "longsword_plus_1",
+  "source_ref": "dmg-2024:treasure:weapon-plus-1",
+  "automation_level": "deterministic",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "worn": [
+    {"mode": "attack_bonus", "value": 1, "applies_to": "this_weapon"},
+    {"mode": "damage_bonus", "value": 1, "applies_to": "this_weapon"}
+  ]
+}

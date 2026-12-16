@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  battleDistance, battlefieldLayoutFor, buildBattleTokens, diagonalExtraCells, gridCellKey,
-  gridReachableCells, gridWallBlocks, movePriceFt,
+  battleDistance, battlefieldLayoutFor, buildBattleTokens, diagonalExtraCells, difficultCellKeys,
+  gridCellKey, gridReachableCells, gridWallBlocks, movePriceFt,
 } from '../src/features/rulesets/dnd2024/combat/hud/battleView'
 import type { RulesetCombatTarget, RulesetGridBoard } from '../src/api/types'
 
@@ -128,8 +128,36 @@ describe('grid battle view', () => {
     expect(gridReachableCells(open, tokens, 'player:a', 30).has(gridCellKey(3, 0))).toBe(true)
   })
 
-  it('prices a diagonal step by the table rule, not by the ruler', () => {
-    // The ruler is unchanged: a diagonal is one cell of distance.
+  it('treats a board with no terrain block as having no bog', () => {
+    expect(difficultCellKeys(board()).size).toBe(0)
+    expect([...difficultCellKeys(board({ terrain: { difficult: [[1, 2], [3, 4]] } }))])
+      .toEqual(['1,2', '3,4'])
+  })
+
+  it("prices the map's own bog on the fallback reachable set", () => {
+    const tokens = buildBattleTokens([actor('player:a', 0, 0)], 'player:a', 'a')
+    const marked = board({ terrain: { difficult: [[3, 0]] } })
+
+    // 15 ft reaches (3, 0) over lawn; the bog costs one more cell, so the same
+    // budget no longer does, and the cell returns once the budget covers it.
+    expect(gridReachableCells(board(), tokens, 'player:a', 15).has(gridCellKey(3, 0))).toBe(true)
+    expect(gridReachableCells(marked, tokens, 'player:a', 15).has(gridCellKey(3, 0))).toBe(false)
+    expect(gridReachableCells(marked, tokens, 'player:a', 20).has(gridCellKey(3, 0))).toBe(true)
+  })
+
+  it("prices the map's own lake on the fallback reachable set", () => {
+    const tokens = buildBattleTokens([actor('player:a', 0, 0)], 'player:a', 'a')
+    const lake = board({ terrain: { deep_water: [[3, 0]] } })
+
+    // Same arithmetic as the bog, and the same direction of error: the hint
+    // charges one cell for the water even to a swimmer, so it may hide a cell
+    // they could use. Fewer is safe -- the server's own set gates the click.
+    expect(gridReachableCells(board(), tokens, 'player:a', 15).has(gridCellKey(3, 0))).toBe(true)
+    expect(gridReachableCells(lake, tokens, 'player:a', 15).has(gridCellKey(3, 0))).toBe(false)
+    expect(gridReachableCells(lake, tokens, 'player:a', 20).has(gridCellKey(3, 0))).toBe(true)
+  })
+
+  it('prices a diagonal step by the table rule, not by the ruler', () => {    // The ruler is unchanged: a diagonal is one cell of distance.
     expect(battleDistance({ x: 0, y: 0 }, { x: 3, y: 3 }, 5)).toBe(15)
 
     expect(movePriceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, 5)).toBe(15)

@@ -1173,6 +1173,8 @@ class Dnd2024CombatEngine(
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,
+            # 游泳速度与 speed 同生同灭：同一回合同一只生物，一起换、一起消失。
+            "swim_speed": max(0, int(actor.get("swim_speed", 0) or 0)),
             "attacks_remaining": 0, "pact_attacks_remaining": 0, "disengaged": False,
         }
         # 回合开始窗口属于这个回合，因此随经济预算一起生成、一起消失。
@@ -1353,11 +1355,11 @@ class Dnd2024CombatEngine(
         check_bonus_rolls = condition_check_bonus_rolls(
             self.catalog.conditions, target.get("conditions") or {}, "saving_throw", rng,
         )
-        check_bonus = sum(row["roll"] for row in check_bonus_rolls)
         # 光环在受伤结算的这一刻求值：Shield、Uncanny Dodge、Divine Smite
         # 都先改完伤害再来这里，所以四个入口拿到的都是同一份位置与条件。
         aura = self._saving_throw_aura_bonus(instance, combat, target)
-        total = roll + modifier + check_bonus + int(aura["bonus"])
+        check_bonus = sum(row["roll"] for row in check_bonus_rolls)
+        total = roll + modifier + check_bonus + int(aura["bonus"]) + (item_bonus := self._concentration_item_bonus(target))
         success = total >= dc
         events: list[dict[str, Any]] = [{
             "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
@@ -1365,7 +1367,7 @@ class Dnd2024CombatEngine(
             "natural": roll, "modifier": modifier,
             **({"advantage_sources": advantage_sources} if advantage_sources else {}),
             "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
-            "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"],
+            "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"], **({"item_bonus": item_bonus} if item_bonus else {}),
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
         }]

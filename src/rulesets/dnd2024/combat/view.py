@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
+from .invocation_effects import free_cast_scope, hit_spell_window_open, spell_slot_route
 from .triggered_spells import free_cast_resource
 
 from src.engine.modules import ruleset_runtime
@@ -19,6 +20,7 @@ from ..character.pact_weapon import (
     carried_pact_weapon_instance,
     carried_pact_weapon_ref,
 )
+from ..items.worn import apply_worn_projection, refresh_worn_after_shape
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
@@ -495,7 +497,7 @@ class CombatViewMixin:
             view["spell_grants"] = []
             view["free_cast_slots"] = []
             view["slots"] = {}
-        return view
+        return refresh_worn_after_shape(view, character, self.bundle)
 
     def _armor_class_without(
         self, character: dict[str, Any], merged_refs: list[str],
@@ -654,6 +656,10 @@ class CombatViewMixin:
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边
             # 都不报错。派生值只有一份，投影只搬不重算。
             "speed": max(0, int(character.get("derived", {}).get("speed", 30) or 30)),
+            # 游泳速度是深水计价唯一要看的东西：同一格对农夫收双倍、对鲨鱼
+            # 一文不取。派生值只有一份（``derive_movement_profile``），投影
+            # 只搬不重算；不投影的话战斗侧只能当所有人不会游泳。
+            "swim_speed": max(0, int(character.get("derived", {}).get("swim_speed", 0) or 0)),
             # 飞行不住在静态派生里：它来自 long_effects（每个来源取最高），
             # 到期按世界时钟的绝对分钟判定。
             "fly_speed": fly_speed_from(character, now_minutes),
@@ -783,7 +789,7 @@ class CombatViewMixin:
         # `features_for` 只走 by_class——所以必须在这里按 `sources.species_ref`
         # 查实体补上，否则"精灵在黑暗里看得见"这条规则没有任何东西去实现。
         view["senses"] = sense_declarations(self, view, declared=species_senses(self, character))
-        return view
+        return apply_worn_projection(view, character, self.bundle)
 
     @staticmethod
     def _spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]:
@@ -1307,13 +1313,10 @@ class CombatViewMixin:
             effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
             if spell is None or effect is None:
                 continue
-            # 这一行的每个 mode 判断都问形状：窗口、区域种类、分辨率各是一格。
+            # 窗口判据（含 F34c 的契约武器限定）走共享判据；区域/分辨率另问形状。
+            if not hit_spell_window_open(effect, trigger):
+                continue
             shape = shape_of(effect)
-            if shape.window is Window.ON_HIT and not trigger:
-                continue
-            if shape.window is Window.ON_BEING_HIT:
-                # 只能在被攻击命中时，通过 hit_reaction_spell 决策施放。
-                continue
             cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
             if not slot_available(economy, cost):
                 continue
@@ -1321,7 +1324,13 @@ class CombatViewMixin:
                 int(level) for level, count in actor["slots"].items()
                 if int(count) > 0 and int(level) >= int(spell["level"]) and not economy.get("slot_spell_cast")
             ] if spell["level"] > 0 else [0]
-            if spell["level"] > 0 and not economy.get("slot_spell_cast"):
+            slot_route = spell_slot_route(actor, ref)
+            if spell["level"] > 0 and not slot_route:
+                # 免槽行让法术"可以施放"，但它**不是**法术位路径（Armor of
+                # Shadows 的 Mage Armor 只能免费放）。列出一个服务端会拒的槽
+                # 比不列更糟：玩家点了才知道不行。
+                available_slots = []
+            if spell["level"] > 0 and slot_route and not economy.get("slot_spell_cast"):
                 # 临时槽在普通槽表之外，但施法时它是真槽：不并进来，玩家就
                 # 看得到"我造了个槽"却选不了它。
                 for level, count in (actor.get("font_slots") or {}).items():
@@ -1347,6 +1356,16 @@ class CombatViewMixin:
                 }
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
+                elif not spell_slot_route(actor, ref):
+                    # 这个法术对这名角色没有别的施放路径，只有免槽行：每一行都
+                    # 自限时，面板就不该把盟友列成候选（Armor of Shadows）。
+                    # 反过来说，法术本身没被改动——法师的 Mage Armor 仍可给盟友。
+                    scope = free_cast_scope(
+                        self.features, self._feature_character(actor),
+                        list(actor.get("free_cast_slots") or ()), ref,
+                    )
+                    if scope:
+                        row["target_scope"] = scope
                 if shape.zone is ZoneKind.SETTLED:
                     # 区域法术的"对谁"不由目标列表决定，由几何决定；而几何里有一项
                     # 施放时才定：贴面立方（"originating from you"）朝哪边展开。

@@ -39,8 +39,9 @@ from .derivation import (
     derive_armor_training_state,
     derive_movement_profile,
     derive_speed,
+    rederive_skill_values,
 )
-from .primitives import ref_id as _ref_id
+from .primitives import ABILITY_IDS, derived_save, ref_id as _ref_id
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.items.charges import initialize_item_state
 
@@ -50,7 +51,13 @@ _MAX_OPERATION_LOG = 32
 
 # 参与 canonical 装备投影的物品类型。其余（消耗品、工具包、箭矢…）留在 live
 # inventory，不进入规则投影。
-_PROJECTED_ITEM_TYPES = frozenset({"weapon", "armor", "shield", "focus"})
+_PROJECTED_ITEM_TYPES = frozenset({
+    "weapon", "armor", "shield", "focus",
+    # 戒指与奇物没有自己的装备槽，但它们"穿在身上"这件事和武器护甲一样
+    # 需要被投影：``worn_effects`` 的唯一输入就是 ``equipment_refs``，漏掉
+    # 这两个类型会让写满 ``worn`` 的物品永远不生效。
+    "ring", "wondrous",
+})
 
 # 圣洁武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
 # 唯一知道"这件物品还在不在身上"的地方，因此"脱手即结束"也在这里做，而不是
@@ -158,6 +165,11 @@ _GENERIC_SLOTS = {
     "armor": "body",
     "shield": "off_hand",
     "focus": "accessory",
+    # 不注解 slot 的后果不是"没有槽位"，而是 generic 层把非武器一律落到
+    # ``body``，挤掉真正的身体护甲。``accessory`` 是已存在的槽位名
+    # （``commands/state_items.EQUIPMENT_SLOTS``），不新增槽位概念。
+    "ring": "accessory",
+    "wondrous": "accessory",
 }
 
 
@@ -528,19 +540,75 @@ class Dnd2024CharacterStateReconciler:
         bound_targets = sorted(attuned_targets(canonical))
         feat_state = canonical.get("features")
         owned_feats = feat_state.get("feat_refs") if isinstance(feat_state, dict) else ()
+        # 属性设定是"装备经由属性间接影响派生"的入口：先算出穿戴后的属性，
+        # 之后每一项派生都用它，而不是 canonical 原值。``item_refs`` 与
+        # ``bound`` 正好是 ``worn_effects`` 的两个输入，所以这里不必再拼一次
+        # 装备事实——这也是两条 reconcile 路径能共用同一份结论的原因。
+        #
+        # 函数内 import：``items.worn`` 反向依赖 ``character.attunement``，
+        # 模块级 import 会把本模块拉进架构审计的 import cycle（IT-1 同一手法）。
+        from src.rulesets.dnd2024.items.worn import (
+            effective_abilities,
+            worn_effects,
+        )
+
+        worn = worn_effects(
+            {"equipment_refs": list(item_refs), "attuned_refs": bound}, self.bundle,
+        )
+        effective = effective_abilities(abilities, worn.set_ability)
         armor_training = derive_armor_training_state(
-            abilities, item_refs, armor_category_refs, self.bundle,
+            effective, item_refs, armor_category_refs, self.bundle,
         )
         armor_class = derive_armor_class(
-            abilities, item_refs, self.bundle,
+            effective, item_refs, self.bundle,
             armor_category_refs=armor_category_refs, warnings=warnings,
             unarmored_ability_bonuses=features.unarmored_ac_bonus_abilities(canonical),
             attuned_refs=bound,
             feat_refs=owned_feats if isinstance(owned_feats, list) else (),
         )
+        # 依赖属性的三项派生。算不出就返回 ``None``（调用方跳过），绝不用 0
+        # 顶替：把"缺熟练表"读成"豁免 +0"比不更新更难查。
+        proficiencies = canonical.get("proficiencies")
+        proficiencies = proficiencies if isinstance(proficiencies, dict) else {}
+        derived_state = canonical.get("derived")
+        derived_state = derived_state if isinstance(derived_state, dict) else {}
+        bonus = derived_state.get("proficiency_bonus")
+        save_refs = proficiencies.get("saving_throw_refs")
+        skill_parts = proficiencies.get("skill_parts")
+        attributes_ready = all(
+            isinstance(effective.get(ability), int)
+            and not isinstance(effective.get(ability), bool)
+            for ability in ABILITY_IDS
+        )
+        saving_throws: dict[str, int] | None = None
+        if (
+            attributes_ready
+            and isinstance(save_refs, list)
+            and isinstance(bonus, int) and not isinstance(bonus, bool) and bonus > 0
+        ):
+            proficient = {ref for ref in save_refs if isinstance(ref, str)}
+            saving_throws = {
+                ability: derived_save(
+                    int(effective[ability]),
+                    proficiency_bonus=bonus,
+                    proficient=f"ability:{ability}" in proficient,
+                )
+                for ability in ABILITY_IDS
+            }
+        skill_values: dict[str, int] | None = None
+        passive_perception: int | None = None
+        if attributes_ready and isinstance(skill_parts, dict) and skill_parts:
+            skill_values = rederive_skill_values(skill_parts, effective)
+            perception = skill_values.get("perception")
+            if isinstance(perception, int) and not isinstance(perception, bool):
+                passive_perception = 10 + perception
         return {
+            "abilities": effective,
             "armor_training": armor_training,
             "armor_class": armor_class,
+            "saving_throws": saving_throws,
+            "skill_values": skill_values,
+            "passive_perception": passive_perception,
             "attunement_slots": attunement_capacity(canonical, features),
             "attuned_refs": bound,
             "attuned_targets": bound_targets,
@@ -602,6 +670,10 @@ class Dnd2024CharacterStateReconciler:
         attuned_target_list = rules["attuned_targets"]
         slots = rules["attunement_slots"]
         pending = rules["attunement_pending"]
+        effective = rules["abilities"]
+        saving_throws = rules["saving_throws"]
+        skill_values = rules["skill_values"]
+        passive_perception = rules["passive_perception"]
         features = Dnd2024ClassFeatureResolver(self.bundle)
         derived = canonical.setdefault("derived", {})
         # 速度与 AC 同源：换甲、持盾、力量不足都走同一入口重算。species 未知
@@ -621,7 +693,7 @@ class Dnd2024CharacterStateReconciler:
         # 一律不写，避免把 Climb Speed 改写成 0。
         movement = (
             derive_movement_profile(
-                speed, canonical.get("abilities") or {}, features, canonical,
+                speed, effective, features, canonical,
             )
             if speed is not None
             else None
@@ -648,6 +720,14 @@ class Dnd2024CharacterStateReconciler:
         previous_ac = derived.get("armor_class")
         previous_training = derived.get("armor_training")
         previous_speed = derived.get("speed")
+        previous_saves = derived.get("saving_throws")
+        proficiencies_state = canonical.get("proficiencies")
+        previous_skills = (
+            proficiencies_state.get("skill_values")
+            if isinstance(proficiencies_state, dict) else None
+        )
+        previous_derived_skills = derived.get("skill_values")
+        previous_passive = derived.get("passive_perception")
         previous_attuned = list(derived.get("attuned_refs") or [])
         previous_slots = derived.get("attunement_slots")
         previous_pending = list(derived.get("attunement_pending") or [])
@@ -669,6 +749,24 @@ class Dnd2024CharacterStateReconciler:
             and previous_ac == armor_class
             and mirror_ac == armor_class
             and previous_training == armor_training
+            # 依赖属性的三项也必须参与幂等比较：只改这三项时（戴上力量护手
+            # 但 AC / 训练 / 速度都不变）若漏比，就会被判成"已是最新"，
+            # 摘下手套后豁免与技能永远不恢复。
+            and (saving_throws is None or previous_saves == saving_throws)
+            # ``proficiencies.skill_values`` 是消费方读的权威缓存（视图、
+            # 运行时、检定规划器），``derived`` 只是附带快照；两者都要与
+            # 新值一致才算"已是最新"，否则摘下手套后不会恢复旧值。
+            and (
+                skill_values is None
+                or (
+                    previous_skills == skill_values
+                    and previous_derived_skills == skill_values
+                )
+            )
+            and (
+                passive_perception is None
+                or previous_passive == passive_perception
+            )
             and (speed is None or previous_speed == speed)
             and (movement is None or all(
                 derived.get(key) == value for key, value in movement.items()
@@ -690,6 +788,20 @@ class Dnd2024CharacterStateReconciler:
         # 受训状态可以独立于 AC 变化（皮甲换链甲衫 AC 相同但门控不同），
         # 因此幂等短路必须比较训练段。
         derived["armor_training"] = armor_training
+        # 属性设定的连带派生：``None`` 表示这次算不出（缺熟练表 / 缺属性），
+        # 与 ``speed`` 同一取向——宁可不写，也不拿 0 覆盖真值。
+        if saving_throws is not None:
+            derived["saving_throws"] = saving_throws
+        if skill_values is not None:
+            derived["skill_values"] = skill_values
+            proficiencies_state = canonical.get("proficiencies")
+            if isinstance(proficiencies_state, dict):
+                # 技能消费者（视图/运行时/检定规划）读的是这份 canonical
+                # 缓存，不是 ``derived.skill_values``；只写 derived 会让
+                # "戴上力量护手后力量技能仍用旧值"。
+                proficiencies_state["skill_values"] = skill_values
+        if passive_perception is not None:
+            derived["passive_perception"] = passive_perception
         if speed is not None:
             # 速度没有 legacy mirror：canonical ``derived.speed`` 是唯一权威。
             derived["speed"] = speed
@@ -820,6 +932,10 @@ class Dnd2024CharacterStateReconciler:
         attuned_target_list = rules["attuned_targets"]
         slots = rules["attunement_slots"]
         pending = rules["attunement_pending"]
+        effective = rules["abilities"]
+        saving_throws = rules["saving_throws"]
+        skill_values = rules["skill_values"]
+        passive_perception = rules["passive_perception"]
         features = Dnd2024ClassFeatureResolver(self.bundle)
         derived = canonical.setdefault("derived", {})
         base_speed = _resolve_base_speed(canonical, derived, self.bundle)
@@ -834,7 +950,7 @@ class Dnd2024CharacterStateReconciler:
         )
         movement = (
             derive_movement_profile(
-                speed, canonical.get("abilities") or {}, features, canonical,
+                speed, effective, features, canonical,
             )
             if speed is not None
             else None
@@ -850,6 +966,27 @@ class Dnd2024CharacterStateReconciler:
             and previous_items == items
             and derived.get("armor_class") == armor_class
             and derived.get("armor_training") == armor_training
+            # 与 live 路径同一组比较：属性设定的三项连带派生也必须参与短路，
+            # 否则同伴卡摘下手套后豁免与技能不恢复。
+            and (
+                saving_throws is None
+                or derived.get("saving_throws") == saving_throws
+            )
+            and (
+                skill_values is None
+                or (
+                    derived.get("skill_values") == skill_values
+                    and (
+                        (canonical.get("proficiencies") or {}).get("skill_values")
+                        == skill_values
+                        if isinstance(canonical.get("proficiencies"), dict) else True
+                    )
+                )
+            )
+            and (
+                passive_perception is None
+                or derived.get("passive_perception") == passive_perception
+            )
             and (speed is None or derived.get("speed") == speed)
             and (movement is None or all(
                 derived.get(key) == value for key, value in movement.items()
@@ -864,6 +1001,15 @@ class Dnd2024CharacterStateReconciler:
         equipment["items"] = items
         derived["armor_class"] = armor_class
         derived["armor_training"] = armor_training
+        if saving_throws is not None:
+            derived["saving_throws"] = saving_throws
+        if skill_values is not None:
+            derived["skill_values"] = skill_values
+            proficiencies_state = canonical.get("proficiencies")
+            if isinstance(proficiencies_state, dict):
+                proficiencies_state["skill_values"] = skill_values
+        if passive_perception is not None:
+            derived["passive_perception"] = passive_perception
         if speed is not None:
             derived["speed"] = speed
             if _base_speed(canonical, self.bundle) <= 0:

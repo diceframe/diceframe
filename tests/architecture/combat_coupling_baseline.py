@@ -78,6 +78,11 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/check_modes.py", "feature_literal", "feature_value:precise_hunter"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "spell_push_ft"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "spell_push_ft"),
+    # S0-F34c: Eldritch Smite 的 Prone 是可选，选不选只能由意图声明；读取点
+    # 与 `spell_push_ft` 同一形状（结算 + 校验）。等 GAP-43 把法术意图键迁到
+    # 声明层时一起搬。
+    DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "intent_switch", "spell_apply_condition"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "spell_apply_condition"),
     # ``origin`` 是一个战场坐标，不是特性词汇：守护它的 capability 校验必须读
     # 这个字段才能判距离。登记在此而不是让 validation 去猜目标。
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "origin"),

@@ -103,6 +103,7 @@
     "druidic": "Druidic",
     "eldritch_invocations": "Eldritch Invocations",
     "eldritch_master": "Eldritch Master",
+    "eldritch_smite": "Eldritch Smite",
     "elemental_affinity": "Elemental Affinity",
     "elemental_fury": "Elemental Fury",
     "elusive": "Elusive",
@@ -1876,6 +1877,13 @@
           }
         },
         {
+          "id": "supreme_sneak",
+          "owner": "subclass:thief",
+          "minimum_level": 9,
+          "source_ref": "srd-5.2.1:p64:supreme-sneak",
+          "summary": "You gain the Stealth Attack Cunning Strike option (Cost: 1d6): if you have the Hide action's Invisible condition, this attack doesn't end that condition on you if you end the turn behind Three-Quarters Cover or Total Cover."
+        },
+        {
           "id": "uncanny_dodge",
           "minimum_level": 5,
           "source_ref": "srd-5.2.1:p63:uncanny-dodge",
@@ -2697,6 +2705,13 @@
           }
         },
         {
+          "id": "elemental_affinity",
+          "owner": "subclass:draconic_sorcery",
+          "minimum_level": 6,
+          "source_ref": "srd-5.2.1:p70:elemental-affinity",
+          "summary": "Choose one of the following damage types: Acid, Cold, Fire, Lightning, or Poison. You have Resistance to that damage type. When you cast a spell that deals damage of that type, you can add your Charisma modifier to one damage roll of that spell."
+        },
+        {
           "id": "dragon_wings",
           "owner": "subclass:draconic_sorcery",
           "minimum_level": 14,
@@ -2752,6 +2767,13 @@
               ]
             }
           ]
+        },
+        {
+          "id": "dragon_companion",
+          "owner": "subclass:draconic_sorcery",
+          "minimum_level": 18,
+          "source_ref": "srd-5.2.1:p70:dragon-companion",
+          "summary": "You can cast Summon Dragon without a Material component, and once without a spell slot (regaining that use on a Long Rest). When you start casting it, you can modify it to not require Concentration; if you do, that casting lasts 1 minute."
         },
         {
           "id": "innate_sorcery",
@@ -3093,15 +3115,25 @@
             "replace_per_level": 1,
             "enabled_options": [
               "feature:agonizing_blast",
+              "feature:armor_of_shadows",
+              "feature:ascendant_step",
               "feature:devil_s_sight",
               "feature:devouring_blade",
               "feature:eldritch_mind",
+              "feature:eldritch_smite",
               "feature:eldritch_spear",
               "feature:fiendish_vigor",
               "feature:lessons_of_the_first_ones",
+              "feature:mask_of_many_faces",
+              "feature:master_of_myriad_forms",
+              "feature:misty_visions",
+              "feature:one_with_shadows",
+              "feature:otherworldly_leap",
               "feature:pact_of_the_blade",
               "feature:repelling_blast",
               "feature:thirsting_blade",
+              "feature:visions_of_distant_realms",
+              "feature:whispers_of_the_grave",
               "feature:witch_sight"
             ]
           }
@@ -3119,6 +3151,128 @@
             "invocation_binds": "known_cantrip",
             "invocation_cantrip_deals_damage": true,
             "invocation_damage_bonus_ability": "cha"
+          }
+        },
+        {
+          "id": "armor_of_shadows",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 1,
+          "source_ref": "srd-5.2.1:p72:armor-of-shadows",
+          "summary": "You can cast Mage Armor on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "free_cast_slots": [
+              "armor_of_shadows:1:unlimited:0:spell:mage_armor"
+            ],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "ascendant_step",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p72:ascendant-step",
+          "summary": "Prerequisite: Level 5+ Warlock. You can cast Levitate on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "vertical_axis",
+            "free_cast_slots": ["ascendant_step:2:unlimited:0:spell:levitate"],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "mask_of_many_faces",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 2,
+          "source_ref": "srd-5.2.1:p72:mask-of-many-faces",
+          "summary": "Prerequisite: Level 2+ Warlock. You can cast Disguise Self without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "appearance_layer",
+            "free_cast_slots": ["mask_of_many_faces:1:unlimited:0:spell:disguise_self"]
+          }
+        },
+        {
+          "id": "master_of_myriad_forms",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p72:master-of-myriad-forms",
+          "summary": "Prerequisite: Level 5+ Warlock. You can cast Alter Self without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "form_override",
+            "free_cast_slots": ["master_of_myriad_forms:2:unlimited:0:spell:alter_self"]
+          }
+        },
+        {
+          "id": "misty_visions",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 2,
+          "source_ref": "srd-5.2.1:p74:misty-visions",
+          "summary": "Prerequisite: Level 2+ Warlock. You can cast Silent Image without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "illusion_layer",
+            "free_cast_slots": ["misty_visions:1:unlimited:0:spell:silent_image"]
+          }
+        },
+        {
+          "id": "one_with_shadows",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p74:one-with-shadows",
+          "summary": "Prerequisite: Level 5+ Warlock. While you're in an area of Dim Light or Darkness, you can cast Invisibility on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "light_model",
+            "free_cast_slots": ["one_with_shadows:2:unlimited:0:spell:invisibility"],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "otherworldly_leap",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 2,
+          "source_ref": "srd-5.2.1:p74:otherworldly-leap",
+          "summary": "Prerequisite: Level 2+ Warlock. You can cast Jump on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "movement_pricing",
+            "free_cast_slots": ["otherworldly_leap:1:unlimited:0:spell:jump"],
+            "invocation_free_cast_self_only": true
+          }
+        },
+        {
+          "id": "visions_of_distant_realms",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 9,
+          "source_ref": "srd-5.2.1:p74:visions-of-distant-realms",
+          "summary": "Prerequisite: Level 9+ Warlock. You can cast Arcane Eye without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "sensor_entity",
+            "free_cast_slots": ["visions_of_distant_realms:4:unlimited:0:spell:arcane_eye"]
+          }
+        },
+        {
+          "id": "whispers_of_the_grave",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 7,
+          "source_ref": "srd-5.2.1:p74:whispers-of-the-grave",
+          "summary": "Prerequisite: Level 7+ Warlock. You can cast Speak with Dead without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "not_automated",
+            "invocation_unautomated_reason": "corpse_dialogue",
+            "free_cast_slots": ["whispers_of_the_grave:3:unlimited:0:spell:speak_with_dead"]
           }
         },
         {
@@ -3143,6 +3297,29 @@
           "parameters": {
             "invocation_effect_status": "complete",
             "invocation_concentration_advantage": true
+          }
+        },
+        {
+          "id": "eldritch_smite",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p72:eldritch-smite",
+          "summary": "Prerequisite: Level 5+ Warlock, Pact of the Blade Invocation. Once per turn when you hit a creature with your pact weapon, you can expend a Pact Magic spell slot to deal an extra 1d8 Force damage to the target, plus another 1d8 per level of the spell slot, and you can give the target the Prone condition if it is Huge or smaller.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "invocation_requires_invocations": [
+              "feature:pact_of_the_blade"
+            ],
+            "always_prepared": [
+              "5:spell:eldritch_smite"
+            ],
+            "spell_casting_time": "Bonus Action, which you take immediately after hitting a creature with your Pact Weapon",
+            "spell_level": 1,
+            "spell_school": "evocation",
+            "spell_range": "Self",
+            "spell_components": [],
+            "spell_duration": "Instantaneous"
           }
         },
         {
@@ -4092,6 +4269,27 @@
             "spell_choice_target": "spellbook",
             "spell_choice_replacement": 0
           }
+        },
+        {
+          "id": "potent_cantrip",
+          "owner": "subclass:evoker",
+          "minimum_level": 3,
+          "source_ref": "srd-5.2.1:p82:potent-cantrip",
+          "summary": "When you cast a cantrip at a creature and you miss with the attack roll or the target succeeds on a saving throw against the cantrip, the target takes half the cantrip's damage (if any) but suffers no additional effect from the cantrip."
+        },
+        {
+          "id": "sculpt_spells",
+          "owner": "subclass:evoker",
+          "minimum_level": 6,
+          "source_ref": "srd-5.2.1:p82:sculpt-spells",
+          "summary": "When you cast an Evocation spell that affects other creatures you can see, you can choose a number of them equal to 1 plus the spell's level. The chosen creatures automatically succeed on their saving throws against the spell, and they take no damage if they would normally take half damage on a successful save."
+        },
+        {
+          "id": "empowered_evocation",
+          "owner": "subclass:evoker",
+          "minimum_level": 10,
+          "source_ref": "srd-5.2.1:p82:empowered-evocation",
+          "summary": "Whenever you cast a Wizard spell from the Evocation school, you can add your Intelligence modifier to one damage roll of that spell."
         },
         {
           "id": "memorize_spell",

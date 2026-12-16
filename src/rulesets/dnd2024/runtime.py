@@ -497,9 +497,11 @@ class Dnd2024Runtime:
             )
         from .character.species import validate_species_declarations
         from .items.activation import validate_item_declarations
+        from .maps.tactical_map import validate_tactical_maps
         from .treasure import validate_treasure_tables
 
         validate_item_declarations(bundle)
+        validate_tactical_maps(bundle)
         validate_treasure_tables(bundle)
         validate_species_declarations(bundle)
         _validate_class_feature_effects(bundle)
@@ -895,7 +897,7 @@ class Dnd2024Runtime:
         except (TypeError, ValueError) as exc:
             raise ValueError("professional character level is invalid") from exc
         if level <= 1:
-            rebuilt = builder.normalize_submission(character)["ruleset_character"]
+            rebuilt = builder.normalize_submission(character, keep_pool_records=True)["ruleset_character"]
             spell_choices = build.get("class_spell_choices") if isinstance(build, dict) else None
             try:
                 rebuilt = self._configure_class_spells(bundle, rebuilt, spell_choices)

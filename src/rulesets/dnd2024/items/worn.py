@@ -1,0 +1,407 @@
+"""Passive effects an item grants while it is worn.
+
+There is exactly one aggregation entry point (``worn_effects``): the actor view
+projects its result once, and combat reads that projection.  A second reader
+would be a second answer to "is this item worn and attuned?", and the two would
+drift the moment shapes or attunement are involved.
+
+Declarations are validated at the bundle load boundary
+(``items.activation.validate_item_declarations``), not here: a malformed
+``worn`` row must fail before combat ever looks at it.  That boundary imports
+this module (never the other way round), so the vocabulary below has exactly
+one owner without an import cycle.  The runtime side still fails closed instead
+of guessing: anything it cannot read as a legal declaration grants nothing.
+
+Two whitelists live here because the consumers cannot be imported back into
+``items/``: ``combat.catalog`` already imports this package, so re-importing its
+``DAMAGE_TYPES`` would close a cycle the architecture audit refuses.  The damage
+list below is therefore a copy, and one test pins it to the catalog's set -- a
+copy with a test is a fact, a copy without one is a rumour.  The condition list
+is *not* copied: it is read from the bundle's own combat catalog, so a pack that
+declares its own states stays authoritative.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..character.attunement import (
+    AttunementError,
+    attuned_refs,
+    canonical_item_ref,
+    requires_attunement,
+)
+from ..character.primitives import ABILITY_IDS
+
+logger = logging.getLogger(__name__)
+
+WORN_MODES = frozenset({
+    "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
+    "condition_immunity", "set_ability", "spell_bonus",
+})
+# 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
+WORN_MODE_KEYS: dict[str, frozenset[str]] = {
+    "attack_bonus": frozenset({"mode", "value", "applies_to"}),
+    "damage_bonus": frozenset({"mode", "value", "applies_to"}),
+    "save_bonus": frozenset({"mode", "value"}),
+    "resistance": frozenset({"mode", "damage_type"}),
+    "immunity": frozenset({"mode", "damage_type"}),
+    "condition_immunity": frozenset({"mode", "conditions"}),
+    "set_ability": frozenset({"mode", "ability", "score"}),
+    # 两轴必须都写：``dc: 0`` 是"这件物品不加 DC"的显式声明，不是缺省。
+    # 允许"只写 attack"会让同一张表里出现两种省略约定。
+    "spell_bonus": frozenset({"mode", "attack", "dc"}),
+}
+WORN_APPLIES_TO = frozenset({"this_weapon"})
+# 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
+# 因此没有把词汇表留成空的兼容位。
+WEAPON_ONLY_MODES = frozenset({"attack_bonus", "damage_bonus"})
+# 需要 ``value`` 的 mode：加值域是 1..3，拒绝 0 与负数（写错而不是"取消"）。
+VALUE_MODES = frozenset({"attack_bonus", "damage_bonus", "save_bonus"})
+# 以"伤害类型"为键的 mode：同一件物品可以写多条不同类型，但同一类型只能一条。
+DAMAGE_TYPE_MODES = frozenset({"resistance", "immunity"})
+MIN_WORN_BONUS = 1
+MAX_WORN_BONUS = 3
+# ``set_ability`` 的取值域与加值域不同：它写的是**属性值**，不是增量。
+# 上界 30 是 D&D 属性表的硬顶，"变为 31" 在任何官方物品里都不存在。
+MIN_SET_ABILITY = 1
+MAX_SET_ABILITY = 30
+#: 属性词表直接复用 ``character.primitives``——它是叶子模块（不 import 任何
+#: ruleset 子包），所以这里不需要像伤害类型那样再拷一份加一致性测试。
+WORN_ABILITIES = frozenset(ABILITY_IDS)
+
+#: ``spell_bonus`` 的两根轴，顺序即 ``as_payload`` 里的键序。
+SPELL_BONUS_AXES = ("attack", "dc")
+#: 轴 → 角色卡上的派生键。两轴落在**不同**的 derived 键上，所以它们必须
+#: 分开读、分开判"这个角色有没有这个数"。
+SPELL_BONUS_FIELDS = {
+    "attack": "spell_attack_bonus",
+    "dc": "spell_save_dc",
+}
+
+#: 与 ``combat.catalog.DAMAGE_TYPES`` 必须逐元素相等（测试钉住）。``items/``
+#: 不能反向 import ``combat/``：``combat/catalog.py`` 模块级 import 本包。
+WORN_DAMAGE_TYPES = frozenset({
+    "bludgeoning", "slashing", "piercing", "acid", "cold", "fire", "lightning",
+    "thunder", "poison", "psychic", "force", "necrotic", "radiant",
+})
+
+# 魔法物品稀有度（DMG 2024）。``none`` 是"无稀有度"的显式写法，``varies``
+# 覆盖"多种稀有度"条目；``artifact`` 是神器，规则书里有 11 条，必须能加载。
+ITEM_RARITIES = frozenset({
+    "none", "common", "uncommon", "rare", "very_rare", "legendary", "varies",
+    "artifact",
+})
+
+#: ``ac_bonus`` 合法的物品类型。护甲与盾牌各自有自己的派生分支；戒指与奇物
+#: 没有基础 AC，整个 ``ac_bonus`` 就是它们的贡献。其余类型（武器、工具…）
+#: 写这个字段会被 ``derive_armor_class`` 静默忽略，所以加载期就拒绝。
+ARMOR_BONUS_ITEM_TYPES = frozenset({"armor", "shield", "ring", "wondrous"})
+
+
+@dataclass(frozen=True)
+class WornEffects:
+    """Aggregated passive effects, keyed by canonical item ref.
+
+    The three keyed-by-value maps answer "which source granted this" so the
+    event stream can name it.  Only one source ever wins per key: resistance and
+    immunity do not stack, so a second declaration for the same type must not
+    halve damage twice or add a second immunity.
+    """
+
+    attack_bonus: dict[str, int] = field(default_factory=dict)
+    damage_bonus: dict[str, int] = field(default_factory=dict)
+    save_bonus: int = 0
+    resistance: dict[str, str] = field(default_factory=dict)
+    immunity: dict[str, str] = field(default_factory=dict)
+    condition_immunity: dict[str, str] = field(default_factory=dict)
+    #: ``ability -> effective score``。与上面三张"值 -> 来源"的表不同，这里
+    #: 只记**参数**：同一个属性只有最高值生效，来源名没有消费者（worn 不产
+    #: 事件），多存一个 ref 只会让"取高"与"先到先得"两套语义并存。
+    set_ability: dict[str, int] = field(default_factory=dict)
+    #: ``axis -> bonus``，两轴恒在（``{"attack": 0, "dc": 0}``）。与
+    #: ``save_bonus`` 同类：平坦加值、逐轴求和。
+    spell_bonus: dict[str, int] = field(
+        default_factory=lambda: {axis: 0 for axis in SPELL_BONUS_AXES}
+    )
+
+    def as_payload(self) -> dict[str, Any]:
+        """All eight keys, always -- consumers read ``.get()`` without probing."""
+
+        return {
+            "attack_bonus": dict(self.attack_bonus),
+            "damage_bonus": dict(self.damage_bonus),
+            "save_bonus": self.save_bonus,
+            "resistance": dict(self.resistance),
+            "immunity": dict(self.immunity),
+            "condition_immunity": dict(self.condition_immunity),
+            "set_ability": dict(self.set_ability),
+            "spell_bonus": {
+                axis: int(self.spell_bonus.get(axis, 0)) for axis in SPELL_BONUS_AXES
+            },
+        }
+
+
+def _canonical_ref(value: Any) -> str:
+    """Canonical ``item:<id>``, tolerating the legacy bare-id form.
+
+    Anything that is not an item reference (``spell:x``, empty) yields ``""``:
+    it is not a worn item, and guessing one would be worse than skipping it.
+    """
+
+    try:
+        return canonical_item_ref(value)
+    except AttunementError:
+        # 旧存档可能只写裸 id；与 ``derivation._item_key`` 同一容忍取向，
+        # 不在这里另立一套前缀判断。
+        text = str(value or "").strip()
+        return f"item:{text}" if text and ":" not in text else ""
+
+
+def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
+    """Every passive effect the actor currently wears, in one pass."""
+
+    # 同一 ref 重复出现（旧存档 / 两条装备行同 ref）不应让加值翻倍：
+    # 「这件物品穿在身上」是一次事实，按 ref 去重后每件只结算一次。
+    equipment = list(dict.fromkeys(
+        ref for ref in (_canonical_ref(raw) for raw in actor.get("equipment_refs") or [])
+        if ref
+    ))
+    if not equipment:
+        return WornEffects()
+    attuned = {
+        ref for ref in (_canonical_ref(raw) for raw in actor.get("attuned_refs") or [])
+        if ref
+    }
+    attack: dict[str, int] = {}
+    damage: dict[str, int] = {}
+    resistance: dict[str, str] = {}
+    immunity: dict[str, str] = {}
+    condition_immunity: dict[str, str] = {}
+    set_ability: dict[str, int] = {}
+    spell_bonus = {axis: 0 for axis in SPELL_BONUS_AXES}
+    save_bonus = 0
+    for ref in equipment:
+        item = bundle.get("item", ref.removeprefix("item:"))
+        if not isinstance(item, Mapping):
+            # 与 ``derive_armor_class`` 同一取向：缺定义就跳过并留痕，绝不
+            # 猜一个同名物品来顶替。（日志是开发者可见的英文：机械目录不新增
+            # 用户可见 CJK 字面量。）
+            logger.warning("D&D2024 worn: unknown item reference ignored: %s", ref)
+            continue
+        if requires_attunement(item) and ref not in attuned:
+            # 未同调 = 普通物品：整组跳过（与 ``derive_armor_class`` 对魔法加值
+            # 的门控同一语义），不按 mode 分别判断。
+            continue
+        rows = item.get("worn")
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            mode = row.get("mode")
+            value = row.get("value")
+            if mode in VALUE_MODES:
+                # 本片只实现 "this_weapon"；更宽的作用域宁可现在不给加值，
+                # 也不能被当成"这件武器"悄悄生效。
+                if mode in WEAPON_ONLY_MODES and row.get("applies_to") not in WORN_APPLIES_TO:
+                    continue
+                if isinstance(value, bool) or not isinstance(value, int):
+                    continue
+                if mode == "attack_bonus":
+                    attack[ref] = value
+                elif mode == "damage_bonus":
+                    damage[ref] = value
+                else:
+                    save_bonus += value
+            elif mode in DAMAGE_TYPE_MODES:
+                kind = row.get("damage_type")
+                if not isinstance(kind, str) or kind not in WORN_DAMAGE_TYPES:
+                    continue
+                # 先到先得，与 ``equipment_refs`` 顺序一致；抗性与免疫都不叠加，
+                # 所以这里只需要"取一条"，不需要求和。
+                (immunity if mode == "immunity" else resistance).setdefault(kind, ref)
+            elif mode == "condition_immunity":
+                declared = row.get("conditions")
+                if not isinstance(declared, list):
+                    continue
+                for code in declared:
+                    if isinstance(code, str) and code:
+                        condition_immunity.setdefault(code, ref)
+            elif mode == "set_ability":
+                ability = row.get("ability")
+                score = row.get("score")
+                if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+                    continue
+                if isinstance(score, bool) or not isinstance(score, int):
+                    continue
+                if not MIN_SET_ABILITY <= score <= MAX_SET_ABILITY:
+                    continue
+                # 取高，不取先到先得：RAW 是"变为 X，**原值更高则无效**"，
+                # 等价于 max()。两件同属性物品（护手 19 + 腰带 21）同时穿戴时
+                # 也只有最高的那个生效。
+                set_ability[ability] = max(set_ability.get(ability, 0), score)
+            elif mode == "spell_bonus":
+                # 逐轴求和：两件各 +1 是 +2（与 ``save_bonus`` 同类）。加载期
+                # 已保证两轴都是 0..3 且不全为 0；运行期遇到坏数据只跳过该轴，
+                # 绝不猜一个加值。
+                for axis in SPELL_BONUS_AXES:
+                    amount = row.get(axis)
+                    if isinstance(amount, bool) or not isinstance(amount, int):
+                        continue
+                    if not 0 <= amount <= MAX_WORN_BONUS:
+                        continue
+                    spell_bonus[axis] += amount
+    return WornEffects(
+        attack_bonus=attack,
+        damage_bonus=damage,
+        save_bonus=save_bonus,
+        resistance=resistance,
+        immunity=immunity,
+        condition_immunity=condition_immunity,
+        set_ability=set_ability,
+        spell_bonus=spell_bonus,
+    )
+
+
+def worn_save_bonus(actor: Mapping[str, Any] | None) -> int:
+    """The flat bonus worn items add to every saving throw (0 when none).
+
+    One reader for the ordinary save, death saves, Relentless Rage's save and
+    the Concentration save, so a cloak can never apply to three of them and be
+    forgotten on the fourth.
+    """
+
+    worn = (actor or {}).get("worn")
+    bonus = worn.get("save_bonus") if isinstance(worn, Mapping) else None
+    return int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
+
+
+def effective_abilities(
+    abilities: Mapping[str, Any], set_ability: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """The ability scores an actor actually uses while wearing its items.
+
+    ``set_ability`` declares "this score *becomes* N", so the result is
+    ``max(current, N)`` -- an item that would lower a stronger character is
+    inert by RAW.  A missing score is replaced outright: there is no original
+    value to compare against, and writing N is closer to the declaration than
+    inventing a 10.
+
+    This is the single function behind both consumers: the reconciler passes its
+    result into every ability-derived formula, and the combat view replaces its
+    ``abilities`` with it.  Deriving the number twice would let the sheet and
+    the battlefield disagree about the same gauntlets.
+    """
+
+    merged = dict(abilities)
+    for ability, raw_score in (set_ability or {}).items():
+        if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+            continue
+        if isinstance(raw_score, bool) or not isinstance(raw_score, int):
+            continue
+        current = merged.get(ability)
+        if isinstance(current, bool) or not isinstance(current, int):
+            merged[ability] = raw_score
+        else:
+            merged[ability] = max(current, raw_score)
+    return merged
+
+
+def apply_worn_projection(
+    view: dict[str, Any], character: Mapping[str, Any], bundle: Any,
+) -> dict[str, Any]:
+    """Write the whole worn projection into a freshly built combat view.
+
+    One call site for three facts that must move together: worn effects are
+    aggregated exactly once (IT-1), ``set_ability`` replaces the ability scores
+    every combat formula reads (IT-3a), and the two spell numbers are absolute
+    values rather than deltas (IT-3b).  It runs before the shape merge: a shape
+    overwrites ``abilities`` and filters the equipment, so both effects fall
+    away during a transformation by construction.
+    """
+
+    # 同调绑定是 canonical 上的事实：视图里不带这一项，"需同调"的
+    # 穿戴效果就无法判断自己到底生效没有。
+    view["attuned_refs"] = sorted(attuned_refs(character))
+    view["worn"] = worn_effects(view, bundle).as_payload()
+    view["abilities"] = effective_abilities(
+        view.get("abilities") or {}, view["worn"].get("set_ability") or {},
+    )
+    view.update(spell_numbers(character, view["worn"]))
+    return view
+
+
+def worn_projection_fields(
+    character: Mapping[str, Any], bundle: Any,
+) -> dict[str, Any]:
+    """Canonical-side worn facts an out-of-combat view must carry.
+
+    Exploration builds its view from ``ruleset_character`` rather than an actor
+    view, so it cannot call ``apply_worn_projection``: there is no ``view`` to
+    project onto yet.  Reading the equipment and attunement facts here keeps the
+    owner in ``items/`` and avoids a second copy in ``exploration/engine.py``.
+    """
+    equipment = character.get("equipment")
+    refs = equipment.get("item_refs") if isinstance(equipment, Mapping) else None
+    return worn_effects(
+        {"equipment_refs": list(refs or []), "attuned_refs": sorted(attuned_refs(character))},
+        bundle,
+    ).as_payload()
+
+
+def refresh_worn_after_shape(
+    view: dict[str, Any], character: Mapping[str, Any], bundle: Any,
+) -> dict[str, Any]:
+    """Recompute the worn projection after a shape filters the equipment.
+
+    A shape that drops an item must also drop its bonus; the two spell numbers
+    are absolute, so a replacement here cannot double-count the wand.
+    """
+    view["worn"] = worn_effects(view, bundle).as_payload()
+    view.update(spell_numbers(character, view["worn"]))
+    return view
+
+
+def spell_numbers_of(character: Mapping[str, Any], bundle: Any) -> dict[str, int]:
+    """Absolute spell numbers including what this character currently wears."""
+    return spell_numbers(character, worn_projection_fields(character, bundle))
+
+
+def spell_numbers(
+    character: Mapping[str, Any], worn: Mapping[str, Any] | None,
+) -> dict[str, int]:
+    """The two spell numbers this character casts with right now.
+
+    Returns **absolute** values (``derived`` base + worn bonus), never a delta:
+    the combat view runs this once per projection *and* once more after a shape
+    filters the equipment, so an additive contract would count the wand twice on
+    the second pass.  Absolute values make the second call a replacement, and a
+    shape that drops the equipment falls back to the base with no extra branch.
+
+    A character whose sheet never computed one of these has no such number to
+    raise.  Reading "missing" as zero would let a fighter holding the wand claim
+    a spell attack bonus the rules never gave them -- and
+    ``spell_resolution`` reads that field whenever it rolls a spell attack, so
+    the invented number would be spendable.
+    """
+
+    source = character.get("derived")
+    derived = source if isinstance(source, Mapping) else {}
+    bonus = (worn or {}).get("spell_bonus")
+    granted = bonus if isinstance(bonus, Mapping) else {}
+    numbers: dict[str, int] = {}
+    for axis in SPELL_BONUS_AXES:
+        field = SPELL_BONUS_FIELDS[axis]
+        base = derived.get(field)
+        if isinstance(base, bool) or not isinstance(base, int):
+            numbers[field] = 0
+            continue
+        amount = granted.get(axis, 0)
+        if isinstance(amount, bool) or not isinstance(amount, int):
+            amount = 0
+        numbers[field] = base + amount
+    return numbers

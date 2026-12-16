@@ -21,7 +21,13 @@ from .attunement import AttunementError as _AttunementError
 from .attunement import attunement_capacity as _attunement_capacity
 from .attunement import canonical_item_ref as _canonical_item_ref
 from .attunement import requires_attunement as _requires_attunement
-from .primitives import ABILITY_IDS, ability_modifier, proficiency_bonus, ref_id as _ref_id
+from .primitives import (
+    ABILITY_IDS,
+    ability_modifier,
+    derived_save,
+    proficiency_bonus,
+    ref_id as _ref_id,
+)
 
 
 def _item_key(ref: Any) -> str:
@@ -189,6 +195,10 @@ def derive_armor_class(
     unarmored = 10 + dex_modifier
     best_armor: int | None = None
     shield_bonus = 0
+    # 戒指与奇物的 AC 加值：这类物品没有基础 AC，``ac_bonus`` 就是它的全部
+    # 贡献。多件相加是通用口径（不同物品的加值叠加），与"多件护甲只取一件"
+    # 不同。它仍然经过上面的同调门控，所以未同调时这里是 0。
+    extra_bonus = 0
     bound = _bound_refs(attuned_refs)
     for raw_ref in equipped_item_refs:
         ref = str(raw_ref or "")
@@ -239,6 +249,11 @@ def derive_armor_class(
                     warnings.append(f"extra shield ignored by armor class: {ref}")
                 continue
             shield_bonus = bonus
+        elif item_type in {"ring", "wondrous"}:
+            # 没有基础 AC 的物品：``ac_bonus`` 就是它的全部贡献。没有这个分支
+            # 时 ``magic_bonus`` 会被算出来又丢掉，而加载期是合法的——数据写对
+            # 了却永远不生效，是比报错更难查的失效。
+            extra_bonus += magic_bonus
     if best_armor is None:
         for ability in unarmored_ability_bonuses:
             unarmored = max(
@@ -250,7 +265,7 @@ def derive_armor_class(
         # "While you're wearing Light, Medium, or Heavy armor" 是硬前提：没有
         # 选中任何护甲时，被动加值一律不加，也不看是否持盾。
         base += _passive_armor_class_bonus(bundle, feat_refs, feat_definitions)
-    return base + shield_bonus
+    return base + shield_bonus + extra_bonus
 
 
 def derive_speed(
@@ -629,6 +644,41 @@ def derive_skill_check(
     }
 
 
+def rederive_skill_values(
+    skill_parts: Mapping[str, Any], abilities: Mapping[str, Any],
+) -> dict[str, int]:
+    """Skill totals after an ability score changed, without re-reading content.
+
+    ``skill_parts`` stores the split that ``derive_skill_check`` produced --
+    which ability the skill reads, and the contribution proficiency owns.  That
+    contribution never depends on the score (it is PB, two times PB, or half
+    PB), so changing an ability is exactly "new modifier + the old
+    contribution": no catalogue lookup, and no second copy of the three-branch
+    rule.
+
+    The equivalence is not assumed: a test recomputes the same skills through
+    ``derive_skill_check`` and requires every value to match.  A row whose
+    ability is missing or malformed is skipped rather than filled with a guess,
+    so a corrupt cell cannot silently reprice every skill on the sheet.
+    """
+
+    values: dict[str, int] = {}
+    for name, part in skill_parts.items():
+        if not isinstance(part, Mapping):
+            continue
+        ability = part.get("ability")
+        contribution = part.get("contribution")
+        if not isinstance(ability, str) or ability not in abilities:
+            continue
+        score = abilities[ability]
+        if isinstance(score, bool) or not isinstance(score, int):
+            continue
+        if isinstance(contribution, bool) or not isinstance(contribution, int):
+            continue
+        values[str(name)] = ability_modifier(score) + contribution
+    return values
+
+
 def derive_jump_distances(
     abilities: Mapping[str, int], *, ability: str = "str",
 ) -> dict[str, Any]:
@@ -909,8 +959,11 @@ class CharacterDerivationMixin:
         if feature_save_refs:
             save_refs = sorted({*save_refs, *feature_save_refs})
         saving_throws = {
-            ability_id: ability_modifier(abilities[ability_id])
-            + (prof if f"ability:{ability_id}" in save_refs else 0)
+            ability_id: derived_save(
+                int(abilities[ability_id]),
+                proficiency_bonus=prof,
+                proficient=f"ability:{ability_id}" in save_refs,
+            )
             for ability_id in ABILITY_IDS
         }
         # 职业表之外还有特性授予的训练（Divine Order: Protector 的重甲、

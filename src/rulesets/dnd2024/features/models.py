@@ -404,6 +404,7 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "invocation_requires_invocations": ("str_list",),
     "invocation_concentration_advantage": ("bool",),
     "invocation_free_cast_maximized": ("bool",),
+    "invocation_free_cast_self_only": ("bool",),
     # Pact of the Blade：绑定武器可以改成的伤害类型闭集。放参数而不是引擎
     # 常量——面板与校验读同一份声明，将来加一种类型不必改两处。
     "pact_weapon_damage_types": ("str_list",),
@@ -415,6 +416,18 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "truesight_range_ft": ("int",),
     # 免槽施法表是通用机制，不是祈唤专属；池的选项允许声明它。
     "free_cast_slots": ("str_list",),
+    # 特性授予的、**不在 339 条法术目录里**的"法术"（Eldritch Smite 是祈唤，
+    # 不是法术记录）。`always_prepared` 是 F32 已有的"特性把法术放进列表"机制；
+    # 后面六个键是它唯一的法术记录来源：共享施法管线按它们造一行再查。
+    # 缺一个就装载期炸（`spells/catalog.py::feature_spell_rows`），不猜默认值——
+    # 默认 `level` 错了，`(L+1)d8` 会静默算成别的骰数。
+    "always_prepared": ("str_list",),
+    "spell_casting_time": ("str",),
+    "spell_level": ("int",),
+    "spell_school": ("str",),
+    "spell_range": ("str",),
+    "spell_components": ("str_list",),
+    "spell_duration": ("str",),
 }
 
 #: Parameter keys that stand for "this option *is* the effect".  Combat finds the
@@ -917,6 +930,22 @@ def _validate_feature_choices(
                     raise ClassFeatureError(
                         f"{definition.id}.choice references an undeclared feature: {ref}"
                     )
+            # 反方向：声明了 `option_of` 却没进白名单的选项，玩家永远看不到它，
+            # 也不报错——上面那个循环只问"白名单里的每一项都存在"，不问"存在的
+            # 每一项都在白名单里"。空白名单不必短路：`feature_option` 的空清单在
+            # 解析阶段就被拒绝（`enabled_options must be a non-empty array`）。
+            whitelisted = {ref[len("feature:"):] for ref in choice.enabled_options}
+            unlisted = sorted(
+                other.id for other in features
+                if other.owner == definition.owner
+                and other.option_of == definition.id
+                and other.id not in whitelisted
+            )
+            if unlisted:
+                raise ClassFeatureError(
+                    f"{definition.id} does not list declared option "
+                    f"{unlisted[0]} in choice.enabled_options"
+                )
             if choice.count_track:
                 _validate_option_pool(definition, choice, features, bundle)
             continue

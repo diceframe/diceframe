@@ -8,6 +8,8 @@ F34 的 Pact/Thirsting Blade 才在内容里出现，定义只能用桩。
 
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +18,11 @@ from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024 import Dnd2024Runtime
 from src.rulesets.dnd2024.combat.check_modes import vision_codes
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver, option_pool
-from src.rulesets.dnd2024.features.models import FeatureChoice
+from src.rulesets.dnd2024.features.errors import ClassFeatureError
+from src.rulesets.dnd2024.features.models import (
+    Dnd2024ClassFeatureCatalog,
+    FeatureChoice,
+)
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 from dnd2024_monk_common import SequenceRng, advancement_choices, monk_draft, start_combat
 
@@ -64,6 +70,30 @@ def _sheet(
         assert preview["ok"] is True, preview["errors"]
         sheet = runtime.apply_advancement(None, sheet, choices)
     return runtime, sheet
+
+
+def _level_one_sheet(picks: list | None = None) -> tuple[Dnd2024Runtime, dict]:
+    """1 级魔契师，按建卡向导提交的形状写成，可以带上祈唤选择。"""
+
+    runtime = Dnd2024Runtime()
+    draft = monk_draft(runtime)
+    draft.update(
+        class_ref=WARLOCK,
+        class_skill_refs=["skill:arcana", "skill:deception"],
+        class_tool_refs=[],
+        equipment_package_ref="equipment_package:warlock_a",
+        base_abilities=dict(ABILITIES),
+        name="Warlock",
+        class_spell_choices=_spell_choices(runtime, 1),
+    )
+    if picks is not None:
+        draft["feature_choices"] = [{
+            "owner": WARLOCK,
+            "feature_id": POOL,
+            "choice_id": CHOICE_ID,
+            "selected_refs": list(picks),
+        }]
+    return runtime, runtime.finalize_character(None, draft)
 
 
 def _plan(
@@ -146,30 +176,117 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     choice = parent.choice
     assert choice.count_track == POOL
     assert choice.replace_per_level == 1
-    assert len(choice.enabled_options) == 11
+    assert len(choice.enabled_options) == 21
     levels = {
         ref[len("feature:"):]: resolver.catalog.features_by_key[
             (WARLOCK, ref[len("feature:"):])
         ].minimum_level
         for ref in choice.enabled_options
     }
-    # SRD 只给 Eldritch Mind 与 Pact of the Blade 之外的四项写了 "Level 2+
-    # Warlock"，Witch Sight 是 15 级；这两条原文没有前置行，1 级就能选。
-    # Thirsting / Devouring 是 5 / 12 级，且都带前置祈唤（F34b）。
+    # SRD 只有 Eldritch Mind、Armor of Shadows 与 Pact of the Blade 没写
+    # "Prerequisite" 行，1 级就能选；其余按原文（Witch Sight 15 级，Devouring
+    # 12 级，Visions 9 级，Whispers 7 级，Thirsting / Eldritch Smite 5 级）。
     assert levels["eldritch_mind"] == 1
+    assert levels["armor_of_shadows"] == 1
     assert levels["pact_of_the_blade"] == 1
     assert {
         key: value for key, value in levels.items()
-        if key not in {"eldritch_mind", "pact_of_the_blade"}
+        if key not in {"eldritch_mind", "armor_of_shadows", "pact_of_the_blade"}
     } == {
-        "agonizing_blast": 2, "devil_s_sight": 2, "devouring_blade": 12,
-        "eldritch_spear": 2, "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
-        "repelling_blast": 2, "thirsting_blade": 5, "witch_sight": 15,
+        "agonizing_blast": 2, "ascendant_step": 5, "devil_s_sight": 2,
+        "devouring_blade": 12, "eldritch_smite": 5, "eldritch_spear": 2,
+        "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
+        "mask_of_many_faces": 2, "master_of_myriad_forms": 5,
+        "misty_visions": 2, "one_with_shadows": 5, "otherworldly_leap": 2,
+        "repelling_blast": 2, "thirsting_blade": 5,
+        "visions_of_distant_realms": 9, "whispers_of_the_grave": 7,
+        "witch_sight": 15,
     }
 
     catalog = bundle.get("progression_catalog", "srd_classes")
     tracks = catalog["classes"]["warlock"]["tracks"]
     assert tracks["eldritch_invocations"][4] == 5  # 5 级 5 个
+
+
+def test_every_declared_invocation_is_in_the_whitelist() -> None:
+    """祈唤池的声明与白名单必须互为同一批：声明多一项就是没人发现的洞。
+
+    这条用例针对 `eldritch_invocations` 这个 `count_track` 池：声明多一项时
+    原来什么都不报，玩家在升级面板上永远看不到它（`option_pool` 只遍历白名单），
+    所以断言写成集合相等、不加"至少"。白名单多一项也会被正向检查和
+    `_validate_option_pool` 拦下；非 `count_track` 池的白名单目前只校验"存在
+    同 owner 的特性"，没有校验"是该池的选项"，不在本片范围。
+    """
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    catalog = Dnd2024ClassFeatureCatalog.from_bundle(bundle)
+    parent = catalog.features_by_key[(WARLOCK, POOL)]
+    whitelisted = {ref[len("feature:"):] for ref in parent.choice.enabled_options}
+    declared = {
+        definition.id
+        for definition in catalog.features_by_key.values()
+        if definition.owner == WARLOCK and definition.option_of == POOL
+    }
+
+    assert declared  # 空集相等没有意义：池子被读空时不许这条用例照样绿
+    assert declared == whitelisted
+
+
+def test_an_invocation_left_out_of_the_whitelist_is_rejected() -> None:
+    """把一项从白名单里拿掉，加载必须失败——这是正向检查永远抓不到的方向。"""
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    entities = deepcopy(bundle.entities)
+    raw = entities["class_feature_catalog"]["srd_class_features"]
+    parent = next(
+        item for item in raw["classes"]["warlock"]["features"]
+        if item["id"] == POOL
+    )
+    parent["choice"]["enabled_options"] = [
+        ref for ref in parent["choice"]["enabled_options"]
+        if ref != "feature:witch_sight"
+    ]
+
+    with pytest.raises(
+        ClassFeatureError, match="does not list declared option witch_sight",
+    ):
+        Dnd2024ClassFeatureCatalog.from_bundle(replace(bundle, entities=entities))
+
+
+def test_a_new_invocation_must_be_added_to_the_whitelist() -> None:
+    """以后加祈唤的真实走法：声明进目录、白名单没跟着改。
+
+    这条和上一条不是同一件事的两种写法——上一条改白名单，这一条只加声明。
+    声明单独存在时不报错的旧行为，正是这一片要关掉的洞。
+    """
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    entities = deepcopy(bundle.entities)
+    raw = entities["class_feature_catalog"]["srd_class_features"]
+    features = raw["classes"]["warlock"]["features"]
+    template = next(item for item in features if item["id"] == "witch_sight")
+    features.append({**deepcopy(template), "id": "future_invocation"})
+
+    with pytest.raises(
+        ClassFeatureError, match="does not list declared option future_invocation",
+    ):
+        Dnd2024ClassFeatureCatalog.from_bundle(replace(bundle, entities=entities))
+
+
+def test_the_resolver_entry_also_rejects_an_unlisted_option() -> None:
+    """真实入口是装配 resolver；`from_bundle` 只是它内部的一步。"""
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    entities = deepcopy(bundle.entities)
+    raw = entities["class_feature_catalog"]["srd_class_features"]
+    features = raw["classes"]["warlock"]["features"]
+    template = next(item for item in features if item["id"] == "witch_sight")
+    features.append({**deepcopy(template), "id": "future_invocation"})
+
+    with pytest.raises(
+        ClassFeatureError, match="does not list declared option future_invocation",
+    ):
+        Dnd2024ClassFeatureResolver(replace(bundle, entities=entities))
 
 
 def test_a_level_two_warlock_owes_the_whole_track() -> None:
@@ -721,6 +838,96 @@ def test_a_level_one_build_can_take_its_invocation() -> None:
     assert "eldritch_mind" in {item.id for item in resolver.features_for(character)}
 
 
+def test_a_level_one_invocation_survives_save_and_reload() -> None:
+    """1 级选的祈唤过 save/load 不能丢：重建只搬建卡槽，池记录被一起漏掉了。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    assert _pool_record(sheet["ruleset_character"])["selected_refs"] == [
+        "feature:eldritch_mind",
+    ]
+
+    for _ in range(2):
+        sheet = runtime.normalize_character_submission(None, sheet)
+    record = _pool_record(sheet["ruleset_character"])
+    assert record["selected_refs"] == ["feature:eldritch_mind"]
+    assert record["granted_level"] == 1
+
+
+def test_a_level_one_pick_survives_level_up_and_reload() -> None:
+    """1 级的祈唤要跟着卡升到 2 级再存读一次，不能一升级就变成打不开的卡。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    preview, choices = _plan(runtime, sheet, picks=[
+        {"ref": "feature:agonizing_blast", "object_ref": "spell:eldritch_blast"},
+        "feature:fiendish_vigor",
+    ])
+    assert preview["ok"] is True, preview["errors"]
+    advanced = runtime.apply_advancement(None, sheet, choices)
+    before = _pool_record(advanced["ruleset_character"])
+    assert len(before["selected_refs"]) == 3
+    assert "feature:eldritch_mind" in before["selected_refs"]
+
+    for _ in range(2):
+        advanced = runtime.normalize_character_submission(None, advanced)
+    after = _pool_record(advanced["ruleset_character"])
+    assert after["selected_refs"] == before["selected_refs"]
+    assert after["granted_level"] == 2
+    resolver = Dnd2024ClassFeatureResolver(runtime.load_bundle(LOCALE))
+    owned = {definition.id for definition in resolver.features_for(advanced["ruleset_character"])}
+    assert {"agonizing_blast", "eldritch_mind", "fiendish_vigor"} <= owned
+
+
+def test_a_first_level_up_replacement_survives_reload() -> None:
+    """2 级换掉 1 级选的那条：重放时换人已折进完整集合，不该再要求"你拥有它"才能换。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    preview, choices = _plan(
+        runtime, sheet,
+        picks=[
+            {"ref": "feature:agonizing_blast", "object_ref": "spell:eldritch_blast"},
+            "feature:fiendish_vigor",
+        ],
+        replace={
+            "drop": "feature:eldritch_mind",
+            "add": {
+                "ref": "feature:eldritch_spear",
+                "object_ref": "spell:eldritch_blast",
+            },
+        },
+    )
+    assert preview["ok"] is True, preview["errors"]
+    advanced = runtime.apply_advancement(None, sheet, choices)
+    before = _pool_record(advanced["ruleset_character"])
+    assert len(before["selected_refs"]) == 3
+    assert "feature:eldritch_mind" not in before["selected_refs"]
+
+    for _ in range(2):
+        advanced = runtime.normalize_character_submission(None, advanced)
+    after = _pool_record(advanced["ruleset_character"])
+    assert after["selected_refs"] == before["selected_refs"]
+    assert "feature:eldritch_mind" not in after["selected_refs"]
+
+
+def test_a_level_one_sheet_cannot_smuggle_a_level_two_option() -> None:
+    """记录搬回来时要照旧按 1 级校验，不能因为"重建"就收下 2 级的祈唤。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    record = _pool_record(sheet["ruleset_character"])
+    record["selected_refs"] = ["feature:agonizing_blast"]
+
+    with pytest.raises(ValueError, match="not available at level 1"):
+        runtime.normalize_character_submission(None, sheet)
+
+
+def test_a_level_one_sheet_without_a_pick_still_saves() -> None:
+    """老 1 级卡没有池记录：重建要容忍，否则本切片之前建的卡全都打不开。"""
+
+    runtime, sheet = _level_one_sheet()
+    for _ in range(2):
+        sheet = runtime.normalize_character_submission(None, sheet)
+    assert (sheet["ruleset_character"]["features"] or {}).get("feature_choices") == []
+
+
 def test_the_builder_offers_the_level_one_slot() -> None:
     """建卡面板要能看见这个槽（否则玩家没有地方点）。"""
 
@@ -749,9 +956,12 @@ def test_the_builder_offers_the_level_one_slot() -> None:
     assert slot["count"] == 1
     assert slot["total"] == 1
     available = {row["value"] for row in slot["options"] if row["available"]}
-    # 1 级只有 Eldritch Mind 与 Pact of the Blade（原文都无前置）；其余六项
-    # 是 2 级，Witch Sight 15 级。
-    assert available == {"feature:eldritch_mind", "feature:pact_of_the_blade"}
+    # 1 级只有原文无前置的那三条：Eldritch Mind、Armor of Shadows 与 Pact of
+    # the Blade；其余要 2 级，Witch Sight 15 级。
+    assert available == {
+        "feature:eldritch_mind", "feature:armor_of_shadows",
+        "feature:pact_of_the_blade",
+    }
 
 
 def test_a_level_one_build_cannot_take_a_level_two_option() -> None:
@@ -839,7 +1049,7 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
             "spellcasting": {"class": {"cantrip_refs": list(CANTRIPS)}},
         },
         target_level=2,
-        track_total=8,
+        track_total=10,
         submitted=None,
         replacement=None,
         spells=spells,
@@ -847,11 +1057,15 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
     )
     assert plan.requirement is not None
     # 两把伤害戏法：agonizing×2、spear×1、repelling×2，加上 mind、vigor、
-    # pact_of_the_blade = 8。选项行有 11 条，可填的组合仍只有 8 个——lessons
-    # 是 guided，Thirsting（5 级）与 Devouring（12 级）在这一级被等级挡住。
-    assert len(definition.choice.enabled_options) == 11
-    assert plan.requirement["count"] == 8
-    assert plan.requirement["shortfall"] == 0
+    # armor of shadows、pact of the blade = 9；witch_sight 要大 15 级，这一刻
+    # 不算。八条待法术本体的祈唤是 not_automated，Devil's Sight 与 Lessons
+    # 是 guided，都不可选，也不进这个容量；Thirsting / Eldritch Smite（5 级）
+    # 与 Devouring（12 级）被等级挡住。总需求设为 10（超过当前内容能填的 9
+    # 次），容量把 count 压到 9、shortfall 记 1——若按选项行数（21）算，
+    # count 会是 10。
+    assert len(definition.choice.enabled_options) == 21
+    assert plan.requirement["count"] == 9
+    assert plan.requirement["shortfall"] == 1
 
 
 def test_two_options_granted_together_may_depend_on_each_other() -> None:

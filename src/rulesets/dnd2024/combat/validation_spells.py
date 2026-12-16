@@ -18,6 +18,7 @@ from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from .triggered_spells import free_cast_resource, hit_spell_decision
+from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 
 
@@ -231,6 +232,25 @@ class CombatValidationSpellsMixin:
                 f"this invocation can push at most {cap} feet"
             )
 
+    def _validate_optional_condition(
+        self, intent: dict[str, Any], effect: dict[str, Any],
+    ) -> None:
+        """Eldritch Smite's Prone is optional; the flag exists only for it.
+
+        Default is "do not apply": the casting UI has no switch yet, and
+        defaulting to knocking the target down would decide for the player.
+        Sending the flag for a spell that declares no optional condition is
+        refused instead of being accepted and ignored.
+        """
+
+        raw = intent.get("spell_apply_condition")
+        if raw is None:
+            return
+        if not isinstance(raw, bool):
+            raise CombatIntentError("spell_apply_condition must be a boolean")
+        if not effect.get("condition_optional"):
+            raise CombatIntentError("this spell has no optional condition")
+
     def _validate_spell(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         actor: dict[str, Any], economy: dict[str, Any],
@@ -316,6 +336,16 @@ class CombatValidationSpellsMixin:
         target_ids: list[str] = [
             str(item or "") for item in target_values if str(item or "")
         ]
+        # 免槽行让法术"可以施放"，不等于学会了它（Armor of Shadows 的 Mage
+        # Armor 只能免费放，且自限挂在**支付这次施法的**免槽行上，不挂在共用
+        # 的法术效果上）。
+        refusal = cast_route_refusal(
+            self.features, self._feature_character(actor), actor, slot_level,
+            spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
+            target_ids, str(actor["actor_id"]),
+        )
+        if refusal:
+            raise CombatIntentError(refusal)
         required_count = int(effect.get("target_count", 1) or 1)
         upcast_targets = int(effect.get("upcast_target_count", 0) or 0)
         if not upcast_targets and bool(effect.get("upcast_target_bonus")):
@@ -414,6 +444,7 @@ class CombatValidationSpellsMixin:
         if shape.window is Window.ON_HIT and target_ids != [trigger["target_id"]]:
             raise CombatIntentError("this spell must target the creature hit by the melee attack")
         self._validate_repelling_blast(actor, intent, spell_ref, effect)
+        self._validate_optional_condition(intent, effect)
         for target_id in target_ids:
             target = self._actor_view(instance, combat, target_id)
             actor_side = str(actor.get("side") or "")
