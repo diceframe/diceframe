@@ -11,10 +11,9 @@ the board, and reducing a save replays that board with no scene to read.  A
 light kept anywhere else would either be unreadable after a reload or a second
 source of truth next to the scene.
 
-What this slice deliberately does not do: no cell is lit.  ``lit_cells`` is
-GEO10, and the ``bright``/``dim``/``dark`` judgement stays at the single exit
-that owns it (``obscurement``, GEO12).  The one assertion that guards that
-promise is the obscurement comparison at the bottom of this file.
+What this slice deliberately did not do: read a light into a judgement.  The
+cells (GEO10), visibility (GEO11) and the single obscurement exit (GEO12) came
+later; the bottom of this file now pins that the exit really reads a lamp.
 """
 
 from __future__ import annotations
@@ -359,25 +358,32 @@ def _start(sheet: dict, board: dict[str, Any]):
     return engine, combat
 
 
-def test_a_lit_room_is_still_exactly_as_dark_to_the_rules(sheet) -> None:
-    """S0-GEO9 lights nothing: the obscurement answer must not move.
+def test_a_lit_room_now_reaches_the_obscurement_exit(sheet) -> None:
+    """S0-GEO9 only froze the lamp; S0-GEO12 wires it into the one exit.
 
-    ``bright -> none`` / ``dim -> lightly`` / ``dark -> heavily`` is GEO12's
-    single exit.  If this assertion ever fails, a light was wired into a
-    judgement before that exit was built.
+    A dark room (ambient dark) makes the goblin at (5, 5) heavily obscured.  A
+    torch at the corner (0, 0) puts that same cell in its dim ring (27.5 ft:
+    past 20, inside 40), lifting the answer to lightly obscured with the lamp
+    named as the source.  Nothing is cached on the combat: the row is still
+    derived on demand.
     """
 
     base = {
         "id": "scene:lit", "width": 12, "height": 9, "cell_size": 5,
-        "distance_metric": "dnd2024", "walls": [],
+        "distance_metric": "dnd2024", "walls": [], "ambient": "dark",
     }
     dark_engine, dark = _start(sheet, {**base})
     lit_engine, lit = _start(sheet, {**base, "lights": [
-        _board_light("light:torch", x=5.0, y=5.0),
+        _board_light("light:torch", x=0.0, y=0.0),
     ]})
 
     assert lit["board"]["lights"][0]["bright_radius"] == 20.0
-    assert lit_engine.obscurement_row(lit, ENEMY) == dark_engine.obscurement_row(dark, ENEMY)
+    dark_row = dark_engine.obscurement_row(dark, ENEMY)
+    assert dark_row["level"] == "heavily"
+    assert dark_row["sources"] == ["ambient"]
+    lit_row = lit_engine.obscurement_row(lit, ENEMY)
+    assert lit_row["level"] == "lightly"
+    assert lit_row["sources"] == ["light"]
     assert "lit_cells" not in lit
 
 

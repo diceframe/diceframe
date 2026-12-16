@@ -12,8 +12,8 @@
     plan_wilderness_turn / request_enemies → proposal.night / request.night
     compile_scene → environment.darkness
 
-白天与黑夜在本片只改画面。命中、视野、darkvision 是另一套工程，入口在
-``query_obscurement_row``；这里没有一条用例声称改了规则。
+M6b 本片只把天色写进场景；规则侧对它的消费由 S0-GEO12 接在
+``board.ambient`` → ``query_obscurement_row`` 上，这里没有一条用例声称改了规则。
 """
 
 from __future__ import annotations

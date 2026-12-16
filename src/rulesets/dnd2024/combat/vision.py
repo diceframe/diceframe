@@ -1,11 +1,13 @@
 """Who can see which cells: walls, light and senses, in one pure answer.
 
-S0-GEO11.  ``visible_cells(combat, observer)`` is the first reader of the
-light tiers GEO10 produced and of the ``sight`` wall channel W0 projected.  It
-answers one observer-relative question -- "which cells can this creature see
-right now" -- and is pure: nothing is written back to ``combat``, no event is
-emitted, and the answer is not a fact of state (line spec §4.5).  It does not
-fold light into ``effective_obscurement``; that is GEO12's single exit.
+S0-GEO11, extended by S0-GEO12.  ``visible_cells(combat, observer)`` is the
+first reader of the light tiers GEO10 produced and of the ``sight`` wall
+channel W0 projected.  It answers one observer-relative question -- "which
+cells can this creature see right now" -- and is pure: nothing is written back
+to ``combat``, no event is emitted, and the answer is not a fact of state (line
+spec §4.5).  Its per-cell obscurement comes from ``obscurement.cell_obscurement``,
+the same assembly ``effective_obscurement`` reads, so visibility and the
+obscurement exit cannot disagree about light, ambient or map marks.
 
 Six-step order (master spec §2.1, translated into this ruleset's vocabulary --
 the order is the rule's priority, not an implementation detail):
@@ -18,10 +20,10 @@ the order is the rule's priority, not an implementation detail):
    ``effective_level`` has always put blindsight before the magical check).
    Devil's Sight is a class feature whose parameters say ``light_model`` and
    that is not automated yet, so it contributes no sense row today.
-3. Each cell reads its own light tier from ``light.lit_cells``.  There is no
-   ambient baseline on the board yet (GEO12 owns its projection), so a cell no
-   lamp reaches is darkness; when ambient lands it feeds this same tier and
-   nothing here changes shape.
+3. Each cell reads its own light tier: the board's ``ambient`` baseline
+   (GEO12; absent means bright, so pre-GEO12 saves replay as they did)
+   brightened by ``light.lit_cells``.  ``cell_obscurement`` combines light,
+   covering ``grid_2d`` zones and the map's marks by taking the worst.
 4. Bright light leaves the cell clear (``none``) -> visible.
 5. Dim light is ``lightly`` obscured -> still visible; the effect it carries
    is on sight-based Perception, not on whether a creature can be seen.
@@ -30,8 +32,9 @@ the order is the rule's priority, not an implementation detail):
    obscured, and blindsight / truesight were answered by their own steps.
 
 The tier-to-level mapping and the sense resolution both come from
-``obscurement`` (``light_obscurement`` / ``effective_level``) so this function
-cannot drift from ``effective_obscurement``.  Obstruction is asked on the
+``obscurement`` (``light_obscurement`` / ``effective_level``) and the cell
+assembly is shared with ``effective_obscurement``, so this function cannot
+drift from the exit.  Obstruction is asked on the
 ``sight`` wall channel with the same door overlay the other channels use, and
 a creature always sees its own cells.
 """
@@ -40,16 +43,9 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from .board_terrain import board_cell_obscurement, footprint_cells
+from .board_terrain import footprint_cells
 from .light import _board_shape, lit_cells
-from .obscurement import (
-    GRID_PROJECTION,
-    best_obscurement,
-    effective_level,
-    light_obscurement,
-    sense_map,
-    zone_contains_cell,
-)
+from .obscurement import cell_obscurement, effective_level, sense_map
 from .spatial import is_grid, position_of
 from .spatial_walls import (
     SpatialError,
@@ -98,12 +94,6 @@ def visible_cells(
     senses = sense_map(observer.get("senses"))
     doors = door_overrides(combat)
     lit = lit_cells(combat)
-    zones = [
-        zone
-        for zone in (combat.get("zones") or {}).values()
-        if isinstance(zone, Mapping)
-        and str(zone.get("projection") or "") == GRID_PROJECTION
-    ]
     footprint = seat.get("footprint")
     own_cells = set(footprint_cells(
         (int(seat.get("x", 0) or 0), int(seat.get("y", 0) or 0)),
@@ -124,39 +114,10 @@ def visible_cells(
                 max(abs(anchor_x - (cx + 0.5)), abs(anchor_y - (cy + 0.5)))
                 * cell_size
             ))
-            level, magical = _cell_obscurement(
-                combat, board, cell, lit.get(cell), zones,
-            )
+            level, magical, _sources = cell_obscurement(combat, cell, lit=lit)
             resolved, _bypass = effective_level(
                 level, magical=magical, senses=senses, distance_ft=distance,
             )
             if resolved != "heavily":
                 visible.add(cell)
     return visible
-
-
-def _cell_obscurement(
-    combat: Mapping[str, Any],
-    board: Mapping[str, Any],
-    cell: tuple[int, int],
-    tier: str | None,
-    zones: list[Mapping[str, Any]],
-) -> tuple[str, bool]:
-    """Obscurement at one cell: light tier, covering zones, map marks, worst one.
-
-    ``magical`` follows the existing exit: any covering magical zone makes the
-    obscurement magical for the darkvision question.  The map's own marks
-    (``board.terrain.obscured``) are read through ``board_terrain``; they are
-    non-magical by contract.
-    """
-
-    levels = [light_obscurement(tier)]
-    magical = False
-    for zone in zones:
-        if not zone_contains_cell(combat, zone, cell):
-            continue
-        levels.append(str(zone.get("level") or "none"))
-        if zone.get("magical"):
-            magical = True
-    levels.append(board_cell_obscurement(board, cell))
-    return best_obscurement(levels), magical

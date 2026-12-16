@@ -228,6 +228,7 @@ files = [
     "src/webui/services/plugins.py",
     "src/webui/services/rules.py",
     "src/webui/services/ruleset_gameplay.py",
+    "src/webui/scene_board.py",
     "src/webui/services/ruleset_advancement.py",
     "src/webui/services/ruleset_characters.py",
     "src/webui/services/ruleset_rest.py",
