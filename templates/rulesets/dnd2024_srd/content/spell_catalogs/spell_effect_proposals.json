@@ -199,16 +199,6 @@
         "saving_throw"
       ]
     },
-    "charm_monster": {
-      "level": 4,
-      "resolution": "save",
-      "fields": {
-        "save": "wis"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "cloudkill": {
       "level": 5,
       "resolution": "save",
@@ -821,17 +811,6 @@
         "healing"
       ]
     },
-    "mass_healing_word": {
-      "level": 3,
-      "resolution": "automatic",
-      "fields": {
-        "upcast_healing": "1d4",
-        "target_count": 6
-      },
-      "modes": [
-        "healing"
-      ]
-    },
     "mass_suggestion": {
       "level": 6,
       "resolution": "save",
@@ -883,20 +862,6 @@
       "resolution": "save",
       "fields": {
         "save": "int"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
-    "phantasmal_killer": {
-      "level": 4,
-      "resolution": "save",
-      "fields": {
-        "damage": "4d10",
-        "damage_type": "psychic",
-        "save": "wis",
-        "half_on_success": true,
-        "upcast_damage": "1d10"
       },
       "modes": [
         "saving_throw"
