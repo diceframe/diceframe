@@ -205,6 +205,7 @@ class Dnd2024Runtime:
         authoritative_intents=True,
         deterministic_combat=True,
         automatic_intents=True,
+        world_clock_expiry=True,
         versioned_state=True,
         session_zero=True,
         tutorial_coach=True,

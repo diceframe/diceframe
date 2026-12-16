@@ -69,6 +69,11 @@ class RulesetCapabilities:
     # Remote adapters must opt in before sending the optional automatic-intent
     # RPC; authoritative intents or deterministic combat alone do not imply it.
     automatic_intents: bool = False
+    # Remote adapters must opt in before the optional world-clock expiry RPC
+    # is sent.  The host asks the runtime for due field-effect event batches
+    # and applies them through the normal event-batch bridge; undeclared
+    # runtimes have no field expiry to sweep.
+    world_clock_expiry: bool = False
 
     def __post_init__(self) -> None:
         if self.combat_scheduler and self.combat_scheduler not in SCHEDULER_KINDS:

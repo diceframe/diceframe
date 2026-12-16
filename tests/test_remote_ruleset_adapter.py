@@ -573,6 +573,102 @@ def test_remote_adapter_rejects_non_object_automatic_intent():
         runtime.next_automatic_intent({})
 
 
+@pytest.mark.parametrize(
+    "capabilities",
+    [
+        RulesetCapabilities(), RulesetCapabilities(authoritative_intents=True),
+        RulesetCapabilities(deterministic_combat=True),
+        RulesetCapabilities(automatic_intents=True),
+    ],
+)
+def test_remote_adapter_does_not_infer_optional_world_clock_expiry(capabilities):
+    def transport(_request):
+        pytest.fail("undeclared optional RPC must not be sent")
+
+    runtime = RemoteRulesetRuntimeAdapter("external:demo", 1, capabilities, transport)
+    assert runtime.expire_world_clock({}) == {
+        "ok": True, "applied": False, "event_batches": [],
+    }
+
+
+def test_remote_adapter_applies_world_clock_expiry_batches_through_the_bridge():
+    """A declared runtime sweeps through the normal host event-batch path."""
+
+    from src.engine.game_instance import GameInstance
+    from src.engine.modules import ruleset_runtime
+
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        operation = request["operation"]
+        if operation == "expire_world_clock":
+            return {"request_id": request["request_id"], "ok": True, "result": {
+                "ok": True,
+                "event_batches": [{
+                    "batch_id": "expiry-1",
+                    "intent_id": "world-clock-expiry:10:0",
+                    "expected_version": 0,
+                    "result_version": 1,
+                    "events": [{"type": "remote.expired", "version": 1}],
+                }],
+            }}
+        if operation == "apply_event_batch":
+            batch = request["payload"]["batch"]
+            current = request["payload"]["instance"]["modules"]["ruleset_runtime"]["state"]
+            ledger = request["payload"]["instance"]["modules"]["ruleset_runtime"]["event_ledger"]
+            return {"request_id": request["request_id"], "ok": True, "result": {
+                "ok": True, "applied": True,
+                "state": {**current, "version": batch["result_version"]},
+                "event_ledger": [*ledger, batch],
+            }}
+        raise AssertionError(operation)
+
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1,
+        RulesetCapabilities(versioned_state=True, world_clock_expiry=True),
+        transport,
+    )
+    instance = GameInstance(game_key=("test", "group", "remote-game"), run_id="run-remote")
+    ruleset_runtime.bind(instance, {
+        "id": "external:demo", "version": 1, "rule_id": "remote-rule",
+        "content_version": "1", "state_schema_version": 1,
+    })
+
+    swept = runtime.expire_world_clock(instance)
+
+    assert swept["ok"] is True and swept["applied"] is True
+    assert [batch["batch_id"] for batch in swept["event_batches"]] == ["expiry-1"]
+    assert swept["applied_result"]["applied"] is True
+    assert [request["operation"] for request in calls] == [
+        "expire_world_clock", "apply_event_batch",
+    ]
+    assert ruleset_runtime.state(instance)["version"] == 1
+    assert [row["batch_id"] for row in ruleset_runtime.event_ledger(instance)] == ["expiry-1"]
+
+
+def test_remote_adapter_rejects_a_failed_world_clock_expiry_reply():
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1, RulesetCapabilities(world_clock_expiry=True),
+        lambda request: {"request_id": request["request_id"], "ok": True, "result": {
+            "ok": False, "error": "expiry exploded",
+        }},
+    )
+    with pytest.raises(RuntimeProbeError, match="expiry exploded"):
+        runtime.expire_world_clock({})
+
+
+def test_remote_adapter_rejects_malformed_world_clock_expiry_batches():
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1, RulesetCapabilities(world_clock_expiry=True),
+        lambda request: {"request_id": request["request_id"], "ok": True, "result": {
+            "ok": True, "event_batches": "one batch please",
+        }},
+    )
+    with pytest.raises(RuntimeProbeError, match="event_batches must be a list"):
+        runtime.expire_world_clock({})
+
+
 def test_remote_adapter_sends_rule_templates_not_host_objects():
     """Call sites pass ``RuleSystem``; only its template crosses the wire."""
 
