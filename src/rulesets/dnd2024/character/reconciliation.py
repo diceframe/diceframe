@@ -651,7 +651,9 @@ class Dnd2024CharacterStateReconciler:
         split_instance_scoped_stacks(sheet, self.bundle)
         owned_after = owned_item_instances(sheet, canonical)
         items = self._project_equipped_items(equipment, warnings)
-        migrated_state = migrate_legacy_item_state(canonical, owned_after, items)
+        migrated_state = migrate_legacy_item_state(
+            canonical, owned_after, items, prune_unknown_instances=True,
+        )
         item_refs = equipped_item_refs(items)
         # 脱手结束圣洁武器：读的是刚投影出来的实例清单，不是上一层写的旧值，
         # 所以"卖出/卸下/转移"任何一条路径都在同一次协调里结束它。

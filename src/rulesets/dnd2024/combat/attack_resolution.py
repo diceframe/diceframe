@@ -944,10 +944,12 @@ class CombatAttackResolutionMixin:
                     # 生效，投掷近战武器不适用（与上方 Thrown 语义划分一致）。
                     attack_bonus += int(actor.get("ranged_attack_bonus") or 0)
                 # 穿戴物品的加值只属于"用这件物品发动的那一次攻击"（IT-1）：
-                # 按本次引用的 ref 取，绝不串到同名的另一把武器上。
+                # 按本次引用的 ref 取，绝不串到同名的另一把武器上。投影里的
+                # 武器引用带实例后缀（``item:x@inst-N``），而 worn 表按物品
+                # 定义逐条记录，所以查表前先剥掉实例段。
                 attack_bonus += int(
                     (actor.get("worn") or {}).get("attack_bonus", {}).get(
-                        str(weapon.get("weapon_ref") or ""), 0,
+                        str(weapon.get("weapon_ref") or "").split("@", 1)[0], 0,
                     )
                 )
                 # 一次攻击的伤害是一到两段。玩家武器只有一段，形态（野兽的

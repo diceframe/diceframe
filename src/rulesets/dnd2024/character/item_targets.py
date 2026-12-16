@@ -514,6 +514,9 @@ def _legacy_state_plan(
                     and e.get("item_ref") == base
                 ]
                 if not matches:
+                    if prune_unknown_instances:
+                        changed = True
+                        continue
                     raise ItemInstanceMigrationError(
                         f"attunement entry {text!r} does not match an owned instance"
                     )
@@ -587,9 +590,14 @@ def legacy_item_state_conflicts(
     owned: Sequence[Mapping[str, Any]],
     equipped: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Raise :class:`ItemInstanceMigrationError` if legacy state is ambiguous."""
+    """Raise :class:`ItemInstanceMigrationError` if legacy state is ambiguous.
 
-    _legacy_state_plan(canonical, owned, equipped)
+    Dangling records keyed by an explicit instance id are not ambiguity: the
+    projection prunes them when the item is no longer owned, so they are
+    ignored here and must not block equipment changes.
+    """
+
+    _legacy_state_plan(canonical, owned, equipped, prune_unknown_instances=True)
 
 
 def migrate_legacy_item_state(

@@ -399,10 +399,11 @@ class CombatHitResolutionMixin:
             extra_dice.append(slayer_dice)
         # 穿戴物品的伤害加值（IT-1）走附加骰的常量通道：重击只翻骰节点，
         # 常量不翻倍，``rolls`` 也不会凭空多出一颗"骰子"。这里按本次攻击的
-        # ``weapon_ref`` 取，窗口结清的路径读的是同一个视图，所以不会漏。
+        # ``weapon_ref`` 取（先剥掉实例后缀，worn 表按物品定义记录），窗口
+        # 结清的路径读的是同一个视图，所以不会漏。
         worn_damage_bonus = int(
             (actor.get("worn") or {}).get("damage_bonus", {}).get(
-                str(weapon.get("weapon_ref") or ""), 0,
+                str(weapon.get("weapon_ref") or "").split("@", 1)[0], 0,
             )
         )
         if worn_damage_bonus:
