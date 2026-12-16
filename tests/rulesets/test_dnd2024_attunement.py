@@ -108,6 +108,17 @@ def _reconciler(runtime: Dnd2024Runtime):
     return runtime._reconciler(runtime.load_bundle("en"))
 
 
+def _equipment_target(canonical: dict, ref: str) -> str:
+    """S0-ID1：canonical 同调记录的是带实例 id 的寻址串。"""
+
+    root = canonical.get("ruleset_character")
+    root = root if isinstance(root, dict) else canonical
+    for entry in (root.get("equipment") or {}).get("items") or []:
+        if isinstance(entry, dict) and entry.get("item_ref") == ref:
+            return f"{ref}@{entry['instance_id']}"
+    return ref
+
+
 def test_unattuned_magic_armor_contributes_no_magic_bonus_and_is_marked_pending() -> None:
     runtime, sheet = _runtime()
     ref = _install_item(runtime, "chain_shirt_attunement")
@@ -120,8 +131,9 @@ def test_unattuned_magic_armor_contributes_no_magic_bonus_and_is_marked_pending(
     assert sheet["armor_class"] == 15  # 13 + DEX 2, no +1 while unattuned
     assert canonical["derived"]["attunement_slots"] == 3
     assert canonical["derived"]["attuned_refs"] == []
-    assert canonical["derived"]["attunement_pending"] == [ref]
-    assert sheet["attunement"] == {"refs": [], "capacity": 3, "pending": [ref]}
+    target = _equipment_target(canonical, ref)
+    assert canonical["derived"]["attunement_pending"] == [target]
+    assert sheet["attunement"] == {"refs": [], "capacity": 3, "pending": [target]}
 
 
 def test_bound_magic_armor_applies_its_bonus_and_projects_state() -> None:
@@ -136,7 +148,7 @@ def test_bound_magic_armor_applies_its_bonus_and_projects_state() -> None:
     assert sheet["armor_class"] == 16
     assert canonical["derived"]["attuned_refs"] == [ref]
     assert canonical["derived"]["attunement_pending"] == []
-    assert sheet["attunement"]["refs"] == [ref]
+    assert sheet["attunement"]["refs"] == [_equipment_target(canonical, ref)]
 
 
 def test_normal_shield_keeps_its_bonus_while_attunement_gates_only_magic_bonus() -> None:
@@ -174,7 +186,8 @@ def test_magic_shield_without_ac_base_still_obeys_the_attunement_gate() -> None:
 
     _reconciler(runtime).reconcile(sheet, frozenset({"equipment"}))
     assert sheet["armor_class"] == 17  # 13 + DEX 2 + ordinary shield 2
-    assert shield_ref in sheet["ruleset_character"]["derived"]["attunement_pending"]
+    shield_target = _equipment_target(sheet["ruleset_character"], shield_ref)
+    assert shield_target in sheet["ruleset_character"]["derived"]["attunement_pending"]
 
     sheet["ruleset_character"]["attunement"] = {"refs": [shield_ref]}
     _reconciler(runtime).reconcile(sheet, frozenset({"equipment"}))
@@ -192,7 +205,7 @@ def test_short_rest_binds_the_item_and_rest_projection_recomputes_armor_class() 
 
     updated = result["character"]
     canonical = updated["ruleset_character"]
-    assert canonical["attunement"] == {"refs": [ref]}
+    assert canonical["attunement"] == {"refs": [_equipment_target(canonical, ref)]}
     assert updated["armor_class"] == 16
     assert [event["type"] for event in result["events"]] == ["attune_item"]
     assert result["events"][0]["item_ref"] == ref
@@ -329,7 +342,9 @@ def test_long_rest_keeps_attunement_and_does_not_change_its_state() -> None:
 
     result = runtime.complete_rest(None, sheet, "long")
 
-    assert result["character"]["ruleset_character"]["attunement"] == {"refs": [ref]}
+    assert result["character"]["ruleset_character"]["attunement"] == {
+        "refs": [_equipment_target(result["character"], ref)],
+    }
     assert result["character"]["armor_class"] == 16
     assert [event["type"] for event in result["events"]] == ["restore_all_hit_dice"]
 
@@ -428,7 +443,7 @@ def test_duplicate_binding_is_rejected_without_bumping_revision() -> None:
 
     assert [event["type"] for event in rejected["events"]] == ["attunement_rejected"]
     assert rejected["character"]["ruleset_revision"] == revision
-    assert canonical["attunement"] == {"refs": [ref]}
+    assert canonical["attunement"] == {"refs": [_equipment_target(canonical, ref)]}
 
 
 def test_unbinding_releases_slots_for_items_no_longer_owned_or_deleted() -> None:
@@ -459,7 +474,7 @@ def test_old_malformed_and_current_saves_migrate_idempotently() -> None:
     first = _reconciler(runtime).reconcile(sheet, frozenset({"equipment"}))
     assert first is not None
     assert canonical["attunement"] == {"refs": []}
-    assert sheet["attunement"]["pending"] == [ref]
+    assert sheet["attunement"]["pending"] == [_equipment_target(canonical, ref)]
     assert _reconciler(runtime).reconcile(sheet, frozenset({"equipment"})) is None
 
     canonical["attunement"] = {"refs": "not-a-list"}
@@ -568,6 +583,7 @@ def test_damage_at_zero_hp_death_clears_attunement_and_emits_events() -> None:
     assert sheet["armor_class"] == 15  # 死亡后立刻回落到未同调 AC
     assert applied["event_batch"]["events"][-1] == {
         "type": "unattune_item", "item_ref": "item:combat_attuned_armor",
+        "instance_id": updated["equipment"]["items"][0]["instance_id"],
         "reason": "death",
     }
     assert ruleset_runtime.event_ledger(instance)[-1]["events"][-1]["reason"] == "death"

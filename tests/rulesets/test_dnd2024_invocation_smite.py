@@ -35,7 +35,7 @@ SMITE = "feature:eldritch_smite"
 CAPABILITY = "pact_weapon_bind"
 
 SWORD = "item:longsword"
-DAGGER = "item:dagger"
+SICKLE = "item:sickle"
 GOBLIN = "enemy:goblin-1"
 SPELL = "spell:eldritch_smite"
 
@@ -189,7 +189,9 @@ def test_a_hit_with_an_unbound_weapon_offers_nothing(
 ) -> None:
     engine, instance = _warlock(runtime, SWORD)
     _bind(engine, instance)
-    _attack(engine, instance, DAGGER)
+    # 基础配装里有两把匕首（两个实例），裸 `item:dagger` 在实例寻址下是歧义引用；
+    # 这里考的是"命中用的不是契约武器"，用配装里唯一一把未绑定的镰刀即可。
+    _attack(engine, instance, SICKLE)
     assert _option(engine, instance) is None
     assert _pending(instance) == []
 

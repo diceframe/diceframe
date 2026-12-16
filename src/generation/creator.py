@@ -1324,6 +1324,11 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
             data[ss["key"]] = init_val
             data[f"max_{ss['key']}"] = max_val
 
+    # 新生成的角色行获得通用实例身份（缺 id 的行按 inventory→equipment 顺序补号）。
+    from src.commands.item_instances import ensure_item_instance_ids
+
+    ensure_item_instance_ids(data)
+
     # 如果提供了 game_key 和 registry，直接加入游戏
     if game_key and registry:
         import time

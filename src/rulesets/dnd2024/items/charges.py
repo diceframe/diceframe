@@ -1,7 +1,9 @@
 """Charge budgets for charged magic items.
 
 ``max`` lives in the bundle declaration; the only mutable runtime value is
-``canonical.equipment.item_state[item_ref].charges.current``.
+``canonical.equipment.item_state[instance_id].charges.current``.  The key is
+the item instance id: two copies of the same charged item keep independent
+budgets and recharge independently.
 """
 
 from __future__ import annotations
@@ -139,6 +141,7 @@ def destroy_check_events(
     *,
     actor_id: str,
     item_ref: str,
+    instance_id: str = "",
     remaining_charges: int | None,
     rng: Any,
 ) -> list[dict[str, Any]]:
@@ -161,6 +164,7 @@ def destroy_check_events(
         "type": "dnd2024.item.destroy_check",
         "actor_id": actor_id,
         "item_ref": item_ref,
+        "instance_id": instance_id,
         "roll": roll,
         "threshold": threshold,
         "destroyed": destroyed,
@@ -170,12 +174,13 @@ def destroy_check_events(
             "type": "dnd2024.item.destroyed",
             "actor_id": actor_id,
             "item_ref": item_ref,
+            "instance_id": instance_id,
         })
     return events
 
 
-def charges_of(canonical: Mapping[str, Any], item_ref: str) -> int | None:
-    """Current charges for one canonical item ref, ``None`` when uninitialised."""
+def charges_of(canonical: Mapping[str, Any], instance_id: str) -> int | None:
+    """Current charges for one item instance, ``None`` when uninitialised."""
 
     equipment = canonical.get("equipment")
     if not isinstance(equipment, Mapping):
@@ -183,7 +188,7 @@ def charges_of(canonical: Mapping[str, Any], item_ref: str) -> int | None:
     item_state = equipment.get("item_state")
     if not isinstance(item_state, Mapping):
         return None
-    state = item_state.get(item_ref)
+    state = item_state.get(instance_id)
     if not isinstance(state, Mapping):
         return None
     charges = state.get("charges")
@@ -241,10 +246,68 @@ def charge_waiver_roll(
     return int(rng.randint(1, 6)), threshold
 
 
+def _held_pairs(
+    canonical: Mapping[str, Any], held: Any,
+) -> list[tuple[str, str]]:
+    """Normalize held-instance input to ``(instance_id, item_ref)`` pairs.
+
+    Accepted shapes: mapping ``{instance_id: item_ref}``, or an iterable of
+    ``(instance_id, item_ref)`` pairs / entries with those keys.  A legacy plain
+    item ref is accepted only as a compatibility path and keyed by itself,
+    matching pre-instance canonical state.
+    """
+
+    pairs: list[tuple[str, str]] = []
+    if isinstance(held, Mapping):
+        for key, value in held.items():
+            pairs.append((str(key), str(value)))
+        return pairs
+    if not isinstance(held, Iterable):
+        return pairs
+    for entry in held:
+        if isinstance(entry, Mapping):
+            pairs.append((
+                str(entry.get("instance_id") or ""),
+                str(entry.get("item_ref") or ""),
+            ))
+        elif isinstance(entry, (tuple, list)) and len(entry) == 2:
+            pairs.append((str(entry[0] or ""), str(entry[1] or "")))
+        elif isinstance(entry, str):
+            text = entry.strip()
+            if "@" in text:
+                base, _, instance_id = text.partition("@")
+                pairs.append((instance_id, base))
+            else:
+                pairs.append((text, text))
+    return [(key, ref) for key, ref in pairs if key and ref]
+
+
+def _ref_for_held_key(
+    canonical: Mapping[str, Any], key: str, held_map: Mapping[str, str],
+) -> str:
+    if key in held_map:
+        return held_map[key]
+    if key.startswith("inst-"):
+        equipment = canonical.get("equipment")
+        items = equipment.get("items") if isinstance(equipment, Mapping) else None
+        if isinstance(items, list):
+            for entry in items:
+                if (
+                    isinstance(entry, Mapping)
+                    and str(entry.get("instance_id") or "") == key
+                ):
+                    return str(entry.get("item_ref") or "")
+    return key
+
+
 def initialize_item_state(
-    canonical: dict[str, Any], bundle: Any, held_refs: Iterable[str],
+    canonical: dict[str, Any], bundle: Any, held_instances: Any,
 ) -> bool:
-    """Initialise missing charge state for held items; never reset used charges."""
+    """Initialise missing charge state for held instances; never reset charges.
+
+    Only single-copy instances are initialised; stacks of a charged item have
+    already been split by reconciliation.
+    """
 
     equipment = canonical.get("equipment")
     existing = equipment.get("item_state") if isinstance(equipment, Mapping) else None
@@ -253,7 +316,8 @@ def initialize_item_state(
         return False
     state = existing
     changed = False
-    for item_ref in sorted(set(held_refs)):
+    pairs = sorted(set(_held_pairs(canonical, held_instances)))
+    for instance_id, item_ref in pairs:
         item_id = str(item_ref).removeprefix("item:")
         item = bundle.get("item", item_id) if bundle is not None else None
         if not isinstance(item, Mapping):
@@ -263,26 +327,30 @@ def initialize_item_state(
         except ChargesError as exc:
             logger.warning("D&D2024 item charge declaration rejected: %s", exc)
             continue
-        if maximum is None or (state is not None and item_ref in state):
+        if maximum is None or (state is not None and instance_id in state):
             continue
         if state is None:
             equipment = canonical.setdefault("equipment", {})
             state = {}
             equipment["item_state"] = state
-        state[item_ref] = {"charges": {"current": maximum}}
+        state[instance_id] = {"charges": {"current": maximum}}
         changed = True
     return changed
 
 
 def recharge_for_rest(
-    canonical: dict[str, Any], bundle: Any, held_refs: Iterable[str], rest: str,
+    canonical: dict[str, Any], bundle: Any, held_instances: Any, rest: str,
     *, rng: Any | None = None,
 ) -> list[dict[str, Any]]:
-    """Recharge held items whose declaration matches this rest.
+    """Recharge held instances whose declaration matches this rest.
 
     Returns audit events and mutates only ``charges.current`` in canonical state.
     One item's unusable state is contained to that item: the rest still finishes
     and the skip shows up as a ``recharge_item.skipped`` event.
+
+    ``held_instances`` may be a mapping ``{instance_id: item_ref}`` or an
+    iterable of the same pairs; a legacy plain ref set is still accepted when
+    it matches the canonical state keys directly.
 
     ``rng`` is the entropy source for dice-shaped recharge amounts; it defaults
     to :func:`server_rng` because the rest service does not own entropy today.
@@ -296,13 +364,18 @@ def recharge_for_rest(
     item_state = equipment.get("item_state") if isinstance(equipment, Mapping) else None
     if not isinstance(item_state, dict):
         return []
-    held = set(held_refs)
-    plans: list[tuple[str, dict[str, Any], int, int, list[int]]] = []
+    pairs = _held_pairs(canonical, held_instances)
+    held_map = {key: ref for key, ref in pairs}
+    held_keys = set(held_map)
+    plans: list[tuple[str, str, str, dict[str, Any], int, int, list[int]]] = []
     skipped: list[dict[str, Any]] = []
-    for item_ref in sorted(item_state):
-        if item_ref not in held:
+    for key in sorted(item_state):
+        if key not in held_keys:
             continue
-        item_id = str(item_ref).removeprefix("item:")
+        item_ref = _ref_for_held_key(canonical, key, held_map)
+        instance_id = key if str(key).startswith("inst-") else ""
+        base_ref = item_ref.split("@", 1)[0]
+        item_id = base_ref.removeprefix("item:")
         item = bundle.get("item", item_id) if bundle is not None else None
         if not isinstance(item, Mapping):
             # 内容被删除后残留的 canonical 状态：忽略，不恢复也不报错。
@@ -314,15 +387,18 @@ def recharge_for_rest(
             continue
         maximum = validate_charges_declaration(item)
         if maximum is None:
-            raise ChargesError(f"{item_ref} declares recharge without charges")
-        state = item_state[item_ref]
+            raise ChargesError(f"{key} declares recharge without charges")
+        state = item_state[key]
         charges = state.get("charges") if isinstance(state, dict) else None
         if not isinstance(charges, dict):
             # 单件状态损坏不能拖垮整次休息：跳过这件并留下可审计记录。
             logger.warning(
-                "D&D2024 charge state is not an object for %s; skipped recharge", item_ref,
+                "D&D2024 charge state is not an object for %s; skipped recharge", key,
             )
-            skipped.append({"item_ref": item_ref, "reason": "charges_not_initialized"})
+            skipped.append({
+                "item_ref": base_ref, "instance_id": instance_id,
+                "reason": "charges_not_initialized",
+            })
             continue
         current = charges.get("current")
         if isinstance(current, bool) or not isinstance(current, int) or current < 0:
@@ -330,9 +406,12 @@ def recharge_for_rest(
             # the rest of the rest.  No value is invented or truncated, but the
             # skip is recorded so the bad value is not invisible.
             logger.warning(
-                "D&D2024 charge state rejected for %s: current=%r", item_ref, current,
+                "D&D2024 charge state rejected for %s: current=%r", key, current,
             )
-            skipped.append({"item_ref": item_ref, "reason": "invalid_current"})
+            skipped.append({
+                "item_ref": base_ref, "instance_id": instance_id,
+                "reason": "invalid_current",
+            })
             continue
         before = current
         if current > maximum:
@@ -351,15 +430,16 @@ def recharge_for_rest(
         after = min(maximum, current + max(0, gained))
         if after == current and before == current:
             continue
-        plans.append((item_ref, charges, before, after, rolls))
+        plans.append((key, base_ref, instance_id, charges, before, after, rolls))
 
     # 先校验并算完全部条目，再统一写入；后续条目损坏时不得留下部分回充。
     events: list[dict[str, Any]] = []
-    for item_ref, charges, current, after, rolls in plans:
+    for key, base_ref, instance_id, charges, current, after, rolls in plans:
         charges["current"] = after
         events.append({
             "type": "recharge_item",
-            "item_ref": item_ref,
+            "item_ref": base_ref,
+            "instance_id": instance_id,
             "before": current,
             "after": after,
             "rolls": rolls,

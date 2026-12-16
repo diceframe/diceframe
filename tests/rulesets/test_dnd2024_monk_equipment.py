@@ -70,12 +70,18 @@ def _attack_action(engine, instance, uid: str = "gm") -> dict:
 
 
 def _weapon(action: dict, weapon_ref: str) -> dict:
-    return next(item for item in action["weapons"] if item["weapon_ref"] == weapon_ref)
+    # 投影的 weapon_ref 带实例寻址；这些断言只关心物品定义身份。
+    return next(
+        item for item in action["weapons"]
+        if str(item["weapon_ref"]).split("@", 1)[0] == weapon_ref
+    )
 
 
 def _equipped_weapons(engine, instance, uid: str = "gm") -> list[str]:
+    # 按定义身份列出装备武器，实例寻址只影响能否指名，不影响武艺前提。
     return [
-        item["weapon_ref"] for item in _attack_action(engine, instance, uid)["weapons"]
+        str(item["weapon_ref"]).split("@", 1)[0]
+        for item in _attack_action(engine, instance, uid)["weapons"]
         if item["weapon_ref"] != "unarmed_strike"
     ]
 
@@ -234,7 +240,7 @@ def test_the_martial_arts_die_replaces_a_weaker_monk_weapon_die() -> None:
     sickle = _weapon(_attack_action(engine, instance), "item:sickle")
 
     # 镰刀自己的伤害骰是 1d4，武艺骰 1d6 更优：替换，但保留 weapon_ref 与伤害类型。
-    assert sickle["weapon_ref"] == "item:sickle"
+    assert str(sickle["weapon_ref"]).split("@", 1)[0] == "item:sickle"
     assert sickle["damage"] == "1d6"
     assert sickle["damage_type"] == "slashing"
     assert sickle["martial_arts"] is True
@@ -257,7 +263,7 @@ def test_a_light_martial_melee_weapon_is_a_monk_weapon() -> None:
     engine, instance = _combat(refs=("item:scimitar",))
     scimitar = _weapon(_attack_action(engine, instance), "item:scimitar")
 
-    assert scimitar["weapon_ref"] == "item:scimitar"
+    assert str(scimitar["weapon_ref"]).split("@", 1)[0] == "item:scimitar"
     assert scimitar["category"] == "martial"
     assert scimitar["light"] is True
     assert scimitar["damage"] == "1d6"
@@ -269,7 +275,7 @@ def test_a_non_monk_weapon_gets_no_martial_arts_treatment() -> None:
     engine, instance = _combat(refs=("item:longsword",))
     longsword = _weapon(_attack_action(engine, instance), "item:longsword")
 
-    assert longsword["weapon_ref"] == "item:longsword"
+    assert str(longsword["weapon_ref"]).split("@", 1)[0] == "item:longsword"
     assert longsword["category"] == "martial"
     assert "light" not in longsword
     assert longsword["damage"] == "1d8"

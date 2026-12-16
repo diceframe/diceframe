@@ -30,7 +30,12 @@ from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
-from dnd2024_monk_common import SequenceRng, advancement_choices, monk_draft
+from dnd2024_monk_common import (
+    SequenceRng,
+    addressed_weapon_ref,
+    advancement_choices,
+    monk_draft,
+)
 from test_dnd2024_survivor import _instance
 
 # 15/14/13/12/10/8 各用一次：标准数组的唯一合法排列由 builder 校验。
@@ -246,7 +251,7 @@ def _attack(
 
     resolved = engine.resolve_intent(instance, _intent(
         instance, actor_id=actor_id, type="attack", target_id=target_id,
-        weapon_ref=weapon_ref, **extra,
+        weapon_ref=addressed_weapon_ref(instance, actor_id, weapon_ref), **extra,
     ), SequenceRng(list(dice or [15, 3, 3, 3, 3])))
     events = _apply(engine, instance, resolved)
     declined: list[dict] = []
@@ -498,7 +503,9 @@ def test_sacred_weapon_is_activated_by_the_attack_that_uses_it(sheets, selection
         if row["condition"] == "sacred_weapon"
     ]
     assert len(applied) == 1
-    assert applied[0]["weapon_ref"] == MELEE
+    assert applied[0]["weapon_ref"] == addressed_weapon_ref(
+        instance, "player:gm", MELEE,
+    )
     assert applied[0]["feature_id"] == "sacred_weapon"
     # 激活与首个攻击是同一个动作：这一掷已经吃到加值。
     check = _of_type(events, "check.resolved")[0]
@@ -562,7 +569,7 @@ def test_only_a_melee_weapon_can_be_imbued(sheets, weapon_ref) -> None:
     assert "Melee weapon" in resolved["error"]
 
 
-def _without_shield(sheet: dict) -> dict:
+def _without_shield(sheet: dict, bundle=None) -> dict:
     """The same character with the shield taken off.
 
     长弓是 Two-Handed：盾牌绑在手臂上时它根本握不住，握持校验会先拒绝，
@@ -576,14 +583,19 @@ def _without_shield(sheet: dict) -> dict:
     ]
     live["equipment"] = [
         row for row in live.get("equipment") or []
-        if "item_ref" not in row or row.get("item_ref") != "item:shield"
+        if row.get("item_ref") != "item:shield"
+        and str(row.get("item_key") or "") != "shield"
     ]
+    if bundle is not None:
+        Dnd2024CharacterStateReconciler(bundle, locale_bundles=(bundle,)).reconcile(live)
     return live
 
 
 def test_a_ranged_weapon_cannot_be_imbued(sheets, bundle) -> None:
     # 标枪是带 Thrown 的近战武器，可以绑定；真正的远程武器不行。
-    sheet = _without_shield(_with_ammo(_with_item(sheets["paladin3"], bundle, "Longbow")))
+    sheet = _without_shield(
+        _with_ammo(_with_item(sheets["paladin3"], bundle, "Longbow")), bundle,
+    )
     refs = sheet["ruleset_character"]["equipment"]["item_refs"]
     assert "item:longbow" in refs
     engine, instance = _setup(sheet)
@@ -611,7 +623,9 @@ def test_a_thrown_melee_weapon_is_still_a_melee_weapon(sheets) -> None:
     engine, instance = _setup(sheets["paladin3"])
     _start(engine, instance)
     _attack(engine, instance, RANGED, activate_sacred_weapon=True)
-    assert _conditions(instance)["sacred_weapon"]["weapon_ref"] == RANGED
+    assert _conditions(instance)["sacred_weapon"]["weapon_ref"] == addressed_weapon_ref(
+        instance, "player:gm", RANGED,
+    )
 
 
 def test_the_bonus_follows_the_ref_not_the_weapon_name(sheets) -> None:
@@ -656,7 +670,9 @@ def test_a_miss_keeps_the_bond(sheets) -> None:
     events, _ = _attack(engine, instance, MELEE, [2, 3, 3], activate_sacred_weapon=True)
     check = _of_type(events, "check.resolved")[0]
     assert check["success"] is False
-    assert _conditions(instance)["sacred_weapon"]["weapon_ref"] == MELEE
+    assert _conditions(instance)["sacred_weapon"]["weapon_ref"] == (
+        addressed_weapon_ref(instance, "player:gm", MELEE)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -734,7 +750,8 @@ def test_dropping_the_weapon_ends_the_bond_and_picking_it_up_does_not(sheets, bu
     _start(engine, instance)
     _attack(engine, instance, MELEE, activate_sacred_weapon=True)
     live = deepcopy(instance.get_character_sheet("gm"))
-    assert live["ruleset_character"]["conditions"]["sacred_weapon"]["weapon_ref"] == MELEE
+    bound_target = addressed_weapon_ref(instance, "player:gm", MELEE)
+    assert live["ruleset_character"]["conditions"]["sacred_weapon"]["weapon_ref"] == bound_target
 
     reconciler = Dnd2024CharacterStateReconciler(bundle, locale_bundles=(bundle,))
     reconciler.reconcile(live)  # 先把 live 行标注出规则身份
@@ -745,7 +762,7 @@ def test_dropping_the_weapon_ends_the_bond_and_picking_it_up_does_not(sheets, bu
     live["equipment"] = dropped
     result = reconciler.reconcile(live)
     assert result is not None
-    assert result["ended_weapon_bindings"] == [MELEE]
+    assert result["ended_weapon_bindings"] == [bound_target]
     assert "sacred_weapon" not in live["ruleset_character"]["conditions"]
 
     # 重新装备同一把武器不会把祝福还回来。
@@ -1438,7 +1455,9 @@ def test_the_bond_and_the_cover_survive_a_save_and_load(sheets, bundle) -> None:
     fresh_engine, fresh = _instance(reloaded, sheet)
     ruleset_runtime.replace_state(fresh, state)
     conditions = _conditions(fresh)
-    assert conditions["sacred_weapon"]["weapon_ref"] == MELEE
+    assert conditions["sacred_weapon"]["weapon_ref"] == addressed_weapon_ref(
+        fresh, "player:gm", MELEE,
+    )
     assert conditions["smite_of_protection"]["duration"] == "actor_turn_start"
     # 投影是只读的：连续两次读取不会改任何状态。
     before = deepcopy(conditions)

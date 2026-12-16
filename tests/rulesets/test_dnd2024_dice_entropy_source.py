@@ -224,33 +224,38 @@ def _recharge_case(item_id: str = "pr1_wand", amount: str = "1d4"):
     _carry(item_sheet, {ref: 1})
     _reconcile(recharge_runtime, item_sheet)
     canonical = item_sheet["ruleset_character"]
-    canonical["equipment"]["item_state"][ref]["charges"]["current"] = 0
-    return canonical, recharge_runtime.load_bundle("en"), ref
+    key = next(
+        row["instance_id"] for row in item_sheet["inventory"]
+        if row.get("item_ref") == ref
+    )
+    canonical["equipment"]["item_state"][key]["charges"]["current"] = 0
+    return canonical, recharge_runtime.load_bundle("en"), ref, key
 
 
 def test_recharge_uses_the_injected_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _forbid_server_rng(monkeypatch, charges_module)
-    canonical, bundle, ref = _recharge_case()
+    canonical, bundle, ref, key = _recharge_case()
     source = _SpyRng(2)
 
-    events = recharge_for_rest(canonical, bundle, {ref}, "long", rng=source)
+    events = recharge_for_rest(canonical, bundle, {key: ref}, "long", rng=source)
 
     assert source.calls == 1
     assert events[0]["rolls"] == [2]
     assert events[0]["after"] == 2
-    assert canonical["equipment"]["item_state"][ref]["charges"]["current"] == 2
+    assert events[0]["instance_id"] == key
+    assert canonical["equipment"]["item_state"][key]["charges"]["current"] == 2
 
 
 def test_recharge_does_not_drop_a_falsy_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _forbid_server_rng(monkeypatch, charges_module)
-    canonical, bundle, ref = _recharge_case()
+    canonical, bundle, ref, key = _recharge_case()
     source = _FalsyRng(3)
 
-    events = recharge_for_rest(canonical, bundle, {ref}, "long", rng=source)
+    events = recharge_for_rest(canonical, bundle, {key: ref}, "long", rng=source)
 
     assert source.calls == 1
     assert events[0]["rolls"] == [3]
@@ -259,9 +264,9 @@ def test_recharge_does_not_drop_a_falsy_source(
 def test_recharge_falls_back_to_server_rng(monkeypatch: pytest.MonkeyPatch) -> None:
     spy = _SpyRng(3)
     monkeypatch.setattr(charges_module, "server_rng", lambda: spy)
-    canonical, bundle, ref = _recharge_case()
+    canonical, bundle, ref, key = _recharge_case()
 
-    events = recharge_for_rest(canonical, bundle, {ref}, "long")
+    events = recharge_for_rest(canonical, bundle, {key: ref}, "long")
 
     assert spy.calls == 1
     assert events[0]["rolls"] == [3]
@@ -289,8 +294,13 @@ def test_recharge_resolves_one_source_for_the_whole_rest(
     _carry(item_sheet, {first: 1, second: 1})
     _reconcile(recharge_runtime, item_sheet)
     canonical = item_sheet["ruleset_character"]
+    keys = {
+        row["item_ref"]: row["instance_id"]
+        for row in item_sheet["inventory"]
+        if row.get("item_ref") in (first, second)
+    }
     for ref in (first, second):
-        canonical["equipment"]["item_state"][ref]["charges"]["current"] = 0
+        canonical["equipment"]["item_state"][keys[ref]]["charges"]["current"] = 0
 
     factory_calls = 0
     spy = _SpyRng(2)
@@ -302,7 +312,8 @@ def test_recharge_resolves_one_source_for_the_whole_rest(
 
     monkeypatch.setattr(charges_module, "server_rng", _one_source)
     events = recharge_for_rest(
-        canonical, recharge_runtime.load_bundle("en"), {first, second}, "long",
+        canonical, recharge_runtime.load_bundle("en"),
+        {keys[first]: first, keys[second]: second}, "long",
     )
 
     assert factory_calls == 1

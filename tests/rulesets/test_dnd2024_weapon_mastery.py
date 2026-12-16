@@ -445,7 +445,7 @@ def test_available_attack_projection_uses_the_corrected_heavy_crossbow_damage() 
     attack = next(action for action in actions if action["type"] == "attack")
     profile = next(
         weapon for weapon in attack["weapons"]
-        if weapon["weapon_ref"] == "item:crossbow_heavy"
+        if str(weapon["weapon_ref"]).split("@", 1)[0] == "item:crossbow_heavy"
     )
     assert profile["damage"] == "1d10"
     assert profile["damage_type"] == "piercing"
@@ -894,7 +894,10 @@ def test_the_action_list_offers_the_light_extra_attack() -> None:
     # Nick 那一把：不花附赠动作，且只列出"另一把" Light 武器。
     assert row["cost"] == ""
     assert row["nick"] is True
-    assert {weapon["weapon_ref"] for weapon in row["weapons"]} == {"item:dagger"}
+    # Nick 的"另一把"按实例寻址；这里只钉住物品定义，不钉发号顺序。
+    assert {
+        str(weapon["weapon_ref"]).split("@", 1)[0] for weapon in row["weapons"]
+    } == {"item:dagger"}
     assert row["targets"]
 
 
@@ -1032,7 +1035,9 @@ def test_attack_history_records_the_hit_and_the_weapon() -> None:
 
     row = ruleset_runtime.state(instance)["combat"]["attack_history"][-1]
     assert row["hit"] is True
-    assert row["weapon_ref"] == "item:greataxe"
+    # 攻击历史记的是解析后的实例寻址串，裸 ref 只是在意图里给出的名字。
+    assert str(row["weapon_ref"]).split("@", 1)[0] == "item:greataxe"
+    assert "@" in row["weapon_ref"]
     assert row["target_id"] == "enemy:goblin-1"
 
 

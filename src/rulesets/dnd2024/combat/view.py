@@ -12,13 +12,23 @@ from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
 from ..character.builder import ability_modifier
 from ..character.derivation import derive_armor_class
-from ..character.pact_weapon import carried_pact_weapon_ref
+from ..character.item_targets import (
+    canonical_equipment_items,
+    item_definition_id,
+)
+from ..character.pact_weapon import (
+    carried_pact_weapon_instance,
+    carried_pact_weapon_ref,
+)
 from ..items.worn import apply_worn_projection, refresh_worn_after_shape
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
 )
-from src.rulesets.dnd2024.features.attack_declarations import PACT_OF_THE_BLADE
+from src.rulesets.dnd2024.features.attack_declarations import (
+    PACT_OF_THE_BLADE,
+    declared_weapon_target,
+)
 from src.rulesets.dnd2024.features.combat import martial_arts_profile
 from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID,
@@ -35,6 +45,7 @@ from .apex import needs_direction
 from .check_modes import marked_target_id, sense_declarations, species_senses
 from .obscurement import affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
+from .equipment_view import declared_attack_profile, default_hands, equipment_entries
 from .primitives import (
     slot_available,
     world_minutes,
@@ -459,17 +470,24 @@ class CombatViewMixin:
         inactive_set = set(inactive_refs)
         if not limits["equipment_effects"]:
             view["equipment_refs"] = []
+            view["equipment_items"] = []
             view["hands"] = {"left": None, "right": None}
         elif inactive_set:
             view["equipment_refs"] = [
                 ref for ref in (view.get("equipment_refs") or [])
                 if str(ref) not in inactive_set
             ]
+            view["equipment_items"] = [
+                entry for entry in (view.get("equipment_items") or [])
+                if str(entry.get("item_ref") or "") not in inactive_set
+            ]
             raw_hands = view.get("hands")
             if isinstance(raw_hands, dict):
                 view["hands"] = {
                     side: (
-                        held if held is not None and str(held) not in inactive_set else None
+                        held if held is not None
+                        and str(held).split("@", 1)[0] not in inactive_set
+                        else None
                     )
                     for side, held in raw_hands.items()
                 }
@@ -676,12 +694,20 @@ class CombatViewMixin:
                 character.get("proficiencies", {}).get("weapon_category_refs") or []
             ),
             "equipment_refs": list(character.get("equipment", {}).get("item_refs") or []),
+            # 逐实例的装备投影：武器攻击、契约刃与形态过滤都以它为准；上面
+            # 的 equipment_refs 只是旧读者用的去重兼容视图。
+            "equipment_items": deepcopy(canonical_equipment_items(character)),
             # Pact of the Blade 的绑定是角色卡事实（`ruleset_character.pact_weapon`）。
-            # 投影的是"还在装备清单里"的那个 ref：卖出或丢弃之后 Cha、熟练与
+            # 投影的是"还在装备清单里的"那个实例：卖出或丢弃之后 Cha、熟练与
             # 类型选择必须同时消失，而不是等下一次协调才发现。同一个判断里也
             # 要求特性还在——升级时换掉这条祈唤，残留的绑定不该继续生效。
             "pact_weapon_ref": (
                 carried_pact_weapon_ref(character)
+                if self.features.has_feature(character, PACT_OF_THE_BLADE)
+                else ""
+            ),
+            "pact_weapon_instance": (
+                carried_pact_weapon_instance(character)
                 if self.features.has_feature(character, PACT_OF_THE_BLADE)
                 else ""
             ),
@@ -798,52 +824,9 @@ class CombatViewMixin:
         return exception == "mounted" and bool(actor.get("mounted"))
 
     def _default_hands(self, actor: dict[str, Any]) -> dict[str, Any]:
-        """Derive the opening grip from the equipment list.
-
-        ``equipment`` is a loadout, not a pose: it says what the character
-        carries by default.  This derivation is what turns it into two hands,
-        once per encounter, and only a declared swap may change it afterwards.
-        A two-handed weapon wins both hands; otherwise one-handed weapons fill
-        the right hand first, and shields take whatever hand is left.
-        """
-
-        two_handed: str = ""
-        one_handed: list[str] = []
-        shields: list[str] = []
-        for raw in actor.get("equipment_refs") or []:
-            ref = str(raw)
-            weapon_id = ref.removeprefix("item:")
-            weapon = self.catalog.weapons.get(weapon_id)
-            if isinstance(weapon, dict):
-                if weapon.get("two_handed") and not self._hand_exception_applies(actor, weapon):
-                    two_handed = two_handed or ref
-                else:
-                    one_handed.append(ref)
-                continue
-            item = self.bundle.get("item", weapon_id) or {}
-            if item.get("item_type") == "shield":
-                shields.append(ref)
-        if two_handed:
-            if shields:
-                # 盾牌是绑在手臂上的：戴着盾就不可能把两只手都交给双手武器。
-                # 这种"实际握不住"的姿势要如实表达出来，让校验拒绝，而不是
-                # 在投影里把盾悄悄摘掉。
-                return {"left": shields[0], "right": two_handed}
-            return {"left": two_handed, "right": two_handed}
-        hands: dict[str, Any] = {"left": None, "right": None}
-        for ref in one_handed:
-            if hands["right"] is None:
-                hands["right"] = ref
-            elif hands["left"] is None:
-                hands["left"] = ref
-            else:
-                break
-        for ref in shields:
-            if hands["left"] is None:
-                hands["left"] = ref
-            elif hands["right"] is None:
-                hands["right"] = ref
-        return hands
+        return default_hands(
+            actor, self.catalog, self.bundle, self._hand_exception_applies,
+        )
 
     def hands_for(self, combat: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
         """The actor's current grip: a declared swap, else the opening grip.
@@ -894,29 +877,41 @@ class CombatViewMixin:
             str(ref) for ref in actor.get("martial_arts_weapon_refs") or []
         }
         bonded = str(actor.get("pact_weapon_ref") or "")
+        bonded_instance = str(actor.get("pact_weapon_instance") or "")
         result = []
-        for ref in actor["equipment_refs"]:
-            weapon_id = str(ref).removeprefix("item:")
+        for base_ref, ref in equipment_entries(actor):
+            weapon_id = item_definition_id(base_ref)
             weapon = self.catalog.weapons.get(weapon_id)
             if weapon:
                 item = self.bundle.get("item", weapon_id) or {}
+                instance_id = (
+                    ref.split("@", 1)[1] if "@" in ref else None
+                )
                 profile = {
                     "weapon_ref": ref,
+                    "item_ref": base_ref,
+                    "instance_id": instance_id,
                     "id": weapon_id,
                     **deepcopy(weapon),
                     "name": str(item.get("name") or weapon.get("name") or weapon_id),
                 }
-                if str(ref) in benefitting:
+                if base_ref in benefitting or ref in benefitting:
                     profile = martial_arts_profile(
                         profile,
                         damage_die=str(actor.get("martial_arts_die") or ""),
                         ability_choice=actor.get("unarmed_ability_choice") or (),
                     )
-                if bonded and str(ref) == bonded:
+                is_bonded = (
+                    bool(bonded_instance) and instance_id == bonded_instance
+                ) or (
+                    not bonded_instance and not instance_id and bool(bonded)
+                    and base_ref == bonded
+                )
+                if is_bonded:
                     # 契约刃：魅力**可以**替代力量/敏捷，不是必须。V1 与 Martial
                     # Arts 同一条口径——给出候选项，由 `attack_ability()` 取修正
                     # 值最高者；因为 Cha 不会比 Str/Dex 更差，这等价于"用魅力"，
-                    # 却不需要在意图里加一个开关，也不会让客户端传 modifier 进来。
+                    # 却不需要在意图里加个开关，也不会让客户端传 modifier 进来。
                     profile = {
                         **profile,
                         "ability_choice": ["str", "dex", "cha"],
@@ -1044,6 +1039,8 @@ class CombatViewMixin:
         return {
             **effective,
             "weapon_ref": UNARMED_STRIKE_REF,
+            "item_ref": UNARMED_STRIKE_REF,
+            "instance_id": None,
             "id": UNARMED_STRIKE_REF,
             "name": self.catalog.labels.get(UNARMED_STRIKE_REF) or UNARMED_STRIKE_REF,
             "unarmed": True,
@@ -1077,14 +1074,9 @@ class CombatViewMixin:
                 ),
                 None,
             )
-        weapon_ref = str(intent.get("weapon_ref") or "")
-        return next(
-            (
-                item for item in self._available_attacks(actor)
-                if item["weapon_ref"] == weapon_ref
-            ),
-            None,
-        )
+        weapon_ref = declared_weapon_target(intent)
+        found = declared_attack_profile(self._available_attacks(actor), weapon_ref)
+        return None if found is None else dict(found)
 
     def _declared_action(
         self, actor: dict[str, Any], intent: dict[str, Any],

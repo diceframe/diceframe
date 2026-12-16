@@ -126,33 +126,71 @@ class _Game:
         self._applier._load_rule = lambda instance: SimpleNamespace(
             rule_id="dnd2024_srd", template={},
         )
+        self._bought: dict[str, str] = {}
 
     # -- actions ---------------------------------------------------------
     def apply(self, update: dict) -> None:
         self._applier.apply_state_update(self.instance, update)
 
-    def buy(self, item_name: str) -> None:
+    def buy(self, item_name: str) -> str:
         """Economy delivery: the item lands in the backpack, nothing is worn."""
 
+        before = {
+            row.get("instance_id")
+            for row in self.sheet.get("inventory") or []
+            if isinstance(row, dict)
+        }
         self.apply({"loot": [
             {"player": "p1", "item": item_name, "category": "equipment"},
         ]})
+        for row in reversed(self.sheet.get("inventory") or []):
+            if (
+                isinstance(row, dict)
+                and row.get("name") == item_name
+                and row.get("instance_id") not in before
+            ):
+                bought = str(row.get("instance_id") or "")
+                self._bought[item_name] = bought
+                return bought
+        return ""
 
-    def equip(self, item_name: str) -> None:
+    def equip(self, item_name: str, instance_id: str = "") -> None:
+        # S0-ID1：同款多件是各自独立的实例；"买来就穿"指定刚买到的那一件。
+        if not instance_id:
+            rows = [
+                row for row in self.sheet.get("inventory") or []
+                if isinstance(row, dict) and row.get("name") == item_name
+            ]
+            if len(rows) == 1:
+                instance_id = str(rows[0].get("instance_id") or "")
+            elif rows:
+                instance_id = self._bought.get(item_name, "")
         self.apply({"players": {"p1": {
-            "equipment_ops": [{"op": "equip", "name": item_name}],
+            "equipment_ops": [{
+                "op": "equip", "name": item_name, "instance_id": instance_id,
+            }],
         }}})
 
-    def unequip(self, item_name: str) -> None:
+    def unequip(self, item_name: str, instance_id: str = "") -> None:
         self.apply({"players": {"p1": {
-            "equipment_ops": [{"op": "unequip", "name": item_name}],
+            "equipment_ops": [{
+                "op": "unequip", "name": item_name, "instance_id": instance_id,
+            }],
         }}})
 
     def strip(self) -> None:
         """Take off everything the character was created wearing."""
 
-        for row in list(self.sheet.get("equipment") or []):
-            self.unequip(str(row.get("name") or ""))
+        # S0-ID1：第一次卸下会触发 reconcile，把叠放的标枪拆成多件实例；
+        # 每轮重新读取当前装备行，逐个按实例卸下。
+        while True:
+            rows = list(self.sheet.get("equipment") or [])
+            if not rows:
+                break
+            row = rows[0]
+            self.unequip(
+                str(row.get("name") or ""), str(row.get("instance_id") or ""),
+            )
 
     # -- observations ----------------------------------------------------
     @property
@@ -310,8 +348,14 @@ def test_canonical_preparation_keeps_player_owned_metadata(runtime) -> None:
         "quality": "rare",
         "item_ref": "item:shield", "type": "armor", "slot": "body",
     })
+    # S0-ID1：同款多件靠实例身份区分，直接指向刚追加的那一行。
+    from src.commands.item_instances import ensure_item_instance_ids
 
-    game.equip("Shield")
+    ensure_item_instance_ids(game.sheet)
+    custom = next(
+        row for row in game.sheet["inventory"] if row.get("quality") == "rare"
+    )
+    game.equip("Shield", str(custom["instance_id"]))
 
     shield = next(row for row in game.sheet["equipment"] if row.get("name") == "Shield")
     assert shield["slot"] == "off_hand"

@@ -1,5 +1,12 @@
 // Pure helpers shared by the combat panel and its encounter-prep section.
 
+import type { RulesetActivatableItem } from '@/api/types'
+
+/** Item activation option key and payload ref; addressed targets stay distinct. */
+export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
+  return String(item?.item_target || item?.item_ref || '')
+}
+
 export function localizedTerm(value: unknown, locale: string): string {
   const raw = String(value || '')
   const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')

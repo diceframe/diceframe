@@ -31,7 +31,7 @@ from typing import Any
 from ..character.attunement import (
     AttunementError,
     attuned_refs,
-    canonical_item_ref,
+    canonical_target_ref,
     requires_attunement,
 )
 from ..character.primitives import ABILITY_IDS
@@ -148,17 +148,21 @@ class WornEffects:
 def _canonical_ref(value: Any) -> str:
     """Canonical ``item:<id>``, tolerating the legacy bare-id form.
 
-    Anything that is not an item reference (``spell:x``, empty) yields ``""``:
-    it is not a worn item, and guessing one would be worse than skipping it.
+    An addressed target (``item:<id>@inst-<n>``) names one instance of the
+    same definition; worn effects are per item type, so the instance suffix is
+    dropped here.  Anything that is not an item reference (``spell:x``, empty)
+    yields ``""``: it is not a worn item, and guessing one would be worse than
+    skipping it.
     """
 
     try:
-        return canonical_item_ref(value)
+        target = canonical_target_ref(value)
     except AttunementError:
         # 旧存档可能只写裸 id；与 ``derivation._item_key`` 同一容忍取向，
         # 不在这里另立一套前缀判断。
         text = str(value or "").strip()
         return f"item:{text}" if text and ":" not in text else ""
+    return target.split("@", 1)[0]
 
 
 def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:

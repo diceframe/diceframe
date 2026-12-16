@@ -174,20 +174,84 @@ def with_equipment(
 ) -> dict[str, Any]:
     """Return the sheet wearing/wielding exactly ``item_refs``.
 
-    ``ruleset_character.equipment.item_refs`` is the canonical authority for
-    what is worn and wielded -- the live equipment path writes that same field.
-    The user-visible projection fields are refreshed through the feature
-    boundary (the same call the runtime's reconcile uses), so a test never
-    hand-rolls a projection of its own.
+    The live equipment rows are the authority and ``ruleset_character`` is
+    reconciled from them (S0-ID1: canonical ``equipment.items`` is the
+    per-instance projection of those rows).  Rewriting only the derived
+    ``item_refs`` view would leave stale/stacked instances behind.  The
+    user-visible projection fields are refreshed through the same boundary the
+    runtime's reconcile uses, so a test never hand-rolls a projection.
     """
 
+    from src.commands.item_instances import ensure_item_instance_ids
+    from src.rulesets.dnd2024.character.reconciliation import (
+        Dnd2024CharacterStateReconciler,
+    )
+
+    bundle = runtime.load_bundle(locale)
     updated = deepcopy(sheet)
+    previous = updated.get("equipment")
+    previous_rows = [
+        row for row in previous if isinstance(row, dict)
+    ] if isinstance(previous, list) else []
+    rows: list[dict[str, Any]] = []
+    for raw in item_refs:
+        ref = str(raw).split("@", 1)[0]
+        item_id = ref.removeprefix("item:")
+        item = bundle.get("item", item_id) or {}
+        source = next(
+            (
+                row for row in previous_rows
+                if str(row.get("item_ref") or "").split("@", 1)[0] == ref
+            ),
+            None,
+        )
+        if source is not None:
+            row = deepcopy(source)
+            row["item_ref"] = ref
+            row["qty"] = 1
+            row.pop("instance_id", None)
+        else:
+            row = {
+                "name": str(item.get("name") or item_id),
+                "item_ref": ref,
+                "type": str(item.get("item_type") or ""),
+                "qty": 1,
+            }
+        rows.append(row)
+    updated["equipment"] = rows
+    ensure_item_instance_ids(updated)
+    Dnd2024CharacterStateReconciler(bundle).reconcile(updated)
     canonical = updated["ruleset_character"]
-    canonical["equipment"]["item_refs"] = [str(ref) for ref in item_refs]
     updated.update(
-        Dnd2024ClassFeatureResolver(runtime.load_bundle(locale)).projection_fields(canonical)
+        Dnd2024ClassFeatureResolver(bundle).projection_fields(canonical)
     )
     return updated
+
+
+def addressed_weapon_ref(instance: Any, actor_id: str, weapon: str) -> str:
+    """Turn a bare ``item:<id>`` attack ref into one concrete instance target.
+
+    S0-ID1: a bare ref is rejected when the actor has several equipped copies
+    of the same weapon (e.g. class packages that grant two daggers).  Tests
+    that mean "attack with a dagger" pick the first equipped copy explicitly.
+    """
+
+    if not weapon or not weapon.startswith("item:") or "@" in weapon:
+        return weapon
+    uid = actor_id.removeprefix("player:") if actor_id.startswith("player:") else actor_id
+    try:
+        sheet = instance.get_character_sheet(uid)
+    except Exception:
+        return weapon
+    for field in ("equipment", "inventory"):
+        for row in sheet.get(field) or []:
+            if (
+                isinstance(row, dict)
+                and row.get("item_ref") == weapon
+                and row.get("instance_id")
+            ):
+                return f"{weapon}@{row['instance_id']}"
+    return weapon
 
 
 def goblin(*, position: int = 5, hp: int = 40) -> dict[str, Any]:

@@ -98,14 +98,33 @@ class Dnd2024EquipmentCatalog:
         )
 
     def equipped_refs(self, character: Mapping[str, Any] | None) -> tuple[str, ...]:
-        """The character's canonical ``equipment.item_refs`` (what is worn/wielded)."""
+        """Base refs currently worn/wielded, in equipment order.
+
+        The per-instance projection ``equipment.items`` is the authority; its
+        base refs are de-duplicated for the eligibility checks (two daggers are
+        still "a weapon").  ``equipment.item_refs`` remains the compatibility
+        view for older readers and is only the fallback when a card predates
+        the projection.
+        """
 
         equipment = character.get("equipment") if isinstance(character, Mapping) else None
         equipment = equipment if isinstance(equipment, Mapping) else {}
-        refs = equipment.get("item_refs")
-        if not isinstance(refs, list):
+        items = equipment.get("items")
+        if isinstance(items, list):
+            refs: list[str] = []
+            seen: set[str] = set()
+            for item in items:
+                if not isinstance(item, Mapping):
+                    continue
+                ref = str(item.get("item_ref") or "")
+                if ref and ref not in seen:
+                    seen.add(ref)
+                    refs.append(ref)
+            return tuple(refs)
+        legacy = equipment.get("item_refs")
+        if not isinstance(legacy, list):
             return ()
-        return tuple(str(ref) for ref in refs if str(ref))
+        return tuple(str(ref) for ref in legacy if str(ref))
 
     def item_type(self, ref: str) -> str:
         return str(self.item_types.get(canonical_item_id(ref), ""))

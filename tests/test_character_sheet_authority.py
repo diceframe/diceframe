@@ -161,7 +161,10 @@ async def test_owner_keeps_full_edit(table):
     assert (sheet["level"], sheet["xp"], sheet["gold"], sheet["class"]) == (20, 99999, 99999, "法师")
     assert (sheet["hp"], sheet["max_hp"]) == (999, 999)
     assert sheet["attributes"] == {"str": 18}
-    assert sheet["inventory"] == [{"name": "万能药"}]
+    # Generic item identity tags every live row with a persistent instance id.
+    assert len(sheet["inventory"]) == 1
+    assert sheet["inventory"][0]["name"] == "万能药"
+    assert str(sheet["inventory"][0]["instance_id"]).startswith("inst-")
 
 
 @pytest.mark.asyncio

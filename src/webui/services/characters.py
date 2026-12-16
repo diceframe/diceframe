@@ -1878,6 +1878,10 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
         "portrait": character.get("portrait", {}),
         "attr_points_max": total_points,
     }
+    # 物品实例计数器随卡走：卡里的行带着 instance_id，计数器必须和它们一起
+    # 进入新角色，否则后续授予铸造的号可能与已有 id 撞车。
+    if "item_instance_sequence" in character:
+        cs["item_instance_sequence"] = character.get("item_instance_sequence", 0)
     raw_voice = character.get("voice_profile")
     if raw_voice:
         try:

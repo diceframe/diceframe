@@ -148,6 +148,13 @@ def normalize_character_sheet(
         if row is not None:
             skills.append(row)
     character_sheet["skills"] = skills
+    # Generic item instance identity: legacy rows without an id are numbered
+    # once, in inventory-then-equipment order.  Corrupt ids fail closed.
+    # Imported lazily: ``src.commands``'s package init pulls the game handler,
+    # which reaches back into this module.
+    from src.commands.item_instances import ensure_item_instance_ids
+
+    ensure_item_instance_ids(character_sheet)
     return character_sheet
 
 

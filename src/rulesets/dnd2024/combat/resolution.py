@@ -13,11 +13,8 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
-from src.rulesets.dnd2024.features.resources import (
-    USAGE_SCOPE_LONG_REST,
-    feature_usage_count,
-)
-from ..character.attunement import AttunementError, canonical_item_ref
+from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, feature_usage_count
+from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
 from ..forms import wild_shape_state
 from ..items.activation import (
@@ -47,10 +44,7 @@ from .action_adapter import (
     formula_node_from_dice_formula,
     roll_damage_node,
 )
-from ..features.resources import (
-    feature_usage_count,
-    long_effect_active,
-)
+from ..features.resources import long_effect_active, resource_state
 from ..character.derivation import proficiency_bonus
 from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
@@ -88,7 +82,6 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 )
 from src.rulesets.dnd2024.features.kinds import KIND_HANDLERS, KindContext
 from src.rulesets.dnd2024.features.models import FeatureCapability, SpellSlotCost
-from src.rulesets.dnd2024.features.resources import resource_state
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
 from .attack_resolution import CombatAttackResolutionMixin
@@ -135,10 +128,12 @@ class CombatResolutionMixin(
         actor_id = str(intent["actor_id"])
         actor = self._actor_view(instance, combat, actor_id)
         try:
-            item_ref = canonical_item_ref(intent.get("item_ref"))
-        except AttunementError as exc:  # pragma: no cover - validation guards this
+            instance_id, item_ref = resolve_owned_item_target(
+                self._activation_payload(instance, actor),
+                self._canonical_for_actor(instance, actor_id), intent.get("item_ref"))
+        except ItemTargetError as exc:  # pragma: no cover - validation guards this
             raise CombatIntentError(str(exc)) from None
-        item = self.bundle.get("item", item_ref.removeprefix("item:"))
+        item = self.bundle.get("item", item_definition_id(item_ref))
         if not isinstance(item, dict):  # pragma: no cover - validation guards this
             raise CombatIntentError("item is not defined in the active bundle")
         try:
@@ -178,7 +173,7 @@ class CombatResolutionMixin(
                 events.append({
                     "type": "dnd2024.item.charge_roll",
                     "actor_id": actor_id,
-                    "item_ref": item_ref,
+                    "item_ref": item_ref, "instance_id": instance_id,
                     "declared": declared,
                     "roll": roll,
                     "threshold": threshold,
@@ -188,14 +183,14 @@ class CombatResolutionMixin(
                 events.append({
                     "type": "dnd2024.item.charge_spent",
                     "actor_id": actor_id,
-                    "item_ref": item_ref,
+                    "item_ref": item_ref, "instance_id": instance_id,
                     "amount": spent,
                 })
         if bool(item.get("consumable")):
             events.append({
                 "type": "dnd2024.item.consumed",
                 "actor_id": actor_id,
-                "item_ref": item_ref,
+                "item_ref": item_ref, "instance_id": instance_id,
                 "amount": 1,
             })
         node = formula_node_from_dice_formula(declaration["effect"]["healing"])
@@ -214,13 +209,13 @@ class CombatResolutionMixin(
         events.append({
             "type": "dnd2024.item.activated",
             "actor_id": actor_id,
-            "item_ref": item_ref,
+            "item_ref": item_ref, "instance_id": instance_id,
             "target_id": target_id,
             "cost": declaration["cost"],
         })
         # 销毁判定永远排在全部效果之后：先结算的治疗不得被销毁回滚。
         events.extend(self._destroy_check_events(
-            instance, actor_id, item_ref, item, charge_cost=spent, rng=rng,
+            instance, actor_id, item_ref, item, instance_id, charge_cost=spent, rng=rng,
         ))
         return events
 
@@ -230,13 +225,14 @@ class CombatResolutionMixin(
         actor_id: str,
         item_ref: str,
         item: dict[str, Any],
+        instance_id: str,
         *,
         charge_cost: Any,
         rng: Any,
     ) -> list[dict[str, Any]]:
         if charge_cost is None:
             return []
-        current = charges_of(self._canonical_for_actor(instance, actor_id), item_ref)
+        current = charges_of(self._canonical_for_actor(instance, actor_id), instance_id)
         if current is None:
             return []
         remaining = current - int(charge_cost)
@@ -244,6 +240,7 @@ class CombatResolutionMixin(
             item,
             actor_id=actor_id,
             item_ref=item_ref,
+            instance_id=instance_id,
             remaining_charges=remaining if remaining >= 0 else None,
             rng=rng,
         )

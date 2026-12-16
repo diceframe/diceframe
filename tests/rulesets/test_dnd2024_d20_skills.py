@@ -29,12 +29,21 @@ import pytest
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.character.derivation import derive_skill_check
+from src.rulesets.dnd2024.character.reconciliation import (
+    Dnd2024CharacterStateReconciler,
+)
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
-from dnd2024_monk_common import advancement_choices, goblin, monk_instance, grant_hide_footing
+from dnd2024_monk_common import (
+    addressed_weapon_ref,
+    advancement_choices,
+    goblin,
+    grant_hide_footing,
+    monk_instance,
+)
 
 LOCALE = "en"
 # 标准数组必须恰好用满 15/14/13/12/10/8；背景加值在此之上叠加。
@@ -336,7 +345,8 @@ def _attack_intent(
         "intent_id": intent_id, "type": "attack",
         "expected_version": _state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm",
-        "target_id": "enemy:goblin-1", "weapon_ref": weapon,
+        "target_id": "enemy:goblin-1",
+        "weapon_ref": addressed_weapon_ref(instance, "player:gm", weapon),
     }
 
 
@@ -697,8 +707,9 @@ def test_jack_is_not_used_for_initiative_saves_attacks_or_tools(
 ) -> None:
     """8. Jack is a skill-check bonus and nothing else."""
 
-    bard1 = _canonical(_bard(runtime, 1))
-    bard2 = _canonical(_bard(runtime, 2))
+    sheet1, sheet2 = _bard(runtime, 1), _bard(runtime, 2)
+    bard1 = _canonical(sheet1)
+    bard2 = _canonical(sheet2)
     assert bard2["derived"]["initiative"] == bard1["derived"]["initiative"]
     # 豁免不吃半熟练：Bard 未熟练的力量豁免就是属性调整值本身。
     assert bard2["derived"]["saving_throws"]["str"] == -1
@@ -707,8 +718,19 @@ def test_jack_is_not_used_for_initiative_saves_attacks_or_tools(
     assert "tool_values" not in bard2["proficiencies"]
 
     engine = Dnd2024CombatEngine(runtime.load_bundle(LOCALE))
-    attacks1 = engine._available_attacks(engine._player_view("gm", bard1))
-    attacks2 = engine._available_attacks(engine._player_view("gm", bard2))
+    # 两张卡停在不同收敛阶段（finalize / advancement）；装备的逐实例投影只在
+    # reconcile 后出现在 canonical 里，比较攻击选项前先统一收敛，避免把
+    # 「是否已 reconcile」误读成 Jack 影响了攻击。
+    reconciler = Dnd2024CharacterStateReconciler(runtime.load_bundle(LOCALE))
+    full1, full2 = deepcopy(sheet1), deepcopy(sheet2)
+    reconciler.reconcile(full1)
+    reconciler.reconcile(full2)
+    attacks1 = engine._available_attacks(
+        engine._player_view("gm", full1["ruleset_character"])
+    )
+    attacks2 = engine._available_attacks(
+        engine._player_view("gm", full2["ruleset_character"])
+    )
     assert attacks2 == attacks1
 
     # 攻击检定本身：Dexterity 15 (+2) 加熟练 PB 2 = +4，Jack 不能变成 +5。

@@ -3503,7 +3503,7 @@ Combat 侧只消费已经投影出来的 capability ID、动作/资源成本、�
 src/rulesets/dnd2024/features/equipment.py
 ```
 
-读取 canonical `equipment.item_refs` 与 combat catalog 的武器档案，例如：
+读取 canonical `equipment.items`（逐实例投影，按 base ref 去重；`equipment.item_refs` 仅保留为旧读者的兼容视图）与 combat catalog 的武器档案，例如：
 
 ```text
 weapon category

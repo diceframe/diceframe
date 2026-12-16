@@ -281,8 +281,9 @@ class PlayerStateApplier:
                 name = str(op.get("name") or "").strip()
                 if not name:
                     continue
+                instance_id = str(op.get("instance_id") or "")
                 if op.get("op") == "unequip":
-                    changed = unequip_item(cs, name)
+                    changed = unequip_item(cs, name, instance_id=instance_id)
                 else:
                     custom_damage = op.get("damage")
                     changed = equip_owned_item(
@@ -294,6 +295,7 @@ class PlayerStateApplier:
                         rule=rule,
                         # 同名多件时用身份取件；未声明时保持旧的按名匹配。
                         item_ref=str(op.get("item_ref") or ""),
+                        instance_id=instance_id,
                     )
                 if changed:
                     domains.update(("equipment", "inventory"))

@@ -82,61 +82,51 @@ def test_loot_tag_parses_qty_and_key_item_strips_suffix() -> None:
     assert loot[2] == {"player": "p1", "item": "磨刀石", "qty": 1}
 
 
-def test_append_inventory_item_merges_by_name_and_adopts_effect() -> None:
+def test_append_inventory_item_never_merges_grants_and_keeps_effect() -> None:
+    # S0-ID1：行 = 实例，跨行不再合并（通用层不知道哪类物品带规则状态）。
+    # 已有行补号 inst-1，新授予自成一个实例，effect 留在新行上，不覆盖旧行。
     sheet: dict = {"inventory": [{"name": "回复药水", "qty": 2, "effect": "恢复10点HP"}]}
-    # effect 为空的授予并入原行，且不覆盖已有 effect 文案。
     append_inventory_item(sheet, "回复药水", qty=5)
-    assert sheet["inventory"] == [{"name": "回复药水", "qty": 7, "effect": "恢复10点HP"}]
-    # 原行 effect 为空时，授予方提供的 effect 被采纳而不是丢失。
+    assert sheet["inventory"] == [
+        {"name": "回复药水", "qty": 2, "effect": "恢复10点HP", "instance_id": "inst-1"},
+        {"name": "回复药水", "qty": 5, "effect": "", "quality": "common",
+         "instance_id": "inst-2"},
+    ]
+    # 授予方提供的 effect 写进新行。
     sheet2: dict = {"inventory": [{"name": "符纸", "qty": 1, "effect": ""}]}
     append_inventory_item(sheet2, "符纸", effect="绘制符箓消耗", qty=2)
-    assert sheet2["inventory"] == [{"name": "符纸", "qty": 3, "effect": "绘制符箓消耗"}]
-    # 不同品类不跨行合并。
+    assert [row["qty"] for row in sheet2["inventory"]] == [1, 2]
+    assert sheet2["inventory"][1]["effect"] == "绘制符箓消耗"
+    # 不同品类也不合并。
     sheet3: dict = {"inventory": [{"name": "精钢剑", "qty": 1, "category": "equipment"}]}
     append_inventory_item(sheet3, "精钢剑", qty=1)
     assert len(sheet3["inventory"]) == 2
 
 
-def test_append_inventory_item_merges_across_one_sided_item_ref() -> None:
-    # 无身份的同名授予并入已有 canonical 行，并保留该行身份。
+def test_append_inventory_item_keeps_distinct_instances_per_item_ref() -> None:
+    # S0-ID1：无论有无 item_ref、ref 是否相同，每次授予都是新实例而不是并入旧行。
     ref_row = [{"name": "治疗药水", "qty": 1, "item_ref": "item:potion_of_healing"}]
-    append_inventory_item({"inventory": ref_row}, "治疗药水", qty=2)
-    assert ref_row == [{
-        "name": "治疗药水", "qty": 3, "item_ref": "item:potion_of_healing",
-    }]
-    # 有身份的授予并入已有的无身份同名旧行，并补齐身份。
+    append_inventory_item({"inventory": ref_row}, "治疗药水", qty=2,
+                          item_ref="item:potion_of_healing")
+    assert [row["qty"] for row in ref_row] == [1, 2]
+    assert [row["instance_id"] for row in ref_row] == ["inst-1", "inst-2"]
+    assert all(row["item_ref"] == "item:potion_of_healing" for row in ref_row)
+    # 无身份旧行与带身份授予都各自成行，身份不互相覆盖。
     anonymous = [{"name": "治疗药水", "qty": 1}]
     append_inventory_item(
         {"inventory": anonymous}, "治疗药水", qty=1,
         item_ref="item:potion_of_healing",
     )
-    assert anonymous == [{
-        "name": "治疗药水", "qty": 2, "item_ref": "item:potion_of_healing",
-    }]
-    # 两边身份不同：绝不合并；多候选身份存在歧义时也不猜。
+    assert len(anonymous) == 2
+    assert "item_ref" not in anonymous[0]
+    assert anonymous[1]["item_ref"] == "item:potion_of_healing"
+    # 不同身份同样不合并。
     distinct = [{"name": "治疗药水", "qty": 1, "item_ref": "item:potion_a"}]
     append_inventory_item(
         {"inventory": distinct}, "治疗药水", qty=1, item_ref="item:potion_b",
     )
     assert len(distinct) == 2
-    # 无身份行 + 有身份行并存时，按名授予并入唯一的无身份行，而不是每次
-    # 追加一行 —— 否则重复发放会让存档无上限膨胀（#653 review 残留项）。
-    ambiguous = [
-        {"name": "治疗药水", "qty": 1},
-        {"name": "治疗药水", "qty": 1, "item_ref": "item:potion_a"},
-    ]
-    append_inventory_item({"inventory": ambiguous}, "治疗药水", qty=1)
-    assert ambiguous == [
-        {"name": "治疗药水", "qty": 2},
-        {"name": "治疗药水", "qty": 1, "item_ref": "item:potion_a"},
-    ]
-    # 多个无身份行仍然是歧义：不猜，照旧追加。
-    multi_anonymous = [
-        {"name": "治疗药水", "qty": 1},
-        {"name": "治疗药水", "qty": 1},
-    ]
-    append_inventory_item({"inventory": multi_anonymous}, "治疗药水", qty=1)
-    assert len(multi_anonymous) == 3
+    assert {row["item_ref"] for row in distinct} == {"item:potion_a", "item:potion_b"}
 
 
 def test_take_from_inventory_matches_the_ref_that_counts_see() -> None:
@@ -159,10 +149,15 @@ def test_take_from_inventory_matches_the_ref_that_counts_see() -> None:
     assert sheet2["inventory"][0]["item_ref"] == "item:potion_b"
 
 
-def test_grant_classified_item_qty_stacks_into_existing_row() -> None:
+def test_grant_classified_item_qty_creates_own_stack_instance() -> None:
+    # S0-ID1：一次授予 qty=5 是一捆的单个实例，不并入已有同名行。
     sheet: dict = {"inventory": [{"name": "回复药水", "qty": 2, "effect": "恢复10点HP"}]}
     grant_classified_item(sheet, "回复药水", classify_item("回复药水", {}), qty=5)
-    assert sheet["inventory"] == [{"name": "回复药水", "qty": 7, "effect": "恢复10点HP"}]
+    assert len(sheet["inventory"]) == 2
+    existing, granted = sheet["inventory"]
+    assert existing["qty"] == 2
+    assert granted["name"] == "回复药水" and granted["qty"] == 5
+    assert existing["instance_id"] != granted["instance_id"]
 
 
 # ---------- 2. 无价意图：内存态、复检、拦截 ----------
@@ -612,8 +607,11 @@ async def test_narrated_price_dialog_next_round_and_blocks_free_loot(web_api) ->
     assert settled["ok"] is True
     sheet = instance.get_character_sheet(uid)
     assert sheet["gold"] == 4950
-    # 数量并入原有行（2+5=7），不再出现碎片行。
-    assert _potion_row(sheet) == {"name": "回复药水", "qty": 7, "effect": "恢复10点HP"}
+    # S0-ID1：购买授予各自成实例，不并入原有 2 瓶行；每件一条唯一 id。
+    potion_rows = [row for row in sheet["inventory"] if row.get("name") == "回复药水"]
+    assert potion_rows[0]["qty"] == 2
+    assert sum(row["qty"] for row in potion_rows[1:]) == 5
+    assert len({row["instance_id"] for row in potion_rows}) == len(potion_rows)
 
 
 @pytest.mark.asyncio

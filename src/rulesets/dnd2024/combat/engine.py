@@ -21,7 +21,8 @@ from src.engine.dice_rng import server_rng
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
-from src.rulesets.dnd2024.character.attunement import attuned_refs
+from src.rulesets.dnd2024.character.attunement import attuned_targets
+from src.rulesets.dnd2024.character.item_targets import apply_live_item_events
 from src.rulesets.dnd2024.character.pact_weapon import pact_weapon_ref
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import (
@@ -99,9 +100,11 @@ def _death_attunement_events(
         if not newly_dead:
             continue
         dead_uids.add(uid)
-        lost = sorted(attuned_refs(previous) - attuned_refs(canonical))
+        lost = sorted(attuned_targets(previous) - attuned_targets(canonical))
         events.extend(
-            {"type": "unattune_item", "item_ref": ref, "reason": "death"}
+            {"type": "unattune_item", "item_ref": ref.split("@", 1)[0],
+             "instance_id": ref.split("@", 1)[1] if "@" in ref else "",
+             "reason": "death"}
             for ref in lost
         )
         # 契约刃同样在死亡时结束。reducer 已经把状态清掉了，这条只是补进
@@ -835,11 +838,6 @@ class Dnd2024CombatEngine(
                         break
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
-            from src.commands.state_items import (
-                remove_destroyed_item,
-                take_from_inventory,
-            )
-
             updated_sheets: dict[str, dict[str, Any]] = {}
             for uid, canonical in updated["characters"].items():
                 existing = deepcopy(instance.get_character_sheet(uid))
@@ -857,24 +855,11 @@ class Dnd2024CombatEngine(
                     Dnd2024CharacterStateReconciler(
                         self.bundle, locale_bundles=locale_bundles,
                     ).reconcile(existing, frozenset({"equipment"}))
-                for event in result_batch.get("events") or []:
-                    if (
-                        str(event.get("type") or "") == "dnd2024.item.consumed"
-                        and str(event.get("actor_id") or "") == f"player:{uid}"
-                    ):
-                        for _ in range(int(event.get("amount", 1) or 1)):
-                            taken = take_from_inventory(existing, "", str(event["item_ref"]))
-                            if taken is None:
-                                raise EventBatchError(
-                                    f"item is no longer carried: {event['item_ref']}"
-                                )
-                    elif (
-                        str(event.get("type") or "") == "dnd2024.item.destroyed"
-                        and str(event.get("actor_id") or "") == f"player:{uid}"
-                    ):
-                        # canonical 已按 ref 摘除，live 背包/装备行必须同步清理，
-                        # 否则下一次 reconcile 会把行重新写回 canonical。
-                        remove_destroyed_item(existing, str(event["item_ref"]))
+                # canonical 已按实例摘除/扣减；live 背包/装备行必须同步清理，
+                # 否则下一次 reconcile 会把行重新写回 canonical。
+                apply_live_item_events(
+                    existing, result_batch.get("events") or [], f"player:{uid}",
+                )
                 sync_health_display(existing, canonical)
                 updated_sheets[uid] = existing
             ruleset_runtime.replace_state(instance, ruleset_state)

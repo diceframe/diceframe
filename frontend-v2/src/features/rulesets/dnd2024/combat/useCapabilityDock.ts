@@ -77,9 +77,41 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
       return (payload.options as Array<{ ref?: string }>).map(row => String(row.ref || ''))
     }
     if (payload.kind === 'item') {
-      return (payload.options as string[]).map(row => String(row))
+      return capabilityItemOptions().map(option => option.target)
     }
     return (payload.options as number[]).map(row => Number(row))
+  }
+
+  interface CapabilityItemOption {
+    target: string
+    label: string
+  }
+
+  // 服务端按实例投影 item 载荷（item_ref / item_target / name）；旧的裸字符串
+  // 选项仍按原样读取，但选项值一律提交寻址串，两件同款靠它区分。
+  function capabilityItemOptions(): CapabilityItemOption[] {
+    const payload = selectedCapability.value?.payload
+    if (!payload || payload.kind !== 'item') return []
+    const rows = payload.options as unknown as Array<
+      string | { item_ref?: string; item_target?: string; name?: string }
+    >
+    return rows
+      .map(row => {
+        if (typeof row === 'string') return { target: row, label: row }
+        const target = String(row.item_target || row.item_ref || '')
+        return { target, label: String(row.name || target) }
+      })
+      .filter(row => row.target)
+  }
+
+  function capabilityPayloadLabel(value: number | string): string {
+    if (selectedCapability.value?.payload?.kind === 'item') {
+      const match = capabilityItemOptions().find(
+        option => option.target === String(value),
+      )
+      if (match) return match.label
+    }
+    return String(value)
   }
 
   /**
@@ -157,6 +189,7 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     capabilityOrigin,
     capabilityCostLabel,
     capabilityPayloadOptions,
+    capabilityPayloadLabel,
     syncCapabilityPayload,
     stageCapability,
     formAssumeAction,

@@ -115,7 +115,15 @@ def _profile(engine: Any, instance: Any, ref: str) -> dict[str, Any]:
     return next(
         item for item in engine._available_attacks(actor)
         if item.get("weapon_ref") == ref
+        or str(item.get("weapon_ref") or "").startswith(f"{ref}@")
     )
+
+
+def _instance_target(instance: Any, ref: str) -> str:
+    for entry in (_canonical(instance).get("equipment") or {}).get("items") or []:
+        if isinstance(entry, dict) and entry.get("item_ref") == ref:
+            return f"{ref}@{entry['instance_id']}"
+    return ref
 
 
 def _check(resolved: dict[str, Any]) -> dict[str, Any]:
@@ -177,21 +185,38 @@ def test_an_item_that_is_not_a_weapon_cannot_be_a_pact_weapon(
     )
 
 
-def test_two_copies_of_one_ref_cannot_be_bonded(runtime: Dnd2024Runtime) -> None:
-    """The live layer cannot tell two daggers apart, so it refuses both.
-
-    The starting package really does carry two daggers, so this is the case a
-    player would hit -- not a hypothetical.  Attunement states the same limit
-    and answers it the same way.
-    """
+def test_two_copies_of_one_ref_are_bonded_by_instance(runtime: Dnd2024Runtime) -> None:
+    """S0-ID1：同款两件是不同实例，裸 ref 有歧义，寻址串只绑定那一把。"""
 
     engine, instance = _warlock(runtime)
 
     resolved = _bind(engine, instance, DAGGER)
     assert resolved["ok"] is False
-    assert core._refusal(resolved) == (
-        "a pact weapon must be a weapon you own exactly once"
+    assert "instances" in core._refusal(resolved)
+    entries = [
+        entry
+        for entry in (_canonical(instance).get("equipment") or {}).get("items") or []
+        if entry.get("item_ref") == DAGGER
+    ]
+    assert len(entries) >= 2
+    chosen = entries[0]["instance_id"]
+    bonded = _bind(engine, instance, f"{DAGGER}@{chosen}")
+    assert bonded["ok"] is True, bonded
+    assert engine.apply_batch(instance, bonded["event_batch"])["applied"] is True
+    bound = next(
+        event for event in bonded["event_batch"]["events"]
+        if event["type"] == "dnd2024.pact_weapon.bound"
     )
+    assert bound["instance_id"] == chosen
+    actor = engine._actor_view(
+        instance, ruleset_runtime.state(instance)["combat"], "player:gm",
+    )
+    profiles = [
+        profile for profile in engine._available_attacks(actor)
+        if profile.get("item_ref") == DAGGER
+    ]
+    assert [p["instance_id"] for p in profiles if p.get("pact_weapon")] == [chosen]
+    assert len(profiles) >= 2
 
 
 def test_a_weapon_the_character_does_not_carry_is_refused(
@@ -211,7 +236,10 @@ def test_a_weapon_the_character_does_not_carry_is_refused(
         declared, instance,
         engine._actor_view(instance, ruleset_runtime.state(instance)["combat"], "player:gm"),
     )
-    assert payload["options"] == [SICKLE]
+    targets = [option["item_target"] for option in payload["options"]]
+    assert _instance_target(instance, SICKLE) in targets
+    assert SWORD not in targets
+    assert all("@" in target for target in targets)
 
 
 # --------------------------------------------------------------------------

@@ -5,9 +5,11 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from src.rulesets.dnd2024.character.attunement import (
-    AttunementError,
-    canonical_item_ref,
+from src.rulesets.dnd2024.character.item_targets import (
+    ItemTargetError,
+    item_definition_id,
+    remove_destroyed_from_canonical,
+    resolve_item_event_target,
 )
 from src.rulesets.dnd2024.character.pact_weapon import (
     clear_pact_weapon,
@@ -39,16 +41,23 @@ from .reducer_common import (
 MAX_TEMPORARY_SLOT_LEVEL = 9
 
 _ITEM_EVENT_FIELDS = {
-    "dnd2024.item.consumed": frozenset({"type", "actor_id", "item_ref", "amount"}),
-    "dnd2024.item.activated": frozenset({"type", "actor_id", "item_ref", "target_id", "cost"}),
-    "dnd2024.item.charge_spent": frozenset({"type", "actor_id", "item_ref", "amount"}),
+    "dnd2024.item.consumed": frozenset({
+        "type", "actor_id", "item_ref", "instance_id", "amount",
+    }),
+    "dnd2024.item.activated": frozenset({
+        "type", "actor_id", "item_ref", "instance_id", "target_id", "cost",
+    }),
+    "dnd2024.item.charge_spent": frozenset({
+        "type", "actor_id", "item_ref", "instance_id", "amount",
+    }),
     "dnd2024.item.charge_roll": frozenset({
-        "type", "actor_id", "item_ref", "declared", "roll", "threshold", "waived",
+        "type", "actor_id", "item_ref", "instance_id", "declared", "roll",
+        "threshold", "waived",
     }),
     "dnd2024.item.destroy_check": frozenset({
-        "type", "actor_id", "item_ref", "roll", "threshold", "destroyed",
+        "type", "actor_id", "item_ref", "instance_id", "roll", "threshold", "destroyed",
     }),
-    "dnd2024.item.destroyed": frozenset({"type", "actor_id", "item_ref"}),
+    "dnd2024.item.destroyed": frozenset({"type", "actor_id", "item_ref", "instance_id"}),
 }
 
 
@@ -80,31 +89,12 @@ def _reduce_item_event(
             raise EventBatchError("only player/companion items can be destroyed")
         character = canonical_actor_character(snapshot, kind, raw_id)
         try:
-            destroyed_ref = canonical_item_ref(event["item_ref"])
-        except AttunementError as exc:
+            # 只移除目标实例：同款但身份不同的另一件物品不受影响。
+            remove_destroyed_from_canonical(
+                character, event.get("item_ref"), event.get("instance_id"),
+            )
+        except ItemTargetError as exc:
             raise EventBatchError(str(exc)) from None
-        # 只按 ref 移除：同名但身份不同的另一件物品不受影响。
-        equipment = character.get("equipment")
-        if isinstance(equipment, dict):
-            refs = equipment.get("item_refs")
-            if isinstance(refs, list):
-                equipment["item_refs"] = [
-                    ref for ref in refs if ref != destroyed_ref
-                ]
-            item_state = equipment.get("item_state")
-            if isinstance(item_state, dict):
-                item_state.pop(destroyed_ref, None)
-        attunement = character.get("attunement")
-        if isinstance(attunement, dict):
-            bound = attunement.get("refs")
-            if isinstance(bound, list):
-                attunement["refs"] = [
-                    ref for ref in bound if ref != destroyed_ref
-                ]
-        # 同调名单会让位，契约刃也要：只清 item_refs 不清绑定的话，同一 ref
-        # 重新入装时 `_end_dropped_pact_weapon` 见 ref 还在 carried 里就返回空，
-        # 绑定会不带附赠动作复活（reducer_health 的死亡/复活同理）。
-        clear_pact_weapon(character)
         return
     if event_type != "dnd2024.item.charge_spent":
         # 数量扣减由 apply_batch 通过 live backpack 权威接口落账；
@@ -115,18 +105,18 @@ def _reduce_item_event(
         raise EventBatchError("only player/companion items hold charges")
     character = canonical_actor_character(snapshot, kind, raw_id)
     try:
-        item_ref = canonical_item_ref(event["item_ref"])
-    except AttunementError as exc:
-        raise EventBatchError(str(exc)) from None
-    item = ctx.bundle.get("item", item_ref.removeprefix("item:"))
-    try:
+        item_ref, instance_id = resolve_item_event_target(
+            character, event.get("item_ref"), event.get("instance_id"),
+        )
+        item = ctx.bundle.get("item", item_definition_id(item_ref))
         maximum = validate_charges_declaration(item)
-    except ChargesError as exc:
+    except (ItemTargetError, ChargesError) as exc:
         raise EventBatchError(str(exc)) from None
     if maximum is None:
         raise EventBatchError("item has no charges")
+    state_key = instance_id or item_ref
     item_state = (character.get("equipment") or {}).get("item_state")
-    charges = item_state.get(item_ref) if isinstance(item_state, dict) else None
+    charges = item_state.get(state_key) if isinstance(item_state, dict) else None
     entry = charges.get("charges") if isinstance(charges, dict) else None
     current = entry.get("current") if isinstance(entry, dict) else None
     amount = event["amount"]
@@ -585,10 +575,18 @@ def _reduce_pact_weapon_bound(
     kind, raw_id = _actor_kind(str(event["actor_id"]))
     if kind != "player":
         raise EventBatchError("only a player can bond a pact weapon")
-    ref = str(event.get("item_ref") or "")
+    try:
+        ref, instance_id = resolve_item_event_target(
+            canonical_actor_character(snapshot, kind, raw_id),
+            event.get("item_ref"), event.get("instance_id"),
+        )
+    except ItemTargetError as exc:
+        raise EventBatchError(str(exc)) from None
     if not ref.startswith("item:"):
         raise EventBatchError("a pact weapon bond needs a canonical item ref")
-    record_pact_weapon_bond(canonical_actor_character(snapshot, kind, raw_id), ref)
+    record_pact_weapon_bond(
+        canonical_actor_character(snapshot, kind, raw_id), instance_id, ref,
+    )
 
 
 def _reduce_pact_weapon_ended(
