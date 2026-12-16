@@ -20,6 +20,8 @@ from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.encounters import EncounterTable
 from src.rulesets.dnd2024.encounters.events import (
     sample_encounter,
+    sample_event,
+    sample_event_for,
     sample_replacement,
 )
 from src.rulesets.dnd2024.exploration.journey import remember_seen_row, seen_row_ids
@@ -219,6 +221,21 @@ def test_sample_replacement_uses_again_and_still_excludes_the_current_row() -> N
     )
 
 
+def test_sample_event_and_sample_event_for_pass_seen_through() -> None:
+    table = _table()
+
+    via_event = sample_event(table, "forest", "1-4", _Dice(10, 2, 3), seen=("wolves",))
+    assert via_event.id == "wolves"
+    assert via_event.premise == "The pack has a dire leader now."
+
+    via_for = sample_event_for(
+        table, [3], _Dice(10, 2, 3), environment="forest", seen=("wolves",),
+    )
+    assert via_for is not None
+    assert via_for.id == "wolves"
+    assert via_for.premise == "The pack has a dire leader now."
+
+
 def test_seen_reads_missing_and_malformed_data_as_empty() -> None:
     assert seen_row_ids(None) == ()
     assert seen_row_ids({}) == ()
@@ -410,3 +427,38 @@ def test_preview_reads_seen_without_writing_it() -> None:
     ]
     assert ruleset_runtime.state(instance)["journey"] == before
     assert ruleset_runtime.state(instance).get("version") == version
+
+
+# ----------------------------------------------------------------------
+# 旧档与 reducer 自身的 seen 维护
+# ----------------------------------------------------------------------
+
+
+def test_revision_reducers_record_row_ids_on_a_journey_without_seen() -> None:
+    """旧档的 journey 没有 seen：撤销/替换仍把旧行与新行补进去。"""
+
+    revoked = _instance("u1")
+    assert _travel(revoked, "mill", _Scripted([0.0, 0.5], [5, 2, 3]), "travel-1")["ok"]
+    ruleset_runtime.state(revoked)["journey"].pop("seen")
+    assert _revoke(revoked)["ok"]
+    assert ruleset_runtime.state(revoked)["journey"]["seen"] == ["wolf_carcass"]
+
+    replaced = _instance("u1")
+    assert _travel(replaced, "mill", _Scripted([0.0, 0.5], [5, 2, 3]), "travel-1")["ok"]
+    ruleset_runtime.state(replaced)["journey"].pop("seen")
+    assert _revise(replaced, _Dice(53, 1))["ok"]
+    assert ruleset_runtime.state(replaced)["journey"]["seen"] == [
+        "wolf_carcass", "venomous_hiss",
+    ]
+
+
+def test_a_legacy_journey_without_seen_reads_empty_and_gains_the_array() -> None:
+    instance = _instance("u1")
+    assert _travel(instance, "mill", _Scripted([0.0, 0.5], [5, 2, 3]), "travel-1")["ok"]
+    assert _revoke(instance)["ok"]
+    ruleset_runtime.state(instance)["journey"].pop("seen")
+
+    assert _resume(instance)["ok"]
+    journey = ruleset_runtime.state(instance)["journey"]
+    assert journey["halt"] is None
+    assert journey["seen"] == []

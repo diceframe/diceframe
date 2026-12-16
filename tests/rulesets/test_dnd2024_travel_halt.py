@@ -484,6 +484,23 @@ def test_a_negative_scene_cost_is_refused() -> None:
         RUNTIME.apply_event_batch(instance, resolved["event_batch"])
 
 
+def test_a_bad_halt_is_refused_before_an_invalid_scene_cost() -> None:
+    """记录构建搬进 journey 后仍先校验停点，再校验场景耗时。"""
+
+    instance = _instance("u1")
+    resolved = RUNTIME.resolve_intent(
+        instance, _intent("mill"), _Scripted([0.0, 0.5], d100=[80]),
+        travel={"network": _line(), "origin": "pier", "start_minutes": 0, "markers": {}},
+    )
+    assert resolved["ok"], resolved
+    event = _completed(resolved)
+    event["halt"]["at_ref"] = "nowhere"
+    event["scene_minutes"] = -1
+
+    with pytest.raises(EventBatchError, match="not on the route"):
+        RUNTIME.apply_event_batch(instance, resolved["event_batch"])
+
+
 def test_the_halt_lands_in_the_replayed_state() -> None:
     instance = _instance("u1")
 
