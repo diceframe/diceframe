@@ -1,16 +1,11 @@
-"""S0-F34c: Eldritch Smite -- a pact-weapon hit buys (slot + 1) d8 Force.
+"""S0-HT1: Eldritch Smite is a declarative hit trigger, not a spell.
 
-Eldritch Smite is an invocation, not a spell: the SRD never prints it as a
-spell record, so its row is synthesized from the feature's own declaration
-(see ``spells/catalog.py::feature_spell_rows``).  What these tests pin is the
-half the row cannot say: the window only opens on the **current pact weapon**,
-the dice follow the slot the player actually paid, and the Prone rider is
-optional, size-gated, and lands after the damage.
-
-Every "no window" assertion checks the pending-decision state, not only the
-available intent: a decision that is created and then filtered in the panel
-is the same bug as one that is never created, but only the first is visible
-as a stuck window.
+The SRD never prints Eldritch Smite as a spell record.  Since S0-HT1 it is a
+declarative feature trigger inside the unified post-hit window
+(``combat/hit_triggers.py``): zero action, costs one Pact slot through
+``hit_trigger_cost`` (``{"spell_slot": "choice"}``) without setting the
+spell-cast flag, and the Prone rider is optional, size-gated, and lands after
+the damage.  Every trigger row -- feature or spell -- shares the same window.
 """
 
 from __future__ import annotations
@@ -32,12 +27,15 @@ POOL = "eldritch_invocations"
 PACT = "feature:pact_of_the_blade"
 THIRSTING = "feature:thirsting_blade"
 SMITE = "feature:eldritch_smite"
+LIFEDRINKER = "feature:lifedrinker"
 CAPABILITY = "pact_weapon_bind"
+
+TRIGGER = "feature:eldritch_smite"
+LIFEDRINKER_TRIGGER = "feature:lifedrinker"
 
 SWORD = "item:longsword"
 SICKLE = "item:sickle"
 GOBLIN = "enemy:goblin-1"
-SPELL = "spell:eldritch_smite"
 
 
 @pytest.fixture(scope="module")
@@ -63,13 +61,7 @@ def _warlock(
     runtime: Dnd2024Runtime, *carried: str, level: int = 5,
     features: tuple[str, ...] = (PACT, SMITE), cha: int = 18,
 ):
-    """A Warlock with the given invocations, one Pact slot per level.
-
-    A real 5th-level Warlock has two 3rd-level slots; the fixture grants one
-    slot of every level because the subject is *which* dice a paid slot buys
-    (1 -> 2d8 ... 5 -> 6d8), not how many slots the class table prints.  The
-    slot table is the same live field `grant_slot` writes in other tests.
-    """
+    """A Warlock with the given invocations, one Pact slot per level."""
 
     engine, instance = core._combat(list(features), level=level)
     for ref in carried:
@@ -109,28 +101,72 @@ def _attack(engine, instance, ref: str = SWORD, rolls=(15, 4)) -> dict:
     return resolved
 
 
+def _pending(instance) -> list[dict]:
+    return ruleset_runtime.state(instance)["combat"]["pending_decisions"]
+
+
+def _window(instance) -> dict | None:
+    return next(
+        (row for row in _pending(instance) if row.get("kind") == "hit_trigger"),
+        None,
+    )
+
+
 def _option(engine, instance) -> dict | None:
+    decision = _window(instance)
+    if decision is None:
+        return None
     return next(
         (
-            spell
-            for action in engine.available_intents(instance, "gm")
-            if action["type"] == "cast_spell"
-            for spell in action["spells"]
-            if spell["spell_ref"] == SPELL
+            row
+            for row in decision.get("triggers") or []
+            if row.get("trigger_id") == TRIGGER
         ),
         None,
     )
 
 
-def _pending(instance) -> list[dict]:
-    return ruleset_runtime.state(instance)["combat"]["pending_decisions"]
+def _row(instance, trigger_id: str) -> dict | None:
+    decision = _window(instance)
+    if decision is None:
+        return None
+    return next(
+        (
+            row
+            for row in decision.get("triggers") or []
+            if row.get("trigger_id") == trigger_id
+        ),
+        None,
+    )
+
+
+def _choose(engine, instance, trigger: dict, rolls=()) -> dict:
+    decision = _window(instance)
+    assert decision is not None
+    return core._cast(engine, instance, {
+        "type": "decision.resolve",
+        "decision_id": decision["decision_id"],
+        "option": "choice",
+        "trigger": trigger,
+    }, rolls=list(rolls))
+
+
+def _done(engine, instance, rolls=()) -> dict:
+    decision = _window(instance)
+    assert decision is not None
+    return core._cast(engine, instance, {
+        "type": "decision.resolve",
+        "decision_id": decision["decision_id"],
+        "option": "done",
+    }, rolls=list(rolls))
 
 
 def _smite(engine, instance, slot: int = 1, rolls=(), **extra) -> dict:
-    return core._cast(engine, instance, {
-        "type": "cast_spell", "spell_ref": SPELL, "slot_level": slot,
-        "target_id": GOBLIN, **extra,
-    }, rolls=list(rolls))
+    return _choose(
+        engine, instance,
+        {"trigger_id": TRIGGER, "slot_level": slot, **extra},
+        rolls=rolls,
+    )
 
 
 def _slots(instance) -> dict:
@@ -168,12 +204,20 @@ def test_the_smite_is_offered_after_a_pact_weapon_hit(
     _attack(engine, instance)
     option = _option(engine, instance)
     assert option is not None
-    assert option["name"] == "Eldritch Smite"
-    assert option["level"] == 1
+    assert option["source"] == "feature"
+    assert option["feature_id"] == "eldritch_smite"
+    # 魔能斩不是法术：零动作、只花 Pact 位、没有施法时间。
+    assert option["cost"]["slot"] == ""
+    assert option["cost"]["resources"] == [{
+        "spell_slot": "choice", "available_levels": [1, 2, 3, 4, 5],
+    }]
     assert option["available_slot_levels"] == [1, 2, 3, 4, 5]
-    assert option["trigger_target_id"] == GOBLIN
-    # 与 Divine Smite 同一个施放时间模型：命中之后立刻的附赠动作。
-    assert option["casting_time"].startswith("Bonus Action")
+    assert option["default_slot_level"] == 1
+    assert option["condition"] == {
+        "code": "prone", "optional": True, "size_at_most": "huge",
+    }
+    assert _window(instance)["target_id"] == GOBLIN
+    assert _window(instance)["options"] == ["choice", "done"]
 
 
 def test_a_miss_offers_nothing(runtime: Dnd2024Runtime) -> None:
@@ -222,6 +266,17 @@ def test_the_paid_slot_sets_the_force_dice(
     assert len(force["rolls"]) == dice
     assert force["amount"] == dice
     assert force["critical"] is False
+    # 特性槽支出带 exchange，且不置施法旗标、不占动作。
+    slot_spent = next(
+        event for event in resolved["event_batch"]["events"]
+        if event["type"] == "dnd2024.spell.slot_spent"
+    )
+    assert slot_spent["exchange"] is True
+    assert slot_spent["slot_level"] == slot
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    assert not economy.get("slot_spell_cast")
+    assert economy["bonus_action"] == 1
+    assert _slots(instance)[str(slot)] == 0
 
 
 def test_a_critical_hit_doubles_the_smite_dice(runtime: Dnd2024Runtime) -> None:
@@ -260,7 +315,7 @@ def test_prone_lands_after_the_damage_when_asked(runtime: Dnd2024Runtime) -> Non
     _bind(engine, instance)
     _attack(engine, instance)
     resolved = _smite(
-        engine, instance, 1, rolls=[1, 1], spell_apply_condition=True,
+        engine, instance, 1, rolls=[1, 1], condition=True,
     )
     assert resolved["ok"] is True, resolved
     events = resolved["event_batch"]["events"]
@@ -297,7 +352,7 @@ def test_a_gargantuan_target_takes_the_force_but_stays_up(
         "gargantuan"
     )
     resolved = _smite(
-        engine, instance, 1, rolls=[4, 4], spell_apply_condition=True,
+        engine, instance, 1, rolls=[4, 4], condition=True,
     )
     assert resolved["ok"] is True, resolved
     events = resolved["event_batch"]["events"]
@@ -309,21 +364,26 @@ def test_the_optional_flag_is_refused_where_it_means_nothing(
     runtime: Dnd2024Runtime,
 ) -> None:
     engine, instance = _warlock(runtime, SWORD)
-    with pytest.raises(CombatIntentError, match="must be a boolean"):
-        engine._validate_optional_condition(
-            {"spell_apply_condition": "yes"}, {"condition_optional": True},
-        )
-    with pytest.raises(CombatIntentError, match="no optional condition"):
-        engine._validate_optional_condition({"spell_apply_condition": True}, {})
     _bind(engine, instance)
     _attack(engine, instance)
-    refused = _smite(engine, instance, 1, rolls=[1, 1], spell_apply_condition="yes")
+    # 非布尔的条件开关直接拒绝；窗口不被消耗，也不花槽。
+    refused = _smite(engine, instance, 1, rolls=[1, 1], condition="yes")
     assert refused["ok"] is False
     assert "must be a boolean" in core._refusal(refused)
+    # eldritch_smite 没有治疗块，给 heal 即拒。
+    refused_heal = _smite(engine, instance, 1, rolls=[1, 1], heal=True)
+    assert refused_heal["ok"] is False
+    assert "cannot heal" in core._refusal(refused_heal)
+    # 旧的意图键不再是白名单一部分。
+    refused_key = _smite(engine, instance, 1, rolls=[1, 1], spell_apply_condition=True)
+    assert refused_key["ok"] is False
+    assert "unknown trigger key" in core._refusal(refused_key)
+    assert _window(instance) is not None
+    assert _slots(instance)["1"] == 1
 
 
 # --------------------------------------------------------------------------
-# 12-16: decline, once per turn, bonus action, parry miss, rollback
+# 12-16: done, once per turn, no action cost, parry miss, rollback
 
 
 def test_declining_keeps_the_slot_and_leaves_no_condition(
@@ -332,19 +392,12 @@ def test_declining_keeps_the_slot_and_leaves_no_condition(
     engine, instance = _warlock(runtime, SWORD)
     _bind(engine, instance)
     _attack(engine, instance)
-    decision = _pending(instance)[0]
     before = _slots(instance)
-    resolved = engine.resolve_intent(instance, {
-        "intent_id": "decline-smite",
-        "type": "decision.resolve",
-        "expected_version": ruleset_runtime.state(instance)["version"],
-        "submitted_by": decision["assigned_to"],
-        "decision_id": decision["decision_id"],
-        "option": "decline",
-    }, core.SequenceRng([]))
+    resolved = _done(engine, instance)
     assert resolved["ok"] is True, resolved
     events = resolved["event_batch"]["events"]
     assert not any(event["type"] == "dnd2024.spell.cast" for event in events)
+    assert not any(event["type"] == "dnd2024.spell.slot_spent" for event in events)
     assert _conditions(events) == []
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
     assert _slots(instance) == before
@@ -368,13 +421,22 @@ def test_a_second_hit_in_the_same_turn_offers_nothing(
     assert _slots(instance)["1"] == 0
 
 
-def test_a_spent_bonus_action_closes_the_window(runtime: Dnd2024Runtime) -> None:
+def test_a_spent_bonus_action_does_not_close_the_window(
+    runtime: Dnd2024Runtime,
+) -> None:
     engine, instance = _warlock(runtime, SWORD)
     _bind(engine, instance)
     ruleset_runtime.state(instance)["combat"]["economy"]["bonus_action"] = 0
     _attack(engine, instance)
-    assert _option(engine, instance) is None
-    assert _pending(instance) == []
+    option = _option(engine, instance)
+    assert option is not None
+    assert option["cost"]["slot"] == ""
+    resolved = _smite(engine, instance, 1, rolls=[1, 1])
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    assert economy["bonus_action"] == 0
+    assert not economy.get("slot_spell_cast")
 
 
 def test_a_parry_that_turns_the_hit_into_a_miss_spends_nothing(
@@ -406,14 +468,14 @@ def test_a_parry_that_turns_the_hit_into_a_miss_spends_nothing(
     events = resolved["event_batch"]["events"]
     assert not any(
         event["type"] == "dnd2024.decision.pending"
-        and event.get("kind") == "melee_hit_spell"
+        and event.get("kind") == "hit_trigger"
         for event in events
     )
     assert not any(event["type"] == "dnd2024.spell.slot_spent" for event in events)
     assert _conditions(events) == []
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
     assert _slots(instance) == before
-    assert not any(row["kind"] == "melee_hit_spell" for row in _pending(instance))
+    assert not any(row["kind"] == "hit_trigger" for row in _pending(instance))
 
 
 def test_a_reducer_failure_rolls_back_slot_hp_and_the_window(
@@ -440,3 +502,146 @@ def test_a_reducer_failure_rolls_back_slot_hp_and_the_window(
     applied = _smite(engine, instance, 1, rolls=[1, 1])
     assert applied["ok"] is True, applied
     assert engine.apply_batch(instance, applied["event_batch"])["applied"] is True
+
+
+# --------------------------------------------------------------------------
+# 17-20: S0-HT1 unified window with declarative triggers
+
+
+def test_lifedrinker_and_eldritch_smite_are_picks_in_one_window(
+    runtime: Dnd2024Runtime,
+) -> None:
+    engine, instance = _warlock(
+        runtime, SWORD, level=9, features=(PACT, SMITE, LIFEDRINKER),
+    )
+    _bind(engine, instance)
+    _attack(engine, instance)
+    window = _window(instance)
+    assert window is not None
+    ids = [row["trigger_id"] for row in window["triggers"]]
+    assert TRIGGER in ids and LIFEDRINKER_TRIGGER in ids
+    lifedrinker = _row(instance, LIFEDRINKER_TRIGGER)
+    assert lifedrinker["damage_types"] == ["necrotic", "psychic", "radiant"]
+    assert lifedrinker["heal"] == {
+        "die": "hit_die", "add_ability": "con", "minimum": 1,
+    }
+    # 第一项：魔能斩（环 1），窗口重开并仍列出饮命者。
+    first = _smite(engine, instance, 1, rolls=[1, 1])
+    assert first["ok"] is True, first
+    events = first["event_batch"]["events"]
+    assert any(event["type"] == "dnd2024.decision.pending" for event in events)
+    assert not any(event["type"] == "dnd2024.spell.slot_spent" for event in events)
+    assert engine.apply_batch(instance, first["event_batch"])["applied"] is True
+    remaining_ids = [row["trigger_id"] for row in _window(instance)["triggers"]]
+    assert TRIGGER not in remaining_ids
+    assert LIFEDRINKER_TRIGGER in remaining_ids
+    assert _window(instance)["picks"][0]["trigger_id"] == TRIGGER
+    # 第二项：饮命者（暗蚀），不治疗。
+    second = _choose(
+        engine, instance,
+        {"trigger_id": LIFEDRINKER_TRIGGER, "damage_type": "necrotic", "heal": False},
+        rolls=[1],
+    )
+    assert second["ok"] is True, second
+    events = second["event_batch"]["events"]
+    assert any(
+        event["type"] == "resource.changed" and event.get("damage_type") == "necrotic"
+        for event in events
+    )
+    assert engine.apply_batch(instance, second["event_batch"])["applied"] is True
+    assert _pending(instance) == []
+    # 两个触发都按每回合一次记账：同回合下一击不再出现任何一行。
+    # 夹具补回攻击动作（模拟同一回合的额外攻击），回合与已用记录不变。
+    ruleset_runtime.state(instance)["combat"]["economy"]["action"] = 1
+    _attack(engine, instance)
+    assert _window(instance) is None
+
+
+def test_lifedrinker_heal_spends_a_hit_die(runtime: Dnd2024Runtime) -> None:
+    engine, instance = _warlock(
+        runtime, SWORD, level=9, features=(PACT, LIFEDRINKER),
+    )
+    _bind(engine, instance)
+    # 先掉血，治疗才有可回的空间。
+    instance.get_character_sheet("gm")["ruleset_character"]["resources"]["hp"] = 1
+    _attack(engine, instance)
+    lifedrinker = _row(instance, LIFEDRINKER_TRIGGER)
+    assert lifedrinker is not None
+    assert lifedrinker.get("hit_dice_available", 0) > 0
+    resolved = _choose(
+        engine, instance,
+        {"trigger_id": LIFEDRINKER_TRIGGER, "damage_type": "psychic", "heal": True},
+        rolls=[1, 3, 4],
+    )
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+    assert any(event["type"] == "dnd2024.hit_die.spent" for event in events)
+    heal = next(
+        event for event in events
+        if event["type"] == "resource.changed" and event.get("resource") == "hp"
+        and event.get("target_id") == "player:gm"
+    )
+    assert heal["delta"] > 0
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+
+
+def test_a_multi_type_trigger_requires_an_explicit_damage_type(
+    runtime: Dnd2024Runtime,
+) -> None:
+    engine, instance = _warlock(
+        runtime, SWORD, level=9, features=(PACT, LIFEDRINKER),
+    )
+    _bind(engine, instance)
+    _attack(engine, instance)
+    refused = _choose(
+        engine, instance,
+        {"trigger_id": LIFEDRINKER_TRIGGER}, rolls=[],
+    )
+    assert refused["ok"] is False
+    assert "must choose a damage type" in core._refusal(refused)
+    bad_type = _choose(
+        engine, instance,
+        {"trigger_id": LIFEDRINKER_TRIGGER, "damage_type": "fire"}, rolls=[],
+    )
+    assert bad_type["ok"] is False
+    assert "not available" in core._refusal(bad_type)
+    assert _window(instance) is not None
+
+
+def test_legacy_hit_windows_are_rejected_on_load(runtime: Dnd2024Runtime) -> None:
+    engine, instance = _warlock(runtime, SWORD)
+    state = ruleset_runtime.state(instance)
+    for legacy in ("melee_hit_spell", "hit_choice"):
+        broken = deepcopy(state)
+        broken["combat"]["pending_decisions"] = [{
+            "decision_id": "legacy",
+            "kind": legacy,
+            "actor_id": "player:gm",
+        }]
+        with pytest.raises(CombatIntentError, match="legacy"):
+            engine._normalize_combat_state(broken)
+
+
+def test_public_projection_hides_private_trigger_fields(
+    runtime: Dnd2024Runtime,
+) -> None:
+    engine, instance = _warlock(runtime, SWORD)
+    _bind(engine, instance)
+    _attack(engine, instance)
+    from src.rulesets.dnd2024.combat.visibility import public_pending_decision
+    decision = _window(instance)
+    assert decision is not None
+    public = public_pending_decision(
+        decision, viewer_id="gm", viewer_is_gm=False,
+    )
+    assert public is not None
+    assert "picks" not in public
+    assert "intent_id" not in public
+    assert "attack" not in public
+    row = next(item for item in public["triggers"] if item["trigger_id"] == TRIGGER)
+    assert "owner" not in row
+    assert "condition_spec" not in row
+    assert row["condition"] == {
+        "code": "prone", "optional": True, "size_at_most": "huge",
+    }
+    assert public_pending_decision(decision, viewer_id="someone-else", viewer_is_gm=False) is None

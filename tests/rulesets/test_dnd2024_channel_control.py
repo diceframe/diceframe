@@ -12,8 +12,8 @@ Two conventions matter when reading the dice sequences:
   roll happens before any combat intent.  With two players the roll order is by
   actor id, so ``player:ally`` is asked before ``player:gm``.
 * An attack that hits a creature the attacker could smite against opens a
-  ``melee_hit_spell`` decision, and that decision blocks every other intent
-  until it is resolved.  ``_attack`` declines it unless a test wants it.
+  ``hit_trigger`` window, and that decision blocks every other intent
+  until it is resolved.  ``_attack`` finishes it with ``done`` unless a test wants it.
 """
 
 from __future__ import annotations
@@ -256,24 +256,24 @@ def _attack(
     events = _apply(engine, instance, resolved)
     declined: list[dict] = []
     if decline:
-        declined = _decline_hit_spell(engine, instance, actor_id)
+        declined = _decline_hit_trigger(engine, instance, actor_id)
     return events, declined
 
 
-def _decline_hit_spell(
+def _decline_hit_trigger(
     engine, instance, actor_id: str = "player:gm",
 ) -> list[dict]:
     events: list[dict] = []
     for decision in list(
         ruleset_runtime.state(instance)["combat"].get("pending_decisions") or []
     ):
-        if decision.get("kind") != "melee_hit_spell":
+        if decision.get("kind") != "hit_trigger":
             continue
         if str(decision.get("actor_id") or actor_id) != actor_id:
             continue
         resolved = engine.resolve_intent(instance, _intent(
             instance, actor_id=actor_id, type="decision.resolve",
-            decision_id=decision["decision_id"], option="decline",
+            decision_id=decision["decision_id"], option="done",
         ), SequenceRng([]))
         events.extend(_apply(engine, instance, resolved))
     return events
@@ -642,7 +642,7 @@ def test_the_bonus_follows_the_ref_not_the_weapon_name(sheets) -> None:
         target_id="enemy:goblin-1", weapon_ref=MELEE,
     ), SequenceRng([15, 3, 3, 3, 3]))
     events = _apply(engine, instance, resolved)
-    _decline_hit_spell(engine, instance, "player:ally")
+    _decline_hit_trigger(engine, instance, "player:ally")
     check = _of_type(events, "check.resolved")[0]
     # 力量 13 → +1，熟练 +2；没有任何圣洁武器加值。
     assert check["modifier"] == 3
@@ -825,9 +825,14 @@ def test_the_light_fields_are_recorded_as_guided_only(sheets) -> None:
 def _cast_smite(
     engine, instance, slot_level: int = 1, target_id: str = "enemy:goblin-1",
 ) -> list[dict]:
+    decision = next(
+        row for row in _combat(instance).get("pending_decisions") or []
+        if row.get("kind") == "hit_trigger" and row.get("target_id") == target_id
+    )
     resolved = engine.resolve_intent(instance, _intent(
-        instance, type="cast_spell", spell_ref="spell:divine_smite",
-        target_id=target_id, slot_level=slot_level,
+        instance, type="decision.resolve", decision_id=decision["decision_id"],
+        option="choice",
+        trigger={"trigger_id": "spell:divine_smite", "slot_level": slot_level},
     ), SequenceRng([3, 4, 5, 6, 1, 2]))
     return _apply(engine, instance, resolved)
 
@@ -871,7 +876,7 @@ def test_declining_the_smite_does_not_open_half_cover(sheets) -> None:
     _start(engine, instance)
     events, declined = _attack(engine, instance, MELEE, decline=False)
     assert _of_type(events, "dnd2024.decision.pending")
-    declined = _decline_hit_spell(engine, instance)
+    declined = _decline_hit_trigger(engine, instance)
     assert declined
     assert "smite_of_protection" not in _conditions(instance)
 

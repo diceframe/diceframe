@@ -95,7 +95,7 @@ class CombatMartialActionsMixin:
             "target_id": target_id,
             "weapon_ref": UNARMED_STRIKE_REF,
             **{key: intent[key] for key in (
-                "unarmed_damage_type", "rider_damage_type",
+                "unarmed_damage_type",
             ) if key in intent},
             **granted_strike_selection(intent),
         }, rider_actor, spends_attack_action=False)
@@ -120,7 +120,7 @@ class CombatMartialActionsMixin:
                 "actor_id": actor_id, "target_id": target_id,
                 "weapon_ref": UNARMED_STRIKE_REF,
                 **{key: intent[key] for key in (
-                    "unarmed_damage_type", "rider_damage_type",
+                    "unarmed_damage_type",
                 ) if key in intent},
                 # The first eligible hit consumes the declaration; a miss does not.
                 **granted_strike_selection(intent, already_used=self._feature_used_this_turn(

@@ -115,19 +115,6 @@
       "mark_retarget_range": 90,
       "mark_find_skills": ["perception", "survival"]
     },
-    "eldritch_smite": {
-      "mode": "triggered_damage",
-      "trigger": "melee_hit",
-      "damage": "2d8",
-      "upcast_damage": "1d8",
-      "damage_type": "force",
-      "range": 5,
-      "condition": "prone",
-      "condition_duration": "until_stand",
-      "condition_optional": true,
-      "condition_size_at_most": "huge",
-      "pact_weapon_only": true
-    },
     "divine_smite": {
       "mode": "triggered_damage",
       "trigger": "melee_hit",

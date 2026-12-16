@@ -19,24 +19,6 @@ from src.rulesets.dnd2024.combat.primitives import size_at_most
 from src.rulesets.dnd2024.combat.spell_shapes import Window, shape_of
 
 
-def hit_spell_window_open(effect: Mapping[str, Any], trigger: Mapping[str, Any] | None) -> bool:
-    """Whether a hit-triggered spell has a cast path in this window.
-
-    ``view`` and ``validation_spells`` both ask this of the same effect row; one
-    answer keeps the panel's offer list and the server's refusal in step.  A
-    ``pact_weapon_only`` row (Eldritch Smite) needs the server-side marker on the
-    decision, never a client-declared field.
-    """
-    shape = shape_of(effect)
-    if shape.window is Window.ON_HIT and not trigger:
-        return False
-    if shape.window is Window.ON_BEING_HIT:
-        return False
-    if effect.get("pact_weapon_only") and not (trigger or {}).get("pact_weapon"):
-        return False
-    return True
-
-
 def exploration_spell_available(effect: Mapping[str, Any] | None) -> bool:
     """Only cast-window spells belong in the exploration offer list.
 

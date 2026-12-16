@@ -393,8 +393,8 @@ const dockMode = ref<DockMode>('')
 const inspectedId = ref('')
 
 const castingKey = (spell: RulesetCombatSpell) => String(spell.casting_time || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
-const isBonusSpell = (spell: RulesetCombatSpell) => Boolean(spell.trigger_target_id) || castingKey(spell) === 'bonus_action'
-const isReactionSpell = (spell: RulesetCombatSpell) => castingKey(spell) === 'reaction' && !spell.trigger_target_id
+const isBonusSpell = (spell: RulesetCombatSpell) => castingKey(spell) === 'bonus_action'
+const isReactionSpell = (spell: RulesetCombatSpell) => castingKey(spell) === 'reaction'
 // Spells split by the turn resource they spend; reaction spells are answered
 // through the server's decision prompt instead of being picked here.
 const spellChoices = computed(() => (spellAction.value?.spells || []).filter(spell => (
@@ -575,7 +575,7 @@ const dockCost = computed(() => {
   if (dockMode.value === 'spell' || dockMode.value === 'explore') {
     const spell = dockMode.value === 'spell' ? selectedSpell.value : explorationSpell.value
     if (!spell) return ''
-    return spell.trigger_target_id ? copy.value.bonus : localizedTerm(spell.casting_time)
+    return localizedTerm(spell.casting_time)
   }
   if (dockMode.value === 'capability') return selectedCapability.value ? capabilityCostLabel(selectedCapability.value) : ''
   if (dockMode.value === 'item') {
@@ -656,18 +656,6 @@ function selectDockTab(tab: string): void {
   dockMode.value = tab === 'move' && moveAction.value ? 'move' : ''
 }
 
-// A landed melee hit lets the player add a bonus-action spell before damage;
-// bring that choice forward instead of leaving it behind another tab.
-watch(
-  () => (pendingDecision.value?.kind === 'melee_hit_spell' ? pendingDecision.value.decision_id : ''),
-  (decisionId) => {
-    if (!decisionId) return
-    dockTab.value = 'bonus'
-    openDockMode('spell', true)
-  },
-  { immediate: true },
-)
-
 // Clicking a unit aims every action that can legally reach it, so the choice
 // carries over when the player switches between attack, spell and ability.
 function pickBattleTarget(actorId: string): void {
@@ -737,7 +725,6 @@ function chooseUsableWeapon(): void {
 function targetsFor(spell?: RulesetCombatSpell): RulesetCombatTarget[] {
   const targets = spellAction.value?.targets || attackAction.value?.targets || []
   if (!spell || !currentActor.value) return targets
-  if (spell.trigger_target_id) return targets.filter(target => target.actor_id === spell.trigger_target_id)
   if (spell.target_scope === 'self') {
     return targets.filter(target => target.actor_id === currentActor.value?.actor_id)
   }
@@ -1358,7 +1345,7 @@ onMounted(() => {
         />
 
         <ActionDock
-          v-if="isOwnTurn && hasTurnActions && (!pendingDecision || pendingDecision.kind === 'melee_hit_spell')"
+          v-if="isOwnTurn && hasTurnActions && !pendingDecision"
           :active-tab="dockTab"
           :own="ownToken"
           :hp-label="copy.hp"
@@ -1525,7 +1512,7 @@ onMounted(() => {
                 <label>{{ copy.spell }}
                   <select v-model="selectedSpellRef">
                     <option v-for="spellItem in spellChoices" :key="spellItem.spell_ref" :value="spellItem.spell_ref">
-                      {{ spellItem.name }} · {{ spellItem.trigger_target_id ? copy.bonus : localizedTerm(spellItem.casting_time) }}
+                      {{ spellItem.name }} · {{ localizedTerm(spellItem.casting_time) }}
                     </option>
                   </select>
                 </label>

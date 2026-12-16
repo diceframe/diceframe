@@ -89,9 +89,8 @@ from .attack_riders import CombatAttackRidersMixin
 from .enemy_forms import CombatEnemyFormMixin
 from .validation_move_grant import move_grant_cost_feet
 from .saving_throws import CombatSavingThrowsMixin
-from .hit_choices import HIT_CHOICE_DECISION
+from .hit_triggers import HIT_TRIGGER_DECISION
 from .resolution_statblock import _proficiency_bonus_for_cr, _statblock_derived_checks
-from .triggered_spells import HIT_SPELL_DECISION
 # Indomitable Might is a passive declaration on the character, but the check
 # event has to name the feature that rewrote its total.  The id lives here so
 # the audit trail and the catalog cannot drift apart.
@@ -1797,11 +1796,8 @@ class CombatResolutionMixin(
             item for item in combat.get("pending_decisions", [])
             if item.get("decision_id") == intent["decision_id"]
         )
-        if decision.get("kind") == HIT_CHOICE_DECISION:
-            return self._finish_hit_choice(instance, combat, decision, intent, rng)
-        if decision.get("kind") == HIT_SPELL_DECISION:
-            # 拒绝施放只取事件；`[1]` 是"这一击总共多少伤害"，见该方法 docstring。
-            return self._finish_hit_spell(instance, combat, decision, rng)[0]
+        if decision.get("kind") == HIT_TRIGGER_DECISION:
+            return self._finish_hit_trigger(instance, combat, decision, intent, rng)
         if decision.get("kind") == HIT_REACTION_DECISION:
             return self._finish_hit_reaction(instance, combat, decision, intent, rng)
         if decision.get("kind") == COUNTER_SPELL_DECISION:

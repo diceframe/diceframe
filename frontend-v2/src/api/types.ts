@@ -1712,7 +1712,6 @@ export interface RulesetCombatSpell extends JsonObject {
    */
   chosen_subject?: boolean
   resist_choice?: string[]
-  trigger_target_id?: string
   /** The server exposes this only when the spell attack can still spend a Lucky point. */
   lucky_advantage_available?: boolean
   /** The server exposes this only when Overchannel can legally maximize this casting. */
@@ -1726,11 +1725,43 @@ export interface RulesetCombatReactionFeature extends JsonObject {
   damage_multiplier?: number
 }
 
+/** One candidate row of the S0-HT1 post-hit trigger window (`hit_trigger`). */
+export interface RulesetHitTriggerOption extends JsonObject {
+  trigger_id: string
+  source: 'feature' | 'spell' | string
+  feature_id?: string
+  spell_ref?: string
+  name?: string
+  cost?: {
+    slot?: string
+    resources?: Array<{
+      spell_slot?: string | number
+      available_levels?: number[]
+      resource_id?: string
+      amount?: number
+    }>
+    timing?: string
+  }
+  damage_dice?: string
+  damage_types?: string[]
+  once_per_turn?: boolean
+  available_slot_levels?: number[]
+  default_slot_level?: number
+  condition?: { code?: string; optional?: boolean; size_at_most?: string }
+  heal?: { die?: string; add_ability?: string; minimum?: number }
+  hit_die?: string
+  hit_dice_available?: number
+  casting_time?: string
+  level?: number
+  damage_type?: string
+}
+
 export interface RulesetPendingDecision extends JsonObject {
   decision_id: string
   kind: string
   options: string[]
   assigned_to: string
+  triggers?: RulesetHitTriggerOption[]
 }
 
 export interface RulesetCombatAction extends JsonObject {

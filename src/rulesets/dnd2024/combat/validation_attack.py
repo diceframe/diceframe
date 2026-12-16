@@ -18,7 +18,6 @@ from ..features.attack_declarations import (
 from .primitives import (
     CombatIntentError,
     rider_attack_kind,
-    rider_declarations,
     save_action_target_size_error,
     size_at_most_step,
     two_handed_weapon_refs,
@@ -866,14 +865,18 @@ class CombatValidationAttackMixin:
         must fail the intent, not quietly produce a plain hit.
         """
 
+        if "rider_damage_type" in intent:
+            # S0-HT1：命中附伤改为命中后窗口里的触发选项，预声明键不再接受。
+            raise CombatIntentError(
+                "rider_damage_type is no longer accepted; choose hit triggers in the hit trigger window"
+            )
         unarmed_type = intent.get("unarmed_damage_type")
-        rider_type = intent.get("rider_damage_type")
         stunning = declaration_value(intent, STUNNING_STRIKE)
         if intent.get("open_hand_choice") is not None:
             raise CombatIntentError(
                 "open hand technique applies only to Flurry of Blows attacks"
             )
-        if unarmed_type is None and rider_type is None and stunning is None:
+        if unarmed_type is None and stunning is None:
             return
         weapon = self._declared_attack(actor, intent)
         if weapon is None:
@@ -891,22 +894,6 @@ class CombatValidationAttackMixin:
             if unarmed_type not in allowed:
                 raise CombatIntentError(
                     "the declared unarmed damage type is not available"
-                )
-
-        if rider_type is not None:
-            # 只在攻击意图里自选的 rider 才算白名单；``hit_choice_mode:
-            # "window"`` 的特性（Lifedrinker）只能在命中后的窗口里选，在这里
-            # 声明它就是绕过窗口，按"不在白名单"拒绝。
-            allowed_types = {
-                value
-                for _definition, contract in rider_declarations(
-                    self.features, character, weapon, timing="attack_intent",
-                )
-                for value in contract["damage_types"]
-            }
-            if rider_type not in allowed_types:
-                raise CombatIntentError(
-                    "the declared rider damage type is not available"
                 )
 
         if stunning is not None:

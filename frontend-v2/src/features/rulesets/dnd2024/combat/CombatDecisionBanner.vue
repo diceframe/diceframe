@@ -5,6 +5,7 @@ import type {
   JsonObject,
   RulesetCombatReactionFeature,
   RulesetCombatSpell,
+  RulesetHitTriggerOption,
   RulesetPendingDecision,
 } from '@/api/types'
 import type { combatCopy } from './combatCopy'
@@ -183,12 +184,81 @@ const windowRolls = computed(() => {
 const windowDie = computed(() => Number(
   windowDecision.value?.die_sides ?? windowDecision.value?.damage_sides ?? 0,
 ))
+
+interface TriggerPick {
+  damage_type?: string
+  slot_level?: number
+  heal?: boolean
+  condition?: boolean
+}
+
+const hitTriggers = computed<RulesetHitTriggerOption[]>(() => (
+  props.decision.kind === 'hit_trigger' ? props.decision.triggers || [] : []
+))
+const triggerPicks = ref<Record<string, TriggerPick>>({})
+
+watch(hitTriggers, rows => {
+  const next: Record<string, TriggerPick> = {}
+  for (const row of rows) {
+    const id = String(row.trigger_id || '')
+    const prev = triggerPicks.value[id] || {}
+    const pick: TriggerPick = {}
+    const types = row.damage_types || []
+    if (types.length > 1) {
+      pick.damage_type = prev.damage_type && types.includes(prev.damage_type)
+        ? prev.damage_type
+        : types[0]
+    }
+    const levels = row.available_slot_levels || []
+    if (levels.length) {
+      pick.slot_level = typeof prev.slot_level === 'number' && levels.includes(prev.slot_level)
+        ? prev.slot_level
+        : Number(row.default_slot_level ?? levels[0])
+    }
+    if (row.heal) pick.heal = Boolean(prev.heal) && Number(row.hit_dice_available || 0) > 0
+    if (row.condition?.optional) pick.condition = Boolean(prev.condition)
+    next[id] = pick
+  }
+  triggerPicks.value = next
+}, { immediate: true })
+
+function pickOf(row: RulesetHitTriggerOption): TriggerPick {
+  return triggerPicks.value[String(row.trigger_id || '')] || {}
+}
+
+function onTriggerPick(
+  row: RulesetHitTriggerOption, key: keyof TriggerPick, event: Event,
+): void {
+  const target = event.target as HTMLInputElement | HTMLSelectElement
+  const raw = target instanceof HTMLInputElement ? target.checked : target.value
+  const id = String(row.trigger_id || '')
+  const pick = triggerPicks.value[id] || (triggerPicks.value[id] = {})
+  if (key === 'slot_level') pick.slot_level = Number(raw)
+  else if (key === 'heal' || key === 'condition') pick[key] = Boolean(raw)
+  else pick.damage_type = String(raw)
+}
+
+function triggerLabel(row: RulesetHitTriggerOption): string {
+  return row.source === 'spell'
+    ? String(row.name || props.localizedTerm(row.spell_ref))
+    : String(props.localizedTerm(row.feature_id))
+}
+
+function chooseTrigger(row: RulesetHitTriggerOption): void {
+  const pick = pickOf(row)
+  const trigger: JsonObject = { trigger_id: String(row.trigger_id || '') }
+  if (pick.damage_type) trigger.damage_type = pick.damage_type
+  if (typeof pick.slot_level === 'number') trigger.slot_level = pick.slot_level
+  if (pick.heal) trigger.heal = true
+  if (pick.condition) trigger.condition = true
+  emit('decide', 'choice', { trigger })
+}
 </script>
 
 <template>
   <section class="decision-card" aria-live="assertive">
-    <strong>{{ windowDecision ? `${windowLabel} · ${windowAbility}` : decision.kind === 'melee_hit_spell' ? spellText.hit : decision.kind === 'hit_reaction_spell' ? spellText.hitReaction : `${copy.reaction} · ${localizedTerm(decision.kind)}` }}</strong>
-    <p v-if="decision.kind === 'melee_hit_spell'">{{ spellText.hitHint }}</p>
+    <strong>{{ windowDecision ? `${windowLabel} · ${windowAbility}` : decision.kind === 'hit_trigger' ? spellText.hit : decision.kind === 'hit_reaction_spell' ? spellText.hitReaction : `${copy.reaction} · ${localizedTerm(decision.kind)}` }}</strong>
+    <p v-if="decision.kind === 'hit_trigger'">{{ spellText.hitHint }}</p>
     <template v-if="windowDecision">
       <p>{{ windowHint }}</p>
       <dl class="window-facts">
@@ -217,6 +287,21 @@ const windowDie = computed(() => Number(
         <button v-if="decision.options.includes('spend')" class="combat-primary" :disabled="busy" @click="emit('decide', 'spend')">{{ copy.windowSpend }}</button>
         <button v-if="decision.options.includes('decline')" :disabled="busy" @click="emit('decide', 'decline')">{{ copy.windowDecline }}</button>
       </div>
+    </template>
+    <template v-else-if="decision.kind === 'hit_trigger'">
+      <div v-for="row in hitTriggers" :key="String(row.trigger_id)" class="hit-trigger-row" :data-trigger-id="String(row.trigger_id)">
+        <span>{{ triggerLabel(row) }}<template v-if="row.damage_dice"> · {{ row.damage_dice }}</template></span>
+        <select v-if="(row.damage_types || []).length > 1" :value="pickOf(row).damage_type" :aria-label="copy.hitTriggerType" @change="onTriggerPick(row, 'damage_type', $event)">
+          <option v-for="type in row.damage_types" :key="type" :value="type">{{ localizedTerm(type) }}</option>
+        </select>
+        <select v-if="row.available_slot_levels?.length" :value="pickOf(row).slot_level" :aria-label="copy.hitTriggerSlot" @change="onTriggerPick(row, 'slot_level', $event)">
+          <option v-for="level in row.available_slot_levels" :key="level" :value="level">{{ level === 0 ? copy.hitTriggerSlotFree : `${level}` }}</option>
+        </select>
+        <label v-if="row.condition?.optional"><input type="checkbox" :checked="Boolean(pickOf(row).condition)" @change="onTriggerPick(row, 'condition', $event)"> {{ copy.hitTriggerCondition }} {{ localizedTerm(row.condition.code) }}</label>
+        <label v-if="row.heal"><input type="checkbox" :checked="Boolean(pickOf(row).heal)" :disabled="Number(row.hit_dice_available || 0) <= 0" @change="onTriggerPick(row, 'heal', $event)"> {{ copy.hitTriggerHeal }}</label>
+        <button class="combat-primary" :disabled="busy" @click="chooseTrigger(row)">{{ copy.hitTriggerChoose }} {{ triggerLabel(row) }}</button>
+      </div>
+      <button :disabled="busy" @click="emit('decide', 'done')">{{ copy.hitTriggerDone }}</button>
     </template>
     <template v-else-if="decision.kind === 'hit_reaction_spell'">
       <p>{{ spellText.hitReactionHint(targetName(String(decision.attacker_id || '')), Number(decision.attack_total), Number(decision.armor_class)) }}</p>
@@ -252,7 +337,7 @@ const windowDie = computed(() => Number(
     <div v-else>
       <button v-if="decision.options.includes('counter')" class="combat-primary" :disabled="busy" @click="emit('decide', 'counter')">{{ copy.counter }}</button>
       <button v-if="decision.options.includes('resolve')" class="combat-primary" :disabled="busy" @click="emit('decide', 'resolve')">{{ copy.resolve }}</button>
-      <button :disabled="busy" @click="emit('decide', 'decline')">{{ decision.kind === 'melee_hit_spell' ? spellText.decline : copy.decline }}</button>
+      <button :disabled="busy" @click="emit('decide', 'decline')">{{ copy.decline }}</button>
     </div>
   </section>
 </template>

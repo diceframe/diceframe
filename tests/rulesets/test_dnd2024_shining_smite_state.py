@@ -91,9 +91,13 @@ def _of_type(events, kind: str) -> list[dict]:
 
 
 def _cast(engine, instance, rolls, *, slot_level: int = 2, target="enemy:goblin-1"):
+    decision = next(
+        row for row in _combat(instance).get("pending_decisions") or []
+        if row.get("kind") == "hit_trigger" and row.get("target_id") == target
+    )
     return _apply(engine, instance, engine.resolve_intent(instance, _intent(
-        instance, type="cast_spell", spell_ref=SPELL,
-        target_id=target, slot_level=slot_level,
+        instance, type="decision.resolve", decision_id=decision["decision_id"],
+        option="choice", trigger={"trigger_id": SPELL, "slot_level": slot_level},
     ), rolls))
 
 
@@ -155,9 +159,14 @@ def _divine_smite_radiant(bundle, sheet, *, clear_restriction: bool) -> int:
     _start(engine, instance)
     _combat(instance)["enemies"]["goblin-1"]["creature_type"] = "undead"
     _attack(engine, instance, MELEE, dice=[15, 3, 3, 3, 3], decline=False)
+    decision = next(
+        row for row in _combat(instance).get("pending_decisions") or []
+        if row.get("kind") == "hit_trigger"
+    )
     events = _apply(engine, instance, engine.resolve_intent(instance, _intent(
-        instance, type="cast_spell", spell_ref="spell:divine_smite",
-        target_id="enemy:goblin-1", slot_level=1,
+        instance, type="decision.resolve", decision_id=decision["decision_id"],
+        option="choice",
+        trigger={"trigger_id": "spell:divine_smite", "slot_level": 1},
     ), Rolls(d8=3)))
     return sum(int(row["amount"]) for row in _the_smites_own_damage(events))
 

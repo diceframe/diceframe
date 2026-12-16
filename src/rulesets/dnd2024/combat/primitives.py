@@ -291,10 +291,12 @@ ATTACK_KINDS = frozenset({
 def attack_kind_matches(
     declared: Collection[str], kind: str, *, pact_weapon: bool = False,
 ) -> bool:
-    """这次攻击是否落在声明的种类里（四条命中附伤共用一条判据）。
+    """这次攻击是否落在声明的种类里（命中附伤与命中触发共用一条判据）。
 
     ``weapon`` 是家族名而不是某一种武器：它覆盖近战与远程，但**不**覆盖徒手
-    ——"attacks with weapons" 在规则里从不包括 Unarmed Strike。声明为空表示
+    ——"attacks with weapons" 在规则里从不包括 Unarmed Strike。``pact_weapon``
+    不是第四种武器：它回答"这次攻击用的这把武器是不是契约武器"，只有武器
+    自身带着服务端标记（``weapon['pact_weapon']``）时才成立。声明为空表示
     这条附伤没有任何一次命中成立，所以是 ``False`` 而不是"全匹配"。
 
     ``pact_weapon`` 是通用的攻击类别（Pact of the Blade 的当前契约武器）：
@@ -309,44 +311,6 @@ def attack_kind_matches(
     if pact_weapon and "pact_weapon" in declared:
         return True
     return "weapon" in declared and kind != "unarmed_strike"
-
-
-def rider_declarations(
-    features: Any, character: Mapping[str, Any], weapon: Mapping[str, Any],
-    *, timing: str | None = None,
-) -> list[tuple[Any, dict[str, Any]]]:
-    """Owned rider-family declarations that this weapon attack qualifies for.
-
-    One reader for both rider timings so validation and resolution can never
-    disagree about *which* features a hit may use:
-
-    - ``timing="attack_intent"``: riders chosen on the attack intent
-      (``rider_damage_type``), the pre-existing Divine/Primal Strike path;
-    - ``timing="window"``: riders chosen in the post-hit choice window;
-    - ``timing=None``: both, each with its contract (``rider_declaration``
-      from ``features.models``) beside its definition.
-
-    The contract read through ``_rider_contract`` keeps the declaration shape
-    and the qualification rule in one place; combat never names a feature id.
-    """
-
-    from src.rulesets.dnd2024.features.rider_contract import rider_declaration
-
-    kind = rider_attack_kind(dict(weapon))
-    pact_weapon = bool(weapon.get("pact_weapon"))
-    rows: list[tuple[Any, dict[str, Any]]] = []
-    for definition in features.features_for(character):
-        contract = rider_declaration(definition.parameters)
-        if contract is None:
-            continue
-        if timing is not None and contract["timing"] != timing:
-            continue
-        if not attack_kind_matches(
-            contract["attack_kinds"], kind, pact_weapon=pact_weapon,
-        ):
-            continue
-        rows.append((definition, contract))
-    return rows
 
 
 INTENT_TYPES = frozenset({

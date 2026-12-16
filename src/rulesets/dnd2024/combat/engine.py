@@ -78,7 +78,8 @@ from .turn_start import CombatTurnStartMixin
 from .hit_resolution import CombatHitResolutionMixin
 from .validation import CombatValidationMixin
 from .view import CombatViewMixin
-from .triggered_spells import CombatTriggeredSpellsMixin, hit_spell_decision
+from .triggered_spells import CombatTriggeredSpellsMixin, reject_legacy_hit_windows
+from .hit_triggers import CombatHitTriggersMixin
 from .reaction_spells import CombatReactionSpellsMixin
 from .visibility import public_pending_decisions
 
@@ -127,6 +128,7 @@ class Dnd2024CombatEngine(
     CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
     CombatHitResolutionMixin,
     CombatReducerMixin, CombatViewMixin, CombatTriggeredSpellsMixin,
+    CombatHitTriggersMixin,
     CombatReactionSpellsMixin, CombatCheckWindowsMixin, CombatDivineActionsMixin,
     CombatStealthActionsMixin,
     CombatMartialActionsMixin,
@@ -181,6 +183,8 @@ class Dnd2024CombatEngine(
             # 持握与骑乘是遭遇级状态；旧档没有这两个键时同样安全。
             "hands": {}, "mounted": {},
         })
+        # S0-HT1：旧的专属命中法术/命中选项窗口已退役，见到挂起的旧决策直接拒绝。
+        reject_legacy_hit_windows(state.get("combat"))
         if not isinstance(state.get("combat_history"), list):
             raise CombatIntentError("combat_history must be an array")
         # 规则选项（桌规）只存与默认值不同的项，所以缺这个键就是"全部默认"：
@@ -958,11 +962,7 @@ class Dnd2024CombatEngine(
                     # 真实条目，enemy 视图没有职业资源，就是空列表）。这里绝不能
                     # 退回 ``{}``：同一个字段出现两种形状会让客户端把对象当数组用。
                     "class_resources": deepcopy(view.get("class_resources") or []),
-                    "spells": self._spell_statuses(
-                        instance, view, combat.get("economy", {}),
-                        hit_spell_decision(combat, view["actor_id"]),
-                        is_current=view["actor_id"] == self._current_actor(combat),
-                    ),
+                    "spells": self._spell_statuses(instance, view, combat.get("economy", {}), is_current=view["actor_id"] == self._current_actor(combat)),
                     # 坐标 authority 只来自 combat state；场景侧 Token 由应用层
                     # 另出投影，前端不得自行合并两份坐标（workplan §6.10）。
                     **(spatial.actor_view(combat, str(target["actor_id"])) if grid else {}),

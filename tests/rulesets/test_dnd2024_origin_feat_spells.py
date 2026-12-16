@@ -213,21 +213,25 @@ def test_declining_shield_applies_the_held_damage() -> None:
     assert "free_cast_used" not in player(instance)["spellcasting"]["magic_initiate"][0]
 
 
-def test_shield_reaction_yields_hit_spell_decision_before_damage() -> None:
+def test_shield_reaction_yields_hit_trigger_window_before_damage() -> None:
     _runtime, engine, instance = setup()
     enemy_turn(engine, instance)
     events = goblin_attack(engine, instance, 18)
     pending = next(row for row in events if row["type"] == "dnd2024.decision.pending")
     state_pending = ruleset_runtime.state(instance)["combat"]["pending_decisions"][0]
     state_pending["next_decision"] = {
-        "decision_id": "melee-hit:smite",
-        "kind": "melee_hit_spell",
+        "decision_id": "hit-trigger:smite:0",
+        "kind": "hit_trigger",
         "actor_id": "player:gm",
         "target_id": "enemy:goblin-1",
         "assigned_to": "gm",
-        "options": ["decline"],
+        "options": ["choice", "done"],
         "damage_event": deepcopy(state_pending["damage_event"]),
         "critical": False,
+        "picks": [],
+        "triggers": [],
+        "intent_id": "attack:smite",
+        "attack": {"weapon": {}},
     }
     follow_up = apply(engine, instance, {
         **intent(instance, "decision.resolve"),
@@ -235,8 +239,8 @@ def test_shield_reaction_yields_hit_spell_decision_before_damage() -> None:
     }, [])
     assert not any(row["type"] == "resource.changed" for row in follow_up)
     chained = next(row for row in follow_up if row["type"] == "dnd2024.decision.pending")
-    assert chained["kind"] == "melee_hit_spell"
-    assert ruleset_runtime.state(instance)["combat"]["pending_decisions"][0]["kind"] == "melee_hit_spell"
+    assert chained["kind"] == "hit_trigger"
+    assert ruleset_runtime.state(instance)["combat"]["pending_decisions"][0]["kind"] == "hit_trigger"
 
 
 def test_critical_hit_still_offers_shield_but_cannot_become_a_miss() -> None:

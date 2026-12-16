@@ -34,6 +34,18 @@ _PUBLIC_DECISION_FIELDS = frozenset({
     # 却看不到任何目标的窗口。窗口内部的结算链（damage_event/next_decision）
     # 仍按既有规则过滤。
     "redirect",
+    # S0-HT1 统一命中触发窗口：候选行是玩家做决定所需的全部；已选列表
+    # （picks）与续接参数（intent_id/attack）刻意不在公开白名单里。
+    "triggers",
+})
+#: 一行命中触发候选里，非 GM 可见的字段。``owner`` 与内部条件规格
+#: （``condition_spec``）是服务端账本事实，不出公开投影。
+_PUBLIC_TRIGGER_FIELDS = frozenset({
+    "trigger_id", "source", "feature_id", "spell_ref", "name", "cost",
+    "damage_dice", "damage_types", "once_per_turn",
+    "damage_dice_per_slot_level", "available_slot_levels",
+    "default_slot_level", "condition", "heal", "hit_die",
+    "hit_dice_available", "casting_time", "level", "damage_type",
 })
 _PUBLIC_DAMAGE_FIELDS = frozenset({
     "type", "resource", "target_id", "delta", "amount", "damage_type",
@@ -45,29 +57,6 @@ _PUBLIC_DAMAGE_FIELDS = frozenset({
 _CONCEALED_DAMAGE_FIELDS = frozenset({
     "type", "target_id", "damage_type", "critical",
 })
-#: S0-F34d：命中选项窗口的候选行只投影"玩家要做决定"的那部分：哪条特性、
-#: 什么骰型/伤害类型、要不要花 Hit Die。行内的其它键（owner 等内部标记）
-#: 一律不出去，与 `_PUBLIC_DAMAGE_FIELDS` 同一形状（白名单裁剪）。
-_PUBLIC_HIT_CHOICE_FEATURE_FIELDS = frozenset({
-    "feature_id", "damage_dice", "damage_types", "once_per_turn",
-    "heal", "heal_minimum", "hit_die", "hit_dice_available",
-})
-
-
-def _public_hit_choice_features(features: Any) -> Any:
-    if not isinstance(features, list):
-        return features
-    return [
-        {
-            key: deepcopy(row[key])
-            for key in _PUBLIC_HIT_CHOICE_FEATURE_FIELDS
-            if key in row
-        }
-        if isinstance(row, dict) else deepcopy(row)
-        for row in features
-    ]
-
-
 def public_enemy(enemy: Any) -> Any:
     if not isinstance(enemy, dict):
         return enemy
@@ -127,10 +116,17 @@ def public_pending_decision(
             # Nested decisions are authoritative continuation state; the owner
             # resolves only the current window and must not receive the chain.
             continue
-        elif key == "features" and str(decision.get("kind") or "") == "hit_choice":
-            # 命中选项的候选行按声明裁剪：只留玩家做决定要看的字段，不把
-            # 行内内部标记（owner 等）投影给非 GM。
-            projected[key] = _public_hit_choice_features(decision[key])
+        elif key == "triggers":
+            rows = decision[key]
+            projected[key] = [
+                {
+                    field: deepcopy(row[field])
+                    for field in _PUBLIC_TRIGGER_FIELDS
+                    if field in row
+                }
+                for row in (rows if isinstance(rows, list) else [])
+                if isinstance(row, dict)
+            ]
         else:
             projected[key] = deepcopy(decision[key])
     return projected

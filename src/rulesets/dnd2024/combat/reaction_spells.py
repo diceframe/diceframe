@@ -25,7 +25,7 @@ from .effect_items import (
 )
 from .check_modes import condition_check_bonus_rolls, condition_flags
 from .primitives import CombatIntentError, actor_kind, enemy_actor, player_actor as _player_actor
-from .triggered_spells import free_cast_resource
+from ..spells.casting import free_cast_resource
 
 
 HIT_REACTION_DECISION = "hit_reaction_spell"
@@ -37,7 +37,7 @@ _DEFLECT_DICE_RE = re.compile(r"^([1-9]\d{0,2})d([1-9]\d{0,3})$")
 #: 挂在伤害事件上的"后续还要结算的东西"。它们尚未掷定，所以"减到 0"
 #: 只在这一次伤害本身就是全部伤害时才成立。
 _CARRYING_TAIL_KEYS = frozenset({
-    "hit_riders", "extra_damage_parts", "brutal_strike_effects", "hit_choice_heal",
+    "hit_riders", "extra_damage_parts", "brutal_strike_effects",
 })
 
 

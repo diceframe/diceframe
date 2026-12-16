@@ -449,6 +449,48 @@ def _reduce_spell_slot_spent(
         combat["economy"]["slot_spell_cast"] = True
 
 
+def _reduce_hit_die_spent(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """Spend one Hit Point Die (S0-HT1; e.g. Lifedrinker's hit-trigger heal).
+
+    Canonical, not a combat-local counter: Hit Dice outlive the encounter and
+    are restored by rests.  The event carries the before/after counts so the
+    ledger itself refuses a replay or a forged jump.
+    """
+
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind not in {"player", "companion"}:
+        raise EventBatchError("only player/companion hit dice are canonical")
+    character = canonical_actor_character(snapshot, kind, raw_id)
+    resources = character.setdefault("resources", {})
+    hit_dice = resources.get("hit_dice")
+    if not isinstance(hit_dice, dict):
+        raise EventBatchError("hit dice are not initialized")
+    die = str(event.get("die") or "")
+    sides = int(die[1:]) if die.startswith("d") and die[1:].isdigit() else 0
+    if sides <= 0:
+        raise EventBatchError("hit die is invalid")
+    current = int(hit_dice.get(die, 0) or 0)
+    before = event.get("before_count")
+    if (
+        current < 1
+        or isinstance(before, bool) or not isinstance(before, int)
+        or before != current
+    ):
+        raise EventBatchError("hit die is already spent")
+    after = event.get("after_count")
+    if (
+        isinstance(after, bool) or not isinstance(after, int)
+        or after != current - 1
+    ):
+        raise EventBatchError("hit die spend must decrement by one")
+    roll = event.get("roll")
+    if isinstance(roll, bool) or not isinstance(roll, int) or not 1 <= roll <= sides:
+        raise EventBatchError("hit die roll is out of range")
+    hit_dice[die] = after
+
+
 def _reduce_font_slot_spent(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -618,6 +660,7 @@ RESOURCE_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.bardic.consumed": _reduce_bardic_consumed,
     "dnd2024.class_resource.refunded": _reduce_class_resource_refunded,
     "dnd2024.class_resource.refilled": _reduce_class_resource_refilled,
+    "dnd2024.hit_die.spent": _reduce_hit_die_spent,
     "dnd2024.spell.slot_spent": _reduce_spell_slot_spent,
     "dnd2024.spell.font_slot_spent": _reduce_font_slot_spent,
     "dnd2024.spell.font_slot_created": _reduce_font_slot_created,

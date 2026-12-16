@@ -96,9 +96,8 @@ from .check_windows import (
     LUCKY_RESOURCE,
 )
 from .readiness import required_encounter_player_ids
-from .hit_choices import HIT_CHOICE_DECISION
+from .hit_triggers import HIT_TRIGGER_DECISION, validate_hit_trigger
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
-from .triggered_spells import HIT_SPELL_DECISION, free_cast_resource, hit_spell_decision
 from .validation_attack import CombatValidationAttackMixin
 from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
@@ -114,14 +113,13 @@ from .validation_multiattack import validate_multiattack_action, validate_save_a
 
 
 _TURN_DECISION_ERRORS = {
-    HIT_SPELL_DECISION: "resolve the melee hit spell decision first",
+    HIT_TRIGGER_DECISION: "resolve the hit trigger decision first",
     HIT_REACTION_DECISION: "waiting for the defender's reaction spell decision",
     COUNTER_SPELL_DECISION: "resolve the counter spell decision first",
     CHECK_WINDOW_DECISION: "resolve the pending check window first",
     DAMAGE_WINDOW_DECISION: "resolve the pending check window first",
     RELENTLESS_RAGE_DECISION: "resolve the relentless rage decision first",
     SAVAGE_ATTACKER_DECISION: "resolve the savage attacker decision first",
-    HIT_CHOICE_DECISION: "resolve the hit choice decision first",
 }
 
 
@@ -967,7 +965,7 @@ class CombatValidationMixin(
                         "only the assigned actor can resolve this survival decision"
                     )
                 return
-            if decision.get("kind") in {HIT_SPELL_DECISION, HIT_REACTION_DECISION, HIT_CHOICE_DECISION}:
+            if decision.get("kind") in {HIT_TRIGGER_DECISION, HIT_REACTION_DECISION}:
                 kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
                 expected_owner = gm_uid if kind == "companion" or (kind == "player" and is_ai_controlled(instance, raw_id)) else decision.get("assigned_to")
                 if submitted_by != expected_owner:
@@ -975,9 +973,8 @@ class CombatValidationMixin(
                 if decision.get("kind") == HIT_REACTION_DECISION:
                     self._validate_hit_reaction(instance, combat, decision, intent)
                     return
-                if decision.get("kind") == HIT_CHOICE_DECISION:
-                    self._validate_hit_choice(instance, combat, decision, intent)
-                    return
+                validate_hit_trigger(self, instance, combat, decision, intent)
+                return
             elif submitted_by != str(decision.get("assigned_to") or gm_uid):
                 raise CombatIntentError("only the assigned GM can resolve this reaction")
             # 借机攻击的最终资格由 resolution 的 _reaction_eligible 复查：
@@ -1249,8 +1246,6 @@ class CombatValidationMixin(
         if intent_type in {"decision.resolve", "combat.message"}:
             return ""
         pending_kinds = {row.get("kind") for row in combat.get("pending_decisions", [])}
-        if intent_type == "cast_spell":
-            pending_kinds.discard(HIT_SPELL_DECISION)
         return next(
             (message for kind, message in _TURN_DECISION_ERRORS.items() if kind in pending_kinds),
             "",

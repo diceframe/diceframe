@@ -1079,7 +1079,7 @@ def test_the_hurl_declaration_is_held_with_the_damage(fiend14) -> None:
         if "attack_hit_triggers" in row
     ]
     decision = ruleset_runtime.state(instance)["combat"]["pending_decisions"][0]
-    assert decision["kind"] == "melee_hit_spell"
+    assert decision["kind"] == "hit_trigger"
     assert decision["damage_event"]["attack_hit_triggers"] == {"hurl_through_hell": True}
 
     from src.rulesets.dnd2024.combat.visibility import public_event_batch
@@ -1091,7 +1091,7 @@ def test_the_hurl_declaration_is_held_with_the_damage(fiend14) -> None:
 
 
 def test_the_saved_decision_hurls_with_identical_legacy_and_declared_events(fiend14) -> None:
-    from tests.rulesets.test_dnd2024_channel_control import _attack, _decline_hit_spell
+    from tests.rulesets.test_dnd2024_channel_control import _attack, _decline_hit_trigger
 
     def settle(selection):
         engine, instance = _setup(_fiend_with_a_hit_spell(deepcopy(fiend14)))
@@ -1101,7 +1101,7 @@ def test_the_saved_decision_hurls_with_identical_legacy_and_declared_events(fien
         )
         assert not _of_type(events, "dnd2024.feature.used")
         restored = GameInstance.from_dict(loads(dumps(instance.to_dict())))
-        return events, _decline_hit_spell(engine, restored)
+        return events, _decline_hit_trigger(engine, restored)
 
     legacy = settle({"hurl_through_hell": True})
     canonical = settle({"attack_declarations": ["hurl_through_hell"]})

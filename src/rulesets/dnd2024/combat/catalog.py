@@ -12,9 +12,8 @@ from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
-from ..spells.catalog import feature_spell_rows
 from .effect_items import EFFECT_PAYLOADS, SPELL_EFFECT_KEYS, validate_effect_item
-from .primitives import ATTACK_KINDS, SIZE_CODES, CombatIntentError
+from .primitives import ATTACK_KINDS, CombatIntentError
 from .settlement_declarations import (
     NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
 )
@@ -291,12 +290,10 @@ class Dnd2024CombatCatalog:
             str(item.get("id") or "") for item in spell_catalog.get("spells", [])
             if isinstance(item, dict)
         }
-        # F34c：特性授予的"法术"（Eldritch Smite 是祈唤，不是 339 条之一）
-        # 也有 `spell_effects`，由特性自己的声明造行；合法性仍由目录侧回答，
-        # 这里只把 id 集合并进来——两处各写一份派生规则才是漂移来源。
-        known_spell_ids = spell_ids | set(feature_spell_rows(bundle, spell_ids)[0])
+        # S0-HT1：Eldritch Smite 不再被法术化，`spell_effects` 只剩 339 条
+        # 目录法术（与 `spell_catalog` 同一集合）。
         for spell_id, effect in effects.items():
-            if spell_id not in known_spell_ids or not isinstance(effect, dict):
+            if spell_id not in spell_ids or not isinstance(effect, dict):
                 raise CombatCatalogError(f"combat spell is not in the spell catalog: {spell_id}")
             if effect.get("mode") not in SPELL_MODES:
                 raise CombatCatalogError(f"combat spell mode is invalid: {spell_id}")
@@ -482,33 +479,6 @@ class Dnd2024CombatCatalog:
                 # 每回合付款。这不是"默认值没填"，是语义上缺了一半。
                 raise CombatCatalogError(
                     f"combat spell condition needs a duration: {spell_id}"
-                )
-            # F34c：可选条件与体型上限（Eldritch Smite 的"可以把 Huge 或更小
-            # 的目标打倒地"）。两个键都只修改**条件**那一个效应项，所以必须
-            # 真的有条件；少了这条校验，键会挂在纯伤害法术上、永远没有读取方。
-            optional_condition = effect.get("condition_optional")
-            if optional_condition is not None and (
-                not isinstance(optional_condition, bool) or not effect.get("condition")
-            ):
-                raise CombatCatalogError(
-                    "combat spell optional condition needs a boolean and a condition: "
-                    f"{spell_id}"
-                )
-            size_limit = effect.get("condition_size_at_most")
-            if size_limit is not None and (
-                not isinstance(size_limit, str) or size_limit not in SIZE_CODES
-                or not effect.get("condition")
-            ):
-                raise CombatCatalogError(
-                    f"combat spell condition size limit is invalid: {spell_id}"
-                )
-            # 契约武器限定是施放程序而不是载荷：只有命中触发的伤害法术收它，
-            # 那个"哪个 mode 收"由 `SPELL_MODE_SHAPES` 回答（装载期先跑），这里
-            # 只查形状——同一规则写两遍，第二遍必漏。
-            pact_only = effect.get("pact_weapon_only")
-            if pact_only is not None and not isinstance(pact_only, bool):
-                raise CombatCatalogError(
-                    f"combat spell pact weapon gate is invalid: {spell_id}"
                 )
             save_repeat = effect.get("save_repeat")
             if save_repeat is not None and save_repeat not in SAVE_ABILITIES:

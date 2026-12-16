@@ -17,7 +17,7 @@ from .environment import wall_cover_row
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
-from .triggered_spells import free_cast_resource, hit_spell_decision
+from ..spells.casting import free_cast_resource
 from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 
@@ -259,25 +259,6 @@ class CombatValidationSpellsMixin:
                 f"this invocation can push at most {cap} feet"
             )
 
-    def _validate_optional_condition(
-        self, intent: dict[str, Any], effect: dict[str, Any],
-    ) -> None:
-        """Eldritch Smite's Prone is optional; the flag exists only for it.
-
-        Default is "do not apply": the casting UI has no switch yet, and
-        defaulting to knocking the target down would decide for the player.
-        Sending the flag for a spell that declares no optional condition is
-        refused instead of being accepted and ignored.
-        """
-
-        raw = intent.get("spell_apply_condition")
-        if raw is None:
-            return
-        if not isinstance(raw, bool):
-            raise CombatIntentError("spell_apply_condition must be a boolean")
-        if not effect.get("condition_optional"):
-            raise CombatIntentError("this spell has no optional condition")
-
     def _validate_spell(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         actor: dict[str, Any], economy: dict[str, Any],
@@ -308,11 +289,11 @@ class CombatValidationSpellsMixin:
         )
         if error:
             raise CombatIntentError(error)
-        trigger = hit_spell_decision(combat, actor["actor_id"])
-        if shape.window is Window.ON_HIT and trigger is None:
-            raise CombatIntentError("this spell requires a pending melee hit")
-        if trigger is not None and shape.window is not Window.ON_HIT:
-            raise CombatIntentError("resolve the melee hit spell decision first")
+        if shape.window is Window.ON_HIT:
+            # 命中触发法术只在命中触发窗口里选择，不能经 cast_spell 直施。
+            raise CombatIntentError(
+                "triggered spells are chosen in the hit trigger window"
+            )
         if intent.get("retarget_mark"):
             # 转移标记是一次独立的声明：它复用同一个法术实例，因此不走
             # 施法成本、目标数量与免费次数那一整套。
@@ -468,10 +449,7 @@ class CombatValidationSpellsMixin:
             has_duplicates and not effect.get("repeat_targets")
         ):
             raise CombatIntentError(f"spell requires 1 to {required_count} unique targets")
-        if shape.window is Window.ON_HIT and target_ids != [trigger["target_id"]]:
-            raise CombatIntentError("this spell must target the creature hit by the melee attack")
         self._validate_repelling_blast(actor, intent, spell_ref, effect)
-        self._validate_optional_condition(intent, effect)
         for target_id in target_ids:
             target = self._actor_view(instance, combat, target_id)
             actor_side = str(actor.get("side") or "")

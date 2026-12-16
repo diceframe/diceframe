@@ -23,9 +23,18 @@ from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.features.declarations import parse_effect_items
 from src.rulesets.dnd2024.features.errors import ClassFeatureError
-from src.rulesets.dnd2024.features.rider_contract import (  # noqa: F401 - re-exported
-    hit_choice_heal_contract,
-    rider_declaration,
+from src.rulesets.dnd2024.features.capability_costs import (  # noqa: F401 - re-exported
+    ACTION_COST_KINDS,
+    COST_TIMINGS,
+    SLOT_COST_KEY,
+    TIMING_COST_KEY,
+    TURN_START_COST_KEY,
+    TURN_START_TIMING,
+    CapabilityCost,
+    ChosenSpellSlotCost,
+    ResourceCost,
+    SpellSlotCost,
+    parse_capability_cost,
 )
 from src.rulesets.dnd2024.features.feat_slots import (
     advancement_feat_categories, advancement_feat_vocabulary,
@@ -35,18 +44,6 @@ from src.rulesets.dnd2024.features.feat_slots import (
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 _OWNER_RE = re.compile(r"^(class|subclass):[a-z0-9][a-z0-9_.-]*$")
-# 动作槽的名字。一个能力最多占一个槽。目录里的旧写法把槽名当键
-# （``action: 1`` / ``bonus_action: 1``），新写法是 ``slot: "action"``；两种都
-# 读，同时出现视为声明错误，不让"占不占动作"有两个来源。
-ACTION_COST_KINDS = ("action", "bonus_action")
-SLOT_COST_KEY = "slot"
-# 回合开始窗口的支付时机。与动作槽互斥：一个能力要么花动作，要么只在自己
-# 回合开始时花资源 —— 两者同时声明会让"这个能力到底占不占动作"没有唯一答案。
-# 旧写法是 ``turn_start: true``，新写法是 ``timing: "turn_start"``。
-TURN_START_COST_KEY = "turn_start"
-TURN_START_TIMING = "turn_start"
-TIMING_COST_KEY = "timing"
-COST_TIMINGS = frozenset({TURN_START_TIMING})
 # 装备前提里可声明的武器类别；同样 fail closed。``simple_melee`` 是 SRD 的
 # Simple Melee 武器栏，``martial_melee_light`` 是带 Light 的 Martial Melee 武器。
 WEAPON_KINDS = frozenset({"simple_melee", "martial_melee_light"})
@@ -203,54 +200,6 @@ class EquipmentRequirement:
     no_shield: bool = False
     no_heavy_armor: bool = False
     weapon_kinds: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class ResourceCost:
-    """One class-resource price of a capability."""
-
-    resource_id: str
-    amount: int
-
-
-@dataclass(frozen=True, slots=True)
-class SpellSlotCost:
-    """Exchange one slot of an exact level from the class spell slot table."""
-
-    level: int
-
-
-@dataclass(frozen=True, slots=True)
-class CapabilityCost:
-    """The action-slot, resource and timing price of one capability.
-
-    The three fields answer three separate questions, so none of them can be
-    derived from another:
-
-    * ``slot`` -- which action-economy slot it occupies (``action`` or
-      ``bonus_action``); empty means it occupies none.
-    * ``resources`` -- what it spends: spell slots, Focus, uses, resource pools.
-    * ``timing`` -- when it may be paid. ``turn_start`` is a timing
-      restriction, not a cheaper action: Superior Defense is "at the start of
-      your turn", so it consumes no slot and cannot be declared later in the
-      turn.  Folding it into ``slot`` would make one field answer both
-      "what does it cost" and "when can I pay".
-
-    ``action`` and ``turn_start`` remain as read-only aliases for callers that
-    predate the split; writes go through the fields above.
-    """
-
-    slot: str = ""
-    resources: tuple[ResourceCost | SpellSlotCost, ...] = ()
-    timing: str = ""
-
-    @property
-    def action(self) -> str:
-        return self.slot
-
-    @property
-    def turn_start(self) -> bool:
-        return self.timing == TURN_START_TIMING
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,28 +374,19 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "truesight_range_ft": ("int",),
     # 免槽施法表是通用机制，不是祈唤专属；池的选项允许声明它。
     "free_cast_slots": ("str_list",),
-    # 特性授予的、**不在 339 条法术目录里**的"法术"（Eldritch Smite 是祈唤，
-    # 不是法术记录）。`always_prepared` 是 F32 已有的"特性把法术放进列表"机制；
-    # 后面六个键是它唯一的法术记录来源：共享施法管线按它们造一行再查。
-    # 缺一个就装载期炸（`spells/catalog.py::feature_spell_rows`），不猜默认值——
-    # 默认 `level` 错了，`(L+1)d8` 会静默算成别的骰数。
+    # F32 的"特性把目录内法术放进列表"机制；`always_prepared` 本身保留。
     "always_prepared": ("str_list",),
-    "spell_casting_time": ("str",),
-    "spell_level": ("int",),
-    "spell_school": ("str",),
-    "spell_range": ("str",),
-    "spell_components": ("str_list",),
-    "spell_duration": ("str",),
+    # 声明式命中触发契约（S0-HT1）：形状由 `features.hit_trigger_contract`
+    # 读取，这里只登记键与粗类型，避免池选项的未知键静默通过。
     "damage_dice": ("str",),
     "damage_types": ("str_list",),
     "once_per_turn": ("bool",),
     "attack_kinds": ("str_list",),
-    # 命中附伤的选择时机：``window`` 是命中后的决策窗口（每回合一次三选一，
-    # 由 ``hit_choice`` 决策收口），声明了它就绝不能被攻击意图的
-    # ``rider_damage_type`` 提前声明——那会绕过窗口和每回合限制。不写表示旧的
-    # "攻击意图里 rider_damage_type 自选"（Divine Strike / Primal Strike）。
-    "hit_choice_mode": ("str",),
-    "hit_choice_heal": ("dict",),
+    "hit_trigger_cost": ("dict",),
+    "damage_dice_per_slot_level": ("str",),
+    "hit_trigger_condition": ("dict",),
+    "hit_trigger_heal": ("dict",),
+    "hit_trigger_upgrade": ("dict",),
 }
 
 #: Parameter keys that stand for "this option *is* the effect".  Combat finds the
@@ -1313,88 +1253,10 @@ class Dnd2024ClassFeatureCatalog:
         if not isinstance(raw, dict):
             raise ClassFeatureError(f"{feature_id} contains an invalid capability")
         capability_id = _require_id(raw.get("id"), f"{feature_id} capability id")
-        raw_cost = raw.get("cost") or {}
-        if not isinstance(raw_cost, dict):
-            raise ClassFeatureError(f"{capability_id}.cost must be an object")
-        keyed_slot = ""
-        for slot_kind in ACTION_COST_KINDS:
-            if slot_kind not in raw_cost:
-                continue
-            if keyed_slot:
-                raise ClassFeatureError(f"{capability_id} declares more than one action cost")
-            if _require_positive_int(raw_cost[slot_kind], f"{capability_id}.{slot_kind}") != 1:
-                raise ClassFeatureError(f"{capability_id}.{slot_kind} must be 1")
-            keyed_slot = slot_kind
-        slot = keyed_slot
-        if SLOT_COST_KEY in raw_cost:
-            slot = str(raw_cost[SLOT_COST_KEY] or "")
-            if slot not in ACTION_COST_KINDS:
-                raise ClassFeatureError(
-                    f"{capability_id}.{SLOT_COST_KEY} is not a known action slot: {slot!r}"
-                )
-            if keyed_slot:
-                raise ClassFeatureError(
-                    f"{capability_id} declares both {SLOT_COST_KEY} and an action cost"
-                )
-        raw_resources = raw_cost.get("resources") or []
-        if not isinstance(raw_resources, list):
-            raise ClassFeatureError(f"{capability_id}.cost.resources must be an array")
-        resources: list[ResourceCost | SpellSlotCost] = []
-        spell_levels: set[int] = set()
-        for raw_resource in raw_resources:
-            if not isinstance(raw_resource, dict):
-                raise ClassFeatureError(f"{capability_id} contains an invalid resource cost")
-            if "spell_slot" in raw_resource:
-                if raw_resource.keys() != {"spell_slot"}:
-                    raise ClassFeatureError(
-                        f"{capability_id} spell slot cost must contain only spell_slot"
-                    )
-                level = _require_positive_int(
-                    raw_resource["spell_slot"], f"{capability_id}.cost.resources.spell_slot",
-                )
-                if level > 9:
-                    raise ClassFeatureError(f"{capability_id} spell slot level must be at most 9")
-                if level in spell_levels:
-                    raise ClassFeatureError(f"{capability_id} repeats a spell slot cost level")
-                spell_levels.add(level)
-                resources.append(SpellSlotCost(level))
-                continue
-            resources.append(ResourceCost(
-                resource_id=_require_id(
-                    raw_resource.get("id"), f"{capability_id} resource cost id",
-                ),
-                amount=_require_positive_int(
-                    raw_resource.get("amount"), f"{capability_id} resource cost amount",
-                ),
-            ))
-        timing = ""
-        if TURN_START_COST_KEY in raw_cost:
-            if raw_cost[TURN_START_COST_KEY] is not True:
-                raise ClassFeatureError(
-                    f"{capability_id}.{TURN_START_COST_KEY} must be true"
-                )
-            if TIMING_COST_KEY in raw_cost:
-                raise ClassFeatureError(
-                    f"{capability_id} declares both {TURN_START_COST_KEY} and {TIMING_COST_KEY}"
-                )
-            timing = TURN_START_TIMING
-        if TIMING_COST_KEY in raw_cost:
-            timing = str(raw_cost[TIMING_COST_KEY] or "")
-            if timing not in COST_TIMINGS:
-                raise ClassFeatureError(
-                    f"{capability_id}.{TIMING_COST_KEY} is not a known timing: {timing!r}"
-                )
-        if timing:
-            if slot:
-                raise ClassFeatureError(
-                    f"{capability_id} cannot cost an action and a turn-start window at once"
-                )
-            if not resources:
-                # 既不要动作也不要资源，等于一个任意时刻可用的免费能力：
-                # "只能在回合开始支付" 就失去意义，必须当成声明错误。
-                raise ClassFeatureError(
-                    f"{capability_id} turn-start capability must cost a resource"
-                )
+        cost = parse_capability_cost(raw.get("cost") or {}, f"{capability_id}.cost")
+        slot = cost.slot
+        resources = list(cost.resources)
+        timing = cost.timing
         raw_actions = raw.get("actions")
         if not isinstance(raw_actions, list) or not raw_actions:
             raise ClassFeatureError(f"{capability_id}.actions must be a non-empty array")

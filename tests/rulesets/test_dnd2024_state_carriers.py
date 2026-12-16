@@ -158,11 +158,12 @@ def _buff_then_hit(sheet, rolls, *, spell_ref: str = FAVOR, slot_level: int = 1,
 def _hit_without_the_buff(sheet, dice=None):
     """The same attack with nothing cast first -- the baseline for the weapon row.
 
-    Its damage arrives in the *second* batch, not the first: with the turn's
-    spell slot still free the engine opens the ``melee_hit_spell`` decision and
-    holds the damage until it is declined.  Casting the buff spends the slot (one
-    per turn), so there the same damage lands in the attack batch.  Two batches,
-    one number -- which is exactly what this test has to prove.
+    Its damage arrives in the *second* batch, not the first: with an
+    unconsumed hit-trigger candidate the engine opens the ``hit_trigger``
+    window and holds the damage until it is finished with ``done``.  Casting
+    the buff spends the slot (one per turn), so there the same damage lands in
+    the attack batch.  Two batches, one number -- which is exactly what this
+    test has to prove.
     """
 
     engine, instance = _setup(sheet)
@@ -694,9 +695,9 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     for spell_id in ("divine_favor", "expeditious_retreat", "longstrider"):
         assert spell_id in catalog.spell_effects
     # 计数兜底：覆盖率脚本在本检出缺内部矩阵时会跳过，能在这里钉住条数的
-    # 就只剩这一条。F34c 的 Eldritch Smite 是特性授予的法术，效果表 +1；
-    # 每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
-    assert len(catalog.spell_effects) == 78
+    # 就只剩这一条。main 落到 78，S0-HT1 把 Eldritch Smite 从法术效果表移除
+    # （特性触发）后是 77。每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
+    assert len(catalog.spell_effects) == 77
     assert catalog.effects[FAVORED]["hit_extra_damage"] == {
         "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
     }
