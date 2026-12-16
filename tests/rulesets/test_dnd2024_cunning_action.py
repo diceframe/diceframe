@@ -227,11 +227,11 @@ def test_hide_action_spends_the_action_and_applies_invisible() -> None:
     assert applied[0]["condition"] == "invisible"
     assert applied[0]["target_id"] == "player:gm"
     assert applied[0]["duration"] == "combat"
-    assert applied[0]["ends_on"] == ["attack_roll", "spell_cast"]
+    assert applied[0]["ends_on"] == ["attack_roll", "damage_dealt", "spell_cast"]
     assert applied[0]["source_actor_id"] == "player:gm"
 
     assert _canonical(instance)["conditions"]["invisible"]["ends_on"] == [
-        "attack_roll", "spell_cast",
+        "attack_roll", "damage_dealt", "spell_cast",
     ]
     assert _economy(instance)["action"] == 0
     assert _economy(instance)["bonus_action"] == 1
@@ -547,7 +547,9 @@ def test_hiding_again_refreshes_the_single_invisible_condition() -> None:
     assert [event["condition"] for event in _applied(second)] == ["invisible"]
     conditions = _canonical(instance)["conditions"]
     assert list(conditions).count("invisible") == 1
-    assert conditions["invisible"]["ends_on"] == ["attack_roll", "spell_cast"]
+    assert conditions["invisible"]["ends_on"] == [
+        "attack_roll", "damage_dealt", "spell_cast",
+    ]
 
 
 # --------------------------------------------------------------------------

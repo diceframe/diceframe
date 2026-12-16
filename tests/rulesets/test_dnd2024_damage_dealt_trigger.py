@@ -12,7 +12,7 @@ tick 的人，不是这一刻的行动者。
    专注随之断裂（`dnd2024.concentration.ended`）；
 2. 触发键在**付款人**身上，不在受伤者身上——受伤者带同样的状态不受影响；
 3. 码要真的对得上：只声明 `attack_roll` / `spell_cast` 的状态不受这笔伤害
-   影响（藏匿用的 `invisible` 就是这个形状）。
+   影响。
 
 第四件事钉边界语义：一句"deals damage"，零伤害不算。
 """
@@ -127,7 +127,7 @@ def test_the_trigger_belongs_to_the_dealer_not_to_the_damaged_creature() -> None
 
 def test_a_state_that_does_not_declare_the_code_is_left_alone() -> None:
     _, engine, instance = _combat(focus="spell:acid_arrow")
-    # 藏匿用的 invisible 只声明"攻击 / 施法即暴露"。
+    # 只声明另外两个码的状态（不含 `damage_dealt`）不受这笔伤害影响。
     _inject(engine, instance, [_invisible(instance, "player:gm", ends_on=["attack_roll", "spell_cast"])])
     _tick_on_goblin(engine, instance)
 

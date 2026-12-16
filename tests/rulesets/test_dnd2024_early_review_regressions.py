@@ -20,6 +20,9 @@ def test_successful_hide_decline_settles_and_unblocks_next_intent():
     engine.apply_batch(instance, result["event_batch"])
     assert f._pending(instance) is None
     assert "invisible" in f._canonical(instance)["conditions"]
+    assert f._canonical(instance)["conditions"]["invisible"]["ends_on"] == [
+        "attack_roll", "damage_dealt", "spell_cast",
+    ]
     assert f._pool(instance, "dark_ones_own_luck") == before
     f._end_turn(engine, instance, "player:gm")
 
