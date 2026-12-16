@@ -3368,35 +3368,6 @@
           }
         },
         {
-          "id": "lifedrinker",
-          "owner": "class:warlock",
-          "option_of": "eldritch_invocations",
-          "minimum_level": 9,
-          "source_ref": "srd-5.2.1:p73:lifedrinker",
-          "summary": "Prerequisite: Level 9+ Warlock, Pact of the Blade Invocation. Once per turn when you hit a creature with your pact weapon, you can deal an extra 1d6 Necrotic, Psychic, or Radiant damage (your choice) to the creature, and you can expend one of your Hit Point Dice to roll it and regain a number of Hit Points equal to the roll plus your Constitution modifier (minimum of 1 Hit Point).",
-          "parameters": {
-            "invocation_effect_status": "complete",
-            "invocation_requires_invocations": [
-              "feature:pact_of_the_blade"
-            ],
-            "damage_dice": "1d6",
-            "damage_types": [
-              "necrotic",
-              "psychic",
-              "radiant"
-            ],
-            "once_per_turn": true,
-            "attack_kinds": [
-              "pact_weapon"
-            ],
-            "hit_trigger_heal": {
-              "die": "hit_die",
-              "add_ability": "con",
-              "minimum": 1
-            }
-          }
-        },
-        {
           "id": "eldritch_spear",
           "owner": "class:warlock",
           "option_of": "eldritch_invocations",

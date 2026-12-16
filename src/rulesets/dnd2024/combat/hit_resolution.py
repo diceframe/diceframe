@@ -554,13 +554,11 @@ class CombatHitResolutionMixin:
             next_decision=offer,
         )
         tail = savage or offer
-        if choice is not None:
-            choice["next_decision"] = deepcopy(tail)
         damage_window = self._damage_window_offer(
             instance, combat, actor, target, damage_event, intent,
-            exclude_bards=exclude_bards, next_decision=choice or tail,
+            exclude_bards=exclude_bards, next_decision=tail,
         )
-        next_decision = damage_window or choice or tail
+        next_decision = damage_window or tail
         reaction = self._hit_reaction_offer(
             instance, combat, actor, target, check, damage_event, intent,
             next_decision=next_decision,
