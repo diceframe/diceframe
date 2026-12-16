@@ -47,6 +47,7 @@ SCIMITAR = "item:scimitar"
 def _combat(
     *, fighting_style: str = GWF, package: str = "equipment_package:fighter_a",
     extra: tuple[str, ...] = (), only: tuple[str, ...] | None = None,
+    enemy_position: int = 5,
 ):
     runtime = Dnd2024Runtime()
     sheet = fighter_sheet(runtime, fighting_style=fighting_style, package=package)
@@ -62,7 +63,7 @@ def _combat(
     feats = sheet["ruleset_character"]["features"]["feat_refs"]
     if "feat:savage_attacker" in feats:
         feats.remove("feat:savage_attacker")
-    return new_combat(runtime, sheet, enemies=[enemy(position=5)])
+    return new_combat(runtime, sheet, enemies=[enemy(position=enemy_position)])
 
 
 def _damage(result: dict) -> dict:
@@ -167,6 +168,7 @@ def test_a_ranged_two_handed_weapon_does_not_qualify() -> None:
     # fighter_b carries arrows, and ``only`` keeps the bow in both hands.
     engine, instance = _combat(
         package="equipment_package:fighter_b", only=(LONGBOW,),
+        enemy_position=30,
     )
 
     event = _hit(engine, instance, weapon=LONGBOW, rolls=[15, 1])

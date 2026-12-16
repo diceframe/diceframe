@@ -88,7 +88,8 @@ def _sheet(runtime: Dnd2024Runtime, *, level: int = 3) -> dict:
 def _combat(*, level: int = 3):
     runtime = Dnd2024Runtime()
     engine, instance = monk_instance(runtime, _sheet(runtime, level=level), uid="gm")
-    start_combat(engine, instance, hp=100)
+    # 致病射线是远程法术攻击：目标放到 5 尺外，只测命中/失手与中毒。
+    start_combat(engine, instance, hp=100, position=30)
     _turn_to(engine, instance, "player:gm")
     return runtime, engine, instance
 

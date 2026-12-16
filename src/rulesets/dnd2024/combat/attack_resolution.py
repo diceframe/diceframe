@@ -258,6 +258,7 @@ class CombatAttackResolutionMixin:
         check_mode = attack_mode(
             self, instance, actor, target, range_disadvantage,
             use_grant=use_grant, extra_sources=tuple(extra), combat=combat,
+            ranged=not melee,
         )
         # 未受训护甲：武器/徒手攻击（力/敏掷骰）具有劣势。这里内联而不进
         # check_modes，因为 spell_attack 也用 attack_mode 但走施法属性，不能误伤。

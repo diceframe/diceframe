@@ -329,7 +329,8 @@ def _combat(runtime, bundle, sheet):
         "intent_id": "start", "type": "combat.start", "expected_version": 0,
         "submitted_by": "gm", "enemies": [{
             "id": "goblin-1", "name": "Goblin", "hp": 60, "armor_class": 5,
-            "speed": 30, "position": 5, "initiative_modifier": 2,
+            # 30 尺：本文件只测法术加值，不叠贴身远程劣势。
+            "speed": 30, "position": 30, "initiative_modifier": 2,
             "abilities": {"str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8},
             "saving_throws": {"dex": 2, "wis": -1, "con": 0},
             "attacks": [{

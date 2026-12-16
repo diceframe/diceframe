@@ -726,7 +726,7 @@ def test_matrix_10_a_new_concentration_spell_takes_the_mark_with_it() -> None:
 
     engine, instance = _combat(
         {"gm": ranger(17, second_concentration=True)}, {"gm": 20},
-        enemies=[goblin(position=5, hp=300)],
+        enemies=[goblin(position=30, hp=300)],
     )
     _cast_mark(engine, instance)
     events = _attack(engine, instance, rolls=[13, 11, 5, 4])

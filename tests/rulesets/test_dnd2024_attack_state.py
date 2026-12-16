@@ -530,9 +530,13 @@ def test_reckless_grants_advantage_to_strength_rolls_and_against_itself(
     assert check["rolls"] == [12, 7] and check["natural"] == 12
 
     # The declaration is not limited to Strength attacks; the *Advantage* is.
+    # The shortbow is ranged: step the target out of 5 feet so the roll reads
+    # Reckless alone instead of close-combat ranged Disadvantage.
+    _combat_state(instance)["positions"]["enemy:goblin-1"] = 30
     dex = _check(_attack(engine, instance, weapon_ref="item:shortbow", rolls=[13, 3]))
     assert dex["advantage_mode"] == ""
     assert "reckless" not in {row["code"] for row in dex["advantage_sources"]}
+    _combat_state(instance)["positions"]["enemy:goblin-1"] = 5
 
     # Attacks against the reckless creature have Advantage too: the condition
     # names the side it applies to, so the enemy's roll reads the same data.
@@ -632,6 +636,7 @@ def test_frenzy_needs_rage_a_strength_attack_and_the_declaration(
         runtime,
         {"gm": with_equipment(_RUNTIME, barbarian(17), "item:greataxe", "item:shortbow")},
         initiative={"gm": 20},
+        enemies=[goblin(position=30, hp=200)],
     )
     _enter_rage(engine, instance)
     dex = _attack(engine, instance, weapon_ref="item:shortbow",

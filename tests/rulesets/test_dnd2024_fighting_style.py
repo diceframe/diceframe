@@ -546,7 +546,9 @@ def test_bless_and_archery_consume_d20_then_d4_in_that_order() -> None:
 
 def test_blessed_spell_attack_rolls_one_d4() -> None:
     runtime = Dnd2024Runtime()
-    engine, instance = new_combat(runtime, wizard_sheet(runtime))
+    engine, instance = new_combat(
+        runtime, wizard_sheet(runtime), enemies=[enemy(position=30)],
+    )
     add_player_condition(instance, "blessed")
 
     result = cast(

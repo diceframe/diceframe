@@ -600,8 +600,8 @@ def test_two_spell_beams_each_kill_once_and_keep_max() -> None:
 
     _runtime, engine, instance = warlock_instance()
     start(engine, instance, [
-        enemy("goblin-1", hp=1, position=5),
-        enemy("goblin-2", hp=1, position=10),
+        enemy("goblin-1", hp=1, position=30),
+        enemy("goblin-2", hp=1, position=35),
     ], rolls=[20, 1, 1])
     grant(instance, "gm", "spell:scorching_ray")
 
@@ -627,7 +627,7 @@ def test_repeated_beams_on_one_defeated_target_grant_once(beam_count: int) -> No
     """18. Only the beam that first crosses 0 HP triggers."""
 
     _runtime, engine, instance = warlock_instance()
-    start(engine, instance, [enemy("goblin-1", hp=1)])
+    start(engine, instance, [enemy("goblin-1", hp=1, position=30)])
     grant(instance, "gm", "spell:scorching_ray")
 
     result = cast(
@@ -651,7 +651,7 @@ def test_a_later_beam_that_first_crosses_the_threshold_grants_once() -> None:
     """18. The accumulated total decides, not any single beam."""
 
     _runtime, engine, instance = warlock_instance()
-    start(engine, instance, [enemy("goblin-1", hp=10)])
+    start(engine, instance, [enemy("goblin-1", hp=10, position=30)])
     grant(instance, "gm", "spell:scorching_ray")
 
     result = cast(

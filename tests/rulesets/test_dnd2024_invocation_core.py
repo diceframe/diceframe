@@ -670,6 +670,8 @@ def _hp_event(events: list[dict]) -> dict:
 
 
 def _blast_events(engine, instance, rolls=(15, 7), **extra):
+    # 邪术师爆裂是远程法术攻击：目标放到 5 尺外，免得叠进贴身远程劣势。
+    ruleset_runtime.state(instance)["combat"]["positions"]["enemy:goblin-1"] = 30
     resolved = _cast(engine, instance, {
         "type": "cast_spell", "spell_ref": "spell:eldritch_blast",
         "slot_level": 0, "target_id": "enemy:goblin-1", **extra,

@@ -120,7 +120,8 @@ def _combat(*, focus: str, level: int = 3):
     engine, instance = monk_instance(
         runtime, _sheet(runtime, focus=focus, level=level), uid="gm",
     )
-    start_combat(engine, instance, hp=100)
+    # 酸液箭是远程法术攻击：目标放到 5 尺外，只测初始段与持续段。
+    start_combat(engine, instance, hp=100, position=30)
     _turn_to(engine, instance, "player:gm")
     return runtime, engine, instance
 

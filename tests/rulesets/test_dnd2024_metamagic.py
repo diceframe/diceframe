@@ -530,6 +530,8 @@ def test_empowered_spell_rerolls_the_lowest_dice_and_caps_at_charisma() -> None:
 
 def test_seeking_spell_rerolls_a_missed_attack() -> None:
     engine, instance = _sorcerer(level=10, known=("seeking_spell",))
+    # Seeking 只验重掷：把目标放在 30 尺，避免贴身远程劣势多掷一颗 d20。
+    _state(instance)["combat"]["positions"]["enemy:goblin-1"] = 30
     actor = engine._actor_view(instance, _state(instance)["combat"], "player:gm")
     attack_ref = next(
         (str(ref) for ref in actor.get("spell_refs") or []
@@ -797,6 +799,8 @@ def test_only_sorcerer_spells_take_the_innate_dc_bonus() -> None:
 
 def test_innate_attack_advantage_is_limited_to_sorcerer_spells() -> None:
     engine, instance = _innate_engine("spell:eldritch_blast")
+    # 本用例只验 Innate 优势的适用范围：目标放在 30 尺，避免贴身远程劣势抵消优势。
+    _state(instance)["combat"]["positions"]["enemy:goblin-1"] = 30
     sorcerer_spell = _cast(engine, instance, {
         "intent_id": "scope-4", "type": "cast_spell", "spell_ref": "spell:fire_bolt",
         "slot_level": 0, "target_id": "enemy:goblin-1",
@@ -810,6 +814,7 @@ def test_innate_attack_advantage_is_limited_to_sorcerer_spells() -> None:
     assert attack["advantage_mode"] == "advantage"
 
     engine2, instance2 = _innate_engine("spell:eldritch_blast")
+    _state(instance2)["combat"]["positions"]["enemy:goblin-1"] = 30
     other = _cast(engine2, instance2, {
         "intent_id": "scope-5", "type": "cast_spell", "spell_ref": "spell:eldritch_blast",
         "slot_level": 0, "target_id": "enemy:goblin-1",

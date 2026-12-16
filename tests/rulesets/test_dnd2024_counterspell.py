@@ -320,7 +320,8 @@ def test_pending_counter_blocks_other_intents() -> None:
 # --- #4 decline: the original spell resolves untouched ------------------
 
 def test_decline_replays_the_original_cast() -> None:
-    _runtime, engine, instance = new_combat()
+    # 远程法术攻击：目标放在 5 尺外，只验反制拒否后原施法照常结算。
+    _runtime, engine, instance = new_combat(enemies=[enemy(position=30)])
     result = cast(engine, instance, "spell:fire_bolt", 0, ["enemy:goblin-1"])
     decision = pending_of(result)[0]
 
@@ -402,7 +403,7 @@ def test_failed_counter_save_wastes_the_action_only() -> None:
 # --- #6 counter + successful save: the spell still resolves -------------
 
 def test_successful_counter_save_lets_the_spell_resolve() -> None:
-    _runtime, engine, instance = new_combat()
+    _runtime, engine, instance = new_combat(enemies=[enemy(position=30)])
     before_slots = deepcopy(slots(instance))
     before_hp = combat_of(instance)["enemies"]["goblin-1"]["hp"]
 

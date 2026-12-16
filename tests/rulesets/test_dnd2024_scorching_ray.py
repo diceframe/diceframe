@@ -125,7 +125,8 @@ def paladin_sheet(runtime: Dnd2024Runtime, *, level: int = 2) -> dict:
     return sheet
 
 
-def enemy(enemy_id: str, *, position: int = 5, hp: int = 200) -> dict:
+def enemy(enemy_id: str, *, position: int = 30, hp: int = 200) -> dict:
+    # 默认站在 5 尺外：这组用例只测灼热射线连射，不应叠进贴身远程劣势。
     profile = goblin(position=position, hp=hp)
     profile["id"] = enemy_id
     return profile
@@ -267,9 +268,9 @@ def test_three_beams_on_one_target_resolve_independently() -> None:
 
 def test_three_beams_split_across_three_targets() -> None:
     _runtime, engine, instance = new_combat(enemies=[
-        enemy("goblin-1", position=5),
-        enemy("goblin-2", position=10),
-        enemy("goblin-3", position=15),
+        enemy("goblin-1", position=30),
+        enemy("goblin-2", position=35),
+        enemy("goblin-3", position=40),
     ])
     targets = ["enemy:goblin-1", "enemy:goblin-2", "enemy:goblin-3"]
     result = cast(
@@ -437,7 +438,7 @@ def test_second_level_slot_allows_firing_only_two_beams() -> None:
 ])
 def test_beams_that_together_defeat_every_enemy_end_the_combat(enemies, targets) -> None:
     _runtime, engine, instance = new_combat(enemies=[
-        enemy(enemy_id, position=5 * (index + 1), hp=hp)
+        enemy(enemy_id, position=30 + 10 * index, hp=hp)
         for index, (enemy_id, hp) in enumerate(enemies)
     ])
 

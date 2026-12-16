@@ -224,6 +224,8 @@ def test_dexterity_and_ranged_attacks_gain_no_rage_damage() -> None:
     engine, instance = _instance(level=5)
     _enter_rage(engine, instance)
     dexterity = (int(_player(instance)["abilities"]["dex"]) - 10) // 2
+    # 短弓是远程武器：目标拉到 5 尺外，只验狂暴加值不落在敏捷/远程攻击上。
+    ruleset_runtime.state(instance)["combat"]["positions"]["enemy:goblin-1"] = 30
 
     events = _apply(
         engine, instance, _attack_intent(engine, instance, "item:shortbow"),

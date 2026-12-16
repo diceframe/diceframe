@@ -260,7 +260,7 @@ def test_saving_throw_maximizes_before_halving(wizard14, runtime: Dnd2024Runtime
 
 
 def test_every_ray_is_maximized_and_charged_once(wizard14, runtime: Dnd2024Runtime) -> None:
-    target = enemy("goblin-1", hp=300)
+    target = enemy("goblin-1", position=30, hp=300)
     engine, instance = new_combat(runtime, wizard14, enemies=[target])
     grant(instance, "spell:scorching_ray")
 
@@ -284,7 +284,10 @@ def test_every_ray_is_maximized_and_charged_once(wizard14, runtime: Dnd2024Runti
 def test_spell_attack_still_rolls_and_a_miss_still_counts(
     wizard14, runtime: Dnd2024Runtime,
 ) -> None:
-    engine, instance = new_combat(runtime, wizard14, enemies=[big_enemy()])
+    # 远程法术攻击：目标放到 5 尺外，只测命中/失手与超限导能计数。
+    engine, instance = new_combat(
+        runtime, wizard14, enemies=[enemy("goblin-1", position=30, hp=300)],
+    )
     grant(instance, "spell:chromatic_orb")
     prime(instance, 1)
 
@@ -295,7 +298,9 @@ def test_spell_attack_still_rolls_and_a_miss_still_counts(
     assert damage_to(hit, "enemy:goblin-1")["amount"] == 24  # 3d8 maximized
     assert overchannel_cost(hit)["amount"] == 24  # 2d12, one slot level
 
-    engine, instance = new_combat(runtime, wizard14, enemies=[big_enemy()])
+    engine, instance = new_combat(
+        runtime, wizard14, enemies=[enemy("goblin-1", position=30, hp=300)],
+    )
     grant(instance, "spell:chromatic_orb")
     miss = cast(
         engine, instance, "spell:chromatic_orb", 1, ["enemy:goblin-1"],

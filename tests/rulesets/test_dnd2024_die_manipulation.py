@@ -720,7 +720,9 @@ def test_overchannel_maximizes_automatic_damage(wizard14, runtime) -> None:
 # --- T11: spell_attack face, crit-before-maximize ordering -----------------
 
 def test_overchannel_maximizes_each_ray_after_crit_doubling(wizard14, runtime) -> None:
-    engine, instance = new_combat(runtime, wizard14, enemies=[enemy("goblin-1", hp=100)])
+    engine, instance = new_combat(
+        runtime, wizard14, enemies=[enemy("goblin-1", position=30, hp=100)],
+    )
     grant(instance, "spell:scorching_ray")
     # 第二次使用才有自伤；首环阶代价固定为 2d12/环。
     prime_overchannel(instance)

@@ -834,7 +834,7 @@ class CombatSpellResolutionMixin:
             # `elif mode == ...` 是载荷族——它们的参数住在施放上下文里，
             # 不是"怎么定结果"的另一种答案，所以继续按名字分派。
             if shape.resolution is Resolution.ATTACK:
-                from .check_modes import attack_mode
+                from .check_modes import attack_mode, spell_attack_is_ranged
 
                 visible_actor = _without_consumed_conditions(actor, consumed_conditions)
                 visible_target = _without_consumed_conditions(target, consumed_conditions)
@@ -852,6 +852,7 @@ class CombatSpellResolutionMixin:
                 check_mode = attack_mode(
                     self, instance, visible_actor, visible_target, False,
                     extra_sources=extra_sources, combat=combat,
+                    ranged=spell_attack_is_ranged(effect),
                 )
                 rolls = [int(rng.randint(1, 20))]
                 if check_mode["mode"]:
