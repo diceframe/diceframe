@@ -4,7 +4,7 @@ Three things could name the table, and only one of them may win:
 
 * the map's ``journey.event_table_ref`` -- the author's claim;
 * the pack's own content catalog, reached through ``ContentRef``;
-* the ruleset bundle's built-in ``srd_wilderness_events``.
+* the ruleset bundle's built-in ``srd_wilderness_encounters``.
 
 The order is **claim → built-in**, and the claim never loses to a fallback: a
 map that names a table it cannot get is a broken map, not a map that quietly
@@ -12,12 +12,14 @@ uses the SRD table instead.  Falling back would let an author believe their
 table is in play for a whole campaign while every road event comes from a
 forest in somebody else's book.
 
-``environment`` is the same kind of claim.  The map says which landscape the
-party is walking through; a table that does not have that landscape is a
-content error, not an invitation to try its only other environment.  Only when
-the map says nothing does the table's own single environment answer -- that is
-the pre-J7 behaviour, kept because a one-environment table has no ambiguity to
-resolve.
+``environment`` is the same kind of claim when the map names a module table: a
+module table that does not declare that landscape is a content error, not an
+invitation to try another one of its environments.  The ruleset's own table is
+different: its ``default`` environment is the common layer any landscape can
+lean on, and the built-in table for that landscape (if any) plus the module's
+rows compile on top of it in that order -- see :mod:`encounters.composition`.
+When the map says nothing, the table's own default environment answers (a
+``default`` environment when present, otherwise its single environment).
 
 Nothing here writes, and nothing here rolls dice except through
 ``journey.roll_leg``, so a preview and a real walk cannot drift apart.
@@ -32,6 +34,11 @@ from typing import Any, Mapping
 from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
+from src.rulesets.dnd2024.encounters.composition import (
+    ComposedTable,
+    builtin_covers,
+    compose_journey_table,
+)
 from src.rulesets.dnd2024.encounters.events import (
     EVENT_TABLE_ID,
     EVENT_TABLE_KIND,
@@ -91,6 +98,8 @@ class EventTableChoice:
     source: str = ""
     environment: str = ""
     builtin: bool = False
+    #: The compiled stack (common -> biome -> module) this answer came from.
+    composition: ComposedTable | None = None
 
     def record(self) -> dict[str, Any]:
         """The provenance a validation or preview report prints."""
@@ -101,6 +110,7 @@ class EventTableChoice:
             "environment": self.environment,
             "builtin": bool(self.builtin),
             "available": self.table is not None,
+            "layers": list(self.composition.layers) if self.composition else [],
         }
 
 
@@ -140,9 +150,11 @@ def choose_event_table(
             "event_table_environment_missing", ref=label, reason="table_has_many_environments",
         )
     _require_environment(table, chosen, label)
+    builtin = load_event_table(bundle, EVENT_TABLE_ID) if bundle is not None else None
+    composition = _compose(label, chosen, builtin=builtin, module=table)
     return EventTableChoice(
-        table=table, ref=f"{EVENT_TABLE_KIND}:{ref.id}",
-        source=ref.source, environment=chosen,
+        table=composition.table, ref=f"{EVENT_TABLE_KIND}:{ref.id}",
+        source=ref.source, environment=chosen, composition=composition,
     )
 
 
@@ -199,11 +211,40 @@ def _builtin_choice(bundle: Any, environment: str) -> EventTableChoice:
             "event_table_environment_missing", ref=EVENT_TABLE_ID,
             reason="table_has_many_environments",
         )
-    _require_environment(table, chosen, EVENT_TABLE_ID)
+    if not builtin_covers(table, chosen):
+        raise TravelRefusal(
+            "event_table_environment_missing", ref=EVENT_TABLE_ID,
+            environment=chosen, reason="table_does_not_cover_it",
+        )
+    composition = _compose(EVENT_TABLE_ID, chosen, builtin=table)
     return EventTableChoice(
-        table=table, ref=f"{EVENT_TABLE_KIND}:{EVENT_TABLE_ID}",
-        environment=chosen, builtin=True,
+        table=composition.table, ref=f"{EVENT_TABLE_KIND}:{EVENT_TABLE_ID}",
+        environment=chosen, builtin=True, composition=composition,
     )
+
+
+def _compose(
+    label: str,
+    environment: str,
+    *,
+    builtin: EncounterTable | None,
+    module: EncounterTable | None = None,
+) -> ComposedTable:
+    """Compile the layers, or refuse the walk with the table's own reason.
+
+    单层可以不满；合成后仍盖不满抽骰空间（例如模组声明了内核没有的一档却
+    只写了几行）时，这一程走不了，而不是掷到空格上。
+    """
+
+    try:
+        return compose_journey_table(
+            environment=environment, builtin=builtin, module=module,
+        )
+    except EventTableError as exc:
+        raise TravelRefusal(
+            "event_table_incomplete", ref=label, environment=environment,
+            reason=str(exc),
+        ) from None
 
 
 def _table_from_record(record_id: str, record: Mapping[str, Any]) -> EncounterTable:

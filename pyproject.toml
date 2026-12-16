@@ -122,6 +122,7 @@ files = [
     "src/rulesets/dnd2024/encounters/preview.py",
     "src/rulesets/dnd2024/encounters/rhythm.py",
     "src/rulesets/dnd2024/encounters/events.py",
+    "src/rulesets/dnd2024/encounters/composition.py",
     "src/rulesets/dnd2024/exploration/journey.py",
     "src/rulesets/dnd2024/exploration/event_tables.py",
     "src/rulesets/dnd2024/exploration/journey_preview.py",

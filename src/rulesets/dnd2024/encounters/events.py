@@ -14,9 +14,11 @@ The row therefore owns three things and nothing else:
   it leaves behind.  Content never moves the clock directly.
 
 A row may share its d100 slot with a conditional override (``when: time``).
-The last declared row whose condition holds wins; every number keeps at least
-one unconditional fallback so no roll can fall into silence.  A segment with no
-row at all is the gate's answer, not a content row saying "nothing".
+The last declared row whose condition holds wins.  One source table is a
+*layer*: it may leave d100 slots empty, and the stack (common -> biome ->
+module) is compiled in :mod:`composition` into one table where every number
+has an unconditional fallback so no roll can fall into silence.  A segment with
+no row at all is the gate's answer, not a content row saying "nothing".
 """
 
 from __future__ import annotations
@@ -43,6 +45,10 @@ from .tables import (
 #: model, not the file name, is what changed.
 EVENT_TABLE_KIND = "event_table"
 EVENT_TABLE_ID = "srd_wilderness_encounters"
+#: The environment every landscape falls back on (the common layer).  A table
+#: that names it answers any landscape through it; a map with no journey block
+#: lands here.
+DEFAULT_ENVIRONMENT = "default"
 
 #: An id is a canonical word, never a display name.
 _ROW_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
@@ -200,16 +206,26 @@ class EncounterTable:
         return max(candidates, key=lambda row: row.sequence)
 
     def default_environment(self) -> str:
-        """The environment when nothing named one; ``""`` when ambiguous."""
+        """The environment when nothing named one; ``""`` when ambiguous.
+
+        A table with a ``default`` environment lands there: that environment is
+        the common layer, not one of several landscapes to guess between.
+        """
 
         names = tuple(self.environments)
+        if DEFAULT_ENVIRONMENT in self.environments:
+            return DEFAULT_ENVIRONMENT
         return names[0] if len(names) == 1 else ""
 
     def tier_for_levels(self, levels: Sequence[int]) -> str:
         return tier_of_levels(self.tiers or tiers_from_ids(self.environments), levels)
 
     def _check_tier_coverage(self) -> None:
-        """Every tier a row can be reached in must cover the whole d100."""
+        """Every tier a row names must be a slot this environment declares.
+
+        Coverage of the whole d100 is checked on the *composed* table
+        (:mod:`composition`): one layer may leave slots for a lower layer.
+        """
 
         for environment, slots in self.environments.items():
             tier_names = {
@@ -223,7 +239,6 @@ class EncounterTable:
                     raise EncounterTableError(
                         f"{environment}/{tier} has rows but no tier slot"
                     )
-                _check_fallbacks(environment, tier, list(self.rows(environment, tier)))
 
 
 @dataclass(frozen=True)
@@ -344,7 +359,6 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EncounterRo
             sequence=len(rows),
         ))
     _check_overlaps(environment, tier, rows)
-    _check_fallbacks(environment, tier, rows)
     return tuple(sorted(rows, key=lambda row: row.low))
 
 
@@ -430,18 +444,6 @@ def _check_overlaps(environment: str, tier: str, rows: list[EncounterRow]) -> No
                 )
 
 
-def _check_fallbacks(environment: str, tier: str, rows: Sequence[EncounterRow]) -> None:
-    for value in range(ROLL_MIN, ROLL_MAX + 1):
-        if not any(row.covers(value) for row in rows):
-            raise EventTableError(
-                f"{environment}/{tier} leaves rolls uncovered, first: {value}"
-            )
-        if not any(row.covers(value) and not row.when for row in rows):
-            raise EventTableError(
-                f"{environment}/{tier} leaves {value} without a fallback row"
-            )
-
-
 def _when(value: Any, where: str) -> dict[str, str]:
     if value is None:
         return {}
@@ -515,6 +517,7 @@ def _fact_op(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
 __all__ = [
     "DAY_END_MINUTE",
     "DAY_START_MINUTE",
+    "DEFAULT_ENVIRONMENT",
     "EVENT_TABLE_ID",
     "EVENT_TABLE_KIND",
     "MAX_EVENT_MINUTES",

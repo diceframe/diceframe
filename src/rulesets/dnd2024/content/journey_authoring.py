@@ -6,14 +6,18 @@ an agent holding a module directory, "will this claim work?" -- and answers it
 with a locator rather than a sentence, because the reader is often a model that
 has to go and fix the file.
 
-Two claims can be wrong, and they fail differently:
+Three claims can be wrong, and they fail differently:
 
 * the reference resolves to nothing (wrong id, wrong source, no pack) --
   ``journey_ref_unresolved``;
 * the reference resolves, but the named landscape is not in that table --
   ``journey_environment_not_covered``.  This one is the quiet killer: the table
   loads, validation passes, and every quiet segment silently has no event
-  because the table was never asked for a landscape it has.
+  because the table was never asked for a landscape it has;
+* the layers compile to a table that still leaves d100 rolls empty (for
+  example a module adds a tier with only a handful of rows) --
+  ``journey_table_incomplete``.  A single source table may be partial; the
+  *composed* table may not.
 
 Nothing here writes, and nothing here decides whether the *content* is good.
 """
@@ -24,6 +28,10 @@ from typing import Any, Mapping
 
 from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
+from src.rulesets.dnd2024.encounters.composition import (
+    builtin_covers,
+    compose_journey_table,
+)
 from src.rulesets.dnd2024.encounters.events import (
     EVENT_TABLE_KIND,
     EncounterTable,
@@ -57,9 +65,18 @@ def journey_issues(
     raw_ref = journey.get("event_table_ref")
     if not raw_ref:
         # 只声明环境 = 明确选择内置表的环境；覆盖与否仍要查，否则这张图
-        # 会安静地用上"默认环境"或干脆采样不到。
-        if builtin is not None and environment and environment not in builtin.environments:
+        # 会安静地用上"默认环境"或干脆采样不到。有 default 层时任何地貌都由
+        # common 兜底，但合成后的表仍必须铺满 d100。
+        if builtin is None:
+            return []
+        chosen = environment or builtin.default_environment()
+        if environment and not builtin_covers(builtin, environment):
             return [_environment_issue(path, environment, "the built-in event table", "builtin")]
+        if chosen:
+            try:
+                compose_journey_table(environment=chosen, builtin=builtin)
+            except EventTableError as exc:
+                return [_incomplete_issue(f"{path}:journey", "the built-in event table", exc)]
         return []
     if catalog is None:
         return [_issue(
@@ -104,6 +121,16 @@ def journey_issues(
         )]
     if environment and environment not in table.environments:
         return [_environment_issue(path, environment, f"{EVENT_TABLE_KIND}:{ref.id}", ref.source)]
+    chosen = environment or table.default_environment()
+    if chosen and builtin is not None:
+        try:
+            compose_journey_table(
+                environment=chosen, builtin=builtin, module=table,
+            )
+        except EventTableError as exc:
+            return [_incomplete_issue(
+                f"{path}:journey.event_table_ref", f"{ref.source}|{ref.id}", exc,
+            )]
     return []
 
 
@@ -115,6 +142,18 @@ def _table_of(record_id: str, record: Mapping[str, Any]) -> EncounterTable | Non
         return EncounterTable.from_entity(payload)
     except EventTableError:
         return None
+
+
+def _incomplete_issue(path: str, table_ref: str, error: Exception) -> dict[str, Any]:
+    return _issue(
+        "journey_table_incomplete", path,
+        expected=f"a d100 fully covered by {table_ref} on top of the built-in common layer",
+        actual=str(error),
+        fix=(
+            "fill the missing rolls, or declare rows for the tier the ruleset's "
+            "common layer does not cover"
+        ),
+    )
 
 
 def _environment_issue(path: str, environment: str, table_ref: str, source: str) -> dict[str, Any]:
