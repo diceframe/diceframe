@@ -257,6 +257,14 @@ def travel_journey_record(event: Mapping[str, Any], prior: Any) -> dict[str, Any
         "halt": None,
         "seen": list(seen_row_ids(prior)),
     }
+    # 一次停走只有一种形状。随机遭遇与预设遭遇都走这里，二者都不再各带
+    # 一份"判定记录"，所以这里没有第二个分支要互斥。
+    halt = validate_halt(
+        event.get("halt"), limit=int(event.get("minutes", 0) or 0), route=event.get("route") or (),
+        transport=event.get("transport"), pace=event.get("pace"),
+        scene_minutes=event["scene_minutes"] if "scene_minutes" in event else None)
+    if halt is not None:
+        journey["halt"] = halt
     # 停点欠下的场景时间。停的那一刻不结算（时钟只走到事发那一分钟），
     # 所以这笔账必须跟着快照活下来，否则读档就再也补不回来。reducer 只记
     # 账、不推进时钟：扣费是组合根的事，重放一条事件不该再动一次钟。
@@ -267,14 +275,6 @@ def travel_journey_record(event: Mapping[str, Any], prior: Any) -> dict[str, Any
         or scene_minutes < 0
     ):
         raise EventBatchError("journey scene minutes are invalid")
-    # 一次停走只有一种形状。随机遭遇与预设遭遇都走这里，二者都不再各带
-    # 一份"判定记录"，所以这里没有第二个分支要互斥。
-    halt = validate_halt(
-        event.get("halt"), limit=int(event.get("minutes", 0) or 0), route=event.get("route") or (),
-        transport=event.get("transport"), pace=event.get("pace"),
-        scene_minutes=scene_minutes if "scene_minutes" in event else None)
-    if halt is not None:
-        journey["halt"] = halt
     if halt is None and scene_minutes:
         # 没有停点就没有场景：一次走到终点的旅程不该欠任何人时间。
         raise EventBatchError("a completed walk cannot owe scene minutes")
