@@ -197,6 +197,10 @@ async def test_automatic_segment_never_uses_the_player_stream() -> None:
     """
 
     instance, runtime = _combat_ready()
+    # Pin the run seed: the player's entropy is fixed, but the stream also keys
+    # on a fresh random run seed. A lucky critical could drop the 18 hp goblin
+    # and end the fight before its turn, leaving nothing for the ladder to run.
+    ruleset_runtime.state(instance).setdefault("dice", {})["seed"] = "0" * 64
     handed_out: list[Any] = []
 
     def factory() -> Any:

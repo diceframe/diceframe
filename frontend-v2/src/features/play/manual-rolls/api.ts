@@ -9,6 +9,8 @@ export function fetchManualRollRequests(gameKey: string) {
 
 export function createManualRollRequest(gameKey: string, body: {
   operation_id: string; run_id: string; formula: string; label: string; purpose: ManualRollPurpose; target?: number | null; comparison?: ManualRollComparison; include_in_ai_context?: boolean; target_uids: string[]; visibility: ManualRollVisibility
+  /** G4：GM 指定的技能/属性检定；`useManualRolls.create` 早已透传，类型补上。 */
+  check?: { ability: string; skill: string; dc: number } | null
 }) {
   return api<{ ok: true; request: ManualRollRequest }>(path(gameKey), { method: 'POST', body: JSON.stringify(body) })
 }

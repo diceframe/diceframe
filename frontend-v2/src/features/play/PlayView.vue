@@ -1389,19 +1389,18 @@ function onPlayKeydown(event: KeyboardEvent) {
       :game-key="game.currentGame.value || ''" :is-gm="game.isGm.value"
       @close="showMap = false"
     />
-    <ScenePanel
-      v-if="showScenePanel"
-      :game-key="game.currentGame.value || ''"
-      :map="game.map.value"
-      :current-scene="game.detail.value?.scene"
-      :is-gm="game.isGm.value"
-      @close="showScenePanel = false"
-      @open-map="showScenePanel = false; openMap()"
+    <ScenePanel v-if="showScenePanel"
+      :game-key="game.currentGame.value || ''" :map="game.map.value"
+      :current-scene="game.detail.value?.scene" :is-gm="game.isGm.value"
+      :scene="rulesetGameplay?.scene ?? null" :scene-version="rulesetGameplay?.state_version ?? 0"
+      :encounter-pending="rulesetGameplay?.encounter_request?.status === 'pending'"
+      :run-id="String(game.detail.value?.run_id || '')" :players="game.players.value"
+      @scene-started="refreshRulesetGameplay(); game.refresh(true)"
+      @scene-requested="game.refresh(true)"
+      @close="showScenePanel = false" @open-map="showScenePanel = false; openMap()"
       @open-background="showScenePanel = false; openMapBackgroundEditor()"
-      @open-board="openBoardScene"
-      @background-saved="refreshMapAfterBackground"
-      @lore-click="onLoreClick"
-    />
+      @open-board="openBoardScene" @background-saved="refreshMapAfterBackground"
+      @lore-click="onLoreClick" />
     <CurrentRoundImageModal
       v-if="game.currentGame.value && game.detail.value"
       :open="showCurrentRoundImage" :game-key="game.currentGame.value" :detail="game.detail.value" :log="game.log.value" :players="game.players.value"
