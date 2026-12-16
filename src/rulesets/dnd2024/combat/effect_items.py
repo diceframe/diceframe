@@ -346,12 +346,6 @@ ORDER_CUNNING = (
     "turns_remaining", "expires_after",
 )
 
-#: 探索里施放的光环类法术：专注归属在末尾，`ends_on` 更后。
-ORDER_EXPLORATION_BUFF = (
-    "type", "target_id", "condition", "duration", "source_actor_id",
-    "concentration_owner", "ends_on",
-)
-
 #: 来源用 `source_feature` 而不是 `feature_id` 的那一族：Brutal Strike、
 #: Open Hand Technique、Reckless Attack 的历史顺序恰好相同，所以共用一张表。
 #: 共用不等于可以抹平——顺序真的不同时仍然各自声明。

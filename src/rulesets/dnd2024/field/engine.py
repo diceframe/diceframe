@@ -39,6 +39,7 @@ from src.rulesets.events import stable_batch_id
 
 from ..character.attunement import AttunementError, canonical_item_ref
 from ..combat.engine import Dnd2024CombatEngine
+from ..combat.invocation_effects import cast_route_refusal
 from ..combat.ongoing_effects import drop_world_clock_conditions
 from ..combat.primitives import CombatIntentError, actor_kind
 from ..combat.reducer_common import canonical_actor_character
@@ -60,6 +61,7 @@ from .expiry import (
     needs_deadline,
     stamp_field_expiry,
 )
+from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
     HOSTILE_ACTION_REQUIRES_COMBAT,
@@ -465,6 +467,43 @@ class Dnd2024FieldMixin:
                 (actor.get("font_slots") or {}).get(str(slot_level), 0) or 0
             ) < 1:
                 raise CombatIntentError("the selected spell slot is not available")
+        actor_id = str(actor["actor_id"])
+        target_ids = _field_target_ids(intent, actor_id)
+        # Same route gate as combat: a free-cast row makes a spell castable,
+        # it is not a licence to pay for it with a slot or reach someone else.
+        refusal = cast_route_refusal(
+            self.features, self._feature_character(actor), actor, slot_level,
+            spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
+            target_ids, actor_id,
+        )
+        if refusal:
+            raise CombatIntentError(refusal)
+        # The revive family is settled out of combat by the field engine too;
+        # an unimplemented form is refused whole before any slot is spent.
+        revive = revive_definition(spell_ref)
+        if revive is not None:
+            if not is_fully_implemented(revive):
+                raise CombatIntentError(UNSUPPORTED_MESSAGE)
+            spell_name = spell_ref.removeprefix("spell:")
+            if len(target_ids) != 1:
+                raise CombatIntentError(f"{spell_name} requires a dead ally")
+            target_id = target_ids[0]
+            if (
+                not target_id.startswith("player:")
+                or target_id.removeprefix("player:") not in instance.players
+            ):
+                raise CombatIntentError(f"{spell_name} requires a dead ally")
+            conditions = self._canonical_for_actor(instance, target_id).get("conditions") or {}
+            if "dead" not in conditions:
+                raise CombatIntentError(f"{spell_name} requires a dead ally")
+            return
+        if isinstance(effect, dict):
+            resist_choices = effect.get("resist_choice")
+            if resist_choices:
+                if intent.get("resist_type") not in resist_choices:
+                    raise CombatIntentError("spell resist_type choice is required")
+            elif intent.get("resist_type") is not None:
+                raise CombatIntentError("this spell does not take a resist_type")
         # A standing field effect cannot borrow a turn boundary to end on.  A
         # turn-only / concentration-only code with no printed length is refused
         # rather than shipped as a permanent buff; instantaneous effects stay
@@ -482,8 +521,6 @@ class Dnd2024FieldMixin:
                 FIELD_ACTION_UNSUPPORTED,
                 "this concentration spell has no world-clock duration out of combat",
             )
-        actor_id = str(actor["actor_id"])
-        target_ids = _field_target_ids(intent, actor_id)
         if effect is None:
             for target_id in target_ids:
                 self._actor_view(instance, combat, target_id)
@@ -591,6 +628,8 @@ class Dnd2024FieldMixin:
                     instance, combat, normalized,
                     clock_offset_minutes=clock_offset_minutes,
                 ))
+            elif revive_definition(spell_ref) is not None:
+                events.extend(self._field_revive_events(instance, combat, normalized))
             else:
                 events.extend(self._spell_events(instance, combat, normalized, rng))
             slot_level = (
@@ -678,6 +717,37 @@ class Dnd2024FieldMixin:
             "spell_ref": spell_ref, "slot_level": slot_level,
             "resolution": "narrative",
         })
+        return events
+
+    def _field_revive_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Settle a revive spell: pay the slot, cast, then revive the target."""
+
+        actor_id = str(intent["actor_id"])
+        spell_ref = str(intent["spell_ref"])
+        spell = self.spells.get(spell_ref)
+        definition = revive_definition(spell_ref)
+        if not isinstance(spell, dict) or definition is None:
+            raise CombatIntentError("spell does not exist in the ruleset")
+        ritual = bool(intent.get("ritual"))
+        slot_level = 0 if ritual else int(intent.get("slot_level", spell["level"]) or 0)
+        target_ids = _field_target_ids(intent, actor_id)
+        events: list[dict[str, Any]] = []
+        if not ritual:
+            caster = spell_caster(self._actor_view(instance, combat, actor_id), spell_ref)
+            events.extend(spell_cost_events(caster, spell, slot_level))
+        cast_event: dict[str, Any] = {
+            "type": "dnd2024.spell.cast", "actor_id": actor_id, "spell_ref": spell_ref,
+            "slot_level": slot_level, "target_ids": target_ids, "context": "field",
+        }
+        if ritual:
+            cast_event["ritual"] = True
+        events.append(cast_event)
+        for target_id in target_ids:
+            canonical = self._canonical_for_actor(instance, target_id)
+            max_hp = int((canonical.get("resources") or {}).get("max_hp", 0) or 0)
+            events.extend(revive_events(target_id, definition, max_hp))
         return events
 
     # -- reducer ----------------------------------------------------------

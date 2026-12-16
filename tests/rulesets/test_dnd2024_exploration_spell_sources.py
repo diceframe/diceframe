@@ -40,9 +40,10 @@ def _intent(instance, spell_ref, slot_level=0, **extra):
     }
 
 
-def _cast(engine, instance, spell_ref, slot_level=0, rolls=()):
+def _cast(engine, instance, spell_ref, slot_level=0, rolls=(), **extra):
     result = engine.resolve_intent(
-        instance, _intent(instance, spell_ref, slot_level), f.SequenceRng(list(rolls))
+        instance, _intent(instance, spell_ref, slot_level, **extra),
+        f.SequenceRng(list(rolls)),
     )
     assert result["ok"], result
     applied = engine.apply_batch(instance, result["event_batch"])
@@ -186,7 +187,7 @@ def test_signature_use_is_shared_with_combat_replay_and_short_rest(runtime):
     assert not engine.validate_intent(
         instance, _intent(instance, spell_ref, target_ids=["enemy:fake"])
     )["ok"]
-    result = _cast(engine, instance, spell_ref)
+    result = _cast(engine, instance, spell_ref, resist_type="fire")
     assert [
         row["free_slot_id"]
         for row in result["events"]
