@@ -27,6 +27,13 @@ from .spatial import (
     _rotated_shape,
 )
 
+#: 会转的形状只有 8 个方向可挑（S0-GEO5 §3 D5）。
+#:
+#: 8 而不是 16 或自由角：相邻档位命中同一批人的情况太多（判定是"多边形 ∩ 足迹的
+#: 正面积"），更细的档位唯一的效果是让"同一局面必选同一边"变脆。需要更细是实测
+#: 之后的事，任务书 §6 记着这条未决。
+AIM_DIRECTIONS: tuple[float, ...] = (0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
+
 # Two apexes count as equally close within this much of one radian (~5.7e-8 deg).
 # It exists so the tie-break is a property of the table: without it the choice at
 # 22.5° flipped with the sign of a rounding error (S0-GEO6 §9.1).

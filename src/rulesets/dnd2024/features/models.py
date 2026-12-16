@@ -1525,6 +1525,11 @@ class CombatCapabilityView:
     requires_hostile_target: bool
     costs: tuple[CapabilityCostView, ...]
     target_kind: str = "none"
+    # Declared reach in feet and what kind of reach it is (S0-GEO14): "feet"
+    # when a distance is declared, "self" for a capability with no target, and
+    # "" when it needs a target but declares no distance of its own.
+    range_ft: int = 0
+    range_kind: str = ""
     # "Needs a target" and "needs a hostile target" are two questions.  A spell
     # repeat may target any creature, so it answers the first without the
     # second; the panel only sends a target id when a target is needed at all.
@@ -1541,6 +1546,8 @@ class CombatCapabilityView:
             "blocked_reason": self.blocked_reason,
             "requires_target": self.requires_target or self.requires_hostile_target,
             "target_kind": self.target_kind,
+            "range_ft": self.range_ft,
+            "range_kind": self.range_kind,
             "costs": [cost.to_dict() for cost in self.costs],
         }
 

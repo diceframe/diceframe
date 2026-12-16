@@ -1655,6 +1655,17 @@ export interface RulesetCapabilityCost {
   maximum: number
 }
 
+/** Derived range projection of one action row (S0-GEO14): cells or actors. */
+export interface RulesetRangeScope extends JsonObject {
+  kind: 'cells' | 'targets'
+  /** Grid cell keys (`x,y`) or a one-dimensional int slice for position targets. */
+  cells?: Array<string | number>
+  targets?: string[]
+  reach_ft: number
+  /** 0 means there is no second range tier. */
+  long_reach_ft: number
+}
+
 export interface RulesetCombatWeapon extends JsonObject {
   id: string
   name?: string
@@ -1670,6 +1681,7 @@ export interface RulesetCombatWeapon extends JsonObject {
   range?: number
   thrown_range?: number
   long_range?: number
+  range_scope?: RulesetRangeScope
 }
 
 export interface RulesetCombatSpell extends JsonObject {
@@ -1678,6 +1690,9 @@ export interface RulesetCombatSpell extends JsonObject {
   level: number
   casting_time: string
   range: number
+  range_kind?: string
+  range_base?: number
+  range_scope?: RulesetRangeScope
   mode: string
   available_slot_levels: number[]
   /** Server-projected ritual admission; slot 0 then means a ritual cast. */
@@ -1806,6 +1821,9 @@ export interface RulesetCombatAction extends JsonObject {
   payload?: RulesetCapabilityPayload
   /** Position-targeted capabilities: how far the origin may be, and (moving an existing zone) how far it may travel. */
   target_kind?: string
+  range_ft?: number
+  range_kind?: string
+  range_scope?: RulesetRangeScope
   origin_limit_ft?: number
   origin_move_limit_ft?: number
   /** True when the capability is only legal while a shape is active. */

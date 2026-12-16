@@ -137,6 +137,7 @@ def views(
     if not usable and not include_unavailable:
         return ()
     spell = spells.get(spell_ref) or {}
+    effect = effects.get(spell_ref.removeprefix("spell:")) or {}
     return (CombatCapabilityView(
         id=capability.id,
         feature_id=capability.feature_id,
@@ -153,6 +154,8 @@ def views(
             current=1 if usable else 0, maximum=1,
         ),),
         target_kind="creature",
+        range_ft=int(effect.get("range") or 0),
+        range_kind=str(effect.get("range_kind") or ""),
     ),)
 
 

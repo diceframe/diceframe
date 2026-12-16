@@ -60,6 +60,8 @@ const placement = computed<PlacementState | null>(() => {
     :selected-cell="moveActive ? grid.selectedCell : null"
     :reachable="grid.reachable"
     :can-move="grid.canMove"
+    :range-cells="grid.rangeCells"
+    :range-gates="grid.rangeGates"
     :labels="labels"
     :floaters="floaters"
     :placement="placement"

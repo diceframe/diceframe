@@ -54,6 +54,7 @@ from .targeting import (
     takes_chosen_targets,
 )
 from .area_settlement import anchored_on_target
+from .range_scope import attach_range_scopes
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
@@ -735,7 +736,7 @@ class CombatAvailabilityMixin:
             actions.append({
                 "type": "combat.end", "label": "End combat", "expected_version": version,
             })
-        return [*communication, *actions]
+        return [*communication, *attach_range_scopes(combat, actor, actions, self.catalog.spell_effects)]
 
     def _hunters_mark_state(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],

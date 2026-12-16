@@ -9,6 +9,7 @@ import { useSceneAssetUrl } from '@/features/tactical-scene/useSceneAssetUrl'
 import { columnLabel, hpBarColor, lightConePath, tokenInitials } from '@/features/tactical-scene/boardVisuals'
 import { builtinPortraits, resolveBuiltinPortrait } from '@/utils/portraits'
 import { useLocale } from '@/composables/useLocale'
+import BoardCellLayer from './BoardCellLayer.vue'
 import GridTerrainLayer from './GridTerrainLayer.vue'
 import {
   gridCellKey, movePriceFt,
@@ -45,6 +46,10 @@ const props = defineProps<{
    * is drawn dashed on purpose: it is a prediction, not a settled fact.
    */
   previewAffected?: string[]
+  /** Range preview cells for the selected action (S0-GEO14); null = no preview. */
+  rangeCells?: Set<string> | null
+  /** Whether the placement layer refuses cells outside `rangeCells`. */
+  rangeGates?: boolean
   /** The table's diagonal rule: the path label shows what the move costs. */
   diagonal?: DiagonalRule
 }>()
@@ -380,61 +385,6 @@ function markPortraitFailed(tokenId: string, url: string) {
   portraitFailed.value.add(`${tokenId}|${url}`)
 }
 
-const reachableCells = computed(() => Array.from(props.reachable).map((key) => {
-  const [x, y] = key.split(',').map(Number)
-  return { key, x: x!, y: y! }
-}))
-
-// ---- area placement layer (S0-GEO4 step 2) -------------------------------
-//
-// Every cell is a target, not just the reachable ones: a fireball may land on
-// empty floor. Cells carry `data-place-cell` rather than `data-cell` so the move
-// picker and this one can never be confused for each other in tests or by a
-// stray selector.
-const placementCells = computed(() => {
-  if (!props.placement?.armed) return []
-  const cells: Array<{ key: string; x: number; y: number }> = []
-  for (let y = 0; y < props.board.height; y += 1) {
-    for (let x = 0; x < props.board.width; x += 1) {
-      cells.push({ key: gridCellKey(x, y), x, y })
-    }
-  }
-  return cells
-})
-const areaCircle = computed(() => {
-  const overlay = props.placement?.overlay
-  return overlay?.kind === 'circle' ? overlay : null
-})
-const areaRect = computed(() => {
-  const overlay = props.placement?.overlay
-  return overlay?.kind === 'rect' ? overlay : null
-})
-const areaPolygon = computed(() => {
-  const overlay = props.placement?.overlay
-  if (overlay?.kind !== 'polygon') return null
-  // `polygon` takes "x,y x,y ..." in the same user units as the other shapes,
-  // which here means cells scaled by CELL.
-  return overlay.points.map(point => `${point.x * CELL},${point.y * CELL}`).join(' ')
-})
-const originMark = computed(() => {
-  const point = props.placement?.origin
-  return point ? { x: point.x * CELL, y: point.y * CELL } : null
-})
-
-function onPlaceClick(e: MouseEvent, cell: GridCell): void {
-  // 平移棋盘后松手会带一个 click（与移动格同一个坑）：那一下是"拖动结束"，
-  // 不是"把球放这儿"。`onCellClick` 用同一段时间窗吞掉它。
-  if (Date.now() - lastDragEnd < 250) return
-  // Shift asks for the grid intersection (`.0`); plain click the cell centre
-  // (`.5`). Which is a placement rule, so the hook applies the offset.
-  emit('pickCell', { x: cell.x, y: cell.y }, e.shiftKey)
-}
-
-function onPlaceEnter(e: KeyboardEvent, cell: GridCell): void {
-  // 与移动格一样可按：Enter 取格心，Shift+Enter 取交点。
-  emit('pickCell', { x: cell.x, y: cell.y }, e.shiftKey)
-}
-
 const walls = computed(() => props.board.walls || [])
 const currentToken = computed(() => props.tokens.find(tok => tok.isCurrent) || null)
 
@@ -485,10 +435,6 @@ const tokenItems = computed(() => props.tokens.map(token => {
     floaters: floatersFor(token.id),
   }
 }))
-
-function cellLabel(cell: GridCell): string {
-  return t('dndGridCell', { x: cell.x, y: cell.y })
-}
 
 // ---- hover state for tactical preview & token info card ----
 const hoveredCell = ref<GridCell | null>(null)
@@ -610,6 +556,13 @@ function onCellClick(cell: GridCell): void {
   if (Date.now() - lastDragEnd < 250) return
   if (!props.canMove || !props.reachable.has(gridCellKey(cell.x, cell.y))) return
   emit('chooseCell', { x: cell.x, y: cell.y })
+}
+
+function onPickCell(cell: GridCell, atIntersection: boolean): void {
+  // 平移棋盘后松手会带一个 click（与移动格同一个坑）：那一下是"拖动结束"，
+  // 不是"把球放这儿"。`onCellClick` 用同一段时间窗吞掉它。
+  if (Date.now() - lastDragEnd < 250) return
+  emit('pickCell', { x: cell.x, y: cell.y }, atIntersection)
 }
 
 function onWheel(e: WheelEvent): void {
@@ -809,35 +762,25 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
           <text v-for="row in coordRows" :key="`gr-${row.label}`" x="7" :y="row.y + 3" text-anchor="middle">{{ row.label }}</text>
         </g>
 
-        <!-- Reachable movement tiles -->
-        <rect
-          v-for="cell in reachableCells"
-          :key="`reach-${cell.key}`"
-          class="grid-cell-reachable"
-          :class="{ selected: selectedCell && selectedCell.x === cell.x && selectedCell.y === cell.y }"
-          :x="cell.x * CELL + 2"
-          :y="cell.y * CELL + 2"
-          :width="CELL - 4"
-          :height="CELL - 4"
-          rx="5"
-          :data-cell="cell.key"
-          :role="canMove ? 'button' : undefined"
-          :tabindex="canMove ? 0 : undefined"
-          :aria-label="cellLabel(cell)"
-          @click="onCellClick(cell)"
-          @keydown.enter="onCellClick(cell)"
-          @pointerenter="hoveredCell = { x: cell.x, y: cell.y }"
-          @pointerleave="hoveredCell = null"
+        <!-- Reachable movement tiles + range preview (S0-GEO14 unified layer) -->
+        <BoardCellLayer
+          kind="move"
+          :cell-size="CELL"
+          :cols="board.width"
+          :rows="board.height"
+          :keys="reachable"
+          :selected="selectedCell"
+          :interactive="canMove"
+          @select="onCellClick"
+          @hover="hoveredCell = $event"
         />
-
-        <rect
-          v-if="selectedCell"
-          class="grid-cell-selected"
-          :x="selectedCell.x * CELL + 1.5"
-          :y="selectedCell.y * CELL + 1.5"
-          :width="CELL - 3"
-          :height="CELL - 3"
-          rx="6"
+        <BoardCellLayer
+          v-if="rangeCells?.size"
+          kind="range"
+          :cell-size="CELL"
+          :cols="board.width"
+          :rows="board.height"
+          :keys="rangeCells"
         />
 
         <!-- Dual-stroke architectural walls -->
@@ -1015,46 +958,16 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
         <!-- Area placement: pick a point, then keep the template on screen.
              Above the tokens so a cast may land on a creature's cell; the tile
              fill is translucent so the tokens under it stay readable. -->
-        <g v-if="placement" class="grid-placement" data-testid="grid-placement-layer">
-          <rect
-            v-for="cell in placementCells"
-            :key="`place-${cell.key}`"
-            class="grid-placement-cell"
-            :x="cell.x * CELL"
-            :y="cell.y * CELL"
-            :width="CELL"
-            :height="CELL"
-            :data-place-cell="cell.key"
-            :aria-label="cellLabel(cell)"
-            role="button"
-            tabindex="0"
-            @click="onPlaceClick($event, cell)"
-            @keydown.enter="onPlaceEnter($event, cell)"
-          />
-          <g class="grid-placement-area" pointer-events="none">
-            <circle
-              v-if="areaCircle"
-              :cx="areaCircle.cx * CELL"
-              :cy="areaCircle.cy * CELL"
-              :r="areaCircle.r * CELL"
-            />
-            <rect
-              v-else-if="areaRect"
-              :x="areaRect.x * CELL"
-              :y="areaRect.y * CELL"
-              :width="areaRect.w * CELL"
-              :height="areaRect.h * CELL"
-            />
-            <polygon v-else-if="areaPolygon" :points="areaPolygon" />
-          </g>
-          <g v-if="originMark" class="grid-placement-origin" pointer-events="none">
-            <circle :cx="originMark.x" :cy="originMark.y" r="5" />
-            <path
-              :d="`M${originMark.x - 9} ${originMark.y}H${originMark.x + 9}`
-                + ` M${originMark.x} ${originMark.y - 9}V${originMark.y + 9}`"
-            />
-          </g>
-        </g>
+        <BoardCellLayer
+          v-if="placement"
+          kind="place"
+          :cell-size="CELL"
+          :cols="board.width"
+          :rows="board.height"
+          :placement="placement"
+          :allowed="rangeGates ? (rangeCells ?? null) : null"
+          @pick="onPickCell"
+        />
       </svg>
 
       <!-- Floating glass camera toolbar -->
@@ -1131,59 +1044,6 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
   stroke: rgba(8, 12, 18, .85);
   stroke-width: 2px;
 }
-
-.grid-cell-reachable {
-  fill: rgba(228, 183, 94, .18);
-  stroke: rgba(240, 216, 160, .44);
-  stroke-width: 1;
-  cursor: pointer;
-  transition: fill .14s ease, stroke .14s ease;
-}
-.grid-cell-reachable:hover {
-  fill: rgba(228, 183, 94, .36);
-  stroke: rgba(245, 222, 168, .85);
-}
-.grid-cell-reachable.selected {
-  fill: rgba(228, 183, 94, .46);
-  stroke: #f5d896;
-}
-.grid-cell-selected {
-  fill: none;
-  stroke: #f5d896;
-  stroke-width: 2.2;
-  pointer-events: none;
-}
-
-/* Area placement (S0-GEO4 step 2): the tile under the pointer is where the
-   template would sit, so the whole board is a target while the picker is armed. */
-.grid-placement-cell {
-  fill: transparent;
-  cursor: crosshair;
-}
-.grid-placement-cell:hover {
-  fill: rgba(228, 183, 94, .16);
-}
-/* 三种覆盖形状共用一套样式：漏掉 polygon 时它按 SVG 默认渲染成不透明纯黑，
-   并且压在棋子上面（会转的区域——锥、线、贴面立方——画的就是 polygon）。 */
-.grid-placement-area circle,
-.grid-placement-area rect,
-.grid-placement-area polygon {
-  fill: rgba(238, 142, 52, .2);
-  stroke: #f0b45e;
-  stroke-width: 2;
-  stroke-dasharray: 7 5;
-}
-.grid-placement-origin circle {
-  fill: #f5d896;
-  stroke: #201406;
-  stroke-width: 2;
-}
-.grid-placement-origin path {
-  stroke: #f5d896;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-}
-
 
 .grid-wall-casing {
   stroke: rgba(4, 7, 12, .85);
@@ -1488,7 +1348,7 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .grid-token, .grid-cell-reachable, .grid-token-hp { transition: none; }
+  .grid-token, .grid-token-hp { transition: none; }
   .grid-token-current-aura, .grid-floater { animation: none; }
 }
 /* S0-GEO2：真实受区域影响的单位（服务器按单位层判定算好）。 */

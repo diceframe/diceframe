@@ -476,4 +476,55 @@ describe('D&D 2024 grid combat panel', () => {
     expect(payload.target_ids).toBeUndefined()
     wrapper.unmount()
   })
+
+  // ---- S0-GEO14: the server's range scope lights the cells and gates clicks --
+
+  it('gates point placement by the declared range scope', async () => {
+    const ranged = {
+      ...FIREBALL,
+      range_scope: { kind: 'cells', cells: ['0,0', '1,0', '4,4'], reach_ft: 60, long_reach_ft: 0 },
+    }
+    const wrapper = await mountPanel(gridResponse(true, [ranged]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+
+    // 范围画在板上，格子来自服务端，不由前端按尺寸/形状重算。
+    expect(
+      wrapper.findAll('[data-range-cell]').map(cell => cell.attributes('data-range-cell')).sort(),
+    ).toEqual(['0,0', '1,0', '4,4'])
+
+    // 射程外：灰掉，点了也不落点。
+    const far = wrapper.get('[data-place-cell="9,9"]')
+    expect(far.classes()).toContain('grid-placement-cell-disabled')
+    await far.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="combat-spell-origin"]').exists()).toBe(false)
+
+    // 射程内照常落点。
+    await wrapper.get('[data-place-cell="4,4"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="combat-spell-origin"]').text()).toContain('4.5')
+    wrapper.unmount()
+  })
+
+  it('never gates a turned area by its range scope', async () => {
+    const ranged = {
+      ...CONE,
+      range_scope: { kind: 'cells', cells: ['2,0'], reach_ft: 15, long_reach_ft: 0 },
+    }
+    const wrapper = await mountPanel(gridResponse(true, [ranged]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+
+    // 转向形状点的是朝向，不是落点：整块板都是方向选择器，不能被射程格锁死。
+    expect(wrapper.findAll('[data-range-cell]')).toHaveLength(1)
+    expect(wrapper.get('[data-place-cell="9,9"]').classes()).not.toContain('grid-placement-cell-disabled')
+    expect(wrapper.findAll('.grid-placement-cell-disabled')).toHaveLength(0)
+
+    await wrapper.get('[data-place-cell="3,0"]').trigger('click')
+    await settlePreview()
+    expect(wrapper.findAll('.grid-placement-area polygon')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="combat-spell-origin"]').text()).toContain('Aim')
+    wrapper.unmount()
+  })
 })

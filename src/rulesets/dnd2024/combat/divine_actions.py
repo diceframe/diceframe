@@ -11,6 +11,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from ..character.builder import ability_modifier
+from ..features.capability_range import capability_range_lookup
 from ..features.resources import resource_state
 from .action_adapter import formula_node_from_dice_formula, maximize_dice_nodes, roll_damage_node
 from .effect_items import (
@@ -57,7 +58,7 @@ class CombatDivineActionsMixin:
         _last_hostile_defeated: Callable[[dict[str, Any], dict[str, Any], int], bool]
 
     def _capability_range(
-        self, actor: dict[str, Any], capability: Any, key: str, default: int,
+        self, actor: dict[str, Any], capability: Any,
     ) -> int:
         """The declared reach of one capability, in feet.
 
@@ -65,13 +66,17 @@ class CombatDivineActionsMixin:
         client that sends a friendlier number must not be able to widen it.
         The declaring feature is read (not the capability id) because the
         Channel Divinity options are capabilities *of* one feature, and their
-        numbers live in that feature's parameters under a prefixed key.
+        numbers live in that feature's parameters under a prefixed key.  The
+        key and default come from the shared capability-range table so the
+        projection and every settlement read the same number.
         """
 
-        range_ft = self.features.feature_value(
-            self._feature_character(actor), capability.feature_id, key, default,
+        return capability_range_lookup(
+            str(capability.id),
+            lambda key, default: self.features.feature_value(
+                self._feature_character(actor), capability.feature_id, key, default,
+            ),
         )
-        return int(range_ft) if isinstance(range_ft, int) and range_ft > 0 else default
 
     def _validate_divine_spark(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
@@ -89,7 +94,7 @@ class CombatDivineActionsMixin:
             raise CombatIntentError("Divine Spark targets a living creature")
         self._require_range(
             combat, str(actor["actor_id"]), target_id,
-            self._capability_range(actor, capability, "spark_target_range_ft", 30),
+            self._capability_range(actor, capability),
         )
         mode = str(intent.get("spark_mode") or "")
         if mode not in {"heal", "damage"}:
@@ -123,7 +128,7 @@ class CombatDivineActionsMixin:
         targets = [str(item) for item in raw]
         if len(set(targets)) != len(targets):
             raise CombatIntentError("Turn Undead targets must not repeat")
-        limit = self._capability_range(actor, capability, "turn_target_range_ft", 30)
+        limit = self._capability_range(actor, capability)
         for target_id in targets:
             target = self._actor_view(instance, combat, target_id)
             if target["hp"] <= 0:
@@ -172,7 +177,7 @@ class CombatDivineActionsMixin:
             raise CombatIntentError(
                 f"Abjure Foes must target exactly {count} creatures"
             )
-        limit = self._capability_range(actor, capability, "target_range_ft", 60)
+        limit = self._capability_range(actor, capability)
         for target_id in targets:
             if target_id == str(actor["actor_id"]):
                 raise CombatIntentError("Abjure Foes cannot target yourself")
@@ -204,7 +209,7 @@ class CombatDivineActionsMixin:
         state = self.features.class_state(character)
         level = int(state[1]) if state else 0
         budget = int(per_level or 5) * level
-        limit = self._capability_range(actor, capability, "target_range_ft", 30)
+        limit = self._capability_range(actor, capability)
         seen: set[str] = set()
         total = 0
         for row in rows:
@@ -282,7 +287,7 @@ class CombatDivineActionsMixin:
             raise CombatIntentError("Lay On Hands cannot restore a dead creature")
         self._require_range(
             combat, str(actor["actor_id"]), target_id,
-            self._capability_range(actor, capability, "target_range_ft", 5),
+            self._capability_range(actor, capability),
         )
         amount = intent.get("healing_amount", 0)
         if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
