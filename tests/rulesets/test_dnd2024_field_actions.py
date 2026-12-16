@@ -311,6 +311,34 @@ def test_lay_on_hands_spends_only_the_declared_pool(bundle, sheets) -> None:
     assert not _of_type(events, "dnd2024.action.spent")
 
 
+def test_a_creature_target_capability_requires_a_named_target(bundle, sheets) -> None:
+    """The shared gate refuses a creature-target capability with no target."""
+
+    engine, instance = _setup(bundle, sheets["paladin5"])
+    intent = _intent(
+        instance, "class_capability", capability_id="lay_on_hands",
+        healing_amount=7,
+    )
+    refusal = engine.validate_intent(instance, intent)
+    assert refusal == {
+        "ok": False,
+        "code": "INVALID_INTENT",
+        "error": "this capability requires a creature target",
+    }
+
+
+def test_a_creature_target_capability_rejects_an_unknown_actor(bundle, sheets) -> None:
+    engine, instance = _setup(bundle, sheets["paladin5"])
+    intent = _intent(
+        instance, "class_capability", capability_id="lay_on_hands",
+        target_id="player:nobody", healing_amount=7,
+    )
+    refusal = engine.validate_intent(instance, intent)
+    assert refusal["ok"] is False
+    assert refusal["code"] == "INVALID_INTENT"
+    assert "player actor does not exist" in refusal["error"]
+
+
 def test_healing_spell_targets_an_ally_and_spends_a_slot(bundle, sheets) -> None:
     engine, instance = _setup(
         bundle, sheets["cleric5"], others={"ally": sheets["fighter2"]},
