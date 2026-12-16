@@ -58,7 +58,7 @@ from src.rulesets.dnd2024.content.provider import (
     adventure_local_records,
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
-from src.rulesets.dnd2024.encounters import EncounterPricing, scene_card
+from src.rulesets.dnd2024.encounters import EncounterPricing, scene_card, scene_narrative_context
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
@@ -1810,13 +1810,13 @@ class Dnd2024Runtime:
         director = self.director_proposal(instance, gameplay.get("campaign"))
         event_ledger = ruleset_runtime.read_event_ledger(instance)
         state["ruleset_authority"] = {
-            "runtime_id": self.runtime_id,
-            "state_version": gameplay["state_version"],
+            "runtime_id": self.runtime_id, "state_version": gameplay["state_version"],
             "combat": gameplay["combat"],
             "campaign": gameplay["campaign"],
             "latest_event_batch": deepcopy(event_ledger[-1]) if event_ledger else None,
             "director": director,
             "policy": "Narrate resolved events only; never invent or mutate mechanics.",
+            **scene_narrative_context(gameplay.get("scene"), ruleset_runtime.read_state(instance), instance),
         }
         return state
 

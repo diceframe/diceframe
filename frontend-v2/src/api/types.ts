@@ -1930,6 +1930,8 @@ export interface RulesetGameplayScene {
   remaining_minutes: number
   destination: string
   edge?: { from?: string; to?: string; walked_miles?: number; walked_minutes?: number } | null
+  /** 玩家视图的高危世界内预警（S10 片 ④）：只有可观察线索，无元数值；普通场景无此键。 */
+  warning?: { cues: Array<{ name: string; count: number }> }
   /** GM-only：staged 阵容的标题（“2 × Wolf”）。 */
   title?: string
   roster?: RulesetSceneRosterLine[]

@@ -338,4 +338,22 @@ describe('SceneCard', () => {
     expect(wrapper.text()).toContain('检定请求已发出')
     expect(wrapper.emitted('requested')).toBeTruthy()
   })
+
+  it('高危玩家视图显示世界内预警，普通场景不带预警', () => {
+    const warned = mountCard({
+      scene: {
+        ...playerScene(),
+        present: [{ creature_id: 'wolf', count: 6, name: 'Wolf' }],
+        warning: { cues: [{ name: 'Wolf', count: 6 }] },
+      },
+      isGm: false,
+    })
+    expect(warned.get('[data-testid="scene-card-warning"]').attributes('role')).toBe('note')
+    expect(warned.get('[data-testid="scene-card-warning"]').text()).toContain('6 × Wolf')
+    expect(warned.text()).not.toContain('XP')
+    expect(warned.find('[data-testid="scene-card-difficulty"]').exists()).toBe(false)
+
+    const ordinary = mountCard({ scene: playerScene(), isGm: false })
+    expect(ordinary.find('[data-testid="scene-card-warning"]').exists()).toBe(false)
+  })
 })

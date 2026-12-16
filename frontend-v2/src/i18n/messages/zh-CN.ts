@@ -1281,6 +1281,7 @@ export const zhCN = {
   travelMarkerSafe: '安全地点',
   travelFailed: '无法提交申请。',
   sceneCardTitle: '场景',
+  sceneCardWarning: '眼前的阵势远非寻常：{names}。它们看上去有备而来，硬拼恐怕凶多吉少。',
   sceneCardPresent: '在场者',
   sceneCardAt: '停驻',
   sceneCardRemaining: '剩余路程',

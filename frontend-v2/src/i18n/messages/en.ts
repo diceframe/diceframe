@@ -1281,6 +1281,7 @@ export const en = {
   travelMarkerSafe: 'Safe haven',
   travelFailed: 'The journey could not be requested.',
   sceneCardTitle: 'Scene',
+  sceneCardWarning: 'This is no ordinary sight: {names}. They look ready for trouble; a straight fight would go badly.',
   sceneCardPresent: 'Present',
   sceneCardAt: 'Stopped at',
   sceneCardRemaining: 'Road left',
