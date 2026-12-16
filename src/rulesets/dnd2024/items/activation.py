@@ -392,7 +392,7 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
     if unknown:
         raise ItemActivationError(f"unknown activation.effect field: {unknown[0]}")
     mode = effect.get("mode")
-    if mode not in ACTIVATION_EFFECT_MODES:
+    if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
             "activation.effect.mode must be healing, temp_hp or resistance"
         )
@@ -414,7 +414,7 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
         from ..combat.catalog import DAMAGE_TYPES
 
         damage_type = effect.get("resistance")
-        if damage_type not in DAMAGE_TYPES:
+        if not isinstance(damage_type, str) or damage_type not in DAMAGE_TYPES:
             raise ItemActivationError(
                 "activation.effect.resistance must be a damage type"
             )

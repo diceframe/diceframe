@@ -25,9 +25,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
 )
 from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
-    attuned_instances,
     canonical_item_ref,
-    item_requires_attunement,
 )
 from src.rulesets.dnd2024.character.item_targets import (
     ItemTargetError,
@@ -46,7 +44,6 @@ from src.rulesets.dnd2024.combat.action_adapter import (
     roll_damage_node,
     spell_formula_node,
 )
-from src.rulesets.dnd2024.combat.activation_effects import activation_effect_events
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available
@@ -57,19 +54,10 @@ from src.rulesets.dnd2024.combat.ongoing_effects import (
 )
 from src.rulesets.dnd2024.field.eligibility import field_action_eligible
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
-from src.rulesets.dnd2024.items.activation import (
-    ItemActivationError,
-    validate_activation_declaration,
-    validate_consumable_declaration,
-)
 from src.rulesets.dnd2024.items.charges import (
     ChargesError,
-    charges_of,
-    charge_waiver_roll,
-    destroy_check_events,
     spend_charges,
     validate_charges_declaration,
-    validate_destroy_declaration,
 )
 from src.rulesets.dnd2024.exploration.character_events import apply_character_state
 from src.rulesets.dnd2024.items.worn import spell_numbers_of

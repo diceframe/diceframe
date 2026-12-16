@@ -14,8 +14,9 @@ those is how the two paths diverged in the first place.
 Modes are dispatched through the ``_MODE_BUILDERS`` table rather than a chain of
 comparisons: the mode-name ratchet counts ``effect["mode"] == "..."`` as a new
 dispatch point that bypasses a table, and an item's effect family is exactly such
-a table (one builder per declared mode).  An unknown mode still falls back to
-healing, which is what the load-time closed-set check leaves reachable.
+a table (one builder per declared mode).  An unknown mode is refused here as
+well as at load time: falling back to healing would turn an unrecognised effect
+into a free heal if a declaration ever reached the factory unvalidated.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..items.activation import (
+    ItemActivationError,
     build_item_healing_event,
     build_item_resistance_event,
     build_item_temp_hp_event,
@@ -117,7 +119,10 @@ def activation_effect_events(
     """
 
     effect = declaration["effect"]
-    builder = _MODE_BUILDERS.get(str(effect["mode"]), _build_healing_events)
+    mode = str(effect.get("mode") or "")
+    builder = _MODE_BUILDERS.get(mode)
+    if builder is None:
+        raise ItemActivationError(f"unknown activation.effect.mode: {mode!r}")
     return builder(
         effect, item_ref, target_id, source_actor_id, target, rng, now_minute,
     )

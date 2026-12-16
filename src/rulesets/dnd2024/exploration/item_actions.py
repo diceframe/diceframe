@@ -175,7 +175,10 @@ def validate_item_activation(
         raise ExplorationIntentError(
             "this item has no exploration-safe activation effect"
         )
-    target_id = str(intent.get("target_id") or actor_id)
+    raw_target = intent.get("target_id")
+    if raw_target is not None and not isinstance(raw_target, str):
+        raise ExplorationIntentError("target_id must be a string")
+    target_id = str(raw_target or actor_id)
     if declaration["target"] == "self" and target_id != actor_id:
         raise ExplorationIntentError("this item can only target its user")
     # 顺序有意义：先确认目标是队伍成员，再看它是不是死的。反过来的话，

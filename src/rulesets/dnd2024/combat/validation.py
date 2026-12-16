@@ -1633,7 +1633,10 @@ class CombatValidationMixin(
                 raise CombatIntentError("not enough charges")
         elif charge_cost is not None:
             raise CombatIntentError("item has no charges")
-        target_id = str(intent.get("target_id") or actor["actor_id"])
+        raw_target = intent.get("target_id")
+        if raw_target is not None and not isinstance(raw_target, str):
+            raise CombatIntentError("target_id must be a string")
+        target_id = str(raw_target or actor["actor_id"])
         if declaration["target"] == "self" and target_id != actor["actor_id"]:
             raise CombatIntentError("this item can only target its user")
         target = self._actor_view(instance, combat, target_id)
