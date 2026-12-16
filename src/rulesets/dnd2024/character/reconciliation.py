@@ -49,6 +49,33 @@ logger = logging.getLogger("trpg")
 
 _MAX_OPERATION_LOG = 32
 
+
+class _FailClosedProjection(Exception):
+    """Internal signal: required rule inputs are missing; undo and return None."""
+
+
+def _restore_mapping_snapshot(
+    target: dict[str, Any], snapshot: Mapping[str, Any],
+) -> None:
+    """Restore ``target`` to ``snapshot`` in place.
+
+    Nested dicts and lists are restored through the existing objects so a
+    caller holding a reference (``canonical = sheet["ruleset_character"]``)
+    still sees the restored value.
+    """
+
+    for key in list(target.keys()):
+        if key not in snapshot:
+            target.pop(key, None)
+    for key, value in snapshot.items():
+        current = target.get(key)
+        if isinstance(current, dict) and isinstance(value, Mapping):
+            _restore_mapping_snapshot(current, value)
+        elif isinstance(current, list) and isinstance(value, list):
+            current[:] = deepcopy(value)
+        else:
+            target[key] = deepcopy(value)
+
 # 参与 canonical 装备投影的物品类型。其余（消耗品、工具包、箭矢…）留在 live
 # inventory，不进入规则投影。
 _PROJECTED_ITEM_TYPES = frozenset({
@@ -622,11 +649,32 @@ class Dnd2024CharacterStateReconciler:
     ) -> dict[str, Any] | None:
         """Re-derive the projection from ``sheet``; return a summary or ``None``.
 
-        ``None`` means the projection was already current and the sheet was not
-        touched.  ``changed_domains`` is only a hint about which live facts
-        moved; the authoritative values are re-read from the sheet here.
+        ``None`` means the projection was already current (or could not be
+        derived because required rule inputs are missing) and the sheet is
+        untouched.  An exception -- an ambiguous legacy migration above all --
+        also leaves the sheet exactly as it was before the call.
+
+        ``changed_domains`` is only a hint about which live facts moved; the
+        authoritative values are re-read from the sheet here.
         """
 
+        if not isinstance(sheet, dict) or not isinstance(
+            sheet.get("ruleset_character"), dict,
+        ):
+            return None
+        snapshot = deepcopy(sheet)
+        try:
+            return self._reconcile_projection(sheet, changed_domains)
+        except _FailClosedProjection:
+            _restore_mapping_snapshot(sheet, snapshot)
+            return None
+        except Exception:
+            _restore_mapping_snapshot(sheet, snapshot)
+            raise
+
+    def _reconcile_projection(
+        self, sheet: dict[str, Any], changed_domains: frozenset[str] = frozenset(),
+    ) -> dict[str, Any] | None:
         canonical = sheet.get("ruleset_character")
         if not isinstance(canonical, dict):
             return None
@@ -651,6 +699,14 @@ class Dnd2024CharacterStateReconciler:
         split_instance_scoped_stacks(sheet, self.bundle)
         owned_after = owned_item_instances(sheet, canonical)
         items = self._project_equipped_items(equipment, warnings)
+        canonical_equipment = canonical.setdefault("equipment", {})
+        original_items = canonical_equipment.get("items")
+        previous_items = deepcopy(original_items)
+        # Feature prerequisites (Unarmored Movement / Unarmored Defense) read
+        # canonical equipment through ``equipment.items`` first, so the new
+        # projection must be visible before deriving the rules.  Any failure
+        # below restores the snapshot taken in ``reconcile``.
+        canonical_equipment["items"] = items
         migrated_state = migrate_legacy_item_state(
             canonical, owned_after, items, prune_unknown_instances=True,
         )
@@ -665,7 +721,7 @@ class Dnd2024CharacterStateReconciler:
         if rules is None:
             for warning in warnings:
                 logger.warning("D&D2024 装备投影告警: %s", warning)
-            return None
+            raise _FailClosedProjection
         armor_training = rules["armor_training"]
         armor_class = rules["armor_class"]
         attuned = rules["attuned_refs"]
@@ -708,9 +764,7 @@ class Dnd2024CharacterStateReconciler:
             )
         features = Dnd2024ClassFeatureResolver(self.bundle)
 
-        canonical_equipment = canonical.setdefault("equipment", {})
         previous_item_state = deepcopy(canonical_equipment.get("item_state"))
-        previous_items = deepcopy(canonical_equipment.get("items"))
         # 零数量只是历史行，不属于持有；只为 qty == 1 的实例初始化充能。
         held_pairs = [
             (str(entry["instance_id"]), str(entry["item_ref"]))
@@ -781,6 +835,7 @@ class Dnd2024CharacterStateReconciler:
             and not ended_bindings
             and not ended_pact_weapon
         ):
+            canonical_equipment["items"] = original_items
             return None
 
         canonical_equipment["item_refs"] = item_refs
@@ -868,11 +923,28 @@ class Dnd2024CharacterStateReconciler:
         Only the canonical projection is written -- no sheet mirror, revision
         or operation log exists on that record.  Missing abilities or armor
         proficiencies leave it untouched (fail closed) instead of assuming
-        training.
+        training, and an ambiguous legacy migration writes nothing at all.
         """
 
+        if not isinstance(canonical, dict):
+            return None
+        snapshot = deepcopy(canonical)
+        try:
+            return self._reconcile_canonical_projection(canonical)
+        except _FailClosedProjection:
+            _restore_mapping_snapshot(canonical, snapshot)
+            return None
+        except Exception:
+            _restore_mapping_snapshot(canonical, snapshot)
+            raise
+
+    def _reconcile_canonical_projection(
+        self, canonical: dict[str, Any],
+    ) -> dict[str, Any] | None:
         equipment = canonical.setdefault("equipment", {})
         item_refs = list(equipment.get("item_refs") or [])
+        previous_items = deepcopy(equipment.get("items"))
+        previous_item_state = deepcopy(equipment.get("item_state"))
         existing_items = equipment.get("items")
         existing = [
             dict(entry) for entry in existing_items
@@ -908,13 +980,24 @@ class Dnd2024CharacterStateReconciler:
                     "slot": "",
                 }
             items.append(item)
-        equipment["items"] = items
-        owned = owned_item_instances(canonical, canonical)
+        # 先算出 owned 供迁移计划使用；items 在迁移计划成功后才写回，任何失败
+        # 由 ``reconcile_canonical`` 的快照回滚。
+        owned = [
+            {
+                "instance_id": str(entry["instance_id"]),
+                "item_ref": str(entry["item_ref"]),
+                "qty": 1,
+                "container": "canonical",
+            }
+            for entry in items
+        ]
         migrated_state = migrate_legacy_item_state(
             canonical, owned, items, prune_unknown_instances=True,
         )
-        previous_item_state = deepcopy(equipment.get("item_state"))
-        previous_items = deepcopy(equipment.get("items"))
+        # Feature prerequisites read ``equipment.items`` first: expose the
+        # rebuilt projection before deriving rules.  ``reconcile_canonical``
+        # restores its snapshot if anything below fails.
+        equipment["items"] = items
         initialize_item_state(
             canonical, self.bundle,
             [
@@ -927,7 +1010,7 @@ class Dnd2024CharacterStateReconciler:
         for warning in warnings:
             logger.warning("D&D2024 装备投影告警: %s", warning)
         if rules is None:
-            return None
+            raise _FailClosedProjection
         armor_training = rules["armor_training"]
         armor_class = rules["armor_class"]
         attuned = rules["attuned_refs"]
@@ -998,6 +1081,11 @@ class Dnd2024CharacterStateReconciler:
             and derived.get("attunement_pending") == pending
             and equipment.get("item_state") == previous_item_state
         ):
+            equipment["items"] = (
+                existing_items if isinstance(existing_items, list) else None
+            )
+            if equipment.get("items") is None:
+                equipment.pop("items", None)
             return None
         canonical["attunement"] = {"refs": attuned_target_list}
         equipment["items"] = items

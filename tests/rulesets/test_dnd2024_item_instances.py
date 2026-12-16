@@ -344,12 +344,14 @@ def test_ambiguous_legacy_state_fails_closed_without_partial_write(
         "name": WAND, "item_ref": WAND, "type": "gear", "slot": "hand", "qty": 1,
     })
 
+    before = deepcopy(sheet)
     with pytest.raises(ItemInstanceMigrationError, match="cannot migrate"):
         _reconciler(runtime).reconcile(sheet, frozenset({"equipment"}))
 
-    # 整个迁移计划在写入前被拒：唯一能迁移的 item_state 也保持旧键。
+    # 整个迁移计划在写入前被拒：canonical 与 live sheet（补号/标注）逐字段不动。
     assert canonical["equipment"]["item_state"] == {WAND: {"charges": {"current": 2}}}
     assert canonical["attunement"] == {"refs": [AMULET]}
+    assert sheet == before
 
 
 def test_ambiguous_legacy_item_state_fails_closed(runtime: Dnd2024Runtime) -> None:
@@ -363,9 +365,100 @@ def test_ambiguous_legacy_item_state_fails_closed(runtime: Dnd2024Runtime) -> No
     canonical = sheet["ruleset_character"]
     canonical["equipment"]["item_state"] = {WAND: {"charges": {"current": 1}}}
 
+    before = deepcopy(sheet)
     with pytest.raises(ItemInstanceMigrationError, match="item_state"):
         _reconciler(runtime).reconcile(sheet, frozenset({"equipment"}))
     assert canonical["equipment"]["item_state"] == {WAND: {"charges": {"current": 1}}}
+    assert sheet == before
+
+
+def test_live_reconcile_missing_rule_inputs_leaves_sheet_untouched(
+    runtime: Dnd2024Runtime,
+) -> None:
+    _install(runtime, _amulet_definition())
+    sheet = _sheet(runtime)
+    _equip_rows(sheet, [AMULET])
+    canonical = sheet["ruleset_character"]
+    canonical["proficiencies"] = {
+        key: value for key, value in canonical["proficiencies"].items()
+        if key != "armor_category_refs"
+    }
+    before = deepcopy(sheet)
+
+    assert _reconciler(runtime).reconcile(sheet, frozenset({"equipment"})) is None
+    assert sheet == before
+
+
+def test_canonical_only_missing_rule_inputs_leaves_canonical_untouched(
+    runtime: Dnd2024Runtime,
+) -> None:
+    canonical = deepcopy(_sheet(runtime)["ruleset_character"])
+    canonical["equipment"] = {"item_refs": [WAND, SWORD]}
+    canonical["proficiencies"] = {
+        key: value for key, value in canonical["proficiencies"].items()
+        if key != "armor_category_refs"
+    }
+    before = deepcopy(canonical)
+
+    assert _reconciler(runtime).reconcile_canonical(canonical) is None
+    assert canonical == before
+
+
+def test_canonical_only_ambiguous_legacy_state_writes_nothing(
+    runtime: Dnd2024Runtime,
+) -> None:
+    canonical = deepcopy(_sheet(runtime)["ruleset_character"])
+    canonical["equipment"] = {
+        "item_refs": [WAND, WAND],
+        "item_state": {WAND: {"charges": {"current": 1}}},
+    }
+    before = deepcopy(canonical)
+
+    with pytest.raises(ItemInstanceMigrationError, match="cannot migrate"):
+        _reconciler(runtime).reconcile_canonical(canonical)
+    assert canonical == before
+
+
+def test_canonical_only_changed_item_refs_reports_a_change(
+    runtime: Dnd2024Runtime,
+) -> None:
+    canonical = deepcopy(_sheet(runtime)["ruleset_character"])
+    canonical["equipment"] = {"item_refs": [SWORD]}
+    reconciler = _reconciler(runtime)
+    assert reconciler.reconcile_canonical(canonical) is not None
+
+    canonical["equipment"]["item_refs"] = ["item:greatsword"]
+    result = reconciler.reconcile_canonical(canonical)
+    assert result is not None
+    assert [entry["item_ref"] for entry in canonical["equipment"]["items"]] == [
+        "item:greatsword",
+    ]
+    assert reconciler.reconcile_canonical(canonical) is None
+
+
+def test_live_reconcile_derives_feature_prerequisites_from_the_new_items(
+    runtime: Dnd2024Runtime,
+) -> None:
+    """Feature gates read equipment.items, so it must be fresh before derivation."""
+
+    from dnd2024_monk_common import monk_sheet
+
+    sheet = monk_sheet(runtime, level=10)
+    species_speed = sheet["ruleset_character"]["derived"]["speed"] - 20
+    assert sheet["ruleset_character"]["derived"]["speed"] == species_speed + 20
+    sheet["equipment"] = [
+        {
+            "name": "Leather Armor", "item_ref": "item:leather_armor",
+            "type": "armor", "slot": "body", "qty": 1,
+        }
+    ]
+    sheet["inventory"] = []
+    reconciler = _reconciler(runtime)
+
+    first = reconciler.reconcile(sheet)
+    assert first is not None
+    assert sheet["ruleset_character"]["derived"]["speed"] == species_speed
+    assert reconciler.reconcile(sheet) is None
 
 
 # --------------------------------------------------------------------------
