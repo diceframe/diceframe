@@ -46,7 +46,11 @@ from ..features.attack_declarations import validate_uses
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
-from ..timeunits import SECONDS_PER_ROUND, casting_time_to_seconds
+from ..timeunits import (
+    SECONDS_PER_ROUND,
+    action_clock_advance_minutes,
+    casting_time_to_seconds,
+)
 from .availability import field_available_intents
 from .eligibility import field_action_eligible
 from .expiry import (
@@ -560,6 +564,7 @@ class Dnd2024FieldMixin:
         }]
         normalized = _field_normalized_intent(intent, actor_id)
         time_cost_seconds = SECONDS_PER_ROUND
+        clock_offset_minutes = 0
         if intent_type == "cast_spell":
             spell_ref = str(normalized.get("spell_ref") or "")
             spell = self.spells.get(spell_ref) or {}
@@ -568,10 +573,14 @@ class Dnd2024FieldMixin:
             if base is None:  # pragma: no cover - validation guards this
                 raise CombatIntentError("casting time cannot be scheduled out of combat")
             time_cost_seconds = base + (RITUAL_SURCHARGE_SECONDS if ritual else 0)
+            # The service advances the world clock by this many minutes in the
+            # same transaction; a deadline runs from when the cast *finishes*.
+            clock_offset_minutes = action_clock_advance_minutes(time_cost_seconds)
             effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
             if effect is None:
                 events.extend(self._field_narrative_events(
                     instance, combat, normalized,
+                    clock_offset_minutes=clock_offset_minutes,
                 ))
             else:
                 events.extend(self._spell_events(instance, combat, normalized, rng))
@@ -579,7 +588,8 @@ class Dnd2024FieldMixin:
                 0 if ritual else int(normalized.get("slot_level", spell["level"]) or 0)
             )
             stamp_field_expiry(
-                events, now_minute=self._logical_minutes(instance),
+                events,
+                now_minute=self._logical_minutes(instance) + clock_offset_minutes,
                 spell_ref=spell_ref, spell=spell, effect=effect,
                 slot_level=slot_level,
             )
@@ -611,6 +621,7 @@ class Dnd2024FieldMixin:
 
     def _field_narrative_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        *, clock_offset_minutes: int = 0,
     ) -> list[dict[str, Any]]:
         """Undeclared utility spells: pay the resource, narrate, keep the clock."""
 
@@ -641,7 +652,9 @@ class Dnd2024FieldMixin:
             minutes = minutes_for_narrative(spell)
             if minutes is None:  # pragma: no cover - validation guards this
                 raise CombatIntentError("concentration has no world-clock duration")
-            started["expires_at_minute"] = self._logical_minutes(instance) + minutes
+            started["expires_at_minute"] = (
+                self._logical_minutes(instance) + int(clock_offset_minutes) + minutes
+            )
             events.append(started)
         cast_event: dict[str, Any] = {
             "type": "dnd2024.spell.cast", "actor_id": actor_id,

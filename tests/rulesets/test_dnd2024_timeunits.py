@@ -23,6 +23,7 @@ from src.rulesets.dnd2024.timeunits import (
     SECONDS_PER_HOUR,
     SECONDS_PER_MINUTE,
     SECONDS_PER_ROUND,
+    action_clock_advance_minutes,
     casting_time_to_seconds,
     duration_code_to_minutes,
     duration_turns,
@@ -172,6 +173,19 @@ def test_ambiguous_or_unknown_casting_time_is_none_not_a_guess(code: str) -> Non
 )
 def test_seconds_to_minutes_ceil(seconds: int, expected: int) -> None:
     assert seconds_to_minutes_ceil(seconds) == expected
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [(0, 0), (6, 0), (59, 0), (60, 1), (61, 2), (119, 2), (600, 10), (606, 11)],
+)
+def test_action_clock_advance_matches_the_transaction_rule(
+    seconds: int, expected: int,
+) -> None:
+    assert action_clock_advance_minutes(seconds) == expected
+    # The shared transaction uses exactly this expression; if one moves the
+    # other must too or deadlines stamped by the engine drift from the clock.
+    assert expected == ((seconds + 59) // 60 if seconds >= 60 else 0)
 
 
 def test_ratio_constants_are_declared_only_in_timeunits() -> None:

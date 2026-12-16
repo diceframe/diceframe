@@ -343,6 +343,50 @@ async def test_an_invalid_duration_is_rejected_before_anything_moves(
 
 
 @pytest.mark.asyncio
+async def test_a_failed_save_rolls_back_the_swept_ruleset_state(
+    professional_context,  # noqa: F811
+) -> None:
+    from dataclasses import replace
+
+    api, instance, _character = professional_context
+    game_config.replace_solo_mode(instance, True)
+    sheet = instance.players["gm"]["character_sheet"]
+    before_clock = _clock(instance)
+    before_state = deepcopy(ruleset_runtime.read_state(instance))
+    before_ledger = deepcopy(ruleset_runtime.read_event_ledger(instance))
+    sheet["ruleset_character"].setdefault("conditions", {})["invisible"] = {
+        "duration": "one_minute",
+        "expires_at_minute": before_clock,
+        "source_actor_id": "player:gm",
+    }
+    before_sheet = deepcopy(instance.players["gm"])
+    seen: dict = {}
+
+    async def _fail_save(target) -> None:
+        seen["ledger"] = deepcopy(ruleset_runtime.read_event_ledger(target))
+        seen["state"] = deepcopy(ruleset_runtime.read_state(target))
+        raise RuntimeError("disk full")
+
+    api._live_ruleset_rest_dependencies = replace(
+        api._live_ruleset_rest_dependencies, save_instance=_fail_save,
+    )
+    with pytest.raises(RuntimeError):
+        await WebAPI.ruleset_rest_submit_live(
+            api, KEY, "gm", _submit_body("short", "solo-save-fail"),
+        )
+
+    assert any(
+        entry.get("intent_type") == "world_clock.expiry"
+        for entry in seen["ledger"]
+    )
+    assert seen["state"] != before_state
+    assert ruleset_runtime.read_state(instance) == before_state
+    assert ruleset_runtime.read_event_ledger(instance) == before_ledger
+    assert instance.players["gm"]["character_sheet"] == before_sheet["character_sheet"]
+    assert _clock(instance) == before_clock
+
+
+@pytest.mark.asyncio
 async def test_a_failed_time_advance_rolls_the_whole_party_back(
     professional_context,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,

@@ -20,6 +20,7 @@ import test_dnd2024_spellbook_items as spellbook
 from dnd2024_monk_common import SequenceRng
 from src.engine import world_state
 from src.engine.game_instance import GameInstance
+from src.engine.world_events import advance_game_time
 from src.engine.modules import ruleset_runtime
 from src.engine.player_control import set_control as set_seat_control
 from src.engine.world_state import clock_to_minutes
@@ -638,6 +639,77 @@ def test_ritual_casting_adds_the_surcharge(bundle, sheets) -> None:
     assert _seconds(resolved) == 6 + RITUAL_SURCHARGE_SECONDS
     _apply(engine, instance, resolved)
     _field_clean(instance)
+
+
+def _holder(instance: GameInstance) -> dict[str, Any]:
+    spellcasting = _canonical(instance).get("spellcasting") or {}
+    holder = spellcasting.get("class")
+    if not isinstance(holder, dict):
+        holder = spellcasting
+    return holder.get("concentration") or {}
+
+
+@pytest.mark.asyncio
+async def test_ten_minute_cast_keeps_concentration_until_ten_minutes_after_it_lands(
+    bundle,
+) -> None:
+    runtime = Dnd2024Runtime()
+    sheet = spellbook._wizard_sheet(runtime, level=9, prepared=True)
+    block = sheet["ruleset_character"]["spellcasting"]["class"]
+    block["prepared_spell_refs"].append("spell:scrying")
+    block["spellbook_refs"].append("spell:scrying")
+    instance = _instance(sheet)
+    before_clock = _clock(instance)
+
+    outcome = await _submit(
+        instance, runtime,
+        _intent(instance, "cast_spell", spell_ref="spell:scrying", slot_level=5,
+                target_ids=["player:gm"]),
+    )
+
+    assert outcome.ok is True, outcome.error
+    assert outcome.result["time_advanced_minutes"] == 10
+    assert _clock(instance) == before_clock + 10
+    # The cast's own ten minutes must not eat the spell's ten-minute duration.
+    assert outcome.result["world_expiry_batches"] == []
+    assert _holder(instance).get("spell_ref") == "spell:scrying"
+    assert _holder(instance).get("expires_at_minute") == before_clock + 10 + 10
+    assert not [
+        event for event in outcome.result["resolved_event_batches"][0]["events"]
+        if event.get("type") == "dnd2024.concentration.ended"
+    ]
+
+    # Nine minutes later it is still running; the tenth minute ends it.
+    advance_game_time(instance, 9)
+    assert runtime.expire_world_clock(instance)["applied"] is False
+    assert _holder(instance).get("spell_ref") == "spell:scrying"
+    advance_game_time(instance, 1)
+    swept = runtime.expire_world_clock(instance)
+    assert swept["applied"] is True
+    ended = _of_type(swept["event_batches"][0]["events"], "dnd2024.concentration.ended")
+    assert any(event.get("reason") == "duration expired" for event in ended)
+    assert not _holder(instance)
+
+
+@pytest.mark.asyncio
+async def test_ritual_concentration_survives_its_own_casting_time(bundle, sheets) -> None:
+    runtime = Dnd2024Runtime()
+    instance = _instance(sheets["wizard1"])
+    before_clock = _clock(instance)
+
+    outcome = await _submit(
+        instance, runtime,
+        _intent(instance, "cast_spell", spell_ref="spell:detect_magic",
+                slot_level=0, ritual=True, target_ids=["player:gm"]),
+    )
+
+    assert outcome.ok is True, outcome.error
+    assert outcome.result["time_cost_seconds"] == 6 + RITUAL_SURCHARGE_SECONDS
+    assert outcome.result["time_advanced_minutes"] == 11
+    assert _clock(instance) == before_clock + 11
+    assert outcome.result["world_expiry_batches"] == []
+    assert _holder(instance).get("spell_ref") == "spell:detect_magic"
+    assert _holder(instance).get("expires_at_minute") == before_clock + 11 + 10
 
 
 @pytest.mark.asyncio

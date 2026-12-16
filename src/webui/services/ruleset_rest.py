@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.engine import module_hooks
 from src.engine.modules import game_config
-from src.engine.staged_transaction import StagedGameTransaction
+from src.engine.staged_transaction import StagedGameTransaction, fork_domain_state
 from src.engine.modules import ruleset_runtime
 from src.engine.world_events import advance_game_time
 from src.engine.world_state import clock_to_minutes, world_clock
@@ -491,22 +491,22 @@ async def _resolve_live_authority(
         ruleset_runtime.require_binding(instance, runtime.runtime_id)
     except ruleset_runtime.RulesetBindingError as exc:
         return _failure(exc.code, str(exc))
-    before_player = deepcopy(instance.players[user_id])
-    before_world = deepcopy(getattr(instance, "world_state", None))
+    # 推钟后的到期扫描经 apply_event_batch 写 ruleset_runtime 的 state 与事件
+    # 账本，advance_adventure_world 还会写 adventure 模块槽；失败回滚必须覆盖
+    # 整个持久化域，否则会留下「角色回来了但规则状态已推进」的半结算。
+    before_domain = fork_domain_state(instance)
     instance.set_character_sheet(user_id, updated)
     if advance_time:
         # 单人局没有第二个人可以裁决，玩家即 GM：结算与时间推进同一次权威写。
         try:
             _advance_rest_time(dependencies, instance, minutes)
         except Exception as exc:
-            instance.put_player(user_id, before_player)
-            instance.world_state = before_world
+            instance.replace_persisted_state_from(before_domain)
             return _failure("REST_TIME_ADVANCE_FAILED", f"游戏时间推进失败：{exc}"[:200])
     try:
         await dependencies.save_instance(instance)
     except Exception:
-        instance.put_player(user_id, before_player)
-        instance.world_state = before_world
+        instance.replace_persisted_state_from(before_domain)
         raise
     return {
         "ok": True, "rule_id": rule.rule_id, "game_key": game_key,
@@ -864,8 +864,7 @@ async def _settle_party(
 ) -> dict[str, Any]:
     """Resolve every participant, then move the clock, or roll both back."""
 
-    before_players = {uid: deepcopy(instance.players[uid]) for uid in required}
-    before_world = deepcopy(getattr(instance, "world_state", None))
+    before_domain = fork_domain_state(instance)
     results: dict[str, dict[str, Any]] = {}
     for uid in sorted(required):
         item = participants[uid]
@@ -878,9 +877,7 @@ async def _settle_party(
             "operation_id": item.get("operation_id"),
         }, advance_time=False)
         if not result.get("ok"):
-            for restore_uid, player in before_players.items():
-                instance.put_player(restore_uid, player)
-            instance.world_state = before_world
+            instance.replace_persisted_state_from(before_domain)
             session["status"] = "error"
             session["error"] = str(result.get("error") or "队伍休息结算失败")
             _set_rest_session(instance, session)
@@ -891,10 +888,9 @@ async def _settle_party(
         _advance_rest_time(dependencies, instance, minutes)
     except Exception as exc:
         # 角色恢复与时间推进是同一次权威写：时钟走不动就整队回滚，
-        # 不允许出现「人恢复了但时间没走」的半结算。
-        for restore_uid, player in before_players.items():
-            instance.put_player(restore_uid, player)
-        instance.world_state = before_world
+        # 不允许出现「人恢复了但时间没走」的半结算。快照覆盖整个持久化域，
+        # 包括推钟后的到期扫描写进 ruleset_runtime 的 state 与事件账本。
+        instance.replace_persisted_state_from(before_domain)
         session["status"] = "error"
         session["error"] = f"游戏时间推进失败：{exc}"[:200]
         _set_rest_session(instance, session)

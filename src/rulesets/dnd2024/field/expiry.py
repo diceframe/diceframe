@@ -92,12 +92,17 @@ def stamp_field_expiry(
             event_type == "condition.applied"
             and str(event.get("source_spell_ref") or "") == spell_ref
         ):
-            event.setdefault("expires_at_minute", deadline)
+            # Overwrite, never setdefault: the combat stamper rounds short
+            # durations down and measures from the pre-advance clock, while a
+            # field cast is measured from the clock after its casting time and
+            # rounded up.  Keeping the combat value would drop a one-round
+            # buff's deadline or expire a long cast the moment it lands.
+            event["expires_at_minute"] = deadline
         elif (
             event_type == "dnd2024.concentration.started"
             and str(event.get("spell_ref") or "") == spell_ref
         ):
-            event.setdefault("expires_at_minute", deadline)
+            event["expires_at_minute"] = deadline
     return events
 
 

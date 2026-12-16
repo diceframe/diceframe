@@ -176,6 +176,25 @@ def test_clock_advance_removes_conditions_without_combat(bundle, sheets) -> None
     field._field_clean(instance)
 
 
+def test_field_deadline_overrides_a_combat_stamped_one() -> None:
+    from src.rulesets.dnd2024.field.expiry import stamp_field_expiry
+
+    events = [{
+        "type": "condition.applied", "condition": "test:buff",
+        "source_spell_ref": "spell:test",
+        "expires_at_minute": 105,  # combat floor, pre-advance clock
+    }]
+
+    stamp_field_expiry(
+        events, now_minute=110, spell_ref="spell:test",
+        spell={"duration": "1 minute"},
+        effect={"mode": "buff", "condition": "test:buff"},
+        slot_level=0,
+    )
+
+    assert events[0]["expires_at_minute"] == 111
+
+
 def test_a_second_concentration_replaces_the_first(bundle, sheets) -> None:
     engine, instance = field._setup(
         bundle, _prepared(_prepared(sheets["cleric5"], "spell:guidance"),

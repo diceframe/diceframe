@@ -130,11 +130,26 @@ def seconds_to_minutes_ceil(seconds: int) -> int:
     """Minutes needed to cover ``seconds``, rounding up; 0 stays 0.
 
     Callers decide whether a cost crosses the one-minute threshold before
-    advancing the world clock; this only does the division.
+    advancing the world clock (see ``action_clock_advance_minutes``); this
+    only does the division.
     """
 
     value = max(0, int(seconds))
     return (value + SECONDS_PER_MINUTE - 1) // SECONDS_PER_MINUTE if value else 0
+
+
+def action_clock_advance_minutes(seconds: int) -> int:
+    """World-clock minutes an action costing ``seconds`` advances.
+
+    Mirrors the shared transaction rule: below a full minute the world clock
+    does not move; longer actions round up to whole minutes.  Deadlines an
+    action stamps must be measured from the clock *after* that advance --
+    otherwise a one-minute cast whose duration is one minute expires the
+    instant it is cast.
+    """
+
+    value = max(0, int(seconds))
+    return seconds_to_minutes_ceil(value) if value >= SECONDS_PER_MINUTE else 0
 
 
 def casting_time_to_seconds(code: str) -> int | None:
