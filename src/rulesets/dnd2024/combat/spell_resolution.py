@@ -459,18 +459,17 @@ class CombatSpellResolutionMixin:
             str(spell.get("ref") or ""), base,
         )
         if metamagic_plan is not None and metamagic_plan.has("distant_spell"):
-            # Distant Spell：射程 ≥5 尺翻倍；触及变 30 尺。Self 不变——"自己"
-            # 没有可以拉长的距离。
-            text = str(effect.get("range_text") or spell.get("range") or "").lower()
-            if text.startswith("self"):
+            # Distant Spell 只看声明出来的语义（`range_kind`），不读散文：
+            # 射程 ≥5 尺翻倍；触及变 30 尺（Touch 的 `range` 也是 5，不能按
+            # 数值翻倍成 10）；Self 不变——"自己"没有可以拉长的距离。
+            kind = str(effect.get("range_kind") or "")
+            if kind == "self":
                 return base
-            # Touch 在数据里也编码成 range: 5，所以看文本而不是看数值，
-            # 否则 Cure Wounds 会被"翻倍"成 10 尺。
-            if text.startswith("touch"):
+            if kind == "touch":
                 return 30
-            if extended < 5:
-                return 30
-            return extended * 2
+            if kind == "feet":
+                return extended * 2
+            return base
         if self._potent_spellcasting_owner(actor, spell) != "class:druid":
             return extended
         character = self._feature_character(actor)

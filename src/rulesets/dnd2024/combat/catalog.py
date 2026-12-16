@@ -12,7 +12,12 @@ from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
-from .effect_items import EFFECT_PAYLOADS, SPELL_EFFECT_KEYS, validate_effect_item
+from .effect_items import (
+    EFFECT_PAYLOADS,
+    SPELL_EFFECT_KEYS,
+    SPELL_RANGE_KINDS,
+    validate_effect_item,
+)
 from .primitives import ATTACK_KINDS, CombatIntentError
 from .settlement_declarations import (
     NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
@@ -302,6 +307,13 @@ class Dnd2024CombatCatalog:
             # 串味的声明（`healing` 带 `damage`）在这里就被拒，不会走到后面
             # 那些"看起来校验过了"的类型检查。
             _check_mode_shape(effect, spell_id)
+            # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
+            # 不再参与机制判定，缺键不能靠猜默认值补上。
+            range_kind = effect.get("range_kind")
+            if range_kind not in SPELL_RANGE_KINDS:
+                raise CombatCatalogError(
+                    f"combat spell range kind is invalid: {spell_id}"
+                )
             # 后面每一条校验问的都是形状而不是 mode 名：分辨率、窗口、区域
             # 种类各是一格，写错在装载期就报，不会静默落到别的分支。
             shape = shape_of(effect)
@@ -532,6 +544,10 @@ class Dnd2024CombatCatalog:
                 )
             if not 5 <= int(effect.get("range", 0) or 0) <= 600:
                 raise CombatCatalogError(f"combat spell range is invalid: {spell_id}")
+            if range_kind == "touch" and int(effect.get("range", 0) or 0) != 5:
+                raise CombatCatalogError(
+                    f"combat spell touch range must be 5 feet: {spell_id}"
+                )
         states = cls._validated_conditions(raw.get("conditions"))
         # 顶层 ``effects`` 是 bundle 自己保留的字段（实体效果操作数组），
         # 所以状态效应目录用 ``condition_effects``，避免撞名。

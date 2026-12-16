@@ -149,7 +149,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "spell_attack": ModeShape(
         resolution=Resolution.ATTACK,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope", "repeat_targets",
+            "mode", "range", "range_kind", "target_count", "target_scope", "repeat_targets",
             "damage", "damage_type", "damage_type_choice", "half_on_miss",
             "heal_self_fraction", "upcast_damage", "upcast_target_count",
             "condition", "condition_duration", "concentration",
@@ -163,7 +163,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "saving_throw": ModeShape(
         resolution=Resolution.SAVE,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope", "save",
+            "mode", "range", "range_kind", "target_count", "target_scope", "save",
             "damage", "damage_type", "damage_type_choice", "half_on_success",
             "upcast_damage", "upcast_target_count",
             "condition", "condition_duration", "condition_on_success",
@@ -176,7 +176,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "automatic_damage": ModeShape(
         resolution=Resolution.AUTOMATIC,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope",
+            "mode", "range", "range_kind", "target_count", "target_scope",
             "damage", "damage_type", "damage_type_choice",
             "upcast_damage", "upcast_flat", "target_creature_types",
         }),
@@ -186,7 +186,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope",
+            "mode", "range", "range_kind", "target_count", "target_scope",
             "healing", "add_spell_ability", "upcast_healing", "upcast_flat",
         }),
         required=frozenset({"healing"}),
@@ -195,7 +195,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope",
+            "mode", "range", "range_kind", "target_count", "target_scope",
             "temp_hp", "upcast_flat", "upcast_target_count",
         }),
         required=frozenset({"temp_hp"}),
@@ -205,7 +205,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope",
+            "mode", "range", "range_kind", "target_count", "target_scope",
             "condition", "condition_duration", "concentration",
             "duration_rounds", "ends_on", "removes_conditions",
             "resist_choice", "armor_class_bonus", "upcast_target_count",
@@ -223,7 +223,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "debuff": ModeShape(
         resolution=Resolution.AUTOMATIC,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope",
+            "mode", "range", "range_kind", "target_count", "target_scope",
             "condition", "condition_duration",
             "concentration", "duration_rounds", "save", "save_repeat",
             "save_repeat_at", "upcast_target_count",
@@ -238,7 +238,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.AUTOMATIC,
         window=Window.ON_HIT,
         keys=frozenset({
-            "mode", "range", "trigger",
+            "mode", "range", "range_kind", "trigger",
             "damage", "damage_type", "damage_type_choice",
             "extra_damage", "extra_damage_creature_types", "upcast_damage",
             "condition", "condition_duration", "save_repeat", "save_repeat_at",
@@ -257,7 +257,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.AUTOMATIC,
         window=Window.ON_BEING_HIT,
         keys=frozenset({
-            "mode", "range", "trigger",
+            "mode", "range", "range_kind", "trigger",
             "condition", "condition_duration", "armor_class_bonus",
         }),
         required=frozenset({"trigger", "armor_class_bonus", "condition"}),
@@ -267,22 +267,22 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "dispel": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ANY,
-        keys=frozenset({"mode", "range", "target_count", "target_scope"}),
+        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
     ),
     "revive": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
-        keys=frozenset({"mode", "range", "target_count", "target_scope"}),
+        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
     ),
     "stabilize": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
-        keys=frozenset({"mode", "range", "target_count", "target_scope"}),
+        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
     ),
     "teleport": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
-        keys=frozenset({"mode", "range", "target_count", "target_scope"}),
+        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
         required=frozenset({"range"}),
     ),
     # 遮蔽区域：半径与遮蔽等级是这个区域事实的全部内容。
@@ -290,7 +290,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.ZONE,
         zone=ZoneKind.OBSCURING,
         keys=frozenset({
-            "mode", "range", "target_count", "target_scope",
+            "mode", "range", "range_kind", "target_count", "target_scope",
             "level", "radius_ft", "magical",
             "concentration", "duration_rounds",
         }),
@@ -301,7 +301,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.ZONE,
         zone=ZoneKind.SETTLED,
         keys=frozenset({
-            "mode", "range", "target_scope",
+            "mode", "range", "range_kind", "target_scope",
             *AREA_ORDER,
             "concentration", "duration_rounds", "upcast_damage",
             "target_creature_types",

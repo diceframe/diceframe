@@ -158,11 +158,11 @@ def _check_requires(
         # 数据里 Self 法术也带一个 range 数值（Burning Hands 是锥形长度 15、
         # Shield 是 5），只看数值会把它们放行，而结算期 Self 又原样返回——
         # 玩家付掉 1 点、什么也没变。所以按原文先排除 Self。
-        if _self_only(spell):
+        if _self_only(effect):
             raise MetamagicError(
                 f"{meta.id} cannot extend a spell whose range is Self"
             )
-        range_ft = _range_ft(effect, spell)
+        range_ft = _range_ft(effect)
         if range_ft < int(requires["range_min_ft"]):
             raise MetamagicError(f"{meta.id} requires a spell with range 5 feet or more")
     if "duration_min_minutes" in requires:
@@ -285,17 +285,16 @@ def _saves(effect: Mapping[str, Any]) -> bool:
     } or bool(effect.get("save_ability"))
 
 
-def _range_ft(effect: Mapping[str, Any], spell: Mapping[str, Any]) -> int:
-    raw = effect.get("range", spell.get("range", 0))
-    if isinstance(raw, (int, float)):
-        return int(raw)
-    text = str(raw or "").lower()
-    if text.startswith("touch"):
-        return 0
-    if text.startswith("self"):
-        return 0
-    digits = "".join(c for c in text if c.isdigit())
-    return int(digits) if digits else 0
+def _range_ft(effect: Mapping[str, Any]) -> int:
+    """可以拉长的距离：只认 `range_kind` 为 feet / touch 的数值。
+
+    `range_kind` 才是射程语义（S0-RG1）；Self、Sight、unlimited、special 没有
+    可以翻倍的距离，返回 0（不满足 `range_min_ft` 前置）。不再回读散文。
+    """
+    kind = str(effect.get("range_kind") or "")
+    if kind in {"feet", "touch"}:
+        return int(effect.get("range") or 0)
+    return 0
 
 
 def _duration_minutes(effect: Mapping[str, Any], spell: Mapping[str, Any]) -> int:
@@ -316,10 +315,10 @@ def _damage_type(effect: Mapping[str, Any], spell: Mapping[str, Any]) -> str:
     return str(effect.get("damage_type") or spell.get("damage_type") or "").lower()
 
 
-def _self_only(spell: Mapping[str, Any]) -> bool:
-    """Whether the spell's own range is Self (so there is no distance to double)."""
+def _self_only(effect: Mapping[str, Any]) -> bool:
+    """Whether the declared range is Self (so there is no distance to double)."""
 
-    return str(spell.get("range") or "").strip().lower().startswith("self")
+    return str(effect.get("range_kind") or "") == "self"
 
 
 def _attack_roll(effect: Mapping[str, Any]) -> bool:

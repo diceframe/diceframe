@@ -880,7 +880,9 @@ SPELL_CASTING_SECTIONS: dict[str, frozenset[str]] = {
     # S0-SP10：`cast_dash` 是"施放当刻顺带做一次 Dash"，属于施放程序而不是
     # 效应：它不落在任何目标身上，也不占效应项（Expeditious Retreat 的第一句）。
     "procedure": frozenset({"mode", "trigger", "cast_dash"}),
-    "targeting": frozenset({"range", "target_count", "repeat_targets"}),
+    # S0-RG1：`range` 说距离，`range_kind` 说语义（feet/self/touch/...）。
+    # 两者同在 targeting：一个法术的射程是一条声明，不是两处各说各话。
+    "targeting": frozenset({"range", "range_kind", "target_count", "repeat_targets"}),
     "upcast": frozenset({
         "upcast_damage", "upcast_target_count", "upcast_healing",
         "upcast_flat", "mark_duration_hours_by_slot",
@@ -950,6 +952,10 @@ SPELL_PAYLOAD_FIELDS = frozenset({
 SPELL_EFFECT_KEYS = (
     SPELL_CASTING_FIELDS | SPELL_LIFETIME_FIELDS | SPELL_GATE_FIELDS | SPELL_PAYLOAD_FIELDS
 )
+
+#: `range_kind` 的闭集（母本 §3.3）：`range` 说距离，它说语义。
+#: `unknown` 不收录——集合外取值与缺键都在装载期拒绝（I-1 未声明即拒绝）。
+SPELL_RANGE_KINDS = frozenset({"feet", "self", "touch", "sight", "unlimited", "special"})
 
 
 def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
