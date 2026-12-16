@@ -348,6 +348,7 @@ describe('SceneCard', () => {
       },
       isGm: false,
     })
+    expect(warned.get('[data-testid="scene-card-warning"]').attributes('role')).toBe('note')
     expect(warned.get('[data-testid="scene-card-warning"]').text()).toContain('6 × Wolf')
     expect(warned.text()).not.toContain('XP')
     expect(warned.find('[data-testid="scene-card-difficulty"]').exists()).toBe(false)

@@ -18,7 +18,9 @@ import pytest
 from src.engine.modules import ruleset_runtime
 from src.engine.world_state import apply_world_ops
 from src.rulesets.bundle import RulesetBundleLoader
-from src.rulesets.dnd2024.encounters.preview import is_high_risk_difficulty
+from src.rulesets.dnd2024.encounters import scene_narrative_context
+from src.rulesets.dnd2024.encounters.budget import Verdict
+from src.rulesets.dnd2024.encounters.preview import EncounterPreview, is_high_risk_difficulty
 
 from tests.rulesets.test_dnd2024_encounter_gate import _runtime_instance
 
@@ -78,6 +80,13 @@ def test_the_high_risk_predicate_is_one_verdict_level() -> None:
     assert is_high_risk_difficulty("beyond") is True
     # 硬拒绝（blocked）即使档位还没到 high 也属于高危。
     assert is_high_risk_difficulty("moderate", blocked=True) is True
+    blocked_verdict = Verdict(
+        difficulty="moderate", xp=150,
+        thresholds={"low": 100, "moderate": 150, "high": 200},
+        blocked=True, reasons=("guard",),
+    )
+    assert EncounterPreview("wilderness", "", blocked_verdict).high_risk is True
+    assert EncounterPreview("wilderness", "", None).high_risk is False
 
 
 @pytest.mark.parametrize("roster", [ORDINARY_LOW, ORDINARY_MODERATE])
@@ -125,6 +134,7 @@ def test_a_beyond_scene_warns_without_the_gm_reasons() -> None:
         assert reason not in blob
     assert "characters" not in blob
     assert "XP" not in blob
+    assert runtime.build_llm_view(instance)["ruleset_authority"]["scene"]["high_risk"] is True
 
 
 def test_a_blocked_roster_still_warns_the_players() -> None:
@@ -138,6 +148,7 @@ def test_a_blocked_roster_still_warns_the_players() -> None:
     assert player["warning"] == {
         "cues": [{"name": line["name"], "count": line["count"]} for line in player["present"]],
     }
+    assert runtime.build_llm_view(instance)["ruleset_authority"]["scene"]["high_risk"] is True
 
 
 def test_the_warning_reads_only_the_public_present() -> None:
@@ -215,6 +226,7 @@ def test_a_quiet_leg_still_gives_the_gm_journey_fields() -> None:
     assert authority["scene"] is None
     journey = authority["journey"]
     assert set(journey) >= {"terrain", "time_of_day", "weather", "remaining_minutes"}
+    assert journey["destination"] == "story"
     assert journey["terrain"] == ""
     assert journey["weather"] == ""
     assert journey["remaining_minutes"] == 0
@@ -243,6 +255,7 @@ def test_a_missing_or_corrupt_clock_leaves_the_time_of_day_blank() -> None:
 def test_an_open_scene_journey_context_carries_terrain_and_the_remaining_road() -> None:
     runtime, instance = _runtime_instance()
     _put(instance, _halt(ORDINARY_LOW))
+    ruleset_runtime.state(instance)["journey"]["destination"] = "story"
 
     authority = runtime.build_llm_view(instance)["ruleset_authority"]
     scene = authority["scene"]
@@ -256,3 +269,33 @@ def test_an_open_scene_journey_context_carries_terrain_and_the_remaining_road() 
     assert journey["weather"] == ""
     assert journey["time_of_day"] in {"day", "night"}
     assert authority["scene"]["difficulty"]["difficulty"] == "low"
+
+
+def test_the_gm_scene_context_uses_the_predicate_and_copies_the_price() -> None:
+    _runtime, instance = _runtime_instance()
+    card = {
+        "occurrence_id": "random:0:0:wolf_carcass",
+        "source": "random:wolf_carcass",
+        "id": "wolf_carcass",
+        "premise": "Wolves ring the road.",
+        "present": [{"name": "Wolf", "count": 2}],
+        "difficulty": {
+            "difficulty": "moderate",
+            "blocked": True,
+            "thresholds": {"low": 100, "moderate": 150, "high": 200},
+            "reasons": ["a guard refused it"],
+            "roster": [{"name": "Wolf", "cr": "1/4", "count": 2}],
+        },
+    }
+
+    context = scene_narrative_context(card, {}, instance)
+
+    assert context["scene"]["high_risk"] is True
+    assert context["scene"]["difficulty"] == card["difficulty"]
+    # 调用方改返回的上下文，不得改到传入的卡片（及其嵌套字典 / 列表）。
+    context["scene"]["difficulty"]["thresholds"]["low"] = 0
+    context["scene"]["difficulty"]["reasons"].append("changed")
+    context["scene"]["present"][0]["name"] = "Changed"
+    assert card["difficulty"]["thresholds"]["low"] == 100
+    assert card["difficulty"]["reasons"] == ["a guard refused it"]
+    assert card["present"][0]["name"] == "Wolf"
