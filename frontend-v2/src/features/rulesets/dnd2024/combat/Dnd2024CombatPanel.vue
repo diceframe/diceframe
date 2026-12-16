@@ -53,7 +53,7 @@ import { useFeedback } from './hud/useFeedback'
 import { combatCopy } from './combatCopy'
 import { cleaveIntent, lightExtraIntent, lightRowsForTab, remainingAttacks } from './grantedAttacks'
 import {
-  friendlyCombatError as friendlyCombatErrorFor, intentId, itemDockRef, localizedTerm as localizedTermFor,
+  explorationItemPayload, friendlyCombatError as friendlyCombatErrorFor, intentId, itemDockRef, itemTargetReady, localizedTerm as localizedTermFor,
 } from './combatSupport'
 import EncounterPrep from './EncounterPrep.vue'
 import SpellAvailability from './SpellAvailability.vue'
@@ -606,10 +606,9 @@ const canStageDock = computed(() => {
     case 'capability': return Boolean(selectedCapability.value
       && (!selectedCapability.value.requires_target || capabilityTargetId.value)
       && (!selectedCapability.value.payload || capabilityPayloadChoice.value !== ''))
-    case 'item': return Boolean(selectedItem.value
-      && (selectedItem.value.target !== 'ally' || selectedItemTargetId.value))
+    case 'item': return itemTargetReady(selectedItem.value, selectedItemTargetId.value)
     case 'explore': return Boolean(explorationSpellRef.value && explorationSlotValid.value)
-    case 'explore_item': return Boolean(explorationItem.value && (explorationItem.value.target !== 'ally' || explorationItemTargetId.value))
+    case 'explore_item': return itemTargetReady(explorationItem.value, explorationItemTargetId.value)
     case 'move': return grid.isGrid ? Boolean(grid.selectedCell) : Boolean(movementDistance.value)
     default: return false
   }
@@ -1081,13 +1080,10 @@ function stageExplorationItem(): void {
   const actionPayload = explorationItemAction.value
   const item = explorationItem.value
   if (!actionPayload || !item) return
-  const ally = item.target === 'ally'
-  // 与战斗侧 stageItem 同一条规则：声明 ally 的物品必须带"给谁"。
-  if (ally && !explorationItemTargetId.value) return
-  stage({
-    type: 'exploration.activate_item', actor_id: String(actionPayload.actor_id || ''),
-    item_ref: itemDockRef(item), ...(ally ? { target_id: explorationItemTargetId.value } : {}),
-  })
+  const payload = explorationItemPayload(
+    item, actionPayload.actor_id, itemDockRef(item), explorationItemTargetId.value,
+  )
+  if (payload) stage(payload)
 }
 
 function stageMove(): void {

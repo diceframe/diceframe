@@ -1,10 +1,30 @@
 // Pure helpers shared by the combat panel and its encounter-prep section.
 
-import type { RulesetActivatableItem } from '@/api/types'
+import type { JsonObject, RulesetActivatableItem } from '@/api/types'
 
 /** Item activation option key and payload ref; addressed targets stay distinct. */
 export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
   return String(item?.item_target || item?.item_ref || '')
+}
+
+/** Whether an item's dock row has everything its declared target needs. */
+export function itemTargetReady(
+  item: RulesetActivatableItem | null | undefined, targetId: string,
+): boolean {
+  return Boolean(item && (item.target !== 'ally' || targetId))
+}
+
+/** Out-of-combat item payload; the ally-target rule matches the combat dock's. */
+export function explorationItemPayload(
+  item: RulesetActivatableItem | null | undefined, actorId: unknown,
+  itemRef: string, targetId: string,
+): JsonObject | null {
+  if (!itemTargetReady(item, targetId)) return null
+  const ally = item?.target === 'ally'
+  return {
+    type: 'exploration.activate_item', actor_id: String(actorId || ''),
+    item_ref: itemRef, ...(ally ? { target_id: targetId } : {}),
+  }
 }
 
 export function localizedTerm(value: unknown, locale: string): string {
