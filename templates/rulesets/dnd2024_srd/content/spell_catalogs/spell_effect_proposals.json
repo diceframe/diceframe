@@ -1,0 +1,1437 @@
+{
+  "schema_version": 1,
+  "kind": "spell_effect_proposals",
+  "id": "srd_spell_effect_proposals",
+  "source_ref": "srd-5.2.1",
+  "automation_level": "reference",
+  "proposals": {
+    "aid": {
+      "level": 2,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 3
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "animal_friendship": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "animal_messenger": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "antipathy_sympathy": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "arcane_hand": {
+      "level": 5,
+      "resolution": "attack",
+      "fields": {
+        "damage": "5d8",
+        "damage_type": "force"
+      },
+      "modes": [
+        "spell_attack"
+      ]
+    },
+    "astral_projection": {
+      "level": 9,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 8
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "bane": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "save": "cha",
+        "target_count": 3
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "banishment": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "beacon_of_hope": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "befuddlement": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "damage": "10d12",
+        "damage_type": "psychic",
+        "save": "int",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "bestow_curse": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "black_tentacles": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "damage": "3d6",
+        "damage_type": "bludgeoning",
+        "save": "str"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "blade_barrier": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "damage": "6d10",
+        "damage_type": "force",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "call_lightning": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "damage": "3d10",
+        "damage_type": "lightning",
+        "save": "dex",
+        "half_on_success": true,
+        "upcast_damage": "1d10"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "calm_emotions": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "chain_lightning": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "damage": "10d8",
+        "damage_type": "lightning",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "charm_monster": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "cloudkill": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "damage": "5d8",
+        "damage_type": "poison",
+        "save": "con",
+        "half_on_success": true,
+        "upcast_damage": "1d8"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "command": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "compulsion": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "confusion": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "contact_other_plane": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "int"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "contagion": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "damage": "11d8",
+        "damage_type": "necrotic",
+        "save": "con",
+        "condition": "poisoned"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "control_water": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "damage": "2d8",
+        "damage_type": "bludgeoning",
+        "save": "str",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "counterspell": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "con"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "delayed_blast_fireball": {
+      "level": 7,
+      "resolution": "save",
+      "fields": {
+        "save": "dex",
+        "half_on_success": true,
+        "upcast_damage": "1d6"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "detect_thoughts": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "dispel_evil_and_good": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "divine_word": {
+      "level": 7,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "dominate_beast": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "dominate_monster": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "dominate_person": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "dragon_s_breath": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "dex",
+        "half_on_success": true,
+        "upcast_damage": "1d6"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "dream": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "damage": "3d6",
+        "damage_type": "psychic",
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "earthquake": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "damage": "12d6",
+        "damage_type": "bludgeoning",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "enlarge_reduce": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "con"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "ensnaring_strike": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "damage": "1d6",
+        "damage_type": "piercing",
+        "save": "str",
+        "upcast_damage": "1d6"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "entangle": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "save": "str",
+        "condition": "restrained"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "enthrall": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "etherealness": {
+      "level": 7,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 3
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "eyebite": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "target_count": 1
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "fear": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "frightened"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "feather_fall": {
+      "level": 1,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 5
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "fire_storm": {
+      "level": 7,
+      "resolution": "save",
+      "fields": {
+        "damage": "7d10",
+        "damage_type": "fire",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "flame_blade": {
+      "level": 2,
+      "resolution": "attack",
+      "fields": {
+        "upcast_damage": "1d6"
+      },
+      "modes": [
+        "spell_attack"
+      ]
+    },
+    "flaming_sphere": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "damage": "2d6",
+        "damage_type": "fire",
+        "save": "dex",
+        "half_on_success": true,
+        "upcast_damage": "1d6"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "flesh_to_stone": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "save": "con"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "forcecage": {
+      "level": 7,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "gaseous_form": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "con"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "geas": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "damage": "5d10",
+        "damage_type": "psychic",
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "glyph_of_warding": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "guardian_of_faith": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "gust_of_wind": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "str"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "harm": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "damage": "14d6",
+        "damage_type": "necrotic",
+        "save": "con",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "haste": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "dex"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "heat_metal": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "damage": "2d8",
+        "damage_type": "fire",
+        "save": "con",
+        "upcast_damage": "1d8"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "hellish_rebuke": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "damage": "2d10",
+        "damage_type": "fire",
+        "save": "dex",
+        "half_on_success": true,
+        "upcast_damage": "1d10"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "hideous_laughter": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "target_count": 1
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "hold_monster": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "paralyzed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "holy_aura": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "save": "con",
+        "condition": "blinded"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "hypnotic_pattern": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "ice_knife": {
+      "level": 1,
+      "resolution": "attack",
+      "fields": {
+        "damage": "1d10",
+        "damage_type": "piercing",
+        "upcast_damage": "1d6"
+      },
+      "modes": [
+        "spell_attack"
+      ]
+    },
+    "ice_storm": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "dex",
+        "half_on_success": true,
+        "upcast_damage": "1d10"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "imprisonment": {
+      "level": 9,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "incendiary_cloud": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "damage": "10d8",
+        "damage_type": "fire",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "insect_plague": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "damage": "4d10",
+        "damage_type": "piercing",
+        "save": "con",
+        "half_on_success": true,
+        "upcast_damage": "1d10"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "irresistible_dance": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "levitate": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "con"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "magic_circle": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "magic_jar": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "mass_cure_wounds": {
+      "level": 5,
+      "resolution": "automatic",
+      "fields": {
+        "upcast_healing": "1d8",
+        "target_count": 6
+      },
+      "modes": [
+        "healing"
+      ]
+    },
+    "mass_healing_word": {
+      "level": 3,
+      "resolution": "automatic",
+      "fields": {
+        "upcast_healing": "1d4",
+        "target_count": 6
+      },
+      "modes": [
+        "healing"
+      ]
+    },
+    "mass_suggestion": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "meteor_swarm": {
+      "level": 9,
+      "resolution": "save",
+      "fields": {
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "modify_memory": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "moonbeam": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "damage": "2d10",
+        "damage_type": "radiant",
+        "save": "con",
+        "half_on_success": true,
+        "upcast_damage": "1d10"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "phantasmal_force": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "int"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "phantasmal_killer": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "damage": "4d10",
+        "damage_type": "psychic",
+        "save": "wis",
+        "half_on_success": true,
+        "upcast_damage": "1d10"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "planar_binding": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "plane_shift": {
+      "level": 7,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 8
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "polymorph": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "power_word_kill": {
+      "level": 9,
+      "resolution": "automatic",
+      "fields": {
+        "damage": "12d12",
+        "damage_type": "psychic"
+      },
+      "modes": [
+        "automatic_damage",
+        "triggered_damage"
+      ]
+    },
+    "power_word_stun": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "save": "con"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "prayer_of_healing": {
+      "level": 2,
+      "resolution": "automatic",
+      "fields": {
+        "healing": "2d8",
+        "upcast_healing": "1d8",
+        "target_count": 5
+      },
+      "modes": [
+        "healing"
+      ]
+    },
+    "prismatic_spray": {
+      "level": 7,
+      "resolution": "save",
+      "fields": {
+        "damage": "12d6",
+        "damage_type": "acid",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "prismatic_wall": {
+      "level": 9,
+      "resolution": "save",
+      "fields": {
+        "damage": "12d6",
+        "damage_type": "acid",
+        "save": "con",
+        "half_on_success": true,
+        "condition": "blinded"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "regenerate": {
+      "level": 7,
+      "resolution": "automatic",
+      "fields": {
+        "healing": "4d8 + 15"
+      },
+      "modes": [
+        "healing"
+      ]
+    },
+    "resilient_sphere": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "save": "dex"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "reverse_gravity": {
+      "level": 7,
+      "resolution": "save",
+      "fields": {
+        "save": "dex"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "rope_trick": {
+      "level": 2,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 8
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "sanctuary": {
+      "level": 1,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "scrying": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "seeming": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "sleet_storm": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "dex",
+        "condition": "prone"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "slow": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "target_count": 6
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "spike_growth": {
+      "level": 2,
+      "resolution": "automatic",
+      "fields": {
+        "damage": "2d4",
+        "damage_type": "piercing"
+      },
+      "modes": [
+        "automatic_damage",
+        "triggered_damage"
+      ]
+    },
+    "spirit_guardians": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "damage": "3d8",
+        "damage_type": "radiant",
+        "save": "wis",
+        "half_on_success": true,
+        "upcast_damage": "1d8"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "storm_of_vengeance": {
+      "level": 9,
+      "resolution": "save",
+      "fields": {
+        "damage": "2d6",
+        "damage_type": "thunder",
+        "save": "con",
+        "half_on_success": true,
+        "condition": "deafened"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "suggestion": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "wis",
+        "condition": "charmed"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "sunbeam": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "damage": "6d8",
+        "damage_type": "radiant",
+        "save": "con",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "symbol": {
+      "level": 7,
+      "resolution": "save",
+      "fields": {
+        "damage": "10d10",
+        "damage_type": "necrotic",
+        "save": "con",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "telekinesis": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "str"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "telepathic_bond": {
+      "level": 5,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 8
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "teleport": {
+      "level": 7,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 8
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "true_polymorph": {
+      "level": 9,
+      "resolution": "save",
+      "fields": {
+        "save": "wis"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "tsunami": {
+      "level": 8,
+      "resolution": "save",
+      "fields": {
+        "damage": "6d10",
+        "damage_type": "bludgeoning",
+        "save": "str",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "vitriolic_sphere": {
+      "level": 4,
+      "resolution": "save",
+      "fields": {
+        "damage": "10d4",
+        "damage_type": "acid",
+        "save": "dex",
+        "upcast_damage": "2d4"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "wall_of_ice": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "damage": "5d6",
+        "damage_type": "cold",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "wall_of_stone": {
+      "level": 5,
+      "resolution": "save",
+      "fields": {
+        "save": "dex"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "wall_of_thorns": {
+      "level": 6,
+      "resolution": "save",
+      "fields": {
+        "damage": "7d8",
+        "damage_type": "piercing",
+        "save": "dex",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "water_breathing": {
+      "level": 3,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 10
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "water_walk": {
+      "level": 3,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 10
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "weird": {
+      "level": 9,
+      "resolution": "save",
+      "fields": {
+        "damage": "10d10",
+        "damage_type": "psychic",
+        "save": "wis",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "wind_walk": {
+      "level": 6,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 10
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "wind_wall": {
+      "level": 3,
+      "resolution": "save",
+      "fields": {
+        "damage": "4d8",
+        "damage_type": "bludgeoning",
+        "save": "str",
+        "half_on_success": true
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    },
+    "wish": {
+      "level": 9,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 10
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "word_of_recall": {
+      "level": 6,
+      "resolution": "automatic",
+      "fields": {
+        "target_count": 5
+      },
+      "modes": [
+        "automatic_damage",
+        "buff",
+        "debuff",
+        "dispel",
+        "healing",
+        "revive",
+        "stabilize",
+        "teleport",
+        "temp_hp"
+      ]
+    },
+    "zone_of_truth": {
+      "level": 2,
+      "resolution": "save",
+      "fields": {
+        "save": "cha"
+      },
+      "modes": [
+        "saving_throw"
+      ]
+    }
+  }
+}
