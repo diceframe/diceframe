@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.engine import module_hooks
 from src.engine.modules import ruleset_runtime
+from src.engine.staged_transaction import fork_domain_state
 from src.engine.world_events import advance_game_time
 from src.webui.ruleset_draft_validation import validate_draft_shape
 
@@ -186,8 +187,10 @@ async def _resolve_authority(
         ruleset_runtime.require_binding(instance, runtime.runtime_id)
     except ruleset_runtime.RulesetBindingError as exc:
         return _failure(exc.code, str(exc))
-    before_player = deepcopy(instance.players[user_id])
-    before_world = deepcopy(getattr(instance, "world_state", None))
+    # 快照必须覆盖全部持久化域：推钟与到期扫描不只改角色和 world_state，
+    # 还会写 ruleset_runtime 的 state / 事件账本以及 adventure 模块槽。
+    # 只恢复角色与时钟会把「半结算」留在规则状态里。
+    before_domain = fork_domain_state(instance)
     instance.set_character_sheet(user_id, updated)
     # 恢复与它花掉的那一分钟是同一次权威写：时钟走不动就整笔回滚，
     # 不允许出现「槽回来了但时间没走」的免费仪式。
@@ -196,15 +199,18 @@ async def _resolve_authority(
             instance, minutes,
             advance_adventure_world=dependencies.advance_adventure_world,
         )
+        # A ritual spends ten minutes; a deadline crossed by that advance must
+        # be swept before the operation is committed.
+        sweep = getattr(runtime, "expire_world_clock", None)
+        if callable(sweep):
+            sweep(instance)
     except Exception as exc:
-        instance.put_player(user_id, before_player)
-        instance.world_state = before_world
+        instance.replace_persisted_state_from(before_domain)
         return _failure("RITUAL_TIME_ADVANCE_FAILED", f"游戏时间推进失败：{exc}"[:200])
     try:
         await dependencies.save_instance(instance)
     except Exception:
-        instance.put_player(user_id, before_player)
-        instance.world_state = before_world
+        instance.replace_persisted_state_from(before_domain)
         raise
     return {
         "ok": True, "rule_id": getattr(rule, "rule_id", ""), "game_key": game_key,

@@ -13,6 +13,7 @@ const props = withDefaults(defineProps<{
   activeTool: RulesetPlayTool
   hasCampaign?: boolean
   hasCombat?: boolean
+  hasField?: boolean
   gameKey: string
   actorId: string
   characterName?: string
@@ -24,6 +25,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   hasCampaign: false,
   hasCombat: false,
+  hasField: false,
   characterName: '',
   sceneName: '',
   worldName: '',
@@ -39,7 +41,7 @@ const emit = defineEmits<{
 const { locale, t } = useLocale()
 const extension = computed(() => resolveRulesetPlayExtension(props.runtimeId))
 const copy = computed(() => extension.value?.copy(String(locale.value)) || {
-  menu: 'Ruleset tools', campaign: 'Campaign', combat: 'Combat', title: 'Ruleset tools',
+  menu: 'Ruleset tools', campaign: 'Campaign', combat: 'Combat', field: 'Field actions', title: 'Ruleset tools',
 })
 </script>
 
@@ -58,6 +60,12 @@ const copy = computed(() => extension.value?.copy(String(locale.value)) || {
           :class="{ active: activeTool === 'combat' }"
           @click="emit('navigate', 'combat')"
         >{{ copy.combat }}</button>
+        <button
+          v-if="hasField && extension.field"
+          :class="{ active: activeTool === 'field' }"
+          data-testid="dnd5e-field-tool-tab"
+          @click="emit('navigate', 'field')"
+        >{{ copy.field }}</button>
       </nav>
       <button
         type="button"
@@ -87,6 +95,16 @@ const copy = computed(() => extension.value?.copy(String(locale.value)) || {
     <component
       :is="extension.combat"
       v-else-if="activeTool === 'combat' && hasCombat && extension.combat"
+      :game-key="gameKey"
+      :actor-id="actorId"
+      :is-gm="isGm"
+      :refresh-key="refreshKey"
+      @refresh="emit('refresh')"
+      @navigate="emit('navigate', $event)"
+    />
+    <component
+      :is="extension.field"
+      v-else-if="activeTool === 'field' && hasField && extension.field"
       :game-key="gameKey"
       :actor-id="actorId"
       :is-gm="isGm"

@@ -1,21 +1,30 @@
 import { defineAsyncComponent, type Component } from 'vue'
+import { messages, normalizeLocale } from '@/i18n'
 
 type ExperienceLoader = () => Promise<{ default: Component }>
 type ComponentLoader = () => Promise<{ default: Component }>
 
-export type RulesetPlayTool = 'campaign' | 'combat'
+export type RulesetPlayTool = 'campaign' | 'combat' | 'field'
 
 export interface RulesetPlayCopy {
   menu: string
   campaign: string
   combat: string
+  field: string
   title: string
 }
 
 export interface RulesetPlayExtension {
   campaign: Component | null
   combat: Component | null
+  field: Component | null
   copy: (language: string) => RulesetPlayCopy
+}
+
+function fieldToolLabel(language: string): string {
+  const locale = normalizeLocale(language)
+  const catalog = locale.startsWith('zh') ? messages['zh-CN'] : messages.en
+  return catalog.rulesetFieldTool
 }
 
 export interface RulesetAdvancementExtension {
@@ -31,6 +40,7 @@ const playLoaders: Record<string, Partial<Record<RulesetPlayTool, ComponentLoade
   'core:dnd2024': {
     campaign: () => import('./dnd2024/campaign/Dnd2024CampaignPanel.vue'),
     combat: () => import('./dnd2024/combat/Dnd2024CombatPanel.vue'),
+    field: () => import('./dnd2024/field/Dnd2024FieldPanel.vue'),
   },
 }
 const playComponents = new Map<string, Component>()
@@ -70,10 +80,11 @@ export function resolveRulesetPlayExtension(runtimeId: string): RulesetPlayExten
   return {
     campaign: resolvePlayComponent(runtimeId, 'campaign'),
     combat: resolvePlayComponent(runtimeId, 'combat'),
+    field: resolvePlayComponent(runtimeId, 'field'),
     copy: language => language.startsWith('zh') ? {
-      menu: 'DND5E工具', campaign: '冒险与战役', combat: '战斗工具', title: 'DND5E工具',
+      menu: 'DND5E工具', campaign: '冒险与战役', combat: '战斗工具', field: fieldToolLabel(language), title: 'DND5E工具',
     } : {
-      menu: 'DND5E Tools', campaign: 'Adventure & campaign', combat: 'Combat tools', title: 'DND5E Tools',
+      menu: 'DND5E Tools', campaign: 'Adventure & campaign', combat: 'Combat tools', field: fieldToolLabel(language), title: 'DND5E Tools',
     },
   }
 }

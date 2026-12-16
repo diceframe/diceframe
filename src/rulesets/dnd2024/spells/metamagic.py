@@ -18,6 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
+from ..timeunits import rounds_to_minutes
+
 DAMAGE_TYPES = ("acid", "cold", "fire", "lightning", "poison", "thunder")
 
 
@@ -299,7 +301,7 @@ def _range_ft(effect: Mapping[str, Any], spell: Mapping[str, Any]) -> int:
 def _duration_minutes(effect: Mapping[str, Any], spell: Mapping[str, Any]) -> int:
     rounds = int(effect.get("duration_rounds", 0) or 0)
     if rounds:
-        return max(1, rounds // 10)
+        return max(1, rounds_to_minutes(rounds))
     text = str(effect.get("duration", spell.get("duration", "")) or "").lower()
     if "minute" in text:
         digits = "".join(c for c in text if c.isdigit())

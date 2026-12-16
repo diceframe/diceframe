@@ -1,0 +1,239 @@
+"""Dock projection for out-of-combat (field) actions.
+
+The field engine and the dock must ask the same question: may this actor take
+this action without initiative?  The hostile/non-hostile answer comes from the
+single ``field.scope.classify`` predicate; spell slots, item charges and
+capability preconditions come from the combat projection helpers, so a row
+shown here is one the field validator will actually accept.
+
+Combat availability keeps its own entry point.  This module only runs when no
+combat is active; the field engine delegates to ``super()`` otherwise.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..combat.capability_projection import project_capability_action
+from ..items.activation import ItemActivationError, validate_activation_declaration
+from ..spells.casting import free_cast_resource
+from .eligibility import field_action_eligible
+from .expiry import minutes_for_effect, minutes_for_narrative, needs_deadline
+from .scope import classify
+
+
+def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
+    """Drop reaction activations the field validator would refuse."""
+
+    item = engine.bundle.get("item", str(item_ref or "").removeprefix("item:"))
+    if not isinstance(item, dict):
+        return False
+    try:
+        declaration = validate_activation_declaration(item)
+    except ItemActivationError:
+        return False
+    return declaration is not None and str(declaration.get("cost") or "") != "reaction"
+
+
+def _field_targets(engine: Any, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]:
+    """Only allies are offered: an enemy row is a shortcut to a refusal."""
+
+    return engine._party_targets(instance, combat)
+
+
+def _actor_ref(actor_id: str, instance: Any) -> str:
+    """Accept both the gameplay boundary's bare uid and a full actor id."""
+
+    if actor_id.startswith("player:"):
+        return actor_id
+    if actor_id.startswith("companion:"):
+        return actor_id
+    return f"player:{actor_id.removeprefix('player:')}"
+
+
+def _has_canonical_state(instance: Any, uid: str) -> bool:
+    """Legacy sheets without canonical state are skipped instead of raising.
+
+    A pure read projection must not crash on an un-migrated save; the same
+    rule as ``combat.primitives.canonical`` without its exception.
+    """
+
+    sheet = instance.get_character_sheet(uid)
+    return isinstance(sheet, dict) and (
+        isinstance(sheet.get("ruleset_character"), dict)
+        or bool(sheet.get("rule_binding"))
+    )
+
+
+def _spell_slot_levels(
+    actor: dict[str, Any], spell_ref: str, spell: dict[str, Any],
+) -> list[int]:
+    level = int(spell.get("level") or 0)
+    if level == 0:
+        return [0]
+    levels = [
+        int(number) for number, count in (actor.get("slots") or {}).items()
+        if int(count) > 0 and int(number) >= level
+    ]
+    for number, count in (actor.get("font_slots") or {}).items():
+        if int(count) > 0 and int(number) >= level:
+            levels.append(int(number))
+    if free_cast_resource(actor, spell_ref, level) is not None:
+        levels.append(0)
+    return sorted(set(levels))
+
+
+def _ritual_refs(engine: Any, canonical: dict[str, Any]) -> set[str]:
+    if not engine.features.has_feature(canonical, "ritual_adept"):
+        return set()
+    block = (canonical.get("spellcasting") or {}).get("class") or {}
+    return {str(ref) for ref in block.get("spellbook_refs") or []}
+
+
+def _field_spell_rows(
+    engine: Any, instance: Any, actor: dict[str, Any], canonical: dict[str, Any],
+) -> list[dict[str, Any]]:
+    capabilities = engine._field_capability_table()
+    ritual = _ritual_refs(engine, canonical)
+    rows: list[dict[str, Any]] = []
+    economy = {"action": 1, "bonus_action": 1, "reaction": 1}
+    declared_rows = engine._available_spells(instance, actor, economy)
+    declared = {str(row["spell_ref"]) for row in declared_rows}
+    for row in declared_rows:
+        spell_ref = str(row["spell_ref"])
+        decision = classify(
+            {"type": "cast_spell", "spell_ref": spell_ref},
+            spell_effects=engine.catalog.spell_effects,
+            spells=engine.spells,
+            capabilities=capabilities,
+        )
+        if not decision.allowed:
+            continue
+        spell = engine.spells.get(spell_ref)
+        effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        if needs_deadline(effect):
+            levels = [
+                int(level) for level in row.get("available_slot_levels") or []
+                if minutes_for_effect(effect, spell, int(level)) is not None
+            ]
+            if not levels:
+                continue
+            row["available_slot_levels"] = levels
+        if spell_ref in ritual:
+            row["ritual"] = True
+            row["ritual_only"] = not row.get("available_slot_levels")
+        rows.append(row)
+
+    seen = set(declared)
+    known = list(actor.get("spell_refs") or []) + sorted(ritual - seen)
+    for spell_ref in known:
+        spell_ref = str(spell_ref)
+        if spell_ref in seen:
+            continue
+        seen.add(spell_ref)
+        spell = engine.spells.get(spell_ref)
+        if not isinstance(spell, dict):
+            continue
+        effect = engine.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+        if effect is not None:
+            # A declared spell with no combat slot is not a field spell: the
+            # combat projection is the authority for those rows.
+            continue
+        decision = classify(
+            {"type": "cast_spell", "spell_ref": spell_ref},
+            spell_effects=engine.catalog.spell_effects,
+            spells=engine.spells,
+            capabilities=capabilities,
+        )
+        if not decision.allowed:
+            continue
+        is_ritual = spell_ref in ritual
+        levels = _spell_slot_levels(actor, spell_ref, spell) if not is_ritual else []
+        if is_ritual and bool(spell.get("ritual")):
+            levels = [0]
+        if not levels:
+            continue
+        if bool(spell.get("concentration")) and minutes_for_narrative(spell) is None:
+            continue
+        rows.append({
+            "spell_ref": spell_ref,
+            "name": spell["name"],
+            "level": spell["level"],
+            "casting_time": spell["casting_time"],
+            "available_slot_levels": levels,
+            "mode": "narrative",
+            "target_side": "ally",
+            "target_count": 1,
+            **({"ritual": True, "ritual_only": True} if is_ritual else {}),
+        })
+    return rows
+
+
+def field_available_intents(
+    engine: Any, instance: Any, actor_id: str,
+) -> list[dict[str, Any]]:
+    """Project the field actions one actor may submit right now."""
+
+    state = engine.read_state(instance)
+    combat = state["combat"]
+    version = int(state["version"])
+    actor_ref = _actor_ref(actor_id, instance)
+    if not actor_ref.startswith("player:") or actor_ref.removeprefix("player:") not in instance.players:
+        return []
+    if not all(_has_canonical_state(instance, uid) for uid in instance.players):
+        return []
+    actor = engine._actor_view(instance, combat, actor_ref)
+    canonical = engine._canonical_for_actor(instance, actor_ref)
+    if not field_action_eligible(engine.catalog.conditions, canonical):
+        return []
+    economy = {"action": 1, "bonus_action": 1, "reaction": 1}
+    actions: list[dict[str, Any]] = []
+    capabilities = engine._field_capability_table()
+
+    spells = _field_spell_rows(engine, instance, actor, canonical)
+    if spells:
+        actions.append({
+            "type": "cast_spell", "label": "Cast a spell", "actor_id": actor_ref,
+            "expected_version": version, "spells": spells,
+            "targets": _field_targets(engine, instance, combat),
+        })
+
+    items = engine._available_item_activations(instance, combat, actor, economy)
+    if items:
+        allowed_items = [
+            item for item in items
+            if _item_field_allowed(engine, item.get("item_ref"))
+            and classify(
+                {"type": "activate_item", "item_ref": item.get("item_ref")},
+                spell_effects=engine.catalog.spell_effects,
+                spells=engine.spells,
+                capabilities=capabilities,
+            ).allowed
+        ]
+        if allowed_items:
+            actions.append({
+                "type": "activate_item", "label": "Use an item", "actor_id": actor_ref,
+                "expected_version": version, "items": allowed_items,
+                "targets": _field_targets(engine, instance, combat),
+            })
+
+    offered = engine._available_class_capabilities(actor, economy)
+    for capability in offered:
+        decision = classify(
+            {"type": "class_capability", "capability_id": capability.id},
+            spell_effects=engine.catalog.spell_effects,
+            spells=engine.spells,
+            capabilities=capabilities,
+        )
+        if not decision.allowed:
+            continue
+        entry = project_capability_action(
+            engine, capability, instance=instance, combat=combat,
+            actor=actor, actor_id=actor_ref, version=version, include_self=True,
+        )
+        if entry is not None:
+            actions.append(entry)
+    return actions
+
+
+__all__ = ["field_available_intents"]

@@ -335,13 +335,9 @@ def test_legendary_resistance_with_a_lair_variant_is_a_gap() -> None:
 def test_rider_durations_match_the_engine() -> None:
     """导入器不 import 引擎，所以闭集在这里复述了一次；分叉就会失配。"""
 
-    primitives = Path(__file__).resolve().parents[2] / "src/rulesets/dnd2024/combat/primitives.py"
-    spec = importlib.util.spec_from_file_location("dnd2024_primitives", primitives)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    from src.rulesets.dnd2024.combat.primitives import RIDER_DURATIONS
 
-    assert IMP.RIDER_DURATIONS == module.RIDER_DURATIONS
+    assert IMP.RIDER_DURATIONS == RIDER_DURATIONS
 
 
 def test_s0mm8b_condition_immunities_keep_only_canonical_codes() -> None:

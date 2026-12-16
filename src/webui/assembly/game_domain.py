@@ -732,6 +732,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         resolve_llm_client=get_llm,
         seat_runtime=ai_seat_runtime if deps.has_config_state else None,
         resolve_broadcast=deps.resolve_broadcast or (lambda: None),
+        advance_adventure_world=_advance_adventure_world,
     )
 
     hosted_combat_scheduler: HostedCombatScheduler | None = None

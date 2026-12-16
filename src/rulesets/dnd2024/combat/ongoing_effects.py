@@ -40,8 +40,8 @@ from .effect_items import (
     render_effect,
     render_effect_items,
 )
+from ..timeunits import duration_turns, rounds_to_minutes
 from .primitives import (
-    ONE_MINUTE_ROUNDS,
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
     SACRED_WEAPON_CONDITION,
@@ -52,7 +52,6 @@ from .primitives import (
     CombatIntentError,
     actor_kind as _actor_kind,
     canonical as _canonical,
-    duration_turns,
     stamp_expiry_tier,
     world_minutes,
 )
@@ -83,7 +82,7 @@ def _duration_minutes(duration_code: str) -> int:
     """
 
     turns = duration_turns(duration_code)
-    return turns // ONE_MINUTE_ROUNDS if turns and turns >= ONE_MINUTE_ROUNDS else 0
+    return rounds_to_minutes(turns) if turns else 0
 
 
 def stamp_persistent_effect(

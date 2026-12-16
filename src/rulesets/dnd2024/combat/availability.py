@@ -16,6 +16,7 @@ from src.rulesets.dnd2024.features.resources import resource_state
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
 from . import apex, spatial
+from .capability_projection import project_capability_action
 from .item_dock import project_item_activation_rows
 from .terrain import diagonal_mode
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
@@ -682,44 +683,15 @@ class CombatAvailabilityMixin:
             () if incapacitated else self._available_class_capabilities(actor, economy)
         )
         for capability in offered_capabilities:
-            entry = capability.to_dict()
-            entry.update({
-                "type": "class_capability",
-                "actor_id": current,
-                "expected_version": version,
-            })
-            if capability.requires_hostile_target or capability.requires_target:
-                entry["targets"] = self._capability_targets(
-                    capability, instance, combat, current,
-                )
-            declared = self._declared_capability(actor, capability.id)
-            # 三条运行时前置：形态、区域、载荷候选。它们都是"提交后会被拒"的
-            # 判据，投影层不先问一遍，摆出来就是一条点不动的按钮。
-            if declared is not None:
-                if declared.requires_active_form and not str(actor.get("form_ref") or ""):
-                    continue
-                if (
-                    declared.requires_zone_kind
-                    and not self._owns_zone_kind(combat, current, declared.requires_zone_kind)
-                ):
-                    continue
-                if declared.payload_kind:
-                    payload = self._capability_payload(declared, instance, actor)
-                    if payload is None:
-                        # 没有可选值 = 这条押金付不出：形态没学会、槽位全空、
-                        # 次数已用完，都走同一个答案。
-                        continue
-                    entry["payload"] = payload
-                if declared.target_kind == "position":
-                    # 面板需要一个上限才能画出"放多远"的输入；两个距离不是
-                    # 同一个数，所以各自带出去。
-                    entry["origin_limit_ft"] = declared.origin_limit_ft
-                    if declared.origin_move_limit_ft:
-                        entry["origin_move_limit_ft"] = declared.origin_move_limit_ft
-                if declared.requires_active_form:
-                    # 面板用这条区分"变形"与"变回去"，不必认识德鲁伊的 id。
-                    entry["requires_active_form"] = True
-            actions.append(entry)
+            # 同一行能力投影也供 field 入口使用，避免两处各自解释 payload /
+            # 区域 / 形态前置，导致一个面板能点、另一个点了被拒。
+            capability_entry = project_capability_action(
+                self, capability, instance=instance, combat=combat,
+                actor=actor, actor_id=current, version=version,
+            )
+            if capability_entry is None:
+                continue
+            actions.append(capability_entry)
         actions.extend(self._land_feature_actions(instance, combat, current, actor))
         if int(economy.get("movement", 0) or 0) > 0:
             actions.append({
@@ -1091,7 +1063,7 @@ class CombatAvailabilityMixin:
 
     def _capability_targets(
         self, capability: CombatCapabilityView, instance: Any,
-        combat: dict[str, Any], actor_id: str,
+        combat: dict[str, Any], actor_id: str, *, include_self: bool = False,
     ) -> list[dict[str, Any]]:
         """The candidate list a capability row's own target question implies.
 
@@ -1111,7 +1083,8 @@ class CombatAvailabilityMixin:
             return []
         return [
             target for target in self._all_targets(instance, combat)
-            if target["actor_id"] != actor_id and not target.get("is_dead")
+            if (include_self or target["actor_id"] != actor_id)
+            and not target.get("is_dead")
         ]
 
     def next_automatic_intent(self, instance: Any) -> dict[str, Any] | None:

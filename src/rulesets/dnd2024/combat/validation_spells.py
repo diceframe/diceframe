@@ -42,6 +42,33 @@ class CombatValidationSpellsMixin:
         _distance: Any
         _potent_spellcasting_owner: Any
 
+    @staticmethod
+    def _downed_target_refusal(effect: Any, target: Any) -> str | None:
+        """Refusal for a 0-HP target, or ``None`` when the mode still helps.
+
+        Two rules share the predicate: stabilize requires a dying ally, and a
+        downed target accepts only the modes that still act on it.  Field
+        validation calls the same method, so out-of-combat casting cannot drift
+        from the combat verdict.
+        """
+
+        mode = str(effect.get("mode") or "")
+        conditions = target.get("conditions") or {}
+        if mode == "stabilize" and (
+            target.get("kind") != "player"
+            or int(target.get("hp", 0) or 0) > 0
+            or "stable" in conditions
+        ):
+            return "this spell requires a dying ally at 0 HP"
+        if int(target.get("hp", 0) or 0) <= 0 and mode not in {
+            "healing", "buff", "stabilize", "dispel", "revive",
+        }:
+            # 这不是第三份 `Side` 副本：`temp_hp` 与 `teleport` 都是友方
+            # （`Side.ALLY`）却对倒下的目标无意义，而 `dispel` 是 `ANY`。
+            # 这一格问的是"目标已倒地时这一族还起不起作用"，四格没有这一格。
+            return "spell target is not active"
+        return None
+
     def _validate_metamagic(
         self, intent: dict[str, Any], actor: dict[str, Any],
         spell: dict[str, Any], effect: dict[str, Any], combat: dict[str, Any],
@@ -480,18 +507,9 @@ class CombatValidationSpellsMixin:
             if effect["mode"] == "dispel" and "dead" in target.get("conditions", {}):
                 # 解除魔法可对任意阵营，但死亡目标不在"生物"范围内。
                 raise CombatIntentError("dead targets cannot be dispelled")
-            if effect["mode"] == "stabilize" and (
-                target["kind"] != "player" or target["hp"] > 0
-                or "stable" in target.get("conditions", {})
-            ):
-                raise CombatIntentError("this spell requires a dying ally at 0 HP")
-            if target["hp"] <= 0 and effect["mode"] not in {
-                "healing", "buff", "stabilize", "dispel", "revive",
-            }:
-                # 这不是第三份 `Side` 副本：`temp_hp` 与 `teleport` 都是友方
-                # （`Side.ALLY`）却对倒下的目标无意义，而 `dispel` 是 `ANY`。
-                # 这一格问的是"目标已倒地时这一族还起不起作用"，四格没有这一格。
-                raise CombatIntentError("spell target is not active")
+            downed_refusal = self._downed_target_refusal(effect, target)
+            if downed_refusal is not None:
+                raise CombatIntentError(downed_refusal)
             allowed_types = effect.get("target_creature_types")
             if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
                 raise CombatIntentError("the spell target's creature type is not eligible")

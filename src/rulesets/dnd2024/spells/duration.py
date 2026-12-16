@@ -13,12 +13,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..combat.primitives import duration_turns
+from ..timeunits import (
+    MINUTES_PER_HOUR,
+    ROUNDS_PER_HOUR,
+    ROUNDS_PER_MINUTE,
+    duration_turns,
+    rounds_to_minutes_ceil,
+    rounds_to_whole_hours,
+    rounds_to_whole_minutes,
+)
 
-_MAX_MINUTES = 24 * 60
-_MAX_ROUNDS = 24 * 600
-_ROUNDS_PER_MINUTE = 10
-_ROUNDS_PER_HOUR = 600
+_MAX_MINUTES = 24 * MINUTES_PER_HOUR
+_MAX_ROUNDS = 24 * ROUNDS_PER_HOUR
 
 
 @dataclass(frozen=True)
@@ -43,9 +49,9 @@ class Duration:
         """
 
         if self.hours:
-            return self.hours * 600
+            return self.hours * ROUNDS_PER_HOUR
         if self.minutes:
-            return self.minutes * 10
+            return self.minutes * ROUNDS_PER_MINUTE
         return self.rounds
 
     def as_condition_text(self) -> str:
@@ -95,7 +101,7 @@ def base(effect: Mapping[str, Any], spell: Mapping[str, Any] | None = None) -> D
             return Duration(
                 ceiling.total_rounds, ceiling.minutes, ceiling.hours, raw=ceiling.raw,
             )
-        return Duration(rounds, rounds // 10 if rounds % 10 == 0 else 0, 0)
+        return Duration(rounds, rounds_to_whole_minutes(rounds), 0)
     code = str(effect.get("condition_duration") or "")
     if code:
         resolved = _from_code(code)
@@ -111,7 +117,7 @@ def base(effect: Mapping[str, Any], spell: Mapping[str, Any] | None = None) -> D
 
     hours = int(effect.get("mark_duration_hours", 0) or 0)
     if hours:
-        return Duration(0, hours * 60, hours)
+        return Duration(0, hours * MINUTES_PER_HOUR, hours)
     text = str((spell or {}).get("duration") or "")
     resolved = _from_code(text)
     if not resolved.total_rounds and not resolved.raw:
@@ -178,9 +184,7 @@ def zone_deadlines(
     # 解析不出轮数的时长（"until dispelled"）沿用原口径十轮，是另一条待办；
     # 这里只保证"能算出来的时长都按自己的单位算"。
     rounds = resolved.total_rounds or 10
-    minutes = resolved.minutes or (
-        (rounds + _ROUNDS_PER_MINUTE - 1) // _ROUNDS_PER_MINUTE
-    )
+    minutes = resolved.minutes or rounds_to_minutes_ceil(rounds)
     return round_now + rounds, minute_now + minutes
 
 
@@ -194,7 +198,7 @@ def _from_code(code: str) -> Duration:
     """A duration code, in the three units -- via the one table that owns it.
 
     Length codes (``1_minute``, ``one_hour``, ``10_round``) are read by
-    :func:`primitives.duration_turns`; this function only turns the turn count
+    :func:`timeunits.duration_turns`; this function only turns the turn count
     back into the units a caller displays.  Anything ``duration_turns`` refuses
     is a *termination rule* (``concentration``, ``caster_next_turn_end``) and is
     carried through as ``raw`` -- converting those to 24 hours would make the
@@ -211,8 +215,8 @@ def _from_code(code: str) -> Duration:
         return Duration(0, 0, 0, raw=code)
     # 只有整十轮才有等值的分钟写法：三轮就是三轮（写成 1_minute 会让条件
     # 多撑两个回合），二十五轮也不能被截成两分钟。
-    minutes = turns // _ROUNDS_PER_MINUTE if turns % _ROUNDS_PER_MINUTE == 0 else 0
-    hours = turns // _ROUNDS_PER_HOUR if turns % _ROUNDS_PER_HOUR == 0 else 0
+    minutes = rounds_to_whole_minutes(turns)
+    hours = rounds_to_whole_hours(turns)
     if hours:
-        return Duration(0, hours * 60, hours)
+        return Duration(0, hours * MINUTES_PER_HOUR, hours)
     return Duration(turns, minutes, 0)

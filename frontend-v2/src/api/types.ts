@@ -1673,6 +1673,9 @@ export interface RulesetCombatSpell extends JsonObject {
   range: number
   mode: string
   available_slot_levels: number[]
+  /** Server-projected ritual admission; slot 0 then means a ritual cast. */
+  ritual?: boolean
+  ritual_only?: boolean
   target_scope?: 'self'
   target_side?: 'ally' | 'enemy' | 'any'
   target_count?: number

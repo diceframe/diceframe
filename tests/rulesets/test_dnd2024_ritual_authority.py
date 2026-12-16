@@ -11,9 +11,11 @@ The item numbers in the docstrings are the task spec's matrix.
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 
+from src.engine.modules import ruleset_runtime
 from src.engine.world_state import clock_to_minutes
 from src.webui.api import WebAPI
 from src.webui.services import ruleset_ritual
@@ -116,6 +118,54 @@ async def test_matrix_10_a_refused_clock_leaves_no_half_done_rite(
     assert _uses(instance) == 1
     assert _revision(instance) == 0
     assert _clock(instance) == before_clock
+
+
+@pytest.mark.asyncio
+async def test_matrix_10_a_failed_save_rolls_back_the_swept_ruleset_state(
+    professional_context,  # noqa: F811
+) -> None:
+    api, instance, _base = professional_context
+    sheet = _seat(instance, api)
+    before_clock = _clock(instance)
+    before_state = deepcopy(ruleset_runtime.read_state(instance))
+    before_ledger = deepcopy(ruleset_runtime.read_event_ledger(instance))
+    before_slots = _slot_state(instance)
+    # A buff that the rite's own minute pushes past its deadline: the
+    # post-advance sweep applies a ledger batch into ruleset_runtime state.
+    sheet["ruleset_character"].setdefault("conditions", {})["invisible"] = {
+        "duration": "one_minute",
+        "expires_at_minute": before_clock,
+        "source_actor_id": "player:gm",
+    }
+    before_sheet = deepcopy(instance.players["gm"])
+    seen: dict = {}
+
+    async def _fail_save(target) -> None:
+        seen["ledger"] = deepcopy(ruleset_runtime.read_event_ledger(target))
+        seen["state"] = deepcopy(ruleset_runtime.read_state(target))
+        raise RuntimeError("disk full")
+
+    dependencies = replace(
+        api._live_ruleset_ritual_dependencies, save_instance=_fail_save,
+    )
+    with pytest.raises(RuntimeError):
+        await ruleset_ritual.resolve_live(dependencies, KEY, "gm", _body("rite-save"))
+
+    # The sweep really ran before the save failed, so the rollback is not vacuous.
+    assert any(
+        entry.get("intent_type") == "world_clock.expiry"
+        for entry in seen["ledger"]
+    )
+    assert seen["state"] != before_state
+    # Everything persisted -- character, clock, ruleset state and ledger -- is back.
+    assert ruleset_runtime.read_state(instance) == before_state
+    assert ruleset_runtime.read_event_ledger(instance) == before_ledger
+    assert instance.players["gm"] == before_sheet
+    assert _slot_state(instance) == before_slots
+    assert _clock(instance) == before_clock
+    assert "invisible" in (
+        instance.players["gm"]["character_sheet"]["ruleset_character"]["conditions"]
+    )
 
 
 @pytest.mark.asyncio

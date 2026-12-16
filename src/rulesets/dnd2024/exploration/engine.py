@@ -49,6 +49,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available
+from src.rulesets.dnd2024.field.eligibility import field_action_eligible
 from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
@@ -315,20 +316,14 @@ class Dnd2024ExplorationEngine:
             raise ExplorationIntentError("a ritual cast spends no spell slot")
 
     def _casting_eligible(self, canonical: dict[str, Any]) -> bool:
-        """探索施法的公共资格：HP>0、非 dead、非失能。
+        """探索施法的公共资格：与 field 动作共用同一条资格判据。
 
         ``available_intents`` 与 ``_validate`` 共用同一判定，避免出现“入口不
         提供、但提交仍可结算”的裂缝。``reaction_blocked`` 只关反应，不禁止
         普通施法，因此不在此列。
         """
 
-        resources = canonical.get("resources") or {}
-        if int(resources.get("hp", 0) or 0) <= 0:
-            return False
-        conditions = canonical.get("conditions") or {}
-        if "dead" in conditions:
-            return False
-        return not condition_flags(self.catalog.conditions, conditions)["incapacitated"]
+        return field_action_eligible(self.catalog.conditions, canonical)
 
     # ------------------------------------------------------------------
     # intents

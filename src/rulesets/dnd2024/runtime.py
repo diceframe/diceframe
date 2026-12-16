@@ -46,6 +46,7 @@ from src.rulesets.dnd2024.character.reconciliation import (
 from src.rulesets.dnd2024.narrative_profile import narrative_profile_excerpt
 from src.rulesets.dnd2024.campaign import CAMPAIGN_INTENT_TYPES, Dnd2024CampaignEngine
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
+from src.rulesets.dnd2024.field import Dnd2024FieldEngine, expire_world_clock
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
 from src.rulesets.dnd2024.combat import view as combat_view
@@ -183,6 +184,7 @@ class Dnd2024Runtime:
 
     runtime_id = "core:dnd2024"
     runtime_version = 1
+    expire_world_clock = expire_world_clock
     # The generic scene-to-board bridge reads this metadata; the D&D 2024 grid
     # contract is the only owner of its distance metric.
     distance_metric = combat_spatial.DISTANCE_METRIC
@@ -638,20 +640,16 @@ class Dnd2024Runtime:
         # FIX-03 §5.3：把运行时内容目录交给战斗引擎，模块 encounter_profile /
         # ContentRef enemy 才能解析成 canonical 敌人实例。
         content_catalog = self.content_catalog(instance)
-        content_source = (
-            f"adventure:{adventure.manifest.adventure_id}"
-            if adventure is not None
-            else ""
-        )
+        content_source = f"adventure:{adventure.manifest.adventure_id}" if adventure else ""
         bundle = self.load_bundle(locale)
         if access is None:
-            return Dnd2024CombatEngine(
+            return Dnd2024FieldEngine(
                 bundle, encounter_catalog=catalog,
                 content_catalog=content_catalog, content_source=content_source,
                 bundle_validated=True, locale_loader=self.load_bundle,
                 supported_locales=tuple(bundle.manifest.supported_locales),
             )
-        return Dnd2024CombatEngine(
+        return Dnd2024FieldEngine(
             bundle, access, catalog,
             content_catalog=content_catalog, content_source=content_source,
             bundle_validated=True, locale_loader=self.load_bundle,
