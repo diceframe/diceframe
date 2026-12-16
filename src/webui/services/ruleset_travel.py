@@ -400,6 +400,9 @@ def commit_travel(
     the double-charge the ledger exists to prevent.
     """
 
+    blocked = _halted_failure(instance)
+    if blocked is not None:
+        return blocked
     uid = str(intent.get("actor_id") or "").removeprefix("player:")
     context = travel_context(instance, travel, uid)
     resolved = runtime.resolve_intent(instance, intent, rng, travel=context)
@@ -511,6 +514,13 @@ def travel_options(
     ``rest_duration_minutes`` already uses.
     """
 
+    halted = _halted_failure(instance)
+    if halted is not None:
+        return {
+            **halted,
+            "destinations": [], "unreachable": [], "request": None,
+            "map_name": str((travel or {}).get("map_name") or ""),
+        }
     context = travel_context(instance, travel, uid)
     method = getattr(runtime, "travel_options", None)
     if context is None or not callable(method):
@@ -566,6 +576,9 @@ def request_travel(
     seat cannot spend it on everyone's behalf.
     """
 
+    blocked = _halted_failure(instance)
+    if blocked is not None:
+        return blocked
     uid = str(intent.get("actor_id") or "").removeprefix("player:")
     context = travel_context(instance, travel, uid)
     if context is None:
@@ -636,6 +649,9 @@ def decide_travel(
     roll one segment short.
     """
 
+    blocked = _halted_failure(instance)
+    if blocked is not None:
+        return blocked
     request = read_travel_request(instance)
     if request is None:
         return _failure("NO_TRAVEL_REQUEST", "no journey is waiting for a verdict")
@@ -668,6 +684,129 @@ def decide_travel(
         _write_travel_request(instance, None)
     # 失败时保留申请：GM 能看到拒绝码，玩家可以换个目的地重来。
     return {**resolved, "approved": bool(resolved.get("ok"))}
+
+
+def commit_resume(
+    instance: Any,
+    runtime: Any,
+    intent: Mapping[str, Any],
+    rng: Any,
+    travel: Mapping[str, Any] | None,
+    *,
+    advance_adventure_world: Callable[[Any], Any] | None = None,
+    plan_camp_rests: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Explicit GM resume: close the scene, settle its cost, then walk on.
+
+    Same transaction shape as :func:`commit_travel`: dry-run the new road's
+    ops, move the world once by ``scene_minutes + minutes``, apply the batch,
+    then settle the camps the new leg walked through; any failure restores the
+    world and sheet snapshots.  A replay of the same intent returns the
+    original receipt without touching the clock again.
+    """
+
+    uid = str(intent.get("actor_id") or "").removeprefix("player:")
+    context = travel_context(instance, travel, uid)
+    prepared = _with_version(instance, intent)
+    resolved = runtime.resolve_intent(instance, prepared, rng, travel=context)
+    if not resolved.get("ok"):
+        return resolved
+    if resolved.get("replayed"):
+        return resolved
+    leg = resolved.get("travel")
+    if not isinstance(leg, Mapping):  # pragma: no cover - resolve always emits it
+        return _failure("travel_unresolved", "travel produced no leg")
+    before_world = deepcopy(getattr(instance, "world_state", None))
+    # 营地恢复改的是 sheet，回滚世界带不回它：两张快照必须一起拍。
+    party = [str(item) for item in getattr(instance, "players", {})]
+    before_sheets = {member: deepcopy(instance.get_character_sheet(member)) for member in party}
+    ops = _event_ops(leg)
+    if ops:
+        apply_ops_to_state(getattr(instance, "world_state", None), ops)
+    try:
+        _write_world(
+            instance, leg, uid, advance_adventure_world, ops,
+            leading_minutes=int(leg.get("scene_minutes") or 0),
+        )
+        applied = runtime.apply_event_batch(instance, resolved["event_batch"])
+        # 与 ``commit_travel`` 相同：营地结算在时钟推进之后，倒下的队友已经
+        # 在路上事件里醒来，这次长休才轮得到他。
+        camps = _settle_camps(
+            instance, runtime, leg, str(intent.get("intent_id") or ""), plan_camp_rests,
+        )
+    except Exception:
+        instance.world_state = before_world
+        for member, sheet in before_sheets.items():
+            instance.set_character_sheet(member, sheet)
+        raise
+    if applied.get("applied"):
+        _write_travel_request(instance, None)
+    return {
+        **resolved,
+        "applied": bool(applied.get("applied")),
+        "duplicate": bool(applied.get("duplicate")),
+        "clock": dict(world_clock(instance.world_state)),
+        "journey": {
+            "segments": int(leg["segments"]),
+            "rolled": int(leg.get("rolled", 0) or 0),
+            "triggered": int(leg.get("triggered", 0) or 0),
+            "destination": str(leg.get("destination_marker") or ""),
+            "halt": leg.get("halt"),
+            "camps": camps,
+        },
+    }
+
+
+async def resume_live(
+    dependencies: TravelDependencies,
+    game_key: str,
+    uid: str,
+    body: Mapping[str, Any],
+) -> dict[str, Any]:
+    """GM-only entry point for an explicit resume (``travel/resume``)."""
+
+    instance = _instance(dependencies, game_key)
+    if instance is None:
+        return _no_game()
+    runtime = _runtime(dependencies, instance)
+    if runtime is None:
+        return _no_runtime()
+    blocked = _write_blocked(instance)
+    if blocked is not None:
+        return blocked
+    actor = str(body.get("actor_id") or "").strip()
+    if not actor:
+        players = list(getattr(instance, "players", {}) or {})
+        actor = f"player:{players[0]}" if players else ""
+    intent: dict[str, Any] = {
+        "type": "travel.resume",
+        "submitted_by": uid,
+        "actor_id": actor,
+    }
+    destination = str(body.get("destination") or "").strip()
+    if destination:
+        intent["destination"] = destination
+    result = commit_resume(
+        instance, runtime, intent, _rng(), _travel_parts(dependencies, instance),
+        advance_adventure_world=dependencies.after_time_step,
+        plan_camp_rests=dependencies.plan_camp_rests,
+    )
+    await dependencies.save_instance(instance)
+    return result
+
+
+def _halted_failure(instance: Any) -> dict[str, Any] | None:
+    """Ordinary travel stays closed while a halt stands; resume is the exit."""
+
+    raw = ruleset_runtime.read_state(instance)
+    journey = raw.get("journey") if isinstance(raw, Mapping) else None
+    halt = journey.get("halt") if isinstance(journey, Mapping) else None
+    if not isinstance(halt, Mapping):
+        return None
+    return _failure(
+        "journey_halted",
+        "the party is stopped at an open scene; resume the journey first",
+    )
 
 
 def _preview(
@@ -742,6 +881,8 @@ def _write_world(
     uid: str,
     advance_adventure_world: Callable[[Any], Any] | None,
     ops: list[dict[str, Any]],
+    *,
+    leading_minutes: int = 0,
 ) -> None:
     """Start the walk, move the clock, land the road's marks, then the party.
 
@@ -774,7 +915,9 @@ def _write_world(
             route = route[: route.index(at_ref) + 1]
     # ``minutes`` is the walked portion billed by the resolver (truncated to
     # ``halt["at"]`` when stopped; scene cost is settled when the party resumes).
-    minutes = int(leg["minutes"])
+    # ``leading_minutes`` is the stopped scene's cost a resume settles first, in
+    # the same authoritative advance so the clock moves exactly once.
+    minutes = int(leg["minutes"]) + int(leading_minutes)
     party = [str(item) for item in getattr(instance, "players", {})]
     start = clock_to_minutes(world_clock(getattr(instance, "world_state", None)))
     apply_world_ops(instance, [{
@@ -828,6 +971,7 @@ __all__ = [
     "REQUEST_REJECTED",
     "TRAVEL_REQUEST_KEY",
     "TravelDependencies",
+    "commit_resume",
     "commit_travel",
     "decide_live",
     "decide_travel",
@@ -836,6 +980,7 @@ __all__ = [
     "read_travel_request",
     "request_live",
     "request_travel",
+    "resume_live",
     "travel_context",
     "travel_options",
 ]

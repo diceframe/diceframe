@@ -56,7 +56,12 @@ const paces = computed(() => options.value?.paces || ['normal'])
 // Nothing is known until the server answers, so a panel that hides "no journey
 // here" also hides while it is still asking -- otherwise the placeholder shows
 // up and disappears on maps that never had a journey to offer.
-const visible = computed(() => !props.hideWhenUnavailable || Boolean(options.value?.ok))
+// A halted journey refuses ordinary travel with `journey_halted`: the scene
+// card owns the way forward, so this panel hides completely (not just in the
+// scene panel) rather than offering an option the server will refuse.
+const halted = computed(() => options.value?.code === 'journey_halted')
+const visible = computed(() => !halted.value
+  && (!props.hideWhenUnavailable || Boolean(options.value?.ok)))
 
 function placeName(reference: string): string {
   return names.value.get(reference) || reference

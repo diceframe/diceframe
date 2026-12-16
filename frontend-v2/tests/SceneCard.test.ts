@@ -13,9 +13,11 @@ import type { RulesetGameplayScene } from '../src/api/types'
 const mocks = vi.hoisted(() => ({
   submitRulesetIntent: vi.fn(),
   createManualRollRequest: vi.fn(),
+  resumeTravel: vi.fn(),
 }))
 
 vi.mock('@/api/rulesets', () => ({ submitRulesetIntent: mocks.submitRulesetIntent }))
+vi.mock('@/api/travel', () => ({ resumeTravel: mocks.resumeTravel }))
 vi.mock('@/features/play/manual-rolls/api', () => ({ createManualRollRequest: mocks.createManualRollRequest }))
 vi.mock('@/features/play/manual-rolls/useManualRolls', () => ({ createOperationId: () => 'op-1' }))
 vi.mock('@/api/client', () => ({
@@ -100,8 +102,10 @@ beforeEach(() => {
   i18n.global.locale.value = 'zh-CN'
   mocks.submitRulesetIntent.mockReset()
   mocks.createManualRollRequest.mockReset()
+  mocks.resumeTravel.mockReset()
   mocks.submitRulesetIntent.mockResolvedValue({ ok: true })
   mocks.createManualRollRequest.mockResolvedValue({ ok: true, request: {} })
+  mocks.resumeTravel.mockResolvedValue({ ok: true })
 })
 
 describe('SceneCard', () => {
@@ -215,6 +219,30 @@ describe('SceneCard', () => {
       encounter_instance_id: 'wilderness:random:0:0:wolf_carcass',
     })
     expect(wrapper.emitted('started')).toBeTruthy()
+  })
+
+  it('GM 显式续走调用专用旅行续走端点并通知刷新', async () => {
+    const wrapper = mountCard()
+
+    await wrapper.get('[data-testid="scene-card-resume"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.resumeTravel).toHaveBeenCalledTimes(1)
+    expect(mocks.resumeTravel).toHaveBeenCalledWith('g1', {})
+    expect(wrapper.emitted('resumed')).toBeTruthy()
+  })
+
+  it('玩家视图没有继续旅行按钮；续走被拒时显示原因', async () => {
+    const player = mountCard({ scene: playerScene(), isGm: false })
+    expect(player.find('[data-testid="scene-card-resume"]').exists()).toBe(false)
+
+    mocks.resumeTravel.mockResolvedValue({ ok: false, error: 'halt_stale' })
+    const gm = mountCard()
+    await gm.get('[data-testid="scene-card-resume"]').trigger('click')
+    await flushPromises()
+
+    expect(gm.text()).toContain('halt_stale')
+    expect(gm.emitted('resumed')).toBeFalsy()
   })
 
   it('发起检定只预填既有 manual_rolls 创建接口', async () => {

@@ -14,7 +14,9 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from src.engine.modules import ruleset_runtime
 from src.engine.travel_graph import TravelNetwork
+from src.rulesets.dnd2024.exploration.halted import current_halt
 from src.rulesets.dnd2024.exploration.journey import (
     MINUTES_PER_DAY,
     TravelContext,
@@ -50,6 +52,10 @@ def travel_options(
     of silently dropping places the player can see drawn.
     """
 
+    if current_halt(ruleset_runtime.read_state(instance)) is not None:
+        # 停点存在时没有"下一程"可选：唯一的出口是显式续走（travel.resume），
+        # 否则面板会报一份注定被拒的报价。
+        return _unavailable("journey_halted")
     context = _context(travel)
     if context is None:
         return _unavailable("travel_unavailable")
@@ -153,6 +159,7 @@ def _unavailable(code: str) -> dict[str, Any]:
     return {
         "ok": False,
         "code": code,
+        "error_code": code,
         "transports": list(TRANSPORTS),
         "paces": list(PACES),
         "destinations": [],

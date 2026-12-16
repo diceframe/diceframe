@@ -453,6 +453,27 @@ async def api_ruleset_travel_decide(request: web.Request) -> web.Response:
     return web.json_response(result, status=_ruleset_gameplay_status(result))
 
 
+async def api_ruleset_travel_resume(request: web.Request) -> web.Response:
+    """GM explicit resume: close the open scene, settle its cost, walk on."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    _inst, denied = _gm_only_inst(request, game_key)
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    result = await api.ruleset_travel_resume(
+        game_key, str(request.get("user_id", "") or ""), body,
+    )
+    await _broadcast_ruleset_change(request, game_key, result)
+    return web.json_response(result, status=_ruleset_gameplay_status(result))
+
+
 async def api_ruleset_resolve_decision(request: web.Request) -> web.Response:
     try:
         body = await request.json()

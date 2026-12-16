@@ -91,8 +91,9 @@ def test_the_walk_records_every_roll() -> None:
     # 停点只说"站在哪、场景是什么"；闸门的出处挂在回执（事件）上。
     assert set(halt) == {
         "at", "at_ref", "walked_minutes", "remaining_minutes", "destination",
-        "scene", "edge",
+        "transport", "pace", "scene_minutes", "scene", "edge",
     }
+    assert (halt["transport"], halt["pace"], halt["scene_minutes"]) == ("foot", "normal", 0)
     assert result["travel"]["trigger"]["segment"] == 0
 
 

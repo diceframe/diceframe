@@ -1294,6 +1294,7 @@ export const en = {
   sceneCardBlocked: 'Over budget, cannot start: {reasons}',
   sceneCardPending: 'A pending encounter request is waiting in Encounter Prep.',
   sceneCardStartCombat: 'Enter combat',
+  sceneCardResume: 'Resume journey',
   sceneCardRequestCheck: 'Request a check',
   sceneCardCheckKind: 'Check',
   sceneCardCheckChoose: 'Choose an ability or skill',

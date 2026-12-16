@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   travelOptions: vi.fn(),
   requestTravel: vi.fn(),
   decideTravel: vi.fn(),
+  resumeTravel: vi.fn(),
 }))
 
 vi.mock('../src/api/travel', () => mocks)
@@ -129,5 +130,25 @@ describe('ScenePanel 里的旅程', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="scene-card"]').exists()).toBe(false)
+  })
+
+  it('卡片里的继续旅行冒泡成 scene-resumed 事件', async () => {
+    mocks.resumeTravel.mockResolvedValue({ ok: true })
+    const wrapper = mountPanel(MAP, {
+      isGm: true,
+      scene: {
+        occurrence_id: 'random:0:0:wolf_carcass', source: 'random:wolf_carcass', id: 'wolf_carcass',
+        premise: 'A carcass has dragged them out of the treeline.', status: 'open',
+        present: [{ creature_id: 'wolf', count: 2, name: 'Wolf' }],
+        at_ref: 'beacon', at: 150, remaining_minutes: 150, destination: 'mill',
+      },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="scene-card-resume"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.resumeTravel).toHaveBeenCalledWith('g1', {})
+    expect(wrapper.emitted('scene-resumed')).toBeTruthy()
   })
 })
