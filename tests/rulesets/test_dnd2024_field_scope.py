@@ -70,6 +70,7 @@ EXPECTED_SPELL_MODES: dict[str, str] = {
 EXPECTED_UNSUPPORTED_CAPABILITY_KINDS = frozenset({
     "action_surge",
     "bind_pact_weapon",
+    "conjure_pact_weapon",
     "dash",
     "disengage",
     "dodge",
@@ -484,7 +485,7 @@ def test_capability_declarations_from_the_shipped_catalog(
         for capability_id in capabilities
     }
     counts = Counter(decisions.values())
-    assert counts == {FIELD: 18, HOSTILE: 7, UNSUPPORTED: 24}
+    assert counts == {FIELD: 18, HOSTILE: 7, UNSUPPORTED: 25}
     for capability_id in (
         "lay_on_hands", "second_wind", "wholeness_of_body", "tireless",
         "wild_shape_assume", "wild_shape_revert", "bardic_inspiration",
