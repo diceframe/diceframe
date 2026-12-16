@@ -161,7 +161,7 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     if (declared) {
       const field = String(declared.field || '')
       if (!field) return
-      payload[field] = declared.kind === 'form' || declared.kind === 'item' || declared.kind === 'weapon' || declared.kind === 'weapon'
+      payload[field] = declared.kind === 'form' || declared.kind === 'item' || declared.kind === 'weapon'
         ? String(capabilityPayloadChoice.value || '')
         : Number(capabilityPayloadChoice.value)
     }
