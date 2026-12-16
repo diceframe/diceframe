@@ -693,9 +693,10 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
     for spell_id in ("divine_favor", "expeditious_retreat", "longstrider"):
         assert spell_id in catalog.spell_effects
-    # 计数兜底：覆盖率脚本在本检出缺内部矩阵时会跳过，能在这里钉住"76 条"
-    # 的就只剩这一条。F34c 的 Eldritch Smite 是特性授予的法术，效果表 +1。
-    assert len(catalog.spell_effects) == 77
+    # 计数兜底：覆盖率脚本在本检出缺内部矩阵时会跳过，能在这里钉住条数的
+    # 就只剩这一条。F34c 的 Eldritch Smite 是特性授予的法术，效果表 +1；
+    # 每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
+    assert len(catalog.spell_effects) == 78
     assert catalog.effects[FAVORED]["hit_extra_damage"] == {
         "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
     }
