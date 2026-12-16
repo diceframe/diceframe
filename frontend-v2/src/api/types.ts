@@ -1774,11 +1774,23 @@ export interface RulesetCombatAction extends JsonObject {
 }
 
 /** One payload kind, the intent field that carries it, and its legal values. */
+export interface RulesetCapabilityItemOption extends JsonObject {
+  item_ref: string
+  /** Addresses one item instance; submitted through `item_ref`. */
+  item_target?: string
+  instance_id?: string | null
+  name: string
+}
+
 export interface RulesetCapabilityPayload extends JsonObject {
   kind: 'form' | 'slot_level' | 'uses' | 'item'
   /** Intent key for the chosen value (e.g. `form_ref`); the server owns it. */
   field: string
-  options: Array<{ ref: string; name: string; cr: string }> | number[] | string[]
+  options:
+    | Array<{ ref: string; name: string; cr: string }>
+    | RulesetCapabilityItemOption[]
+    | number[]
+    | string[]
 }
 
 /**

@@ -2336,6 +2336,47 @@ describe('D&D 2024 combat panel class capabilities', () => {
     wrapper.unmount()
   })
 
+  it('keeps two pact-weapon instances distinct and submits the addressed target', async () => {
+    const wrapper = await mountMonk(monkResponse({
+      focus: 2,
+      capabilities: [{
+        id: 'pact_weapon_bind', label: 'Pact Weapon',
+        costs: capabilityCosts(false), requiresTarget: false,
+        payload: {
+          kind: 'item', field: 'item_ref',
+          options: [
+            {
+              item_ref: 'item:dagger', item_target: 'item:dagger@inst-1',
+              instance_id: 'inst-1', name: 'Dagger A',
+            },
+            {
+              item_ref: 'item:dagger', item_target: 'item:dagger@inst-2',
+              instance_id: 'inst-2', name: 'Dagger B',
+            },
+          ],
+        },
+      }],
+    }))
+
+    await (await capabilityButtons(wrapper))[0]!.trigger('click')
+    const select = wrapper.get('[data-testid=capability-payload-item]')
+    expect(select.findAll('option').map(option => option.attributes('value')))
+      .toEqual(['item:dagger@inst-1', 'item:dagger@inst-2'])
+    expect(select.findAll('option').map(option => option.text())).toEqual([
+      'Dagger A', 'Dagger B',
+    ])
+    await select.setValue('item:dagger@inst-2')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'pact_weapon_bind',
+      item_ref: 'item:dagger@inst-2',
+    })
+    wrapper.unmount()
+  })
+
   it('sends an origin for a position-targeted capability, clamped to its range', async () => {
     const wrapper = await mountMonk(monkResponse({
       focus: 2,
