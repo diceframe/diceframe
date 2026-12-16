@@ -74,7 +74,7 @@
     "cure_wounds": {"mode": "healing", "healing": "2d8", "upcast_healing": "2d8", "add_spell_ability": true, "range_kind": "touch", "range": 5},
     "healing_word": {"mode": "healing", "healing": "2d4", "upcast_healing": "2d4", "add_spell_ability": true, "range_kind": "feet", "range": 60},
     "false_life": {"mode": "temp_hp", "range_kind": "self", "range": 5, "target_count": 1, "target_scope": "self", "temp_hp": "2d4+4", "upcast_flat": 5},
-    "mind_spike": {"mode": "saving_throw", "save": "wis", "damage": "3d8", "upcast_damage": "1d8", "damage_type": "psychic", "range_kind": "feet", "range": 120, "half_on_success": true},
+    "mind_spike": {"mode": "saving_throw", "save": "wis", "damage": "3d8", "upcast_damage": "1d8", "damage_type": "psychic", "range_kind": "feet", "range": 120, "half_on_success": true, "concentration": true},
     "misty_step": {"mode": "teleport", "range_kind": "self", "range": 30, "target_count": 1, "target_scope": "self"},
     "dissonant_whispers": {"mode": "saving_throw", "save": "wis", "damage": "3d6", "upcast_damage": "1d6", "damage_type": "psychic", "range_kind": "feet", "range": 60, "half_on_success": true},
     "dispel_magic": {"mode": "dispel", "range_kind": "feet", "range": 120, "target_count": 1},

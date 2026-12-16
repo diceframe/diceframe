@@ -171,6 +171,38 @@ def test_mind_spike_takes_full_damage_on_a_failed_save() -> None:
     assert _damage_of(events, "enemy:goblin-1")[0]["amount"] == 15
 
 
+def test_mind_spike_starts_concentration_and_replaces_the_old_one() -> None:
+    """The catalogue says concentration; the effect declaration must too.
+
+    Otherwise a combat cast never opens a concentration instance and an older
+    spell survives a cast of Mind Spike.
+    """
+
+    _, engine, instance = _combat(focus="spell:mind_spike")
+    holder = instance.get_character_sheet("gm")["ruleset_character"][
+        "spellcasting"
+    ]["class"]
+    holder["concentration"] = {"spell_ref": "spell:hex", "target_ids": []}
+
+    events = _cast(
+        engine, instance, "spell:mind_spike", 2, ["enemy:goblin-1"],
+        rolls=[1, 5, 5, 5],
+    )
+
+    assert any(
+        event["type"] == "dnd2024.concentration.ended"
+        and event.get("reason") == "new_concentration_spell"
+        for event in events
+    )
+    assert any(
+        event["type"] == "dnd2024.concentration.started"
+        and event.get("spell_ref") == "spell:mind_spike"
+        for event in events
+    )
+    live = instance.get_character_sheet("gm")["ruleset_character"]
+    assert live["spellcasting"]["class"]["concentration"]["spell_ref"] == "spell:mind_spike"
+
+
 # --- blindness_deafness: one condition, chosen at declaration time --------
 
 def test_blindness_deafness_applies_the_declared_choice() -> None:
