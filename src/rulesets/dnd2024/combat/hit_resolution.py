@@ -45,6 +45,7 @@ from .primitives import (
     attack_riders,
     rider_attack_kind,
     rider_condition,
+    rider_declarations,
     size_at_most,
     two_handed_weapon_refs,
 )
@@ -56,13 +57,14 @@ from src.rulesets.dnd2024.features.attack_declarations import (
     held_hit_declarations,
 )
 from .weapon_masteries import WEAPON_MASTERY_EFFECTS, WEAPON_MASTERY_FEATURE_ID
+from .hit_choices import CombatHitChoiceMixin
 
 if TYPE_CHECKING:
     from ..features.resolver import Dnd2024ClassFeatureResolver
     from .catalog import Dnd2024CombatCatalog
 
 
-class CombatHitResolutionMixin:
+class CombatHitResolutionMixin(CombatHitChoiceMixin):
     """Turn a committed hit into damage, riders, and the target's response."""
 
     __slots__ = ()
@@ -541,6 +543,13 @@ class CombatHitResolutionMixin:
                 )
             if entry:
                 damage_event["mastery_effects"] = [entry]
+        # S0-F34d：声明式命中选项（Lifedrinker 是第一个消费者）是命中链里
+        # 最长的那条：受击反应（可改判落空）→ 减伤窗口（Cutting Words）→
+        # 命中选项 → 至圣斩窗口 → Savage → 提交。choice 挂在减伤窗口之后，
+        # 由 `next_decision` 续接；减伤窗口的 next_decision 也指向它。
+        choice = self._hit_choice_offer(
+            instance, combat, actor, weapon, target_id, damage_event, intent,
+        )
         offer = self._hit_spell_offer(
             instance, combat, actor, weapon, target_id, damage_event, intent,
         )
@@ -556,11 +565,14 @@ class CombatHitResolutionMixin:
             damage_type=damage_type, die_floor=die_floor,
             next_decision=offer,
         )
+        tail = savage or offer
+        if choice is not None:
+            choice["next_decision"] = deepcopy(tail)
         damage_window = self._damage_window_offer(
             instance, combat, actor, target, damage_event, intent,
-            exclude_bards=exclude_bards, next_decision=savage or offer,
+            exclude_bards=exclude_bards, next_decision=choice or tail,
         )
-        next_decision = damage_window or savage or offer
+        next_decision = damage_window or choice or tail
         reaction = self._hit_reaction_offer(
             instance, combat, actor, target, check, damage_event, intent,
             next_decision=next_decision,
@@ -691,24 +703,16 @@ class CombatHitResolutionMixin:
                 "once_per_turn": once_per_turn,
             }
 
-        def qualifies(feature_id: str) -> bool:
-            """Whether this attack's kind is one the rider declares.
-
-            The closed set is the declaration's own ``attack_kinds``: Radiant
-            Strikes names "melee weapon or Unarmed Strike", Divine Strike just
-            "a weapon" (so a bow counts and an Unarmed Strike does not), and
-            Primal Strike adds a Beast form's attack.  Reading it here keeps the
-            three riders from sharing one guessed rule.
-            """
-
-            declared = {
-                str(value)
-                for value in parameter(feature_id, "attack_kinds") or []
-            }
-            return attack_kind_matches(declared, rider_attack_kind(weapon))
-
+        # Radiant Strikes 没有 ``damage_types``/``once_per_turn``，走自己的
+        # ``extra_damage`` 形状；它的攻击种类资格仍走共享判据。
+        declared_kinds = {
+            str(value) for value in parameter("radiant_strikes", "attack_kinds") or []
+        }
         if self.features.has_feature(character, "radiant_strikes") \
-                and qualifies("radiant_strikes"):
+                and attack_kind_matches(
+                    declared_kinds, rider_attack_kind(weapon),
+                    pact_weapon=bool(weapon.get("pact_weapon")),
+                ):
             formula = str(parameter("radiant_strikes", "extra_damage") or "")
             damage_type = str(parameter("radiant_strikes", "extra_damage_type") or "")
             if formula and damage_type:
@@ -716,26 +720,29 @@ class CombatHitResolutionMixin:
                     declaration("radiant_strikes", formula, damage_type, False)
                 )
 
-        for feature_id in ("divine_strike", "primal_strike"):
-            if not self.features.has_feature(character, feature_id):
-                continue
-            if not qualifies(feature_id):
-                continue
+        # 攻击意图自选的 rider（Divine Strike / Primal Strike）：它们只在攻击
+        # 意图的 ``rider_damage_type`` 里声明；声明了 ``hit_choice_mode:
+        # "window"`` 的特性和它在这里被排除——窗口特性只能在命中后的
+        # hit-choice 窗口里选，否则每回合一次会被绕过。两者共用
+        # ``rider_declarations`` 这一处枚举与资格判据。
+        for definition, contract in rider_declarations(
+            self.features, character, weapon, timing="attack_intent",
+        ):
+            feature_id = definition.id
             if self._feature_used_this_turn(combat, actor_id, feature_id):
                 continue
-            allowed = [
-                str(value) for value in parameter(feature_id, "damage_types") or []
-            ]
             damage_type = str(intent.get("rider_damage_type") or "")
             # 未声明类型 = 本次不用这个 rider。它是可选项，不是必须项，所以
             # 这里不是错误；validation 只拒绝"声明了但不在白名单里"的值。
-            if damage_type not in allowed:
+            if damage_type not in contract["damage_types"]:
                 continue
             formula = self._rider_dice(character, feature_id)
             if not formula:
                 continue
             declarations.append(
-                declaration(feature_id, formula, damage_type, True)
+                declaration(
+                    feature_id, formula, damage_type, contract["once_per_turn"],
+                )
             )
         declarations.extend(
             self._attack_state_riders(
@@ -1154,6 +1161,9 @@ class CombatHitResolutionMixin:
             extra_damage = int(extra_damage * multiplier)
             rider_damage = int(rider_damage * multiplier)
         events = [*extra_events, *rider_events]
+        events.extend(self._hit_choice_heal_events(
+            instance, combat, attacker_id, damage_event, rng,
+        ))
         events.extend(self._statblock_rider_events(
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
@@ -1325,6 +1335,7 @@ class CombatHitResolutionMixin:
         # ``_hit_rider_events``: their dice are a separate damage instance, so
         # they can neither be merged into this event nor ride along on the wire.
         event.pop("hit_riders", None)
+        event.pop("hit_choice_heal", None)
         event.pop("hit_condition_effects", None)
         event.pop("brutal_strike_effects", None)
         cunning_skip = event.pop("cunning_strike_skipped", None)

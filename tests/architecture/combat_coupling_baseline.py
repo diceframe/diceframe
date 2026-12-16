@@ -355,7 +355,7 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "expected_version"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "form_ref"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "heal_target"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "initiative_choices"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_setup.py", "intent_switch", "initiative_choices"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "intent_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "item_ref"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "level"),
