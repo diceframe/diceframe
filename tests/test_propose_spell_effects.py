@@ -88,6 +88,74 @@ def test_a_summoned_stat_block_is_not_spell_mechanics() -> None:
     assert _propose("find_steed") is None
 
 
+def test_paired_damage_is_not_squeezed_into_one_field() -> None:
+    """`ice_storm` 同句 2d10 钝击 + 4d6 冰；一条 `damage` 装不下两条，宁缺勿错。"""
+
+    proposal = _propose("ice_storm")
+
+    assert proposal is not None
+    assert "damage" not in proposal["fields"]
+    assert "damage_type" not in proposal["fields"]
+    assert proposal["fields"]["upcast_damage"] == "1d10"
+
+
+def test_a_second_halving_wording_on_a_plain_spell_needs_a_save() -> None:
+    """`web` 的 "take 2d4 Fire damage" 是烧网分支，不是豁免半伤。"""
+
+    proposal = _propose("web")
+
+    assert proposal is None or "damage" not in proposal["fields"]
+
+
+def test_a_target_count_must_come_after_the_save() -> None:
+    """`ice_knife` 的 "one creature" 在豁免之前，是落点不是目标数；它是攻击法术。"""
+
+    proposal = _propose("ice_knife")
+
+    assert proposal is not None
+    assert proposal["resolution"] == "attack"
+    assert "save" not in proposal["fields"]
+    assert "target_count" not in proposal["fields"]
+
+
+def test_a_single_attack_target_is_not_a_target_count() -> None:
+    """攻击型法术的 "one creature" 是落点：`spiritual_weapon` 提不出可提字段。"""
+
+    assert _propose("spiritual_weapon") is None
+
+
+def test_the_second_half_saving_throw_wording_is_recognised() -> None:
+    """`sunbeam` 写 "On a successful save, it takes half as much damage only"。"""
+
+    proposal = _propose("sunbeam")
+
+    assert proposal is not None
+    assert proposal["fields"].get("half_on_success") is True
+
+
+def test_the_table_half_saving_throw_wording_is_recognised() -> None:
+    """`prismatic_spray` 的彩表写 "Successful Save: Half as much damage."。"""
+
+    proposal = _propose("prismatic_spray")
+
+    assert proposal is not None
+    assert proposal["fields"].get("half_on_success") is True
+
+
+def test_a_conjured_creature_is_not_a_spell_effect() -> None:
+    """`conjure_celestial` 的伤害是 spirit 打的，`conjure_*` 不该出提案。"""
+
+    assert _propose("conjure_celestial") is None
+    assert _propose("conjure_fey") is None
+
+
+def test_a_sit_gone_rule_is_not_a_target_count() -> None:
+    """`animate_dead` 的 "up to four creatures you have animated" 是旧对象。"""
+
+    assert _propose("animate_dead") is None
+    assert _propose("create_undead") is None
+
+
 def test_a_settled_spell_is_never_proposed() -> None:
     settled = proposals._settled_effects()
     assert "fire_bolt" in settled

@@ -115,7 +115,22 @@ _SAVE = re.compile(
     r"\b(?P<ability>" + "|".join(_ABILITY_WORDS) + r")\s+saving throw",
     re.IGNORECASE,
 )
-_HALF_ON_SUCCESS = re.compile(r"half as much damage on a successful", re.IGNORECASE)
+#: SRD 印了两种半伤措辞：`half as much damage on a successful one`（fireball）
+#: 与 `On a successful save, … takes half as much damage`（sunbeam/moonbeam/harm）。
+#: 只认第一种时后者全漏；`simulacrum` 的 "Hit Point maximum is half as much" 不带
+#: damage，两种都不匹配。
+_HALF_ON_SUCCESS = re.compile(
+    r"half as much damage on a successful"
+    r"|on a successful \w+, [^.]{0,40}?half as much damage",
+    re.IGNORECASE,
+)
+#: 棱镜射线(prismatic_spray)/棱镜墙(prismatic_wall) 把半伤写成
+#: `Failed Save: 12d6 Acid damage. Successful Save: Half as much damage.`（表格里
+#: 每色一行，用冒号），这是半伤的真实措辞。`Successful Save: Half as much`
+#: 只在这两张彩表出现。
+_HALF_ON_SUCCESS_TABLE = re.compile(
+    r"Successful Save:\s*Half as much damage", re.IGNORECASE,
+)
 _UPCAST_DAMAGE = re.compile(
     rf"damage increases by (?P<dice>{_DICE}) for each (?:spell )?slot level above",
     re.IGNORECASE,
@@ -128,15 +143,36 @@ _CONDITION = re.compile(
     r"\b(?P<code>" + "|".join(sorted(CONDITION_CODES)) + r")\s+condition\b",
     re.IGNORECASE,
 )
+#: 目标数只认"施法时明说能选几个"的措辞：`up to N (X )?creatures`、`Choose up to
+#: N … creatures`、`N creatures of your choice`。"同时打几个"的措辞只能是这些；
+#: 单独一个 `one creature` 是动词宾语（`turn one creature`、`attack against
+#: one creature`），不能提案。
+_TARGET_NOUN = r"(?:[A-Za-z-]+ ){0,3}creatures?\b"
 _TARGET_COUNT = re.compile(
-    r"\b(?:up to )?(?P<count>" + "|".join(_COUNT_WORDS) + r"|\d+)\s+creatures?\b",
+    r"\bup to (?P<count1>" + "|".join(_COUNT_WORDS) + r"|\d+)\s+" + _TARGET_NOUN
+    + r"|\bchoose up to (?P<count2>" + "|".join(_COUNT_WORDS) + r"|\d+)\s+" + _TARGET_NOUN
+    + r"|\b(?P<count3>" + "|".join(_COUNT_WORDS) + r"|\d+)\s+creatures?\s+of your choice\b",
+    re.IGNORECASE,
+)
+#: 数量后面若是这些词，数的是"你之前已经做出来的东西"，不是这条法术现在
+#: 生效的目标：`reasserts your control over up to four creatures you have
+#: animated`（animate_dead）。
+_TARGET_COUNT_AFTER = re.compile(
+    r"\s+(?:you have animated|you conjure|you summon)",
     re.IGNORECASE,
 )
 _ABILITY_MODIFIER = re.compile(
     r"plus your spellcasting ability modifier", re.IGNORECASE,
 )
+#: 召唤/造物类：正文里嵌着被唤出生物的机制或 stat block（find_steed 的整张
+#: Otherworldly Steed 表、conjure_animals 的 pack、animate_dead 的 "see Monsters"）。
+#: 读它们等于把怪物的机制写成这条法术的机制，所以整条不提案。
 _SUMMON_STAT_BLOCK = re.compile(
-    r"uses the [^.]{0,60}stat block", re.IGNORECASE,
+    r"uses the [^.]{0,60}stat block"
+    r"|see \"Monsters[^\"]*\" for (?:its|the) stat block"
+    r"|game statistics of the original creature"
+    r"|^You conjure\b",
+    re.IGNORECASE,
 )
 #: 表格式后果：`teleport` 的 "Mishap. ... Each teleporting creature ... takes
 #: 3d10 Force damage" 是随机表的某个分支，不是这条法术对目标做什么。
@@ -227,6 +263,34 @@ def _first(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
     return pattern.search(text)
 
 
+#: 攻击型法术的正文里常另带一个豁免从句（`ice_knife` 飞刀命中后碎片爆开才
+#: 要豁免、`ray_of_frost` 类法术偶尔写落点附带效果）：`spell attack` 才是定
+#: 结果的那一次，`_SAVE` 不能把它改判成豁免法术。
+_SPELL_ATTACK = re.compile(r"\bspell attack\b", re.IGNORECASE)
+
+
+def _spell_attacks_first(text: str) -> bool:
+    return _SPELL_ATTACK.search(text) is not None
+
+
+def _target_count(text: str) -> int | None:
+    for match in _TARGET_COUNT.finditer(text):
+        if _TARGET_COUNT_AFTER.match(text, match.end()) is not None:
+            # "creatures you have animated" is a clause about the caster's
+            # existing selection, not a target.
+            continue
+        word = next(
+            (match.group(name) for name in ("count1", "count2", "count3")
+             if match.group(name) is not None),
+            None,
+        )
+        if word is None:
+            continue
+        word = word.lower()
+        return _COUNT_WORDS.get(word) or int(word)
+    return None
+
+
 def _damage_from_prose(text: str) -> tuple[str, str] | None:
     """The first damage the *target* takes, not the damage the caster risks.
 
@@ -249,8 +313,22 @@ def _damage_from_prose(text: str) -> tuple[str, str] | None:
         sentence = text[start + 2 if start >= 0 else 0:match.start()]
         if re.search(r"\byou\b|\byour\b", sentence, re.IGNORECASE) is not None:
             continue
+        if _PAIRED_DAMAGE.search(text, match.end()) is not None:
+            # 同一句紧接着第二种伤害（ice_storm "2d10 Bludgeoning damage and
+            # 4d6 Cold damage"、meteor_swarm "20d6 Fire damage and 20d6
+            # Bludgeoning damage"）：一条 `damage` 装不下两条，宁缺勿错。
+            # 返回空串而不是 None：不偷偷取第二种伤害当唯一结果（会改错数值）。
+            return "", ""
         return match.group("dice").strip(), kind
     return None
+
+
+#: 一句里并排两种伤害：`ice_storm` 的 "2d10 Bludgeoning damage and 4d6 Cold
+#: damage"、`meteor_swarm` 的 "20d6 Fire damage and 20d6 Bludgeoning damage"。
+#: 一条 `damage` 字段装不下两条，提案宁缺勿错（`or` 是分支/自选，不是同时吃）。
+_PAIRED_DAMAGE = re.compile(
+    r"\s+and\s+\d+d\d+ [A-Za-z]+ damage", re.IGNORECASE,
+)
 
 
 def propose(text: str, level: int) -> dict[str, Any] | None:
@@ -266,7 +344,7 @@ def propose(text: str, level: int) -> dict[str, Any] | None:
     fields: dict[str, Any] = {}
 
     damage = None if _TABLE_FALLOUT.search(text) is not None else _damage_from_prose(text)
-    if damage is not None:
+    if damage is not None and damage[0]:
         fields["damage"], fields["damage_type"] = damage
 
     healing = _first(_HEALING, text)
@@ -274,10 +352,13 @@ def propose(text: str, level: int) -> dict[str, Any] | None:
         fields["healing"] = healing.group("dice").strip()
 
     save = _first(_SAVE, text)
-    if save is not None:
+    if save is not None and not _spell_attacks_first(text):
         fields["save"] = _ABILITY_WORDS[save.group("ability").lower()]
 
-    if _first(_HALF_ON_SUCCESS, text) is not None:
+    if (
+        _first(_HALF_ON_SUCCESS, text) is not None
+        or _first(_HALF_ON_SUCCESS_TABLE, text) is not None
+    ):
         fields["half_on_success"] = True
 
     upcast_damage = _first(_UPCAST_DAMAGE, text)
@@ -292,10 +373,9 @@ def propose(text: str, level: int) -> dict[str, Any] | None:
     if condition is not None:
         fields["condition"] = condition
 
-    target = _first(_TARGET_COUNT, text)
+    target = _target_count(text)
     if target is not None:
-        word = target.group("count").lower()
-        fields["target_count"] = _COUNT_WORDS.get(word) or int(word)
+        fields["target_count"] = target
 
     if "healing" in fields and _first(_ABILITY_MODIFIER, text) is not None:
         fields["add_spell_ability"] = True
@@ -305,6 +385,14 @@ def propose(text: str, level: int) -> dict[str, Any] | None:
 
     ordered = {key: fields[key] for key in FIELD_ORDER if key in fields}
     resolution = _resolution(text, ordered)
+    if resolution == "attack" and "target_count" in ordered:
+        # 攻击型法术的 "one creature within 5 feet" 是攻击的落点（`spiritual_
+        # weapon` 的 "make one melee spell attack against one creature"），不是
+        # "同时打几个"；豁免型法术上的同形措辞才是目标数。
+        ordered.pop("target_count", None)
+        if not ordered:
+            # 只剩一个攻击落点、没有任何可提字段：整条不提案。
+            return None
     return {
         "level": int(level),
         "resolution": resolution,
@@ -324,7 +412,7 @@ def _resolution(text: str, fields: dict[str, Any]) -> str:
 
     if "save" in fields:
         return "save"
-    if re.search(r"\bspell attack\b", text, re.IGNORECASE) is not None:
+    if _spell_attacks_first(text):
         return "attack"
     return "automatic"
 
