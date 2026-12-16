@@ -15,6 +15,7 @@ from json import dumps
 from typing import Any, Mapping
 
 from src.engine.modules import ruleset_runtime
+from src.engine.staged_transaction import fork_domain_state
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.combat.effect_items import (
@@ -24,9 +25,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
 )
 from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
-    attuned_instances,
     canonical_item_ref,
-    item_requires_attunement,
 )
 from src.rulesets.dnd2024.character.item_targets import (
     ItemTargetError,
@@ -41,7 +40,6 @@ from src.rulesets.dnd2024.character.item_targets import (
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.combat.action_adapter import (
-    formula_node_from_dice_formula,
     heal_ability_modifier_node,
     roll_damage_node,
     spell_formula_node,
@@ -49,24 +47,17 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available
-from src.rulesets.dnd2024.field.eligibility import field_action_eligible
-from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
-from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
-from src.rulesets.dnd2024.items.activation import (
-    POTION_ITEM_TYPE,
-    ItemActivationError,
-    build_item_healing_event,
-    validate_activation_declaration,
-    validate_consumable_declaration,
+from src.rulesets.dnd2024.combat.ongoing_effects import (
+    drop_world_clock_conditions,
+    stamp_persistent_effect,
+    world_clock_expired_codes,
 )
+from src.rulesets.dnd2024.field.eligibility import field_action_eligible
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.charges import (
     ChargesError,
-    charges_of,
-    charge_waiver_roll,
-    destroy_check_events,
     spend_charges,
     validate_charges_declaration,
-    validate_destroy_declaration,
 )
 from src.rulesets.dnd2024.exploration.character_events import apply_character_state
 from src.rulesets.dnd2024.items.worn import spell_numbers_of
@@ -86,6 +77,13 @@ from src.rulesets.dnd2024.exploration.journey import (
     resolve_travel,
     travel_context,
     travel_journey_record,
+)
+from src.rulesets.dnd2024.exploration.errors import ExplorationIntentError
+from src.rulesets.dnd2024.exploration.item_actions import (
+    available_activation_items,
+    canonical_actor_id,
+    item_activation_events,
+    validate_item_activation,
 )
 from src.rulesets.dnd2024.exploration.revive_effects import (
     UNSUPPORTED_MESSAGE,
@@ -137,22 +135,6 @@ _ITEM_EVENT_FIELDS = {
 # 探索态没有敌方 actor；伤害/豁免/法术攻击模式的确定性结算需要敌对目标，
 # 第一阶段不支持——已知但非确定的法术走 narrative 分支（§32）。
 _SUPPORTED_EFFECT_MODES = frozenset({"healing", "buff"})
-
-
-def _canonical_actor_id(value: Any) -> str:
-    """Event/ledger identity is always ``player:<uid>``.
-
-    The gameplay response boundary hands intents a bare uid; emitting that in
-    events would make the reducer's ``player:<uid>`` consumption match fail.
-    """
-
-    raw = str(value or "")
-    return raw if raw.startswith("player:") else f"player:{raw}"
-
-
-class ExplorationIntentError(ValueError):
-    """Raised when an exploration intent is structurally or rules invalid."""
-
 
 def _ritual_flag(intent: Any) -> bool:
     """``ritual`` must be a real boolean, not a truthy string.
@@ -246,6 +228,24 @@ class Dnd2024ExplorationEngine:
         canonical = companion.get("ruleset_character")
         return canonical if isinstance(canonical, dict) else {}
 
+    @staticmethod
+    def _effect_target(canonical: dict[str, Any]) -> dict[str, Any]:
+        """Flatten a canonical character into the shape `activation_effect_events` reads.
+
+        Combat hands that factory an actor view, where `hp` / `max_hp` /
+        `conditions` sit at the top level; explorations' canonical character
+        nests the first two under `resources`. One small adapter here beats
+        teaching the factory two shapes -- and beats letting each engine build
+        the effect event on its own, which is how the two paths drifted apart.
+        """
+
+        resources = canonical.get("resources") or {}
+        return {
+            "hp": resources.get("hp", 0),
+            "max_hp": resources.get("max_hp", 0),
+            "conditions": canonical.get("conditions") or {},
+        }
+
     def _party_targets(self, instance: Any) -> list[dict[str, Any]]:
         targets = []
         for uid in instance.players:
@@ -255,6 +255,7 @@ class Dnd2024ExplorationEngine:
                 "actor_id": f"player:{uid}", "side": "party",
                 "hp": int(resources.get("hp", 0) or 0),
                 "max_hp": int(resources.get("max_hp", 0) or 0),
+                "temp_hp": int(resources.get("temp_hp", 0) or 0),
                 "name": str(instance.players[uid].get("character_name") or uid),
             })
         for companion_id, companion in sorted(
@@ -268,9 +269,32 @@ class Dnd2024ExplorationEngine:
                 "actor_id": f"companion:{companion_id}", "side": "party",
                 "hp": int(resources.get("hp", 0) or 0),
                 "max_hp": int(resources.get("max_hp", 0) or 0),
+                "temp_hp": int(resources.get("temp_hp", 0) or 0),
                 "name": str(companion.get("name") or companion_id),
             })
         return targets
+
+    def _expired_party_conditions(self, instance: Any) -> dict[str, set[str]]:
+        """World-clock states that have run out for the party, as of now.
+
+        脱战没有回合，只有世界时钟：``expires_at_minute`` 是绝对分钟，
+        ``world_minutes`` 是唯一读法，判定本身在 ``world_clock_expired_codes``
+        （与战斗共用）。敌人不在枚举里——探索态没有敌人槽，进战斗后由战斗侧
+        自己的清扫负责。
+        """
+
+        now = world_minutes(instance)
+        expired: dict[str, set[str]] = {}
+        for target in self._party_targets(instance):
+            actor_id = str(target["actor_id"])
+            try:
+                canonical = self._canonical_of(instance, actor_id)
+            except ExplorationIntentError:  # pragma: no cover - came from the party
+                continue
+            codes = world_clock_expired_codes(canonical.get("conditions"), now)
+            if codes:
+                expired[actor_id] = codes
+        return expired
 
     def _spell_refs(self, canonical: dict[str, Any]) -> list[str]:
         return spellcasting_projection(canonical, self.features)["spell_refs"]
@@ -411,66 +435,17 @@ class Dnd2024ExplorationEngine:
                 "actor_id": actor_id, "spells": spells,
                 "targets": self._party_targets(instance),
             })
-        items = self._available_activation_items(instance, actor_id, canonical)
+        items = available_activation_items(self, instance, actor_id, canonical)
         if items:
             actions.append({
                 "type": "exploration.activate_item", "label": "Use an item",
                 "expected_version": int(state.get("version", 0) or 0),
                 "actor_id": actor_id, "items": items,
+                # 与法术那条同形：目标列表是前端的选人数据源。物品若声明
+                # ``target: "ally"``，没有它就连"给谁"都无从选起。
+                "targets": self._party_targets(instance),
             })
         return actions
-
-    def _available_activation_items(
-        self, instance: Any, actor_id: str, canonical: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """Project legally activatable held potions for the existing action dock."""
-
-        payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
-        owned = owned_item_instances(payload, canonical)
-        attuned = attuned_instances(canonical)
-        items: list[dict[str, Any]] = []
-        for entry in sorted(
-            owned, key=lambda row: (str(row["item_ref"]), str(row["instance_id"])),
-        ):
-            if int(entry.get("qty", 0) or 0) < 1 or entry.get("container") != "inventory":
-                continue
-            item_ref = str(entry["item_ref"])
-            instance_id = str(entry.get("instance_id") or "")
-            item = self.bundle.get("item", item_definition_id(item_ref))
-            if not isinstance(item, dict):
-                continue
-            try:
-                declaration = validate_activation_declaration(item)
-                validate_consumable_declaration(item)
-                maximum = validate_charges_declaration(item)
-            except (ItemActivationError, ChargesError):
-                continue
-            if declaration is None:
-                continue
-            if str(item.get("item_type") or "") != POTION_ITEM_TYPE:
-                continue
-            if declaration["target"] != "self":
-                continue
-            if item_requires_attunement(self.bundle, item_ref) and instance_id not in attuned:
-                continue
-            charge_cost = declaration.get("charge_cost")
-            if maximum is not None:
-                if charge_cost is None:
-                    continue
-                current = charges_of(canonical, instance_id)
-                if current is None or current < int(charge_cost):
-                    continue
-            elif charge_cost is not None:
-                continue
-            items.append({
-                "item_ref": item_ref,
-                "instance_id": instance_id,
-                "item_target": target_for_instance(item_ref, instance_id),
-                "name": str(item.get("name") or item_ref),
-                "cost": declaration["cost"],
-                "target": declaration["target"],
-            })
-        return items
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -542,7 +517,7 @@ class Dnd2024ExplorationEngine:
                 "the spellcaster cannot cast while dead, at 0 HP, or incapacitated"
             )
         if str(intent.get("type") or "") == "exploration.activate_item":
-            self._validate_activate_item(instance, intent, actor_id, uid, canonical)
+            validate_item_activation(self, instance, intent, actor_id, uid, canonical)
             return
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
@@ -719,64 +694,15 @@ class Dnd2024ExplorationEngine:
             current = canonical_table_ref(nested)
         raise ExplorationIntentError("treasure table nesting exceeds 8 levels")
 
-    def _validate_activate_item(
-        self, instance: Any, intent: dict[str, Any], actor_id: str, uid: str,
-        canonical: dict[str, Any],
-    ) -> None:
-        """Out of combat only self-targeted healing potions are mechanical."""
-
-        try:
-            base_ref, _embedded = split_target(intent.get("item_ref"))
-        except ItemTargetError as exc:
-            raise ExplorationIntentError(str(exc)) from None
-        item = self.bundle.get("item", item_definition_id(base_ref))
-        if not isinstance(item, dict):
-            raise ExplorationIntentError("item is not defined in the active bundle")
-        try:
-            declaration = validate_activation_declaration(item)
-            validate_consumable_declaration(item)
-            maximum = validate_charges_declaration(item)
-            validate_destroy_declaration(item)
-        except (ItemActivationError, ChargesError) as exc:
-            raise ExplorationIntentError(str(exc)) from None
-        if declaration is None:
-            raise ExplorationIntentError("item cannot be activated")
-        if str(item.get("item_type") or "") != POTION_ITEM_TYPE:
-            raise ExplorationIntentError("exploration item use is limited to healing potions")
-        if declaration["target"] != "self":
-            raise ExplorationIntentError("exploration item use can only target the user")
-        target_uid = str(intent.get("target_id") or actor_id).removeprefix("player:")
-        if target_uid != uid:
-            raise ExplorationIntentError("exploration item use can only target the user")
-        payload = instance.get_character_sheet(uid)
-        # Consumables are taken from the backpack by apply, so only inventory
-        # rows are an authoritative consumable stop; equipment refs are not.
-        try:
-            instance_id, item_ref = resolve_owned_item_target(
-                payload, canonical, intent.get("item_ref"), inventory_only=True,
-            )
-        except ItemTargetError as exc:
-            raise ExplorationIntentError(str(exc)) from None
-        if (
-            item_requires_attunement(self.bundle, item_ref)
-            and instance_id not in attuned_instances(canonical)
-        ):
-            raise ExplorationIntentError("item requires attunement")
-        charge_cost = declaration.get("charge_cost")
-        if maximum is not None:
-            if charge_cost is None:
-                raise ExplorationIntentError("charged item activation requires charge_cost")
-            current = charges_of(canonical, instance_id)
-            if current is None:
-                raise ExplorationIntentError("item charges are not initialized")
-            if current < int(charge_cost):
-                raise ExplorationIntentError("not enough charges")
-        elif charge_cost is not None:
-            raise ExplorationIntentError("item has no charges")
-
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        """Resolve one exploration intent: replay, settle expiry, then the branch.
+
+        三步的顺序是契约（见 ``_settle_expiry_then_resolve``）：重放先于一切，
+        清扫先于校验。
+        """
+
         # Replay before validation: a genuine retry of an applied intent must
         # return the original receipt (no RNG, no stale-version error), while
         # a reused intent_id with any different content is a hard conflict.
@@ -821,6 +747,49 @@ class Dnd2024ExplorationEngine:
                 "event_batch": deepcopy(prior),
                 "replayed": True,
             }
+        return self._settle_expiry_then_resolve(instance, intent, rng)
+
+    def _settle_expiry_then_resolve(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> dict[str, Any]:
+        """Settle world-clock expiry, then validate and resolve.
+
+        The order is the contract: sweep after replay (a retry of an applied
+        intent must not emit ``condition.removed`` a second time) and before
+        validation or any branch (what expired and what this intent can see
+        must be one state, not two). The sweep only edits a fork; the removal
+        lands through the ``condition.removed`` events below, which is the same
+        split combat makes with ``events[1:1] = expiry_events``.
+        """
+
+        sweep: list[dict[str, Any]] = []
+        expired = self._expired_party_conditions(instance)
+        working = instance
+        if expired:
+            sweep = [
+                {
+                    "type": "condition.removed", "target_id": actor_id,
+                    "condition": code, "reason": "duration expired",
+                }
+                for actor_id, codes in sorted(expired.items())
+                for code in sorted(codes)
+            ]
+            working = fork_domain_state(instance)
+            drop_world_clock_conditions(working, expired)
+        result = self._resolve_validated(working, intent, rng)
+        if sweep and result.get("ok"):
+            events = list(result.get("events") or [])
+            # 紧跟 ``intent.submitted``：与战斗侧 ``events[1:1]`` 逐字同口径。
+            events[1:1] = sweep
+            result["events"] = events
+            batch = result.get("event_batch")
+            if isinstance(batch, dict):
+                batch["events"] = list(events)
+        return result
+
+    def _resolve_validated(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> dict[str, Any]:
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:
@@ -850,7 +819,7 @@ class Dnd2024ExplorationEngine:
             }
         if str(intent.get("type") or "") == TRAVEL_RESUME_INTENT_TYPE:
             return resume_travel(instance, intent, travel_context(self.travel), rng, self._roll_leg, self._batch)
-        actor_id = _canonical_actor_id(intent["actor_id"])
+        actor_id = canonical_actor_id(intent["actor_id"])
         if str(intent.get("type") or "") == TRAVEL_INTENT_TYPE:
             expected = int(intent["expected_version"])
             intent_id = str(intent.get("intent_id") or "")
@@ -913,7 +882,7 @@ class Dnd2024ExplorationEngine:
                 "type": "intent.submitted", "intent_type": "exploration.activate_item",
                 "actor_id": actor_id, "submitted_by": str(intent.get("submitted_by") or ""),
             }]
-            events.extend(self._activate_item_events(instance, intent, rng))
+            events.extend(item_activation_events(self, instance, intent, rng))
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
@@ -1051,91 +1020,6 @@ class Dnd2024ExplorationEngine:
             "events": events,
             "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
         }
-
-    def _activate_item_events(
-        self, instance: Any, intent: dict[str, Any], rng: Any,
-    ) -> list[dict[str, Any]]:
-        actor_id = _canonical_actor_id(intent["actor_id"])
-        canonical = self._canonical_of(instance, actor_id)
-        payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
-        try:
-            instance_id, item_ref = resolve_owned_item_target(
-                payload, canonical, intent.get("item_ref"), inventory_only=True,
-            )
-        except ItemTargetError as exc:  # pragma: no cover - validation guards this
-            raise ExplorationIntentError(str(exc)) from None
-        item = self.bundle.get("item", item_definition_id(item_ref))
-        declaration = validate_activation_declaration(item)
-        if declaration is None:  # pragma: no cover - validation guards this
-            raise ExplorationIntentError("item cannot be activated")
-        maximum = validate_charges_declaration(item)
-        events: list[dict[str, Any]] = []
-        charge_cost = declaration.get("charge_cost")
-        # 与战斗内同一判定：免收时本次实际扣 0，事件与销毁检查都读这个值。
-        spent: int | None = None
-        if maximum is not None and charge_cost is not None:
-            declared = int(charge_cost)
-            spent = declared
-            waiver = charge_waiver_roll(canonical, self.features, rng)
-            if waiver is not None:
-                roll, threshold = waiver
-                waived = roll >= threshold
-                if waived:
-                    spent = 0
-                # 与战斗内同一骰迹：掷了就记，1–5 也要能看见。
-                events.append({
-                    "type": "dnd2024.item.charge_roll", "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "declared": declared, "roll": roll,
-                    "threshold": threshold, "waived": waived,
-                })
-            if spent:
-                events.append({
-                    "type": "dnd2024.item.charge_spent", "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "amount": spent,
-                })
-        if validate_consumable_declaration(item):
-            events.append({
-                "type": "dnd2024.item.consumed", "actor_id": actor_id,
-                "item_ref": item_ref, "instance_id": instance_id, "amount": 1,
-            })
-        node = formula_node_from_dice_formula(declaration["effect"]["healing"])
-        healing, rolls = roll_damage_node(node, rng)
-        healing = max(1, healing)
-        resources = canonical.get("resources", {})
-        before = int(resources.get("hp", 0) or 0)
-        maximum_hp = int(resources.get("max_hp", 0) or 0)
-        conditions = canonical.get("conditions") or {}
-        blocked = "cannot_regain_hp" in conditions
-        events.append(build_item_healing_event(
-            item_ref=item_ref,
-            target_id=actor_id,
-            rolls=rolls,
-            healing=healing,
-            hp_before=before,
-            hp_max=maximum_hp,
-            blocked_by="cannot_regain_hp" if blocked else None,
-        ))
-        events.append({
-            "type": "dnd2024.item.activated", "actor_id": actor_id,
-            "item_ref": item_ref, "instance_id": instance_id,
-            "target_id": actor_id, "cost": declaration["cost"],
-        })
-        # 与战斗内同一语义、同一事件形状：效果结算完毕后才判定销毁。
-        if spent is not None:
-            current = charges_of(canonical, instance_id)
-            if current is not None:
-                remaining = current - spent
-                events.extend(destroy_check_events(
-                    item,
-                    actor_id=actor_id,
-                    item_ref=item_ref,
-                    instance_id=instance_id,
-                    remaining_charges=remaining if remaining >= 0 else None,
-                    rng=rng,
-                ))
-        return events
 
     def _actor_view(self, instance: Any, actor_id: str) -> dict[str, Any]:
         """探索态施法者的最小施法视图（spell_formula_node 需要的形状）。"""
@@ -1432,6 +1316,21 @@ class Dnd2024ExplorationEngine:
         else:
             character = self._companion_canonical(snapshot, raw_id)
         resources = character["resources"]
+        if str(event.get("resource") or "hp") == "temp_hp":
+            # 与 ``combat/reducer_health.py`` 同口径：临时生命值是"血条前面的一层
+            # 缓冲"，不是生命值本身——不碰 hp，也**不碰** unconscious / stable /
+            # death_saves（下面那段会让倒地的角色站起来）。
+            #
+            # 分派是必须的，不是优化：``temp_hp`` 事件同时带 ``delta`` 与
+            # ``amount``（战斗侧两个消费方各读一个键），不分派的话 ``delta`` 会
+            # 被当成回血直接加进 hp——不报错、静默记错账。
+            #
+            # 保留较高者：规则书写"保留原值或新值"，确定性引擎下取低值永远是
+            # 非理性选择，所以把选择权裁决掉。
+            resources["temp_hp"] = max(
+                int(resources.get("temp_hp", 0) or 0), int(event["amount"])
+            )
+            return
         before = int(resources.get("hp", 0) or 0)
         maximum = int(resources.get("max_hp", 0) or 0)
         resources["hp"] = max(0, min(maximum, before + int(event["delta"])))

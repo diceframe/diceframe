@@ -33,6 +33,7 @@ import ActionDock, { type DockTab } from './hud/ActionDock.vue'
 import ActionTile from './hud/ActionTile.vue'
 import Battlefield from './hud/Battlefield.vue'
 import UnarmedStrikeOptions from './UnarmedStrikeOptions.vue'
+import ItemTargetSelect from './ItemTargetSelect.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
@@ -52,7 +53,7 @@ import { useFeedback } from './hud/useFeedback'
 import { combatCopy } from './combatCopy'
 import { cleaveIntent, lightExtraIntent, lightRowsForTab, remainingAttacks } from './grantedAttacks'
 import {
-  friendlyCombatError as friendlyCombatErrorFor, intentId, itemDockRef, localizedTerm as localizedTermFor,
+  explorationItemPayload, friendlyCombatError as friendlyCombatErrorFor, intentId, itemDockRef, itemTargetReady, localizedTerm as localizedTermFor,
 } from './combatSupport'
 import EncounterPrep from './EncounterPrep.vue'
 import SpellAvailability from './SpellAvailability.vue'
@@ -210,6 +211,7 @@ const treasureResult = ref('')
 const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
 const explorationItemKey = ref('')
+const explorationItemTargetId = ref('')  // 与法术的 explorationTargetId 是两件事
 const itemChoices = computed(() => {
   if (dockTab.value !== 'action' && dockTab.value !== 'bonus') return []
   return (itemAction.value?.items || []).filter(item => (
@@ -436,7 +438,7 @@ const aimedTargetId = computed(() => {
     case 'capability': return selectedCapability.value?.requires_target ? capabilityTargetId.value : ''
     case 'item': return selectedItem.value?.target === 'ally' ? selectedItemTargetId.value : ''
     case 'explore': return explorationTargetId.value
-    case 'explore_item': return ''
+    case 'explore_item': return explorationItem.value?.target === 'ally' ? explorationItemTargetId.value : ''
     default: return ''
   }
 })
@@ -604,10 +606,9 @@ const canStageDock = computed(() => {
     case 'capability': return Boolean(selectedCapability.value
       && (!selectedCapability.value.requires_target || capabilityTargetId.value)
       && (!selectedCapability.value.payload || capabilityPayloadChoice.value !== ''))
-    case 'item': return Boolean(selectedItem.value
-      && (selectedItem.value.target !== 'ally' || selectedItemTargetId.value))
+    case 'item': return itemTargetReady(selectedItem.value, selectedItemTargetId.value)
     case 'explore': return Boolean(explorationSpellRef.value && explorationSlotValid.value)
-    case 'explore_item': return Boolean(explorationItem.value)
+    case 'explore_item': return itemTargetReady(explorationItem.value, explorationItemTargetId.value)
     case 'move': return grid.isGrid ? Boolean(grid.selectedCell) : Boolean(movementDistance.value)
     default: return false
   }
@@ -820,6 +821,9 @@ function resetSelections(): void {
   selectedItemTargetId.value = keepOrFirst(
     selectedItemTargetId.value, itemAction.value?.targets || [],
   )
+  explorationItemTargetId.value = keepOrFirst(
+    explorationItemTargetId.value, explorationItemAction.value?.targets || [],
+  )
   if (!itemChoices.value.some(item => itemDockRef(item) === selectedItemKey.value)) {
     selectedItemKey.value = itemDockRef(itemChoices.value[0])
   }
@@ -874,6 +878,7 @@ function clearGameScopedState(): void {
   selectedSpellRef.value = ''
   selectedItemKey.value = ''
   selectedItemTargetId.value = ''
+  explorationItemTargetId.value = ''
   selectedFormRef.value = ''
   formMode.value = 'assume'
   explorationItemKey.value = ''
@@ -1062,11 +1067,10 @@ function stageExplorationItem(): void {
   const actionPayload = explorationItemAction.value
   const item = explorationItem.value
   if (!actionPayload || !item) return
-  stage({
-    type: 'exploration.activate_item',
-    actor_id: String(actionPayload.actor_id || ''),
-    item_ref: itemDockRef(item),
-  })
+  const payload = explorationItemPayload(
+    item, actionPayload.actor_id, itemDockRef(item), explorationItemTargetId.value,
+  )
+  if (payload) stage(payload)
 }
 
 function stageMove(): void {
@@ -1578,13 +1582,7 @@ onMounted(() => {
                     </option>
                   </select>
                 </label>
-                <label v-if="selectedItem?.target === 'ally'">{{ copy.target }}
-                  <select v-model="selectedItemTargetId">
-                    <option v-for="targetItem in itemAction.targets" :key="targetItem.actor_id" :value="targetItem.actor_id">
-                      {{ targetItem.name }} · {{ targetItem.hp }}/{{ targetItem.max_hp }} HP
-                    </option>
-                  </select>
-                </label>
+                <ItemTargetSelect v-if="selectedItem?.target === 'ally'" v-model:target="selectedItemTargetId" :label="copy.target" :targets="itemAction.targets" />
               </template>
             </div>
 
@@ -1669,6 +1667,7 @@ onMounted(() => {
                   </option>
                 </select>
               </label>
+              <ItemTargetSelect v-if="explorationItem?.target === 'ally'" v-model:target="explorationItemTargetId" :label="copy.target" :targets="explorationItemAction.targets" />
             </div>
 
             <MoveDock

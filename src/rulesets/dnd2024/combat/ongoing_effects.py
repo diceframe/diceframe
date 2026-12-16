@@ -67,6 +67,34 @@ if TYPE_CHECKING:
 _OWN_EXPIRY_HANDLERS = WORLD_CLOCK_DURATIONS | {SUPERIOR_DEFENSE_CONDITION}
 
 
+def world_clock_expired_codes(conditions: Any, now: int) -> set[str]:
+    """The world-clock states that have run out, as of ``now``.
+
+    到期判定只写这一处：战斗的每次意图清扫（``_world_clock_expired_conditions``）
+    与脱战的意图清扫（``exploration.engine``）都调它，所以"什么时候算过期"
+    不会在两个引擎里各说各话。三条口径：
+
+    * 只认 ``int`` 的 ``expires_at_minute``——``bool`` 会被读成 1 分钟；
+    * ``now >= expires_at_minute`` 即到期（恰好等于到期分钟就失效）；
+    * 有专属处理器的码不归这里管（``_OWN_EXPIRY_HANDLERS``）：它们各自到期，
+      两处都删同一份就是重复记账。
+    """
+
+    if not isinstance(conditions, dict):
+        return set()
+    return {
+        str(code)
+        for code, meta in conditions.items()
+        if (
+            isinstance(meta, dict)
+            and code not in _OWN_EXPIRY_HANDLERS
+            and isinstance(meta.get("expires_at_minute"), int)
+            and not isinstance(meta.get("expires_at_minute"), bool)
+            and now >= meta["expires_at_minute"]
+        )
+    }
+
+
 def _duration_minutes(duration_code: str) -> int:
     """How many world minutes a duration code covers; ``0`` when it is no length.
 
@@ -739,17 +767,7 @@ class CombatOngoingEffectsMixin:
                 view = self._actor_view(instance, combat, identifier)
             except CombatIntentError:
                 continue
-            codes = {
-                str(code)
-                for code, meta in (view.get("conditions") or {}).items()
-                if (
-                    isinstance(meta, dict)
-                    and code not in _OWN_EXPIRY_HANDLERS
-                    and isinstance(meta.get("expires_at_minute"), int)
-                    and not isinstance(meta.get("expires_at_minute"), bool)
-                    and now >= meta["expires_at_minute"]
-                )
-            }
+            codes = world_clock_expired_codes(view.get("conditions"), now)
             if codes:
                 expired[identifier] = codes
         return expired

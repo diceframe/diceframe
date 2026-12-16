@@ -1616,6 +1616,13 @@ export interface RulesetCombatTarget {
   name: string
   hp: number
   max_hp: number
+  /**
+   * Temporary HP buffer in front of `hp` (S0-IT4b). Kept separate instead of
+   * being folded into `hp`: the buffer is consumed before real damage, so a
+   * client that adds them together shows a character as healthy right up to the
+   * moment they drop.
+   */
+  temp_hp?: number
   position: number
   /** Grid mode only: the combat-owned cell. Theater keeps `position`. */
   spatial_position?: RulesetSpatialPosition | null

@@ -1,10 +1,30 @@
 // Pure helpers shared by the combat panel and its encounter-prep section.
 
-import type { RulesetActivatableItem } from '@/api/types'
+import type { JsonObject, RulesetActivatableItem } from '@/api/types'
 
 /** Item activation option key and payload ref; addressed targets stay distinct. */
 export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
   return String(item?.item_target || item?.item_ref || '')
+}
+
+/** Whether an item's dock row has everything its declared target needs. */
+export function itemTargetReady(
+  item: RulesetActivatableItem | null | undefined, targetId: string,
+): boolean {
+  return Boolean(item && (item.target !== 'ally' || targetId))
+}
+
+/** Out-of-combat item payload; the ally-target rule matches the combat dock's. */
+export function explorationItemPayload(
+  item: RulesetActivatableItem | null | undefined, actorId: unknown,
+  itemRef: string, targetId: string,
+): JsonObject | null {
+  if (!itemTargetReady(item, targetId)) return null
+  const ally = item?.target === 'ally'
+  return {
+    type: 'exploration.activate_item', actor_id: String(actorId || ''),
+    item_ref: itemRef, ...(ally ? { target_id: targetId } : {}),
+  }
 }
 
 export function localizedTerm(value: unknown, locale: string): string {
@@ -24,6 +44,9 @@ export function localizedTerm(value: unknown, locale: string): string {
     slowed_10: ['速度降低 10 尺', 'Speed reduced by 10 ft'], next_attack_advantage: ['下次攻击有优势', 'Next attack has advantage'],
     next_attack_disadvantage: ['下次攻击有劣势', 'Next attack has disadvantage'], faerie_fire: ['妖火标记', 'Faerie Fire'],
     shield: ['护盾术（AC +5）', 'Shield (+5 AC)'], cannot_regain_hp: ['无法恢复生命', 'Cannot regain HP'],
+    // IT-4c：抗性药水给的条件码带类型（`resistance_<damage_type>`），这里只做
+    // 中英文；查不到时的回退是 `resistance fire`，不会崩也不会空白。
+    resistance_fire: ['火焰抗性', 'Fire Resistance'],
     hit_reaction_spell: ['被命中反应', 'Reaction when hit'], reaction_defense: ['反应防御', 'Reaction defense'],
   }
   const pair = labels[key]

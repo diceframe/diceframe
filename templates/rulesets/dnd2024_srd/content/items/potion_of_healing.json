@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_healing",
+  "source_ref": "dmg-2024:treasure:potion-of-healing",
+  "automation_level": "deterministic",
+  "item_type": "potion",
+  "rarity": "common",
+  "consumable": true,
+  "activation": {
+    "cost": "bonus_action",
+    "target": "ally",
+    "effect": { "mode": "healing", "healing": "2d4+2" }
+  }
+}

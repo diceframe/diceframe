@@ -11,6 +11,7 @@ from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
 )
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
+from src.rulesets.dnd2024.combat.activation_effects import activation_effect_events
 from src.rulesets.dnd2024.combat.validation import CombatIntentError
 from src.rulesets.dnd2024.exploration.engine import (
     Dnd2024ExplorationEngine,
@@ -383,27 +384,36 @@ def test_exploration_potion_activation_heals_without_touching_spell_slots() -> N
     assert not any(e["type"] == "counterspell" for e in resolved["events"])
 
 
-def test_exploration_rejects_non_potions_and_non_self_targets() -> None:
+def test_exploration_rejects_non_party_targets() -> None:
+    """The rejection that replaced "only the user" is "not a party member".
+
+    ``item_type`` no longer decides legality (IT-4a): a healing effect is
+    mechanically the same whether it is carried in a vial or a charm.  What
+    still decides it is who the effect lands on -- and an id that is not in
+    the party is refused before ``_canonical_of`` can answer a different
+    question.
+
+    The order matters and mirrors combat: an item that declares ``target:
+    "self"`` is refused for aiming elsewhere at all, so the party check is
+    only reachable for an item that declares ``ally``.
+    """
+
     runtime, sheet = _runtime_sheet()
-    _install_item(runtime, _potion())
-    _install_item(runtime, _wand())
-    _carry(sheet, {POTION: 1, WAND: 1})
+    ally_potion = _potion()
+    ally_potion["id"] = "potion_for_ally"
+    ally_potion["activation"] = {**ally_potion["activation"], "target": "ally"}
+    ally_ref = _install_item(runtime, ally_potion)
+    _carry(sheet, {ally_ref: 1})
     _reconcile(runtime, sheet)
     instance = _instance(sheet)
     engine = Dnd2024ExplorationEngine(runtime.load_bundle("en"), "en")
     sheet["ruleset_character"]["resources"]["hp"] = 5
 
-    with pytest.raises(ExplorationIntentError, match="healing potions"):
-        engine._validate(instance, {
-            "intent_id": "wand-outside", "type": "exploration.activate_item",
-            "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
-            "item_ref": WAND,
-        })
-    with pytest.raises(ExplorationIntentError, match="target the user"):
+    with pytest.raises(ExplorationIntentError, match="party member"):
         engine._validate(instance, {
             "intent_id": "potion-other", "type": "exploration.activate_item",
             "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
-            "target_id": "player:other", "item_ref": POTION,
+            "target_id": "player:other", "item_ref": ally_ref,
         })
 
 
@@ -473,6 +483,10 @@ def test_invalid_activation_declarations_fail_closed() -> None:
         (lambda a: a.__setitem__("cost", "reaction"), "cost must be action"),
         (lambda a: a.__setitem__("target", "enemy"), "target must be self or ally"),
         (lambda a: a["effect"].__setitem__("mode", "damage"), "mode must be healing"),
+        (lambda a: a["effect"].__setitem__("mode", ["healing"]), "mode must be healing"),
+        (lambda a: a.__setitem__(
+            "effect", {"mode": "resistance", "resistance": ["fire"], "duration_minutes": 60},
+        ), "must be a damage type"),
         (lambda a: a["effect"].__setitem__("healing", "two d four"), "must be a dice formula"),
         (lambda a: a.__setitem__("charge_cost", 0), "charge_cost must be a positive integer"),
         (lambda a: a.__setitem__("label", "Drink"), "unknown activation field"),
@@ -486,6 +500,50 @@ def test_invalid_activation_declarations_fail_closed() -> None:
     assert validate_consumable_declaration({"consumable": True}) is True
     with pytest.raises(ItemActivationError, match="consumable must be a boolean"):
         validate_consumable_declaration({"consumable": "yes"})
+
+
+def test_the_effect_factory_refuses_an_unknown_mode_instead_of_healing() -> None:
+    with pytest.raises(ItemActivationError, match="unknown activation.effect.mode"):
+        activation_effect_events(
+            {"effect": {"mode": "teleport", "healing": "2d4+2"}},
+            item_ref="item:test_relic", target_id="player:gm",
+            source_actor_id="player:gm",
+            target={"hp": 1, "max_hp": 10, "conditions": {}},
+            rng=SequenceRng([4, 4]), now_minute=0,
+        )
+
+
+@pytest.mark.parametrize("target_id", [[], {}, 0, False])
+def test_exploration_rejects_a_non_string_target_id(target_id: object) -> None:
+    runtime, sheet = _runtime_sheet()
+    _install_item(runtime, _potion())
+    _carry(sheet, {POTION: 1})
+    _reconcile(runtime, sheet)
+    instance = _instance(sheet)
+    engine = Dnd2024ExplorationEngine(runtime.load_bundle("en"), "en")
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"bad-target-{type(target_id).__name__}",
+        "type": "exploration.activate_item", "expected_version": 0,
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "item_ref": POTION, "target_id": target_id,
+    }, SequenceRng([4, 4]))
+
+    assert "target_id must be a string" in _invalid(resolved)
+
+
+@pytest.mark.parametrize("target_id", [[], {}, 0, False])
+def test_combat_rejects_a_non_string_target_id(target_id: object) -> None:
+    engine, instance, _sheet = _combat(items=[_potion()], carry={POTION: 1}, equip=[])
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"bad-combat-target-{type(target_id).__name__}",
+        "type": "activate_item", "expected_version": 1,
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "item_ref": POTION, "target_id": target_id,
+    }, SequenceRng([4, 4]))
+
+    assert "target_id must be a string" in _invalid(resolved)
 
 
 def test_charged_item_initialises_spends_and_exhausts_fail_closed() -> None:
