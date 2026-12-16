@@ -82,6 +82,24 @@ def obscurement_row(level: str, sources: Iterable[str] = ()) -> dict[str, Any]:
     }
 
 
+def light_obscurement(tier: str | None) -> str:
+    """The one mapping from a light tier to an obscurement level.
+
+    ``tier`` is what ``combat.light.lit_cells`` names for a cell: ``"bright"``,
+    ``"dim"``, or ``None`` when no lamp reaches it (darkness).  Bright light
+    leaves the air clear, dim light lightly obscures it, and darkness heavily
+    obscures it.  Keeping the mapping here, beside ``best_obscurement``, is
+    what stops GEO11's visibility and GEO12's exit from each spelling their own
+    copy of "dim means lightly".
+    """
+
+    if tier == "bright":
+        return "none"
+    if tier == "dim":
+        return "lightly"
+    return "heavily"
+
+
 #: Zones are an approximation: without a 2D map, every shape is its bounding
 #: radius.  A cylinder or a cube therefore covers a sphere of the same reach --
 #: recorded here so the shortcut is a decision, not an accident.

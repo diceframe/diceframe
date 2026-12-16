@@ -106,6 +106,7 @@ files = [
     "src/rulesets/dnd2024/combat/terrain.py",
     "src/rulesets/dnd2024/combat/board_terrain.py",
     "src/rulesets/dnd2024/combat/light.py",
+    "src/rulesets/dnd2024/combat/vision.py",
     "src/rulesets/dnd2024/combat/hit_resolution.py",
     "src/rulesets/dnd2024/combat/enemy_forms.py",
     "src/rulesets/dnd2024/combat/validation_traits.py",
