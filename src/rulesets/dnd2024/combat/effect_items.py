@@ -135,6 +135,14 @@ SAVE_FIELDS = frozenset({"ability", "dc"})
 SCOPE_VALUES = frozenset({"target", "self", "area", "multi"})
 FACE_VALUES = frozenset({"hit", "miss"})
 LIFETIME_TIERS = frozenset({"instant", "expiring", "maintained"})
+#: `ends_on_damage` 的值域。`True` 是"任何伤害都结束"（Turn Undead、Hold
+#: Person、睡眠术）；`"caster_or_allies"` 是"只有施法者或其盟友造成的伤害才
+#: 结束"——2024 魅惑类法术的原文是 "until you or your allies damage it"，
+#: 别人（比如目标自己的同伙、或一场与施法者无关的意外）打的伤害不结束它。
+#: 判据的唯一落点是 `reducer_health.end_damage_conditions`：它把伤害事件上的
+#: `source_actor_id` 与条件实例上的施法者按阵营比较（`actor_side`）。
+CAST_OR_ALLIES = "caster_or_allies"
+ENDS_ON_DAMAGE_VALUES = frozenset({CAST_OR_ALLIES})
 
 EFFECT_DIMENSIONS = frozenset({"scope", "gate", "lifetime", "upkeep", "face"})
 
@@ -467,6 +475,14 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         raise CombatIntentError(f"{label} effect item grant needs a resource")
 
 
+def valid_ends_on_damage(value: Any) -> bool:
+    """`ends_on_damage` 的合法值：布尔（任何伤害 / 不结束）或点名的那一格。"""
+
+    return isinstance(value, bool) or (
+        isinstance(value, str) and value in ENDS_ON_DAMAGE_VALUES
+    )
+
+
 def _check_dimension(key: str, value: Any, label: str) -> None:
     if key in {"scope", "face"}:
         allowed = SCOPE_VALUES if key == "scope" else FACE_VALUES
@@ -495,9 +511,10 @@ def _check_dimension(key: str, value: Any, label: str) -> None:
         tier = value.get("tier")
         if tier is not None and tier not in LIFETIME_TIERS:
             raise CombatIntentError(f"{label} effect item lifetime.tier is invalid")
-        if "ends_on_damage" in value and not isinstance(value["ends_on_damage"], bool):
+        if "ends_on_damage" in value and not valid_ends_on_damage(value["ends_on_damage"]):
             raise CombatIntentError(
-                f"{label} effect item lifetime.ends_on_damage must be a boolean"
+                f"{label} effect item lifetime.ends_on_damage must be a boolean "
+                f"or {CAST_OR_ALLIES!r}"
             )
     if key == "upkeep" and "repeat_fail" in value:
         # 升级链只在"重复豁免失败"那一刻发生；没有 `repeat_save` 就没有那一刻，
@@ -892,6 +909,10 @@ SPELL_LIFETIME_FIELDS = frozenset({
     # S0-SP8：豁免在哪个时点重掷。与 `save_repeat` 同层——它回答"多久"这条
     # 维护链的其中一段，不产生存载荷。
     "save_repeat_at",
+    # 顶层法术效果也能说"受到（谁打的）伤害就结束"。此前只有效果项
+    # `lifetime.ends_on_damage` 能写，`spell_effects` 点名它的那几条魅惑
+    # 法术于是无处分期声明——它们真的结束不了。值域同 `ENDS_ON_DAMAGE_VALUES`。
+    "ends_on_damage",
 })
 
 #: 回答"凭什么抵抗"的字段：进 `gate` 维度，不进 casting。
@@ -985,6 +1006,10 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         lifetime["rounds"] = int(effect["duration_rounds"])
     if effect.get("ends_on"):
         lifetime["ends_on"] = effect["ends_on"]
+    if effect.get("ends_on_damage"):
+        # 只有真值才落进 lifetime：`False` 与缺省同义（"伤害不结束它"），
+        # 写一个 `"ends_on_damage": false` 进实例只会让每个读者多问一次。
+        lifetime["ends_on_damage"] = effect["ends_on_damage"]
 
     upkeep: dict[str, Any] = {}
     if effect.get("save_repeat"):
@@ -1358,8 +1383,9 @@ def _condition_applied(
         applied["ends_on"] = deepcopy(lifetime["ends_on"])
     if lifetime.get("ends_on_damage"):
         # "受到伤害就结束"是这条实例自己的到期条件（Turn Undead 也用它）：
-        # reducer 在每次 HP 真下降时按这个标志清掉它，不结束专注。
-        applied["ends_on_damage"] = True
+        # reducer 在每次 HP 真下降时按这个标志清掉它，不结束专注。值原样落地
+        # ——`True` 是任何伤害，`"caster_or_allies"` 只认施法者那一方打的。
+        applied["ends_on_damage"] = lifetime["ends_on_damage"]
     for key, value in source.extra:
         applied[key] = deepcopy(value)
     if expires_after:

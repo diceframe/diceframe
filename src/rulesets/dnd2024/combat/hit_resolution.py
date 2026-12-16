@@ -310,6 +310,7 @@ class CombatHitResolutionMixin:
             "target_id": str(target["actor_id"]),
             "delta": -damage, "amount": damage, "damage_type": damage_type,
             "critical": False, "rolls": [],
+            "source_actor_id": str(actor["actor_id"]),
         }
         if resistance:
             event["resisted"] = True
@@ -436,6 +437,10 @@ class CombatHitResolutionMixin:
             "type": "resource.changed", "resource": "hp", "target_id": target_id,
             "delta": -damage, "amount": damage, "damage_type": damage_type,
             "critical": critical, "rolls": rolls,
+            # 谁打出的这一下：`ends_on_damage: "caster_or_allies"` 要按阵营比较
+            # 施害者与施法者（`reducer_health.damage_ends_condition`），而伤害
+            # 事件此前只有偶尔几个生产方带这个键。
+            "source_actor_id": actor_id,
         }
         if floored:
             # 只有真的抬升了才记字段：5、6 这种结果与没有专长完全一样，
@@ -849,6 +854,7 @@ class CombatHitResolutionMixin:
             "type": "resource.changed", "resource": "hp",
             "target_id": str(target["actor_id"]), "delta": -damage, "amount": damage,
             "damage_type": kind, "critical": False, "rolls": rolls,
+            "source_actor_id": str(actor["actor_id"]),
         }
         if resistance:
             event["resisted"] = True
@@ -1089,7 +1095,7 @@ class CombatHitResolutionMixin:
         """
 
         extra_events, extra_damage = self._extra_damage_events(
-            combat, target, damage_event, rng,
+            combat, target, damage_event, rng, attacker_id=attacker_id,
         )
         rider_events, rider_damage = self._hit_rider_events(
             combat, target, damage_event, rng, attacker_id=attacker_id,
@@ -1112,7 +1118,7 @@ class CombatHitResolutionMixin:
 
     def _extra_damage_events(
         self, combat: dict[str, Any], target: dict[str, Any],
-        damage_event: dict[str, Any], rng: Any,
+        damage_event: dict[str, Any], rng: Any, *, attacker_id: str,
     ) -> tuple[list[dict[str, Any]], int]:
         """The second damage instance of an attack, resisted on its own.
 
@@ -1137,6 +1143,7 @@ class CombatHitResolutionMixin:
             )
             if event is None:
                 continue
+            event["source_actor_id"] = str(attacker_id)
             events.append(event)
             total += landed
         return events, total

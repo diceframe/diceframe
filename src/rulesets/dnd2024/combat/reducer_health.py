@@ -11,7 +11,47 @@ from src.rulesets.events import EventBatchError
 
 from .primitives import trait_ids, RELENTLESS_RAGE_DECISION
 from .primitives import actor_kind as _actor_kind
+from .primitives import actor_side as _actor_side
 from .reducer_common import EventHandler, ReduceContext, canonical_actor_character
+
+
+def damage_ends_condition(meta: dict[str, Any], event: dict[str, Any]) -> bool:
+    """Does *this* damage end the state whose instance carries ``meta``?
+
+    ``ends_on_damage`` has two readings, and the instance (not this sweep)
+    decides which applies:
+
+    * ``True`` -- any damage ends it (Turn Undead, Hold Person, Sleep);
+    * ``"caster_or_allies"`` -- only damage dealt by the state's caster or
+      someone on the caster's side ends it.  That is the 2024 wording of the
+      charm spells: "until you or your allies damage it".  A charmed creature
+      beaten by its own allies, or caught in a hazard nobody on the caster's
+      side caused, stays charmed.
+
+    Attribution comes from the damage event's ``source_actor_id`` (every
+    producer that can deal damage names its dealer) compared by *side*
+    (``actor_side``), not by kind: a companion's hit is the party's hit.  When
+    either end is unknown the answer is "yes" -- the narrower reading must
+    never hide a party's own hit behind a missing field; an unattributed
+    damage ending the state is the safe direction, the reverse is an exploit.
+    """
+
+    rule = meta.get("ends_on_damage")
+    if not rule:
+        return False
+    if rule != "caster_or_allies":
+        return True
+    dealer = str(event.get("source_actor_id") or "")
+    caster = str(meta.get("source_actor_id") or "")
+    if not dealer or not caster:
+        return True
+    dealer_kind, _ = _actor_kind(dealer)
+    caster_kind, _ = _actor_kind(caster)
+    dealer_side = _actor_side(dealer_kind)
+    caster_side = _actor_side(caster_kind)
+    if not dealer_side or not caster_side:
+        return True
+    return dealer_side == caster_side
 
 
 def end_damage_conditions(
@@ -31,12 +71,15 @@ def end_damage_conditions(
     sentence belongs to the damage event, not to this sweep.  Protection
     from Pose is not required either -- only a *reduction in Hit Points*
     ends an effect, so a fully resisted hit leaves it in place.
+
+    *Whose* damage counts is the condition's own business; see
+    ``damage_ends_condition``.
     """
 
     if after_hp >= before_hp or event.get("turn_effect_preserved"):
         return
     for condition_id, meta in list(conditions.items()):
-        if isinstance(meta, dict) and meta.get("ends_on_damage"):
+        if isinstance(meta, dict) and damage_ends_condition(meta, event):
             conditions.pop(condition_id, None)
 
 

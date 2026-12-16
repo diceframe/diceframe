@@ -415,6 +415,10 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # 成功豁免分支由施放层在成功之后单独渲染成同一个 condition 载荷。
         "condition_on_success": "condition",
         "ends_on": "condition",
+        # S0-END：伤害何时结束状态，与 `ends_on` 同层（归一进 `lifetime`，
+        # 由 condition 载荷落地到状态实例）。它不是 casting 的直接键，
+        # 也没有别的 item 接它，所以归宿是 condition。
+        "ends_on_damage": "condition",
         "removes_conditions": "remove_condition",
         "push": "push",
         "armor_class_bonus": "modifier",

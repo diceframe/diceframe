@@ -970,6 +970,7 @@ class CombatSpellResolutionMixin:
                         "delta": -damage, "amount": damage,
                         "damage_type": damage_type,
                         "critical": critical, "rolls": rolls,
+                        "source_actor_id": actor_id,
                     }
                     if overchannel:
                         damage_event["overchannel"] = True
@@ -1186,6 +1187,7 @@ class CombatSpellResolutionMixin:
                             "target_id": target_id, "delta": -damage, "amount": damage,
                             "damage_type": damage_type,
                             "critical": False, "rolls": rolls,
+                            "source_actor_id": actor_id,
                         }
                         if overchannel:
                             damage_event["overchannel"] = True
@@ -1235,6 +1237,7 @@ class CombatSpellResolutionMixin:
                     "delta": -damage, "amount": damage,
                     "damage_type": damage_type,
                     "critical": False, "rolls": rolls,
+                    "source_actor_id": actor_id,
                 }
                 if overchannel:
                     damage_event["overchannel"] = True

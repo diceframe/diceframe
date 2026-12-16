@@ -1071,7 +1071,7 @@ class CombatResolutionMixin(
                 events.append({
                     "type": "resource.changed", "resource": "hp", "target_id": target_id,
                     "delta": -damage, "amount": damage, "damage_type": "necrotic",
-                    "rolls": dice, **extra,
+                    "rolls": dice, "source_actor_id": actor_id, **extra,
                 })
         if heal_target:
             heal_dice = [int(rng.randint(1, 6)) for _ in range(count)]

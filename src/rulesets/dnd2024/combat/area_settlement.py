@@ -559,7 +559,7 @@ def _settle_rule(
                 # `half_on_success` 的法术在成功豁免时是半伤，跳过就等于零伤。
                 events.extend(_damage_events(
                     engine, instance, applied, target, actor_id, save_ability,
-                    succeeded, careful=protected,
+                    succeeded, careful=protected, source_actor_id=caster,
                 ))
             if succeeded:
                 continue
@@ -1013,6 +1013,7 @@ def _roll_one(
 def _damage_events(
     engine: Any, instance: Any, applied: RolledDamage, target: dict[str, Any],
     actor_id: str, save_ability: str, succeeded: bool, *, careful: bool = False,
+    source_actor_id: str = "",
 ) -> list[dict[str, Any]]:
     """One creature's share of a settled damage roll.
 
@@ -1048,6 +1049,10 @@ def _damage_events(
         "damage_type": applied.damage_type,
         "critical": False, "rolls": applied.rolls,
     }
+    if source_actor_id:
+        # 区域伤害也是施法者打出的：阵营判据（`ends_on_damage`）要读它；
+        # 没有施法者的区域（地形/机关）没有这个键，与"未知来源"同义。
+        event["source_actor_id"] = source_actor_id
     if applied.overchannel:
         event["overchannel"] = True
     if resistance:

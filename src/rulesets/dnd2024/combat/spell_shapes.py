@@ -169,6 +169,11 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "condition", "condition_duration", "condition_on_success",
             "concentration", "duration_rounds", "save_repeat", "save_repeat_at",
             "target_creature_types", "ends_on",
+            # 魅惑类法术（Charm Person / Charm Monster / Animal Friendship）的
+            # 结束条件："until you or your allies damage it"——只有施法者那一方
+            # 打的伤害才结束状态。消费者是 `reducer_health.end_damage_conditions`
+            # （读实例上的这个标志与伤害事件上的 `source_actor_id`）。
+            "ends_on_damage",
         }),
         required=frozenset({"save"}),
     ),
