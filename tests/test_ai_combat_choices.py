@@ -440,7 +440,8 @@ def _cone_board(engine, inst):
         "enemy:goblin-2": {"x": 6, "y": 5, "footprint": {"w": 1, "h": 1}},
     }
     engine.catalog.spell_effects["burning_hands"] = {
-        "mode": "area", "shape": "cone", "size_ft": 15, "range": 15, "level": 1,
+        "mode": "area", "shape": "cone", "size_ft": 15, "range": 15,
+        "range_kind": "self", "level": 1,
         "settlements": [{
             "at": "on_create", "subject": "others", "save": "dex",
             "effect_items": [{

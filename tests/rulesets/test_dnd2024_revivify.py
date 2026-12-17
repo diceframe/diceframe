@@ -275,7 +275,9 @@ def test_catalog_accepts_revive_and_rejects_unknown_modes() -> None:
     revivify = deepcopy(effects["revivify"])
 
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
-    assert catalog.spell_effects["revivify"] == {"mode": "revive", "range": 5}
+    assert catalog.spell_effects["revivify"] == {
+        "mode": "revive", "range": 5, "range_kind": "touch",
+    }
 
     for bad in (
         {**revivify, "mode": "raise_dead"},

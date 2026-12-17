@@ -916,7 +916,8 @@ def test_distant_spell_refuses_a_self_ranged_spell() -> None:
 
     spell = {"id": "burning_hands", "level": 1, "range": "Self",
              "casting_time": "Action"}
-    effect = {"mode": "saving_throw", "range": 15, "damage_type": "fire"}
+    effect = {"mode": "saving_throw", "range": 15, "range_kind": "self",
+              "damage_type": "fire"}
 
     with pytest.raises(metamagic.MetamagicError, match="range is Self"):
         metamagic.plan(
