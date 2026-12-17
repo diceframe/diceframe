@@ -53,7 +53,8 @@ import { useFeedback } from './hud/useFeedback'
 import { combatCopy } from './combatCopy'
 import { cleaveIntent, lightExtraIntent, lightRowsForTab, remainingAttacks } from './grantedAttacks'
 import {
-  explorationItemPayload, friendlyCombatError as friendlyCombatErrorFor, intentId, itemDockRef, itemTargetReady, localizedTerm as localizedTermFor,
+  explorationItemPayload, friendlyCombatError as friendlyCombatErrorFor, intentId,
+  itemDockRef, itemTargetReady, itemTargetsFor, itemTakesTarget, localizedTerm as localizedTermFor,
 } from './combatSupport'
 import EncounterPrep from './EncounterPrep.vue'
 import SpellAvailability from './SpellAvailability.vue'
@@ -436,9 +437,9 @@ const aimedTargetId = computed(() => {
     case 'attack': return selectedTargetId.value
     case 'spell': return selectedSpellTargets.value[0] || ''
     case 'capability': return selectedCapability.value?.requires_target ? capabilityTargetId.value : ''
-    case 'item': return selectedItem.value?.target === 'ally' ? selectedItemTargetId.value : ''
+    case 'item': return itemTakesTarget(selectedItem.value) ? selectedItemTargetId.value : ''
     case 'explore': return explorationTargetId.value
-    case 'explore_item': return explorationItem.value?.target === 'ally' ? explorationItemTargetId.value : ''
+    case 'explore_item': return itemTakesTarget(explorationItem.value) ? explorationItemTargetId.value : ''
     default: return ''
   }
 })
@@ -591,7 +592,7 @@ const dockCost = computed(() => {
 const dockNeedsTarget = computed(() => dockMode.value === 'attack'
   || (dockMode.value === 'spell' && spellChoices.value.length > 0 && spellNeedsTargets.value)
   || (dockMode.value === 'capability' && Boolean(selectedCapability.value?.requires_target))
-  || (dockMode.value === 'item' && selectedItem.value?.target === 'ally'))
+  || (dockMode.value === 'item' && itemTakesTarget(selectedItem.value)))
 const canStageDock = computed(() => {
   if (busy.value) return false
   switch (dockMode.value) {
@@ -1056,7 +1057,7 @@ function stageItem(): void {
   const payload: JsonObject = {
     type: 'activate_item', actor_id: actionPayload.actor_id, item_ref: itemDockRef(item),
   }
-  if (item.target === 'ally') {
+  if (itemTakesTarget(item)) {
     if (!selectedItemTargetId.value) return
     payload.target_id = selectedItemTargetId.value
   }
@@ -1582,7 +1583,7 @@ onMounted(() => {
                     </option>
                   </select>
                 </label>
-                <ItemTargetSelect v-if="selectedItem?.target === 'ally'" v-model:target="selectedItemTargetId" :label="copy.target" :targets="itemAction.targets" />
+                <ItemTargetSelect v-if="itemTakesTarget(selectedItem)" v-model:target="selectedItemTargetId" :label="copy.target" :targets="itemTargetsFor(itemAction.targets, selectedItem)" />
               </template>
             </div>
 
@@ -1667,7 +1668,7 @@ onMounted(() => {
                   </option>
                 </select>
               </label>
-              <ItemTargetSelect v-if="explorationItem?.target === 'ally'" v-model:target="explorationItemTargetId" :label="copy.target" :targets="explorationItemAction.targets" />
+              <ItemTargetSelect v-if="itemTakesTarget(explorationItem)" v-model:target="explorationItemTargetId" :label="copy.target" :targets="explorationItemAction.targets" />
             </div>
 
             <MoveDock

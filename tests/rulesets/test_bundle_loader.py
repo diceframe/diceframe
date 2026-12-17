@@ -213,8 +213,9 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # IT-2 的防护斗篷/抗性戒指/辟毒护符，IT-3a 的食人魔力量护手，
         # IT-3b 的战法师魔杖 +1，IT-4a 的治疗药水——第一件带 activation 的
         # 打包物品，此前 123 件里一件都没有——以及 IT-4b 的英勇药水）
-        # + IT-4c 的火焰抗性药水（第一件限时效果）
-        "item": 126,
+        # + IT-4c 的火焰抗性药水（第一件限时效果）+ IT-5 的魔法飞弹魔杖
+        # （第一件带充能、且"物品代替角色施放法术"的物品）
+        "item": 127,
         "tool": 32,
         "quick_character_preset": 6,
     }

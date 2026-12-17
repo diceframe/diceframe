@@ -341,7 +341,13 @@ def attack_damage_node(
 def heal_ability_modifier_node(healing_node: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
     """治疗附加施法属性修正（旧 ``add_spell_ability`` 语义）。"""
 
-    modifier = ability_modifier(actor["abilities"][actor["spell_ability"]])
+    abilities = actor.get("abilities") or {}
+    ability = str(actor.get("spell_ability") or "")
+    if ability not in abilities:
+        # 物品施法者可以不是施法者（没有 ``spell_ability``）：只表示 +0，
+        # 不该在结算中途拿空键去下标 ``abilities``。
+        return healing_node
+    modifier = ability_modifier(abilities[ability])
     if not modifier:
         return healing_node
     return {"op": "add", "args": [

@@ -7,25 +7,38 @@ from typing import Any
 
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
-ACTIVATION_TARGETS = frozenset({"self", "ally"})
+#: ``creature`` 与 ``ally`` 不是同一个问题：前者问"任何生物"，后者问"你这一边
+#: 的一个成员"。魔杖在 120 尺外打敌人，触碰治疗药水只够得着队友，两者的校验
+#: 完全相反，所以不能用一个值表达。只有 ``spell`` mode 可以声明它——否则一瓶
+#: 治疗药水也能声明 ``creature`` 把敌人治一遍。
+ACTIVATION_TARGETS = frozenset({"self", "ally", "creature"})
 _ACTIVATION_KEYS = frozenset({"cost", "target", "effect", "charge_cost"})
-#: ``activation.effect`` 的两轴二选一：``healing`` 恢复 HP，``temp_hp`` 授予
-#: 临时生命值。同一件物品**不许**两轴都给——两个来源都会写一条
-#: ``resource.changed``，读的一侧只能挑一个，另一个静默失效（与
-#: ``combat/effect_items.py`` 对法术 ``temp_hp`` 的「dice 或 flat 二选一」同一条
-#: 纪律）。
-ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance"})
+#: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
+#: ``resistance`` 抗一种伤害一段时间，``spell`` 让物品**代替角色施放一个法术**。
+#: 同一件物品**不许**两个轴都给——两个来源都会写一条 ``resource.changed``，
+#: 读的一侧只能挑一个，另一个静默失效（与 ``combat/effect_items.py`` 对法术
+#: ``temp_hp`` 的「dice 或 flat 二选一」同一条纪律）。
+ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance", "spell"})
 _EFFECT_KEYS = frozenset({
-    "mode", "healing", "temp_hp", "resistance", "duration_minutes",
+    "mode", "healing", "temp_hp", "resistance", "duration_minutes", "spell",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是第一个两键的 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
-#: 或"默认抗火焰"都不是数据里写过的事。
+#: 或"默认抗火焰"都不是数据里写过的事。``spell`` 反过来只有一个键：法术自带的
+#: 环阶就是它被施放时的环阶（升环计价不在本片），多写一个 ``spell_level`` 就是
+#: 一条"声明 3 环、只付 1 充能"的数据口子。键名是 ``spell`` 不是 ``spell_ref``：
+#: 任何 ``<name>_ref`` 字段都会被 bundle 层当**实体引用**校验，而法术是目录条目
+#: （``spell_catalog``）不是实体，写成 ``_ref`` 会让整包装载失败。
 _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     "healing": frozenset({"healing"}),
     "temp_hp": frozenset({"temp_hp"}),
     "resistance": frozenset({"resistance", "duration_minutes"}),
+    "spell": frozenset({"spell"}),
 }
+#: 需要**放置**的法术：区域/遮蔽区要一个原点，触发伤害要一次"打中了"的上游。
+#: 物品激活两样都提供不了（合成出来的 intent 里没有 ``area_origin`` 也没有触发
+#: 源），照做只会让区域落在施法者脚下——不是崩，是**静默错**，比崩更难查。
+_ITEM_UNPLACEABLE_SPELL_MODES = frozenset({"area", "obscuring_zone", "triggered_damage"})
 
 
 class ItemActivationError(ValueError):
@@ -226,20 +239,33 @@ def validate_item_declarations(bundle: Any) -> None:
     # 读不到（没写 conditions 段、或替身 bundle 不实现该 kind）就是 ``None``，
     # 那一轴不校验——不能用"我们内置表里没有"去否决别人的物品。
     condition_ids: list[str] | None = None
+    # 法术**名**来自内容包自己的法术目录（``spell_catalog``）：写错一个 id 是
+    # 加载期就该拒绝的声明。这里**故意不查** ``spell_effects``——战斗目录允许是
+    # 部分表（大量用例用 ``catalog_bundle`` 只塞一条效应），拿部分表去判"这个
+    # 法术有没有机制"会把合法物品判死；"有没有机制"留给真正的结算入口判（战斗
+    # 校验与动作坞都带完整表，拒绝时给的是可读消息，不是下标 KeyError）。
+    spell_ids: set[str] | None = None
     try:
         catalog = bundle.get("combat_catalog", "srd_combat_core")
+        spell_catalog = bundle.get("spell_catalog", "srd_spells")
     except Exception:  # pragma: no cover - 只有残缺的 bundle 替身会走到
-        catalog = None
+        catalog = spell_catalog = None
     if isinstance(catalog, Mapping):
         declared = catalog.get("conditions")
         if isinstance(declared, Mapping):
             condition_ids = [str(code) for code in declared]
+    rows = spell_catalog.get("spells") if isinstance(spell_catalog, Mapping) else None
+    if isinstance(rows, list):
+        spell_ids = {
+            str(row["id"]) for row in rows
+            if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+        }
 
     for item in bundle.list("item"):
         if not isinstance(item, Mapping):
             raise ItemActivationError("item must be an object")
         item_id = str(item.get("id") or "<unknown>")
-        activation = validate_activation_declaration(item)
+        activation = validate_activation_declaration(item, spell_ids=spell_ids)
         validate_consumable_declaration(item)
         # 穿戴效果是纯投影：形状写错必须在这里失败，不能等到第一次攻击。
         validate_worn_declaration(item, condition_ids=condition_ids)
@@ -360,13 +386,27 @@ def build_item_resistance_event(
     }
 
 
-def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] | None:
+def validate_activation_declaration(
+    item: Mapping[str, Any], *, spell_effects: Mapping[str, Any] | None = None,
+    spell_ids: Iterable[str] | None = None,
+) -> dict[str, Any] | None:
     """Validate ``item.activation`` and return a normalised copy.
 
     Items without an activation declaration return ``None``; every declared
     key is whitelisted so content errors fail closed instead of being ignored.
     Exactly one effect axis comes back, so callers dispatch on ``effect["mode"]``
     instead of probing for keys.
+
+    ``spell_ids`` is the bundle's spell catalog: a ``spell`` item naming an id
+    that catalog does not list is a typo and fails at load.
+
+    ``spell_effects`` is the combat catalog's spell-effect table: ``None`` keeps
+    this a pure shape check, which is what an editor preview or a bundle without
+    a catalog can answer; the *runtime* entry points pass the full table so a
+    ``spell`` item naming a spell with no automation is refused with a readable
+    message before it can be clicked -- resolution reads that table by subscript
+    and would raise there.  A partial table must not be used for this test (see
+    ``validate_item_declarations``), so the load boundary does not pass it.
     """
 
     if not isinstance(item, Mapping):
@@ -384,7 +424,7 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
         raise ItemActivationError("activation.cost must be action or bonus_action")
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
-        raise ItemActivationError("activation.target must be self or ally")
+        raise ItemActivationError("activation.target must be self, ally or creature")
     effect = declaration.get("effect")
     if not isinstance(effect, Mapping):
         raise ItemActivationError("activation.effect must be an object")
@@ -394,7 +434,14 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
     mode = effect.get("mode")
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
-            "activation.effect.mode must be healing, temp_hp or resistance"
+            "activation.effect.mode must be healing, temp_hp, resistance or spell"
+        )
+    if target == "creature" and mode != "spell":
+        # 目标轴的放宽只服务于"物品代替角色放法术"：其余三个 mode 的效果
+        # 都写在**目标身上**（回血、垫临时血、挂抗性），允许指向敌人就是把
+        # 治疗药水变成敌人的补给。
+        raise ItemActivationError(
+            "activation.target creature is only for spell activation"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     if payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
@@ -428,7 +475,33 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
             "resistance": damage_type,
             "duration_minutes": minutes,
         }
+    elif mode == "spell":
+        spell = effect.get("spell")
+        if not isinstance(spell, str) or not spell or ":" in spell:
+            raise ItemActivationError(
+                "activation.effect.spell must name a spell id"
+            )
+        if spell_ids is not None and spell not in spell_ids:
+            raise ItemActivationError(
+                "activation.effect.spell must name a spell in the bundle"
+            )
+        if spell_effects is not None:
+            automation = spell_effects.get(spell)
+            if not isinstance(automation, Mapping):
+                raise ItemActivationError(
+                    "activation.effect.spell must name an automated spell"
+                )
+            unplaceable = str(automation.get("mode") or "")
+            if unplaceable in _ITEM_UNPLACEABLE_SPELL_MODES:
+                raise ItemActivationError(
+                    "activation.effect.spell names a spell an item cannot place "
+                    f"({unplaceable})"
+                )
+        normalised = {"mode": "spell", "spell": spell}
     else:
+        # 剩下的就是 temp_hp：mode 已在闭集里、载荷键也已按 mode 核对过，
+        # 所以这里只做数值检查，不再问一次「是不是 temp_hp」——那句
+        # ``mode == "temp_hp"`` 会被 mode 名棘轮记成表分派之外的又一处分派。
         # 临时生命值不是治疗：0 或负数不是"取消效果"的写法，是数据错误。
         grant = effect.get("temp_hp")
         if isinstance(grant, bool) or not isinstance(grant, int) or grant < 1:

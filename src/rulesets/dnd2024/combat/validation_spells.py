@@ -69,6 +69,90 @@ class CombatValidationSpellsMixin:
             return "spell target is not active"
         return None
 
+    def _validate_item_spell_target(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        target_id: str, declaration: dict[str, Any],
+    ) -> None:
+        """An item casting a spell reaches as far as the spell, not as a hand.
+
+        射程来自法术自己的目录条目：魔杖 120 尺打敌人与药水 5 尺够队友是**两个
+        数**，共用一个就会让其中一个撒谎。没有整数 ``range`` 的法术不能远程瞄准
+        ——fail closed，而不是替数据编一个射程。目标规则与 ``_validate_spell``
+        共用同一行校验：物品施法不是绕过阵营、掩体或倒地判据的第二条通道。
+        """
+
+        effect = self.catalog.spell_effects.get(str(declaration["effect"]["spell"]))
+        if not isinstance(effect, dict):
+            raise CombatIntentError("spell is not deterministically automated yet")
+        maximum = effect.get("range")
+        if not isinstance(maximum, int) or isinstance(maximum, bool):
+            raise CombatIntentError("this spell declares no range")
+        self._validate_spell_target_row(
+            instance, combat, actor, target_id, effect, shape_of(effect),
+            maximum=maximum,
+        )
+
+    def _validate_spell_target_row(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        target_id: str, effect: dict[str, Any], shape: Any, *,
+        maximum: int | None,
+    ) -> None:
+        """Every per-target rule of a spell, shared by ``cast_spell`` and items.
+
+        ``maximum`` is the effective range in feet, or ``None`` for windows
+        that never check range (``ON_HIT``).  Moving the loop body here keeps
+        one copy of the wall / side / scope / downed / range judgements.
+        """
+
+        target = self._actor_view(instance, combat, target_id)
+        actor_side = str(actor.get("side") or "")
+        target_side = str(target.get("side") or "")
+        if wall_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
+            # 墙对攻击与法术是同一条判据：Total Cover 的原文就是"不能被
+            # 直接指定为目标"，而绝大多数法术要求"你能看见的一个生物"。
+            # 区域法术不在这里——它选的是源点，能不能铺过去属于 E3。
+            raise CombatIntentError("a wall blocks the line to that target")
+        if shape.side is Side.ALLY:
+            if target_side != actor_side:
+                raise CombatIntentError("healing and beneficial spells require an allied target")
+            if effect["mode"] == "revive":
+                if target["kind"] != "player":
+                    raise CombatIntentError("revive spells target players only")
+                if "dead" not in target.get("conditions", {}):
+                    raise CombatIntentError("revive spells require a dead target")
+            elif "dead" in target.get("conditions", {}):
+                raise CombatIntentError("dead targets require a resurrection effect")
+        elif target_side == actor_side and not (
+            # 旧集合是 `{dispel, obscuring_zone}`：前者谁都不挑（`Side.ANY`），
+            # 后者不区分敌我（区域只借目标坐标定圆心）。其余分辨率一律要求
+            # 敌对目标。
+            shape.side is Side.ANY or shape.zone is ZoneKind.OBSCURING
+        ):
+            # 区域法术只借用目标所在的坐标来定圆心，不区分敌我：
+            # 一团雾盖住自己也盖住敌人。
+            raise CombatIntentError("offensive spells require a hostile target")
+        if effect.get("target_scope") == "self" and target_id != str(actor["actor_id"]):
+            # 声明式 Self 约束：内容声明什么，这里就只校验什么，
+            # 不再为具体法术 mode 复制特判。
+            raise CombatIntentError("this spell can only target the caster")
+        if effect["mode"] == "dispel" and "dead" in target.get("conditions", {}):
+            # 解除魔法可对任意阵营，但死亡目标不在"生物"范围内。
+            raise CombatIntentError("dead targets cannot be dispelled")
+        downed_refusal = self._downed_target_refusal(effect, target)
+        if downed_refusal is not None:
+            raise CombatIntentError(downed_refusal)
+        allowed_types = effect.get("target_creature_types")
+        if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
+            raise CombatIntentError("the spell target's creature type is not eligible")
+        if maximum is not None:
+            self._require_range(combat, actor["actor_id"], target_id, maximum)
+        if effect.get("marks_target") and not self._spell_target_visible(
+            instance, combat, actor, target,
+        ):
+            # 只有"你能看见的一个生物"才能被标记；不可见目标在 30 尺内
+            # 被 Blindsight 覆盖时算看得见，这正是 Feral Senses 的作用点。
+            raise CombatIntentError("you cannot see the creature you are marking")
+
     def _validate_metamagic(
         self, intent: dict[str, Any], actor: dict[str, Any],
         spell: dict[str, Any], effect: dict[str, Any], combat: dict[str, Any],
@@ -450,59 +534,16 @@ class CombatValidationSpellsMixin:
         ):
             raise CombatIntentError(f"spell requires 1 to {required_count} unique targets")
         self._validate_repelling_blast(actor, intent, spell_ref, effect)
+        maximum = (
+            None if shape.window is Window.ON_HIT
+            # 射程是特性可能改写过的值（德鲁伊 15 的元素之怒），不是目录原文。
+            else self._spell_effective_range(actor, spell, effect, plan)
+        )
         for target_id in target_ids:
-            target = self._actor_view(instance, combat, target_id)
-            actor_side = str(actor.get("side") or "")
-            target_side = str(target.get("side") or "")
-            if wall_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
-                # 墙对攻击与法术是同一条判据：Total Cover 的原文就是"不能被
-                # 直接指定为目标"，而绝大多数法术要求"你能看见的一个生物"。
-                # 区域法术不在这里——它选的是源点，能不能铺过去属于 E3。
-                raise CombatIntentError("a wall blocks the line to that target")
-            if shape.side is Side.ALLY:
-                if target_side != actor_side:
-                    raise CombatIntentError("healing and beneficial spells require an allied target")
-                if effect["mode"] == "revive":
-                    if target["kind"] != "player":
-                        raise CombatIntentError("revive spells target players only")
-                    if "dead" not in target.get("conditions", {}):
-                        raise CombatIntentError("revive spells require a dead target")
-                elif "dead" in target.get("conditions", {}):
-                    raise CombatIntentError("dead targets require a resurrection effect")
-            elif target_side == actor_side and not (
-                # 旧集合是 `{dispel, obscuring_zone}`：前者谁都不挑（`Side.ANY`），
-                # 后者不区分敌我（区域只借目标坐标定圆心）。其余分辨率一律要求
-                # 敌对目标。
-                shape.side is Side.ANY or shape.zone is ZoneKind.OBSCURING
-            ):
-                # 区域法术只借用目标所在的坐标来定圆心，不区分敌我：
-                # 一团雾盖住自己也盖住敌人。
-                raise CombatIntentError("offensive spells require a hostile target")
-            if effect.get("target_scope") == "self" and target_id != str(actor["actor_id"]):
-                # 声明式 Self 约束：内容声明什么，这里就只校验什么，
-                # 不再为具体法术 mode 复制特判。
-                raise CombatIntentError("this spell can only target the caster")
-            if effect["mode"] == "dispel" and "dead" in target.get("conditions", {}):
-                # 解除魔法可对任意阵营，但死亡目标不在"生物"范围内。
-                raise CombatIntentError("dead targets cannot be dispelled")
-            downed_refusal = self._downed_target_refusal(effect, target)
-            if downed_refusal is not None:
-                raise CombatIntentError(downed_refusal)
-            allowed_types = effect.get("target_creature_types")
-            if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
-                raise CombatIntentError("the spell target's creature type is not eligible")
-            if shape.window is not Window.ON_HIT:
-                # 射程是特性可能改写过的值（德鲁伊 15 的元素之怒），不是目录原文。
-                self._require_range(
-                    combat, actor["actor_id"], target_id,
-                    self._spell_effective_range(actor, spell, effect, plan),
-                )
-            if effect.get("marks_target") and not self._spell_target_visible(
-                instance, combat, actor, target,
-            ):
-                # 只有"你能看见的一个生物"才能被标记；不可见目标在 30 尺内
-                # 被 Blindsight 覆盖时算看得见，这正是 Feral Senses 的作用点。
-                raise CombatIntentError("you cannot see the creature you are marking")
+            self._validate_spell_target_row(
+                instance, combat, actor, target_id, effect, shape,
+                maximum=maximum,
+            )
         self._validate_cantrip_temp_hp_target(instance, combat, intent, actor, spell, effect)
         damage_choices = effect.get("damage_type_choice")
         if damage_choices and intent.get("damage_type") not in damage_choices:

@@ -658,10 +658,16 @@ class CombatAvailabilityMixin:
             actions.append(entry)
         items = self._available_item_activations(instance, combat, actor, economy)
         if items:
+            targets = self._party_targets(instance, combat)
+            if any(str(row.get("target")) == "creature" for row in items):
+                # ``creature`` 的物品（魔杖打敌人）需要一份含敌人的候选表；
+                # 一条动作只有一份 ``targets``，所以名单放宽到"敌人也在里面"，
+                # 具体哪个物品能选谁由前端按 ``target`` 收窄，服务端校验仍是权威。
+                targets = targets + self._hostile_targets(instance, combat, current)
             actions.append({
                 "type": "activate_item", "label": "Use an item", "actor_id": current,
                 "expected_version": version, "items": items,
-                "targets": self._party_targets(instance, combat),
+                "targets": targets,
             })
         # 职业特性提供的战斗能力（v1: Monk 的附赠徒手打击 / 疾风连击 /
         # 坚强防御 / 疾步如风）。服务端只暴露当前真实可用的 capability，因此
@@ -908,6 +914,7 @@ class CombatAvailabilityMixin:
             lambda item_ref: self._form_item_mode(
                 instance, actor["actor_id"], item_ref,
             ),
+            spell_effects=self.catalog.spell_effects,
         )
 
     def _light_extra_attack_rows(

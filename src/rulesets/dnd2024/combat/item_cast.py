@@ -1,0 +1,34 @@
+"""Item activation that casts a spell through the normal spell pipeline."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def item_cast_events(
+    settler: Any, instance: Any, combat: dict[str, Any], actor_id: str,
+    effect: dict[str, Any], target_id: str, rng: Any,
+) -> list[dict[str, Any]]:
+    """One item casting one spell: the spell's own events, paid once.
+
+    合成的 intent 是**最小**的：不带施法者的超魔法、强效、幸运点——那些属于
+    "角色在施法"，这一次是物品在施法。``slot_level`` 也故意不写：
+    ``_spell_events`` 缺省取法术自己的环阶，这正是 RAW 的物品施法，也是本片
+    不做升环的唯一写法（多写一个数就是免费升环）。
+
+    分派留在 ``resolution`` 那一层而不是 ``activation_effect_events``：那个
+    工厂拿不到 combat、也不该拿（法术结算归引擎），脱战侧对同一个 mode 直接
+    拒绝。这是对"一个 mode 一处分派"的有意偏离，不是漏改。
+
+    ``settler`` 是提供 ``_spell_events`` 的战斗混入（``spell_resolution``）；
+    独立成模块只为 ``spell_resolution.py`` 的体积棘轮，逻辑仍只有这一处。
+    """
+
+    return settler._spell_events(instance, combat, {
+        "type": "cast_spell",
+        "actor_id": actor_id,
+        # 数据写的是目录条目的裸 id，intent 里的施法者身份是 ``spell:<id>``；
+        # 命名空间的补全只在这里发生一次。
+        "spell_ref": f"spell:{effect['spell']}",
+        "target_ids": [target_id],
+    }, rng, pay_cost=False)
