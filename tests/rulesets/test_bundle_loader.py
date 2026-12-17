@@ -114,6 +114,43 @@ def test_loads_presets_with_the_same_validation_and_reference_rules(tmp_path: Pa
         RulesetBundleLoader(tmp_path / "bundles").load("test_bundle")
 
 
+def test_locale_overlay_localizes_a_guided_choice_without_touching_mechanics(
+    tmp_path: Path,
+) -> None:
+    """``guided_choice`` 是展示文本，可由语言层覆盖；同调与稀有度仍是机制。
+
+    IT-8：物品 JSON 保留英文 guided_choice 作为 fallback，中文文案住在
+    ``locales/zh-CN/items/<id>.json`` 的 ``fields.guided_choice``。
+    """
+
+    root = _bundle(tmp_path)
+    _write(root / "content" / "items" / "probe_item.json", {
+        "schema_version": 1,
+        "kind": "item",
+        "id": "probe_item",
+        "source_ref": "test:items/probe_item",
+        "automation_level": "guided",
+        "item_type": "wondrous",
+        "rarity": "rare",
+        "requires_attunement": True,
+        "guided_choice": "player: track the remainder by hand",
+    })
+    _write(root / "locales" / "zh-CN" / "items" / "probe_item.json", {
+        "locale_schema_version": 1,
+        "locale": "zh-CN",
+        "target": {"kind": "item", "id": "probe_item"},
+        "fields": {"name": "探针物品", "guided_choice": "玩家：手工记录余项"},
+    })
+
+    bundle = RulesetBundleLoader(tmp_path / "bundles").load("test_bundle", "zh-CN")
+    item = bundle.get("item", "probe_item")
+
+    assert item["guided_choice"] == "玩家：手工记录余项"
+    assert item["name"] == "探针物品"
+    assert item["rarity"] == "rare"
+    assert item["requires_attunement"] is True
+
+
 def test_rejects_locale_mechanics_override(tmp_path: Path) -> None:
     root = _bundle(tmp_path)
     overlay = json.loads(
