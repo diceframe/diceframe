@@ -242,7 +242,9 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     #   expeditious_retreat_active 授予的附赠动作 Dash）。
     # + S0-SP-ACC3 的一条（phantasmal_killer_nightmare：回合末再付 4d10 的 tick
     #   + 攻击劣势 + 能力检定劣势）。
-    assert len(catalog.effects) == 25
+    # + heroism 的一条：它一直是悬空引用（`spell_effects.heroism` 指向一条不存在
+    #   的状态，施放零效果），补成 `condition_effects` 条目后 25 → 26。
+    assert len(catalog.effects) == 26
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id

@@ -162,7 +162,7 @@ class CombatSpellResolutionMixin:
         def _stamp_persistent_effect(
             self, instance: Any, applied: dict[str, Any], entry: dict[str, Any],
             target: dict[str, Any], duration_code: str, slot_level: int,
-            spell_level: int,
+            spell_level: int, *, caster: dict[str, Any] | None = None,
         ) -> None: ...
         def _strength_total_replacement(
             self, target: dict[str, Any], ability: str, total: int,
@@ -1531,7 +1531,7 @@ class CombatSpellResolutionMixin:
                             instance, rendered,
                             self.catalog.effects.get(str(rendered["condition"])) or {},
                             target, str(rendered.get("duration") or ""), slot_level,
-                            int(spell["level"]),
+                            int(spell["level"]), caster=actor,
                         )
             if succeeded and int(effect.get("push", 0) or 0):
                 direction = 1 if self._position(combat, target_id) >= self._position(combat, actor_id) else -1

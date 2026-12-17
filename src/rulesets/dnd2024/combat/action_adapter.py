@@ -338,16 +338,27 @@ def attack_damage_node(
     return node
 
 
+def spell_ability_modifier(actor: dict[str, Any]) -> int:
+    """施法者的施法属性调整值；没有施法属性（或属性表里没有那一项）时为 0。
+
+    "施法属性调整值"只有这一个算法：治疗附加（``heal_ability_modifier_node``）
+    与按回合授予的临时生命值（Heroism 的 tick 行在盖章时烤进来的那个数）读
+    的是同一个事实。没有施法属性的生物（纯战士、怪物）是 0 而不是 ``KeyError``
+    ——"没有这个值"是合法状态，不是损坏的角色卡。
+    """
+
+    ability = str(actor.get("spell_ability") or "")
+    if not ability:
+        return 0
+    return ability_modifier(int((actor.get("abilities") or {}).get(ability, 10) or 10))
+
+
 def heal_ability_modifier_node(healing_node: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
     """治疗附加施法属性修正（旧 ``add_spell_ability`` 语义）。"""
 
-    abilities = actor.get("abilities") or {}
-    ability = str(actor.get("spell_ability") or "")
-    if ability not in abilities:
-        # 物品施法者可以不是施法者（没有 ``spell_ability``）：只表示 +0，
-        # 不该在结算中途拿空键去下标 ``abilities``。
-        return healing_node
-    modifier = ability_modifier(abilities[ability])
+    # 物品施法者可以不是施法者（没有 ``spell_ability``）：只表示 +0，不该在
+    # 结算中途拿空键去下标 ``abilities``。算法在 ``spell_ability_modifier`` 一处。
+    modifier = spell_ability_modifier(actor)
     if not modifier:
         return healing_node
     return {"op": "add", "args": [
@@ -363,5 +374,6 @@ __all__ = [
     "maximize_dice_nodes",
     "roll_damage_node",
     "roll_damage_node_with_trace",
+    "spell_ability_modifier",
     "spell_formula_node",
 ]

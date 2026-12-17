@@ -23,6 +23,7 @@ from .settlement_declarations import (
     NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
 )
 from .spatial import WALL_SIDES
+from .spell_condition_refs import first_undeclared_spell_condition
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
@@ -564,6 +565,11 @@ class Dnd2024CombatCatalog:
         conditions = {**states, **condition_effects}
         cls._validate_tick_save_alignment(effects, conditions)
         cls._validate_suppression_targets(conditions)
+        undeclared = first_undeclared_spell_condition(effects, conditions)
+        if undeclared:
+            raise CombatCatalogError(
+                f"combat spell condition is not declared: {undeclared}"
+            )
         labels = raw.get("labels") or {}
         if not isinstance(labels, dict):
             raise CombatCatalogError("combat catalog labels must be an object")
@@ -873,6 +879,10 @@ class Dnd2024CombatCatalog:
                 # `condition.applied`。`suppresses_conditions` 是"条件还在但不
                 # 产生效果"，与免疫（落不下）是两件事，所以不走拦截器。
                 "suppresses_conditions", "bright_light_radius",
+                # 携带中的状态让持有者对某个条件免疫（Heroism："immune to
+                # the Frightened condition"）。与 `suppresses_conditions` 不同：
+                # 那是"条件还在但不产生效果"，这是"根本落不下来"——走拦截器。
+                "immune_conditions",
                 # S0-SP10：状态改变一个数或一个动词的两条声明。
                 # `hit_extra_damage` 是"每一次武器命中多一段骰"，骰式在盖章时
                 # 烤进实例（几环已折进去）；`convert_actions` 是"这条状态让你
@@ -960,10 +970,16 @@ class Dnd2024CombatCatalog:
             # 由条件自己的寿命或重复豁免决定何时结束）。`caster_turn_start`
             # （Phantasmal Force，GAP-56）仍然留位不实现——声明一个没有消费
             # 方的值，等于让内容作者写出永远不结算的伤害。
+            #
+            # 一条 tick 只能是两种付款之一：**伤害**（`damage` + `damage_type`，
+            # 可选 `upcast_damage`）或**临时生命值**（`temp_hp: "spell_ability"`
+            # ——Heroism 的"回合开始获得等于施法属性调整值的临时 HP"）。两者
+            # 混写会让"这一行付的是伤害还是临时血"没有答案，装载期就拒绝。
             tick = entry.get("tick")
             if tick is not None:
                 if not isinstance(tick, dict) or set(tick) - {
                     "at", "damage", "damage_type", "upcast_damage", "persist",
+                    "temp_hp",
                 }:
                     raise CombatCatalogError(
                         f"combat condition tick has unknown fields: {condition_id}"
@@ -978,33 +994,49 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition tick at is invalid: {condition_id}"
                     )
-                if not DICE_RE.fullmatch(str(tick.get("damage") or "")):
-                    raise CombatCatalogError(
-                        f"combat condition tick damage is invalid: {condition_id}"
-                    )
-                if str(tick.get("damage_type") or "") not in DAMAGE_TYPES:
-                    raise CombatCatalogError(
-                        f"combat condition tick damage type is invalid: {condition_id}"
-                    )
-                damage_row = _DICE_PARTS_RE.fullmatch(str(tick.get("damage") or ""))
-                upcast = tick.get("upcast_damage")
-                if upcast is not None:
-                    if not DICE_RE.fullmatch(str(upcast)):
+                if "temp_hp" in tick:
+                    # 值域只有一格："施法者的施法属性调整值"。写一个骰式或一个
+                    # 定值会把"谁来算这个数"变成作者的事，而原文明说它随施法者
+                    # 的施法属性走。
+                    if str(tick.get("temp_hp") or "") != "spell_ability":
                         raise CombatCatalogError(
-                            f"combat condition tick upcast_damage is invalid: {condition_id}"
+                            f"combat condition tick temp_hp is invalid: {condition_id}"
                         )
-                    upcast_row = _DICE_PARTS_RE.fullmatch(str(upcast))
-                    if (
-                        damage_row is None or upcast_row is None
-                        # 升环骰必须与基础骰同面；不同面会在回合末结算时
-                        # 才由 `spell_formula_node` 拒绝，等于让一个通过加载
-                        # 的效应在打到人身上时突然报错。
-                        or damage_row.group(2) != upcast_row.group(2)
+                    if any(
+                        key in tick for key in ("damage", "damage_type", "upcast_damage")
                     ):
                         raise CombatCatalogError(
-                            f"combat condition tick upcast_damage die face "
-                            f"does not match damage: {condition_id}"
+                            "combat condition tick cannot grant temp_hp and deal "
+                            f"damage at once: {condition_id}"
                         )
+                else:
+                    if not DICE_RE.fullmatch(str(tick.get("damage") or "")):
+                        raise CombatCatalogError(
+                            f"combat condition tick damage is invalid: {condition_id}"
+                        )
+                    if str(tick.get("damage_type") or "") not in DAMAGE_TYPES:
+                        raise CombatCatalogError(
+                            f"combat condition tick damage type is invalid: {condition_id}"
+                        )
+                    damage_row = _DICE_PARTS_RE.fullmatch(str(tick.get("damage") or ""))
+                    upcast = tick.get("upcast_damage")
+                    if upcast is not None:
+                        if not DICE_RE.fullmatch(str(upcast)):
+                            raise CombatCatalogError(
+                                f"combat condition tick upcast_damage is invalid: {condition_id}"
+                            )
+                        upcast_row = _DICE_PARTS_RE.fullmatch(str(upcast))
+                        if (
+                            damage_row is None or upcast_row is None
+                            # 升环骰必须与基础骰同面；不同面会在回合末结算时
+                            # 才由 `spell_formula_node` 拒绝，等于让一个通过加载
+                            # 的效应在打到人身上时突然报错。
+                            or damage_row.group(2) != upcast_row.group(2)
+                        ):
+                            raise CombatCatalogError(
+                                f"combat condition tick upcast_damage die face "
+                                f"does not match damage: {condition_id}"
+                            )
             # S0-SP9：状态自带的光照半径与"它让谁失去效果"。
             # `bright_light_radius` 只报事实（与 Sacred Weapon 同口径），所以只
             # 校验"是一个合理的尺数"；`suppresses_conditions` 的对象是**别的
@@ -1032,6 +1064,23 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition suppresses_conditions is invalid: "
                         f"{condition_id}"
+                    )
+            # 携带中的状态授予的免疫（Heroism）。列自己等于"这条状态一落地就
+            # 让自己落不下来"，是写错而不是玩法；对象是否存在由合并表的交叉
+            # 校验（`_validate_suppression_targets`）回答。
+            immune = entry.get("immune_conditions")
+            if immune is not None:
+                if (
+                    not isinstance(immune, list)
+                    or not immune
+                    or any(
+                        not isinstance(code, str) or not code or code == condition_id
+                        for code in immune
+                    )
+                    or len(set(immune)) != len(immune)
+                ):
+                    raise CombatCatalogError(
+                        f"combat condition immune_conditions is invalid: {condition_id}"
                     )
             kind = entry.get("kind")
             if kind is not None and str(kind) not in {"condition", "effect"}:
@@ -1207,6 +1256,10 @@ class Dnd2024CombatCatalog:
                         # 失去隐形"的效应也是有效应，不该被要求同时声明攻击模式。
                         "armor_class_base_min", "armor_class_min", "tick",
                         "bright_light_radius", "suppresses_conditions",
+                        # 只声明"携带者对某个条件免疫"也是一条有效应（Heroism
+                        # 的免疫半边；它另有 tick，所以这里不列也过得去，但
+                        # 下一条只给免疫的状态不该因此被要求补攻击模式）。
+                        "immune_conditions",
                         # S0-SP10：专给命中附伤 / 授予动词的效应也是有效应。
                         "hit_extra_damage", "convert_actions",
                     )
@@ -1323,25 +1376,30 @@ class Dnd2024CombatCatalog:
 
     @staticmethod
     def _validate_suppression_targets(conditions: dict[str, Any]) -> None:
-        """S0-SP9: a suppression must name a state that exists.
+        """S0-SP9: a suppression or immunity must name a state that exists.
 
         ``suppresses_conditions: ["invizible"]`` loads, is stored, and then
         matches nothing -- the caster spends a slot on a sentence that does
         nothing, and the single entry looks perfectly fine on its own. Only
         the merged registry can tell a typo from a code, so the check lives
         here next to the tick/save cross-check and not in the per-entry
-        validator.
+        validator. ``immune_conditions`` has the same failure shape: the
+        condition it names would never be blocked.
         """
 
         for condition_id, entry in conditions.items():
             if not isinstance(entry, dict):
                 continue
-            for code in entry.get("suppresses_conditions") or ():
-                if code not in conditions:
-                    raise CombatCatalogError(
-                        f"combat condition suppresses an unknown condition: "
-                        f"{condition_id} -> {code}"
-                    )
+            for field, verb in (
+                ("suppresses_conditions", "suppresses"),
+                ("immune_conditions", "grants immunity to"),
+            ):
+                for code in entry.get(field) or ():
+                    if code not in conditions:
+                        raise CombatCatalogError(
+                            f"combat condition {verb} an unknown condition: "
+                            f"{condition_id} -> {code}"
+                        )
 
     @staticmethod
     def _validate_condition_release(entry: dict[str, Any], condition_id: str) -> None:

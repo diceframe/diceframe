@@ -255,6 +255,7 @@
     "divine_favored": {"kind": "effect", "source_ref": "spell:divine_favor", "hit_extra_damage": {"dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"]}},
     "expeditious_retreat_active": {"kind": "effect", "source_ref": "spell:expeditious_retreat", "convert_actions": [{"id": "spell_expeditious_retreat_dash", "name": "Dash (Bonus Action)", "grants": ["dash"], "cost": "bonus_action"}]},
     "long_strider": {"kind": "effect", "source_ref": "spell:longstrider", "speed_modifier": 10},
-    "phantasmal_killer_nightmare": {"kind": "effect", "source_ref": "spell:phantasmal_killer", "tick": {"at": "holder_turn_end", "damage": "4d10", "damage_type": "psychic", "upcast_damage": "1d10", "persist": true}, "attack_modes": [{"side": "actor", "mode": "disadvantage"}], "check_modes": [{"surface": "ability_check", "mode": "disadvantage"}]}
+    "phantasmal_killer_nightmare": {"kind": "effect", "source_ref": "spell:phantasmal_killer", "tick": {"at": "holder_turn_end", "damage": "4d10", "damage_type": "psychic", "upcast_damage": "1d10", "persist": true}, "attack_modes": [{"side": "actor", "mode": "disadvantage"}], "check_modes": [{"surface": "ability_check", "mode": "disadvantage"}]},
+    "heroism": {"kind": "effect", "source_ref": "spell:heroism", "immune_conditions": ["frightened"], "tick": {"at": "holder_turn_start", "temp_hp": "spell_ability", "persist": true}}
   }
 }
