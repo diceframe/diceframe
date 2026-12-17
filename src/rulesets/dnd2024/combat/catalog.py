@@ -48,6 +48,7 @@ TICK_TRIGGERS = frozenset({"holder_turn_end", "holder_turn_start"})
 FLAT_DAMAGE_RE = re.compile(r"^[1-9]\d{0,3}$")
 _DICE_PARTS_RE = re.compile(r"^([1-9]\d*)d(4|6|8|10|12|20)(?:\+([1-9]\d*))?$")
 
+
 def _dice_average(formula: str) -> float:
     """Expected value of one dice formula, used only for data-shape checks."""
 
