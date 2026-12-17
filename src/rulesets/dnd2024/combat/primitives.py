@@ -277,6 +277,40 @@ def rider_attack_kind(weapon: dict[str, Any]) -> str:
     return "ranged_weapon" if bool(weapon.get("ranged")) else "melee_weapon"
 
 
+def weapon_attack_is_ranged(
+    weapon: Mapping[str, Any], distance: int | None = None,
+) -> bool:
+    """Whether this weapon attack roll uses a ranged form (S0-RG2).
+
+    One answer for the close-combat gate, Flanking and Brutal Strike's
+    Disadvantage check; ``rider_attack_kind`` keeps answering only which hit
+    rider kinds qualify.
+
+    A weapon with a thrown form makes a ranged attack only past its reach.  A
+    stat-block attack printed "reach 5 ft. or range 20/60 ft." stores the
+    reach in ``range`` and the far form in a ``ranged`` mapping, while a pure
+    stat-block ranged attack carries ``range``/``long_range`` with no
+    ``ranged`` flag at all.  Melee stat-block attacks reach 5 or 10 feet, so a
+    reach beyond 10 is the ranged form -- the same boundary
+    ``reaction_spells.attack_is_ranged`` uses.  An unknown distance fails
+    closed to the in-hand (melee) form.
+    """
+
+    if bool(weapon.get("unarmed")):
+        return False
+    ranged = weapon.get("ranged")
+    if isinstance(ranged, Mapping):
+        far_short = int(ranged.get("range") or 0)
+        reach = int(weapon.get("range", 5) or 5)
+        return far_short > 0 and distance is not None and int(distance) > reach
+    if bool(ranged):
+        return True
+    if int(weapon.get("thrown_range") or 0) > 0:
+        reach = int(weapon.get("range", 5) or 5)
+        return distance is not None and int(distance) > reach
+    return int(weapon.get("range", 5) or 5) > 10
+
+
 #: 一条"命中附伤"声明可以点名的攻击种类。取值就是 `rider_attack_kind` 能返回的
 #: 三种，再加上家族名 `weapon`（近战与远程都算，徒手不算）。
 #:

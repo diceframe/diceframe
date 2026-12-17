@@ -201,7 +201,9 @@ def test_spell_attack_uses_same_grant_preview_and_two_dice():
     from tests.test_ai_player_combat import _setup, _start, _set_turn, SequenceRng
 
     runtime, engine, inst = _setup(ai_preset="kindly_bulwark")
-    _start(engine, inst, rolls=[18, 10, 1], enemy_hp=200)
+    # Guiding Bolt is a ranged spell attack: keep the goblin outside 5 ft so
+    # S0-RG2 does not add Disadvantage and cancel the granted Advantage.
+    _start(engine, inst, rolls=[18, 10, 1], enemy_position=30, enemy_hp=200)
     _set_turn(engine, inst, "player:ai1")
     policy = runtime.check_mode_policy(inst, None, "ai1")
     change(inst, "ai1", "grant", policy["context_id"], mode="advantage", reason="GM spell attack")

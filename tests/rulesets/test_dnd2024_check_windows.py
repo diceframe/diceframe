@@ -122,6 +122,7 @@ def _state(instance) -> dict:
 def _combat(
     runtime: Dnd2024Runtime, primary: dict, secondary: dict | None = None,
     *, rolls: list[int], positions: dict[str, int] | None = None,
+    enemy_position: int = 5,
 ) -> tuple[Dnd2024CombatEngine, object]:
     """Start combat with the real ordering (players first, then the enemy)."""
 
@@ -132,7 +133,7 @@ def _combat(
         }
     intent = {
         "intent_id": "start", "type": "combat.start", "expected_version": 0,
-        "submitted_by": "gm", "enemies": [goblin(position=5, hp=40)],
+        "submitted_by": "gm", "enemies": [goblin(position=enemy_position, hp=40)],
     }
     if positions is not None:
         intent["player_positions"] = positions
@@ -536,7 +537,7 @@ def test_lucky_advantage_face_also_covers_death_saves_and_spell_attacks(runtime,
     assert check["success"] is True
     assert _pool(instance, "lucky_points")["current"] == 1
 
-    engine, instance = _combat(runtime, sheets["monk"], rolls=[20, 1])
+    engine, instance = _combat(runtime, sheets["monk"], rolls=[20, 1], enemy_position=30)
     _grant_feat(runtime, instance)
     _canonical(instance)["spellcasting"] = {"class": {
         "ability": "int", "slots_current": {}, "concentration": None,

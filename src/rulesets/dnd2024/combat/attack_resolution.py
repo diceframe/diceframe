@@ -17,8 +17,8 @@ from .effect_items import (
 from .primitives import (
     CombatIntentError,
     attack_damage_parts,
-    rider_attack_kind,
     trait_ids,
+    weapon_attack_is_ranged,
     two_handed_weapon_refs,
 )
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
@@ -258,6 +258,7 @@ class CombatAttackResolutionMixin:
         check_mode = attack_mode(
             self, instance, actor, target, range_disadvantage,
             use_grant=use_grant, extra_sources=tuple(extra), combat=combat,
+            ranged=not melee,
         )
         # 未受训护甲：武器/徒手攻击（力/敏掷骰）具有劣势。这里内联而不进
         # check_modes，因为 spell_attack 也用 attack_mode 但走施法属性，不能误伤。
@@ -1007,10 +1008,10 @@ class CombatAttackResolutionMixin:
         # Lucky's advantage face is declared before the roll: it adds one
         # source and is consumed unconditionally (validation proves the pool).
         spend_luck = bool(intent.get("spend_luck"))
-        # 近战与否由武器家族回答，不看 range 字段：带 thrown 距离的近战武器
-        # range 不是 5，但它仍是 melee_weapon。命中附加骰用的是同一个分类函数，
-        # 所以改这个口径只能改 `rider_attack_kind`，两处才会一起动。
-        melee = rider_attack_kind(weapon) != "ranged_weapon"
+        # Whether this roll is a ranged attack is positional for thrown and
+        # dual-form weapons, and stat-block bows carry no ``ranged`` flag.
+        # ``weapon_attack_is_ranged`` is the same call the preview makes.
+        melee = not weapon_attack_is_ranged(weapon, distance)
         # 桌规槽一次读到底：同一次攻击要问两次（优势来源、额外骰），而每次都
         # 是整槽深拷贝（含事件台账）。
         options = option_values(instance)

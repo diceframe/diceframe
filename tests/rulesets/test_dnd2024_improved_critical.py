@@ -352,6 +352,7 @@ def test_existing_class_resources_and_capabilities_remain_intact() -> None:
 
 def _combat(
     runtime: Dnd2024Runtime, sheet: dict, *, enemy_first: bool = False,
+    enemy_position: int = 5,
 ) -> tuple[object, object]:
     engine, instance = monk_instance(runtime, sheet)
     # A Champion of this level owns remarkable_athlete, so the player's
@@ -361,7 +362,7 @@ def _combat(
         "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
         "submitted_by": "gm", "enemies": [{
             "id": "goblin-1", "name": "Goblin", "hp": 40, "armor_class": 12,
-            "speed": 30, "position": 5, "initiative_modifier": 2,
+            "speed": 30, "position": enemy_position, "initiative_modifier": 2,
             "abilities": {
                 "str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8,
             },
@@ -626,7 +627,7 @@ def test_spell_attack_ignores_the_weapon_crit_threshold(
         "prepared_spell_refs": [], "cantrip_refs": ["spell:fire_bolt"],
     }
     character["derived"]["spell_attack_bonus"] = 5
-    engine, instance = _combat(runtime, sheet)
+    engine, instance = _combat(runtime, sheet, enemy_position=30)
 
     events = _cast(engine, instance, [natural, 2, 3])
 

@@ -43,11 +43,11 @@ def sage_monk_sheet(
     return runtime.finalize_character(None, draft)
 
 
-def setup(**kwargs):
+def setup(enemy_position: int = 5, **kwargs):
     runtime = Dnd2024Runtime()
     sheet = sage_monk_sheet(runtime, **kwargs)
     engine, instance = monk_instance(runtime, sheet)
-    start_combat(engine, instance, hp=100)
+    start_combat(engine, instance, hp=100, position=enemy_position)
     return runtime, engine, instance
 
 
@@ -93,7 +93,8 @@ def goblin_attack(engine, instance, roll: int) -> list[dict]:
 
 
 def test_magic_initiate_spells_reach_combat_with_feat_ability() -> None:
-    _runtime, engine, instance = setup()
+    # 火焰箭是远程法术攻击：目标放到 5 尺外，只验专长施法属性。
+    _runtime, engine, instance = setup(enemy_position=30)
     action = spell_action(engine, instance)
     assert action is not None
     refs = {row["spell_ref"] for row in action["spells"]}

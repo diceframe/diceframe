@@ -32,10 +32,10 @@ def _hunter(level: int, option: str) -> dict:
     return sheet
 
 
-def _fight(option: str, level: int = 7):
+def _fight(option: str, level: int = 7, *, enemy_position: int = 5):
     return _combat(
         {"gm": _hunter(level, option)}, {"gm": 1},
-        enemies=[goblin(position=5, hp=40)],
+        enemies=[goblin(position=enemy_position, hp=40)],
     )
 
 
@@ -69,7 +69,10 @@ def test_escape_the_horde_disadvantages_opportunity_attacks() -> None:
 
 
 def test_escape_the_horde_leaves_ordinary_attacks_alone() -> None:
-    engine, instance = _fight("escape_the_horde")
+    # The goblin attacks at range (melee=False) from 30 ft: within 5 ft
+    # it would draw S0-RG2 close-combat Disadvantage and this check would
+    # no longer isolate the option's own source.
+    engine, instance = _fight("escape_the_horde", enemy_position=30)
     _to_actor(engine, instance, "enemy:goblin-1")
 
     mode = _mode(engine, instance)

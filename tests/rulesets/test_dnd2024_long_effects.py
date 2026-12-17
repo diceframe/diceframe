@@ -987,10 +987,14 @@ def test_no_light_kind_is_declared_for_the_aura(devotion20) -> None:
     {"hurl_through_hell": True}, {"attack_declarations": ["hurl_through_hell"]},
 ])
 def test_a_spell_attack_hurls_on_the_first_hit_only(fiend14, selection) -> None:
-    from tests.rulesets.test_dnd2024_channel_control import SequenceRng, _intent
+    from tests.rulesets.test_dnd2024_channel_control import (
+        SequenceRng, _intent, _positions,
+    )
 
     engine, instance = _setup(fiend14)
     _start(engine, instance, enemies=_two_enemies())
+    # 灼热射线是远程法术攻击：目标放到 5 尺外，不叠贴身远程劣势。
+    _positions(instance, **{"enemy:goblin-1": 30, "enemy:goblin-2": 35})
     resolved = engine.resolve_intent(instance, _intent(
         instance, actor_id="player:gm", type="cast_spell", spell_ref="spell:scorching_ray",
         target_ids=["enemy:goblin-1", "enemy:goblin-2", "enemy:goblin-1"], slot_level=5,

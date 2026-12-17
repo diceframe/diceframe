@@ -9,9 +9,9 @@ from src.engine.modules.check_modes import scoped
 
 from ..character.species import sense_rows
 from ..features.feat_parameters import grapple_attack_advantage
-from .flanking import flanking_source
+from .flanking import _positions_known, flanking_source
 from .obscurement import SENSE_KINDS
-from .primitives import rider_attack_kind
+from .primitives import CombatIntentError, weapon_attack_is_ranged
 from src.rulesets.dnd2024.options import option_values_from_state
 
 
@@ -412,10 +412,84 @@ def mark_find_sources(
     return [{"code": "hunter_s_mark", "mode": "advantage"}]
 
 
+CLOSE_COMBAT_FEET = 5
+
+
+def spell_attack_is_ranged(effect: Mapping[str, Any]) -> bool:
+    """Whether this spell attack uses a ranged attack roll rather than a melee one.
+
+    The catalog has no explicit attack kind, so the base range decides: a
+    5-foot touch attack (Shocking Grasp, Inflict Wounds) stays melee, while
+    every longer or self-ranged hurled spell (Produce Flame) is ranged.
+    """
+
+    kind = str(effect.get("range_kind") or "")
+    if kind == "touch":
+        return False
+    if kind == "feet":
+        return True
+    return int(effect.get("range") or 0) > CLOSE_COMBAT_FEET
+
+
+def ranged_in_close_combat(
+    engine: Any, instance: Any, combat: dict[str, Any],
+    actor: Mapping[str, Any],
+) -> bool:
+    """Whether an able enemy that can see the attacker stands within 5 feet.
+
+    A positional fact like flanking: a missing position is not zero feet, so a
+    candidate without a recorded position is skipped rather than treated as
+    adjacent.  "Enemy" is answered by side, so the target itself counts when it
+    stands next to the attacker -- and so does any other hostile creature.
+    """
+
+    if combat.get("status") != "active":
+        return False
+    actor_id = str(actor.get("actor_id") or "")
+    if not actor_id:
+        return False
+    actor_conditions = actor.get("conditions") or {}
+    for row in engine._hostile_targets(instance, combat, actor_id):
+        enemy_id = str(row.get("actor_id") or "")
+        if not enemy_id or enemy_id == actor_id:
+            continue
+        if bool(row.get("is_dead")) or int(row.get("hp", 0) or 0) <= 0:
+            continue
+        if not _positions_known(combat, actor_id, enemy_id):
+            continue
+        try:
+            distance = engine._distance(combat, actor_id, enemy_id)
+        except CombatIntentError:
+            continue
+        if distance > CLOSE_COMBAT_FEET:
+            continue
+        enemy = engine._actor_view(instance, combat, enemy_id)
+        conditions = engine._effective_conditions(instance, combat, enemy)
+        if "blinded" in conditions:
+            continue
+        if condition_flags(engine.catalog.conditions, conditions)["incapacitated"]:
+            continue
+        if engine.effective_obscurement(instance, combat, enemy_id, actor_id)["blocks_sight"]:
+            continue
+        if "invisible" in actor_conditions:
+            negations: set[str] = set()
+            for declaration in (
+                (engine.catalog.conditions.get("invisible") or {}).get("attack_modes") or []
+            ):
+                negations.update(
+                    str(code) for code in declaration.get("negated_by") or []
+                )
+            if not negations & vision_codes(engine, enemy, distance=distance):
+                continue
+        return True
+    return False
+
+
 def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
                 range_disadvantage: bool, *, use_grant: bool = True,
                 extra_sources: tuple[dict, ...] = (),
-                combat: dict[str, Any] | None = None) -> dict:
+                combat: dict[str, Any] | None = None,
+                ranged: bool = False) -> dict:
     """Both sides of the roll, with suppressed conditions already removed.
 
     ``combat`` is optional so the pure pre-roll callers can keep passing just
@@ -423,6 +497,11 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
     Frightened inert must change the attack mode, and a condition the engine
     suppresses in one place and not in another is worse than not suppressing it
     at all.
+
+    ``ranged`` says this roll is a ranged attack (ranged weapon or ranged
+    spell attack).  Only then does an enemy within 5 feet that can see the
+    attacker and is not Incapacitated add Disadvantage; melee attacks and
+    touch spells keep the default and pay nothing.
     """
 
     if combat is not None:
@@ -447,6 +526,8 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
         engine.catalog.conditions, actor, target, range_disadvantage,
         actor_senses=actor_senses, target_senses=target_senses, distance=distance,
     )
+    if ranged and ranged_in_close_combat(engine, instance, combat, actor):
+        sources.append({"code": "ranged_in_close_combat", "mode": "disadvantage"})
     # 遮蔽只在"看不见"这一层影响攻击：轻度遮蔽只改感知检定，不改攻击。
     # 两个方向都要算——看不见目标给劣势，自己不被看见给优势，而"看不看得见"
     # 是成对事实（还要过感官），所以读 effective_obscurement 而不是原始等级。
@@ -513,6 +594,10 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
             for spell in available.get("spells", []):
                 if spell.get("mode") != "spell_attack":
                     continue
+                effect = engine.catalog.spell_effects.get(
+                    str(spell.get("spell_ref") or "").removeprefix("spell:"),
+                ) or {"range": spell.get("range")}
+                spell_ranged = spell_attack_is_ranged(effect)
                 for target in available.get("targets", []):
                     intent = {"intent_id": "check-mode-spell-preview", "submitted_by": instance.gm_uid,
                               "type": "cast_spell", "actor_id": actor_id, "target_ids": [target["actor_id"]],
@@ -521,7 +606,7 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     if engine.validate_intent(instance, intent).get("ok"):
                         result["previews"].append({"spell_ref": spell["spell_ref"], "target_id": target["actor_id"],
                             "label": f"{spell['name']} → {target.get('name') or target['actor_id']}",
-                            **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]), False, combat=combat)})
+                            **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]), False, combat=combat, ranged=spell_ranged)})
         if available["type"] != "attack":
             continue
         for weapon in available.get("weapons", []):
@@ -534,16 +619,17 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                 profile = engine._declared_attack(actor, intent)
                 distance = engine._distance(combat, actor_id, target["actor_id"])
                 target_view = engine._actor_view(instance, combat, target["actor_id"])
+                melee = not weapon_attack_is_ranged(profile, distance)
                 # 预览与结算必须问同一个函数：夹击在这里算出来，结算走
                 # ``_attack_check_mode``，两处都调 ``flanking_source``。
                 flanking = flanking_source(
                     engine, instance, combat, actor, target_view,
-                    melee=rider_attack_kind(profile) != "ranged_weapon",
-                    options=options,
+                    melee=melee, options=options,
                 )
                 result["previews"].append({"weapon_ref": weapon["weapon_ref"], "target_id": target["actor_id"],
                     "label": f"{weapon.get('name') or weapon['weapon_ref']} → {target.get('name') or target['actor_id']}",
                     **attack_mode(engine, instance, actor, target_view,
                                   engine.attack_range_disadvantage(profile, distance),
-                                  extra_sources=tuple(flanking), combat=combat)})
+                                  extra_sources=tuple(flanking), combat=combat,
+                                  ranged=not melee)})
     return result

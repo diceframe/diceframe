@@ -33,6 +33,7 @@ def _combat(
     *, fighting_style: str = "feat:archery", only: tuple[str, ...] | None = None,
     without_feat: bool = False,
     package: str = "equipment_package:fighter_b",
+    enemy_position: int = 5,
 ):
     runtime = Dnd2024Runtime()
     sheet = fighter_sheet(runtime, fighting_style=fighting_style, package=package)
@@ -43,7 +44,7 @@ def _combat(
         feats = sheet["ruleset_character"]["features"]["feat_refs"]
         if "feat:savage_attacker" in feats:
             feats.remove("feat:savage_attacker")
-    return new_combat(runtime, sheet, enemies=[enemy(position=5)])
+    return new_combat(runtime, sheet, enemies=[enemy(position=enemy_position)])
 
 
 def _intent(instance, kind: str, **extra) -> dict:
@@ -230,7 +231,7 @@ def test_great_weapon_fighting_applies_to_both_sets() -> None:
 
 
 def test_a_ranged_weapon_is_offered_too() -> None:
-    engine, instance = _combat(only=(LONGBOW,))
+    engine, instance = _combat(only=(LONGBOW,), enemy_position=30)
 
     decision = _decision(_attack(engine, instance, weapon=LONGBOW, rolls=[15, 4]))
 

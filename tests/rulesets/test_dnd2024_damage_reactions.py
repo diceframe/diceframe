@@ -415,6 +415,9 @@ def test_the_redirect_range_follows_whether_the_attack_was_ranged(
 
     attacker = goblin()
     attacker["attacks"][0]["range"], attacker["attacks"][0]["long_range"] = shape
+    # Ranged attacks at 5 ft would draw S0-RG2 close-combat Disadvantage and
+    # miss on the second die; keep the ranged shapes outside 5 ft.
+    attacker["position"] = 30 if ranged else 5
     engine, instance, _sheet = _instance(
         level=3, focus=3, enemy=[attacker, _second_goblin()],
     )
