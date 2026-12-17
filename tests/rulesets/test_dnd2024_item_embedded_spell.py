@@ -25,6 +25,8 @@ from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
 )
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
+from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
+from src.rulesets.dnd2024.field.scope import FIELD_ACTION_UNSUPPORTED
 from src.rulesets.dnd2024.exploration.engine import Dnd2024ExplorationEngine
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
@@ -582,3 +584,126 @@ def test_the_packaged_wand_declares_seven_charges_of_magic_missile() -> None:
         "effect": {"mode": "spell", "spell": "magic_missile"},
     }
     assert deepcopy(item["activation"]["effect"]) == declaration["effect"]
+
+def test_the_field_engine_offers_no_spell_item_and_refuses_one() -> None:
+    """``activate_item`` 脱战走的字段引擎同样不能放法术：不列表、直接交也拒。"""
+
+    runtime, instance = _party()
+    _carry(runtime, instance, "gm", {WAND: 1, POTION: 1})
+    engine = Dnd2024FieldEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
+
+    actions = engine.available_intents(instance, "gm")
+    dock = next(action for action in actions if action["type"] == "activate_item")
+    assert {row["item_ref"] for row in dock["items"]} == {POTION}
+
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    refused = engine.resolve_intent(instance, {
+        "intent_id": "wand-field", "type": "activate_item",
+        "expected_version": version, "submitted_by": "gm",
+        "actor_id": "player:gm", "target_id": "player:gm", "item_ref": WAND,
+    }, SequenceRng([]))
+
+    assert refused["ok"] is False, refused
+    assert refused["code"] == FIELD_ACTION_UNSUPPORTED
+    assert _charge(instance, "gm", WAND) == 7
+
+
+def test_the_wand_refuses_itself_and_its_allies() -> None:
+    """物品施法仍是法术：进攻法术的目标规则（敌对阵营）不能绕过。"""
+
+    runtime, instance = _party()
+    _carry(runtime, instance, "gm", {WAND: 1})
+    combat = _in_combat(runtime, instance)
+    for target in ("player:gm", "player:ally"):
+        refused = _activate(combat, instance, target=target)
+        assert refused["ok"] is False, refused
+        assert "offensive spells require a hostile target" in str(refused["error"])
+    assert _charge(instance, "gm", WAND) == 7
+
+
+def test_a_wall_blocks_the_wands_line() -> None:
+    """与普通施法同一条判据：Total Cover 的目标不能被直接指定。"""
+
+    runtime, instance = _party()
+    _carry(runtime, instance, "gm", {WAND: 1})
+    combat = _in_combat(runtime, instance, enemies=[_goblin(position=5)])
+    state = ruleset_runtime.state(instance)["combat"]
+    state["position_mode"] = "grid"
+    state["board"] = {
+        "id": "scene:wall", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024",
+        "walls": [{
+            "id": "w-solid", "x0": 3.0, "y0": 0.0, "x1": 3.0, "y1": 9.0,
+            "blocks_movement": True, "blocks_sight": True,
+            "door": False, "door_state": "closed",
+        }],
+    }
+    state["spatial_position"] = {
+        "player:gm": {"x": 2, "y": 1, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-1": {"x": 3, "y": 1, "footprint": {"w": 1, "h": 1}},
+    }
+
+    refused = _activate(combat, instance)
+
+    assert refused["ok"] is False, refused
+    assert "a wall blocks the line to that target" in str(refused["error"])
+
+
+def test_a_downed_target_cannot_be_hit_by_an_item_spell() -> None:
+    """倒地（0 HP）目标与普通施法同一个拒绝，不是一条更宽松的物品通道。"""
+
+    runtime, instance = _party()
+    _carry(runtime, instance, "gm", {WAND: 1})
+    combat = _in_combat(runtime, instance)
+    ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] = 0
+
+    refused = _activate(combat, instance)
+
+    assert refused["ok"] is False, refused
+    assert "spell target is not active" in str(refused["error"])
+
+
+def test_a_beneficial_item_spell_requires_an_allied_target() -> None:
+    """反向同样成立：治疗法术不能借 ``creature`` 把敌人治一遍。"""
+
+    runtime, instance = _party()
+    _carry(runtime, instance, "gm", {WAND: 1})
+    combat = _in_combat(runtime, instance)
+    runtime.load_bundle("en").entities["item"]["test_wand_cure"] = _wand(
+        "test_wand_cure",
+        activation={**_wand()["activation"], "effect": {
+            "mode": "spell", "spell": "cure_wounds",
+        }},
+    )
+    _carry(runtime, instance, "gm", {"item:test_wand_cure": 1})
+
+    refused = _activate(
+        combat, instance, item_ref="item:test_wand_cure", target="enemy:goblin-1",
+    )
+
+    assert refused["ok"] is False, refused
+    assert "healing and beneficial spells require an allied target" in str(refused["error"])
+
+
+def test_an_item_healing_spell_survives_a_caster_without_a_spell_ability() -> None:
+    """物品施法者可以不是施法者：``add_spell_ability`` 拿不到属性时不崩，只是不加修正。"""
+
+    runtime, instance = _party()
+    _carry(runtime, instance, "gm", {WAND: 1})
+    combat = _in_combat(runtime, instance)
+    runtime.load_bundle("en").entities["item"]["test_wand_cure"] = _wand(
+        "test_wand_cure",
+        activation={**_wand()["activation"], "effect": {
+            "mode": "spell", "spell": "cure_wounds",
+        }},
+    )
+    _carry(runtime, instance, "gm", {"item:test_wand_cure": 1})
+
+    result = _activate(
+        combat, instance, item_ref="item:test_wand_cure", target="player:ally",
+        rng=SequenceRng([4, 4]),
+    )
+
+    _applied(combat, instance, result)
+    assert "dnd2024.spell.cast" in _kinds(result)
+    assert _charge(instance, "gm", "item:test_wand_cure") == 6
