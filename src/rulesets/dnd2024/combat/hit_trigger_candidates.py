@@ -262,7 +262,13 @@ def candidate_rows(
     if actor.get("kind") not in {"player", "companion"}:
         return []
     character = engine._feature_character(actor)
-    rows = _feature_rows(engine, combat, actor, character, state, weapon)
+    distance = (
+        engine._distance(combat, str(actor["actor_id"]), target_id)
+        if target_id else None
+    )
+    rows = _feature_rows(
+        engine, combat, actor, character, state, weapon, distance=distance,
+    )
     rows.extend(_spell_rows(engine, combat, actor, state, weapon, target_id))
     return rows
 
@@ -270,10 +276,10 @@ def candidate_rows(
 def _feature_rows(
     engine: Any, combat: Mapping[str, Any], actor: Mapping[str, Any],
     character: Mapping[str, Any], state: EffectiveState,
-    weapon: Mapping[str, Any],
+    weapon: Mapping[str, Any], *, distance: int | None = None,
 ) -> list[dict[str, Any]]:
     actor_id = str(actor["actor_id"])
-    kind = rider_attack_kind(dict(weapon))
+    kind = rider_attack_kind(dict(weapon), distance)
     pact_weapon = bool(weapon.get("pact_weapon"))
     hit_dice = state.hit_dice
     die, _sides = available_hit_die(hit_dice)

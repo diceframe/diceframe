@@ -782,9 +782,9 @@ class CombatAttackResolutionMixin:
         ``settlement``, also means the check-window finisher applies the same
         rule instead of deriving a second opinion.
 
-        The engine cannot tell a thrown melee weapon from a stabbed one
-        (``attack_is_ranged`` documents the same limit), so a thrown spear is
-        treated as a melee use here -- the existing boundary, not a new one.
+        The floor reads the held profile rather than the attack's distance, so
+        a thrown use keeps its melee profile here; the grip predicate below is
+        what decides two-handedness.
         """
 
         floor = int(actor.get("two_handed_melee_damage_die_minimum") or 0)
@@ -1010,7 +1010,8 @@ class CombatAttackResolutionMixin:
         spend_luck = bool(intent.get("spend_luck"))
         # Whether this roll is a ranged attack is positional for thrown and
         # dual-form weapons, and stat-block bows carry no ``ranged`` flag.
-        # ``weapon_attack_is_ranged`` is the same call the preview makes.
+        # ``weapon_attack_is_ranged`` is the same call the preview makes, and
+        # ``rider_attack_kind`` delegates to it so the riders agree.
         melee = not weapon_attack_is_ranged(weapon, distance)
         # 桌规槽一次读到底：同一次攻击要问两次（优势来源、额外骰），而每次都
         # 是整槽深拷贝（含事件台账）。

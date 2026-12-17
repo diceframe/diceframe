@@ -262,7 +262,77 @@ def current_turn_slot(combat: Mapping[str, Any]) -> dict[str, Any] | None:
     return slots[index]
 
 
-def rider_attack_kind(weapon: dict[str, Any]) -> str:
+def thrown_at_range(weapon: Mapping[str, Any], distance: int | None) -> bool:
+    """Whether this attack uses a weapon's thrown/ranged form beyond its reach.
+
+    Two data shapes carry both a melee reach and a farther form: the combat
+    catalog's melee thrown weapons (``range`` is the reach, ``thrown_range`` is
+    the thrown form) and monster attacks printed "reach 5 ft. or range 20/60
+    ft." (``range`` is the reach, ``ranged`` holds the far form).  Past the
+    reach only the far form is legal, so the distance decides which one the
+    attack is using.  A pure ranged weapon (``ranged: true``) is not a thrown
+    melee weapon and is classified by :func:`weapon_attack_is_ranged`
+    directly; an unknown distance fails closed to the in-hand form.
+
+    This is the single distance exit: :func:`weapon_attack_is_ranged` (and
+    through it :func:`rider_attack_kind` and
+    ``reaction_spells.attack_is_ranged``) delegates every dual-form weapon
+    here, so the riders, the melee/ranged flags and the reaction windows
+    cannot disagree about where the reach ends.
+    """
+
+    ranged = weapon.get("ranged")
+    if bool(weapon.get("unarmed")) or (
+        bool(ranged) and not isinstance(ranged, Mapping)
+    ):
+        return False
+    if isinstance(ranged, Mapping):
+        if int(ranged.get("range") or 0) <= 0:
+            return False
+    elif int(weapon.get("thrown_range") or 0) <= 0:
+        return False
+    if distance is None:
+        return False
+    reach = int(weapon.get("range", 5) or 5)
+    return int(distance) > reach
+
+
+def weapon_attack_is_ranged(
+    weapon: Mapping[str, Any], distance: int | None = None,
+) -> bool:
+    """Whether this weapon attack roll uses a ranged form (S0-RG2/RG3).
+
+    The one classification behind the close-combat gate, Flanking, Brutal
+    Strike's Disadvantage check, :func:`rider_attack_kind` and
+    ``reaction_spells.attack_is_ranged``, so preview, validation, settlement
+    and the reaction windows cannot drift apart.
+
+    Dual-form weapons -- melee thrown weapons (``thrown_range``) and
+    stat-block attacks printed "reach 5 ft. or range 20/60 ft." (``ranged``
+    mapping) -- make a ranged attack only past their reach, asked once through
+    :func:`thrown_at_range`.  A pure ranged weapon (``ranged: true``) is
+    always ranged.  A pure stat-block ranged attack carries ``range`` /
+    ``long_range`` with no ``ranged`` flag at all; melee stat-block attacks
+    reach 5 or 10 feet, so a reach beyond 10 is the ranged form.  Unarmed
+    strikes are always melee, and an unknown distance fails closed to the
+    in-hand (melee) form for dual-form weapons.
+    """
+
+    if bool(weapon.get("unarmed")):
+        return False
+    ranged = weapon.get("ranged")
+    if isinstance(ranged, Mapping):
+        return thrown_at_range(weapon, distance)
+    if bool(ranged):
+        return True
+    if int(weapon.get("thrown_range") or 0) > 0:
+        return thrown_at_range(weapon, distance)
+    return int(weapon.get("range", 5) or 5) > 10
+
+
+def rider_attack_kind(
+    weapon: dict[str, Any], distance: int | None = None,
+) -> str:
     """Which ``attack_kinds`` value this weapon qualifies as.
 
     The three hit riders (Radiant, Divine, Primal) declare overlapping but not
@@ -270,45 +340,21 @@ def rider_attack_kind(weapon: dict[str, Any]) -> str:
     Divine Strike just "a weapon", Primal Strike adds a Beast form's attack.
     Validation and resolution both need the same classification, so it lives
     here rather than being guessed twice.
+
+    ``distance`` makes the in-hand / thrown split positional: a melee weapon
+    with a thrown form (or a stat-block attack with a ranged form) is a
+    ``ranged_weapon`` once the target is beyond its melee reach.  Omitting the
+    distance keeps the in-hand answer (fail closed).  The weapon/ranged
+    question is delegated to :func:`weapon_attack_is_ranged`, so the rider
+    kind and RG2's melee flag always answer the same thing.
     """
 
     if bool(weapon.get("unarmed")):
         return "unarmed_strike"
-    return "ranged_weapon" if bool(weapon.get("ranged")) else "melee_weapon"
-
-
-def weapon_attack_is_ranged(
-    weapon: Mapping[str, Any], distance: int | None = None,
-) -> bool:
-    """Whether this weapon attack roll uses a ranged form (S0-RG2).
-
-    One answer for the close-combat gate, Flanking and Brutal Strike's
-    Disadvantage check; ``rider_attack_kind`` keeps answering only which hit
-    rider kinds qualify.
-
-    A weapon with a thrown form makes a ranged attack only past its reach.  A
-    stat-block attack printed "reach 5 ft. or range 20/60 ft." stores the
-    reach in ``range`` and the far form in a ``ranged`` mapping, while a pure
-    stat-block ranged attack carries ``range``/``long_range`` with no
-    ``ranged`` flag at all.  Melee stat-block attacks reach 5 or 10 feet, so a
-    reach beyond 10 is the ranged form -- the same boundary
-    ``reaction_spells.attack_is_ranged`` uses.  An unknown distance fails
-    closed to the in-hand (melee) form.
-    """
-
-    if bool(weapon.get("unarmed")):
-        return False
-    ranged = weapon.get("ranged")
-    if isinstance(ranged, Mapping):
-        far_short = int(ranged.get("range") or 0)
-        reach = int(weapon.get("range", 5) or 5)
-        return far_short > 0 and distance is not None and int(distance) > reach
-    if bool(ranged):
-        return True
-    if int(weapon.get("thrown_range") or 0) > 0:
-        reach = int(weapon.get("range", 5) or 5)
-        return distance is not None and int(distance) > reach
-    return int(weapon.get("range", 5) or 5) > 10
+    return (
+        "ranged_weapon" if weapon_attack_is_ranged(weapon, distance)
+        else "melee_weapon"
+    )
 
 
 #: 一条"命中附伤"声明可以点名的攻击种类。取值就是 `rider_attack_kind` 能返回的

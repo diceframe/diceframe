@@ -486,8 +486,8 @@ class CombatHitResolutionMixin:
                 "turn_index": int(combat.get("turn_index", 0)),
             })
         riders = self._hit_rider_declarations(
-            instance,
-            actor, weapon, intent, combat, damage_type=damage_type, check=check,
+            instance, actor, weapon, intent, combat, target_id=target_id,
+            damage_type=damage_type, check=check,
         )
         if riders:
             # 声明先挂在伤害事件上，掷骰留到真正提交时：Shield/Uncanny Dodge
@@ -563,7 +563,7 @@ class CombatHitResolutionMixin:
             instance, combat, actor, target, check, damage_event, intent,
             next_decision=next_decision,
             # 拨挡的重定向范围取决于原攻击是近战还是远程，窗口建立时就要定。
-            ranged=attack_is_ranged(weapon),
+            ranged=attack_is_ranged(weapon, self._distance(combat, actor_id, target_id)),
         )
         if reaction is not None and str(target["actor_id"]) in spent_reactions:
             # 同一反应预算已被本次攻击的检定面花掉：不能再开防守反应窗。
@@ -648,7 +648,7 @@ class CombatHitResolutionMixin:
     def _hit_rider_declarations(
         self, instance: Any, actor: dict[str, Any], weapon: dict[str, Any],
         intent: dict[str, Any], combat: dict[str, Any], *,
-        damage_type: str = "", check: dict[str, Any] | None = None,
+        damage_type: str = "", check: dict[str, Any] | None = None, target_id: str = "",
     ) -> list[dict[str, Any]]:
         """The extra damage this hit declares, as data the commit step rolls.
 
@@ -663,6 +663,7 @@ class CombatHitResolutionMixin:
             return []
         character = self._feature_character(actor)
         actor_id = str(actor["actor_id"])
+        distance = self._distance(combat, actor_id, target_id) if target_id else None
         # Hunter's Mark 排在最前：它是法术效果，不是职业特性，所以走不经过
         # `feature_definition` 的那条装配路径；但它同样是一个独立伤害实例
         # （Force 抗性只作用于这一份），因此与 rider 同形。
@@ -673,7 +674,7 @@ class CombatHitResolutionMixin:
         # S0-SP10：施法者自己身上的状态也能给每一次命中加骰（Divine Favor）。
         # 顺序排在印记之后、特性之前：印记是"我标记了谁"，状态是"我此刻
         # 带着什么"，特性是"我是什么职业"——从具体到一般。
-        declarations.extend(self._state_rider_rows(actor, weapon))
+        declarations.extend(self._state_rider_rows(actor, weapon, distance))
 
         def parameter(feature_id: str, key: str) -> Any:
             return self.features.feature_value(character, feature_id, key, None)
@@ -697,7 +698,7 @@ class CombatHitResolutionMixin:
         }
         if self.features.has_feature(character, "radiant_strikes") \
                 and attack_kind_matches(
-                    declared_kinds, rider_attack_kind(weapon),
+                    declared_kinds, rider_attack_kind(weapon, distance),
                     pact_weapon=bool(weapon.get("pact_weapon")),
                 ):
             formula = str(parameter("radiant_strikes", "extra_damage") or "")
@@ -720,6 +721,7 @@ class CombatHitResolutionMixin:
 
     def _state_rider_rows(
         self, actor: dict[str, Any], weapon: dict[str, Any],
+        distance: int | None = None,
     ) -> list[dict[str, Any]]:
         """命中附伤来自**施法者自己带着的状态**（Divine Favor）。
 
@@ -732,7 +734,7 @@ class CombatHitResolutionMixin:
         不需要在命中路径回查法术目录。
         """
 
-        kind = rider_attack_kind(weapon)
+        kind = rider_attack_kind(weapon, distance)
         rows: list[dict[str, Any]] = []
         for code, entry in (actor.get("conditions") or {}).items():
             payload = entry.get("hit_extra_damage") if isinstance(entry, dict) else None
