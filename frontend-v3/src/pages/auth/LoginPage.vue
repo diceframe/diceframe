@@ -16,7 +16,7 @@ import {
   validateAccessToken,
 } from '@/api/client'
 import type { AppConfig } from '@/api/types'
-import { useAppLocale, type AppLocale } from '@/lib/i18n'
+import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 
@@ -257,7 +257,7 @@ onMounted(async () => {
         <!-- Frameless Editorial Form Column (Zero Card-Inside-Pane Boxing) -->
         <section class="w-full max-w-[348px] mx-auto">
           <div class="mb-7 text-[var(--accent)]">
-            <BrandLogo :size="36" :with-text="true" />
+            <BrandLogo :size="36" with-text />
           </div>
 
           <header class="mb-7 text-left">

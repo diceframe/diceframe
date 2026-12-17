@@ -38,17 +38,15 @@ MAX_NEW_FILE_LINES = 500
 # Shrink-only baseline for existing files > 500 lines (outside features/town/ & i18n dictionary).
 # When refactoring a file below its limit, lower or remove its entry here.
 FILE_LINE_RATCHET: dict[str, int] = {
-    "api/endpoints.ts": 989,
     "api/types.ts": 602,
-    "features/assistant/DfAgentShell.vue": 907,
+    "features/assistant/DfAgentShell.vue": 895,
     "features/play-panels/PlayDeepPanelsModal.vue": 588,
     "features/rulesets/RulesetPlayDrawer.vue": 764,
     "pages/characters/CharactersPage.vue": 854,
     "pages/create/CreatePage.vue": 785,
-    "pages/lorebook/LorebookPage.vue": 913,
-    "pages/overview/OverviewPage.vue": 928,
+    "pages/overview/OverviewPage.vue": 665,
     "pages/play/PlayChronicle.vue": 624,
-    "pages/play/PlayPage.vue": 1111,
+    "pages/play/PlayPage.vue": 805,
     "pages/play/PlaySidebar.vue": 727,
     "pages/play/PlayTableHubModal.vue": 530,
     "pages/play/PlayToolsModals.vue": 574,
@@ -104,7 +102,7 @@ def audit() -> list[str]:
                 )
 
         # File-size anti-spaghetti ratchet & emoji ban (excluding ported town engine & i18n dictionary)
-        if not rel_src.startswith("features/town/") and rel_src != "lib/v3Messages.ts":
+        if not rel_src.startswith("features/town/") and not rel_src.startswith("i18n/"):
             limit = FILE_LINE_RATCHET.get(rel_src, MAX_NEW_FILE_LINES)
             if line_count > limit:
                 errors.append(

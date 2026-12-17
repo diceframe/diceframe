@@ -517,7 +517,7 @@ onBeforeUnmount(() => {
       @pointerup="onLauncherPointerUp"
       @click="onLauncherClick"
     >
-      <AssistantOrbAvatar :mood="orbMood" :size="54" :has-badge="Boolean(pendingApproval)" :hands="true" />
+      <AssistantOrbAvatar :mood="orbMood" :size="54" :has-badge="Boolean(pendingApproval)" hands />
     </button>
 
     <!-- Non-Modal Movable & 8-Way Resizable Floating DF Agent Window (v-show preserves live SSE & drafts) -->
@@ -529,7 +529,8 @@ onBeforeUnmount(() => {
     >
       <!-- 8-Way Edge Resize Handles (Desktop) -->
       <template v-if="!geo.compact.value">
-        <span v-for="edge in RESIZE_EDGES" :key="edge"
+        <span
+          v-for="edge in RESIZE_EDGES" :key="edge"
           class="absolute z-20"
           :class="{
             'top-0 inset-x-2 h-1.5 cursor-ns-resize': edge === 'n',

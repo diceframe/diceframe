@@ -7,7 +7,13 @@
     "dev": "vite --port 5179 --host 127.0.0.1",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "locales:check": "python ../scripts/audit_v3_locales.py",
     "audit:ui": "python ../scripts/audit_v3_design_system.py",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run locales:check && npm run audit:ui",
     "preview": "vite preview --port 5179"
   },
   "dependencies": {
@@ -28,13 +34,22 @@
     "vue-router": "5.1.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.0.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-vue": "6.0.7",
+    "@vue/test-utils": "^2.6.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.3",
     "typescript": "5.7.3",
+    "typescript-eslint": "^8.76.0",
     "vite": "8.1.6",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.5.1",
     "vue-tsc": "2.2.0"
   }
 }

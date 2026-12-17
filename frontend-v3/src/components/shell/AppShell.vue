@@ -13,7 +13,6 @@ import {
   Hammer,
   LayoutGrid,
   Menu,
-  Moon,
   Package,
   Palette,
   PanelLeftClose,
@@ -24,13 +23,13 @@ import {
   Search,
   Settings,
   Shield,
-  Sun,
   Users,
   X,
 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfPopover from '@/components/ui/DfPopover.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfQrCode from '@/components/common/DfQrCode.vue'
 import DfAgentShell from '@/features/assistant/DfAgentShell.vue'
@@ -51,7 +50,7 @@ import { useUpdateStore } from '@/stores/useUpdateStore'
 const route = useRoute()
 const router = useRouter()
 const { locale, t, options: localeOptions } = useAppLocale()
-const { mode, previews, toggleThemeMode } = useThemeState()
+const { mode, previews } = useThemeState()
 const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
@@ -208,10 +207,6 @@ function onKeydown(e: KeyboardEvent) {
     paletteOpen.value = !paletteOpen.value
   }
 }
-
-watch(() => route.fullPath, () => {
-  mobileOpen.value = false
-})
 
 watch(() => route.fullPath, () => { switcherOpen.value = false; mobileOpen.value = false })
 watch(locale, () => { void fetchAnnouncement(false) })
@@ -398,25 +393,29 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <!-- Header Quick Table Switcher (Recent 10 Saves) -->
-          <div v-if="recentGames.length" class="relative hidden lg:block">
-            <DfButton variant="outline" size="sm" @click="switcherOpen = !switcherOpen">
-              <Gamepad2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span class="max-w-[130px] truncate">{{ gamesStore.activeGame?.world_name || t('recentTables') }}</span>
-              <ChevronDown class="h-3.5 w-3.5" />
-            </DfButton>
-            <div v-if="switcherOpen" class="absolute right-0 mt-1.5 z-40 w-64 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-1)] p-1.5 shadow-2xl space-y-0.5 max-h-80 overflow-y-auto">
-              <button
-                v-for="g in recentGames"
-                :key="g.game_key"
-                type="button"
-                class="w-full px-2.5 py-2 rounded-lg text-left text-xs hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
-                @click="switcherOpen = false; gamesStore.selectGame(g.game_key); router.push({ name: 'play', query: { game: g.game_key } })"
-              >
-                <span class="truncate font-medium text-[var(--text-primary)]">{{ g.world_name || g.game_key }}</span>
-                <span class="font-mono text-[10.5px] text-[var(--text-muted)] shrink-0">R{{ g.round_number || 1 }}</span>
-              </button>
-            </div>
+          <!-- Header Quick Table Switcher (Recent 10 Saves, Reka UI Popover) -->
+          <div v-if="recentGames.length" class="hidden lg:block">
+            <DfPopover v-model:open="switcherOpen" align="end" width="w-64">
+              <template #trigger>
+                <DfButton variant="outline" size="sm">
+                  <Gamepad2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+                  <span class="max-w-[130px] truncate">{{ gamesStore.activeGame?.world_name || t('recentTables') }}</span>
+                  <ChevronDown class="h-3.5 w-3.5" />
+                </DfButton>
+              </template>
+              <div class="space-y-0.5 max-h-80 overflow-y-auto">
+                <button
+                  v-for="g in recentGames"
+                  :key="g.game_key"
+                  type="button"
+                  class="w-full px-2.5 py-2 rounded-lg text-left text-xs hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                  @click="switcherOpen = false; gamesStore.selectGame(g.game_key); router.push({ name: 'play', query: { game: g.game_key } })"
+                >
+                  <span class="truncate font-medium text-[var(--text-primary)]">{{ g.world_name || g.game_key }}</span>
+                  <span class="font-mono text-[10.5px] text-[var(--text-muted)] shrink-0">R{{ g.round_number || 1 }}</span>
+                </button>
+              </div>
+            </DfPopover>
           </div>
 
           <!-- Dedicated Standalone World Chronicles (Town) Entry — Decoupled from Tabletop Campaigns -->

@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ChevronDown,
   ChevronUp,
   Compass,
   Dices,
   Eye,
-  Map,
   MessageCircleQuestion,
   MessageSquare,
   Mic,
@@ -20,6 +19,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfPopover from '@/components/ui/DfPopover.vue'
 import type { TableSurfaceProjection } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
@@ -58,24 +58,6 @@ const draft = ref('')
 const selectedSkill = ref('')
 const showSuggestions = ref(true)
 const toolsOpen = ref(false)
-const toolsRef = ref<HTMLElement | null>(null)
-
-function onDocClick(e: MouseEvent) {
-  if (toolsOpen.value && toolsRef.value && !toolsRef.value.contains(e.target as Node)) {
-    toolsOpen.value = false
-  }
-}
-function onDocKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && toolsOpen.value) toolsOpen.value = false
-}
-onMounted(() => {
-  document.addEventListener('mousedown', onDocClick)
-  document.addEventListener('keydown', onDocKey)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onDocClick)
-  document.removeEventListener('keydown', onDocKey)
-})
 
 const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
@@ -255,45 +237,41 @@ function onKeydown(e: KeyboardEvent) {
             <span>{{ t('directorSteer') }}</span>
           </button>
 
-          <div ref="toolsRef" class="relative">
-            <button
-              type="button"
-              class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
-              @click="toolsOpen = !toolsOpen"
-            >
-              <Wrench class="h-3.5 w-3.5" />
-              <span>{{ t('tools') }}</span>
-              <MoreHorizontal class="h-3 w-3" />
+          <DfPopover v-model:open="toolsOpen" side="top" align="end" content-class="w-52 space-y-0.5">
+            <template #trigger>
+              <button
+                type="button"
+                class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Wrench class="h-3.5 w-3.5" />
+                <span>{{ t('tools') }}</span>
+                <MoreHorizontal class="h-3 w-3" />
+              </button>
+            </template>
+            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-ruleset')">
+              <Swords class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('playRulesetTools') }}</span>
             </button>
-            <div
-              v-if="toolsOpen"
-              class="absolute right-0 bottom-full mb-1.5 z-30 w-52 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-1)] p-1.5 shadow-2xl space-y-0.5"
-            >
-              <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-ruleset')">
-                <Swords class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-                <span>{{ t('playRulesetTools') }}</span>
-              </button>
-              <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-workbench')">
-                <Wrench class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-                <span>{{ t('playDeepWorkbench') }}</span>
-              </button>
-              <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-hub', 'talk')">
-                <MessageSquare class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-                <span>{{ t('tabTableTalk') }}</span>
-              </button>
-              <button type="button" class="sm:hidden w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-director')">
-                <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-                <span>{{ t('directorSteer') }}</span>
-              </button>
-              <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-recap')">
-                <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-                <span>{{ t('storyRecap') }}</span>
-              </button>
-              <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('toggle-pause')">
-                <span>{{ paused ? t('resume') : t('pause') }}</span>
-              </button>
-            </div>
-          </div>
+            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-workbench')">
+              <Wrench class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('playDeepWorkbench') }}</span>
+            </button>
+            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-hub', 'talk')">
+              <MessageSquare class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('tabTableTalk') }}</span>
+            </button>
+            <button type="button" class="sm:hidden w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-director')">
+              <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('directorSteer') }}</span>
+            </button>
+            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-recap')">
+              <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('storyRecap') }}</span>
+            </button>
+            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('toggle-pause')">
+              <span>{{ paused ? t('resume') : t('pause') }}</span>
+            </button>
+          </DfPopover>
         </div>
       </div>
 

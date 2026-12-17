@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Compass, Dices, Maximize2, Minimize2, Moon, PanelLeft, PanelRight, RefreshCw, Sliders, Sun, Swords, User, Users, Wrench, X } from 'lucide-vue-next'
+import { ArrowLeft, Compass, Maximize2, Minimize2, Moon, PanelLeft, PanelRight, RefreshCw, Sliders, Sun, User, Users, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import PlayCharacterModal from './PlayCharacterModal.vue'
@@ -17,15 +17,15 @@ import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
-import { errorMessage, getCurrentGameKey, openGameEventSource, setCurrentGameKey } from '@/api/client'
+import { errorMessage, getCurrentGameKey, setCurrentGameKey } from '@/api/client'
 import { builtinSceneImageUrl, resolveAuthBlobUrl, resolveGameSceneImageUrl } from '@/api/sceneImages'
 import { activePeerGameClient } from '@/peer/game/bridge'
-import type { GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary, TacticalSceneProjection } from '@/api/types'
+import type { GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
+import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { getSavedPlayUserId, resolveRuleTitleById, setSavedPlayUserId } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
 import { sampleGestureEntropy, setGestureTrackingActive } from '@/lib/gestureEntropy'
-import { browserSpeak, stopBrowserSpeak } from '@/lib/voice'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
@@ -54,16 +54,12 @@ const mobileDrawerOpen = ref(false)
 
 // Dock & Layout State
 const dockSide = ref<'left' | 'right'>('left')
-const dockWidth = ref(316)
+const { width: dockWidth, startResize } = useSidebarResize({ side: dockSide, initialWidth: 316, minWidth: 250, maxWidth: 460 })
 const sidebarOpen = ref(true)
 const activeTab = ref<'character' | 'party' | 'scene' | 'gm'>('character')
 const partySplitOpposite = ref(false)
 const cinemaMode = ref(false)
 const boardOpen = ref(false)
-const scenesList = ref<TacticalSceneProjection[]>([])
-const activeScene = ref<TacticalSceneProjection | null>(null)
-const activeSceneRevision = ref<number | undefined>(undefined)
-const creatingBoard = ref(false)
 
 // Modals
 const rollModalOpen = ref(false)
@@ -77,20 +73,40 @@ const rulesetDrawerOpen = ref(false)
 const deepWorkbenchOpen = ref(false)
 const rulesetGameplay = ref<JsonRecord | null>(null)
 const hasAuthoritativeCombat = computed(() => Boolean(rulesetGameplay.value?.combat))
-const liveNarration = ref('')
-const sseDisconnected = ref(false)
 const roundImages = ref<Record<number, string[]>>({})
 const editingPlayer = ref<PlayerSeat | null>(null)
-const speakingKey = ref('')
-let activeAudio: HTMLAudioElement | null = null
-let activeAudioUrl = ''
 let loadEpoch = 0
-let speakEpoch = 0
-let streamEpoch = 0
-let cleanupResize: (() => void) | null = null
-let unsubPeer: (() => void) | null = null
-let sseReconnectTimer: number | null = null
-let sseRetryCount = 0
+
+const { speakingKey, speak: handleSpeak } = useGameAudio(gameKey)
+const {
+  scenesList,
+  activeScene,
+  creatingBoard,
+  loadTacticalScene,
+  createQuickBattle,
+  selectScene: handleSelectScene,
+  importScene: handleImportScene,
+  deleteScene: handleDeleteScene,
+  moveToken: handleMoveToken,
+  updateToken: handleUpdateToken,
+  addWall: handleAddWall,
+  addLight: handleAddLight,
+  updateScene: handleUpdateScene,
+  addToken: handleAddToken,
+  deleteToken: handleDeleteToken,
+  addEncounter: handleAddEncounter,
+} = useTacticalSceneState(gameKey, loadGame)
+const {
+  liveNarration,
+  disconnected: sseDisconnected,
+  connectStream,
+} = useGameStream({
+  gameKey,
+  onRefresh: () => {
+    void loadGame()
+    if (boardOpen.value) void loadTacticalScene()
+  },
+})
 
 const gmTitle = computed(() => game.value?.gm_title || 'GM')
 const ruleDisplayName = computed(() => resolveRuleTitleById(game.value?.rule_id, rulesList.value, locale.value, game.value?.rule_name))
@@ -187,179 +203,9 @@ async function loadGame() {
   }
 }
 
-async function loadTacticalScene(targetId?: string) {
-  if (!gameKey.value) return
-  try {
-    const res = await catalogApi.tacticalScenes(gameKey.value)
-    scenesList.value = res.scenes || []
-    const id = targetId || res.active_scene_ref || scenesList.value[0]?.canonical_id
-    if (id) {
-      const detail = await catalogApi.tacticalSceneDetail(gameKey.value, id)
-      activeScene.value = detail.scene || null
-      activeSceneRevision.value = detail.revision ?? res.revision
-    } else {
-      activeScene.value = null
-      activeSceneRevision.value = res.revision
-    }
-  } catch {
-    activeScene.value = null
-  }
-}
-
 async function toggleBoard() {
   boardOpen.value = !boardOpen.value
   if (boardOpen.value) await loadTacticalScene()
-}
-
-async function createQuickBattle() {
-  if (!gameKey.value) return
-  creatingBoard.value = true
-  try {
-    await catalogApi.quickBattleScene(gameKey.value)
-    await loadTacticalScene()
-    toast.success(t('tacticalBoard'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    creatingBoard.value = false
-  }
-}
-
-async function handleSelectScene(sceneId: string) {
-  if (!gameKey.value) return
-  try {
-    await catalogApi.activateTacticalScene(gameKey.value, sceneId, activeSceneRevision.value)
-    await loadTacticalScene(sceneId)
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
-}
-
-async function handleImportScene(file: File) {
-  if (!gameKey.value) return
-  try {
-    const raw = await file.text()
-    const definition = JSON.parse(raw)
-    await catalogApi.importTacticalScene(gameKey.value, definition)
-    toast.success(t('importSuccess'))
-    await loadTacticalScene()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
-}
-
-async function handleDeleteScene(sceneId: string) {
-  if (!gameKey.value) return
-  const ok = await toast.confirm({ title: t('delete'), content: sceneId, danger: true })
-  if (!ok) return
-  try {
-    await catalogApi.deleteTacticalScene(gameKey.value, sceneId, activeSceneRevision.value)
-    toast.success(t('deleted'))
-    await loadTacticalScene()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
-}
-
-async function handleMoveToken(tokenId: string, x: number, y: number) {
-  if (!gameKey.value || !activeScene.value) return
-  try {
-    const res = await catalogApi.updateTacticalToken(
-      gameKey.value,
-      activeScene.value.canonical_id,
-      tokenId,
-      { position: { x, y } },
-      activeSceneRevision.value,
-    )
-    if (res.revision !== undefined) activeSceneRevision.value = res.revision
-  } catch (err) {
-    toast.error(errorMessage(err))
-    await loadTacticalScene(activeScene.value.canonical_id)
-  }
-}
-
-async function handleUpdateToken(tokenId: string, patch: Record<string, unknown>) {
-  if (!gameKey.value || !activeScene.value) return
-  try {
-    await catalogApi.updateTacticalToken(gameKey.value, activeScene.value.canonical_id, tokenId, patch, activeSceneRevision.value)
-    await loadTacticalScene(activeScene.value.canonical_id)
-  } catch (err) { toast.error(errorMessage(err)) }
-}
-
-async function handleAddWall(payload: { endpoints: { x0: number; y0: number; x1: number; y1: number }; door?: number }) {
-  if (!gameKey.value || !activeScene.value) return
-  try {
-    await catalogApi.addTacticalWall(gameKey.value, activeScene.value.canonical_id, payload, activeSceneRevision.value)
-    await loadTacticalScene(activeScene.value.canonical_id)
-  } catch (err) { toast.error(errorMessage(err)) }
-}
-
-async function handleAddLight(payload: { position: { x: number; y: number }; radius: { dim: number; bright: number }; color: string }) {
-  if (!gameKey.value || !activeScene.value) return
-  try {
-    await catalogApi.addTacticalLight(gameKey.value, activeScene.value.canonical_id, payload, activeSceneRevision.value)
-    await loadTacticalScene(activeScene.value.canonical_id)
-  } catch (err) { toast.error(errorMessage(err)) }
-}
-
-async function handleUpdateScene(patch: Record<string, unknown>) {
-  if (!gameKey.value || !activeScene.value) return
-  try {
-    await catalogApi.updateTacticalScene(gameKey.value, activeScene.value.canonical_id, patch, activeSceneRevision.value)
-    await loadTacticalScene(activeScene.value.canonical_id)
-  } catch (err) { toast.error(errorMessage(err)) }
-}
-
-async function handleAddToken(payload: { name: string; disposition: 'friendly' | 'neutral' | 'hostile' }) {
-  if (!gameKey.value || !activeScene.value) return
-  try {
-    const ox = activeScene.value.dimensions?.offset_x || 0
-    const oy = activeScene.value.dimensions?.offset_y || 0
-    const cell = activeScene.value.grid?.size || 100
-    await catalogApi.addTacticalToken(gameKey.value, activeScene.value.canonical_id, {
-      name: payload.name,
-      disposition: payload.disposition,
-      position: { x: ox + cell * 2, y: oy + cell * 2 },
-      size: { width: 1, height: 1 },
-    })
-    await loadTacticalScene(activeScene.value.canonical_id)
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
-}
-
-async function handleDeleteToken(tokenId: string) {
-  if (!gameKey.value || !activeScene.value) return
-  try {
-    await catalogApi.deleteTacticalToken(gameKey.value, activeScene.value.canonical_id, tokenId)
-    await loadTacticalScene(activeScene.value.canonical_id)
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
-}
-
-async function handleAddEncounter(payload: { name: string; count: number; challenge_rating: string }) {
-  if (!gameKey.value) return
-  try {
-    if (!activeScene.value) { await catalogApi.quickBattleScene(gameKey.value); await loadTacticalScene() }
-    if (activeScene.value) {
-      const ox = activeScene.value.dimensions?.offset_x || 0
-      const oy = activeScene.value.dimensions?.offset_y || 0
-      const cell = activeScene.value.grid?.size || 100
-      for (let i = 0; i < payload.count; i++) {
-        const res = await catalogApi.addTacticalToken(gameKey.value, activeScene.value.canonical_id, {
-          name: payload.count > 1 ? `${payload.name} #${i + 1}` : payload.name,
-          disposition: 'hostile',
-          position: { x: ox + cell * (2 + (i % 5)), y: oy + cell * (2 + Math.floor(i / 5)) },
-          size: { width: 1, height: 1 },
-        })
-        if (res && typeof (res as Record<string, unknown>).revision === 'number') activeSceneRevision.value = Number((res as Record<string, unknown>).revision)
-      }
-      await loadTacticalScene(activeScene.value.canonical_id)
-    }
-    toast.success(t('addEncounter'))
-    await loadGame()
-  } catch (err) { toast.error(errorMessage(err)) }
 }
 
 async function submitAction(text: string, selectedSkill?: string) {
@@ -523,50 +369,6 @@ function openHub(tab: 'combat' | 'rest' | 'talk' | 'seats' | 'travel' | 'prefs')
   hubOpen.value = true
 }
 
-function stopAudio() {
-  stopBrowserSpeak()
-  if (activeAudio) {
-    activeAudio.pause()
-    activeAudio = null
-  }
-  if (activeAudioUrl) {
-    URL.revokeObjectURL(activeAudioUrl)
-    activeAudioUrl = ''
-  }
-  speakingKey.value = ''
-}
-
-async function handleSpeak(key: string, text: string) {
-  if (speakingKey.value === key) {
-    speakEpoch += 1
-    stopAudio()
-    return
-  }
-  if (!gameKey.value || !text.trim()) return
-  const epoch = ++speakEpoch
-  stopAudio()
-  speakingKey.value = key
-  try {
-    const res = await gamesApi.speech(gameKey.value, text.slice(0, 1200))
-    if (epoch !== speakEpoch) return
-    const ct = res.headers.get('content-type') || ''
-    if (ct.includes('audio')) {
-      const blob = await res.blob()
-      if (epoch !== speakEpoch) return
-      activeAudioUrl = URL.createObjectURL(blob)
-      activeAudio = new Audio(activeAudioUrl)
-      activeAudio.onended = stopAudio
-      activeAudio.onerror = stopAudio
-      await activeAudio.play()
-      return
-    }
-    if (!browserSpeak(text.slice(0, 1200), stopAudio)) stopAudio()
-  } catch {
-    if (epoch !== speakEpoch) return
-    if (!browserSpeak(text.slice(0, 1200), stopAudio)) stopAudio()
-  }
-}
-
 async function handleRevealCheck(checkId: string) {
   if (!gameKey.value || !checkId) return
   try {
@@ -591,99 +393,9 @@ async function handleGenerateSceneArt() {
   }
 }
 
-// Smooth Drag Resizer for Sidebar
-let resizing = false
-function startResize(e: PointerEvent) {
-  cleanupResize?.()
-  resizing = true
-  const startX = e.clientX
-  const startW = dockWidth.value
-  const onMove = (ev: PointerEvent) => {
-    if (!resizing) return
-    const delta = dockSide.value === 'left' ? ev.clientX - startX : startX - ev.clientX
-    dockWidth.value = Math.max(250, Math.min(460, startW + delta))
-  }
-  const onUp = () => {
-    resizing = false
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onUp)
-    window.removeEventListener('pointercancel', onUp)
-    cleanupResize = null
-  }
-  cleanupResize = onUp
-  window.addEventListener('pointermove', onMove)
-  window.addEventListener('pointerup', onUp)
-  window.addEventListener('pointercancel', onUp)
-}
-
-// Live SSE / Peer Stream Subscription
-let eventSource: EventSource | null = null
-let sseRefreshTimer: number | null = null
-
-function closeStream() {
-  streamEpoch += 1
-  if (sseRefreshTimer) { window.clearTimeout(sseRefreshTimer); sseRefreshTimer = null }
-  if (sseReconnectTimer) { window.clearTimeout(sseReconnectTimer); sseReconnectTimer = null }
-  if (unsubPeer) { unsubPeer(); unsubPeer = null }
-  if (eventSource) { eventSource.close(); eventSource = null }
-}
-
-async function connectStream() {
-  closeStream()
-  const epoch = streamEpoch
-  if (!gameKey.value) return
-  const scheduleRefresh = () => {
-    if (epoch !== streamEpoch) return
-    liveNarration.value = ''
-    if (sseRefreshTimer) window.clearTimeout(sseRefreshTimer)
-    sseRefreshTimer = window.setTimeout(() => {
-      if (epoch !== streamEpoch) return
-      void loadGame()
-      if (boardOpen.value) void loadTacticalScene()
-    }, 320)
-  }
-  const peerClient = activePeerGameClient()
-  if (peerClient && peerClient.handlesGamePath(`/games/${encodeURIComponent(gameKey.value)}`)) {
-    sseDisconnected.value = false
-    unsubPeer = peerClient.subscribe(scheduleRefresh)
-    return
-  }
-  try {
-    const es = await openGameEventSource(gameKey.value)
-    if (epoch !== streamEpoch) { es.close(); return }
-    eventSource = es
-    sseDisconnected.value = false
-    sseRetryCount = 0
-    es.onopen = () => { sseDisconnected.value = false; sseRetryCount = 0 }
-    es.onerror = () => {
-      if (epoch !== streamEpoch) return
-      sseDisconnected.value = true
-      es.close()
-      eventSource = null
-      const delay = Math.min(15000, 1500 * Math.pow(2, sseRetryCount++))
-      sseReconnectTimer = window.setTimeout(() => {
-        if (epoch === streamEpoch) void connectStream()
-      }, delay)
-    }
-    es.onmessage = (ev) => {
-      try {
-        const data = JSON.parse(ev.data || '{}') as Record<string, unknown>
-        if (data.type === 'baseline' || data.type === 'heartbeat') return
-        if (data.type === 'narration_delta' && typeof data.delta === 'string') { liveNarration.value += data.delta; return }
-        if (data.type === 'narration_reset') { liveNarration.value = ''; return }
-      } catch { /* fallback refresh */ }
-      scheduleRefresh()
-    }
-    es.addEventListener('narration_delta', (ev) => { try { const d = JSON.parse((ev as MessageEvent).data || '{}') as Record<string, unknown>; if (typeof d.delta === 'string') liveNarration.value += d.delta } catch { /* ignore */ } })
-    es.addEventListener('narration_reset', () => { liveNarration.value = '' })
-    es.addEventListener('update', scheduleRefresh)
-    es.addEventListener('round', scheduleRefresh)
-    es.addEventListener('tactical_scene', scheduleRefresh)
-  } catch { /* ignore */ }
-}
 watch(gameKey, () => { void loadGame().then(() => { if (game.value) void connectStream() }) })
 onMounted(() => { setGestureTrackingActive(true); void loadGame().then(() => { if (game.value) { void connectStream(); void loadTacticalScene() } }) })
-onBeforeUnmount(() => { setGestureTrackingActive(false); cleanupResize?.(); speakEpoch += 1; closeStream(); stopAudio() })
+onBeforeUnmount(() => { setGestureTrackingActive(false) })
 </script>
 
 <template>

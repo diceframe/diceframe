@@ -19,7 +19,7 @@ export interface PartyDraft {
   control: 'human' | 'ai' | 'unclaimed'
 }
 
-const props = defineProps<{
+defineProps<{
   party: PartyDraft[]
   cards: CharacterCard[]
   ruleBuilder: RuleBuilderDiscovery

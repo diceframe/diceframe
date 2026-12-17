@@ -43,7 +43,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@v2-i18n': fileURLToPath(new URL('../frontend-v2/src/i18n/messages', import.meta.url)),
     },
   },
   publicDir: join(__dirname, '../frontend-v2/public'),

@@ -23,7 +23,6 @@ const text = ref('')
 const busy = ref(false)
 const previewData = ref<Record<string, unknown> | null>(null)
 const reviewData = ref<Record<string, unknown> | null>(null)
-const conflictPolicy = ref<'fork' | 'overwrite' | 'skip'>('fork')
 
 async function onFilePick(ev: Event) {
   const file = (ev.target as HTMLInputElement).files?.[0]

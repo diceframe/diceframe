@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  ArrowRight,
   BookOpen,
   CheckSquare,
   Compass,
@@ -28,19 +27,16 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import DfPopover from '@/components/ui/DfPopover.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import GameCoverModal from './GameCoverModal.vue'
 import QuickAiSetupModal from './QuickAiSetupModal.vue'
-import { gamesApi } from '@/api/endpoints'
-import { errorMessage, extractFilename } from '@/api/client'
-import { builtinSceneImageUrl, pruneGameSceneImageCache, resolveGameSceneImageUrl } from '@/api/sceneImages'
-import type { GameSummary, SceneImageRef } from '@/api/types'
+import type { GameSummary } from '@/api/types'
+import { useOverviewWorkspace } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
-import { stripNarrativeTags } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
 import { useGamesStore } from '@/stores/useGamesStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
-import { useToastStore } from '@/stores/useToastStore'
 
 const SETUP_DISMISS_KEY = 'diceframe:onboarding:setup:v1'
 
@@ -50,33 +46,49 @@ const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 
 const { mode, previews } = useThemeState()
 const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
-const toast = useToastStore()
 
-const search = ref('')
-const statusFilter = ref<'all' | 'active' | 'paused'>('all')
-const sortMode = ref<'recent' | 'oldest' | 'name' | 'round'>('recent')
-const viewMode = ref<'grid' | 'list'>('grid')
-const openMenuKey = ref('')
-const busyKey = ref('')
-const exportingAll = ref(false)
+const {
+  search,
+  statusFilter,
+  sortMode,
+  viewMode,
+  exportingAll,
+  batchMode,
+  selectedKeys,
+  setViewMode,
+  isPaused,
+  stateLabel,
+  gameRound,
+  gameSceneText,
+  gameCover,
+  sortedAndFilteredGames,
+  hasActiveFilter,
+  featuredGame,
+  activeCount,
+  totalRounds,
+  enterGame,
+  toggleSelect,
+  selectAllVisible,
+  invertSelection,
+  handleImportSave,
+  batchDeleteSelected,
+  togglePause,
+  restartGame,
+  exportSave,
+  exportAllSaves,
+  resetGame,
+  deleteGame,
+  onCoverSaved,
+} = useOverviewWorkspace()
+
 const quickAiOpen = ref(false)
 const coverModalGame = ref<GameSummary | null>(null)
-const batchMode = ref(false)
-const selectedKeys = ref<string[]>([])
 const importInput = ref<HTMLInputElement | null>(null)
 const setupDismissed = ref(false)
-const coverUrls = reactive<Record<string, string>>({})
 
 try {
-  const saved = localStorage.getItem('df_v3_overview_mode')
-  if (saved === 'list' || saved === 'grid') viewMode.value = saved
   setupDismissed.value = localStorage.getItem(SETUP_DISMISS_KEY) === 'dismissed'
 } catch { /* ignore */ }
-
-function setViewMode(next: 'grid' | 'list') {
-  viewMode.value = next
-  try { localStorage.setItem('df_v3_overview_mode', next) } catch { /* ignore */ }
-}
 
 function dismissStandaloneSetup() {
   setupDismissed.value = true
@@ -87,82 +99,6 @@ const standaloneSetupMode = computed(
   () => settingsStore.loaded && !settingsStore.hasConfiguredProvider && !gamesStore.loading && gamesStore.games.length === 0 && !setupDismissed.value,
 )
 
-function gameState(g: GameSummary): string {
-  return String(g.state || '')
-}
-
-function isPaused(g: GameSummary): boolean {
-  return gameState(g) === 'paused'
-}
-
-function stateLabel(g: GameSummary): string {
-  const s = gameState(g)
-  if (s === 'paused') return t('paused')
-  if (s === 'ended') return t('gameStateEnded') || 'Ended'
-  if (s === 'creating') return t('creating') || 'Creating'
-  if (s === 'waiting') return t('waiting') || t('running')
-  return t('running')
-}
-
-function gameRound(g: GameSummary): number {
-  return Number(g.round_number ?? 0)
-}
-
-function gameSceneText(g: GameSummary): string {
-  const cleaned = stripNarrativeTags(String(g.scene || g.last_recap || ''))
-  return cleaned || g.game_key
-}
-
-function gameCover(g: GameSummary): string {
-  return coverUrls[g.game_key] || builtinSceneImageUrl(g.scene_image?.id, g.rule_id || '')
-}
-
-async function resolveAllCovers(list: GameSummary[]) {
-  pruneGameSceneImageCache(list.map(g => g.game_key))
-  await Promise.all(
-    list.map(async (g) => {
-      const url = await resolveGameSceneImageUrl(g.game_key, g.rule_id || '', g.scene_image ?? null)
-      coverUrls[g.game_key] = url
-    }),
-  )
-}
-
-watch(
-  () => gamesStore.games,
-  (list) => {
-    void resolveAllCovers(list)
-  },
-  { immediate: true },
-)
-
-const sortedAndFilteredGames = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  const list = gamesStore.games.filter((g) => {
-    if (statusFilter.value === 'active' && isPaused(g)) return false
-    if (statusFilter.value === 'paused' && !isPaused(g)) return false
-    if (!q) return true
-    return `${g.world_name || ''} ${g.game_key} ${g.rule_name || g.rule_id || ''} ${g.scene || ''} ${g.last_recap || ''}`
-      .toLowerCase()
-      .includes(q)
-  })
-  return [...list].sort((a, b) => {
-    if (sortMode.value === 'name') {
-      return String(a.world_name || a.game_key).localeCompare(String(b.world_name || b.game_key))
-    }
-    if (sortMode.value === 'round') {
-      return gameRound(b) - gameRound(a)
-    }
-    const ta = Date.parse(String(a.last_activity || a.started_at || '')) || 0
-    const tb = Date.parse(String(b.last_activity || b.started_at || '')) || 0
-    return sortMode.value === 'oldest' ? ta - tb : tb - ta
-  })
-})
-
-const hasActiveFilter = computed(() => Boolean(search.value.trim()) || statusFilter.value !== 'all')
-const featuredGame = computed<GameSummary | null>(() => gamesStore.activeGame || sortedAndFilteredGames.value[0] || gamesStore.games[0] || null)
-const activeCount = computed(() => gamesStore.games.filter(g => !isPaused(g)).length)
-const totalRounds = computed(() => gamesStore.games.reduce((acc, g) => acc + gameRound(g), 0))
-
 const quickPortals = computed(() => [
   { to: '/characters', title: t('characterManagement'), desc: t('charactersSubtitle'), icon: Users, bg: previews['scene-dnd5e'] },
   { to: '/lorebook', title: t('lorebook'), desc: t('lorebookSubtitle'), icon: BookOpen, bg: previews['scene-freeform-fantasy'] },
@@ -170,203 +106,9 @@ const quickPortals = computed(() => [
   { to: '/plugins', title: t('settingsSectionPlugins'), desc: t('pluginsLead'), icon: Puzzle, bg: previews['scene-freeform-cyberpunk'] },
 ])
 
-function enterGame(g: GameSummary) {
-  if (batchMode.value) {
-    toggleSelect(g.game_key)
-    return
-  }
-  gamesStore.selectGame(g.game_key)
-  void router.push({ name: 'play', query: { game: g.game_key } })
-}
-
-function toggleSelect(key: string) {
-  const idx = selectedKeys.value.indexOf(key)
-  if (idx >= 0) selectedKeys.value.splice(idx, 1)
-  else selectedKeys.value.push(key)
-}
-
-function selectAllVisible() {
-  selectedKeys.value = sortedAndFilteredGames.value.map(g => g.game_key)
-}
-
-function invertSelection() {
-  const visible = sortedAndFilteredGames.value.map(g => g.game_key)
-  const set = new Set(selectedKeys.value)
-  selectedKeys.value = visible.filter(k => !set.has(k))
-}
-
-async function handleImportSave(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    const res = await gamesApi.importSave(form)
-    await gamesStore.load()
-    if (res.player_access_closed) toast.info(t('importClosedPlayerAccess'))
-    else toast.success(t('importSuccess'))
-    if (res.game_key) gamesStore.selectGame(res.game_key)
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    ;(e.target as HTMLInputElement).value = ''
-  }
-}
-
-async function batchDeleteSelected() {
-  if (!selectedKeys.value.length) return
-  const ok = await toast.confirm({
-    title: t('deleteGame'),
-    content: `${t('deleteSelected')} (${selectedKeys.value.length})?`,
-    confirmText: t('delete'),
-    danger: true,
-  })
-  if (!ok) return
-  try {
-    await gamesApi.batchDelete(selectedKeys.value)
-    selectedKeys.value = []
-    batchMode.value = false
-    await gamesStore.load()
-    toast.success(t('deleted'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
-}
-
-async function togglePause(g: GameSummary) {
-  openMenuKey.value = ''
-  busyKey.value = g.game_key
-  try {
-    if (isPaused(g)) await gamesApi.resume(g.game_key)
-    else await gamesApi.pause(g.game_key)
-    await gamesStore.load()
-    toast.success(isPaused(g) ? t('resumed') : t('paused'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busyKey.value = ''
-  }
-}
-
-async function restartGame(g: GameSummary) {
-  openMenuKey.value = ''
-  const ok = await toast.confirm({
-    title: t('restartAdventure'),
-    content: t('restartConfirm', { name: g.world_name || g.game_key }),
-    confirmText: t('confirm'),
-    danger: true,
-  })
-  if (!ok) return
-  busyKey.value = g.game_key
-  try {
-    await gamesApi.restart(g.game_key)
-    await gamesStore.load()
-    toast.success(t('restartAdventure'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busyKey.value = ''
-  }
-}
-
-async function exportSave(g: GameSummary, silent = false) {
-  openMenuKey.value = ''
-  try {
-    const res = await gamesApi.exportSave(g.game_key)
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = extractFilename(res, `${g.world_name || g.game_key}.zip`)
-    a.click()
-    URL.revokeObjectURL(url)
-    if (!silent) toast.success(t('export'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
-}
-
-async function exportAllSaves() {
-  if (!sortedAndFilteredGames.value.length || exportingAll.value) return
-  exportingAll.value = true
-  try {
-    for (const g of sortedAndFilteredGames.value) {
-      await exportSave(g, true)
-      await new Promise(r => window.setTimeout(r, 250))
-    }
-    toast.success(t('exportAll'))
-  } finally {
-    exportingAll.value = false
-  }
-}
-
-async function resetGame(g: GameSummary) {
-  openMenuKey.value = ''
-  const ok = await toast.confirm({
-    title: t('resetGame'),
-    content: t('resetGameConfirm', { name: g.world_name || g.game_key }),
-    confirmText: t('reset'),
-    danger: true,
-  })
-  if (!ok) return
-  busyKey.value = g.game_key
-  try {
-    await gamesApi.reset(g.game_key)
-    await gamesStore.load()
-    toast.success(t('gameReset'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busyKey.value = ''
-  }
-}
-
-async function deleteGame(g: GameSummary) {
-  openMenuKey.value = ''
-  const ok = await toast.confirm({
-    title: t('deleteGame'),
-    content: t('deleteGameConfirm', { name: g.world_name || g.game_key }),
-    confirmText: t('delete'),
-    danger: true,
-  })
-  if (!ok) return
-  busyKey.value = g.game_key
-  try {
-    await gamesApi.remove(g.game_key)
-    await gamesStore.load()
-    toast.success(t('deleted'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busyKey.value = ''
-  }
-}
-
-async function onCoverSaved(gameKey: string, refData: SceneImageRef) {
-  const g = gamesStore.games.find(item => item.game_key === gameKey)
-  if (g) g.scene_image = refData
-  coverUrls[gameKey] = await resolveGameSceneImageUrl(gameKey, g?.rule_id || '', refData)
-  await gamesStore.load()
-}
-
-function closeMenus() {
-  openMenuKey.value = ''
-}
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') openMenuKey.value = ''
-}
-
 onMounted(() => {
   void gamesStore.load()
   if (!settingsStore.loaded) void settingsStore.load()
-  window.addEventListener('click', closeMenus)
-  window.addEventListener('keydown', onKeydown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('click', closeMenus)
-  window.removeEventListener('keydown', onKeydown)
 })
 </script>
 
@@ -699,7 +441,6 @@ onUnmounted(() => {
           class="group relative rounded-2xl border bg-[var(--bg-surface-1)] min-h-[244px] flex flex-col justify-between p-5 transition-all hover:-translate-y-0.5 hover:shadow-2xl cursor-pointer"
           :class="[
             mode === 'dark' ? 'df-on-media' : '',
-            openMenuKey === g.game_key ? 'z-40' : 'z-0',
             selectedKeys.includes(g.game_key)
               ? 'border-[var(--accent-strong)] ring-2 ring-[var(--accent-soft)]'
               : 'border-[var(--border-subtle)] hover:border-[var(--accent-border)]',
@@ -716,8 +457,7 @@ onUnmounted(() => {
             />
           </div>
 
-          <!-- Top Header Bar: HIGHER z-30 when menu open so dropdown paints cleanly ABOVE bottom card title & Enter button! -->
-          <div class="relative flex items-center justify-between gap-2" :class="openMenuKey === g.game_key ? 'z-30' : 'z-10'">
+          <div class="relative z-10 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
               <input v-if="batchMode" type="checkbox" :checked="selectedKeys.includes(g.game_key)" class="accent-[var(--accent)]" @click.stop="toggleSelect(g.game_key)" />
               <span
@@ -739,27 +479,25 @@ onUnmounted(() => {
                 {{ stateLabel(g) }}
               </span>
 
-              <div class="relative">
-                <button
-                  type="button"
-                  class="h-7 w-7 rounded-md border grid place-items-center cursor-pointer"
-                  :class="mode === 'dark'
-                    ? 'bg-black/55 border-white/15 text-slate-200 hover:bg-black/80'
-                    : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)] hover:bg-white'"
-                  @click="openMenuKey = openMenuKey === g.game_key ? '' : g.game_key"
-                >
-                  <MoreHorizontal class="h-4 w-4" />
-                </button>
-                <div
-                  v-if="openMenuKey === g.game_key"
-                  class="absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-1)] p-1.5 shadow-2xl space-y-0.5"
-                >
+              <DfPopover align="end" width="w-52">
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="h-7 w-7 rounded-md border grid place-items-center cursor-pointer"
+                    :class="mode === 'dark'
+                      ? 'bg-black/55 border-white/15 text-slate-200 hover:bg-black/80'
+                      : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)] hover:bg-white'"
+                  >
+                    <MoreHorizontal class="h-4 w-4" />
+                  </button>
+                </template>
+                <div class="space-y-0.5">
                   <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="togglePause(g)">
                     <Play v-if="isPaused(g)" class="h-3.5 w-3.5" />
                     <Pause v-else class="h-3.5 w-3.5" />
                     <span>{{ isPaused(g) ? t('resume') : t('pause') }}</span>
                   </button>
-                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g; openMenuKey = ''">
+                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g">
                     <ImagePlus class="h-3.5 w-3.5" />
                     <span>{{ t('changeCover') }}</span>
                   </button>
@@ -785,7 +523,7 @@ onUnmounted(() => {
                     <div v-if="g.seed_code" class="truncate">{{ g.seed_code }}</div>
                   </div>
                 </div>
-              </div>
+              </DfPopover>
             </div>
           </div>
 
@@ -836,7 +574,6 @@ onUnmounted(() => {
           :key="g.game_key"
           class="df-on-media group relative rounded-2xl border bg-[var(--bg-surface-1)] px-5 py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 transition-all cursor-pointer"
           :class="[
-            openMenuKey === g.game_key ? 'z-30' : 'z-0',
             selectedKeys.includes(g.game_key)
               ? 'border-[var(--accent-strong)] ring-2 ring-[var(--accent-soft)]'
               : 'border-[var(--border-subtle)] hover:border-[var(--accent-border)]',
@@ -877,24 +614,22 @@ onUnmounted(() => {
               <span>{{ t('enterGame') }}</span>
               <LogIn class="h-3.5 w-3.5" />
             </DfButton>
-            <div class="relative">
-              <button
-                type="button"
-                class="h-8 w-8 rounded-lg bg-black/55 border border-white/15 grid place-items-center text-slate-200 hover:bg-black/80 cursor-pointer"
-                @click="openMenuKey = openMenuKey === g.game_key ? '' : g.game_key"
-              >
-                <MoreHorizontal class="h-4 w-4" />
-              </button>
-              <div
-                v-if="openMenuKey === g.game_key"
-                class="absolute right-0 top-full mt-1.5 z-40 w-48 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-1)] p-1.5 shadow-2xl space-y-0.5"
-              >
+            <DfPopover align="end" width="w-48">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="h-8 w-8 rounded-lg bg-black/55 border border-white/15 grid place-items-center text-slate-200 hover:bg-black/80 cursor-pointer"
+                >
+                  <MoreHorizontal class="h-4 w-4" />
+                </button>
+              </template>
+              <div class="space-y-0.5">
                 <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="togglePause(g)">
                   <Play v-if="isPaused(g)" class="h-3.5 w-3.5" />
                   <Pause v-else class="h-3.5 w-3.5" />
                   <span>{{ isPaused(g) ? t('resume') : t('pause') }}</span>
                 </button>
-                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g; openMenuKey = ''">
+                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g">
                   <ImagePlus class="h-3.5 w-3.5" />
                   <span>{{ t('changeCover') }}</span>
                 </button>
@@ -916,7 +651,7 @@ onUnmounted(() => {
                   <span>{{ t('delete') }}</span>
                 </button>
               </div>
-            </div>
+            </DfPopover>
           </div>
         </article>
       </div>

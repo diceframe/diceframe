@@ -1,7 +1,8 @@
 # DiceFrame Frontend V3 多人协同开发与质量规范
 
 > 本文档是 `frontend-v3/` 的正式工程契约，适用于所有参与协作的开发者与 AI 编码助手。
-> 配套自动化门禁位于 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py)，每次提 PR 前必须全绿通过。
+> 新人上手入口见 [frontend-v3/README.md](../frontend-v3/README.md)。
+> 配套自动化门禁位于 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py) 与 [scripts/audit_v3_locales.py](../scripts/audit_v3_locales.py)，提 PR 前在 `frontend-v3/` 执行 `npm run check` 必须全绿通过。
 
 ---
 
@@ -11,7 +12,8 @@
 - **禁止**引入 `naive-ui`、`@vicons/ionicons5` 或 `frontend-v2/src/styles/*`。
 - **禁止**在任何 `.vue` 文件写非 `scoped` 的 `<style>` 块；常规布局与颜色一律使用 Tailwind v4 + `src/styles/tokens.css` 语义变量（`var(--bg-surface-*)`、`var(--text-*)`、`var(--accent-*)`、`var(--border-*)`）。
 - **禁止**在业务文案与按钮中使用 Emoji（统一使用 `lucide-vue-next` 图标）。
-- **所有标准顶层页面**（除全屏沉浸路由 `LoginPage`、`JoinPage`、`PlayPage`）必须包裹在 `DfPageShell` 中，复用 `src/components/ui/Df*.vue` 原语，不得自造私有弹窗、私有按钮高度或私有页宽。
+- **所有标准顶层页面**（除全屏沉浸路由 `LoginPage`、`JoinPage`、`PlayPage`）必须包裹在 `DfPageShell` 中，复用 `src/components/ui/Df*.vue` 原语（其中 `DfModal`、`DfSwitch`、`DfPopover`、`DfTabs` 均基于 `reka-ui` 无障碍原语构建），不得自造私有弹窗、私有下拉监听器或私有按钮高度。
+- **Vue 3 规范**：子组件双向绑定必须使用 `defineModel()`，严禁直接修改 `props`（ESLint `vue/no-mutating-props` 为 error）；带定时/订阅/监听副作用的逻辑必须抽入 `src/composables/` 并在 `onBeforeUnmount` 释放。
 - **明暗双主题必检**：新增卡片、弹层与文字对比度必须在 Dark 与 Light（暖羊皮纸）双模式下可读且无发黑死影。
 
 ### 2. 禁止 `<pre>` 原始 JSON 糊弄用户
@@ -28,7 +30,7 @@
 - 涉及写接口（创建/修改/删除/提交意图）的改动，**必须对着真实后端运行一次 HTTP 写操作验证**，不能只靠 `vite build` 编译通过就宣称“全部好了”。
 
 ### 5. 反硬编码与国际化红线
-- **禁止**在 `.vue` / `.ts` 中新增 `zh ? '...' : '...'` 内联双语三元或硬编码中文/英文面向用户文案，一律走 `t('key')`（`src/lib/v3Messages.ts` 或域内 `copy.ts`）。
+- **禁止**在 `.vue` / `.ts` 中新增 `zh ? '...' : '...'` 内联双语三元或硬编码中文/英文面向用户文案，一律走 `t('key')`；`frontend-v3` 拥有完全独立的 5 语词条目录 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`，**禁止**重新引入 `@v2-i18n` 跨目录耦合。新增词条后必须通过 `npm run locales:check`。
 - **禁止**在通用引擎/通用前端组件中硬编码具体规则名（如 `D&D`、`CoC`、`DM`、`KP`），一律读取规则元数据（`gm_title`、`resolveRuleTitle`）与服务端投影。
 
 ### 6. 前端独立热更新与用户自改保护契约
@@ -51,7 +53,8 @@
 | 共享原语与主题 | `frontend-v3/src/components/ui/`、`src/styles/` | **公共基础层，改动前先在群内对齐，单独提小 PR** |
 
 ### 2. 减少热点文件冲突的约定
-- **新域 API 不要继续塞进 `src/api/endpoints.ts`**：优先在 `src/features/<domain>/api.ts` 定义，调用统一的 `api()` / `apiBlob()` 客户端。
+- **API 按域拆分**：`src/api/endpoints.ts` 仅为兼容聚合 barrel（9 行），核心域接口按域维护在 `src/api/modules/*.ts`，新领域专属接口优先建在 `src/features/<domain>/api.ts`，调用统一的 `api()` / `apiBlob()` 客户端。
+- **可复用逻辑下沉 Composables**：通用异步防重入用 `useAsyncAction`、表单校验用 `useFormValidation`，页面复杂状态与生命周期副作用抽入 `src/composables/use*.ts` 并配套 Vitest 单测。
 - **不要把 `frontend-v2` 改动和 `frontend-v3` 改动混在同一个 PR**：`v2` 维护 PR 与 `v3` 开发 PR 严格分分支、分 PR。
 - **不要手工编辑 `static-v3/`**：`static-v3/` 始终由 `cd frontend-v3 && npm run build` 自动生成；多人协作时建议仅在发版或合入 `main` 前统一重建产物，减少构建哈希冲突。
 
@@ -60,9 +63,9 @@
 ## 三、提 PR 前必跑清单（全部通过方可 Review / 合入）
 
 ```powershell
-# 1. frontend-v3 设计系统 + 体积棘轮 + 类型检查 + 生产构建
+# 1. frontend-v3 一键全量质量门禁（typecheck + ESLint + Vitest + 5语词条校验 + 设计系统与500行棘轮）+ 生产构建
 Set-Location frontend-v3
-npm.cmd run audit:ui
+npm.cmd run check
 npm.cmd run build
 Set-Location ..
 

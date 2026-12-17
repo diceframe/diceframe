@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, DoorOpen, FileJson, Flame, Layers, MapPin, Plus, Redo2, RefreshCw, Trash2, Undo2, Upload } from 'lucide-vue-next'
+import { ArrowLeft, DoorOpen, FileJson, Flame, Layers, MapPin, Plus, Redo2, RefreshCw, Undo2, Upload } from 'lucide-vue-next'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'

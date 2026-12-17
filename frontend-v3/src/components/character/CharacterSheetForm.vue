@@ -35,8 +35,9 @@ export interface CharacterFormDraft {
   skills: CharacterSkillDraft[]
 }
 
+const draft = defineModel<CharacterFormDraft>({ required: true })
+
 const props = defineProps<{
-  modelValue: CharacterFormDraft
   mode: 'join' | 'play-free' | 'play-authoritative'
   ruleId?: string
   ruleAttributes?: RuleAttrSpec[]
@@ -51,7 +52,7 @@ const isAuthoritativePlay = computed(() => props.mode === 'play-authoritative')
 const showLevelAndMaxHp = computed(() => props.mode === 'play-free')
 const attrList = computed<RuleAttrSpec[]>(() => props.ruleAttributes || [])
 const attrSum = computed(() =>
-  attrList.value.reduce((acc, a) => acc + (Number(props.modelValue.attributes[a.key]) || 0), 0),
+  attrList.value.reduce((acc, a) => acc + (Number(draft.value.attributes[a.key]) || 0), 0),
 )
 const attrOverLimit = computed(() => Boolean(props.attributeBudget && attrSum.value > props.attributeBudget))
 
@@ -60,22 +61,22 @@ function fillSuggestedAttributes() {
   if (!list.length) return
   const budget = props.attributeBudget || 0
   const avg = budget > 0 ? Math.floor(budget / list.length) : 0
-  const next: Record<string, number> = { ...props.modelValue.attributes }
+  const next: Record<string, number> = { ...draft.value.attributes }
   for (const attr of list) {
     const min = Number(attr.min ?? 1)
     const max = Number(attr.max ?? 20)
     const mid = avg > 0 ? Math.min(max, Math.max(min, avg)) : Math.round((min + max) / 2)
     next[attr.key] = mid
   }
-  props.modelValue.attributes = next
+  draft.value.attributes = next
 }
 
 function addSkill() {
-  props.modelValue.skills.push({ name: '', value: '' })
+  draft.value.skills.push({ name: '', value: '' })
 }
 
 function removeSkill(idx: number) {
-  props.modelValue.skills.splice(idx, 1)
+  draft.value.skills.splice(idx, 1)
 }
 </script>
 
@@ -99,10 +100,10 @@ function removeSkill(idx: number) {
         @click="portraitModalOpen = true"
       >
         <PortraitImage
-          :portrait="modelValue.portrait"
+          :portrait="draft.portrait"
           :rule-id="ruleId"
-          :seed="modelValue.character_name || 'hero'"
-          :name="modelValue.character_name"
+          :seed="draft.character_name || 'hero'"
+          :name="draft.character_name"
           :size="68"
           class="ring-2 ring-[var(--accent-border)] group-hover:ring-[var(--accent-strong)] transition-all"
         />
@@ -114,34 +115,34 @@ function removeSkill(idx: number) {
       <div class="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="space-y-1" :class="isAuthoritativePlay ? 'sm:col-span-2' : ''">
           <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('characterName') }}</label>
-          <DfInput v-model="modelValue.character_name" :placeholder="t('characterNamePlaceholder')" />
+          <DfInput v-model="draft.character_name" :placeholder="t('characterNamePlaceholder')" />
         </div>
 
         <template v-if="!isAuthoritativePlay">
           <div v-if="showLevelAndMaxHp" class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('levelLabel') }}</label>
-            <DfInput v-model.number="modelValue.level" type="number" />
+            <DfInput v-model.number="draft.level" type="number" />
           </div>
           <div v-else class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">HP</label>
-            <DfInput v-model="modelValue.hp" type="number" :placeholder="t('leaveBlankAuto')" />
+            <DfInput v-model="draft.hp" type="number" :placeholder="t('leaveBlankAuto')" />
           </div>
           <div class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originIdentity') }}</label>
-            <DfInput v-model="modelValue.race" />
+            <DfInput v-model="draft.race" />
           </div>
           <div class="space-y-1">
             <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('classRole') }}</label>
-            <DfInput v-model="modelValue.class" />
+            <DfInput v-model="draft.class" />
           </div>
           <template v-if="showLevelAndMaxHp">
             <div class="space-y-1">
               <label class="text-xs font-semibold text-[var(--text-secondary)]">HP</label>
-              <DfInput v-model.number="modelValue.hp" type="number" />
+              <DfInput v-model.number="draft.hp" type="number" />
             </div>
             <div class="space-y-1">
               <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('maxHpLabel') }}</label>
-              <DfInput v-model.number="modelValue.max_hp" type="number" />
+              <DfInput v-model.number="draft.max_hp" type="number" />
             </div>
           </template>
         </template>
@@ -168,14 +169,14 @@ function removeSkill(idx: number) {
               {{ attr.name || localizeAttrKey(attr.key, t) }}
             </span>
             <input
-              v-model.number="modelValue.attributes[attr.key]"
+              v-model.number="draft.attributes[attr.key]"
               type="range"
               :min="attr.min ?? 1"
               :max="attr.max ?? 20"
               class="flex-1 accent-[var(--accent)]"
             />
             <input
-              v-model.number="modelValue.attributes[attr.key]"
+              v-model.number="draft.attributes[attr.key]"
               type="number"
               class="h-7 w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-center font-mono text-xs text-[var(--text-primary)] outline-none"
             />
@@ -191,8 +192,8 @@ function removeSkill(idx: number) {
             <Plus class="h-3 w-3" /><span>{{ t('addSkill') }}</span>
           </DfButton>
         </div>
-        <div v-if="modelValue.skills.length" class="space-y-2">
-          <div v-for="(sk, idx) in modelValue.skills" :key="idx" class="space-y-1.5">
+        <div v-if="draft.skills.length" class="space-y-2">
+          <div v-for="(sk, idx) in draft.skills" :key="idx" class="space-y-1.5">
             <div class="flex items-center gap-1.5">
               <DfInput v-model="sk.name" :placeholder="t('skillName')" class="flex-1" />
               <input
@@ -234,10 +235,10 @@ function removeSkill(idx: number) {
       <div class="space-y-1">
         <div class="flex items-center justify-between text-xs">
           <label class="font-semibold text-[var(--text-secondary)]">{{ t('background') }} ({{ t('optional') }})</label>
-          <span class="font-mono text-[11px] text-[var(--text-muted)]">{{ modelValue.background.length }} / 8000</span>
+          <span class="font-mono text-[11px] text-[var(--text-muted)]">{{ draft.background.length }} / 8000</span>
         </div>
         <textarea
-          v-model="modelValue.background"
+          v-model="draft.background"
           rows="3"
           maxlength="8000"
           class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
@@ -247,9 +248,9 @@ function removeSkill(idx: number) {
 
     <PortraitPickerModal
       :open="portraitModalOpen"
-      :character-name="modelValue.character_name"
+      :character-name="draft.character_name"
       @close="portraitModalOpen = false"
-      @select="modelValue.portrait = $event; portraitModalOpen = false"
+      @select="draft.portrait = $event; portraitModalOpen = false"
     />
   </div>
 </template>

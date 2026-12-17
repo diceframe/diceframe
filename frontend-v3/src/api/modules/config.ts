@@ -1,0 +1,81 @@
+import { api, apiBlob, setAccessToken } from '../client'
+import type { AppConfig } from '../types'
+
+export const configApi = {
+  get: () => api<AppConfig>('/config'),
+  save: (patch: Record<string, unknown>) =>
+    api<{ ok?: boolean; config?: AppConfig; error?: string }>('/config', { method: 'POST', body: JSON.stringify(patch) }),
+  test: (kind: 'model' | 'embedding' | 'proxy', payload?: Record<string, unknown>) => {
+    const path = kind === 'proxy' ? '/test-proxy' : kind === 'embedding' ? '/test-embedding' : '/test-connection'
+    return api<{ ok: boolean; message?: string; error?: string; latency_ms?: number }>(path, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    })
+  },
+  testProvider: (payload: Record<string, unknown>) =>
+    api<{ ok: boolean; message?: string; error?: string; latency_ms?: number }>('/test-connection', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  fetchProviderModels: (payload: Record<string, unknown>) =>
+    api<{ ok?: boolean; models?: string[]; error?: string }>('/config/providers/models', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateAccessPassword: async (password: string) => {
+    const res = await api<{ ok?: boolean }>('/config', { method: 'POST', body: JSON.stringify({ access_token: password }) })
+    setAccessToken(password)
+    return res
+  },
+  loginHistory: () => api<{ entries: Array<{ at: string; ip: string; success: boolean }> }>('/login-history'),
+  botToken: (action: 'reveal' | 'regenerate') =>
+    api<{ token: string }>('/config/bot-token', { method: 'POST', body: JSON.stringify({ action }) }),
+  clearProxy: () => api<{ ok?: boolean }>('/config', { method: 'POST', body: JSON.stringify({ proxy_enabled: false, proxy_url: '' }) }),
+  embeddingModels: () => api<{ models?: Array<Record<string, unknown>> }>('/embedding/models'),
+  installEmbedding: (modelId: string) =>
+    api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}/install`, { method: 'POST', body: '{}' }),
+  activateEmbedding: (modelId: string) =>
+    api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}/activate`, { method: 'POST', body: '{}' }),
+  uninstallEmbedding: (modelId: string, expectedRevision?: number) =>
+    api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}`, {
+      method: 'DELETE',
+      body: JSON.stringify(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
+    }),
+  refreshEmbeddingCatalog: () => api<Record<string, unknown>>('/embedding/catalog/refresh', { method: 'POST', body: '{}' }),
+  rebuildEmbedding: () => api<Record<string, unknown>>('/embedding/rebuild', { method: 'POST', body: '{}' }),
+  ttsVoices: () => api<{ voices?: Array<Record<string, unknown>> }>('/tts/voices'),
+  refreshTtsVoices: () => api<{ voices?: Array<Record<string, unknown>> }>('/tts/voices/refresh', { method: 'POST', body: '{}' }),
+  ttsPreview: (voice: string) => apiBlob('/tts/preview', { method: 'POST', body: JSON.stringify({ voice }) }),
+  ttsTest: (payload: Record<string, unknown> = {}) =>
+    api<Record<string, unknown>>('/tts/test', { method: 'POST', body: JSON.stringify(payload) }),
+  ttsLocalStatus: () => api<{ ok?: boolean; model?: Record<string, unknown>; runtime?: Record<string, unknown> }>('/tts/local/status'),
+  ttsLocalInstallRuntime: () => api<Record<string, unknown>>('/tts/local/runtime/install', { method: 'POST', body: '{}' }),
+  ttsLocalInstallModel: () => api<Record<string, unknown>>('/tts/local/install', { method: 'POST', body: '{}' }),
+  ttsLocalInstallArchive: (form: FormData) => api<Record<string, unknown>>('/tts/local/install-archive', { method: 'POST', body: form }),
+  ttsLocalUninstallModel: () => api<Record<string, unknown>>('/tts/local/model', { method: 'DELETE' }),
+  optimizeImagePrompt: (prompt: string) =>
+    api<{ ok?: boolean; prompt?: string; optimized_prompt?: string }>('/image-prompts/optimize', {
+      method: 'POST',
+      body: JSON.stringify({ prompt }),
+    }),
+  hubPreferences: () => api<Record<string, unknown>>('/hub/preferences'),
+  updateHubPreferences: (patch: Record<string, unknown>) =>
+    api<Record<string, unknown>>('/hub/preferences', { method: 'PATCH', body: JSON.stringify(patch) }),
+  resetHubIdentity: () => api<{ ok?: boolean }>('/hub/identity', { method: 'DELETE' }),
+  ttsProfiles: () => api<{ profiles?: Array<Record<string, unknown>> }>('/tts/profiles'),
+  createTtsProfile: (payload: Record<string, unknown>) =>
+    api<{ ok?: boolean; profile?: Record<string, unknown> }>('/tts/profiles', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteTtsProfile: (profileId: string) =>
+    api<{ ok?: boolean }>(`/tts/profiles/${encodeURIComponent(profileId)}`, { method: 'DELETE' }),
+  asrTest: (audioBlob?: Blob, lang = '') => {
+    const path = lang ? `/asr/test?lang=${encodeURIComponent(lang)}` : '/asr/test'
+    if (audioBlob) {
+      return api<{ ok?: boolean; text?: string; message?: string; error?: string }>(path, {
+        method: 'POST',
+        headers: { 'Content-Type': audioBlob.type || 'audio/webm' },
+        body: audioBlob,
+      })
+    }
+    return api<{ ok?: boolean; text?: string; message?: string; error?: string }>(path, { method: 'POST', body: '{}' })
+  },
+}
