@@ -134,6 +134,8 @@ def test_a_failed_save_takes_the_whole_damage() -> None:
     assert len(hits) == 1
     assert hits[0]["amount"] == 12
     assert len(hits[0]["rolls"]) == 4
+    # 谁打出的这条伤害：魅惑的 `ends_on_damage` 阵营判据要读它。
+    assert hits[0]["source_actor_id"] == "enemy:wyrmling-1"
 
 
 # 2. 成功：独立骰池，不是把失败值除以 2 --------------------------------------

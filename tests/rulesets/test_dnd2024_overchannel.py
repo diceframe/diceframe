@@ -406,6 +406,7 @@ def test_self_damage_targets_the_caster_before_victory(
     events = events_of(result)
     cost = overchannel_cost(result)
     assert cost["target_id"] == "player:gm"
+    assert cost["source_actor_id"] == "player:gm"
     assert cost["damage_type"] == "necrotic"
     assert cost["ignore_resistance"] is True
     assert cost["ignore_immunity"] is True

@@ -292,6 +292,9 @@ class CombatSavingThrowsMixin:
                         half=bool(check["success"] and damage.get("half_on_success")),
                     )
                     if event is not None:
+                        # 结果行的伤害也是这位动作使用者打出的：`ends_on_damage`
+                        # 的阵营判据（`reducer_health.damage_ends_condition`）要读它。
+                        event["source_actor_id"] = actor_id
                         events.append(event)
                     continue
                 # 非伤害项走唯一应用点：豁免已经掷过，所以不再逐项要 save。

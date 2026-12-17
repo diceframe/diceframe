@@ -17,6 +17,7 @@ from .effect_items import (
     SPELL_EFFECT_KEYS,
     SPELL_RANGE_KINDS,
     validate_effect_item,
+    valid_ends_on_damage,
 )
 from .primitives import ATTACK_KINDS, CombatIntentError
 from .settlement_declarations import (
@@ -487,6 +488,16 @@ class Dnd2024CombatCatalog:
                 or any(code not in {"attack_roll", "damage_dealt", "spell_cast"} for code in ends_on)
             ):
                 raise CombatCatalogError(f"combat spell end triggers are invalid: {spell_id}")
+            # "受到伤害就结束"的两种口径：`true`（任何伤害）与
+            # `"caster_or_allies"`（只有施法者那一方打的）。别的字符串会让
+            # `end_damage_conditions` 把一条没人认识的规则当成"任何伤害"或
+            # "永不结束"，两种都是静默地改规则，所以装载期拒绝。
+            if "ends_on_damage" in effect and not valid_ends_on_damage(
+                effect["ends_on_damage"]
+            ):
+                raise CombatCatalogError(
+                    f"combat spell ends_on_damage is invalid: {spell_id}"
+                )
             if effect.get("condition") and not effect.get("condition_duration"):
                 # 没有时长就没有结束路径：状态会永久挂着，带 tick 的还会
                 # 每回合付款。这不是"默认值没填"，是语义上缺了一半。

@@ -437,6 +437,7 @@ class CombatDivineActionsMixin:
             "delta": -amount, "amount": amount, "damage_type": damage_type,
             "critical": False, "rolls": rolls,
             "feature_id": feature_id, "channel_effect": "divine_spark",
+            "source_actor_id": actor_id,
         }
         if resistance:
             damage_event["resisted"] = True
@@ -588,6 +589,7 @@ class CombatDivineActionsMixin:
                 "delta": -amount, "amount": amount, "damage_type": damage_type,
                 "critical": False, "rolls": rolls,
                 "feature_id": feature_id, "channel_effect": "turn_undead",
+                "source_actor_id": actor_id,
                 # 这一条不是"之后又挨了打"，而是同一次驱散的一部分：它不结束
                 # Turn Undead 状态，reducer 的伤害扫描读这个标记。
                 "turn_effect_preserved": True,

@@ -154,6 +154,10 @@ def test_charm_monster_charms_a_fiend_for_an_hour() -> None:
     assert check["success"] is False
     applied = enemy_conditions(instance)["charmed"]
     assert applied["duration"] == "1_hour"
+    # 2024 Charm Monster: "until the spell ends or until you or your allies
+    # damage it" -- the same caster-side rule as Charm Person.
+    assert applied["ends_on_damage"] == "caster_or_allies"
+    assert applied["source_actor_id"] == "player:gm"
     # Not a concentration spell: no owner, so nothing ends it but the clock.
     assert not applied.get("concentration_owner")
 

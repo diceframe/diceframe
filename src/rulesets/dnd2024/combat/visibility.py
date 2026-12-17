@@ -47,9 +47,12 @@ _PUBLIC_TRIGGER_FIELDS = frozenset({
     "default_slot_level", "condition", "heal", "hit_die",
     "hit_dice_available", "casting_time", "level", "damage_type",
 })
+#: ``source_actor_id`` 是公开的伤害归属（与 ``condition.applied`` 同口径），
+#: 非 GM 需要它来判断"这次伤害算谁的"——伤害窗口的续接也依赖同一事实。
 _PUBLIC_DAMAGE_FIELDS = frozenset({
-    "type", "resource", "target_id", "delta", "amount", "damage_type",
-    "critical", "rolls", "resisted", "resistance", "penalty", "penalty_rolls",
+    "type", "resource", "target_id", "source_actor_id", "delta", "amount",
+    "damage_type", "critical", "rolls", "resisted", "resistance", "penalty",
+    "penalty_rolls",
 })
 #: 决策要求"在看到结果之前决定"时，伤害事件只保留能描述这件事的字段。
 #: 例如 Savage Attacker：若玩家先看到这一组骰面，就可以"只在这组低时才重掷"，

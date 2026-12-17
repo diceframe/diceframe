@@ -626,6 +626,9 @@ class CombatHitTriggersMixin:
             "damage_type": damage_type,
             "critical": critical,
             "rolls": rolls,
+            # 命中触发的法术伤害也是这位攻击者打出的：`ends_on_damage` 的
+            # 阵营判据要读它。
+            "source_actor_id": str(actor["actor_id"]),
         }
         if resistance:
             event["resisted"] = True

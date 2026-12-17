@@ -723,6 +723,8 @@ class CombatOngoingEffectsMixin:
                     "type": "resource.changed", "resource": "hp",
                     "target_id": actor_id, "delta": -damage, "amount": damage,
                     "damage_type": damage_type, "critical": False, "rolls": rolls,
+                    # 付款人是当初写下这条 tick 的人（`source_actor_id` 在行上）。
+                    "source_actor_id": str(row.get("source_actor_id") or ""),
                 }
                 if resistance:
                     event["resisted"] = True

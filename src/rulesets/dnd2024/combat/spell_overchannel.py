@@ -73,6 +73,9 @@ def cost_events(
         "overchannel": True, "overchannel_cost": True,
         "ignore_resistance": True, "ignore_immunity": True,
         "rolls": cost_rolls,
+        # 自己付的代价也是这位施法者打出的：没有这个键，反冲会被
+        # `ends_on_damage` 当成"来源未知"而结束施法者身上的魅惑。
+        "source_actor_id": actor_id,
     })
     events.extend(engine._concentration_events(instance, combat, actor, cost, rng))
     return events
