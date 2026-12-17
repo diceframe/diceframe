@@ -45,10 +45,20 @@ PROTECTED_DESTINATIONS = frozenset({"story", "safe"})
 #: How many past encounters are remembered for the repeat check. Older repeats
 #: are "that one time, long ago", not grind.
 TRACE_DEPTH = 3
-#: The floor and ceiling of the per-slice chance. A full-health party is not
-#: safe (0.25), and a battered one is not doomed (0.75).
-BASE_CHANCE = 0.25
-DANGER_WEIGHT = 0.50
+#: How much of the table the old 0.25 / 0.75 curve was tuned on turned a roll
+#: into a scene.  That table had 24 rows over 100 rolls; ``clay_road``
+#: (89-92) was four rolls of rain with no decision and no clue, yet a gate
+#: trigger on it still counted as "this leg had something".  S10 removed it
+#: (§6 acceptance 25): every row left gives a decision or a clue.  Keeping
+#: the old curve would therefore turn 4% more legs into real scenes, so the
+#: whole curve is scaled by the old table's scene share -- the old *scene*
+#: rate is kept, not the old cell rate that counted texture as substance.
+OLD_SCENE_SHARE = 0.96
+#: The floor and ceiling of the per-slice chance after that scaling: a
+#: full-health party at 0.24, a battered one at 0.72.  Every trigger is now
+#: a scene, so these are scene rates directly.
+BASE_CHANCE = round(0.25 * OLD_SCENE_SHARE, 4)
+DANGER_WEIGHT = round(0.50 * OLD_SCENE_SHARE, 4)
 #: Exhaustion levels that count as "fully fatigued" for the danger formula.
 #: Level 3 is already half speed and disadvantage on everything; level 6 is
 #: death, which is too late to be a warning.
