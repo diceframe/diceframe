@@ -86,6 +86,7 @@ from src.rulesets.dnd2024.progression import (
     ProgressionCatalogError,
 )
 from src.rulesets.dnd2024.resting import Dnd2024RestEngine
+from src.rulesets.dnd2024.resting.option_timing import check_rest_option_timing
 from src.rulesets.dnd2024.spells import Dnd2024SpellSelection, SpellCatalogError
 from src.rulesets.dnd2024 import adventure_validation  # noqa: F401  (MOD-01: 注册 adventure mechanics validator)
 
@@ -193,10 +194,11 @@ class Dnd2024Runtime:
     # land_terrain / free_cast / recovery 参数。land_terrain 是 Circle of the Land
     # 每次长休必须记录的选择；prepared_spells 是一次准备替换（长休按职业策略、
     # 短休按特性预算如 Memorize Spell）；free_cast 是 Spell Mastery 在长休研究
-    # 法术书时换掉的那一项；recovery 是短休的恢复预算。
+    # 法术书时换掉的那一项；recovery 是短休的恢复预算；book_of_shadows 是
+    # Pact of the Tome 在短休或长休结束时重唤影之书的选择。
     rest_option_names = frozenset(
         {"attunement", "prepared_spells", "land_terrain", "free_cast", "recovery",
-         "hunter_options", "wild_shape_forms"}
+         "hunter_options", "wild_shape_forms", "book_of_shadows"}
     )
     capabilities = _Dnd2024Capabilities(
         experience_profile="dnd2024",
@@ -1030,6 +1032,7 @@ class Dnd2024Runtime:
         recovery: dict[str, Any] | None = None,
         hunter_options: dict[str, Any] | None = None,
         wild_shape_forms: dict[str, Any] | None = None,
+        book_of_shadows: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         del rule
         canonical = character.get("ruleset_character")
@@ -1046,6 +1049,8 @@ class Dnd2024Runtime:
             raise ValueError("recovery must be an object keyed by feature id")
         if hunter_options is not None and not isinstance(hunter_options, dict):
             raise ValueError("hunter_options must be an object keyed by feature id")
+        if book_of_shadows is not None and not isinstance(book_of_shadows, dict):
+            raise ValueError("book_of_shadows must be an object")
         engine = Dnd2024RestEngine(bundle)
         if rest == "short":
             if land_terrain is not None:
@@ -1064,6 +1069,7 @@ class Dnd2024Runtime:
             result = engine.complete_short_rest(
                 character, hit_die_rolls, attunement=attunement, recovery=recovery,
                 hunter_options=hunter_options, prepared_spells=change,
+                book_of_shadows=book_of_shadows,
             )
         elif rest == "long":
             if hit_die_rolls:
@@ -1080,7 +1086,7 @@ class Dnd2024Runtime:
             result = engine.complete_long_rest(
                 character, land_terrain=land_terrain, prepared_spells=change,
                 free_cast=free_cast, hunter_options=hunter_options,
-                wild_shape_forms=wild_shape_forms,
+                wild_shape_forms=wild_shape_forms, book_of_shadows=book_of_shadows,
             )
         else:
             raise ValueError("rest must be short or long")
@@ -1159,27 +1165,7 @@ class Dnd2024Runtime:
         if not isinstance(options, dict) or not options:
             return
         # 每个声明项自己校验时机，新增选项不需要再改这个控制流。
-        if "attunement" in options and rest != "short":
-            raise ValueError("attunement changes are only valid during a short rest")
-        if "prepared_spells" in options and rest not in {"long", "short"}:
-            # 两种休息都可以换准备，但预算不同：长休按职业策略，短休按特性
-            # 声明（Memorize Spell）。时机不在这里按休息种类拒绝，引擎按预算判。
-            raise ValueError("prepared spells can only be changed during a rest")
-        if "land_terrain" in options and rest != "long":
-            raise ValueError("land_terrain is only valid for a long rest")
-        if "free_cast" in options and rest != "long":
-            raise ValueError("free_cast is only valid for a long rest")
-        if "recovery" in options and rest != "short":
-            raise ValueError("recovery is only valid for a short rest")
-        # Hunter 的两组选项在短休与长休都可以替换（SRD 原文 "Whenever you finish
-        # a Short or Long Rest"），所以这里只校验形状，不按休息种类拒绝。
-        if "hunter_options" in options and not isinstance(options["hunter_options"], dict):
-            raise ValueError("hunter_options must be an object keyed by feature id")
-        if "wild_shape_forms" in options:
-            if rest != "long":
-                raise ValueError("wild shape forms are only replaced on a long rest")
-            if not isinstance(options["wild_shape_forms"], dict):
-                raise ValueError("wild_shape_forms must be an object")
+        check_rest_option_timing(rest, options)
         checked = self.rest_option_names & set(options)
         if not checked:
             return
@@ -1208,6 +1194,8 @@ class Dnd2024Runtime:
             engine.validate_free_cast(canonical, options["free_cast"])
         if "recovery" in checked:
             engine.validate_short_recovery(canonical, options["recovery"])
+        if "book_of_shadows" in checked:
+            engine.validate_book_of_shadows(canonical, options["book_of_shadows"])
 
     @staticmethod
     def validate_rest_context(instance: Any, actor_id: str, rest: str) -> None:

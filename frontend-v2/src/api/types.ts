@@ -444,12 +444,37 @@ export interface RulesetRitualResponse extends JsonObject {
   duplicate?: boolean
 }
 
+/** One spell a Book of Shadows may hold at the end of a Short or Long Rest. */
+export interface RestBookOfShadowsSpell {
+  ref: string
+  name: string
+  level: number
+  school: string
+  ritual: boolean
+}
+
+/** Pact of the Tome: the rest-time conjuring projection and the current book. */
+export interface RestBookOfShadows {
+  owner: string
+  feature_id: string
+  cantrip_count: number
+  ritual_count: number
+  ritual_level: number
+  current: { cantrips: string[]; rituals: string[] } | null
+  options: {
+    cantrips: RestBookOfShadowsSpell[]
+    rituals: RestBookOfShadowsSpell[]
+  }
+}
+
 /** Long-rest choices this character owns; empty fields mean "nothing to ask". */
 export interface RestOptions {
   land_terrain: RestLandTerrain | null
   free_cast: RestFreeCastSlot[]
   /** Short-rest recovery budgets; absent when the ruleset declares none. */
   short_recovery?: RestShortRecovery[]
+  /** Pact of the Tome projection; absent or null without that invocation. */
+  book_of_shadows?: RestBookOfShadows | null
 }
 
 export interface RulesetRestOptionsResponse extends JsonObject {

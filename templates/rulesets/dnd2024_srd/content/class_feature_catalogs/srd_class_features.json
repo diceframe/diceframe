@@ -3134,6 +3134,7 @@
               "feature:one_with_shadows",
               "feature:otherworldly_leap",
               "feature:pact_of_the_blade",
+              "feature:pact_of_the_tome",
               "feature:repelling_blast",
               "feature:thirsting_blade",
               "feature:visions_of_distant_realms",
@@ -3454,6 +3455,20 @@
               ]
             }
           ]
+        },
+        {
+          "id": "pact_of_the_tome",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 1,
+          "source_ref": "srd-5.2.1:p74:pact-of-the-tome",
+          "summary": "Stitching together strands of shadow, you conjure a book of shadows in your hand and gain the following benefits. Cantrips and Rituals: when the book appears, choose three cantrips and two level 1 spells that have the Ritual tag; the spells can be from any class's spell list, but they must be spells you don't already have prepared. While the book is on your person, you have the chosen spells prepared, and they function as Warlock spells for you. Spellcasting Focus: you can use the book as a Spellcasting Focus. Vanishing Book: the book vanishes when you conjure another book with this feature or when you die; it appears at the end of a Short or Long Rest while you have this invocation.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "book_of_shadows_cantrip_count": 3,
+            "book_of_shadows_ritual_count": 2,
+            "book_of_shadows_ritual_level": 1
+          }
         },
         {
           "id": "thirsting_blade",

@@ -377,6 +377,11 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     # 不复用 ``attacks_per_action``：那个键属于职业 Extra Attack，"任何武器都
     # 这么多次"；本键的语义是"只有契约武器这么多次"，两者不能共用一个读点。
     "pact_weapon_attacks": ("int",),
+    # Pact of the Tome：影之书声明能装几戏法、几仪式、仪式取哪一环（SRD 是
+    # 3 / 2 / 1）。数量写成参数而不是引擎常量，规划器与休息投影读同一份声明。
+    "book_of_shadows_cantrip_count": ("int",),
+    "book_of_shadows_ritual_count": ("int",),
+    "book_of_shadows_ritual_level": ("int",),
     # 感官参数跟 Feral Senses 同一个契约：``<code>_range_ft`` 必须是正数。
     "truesight_range_ft": ("int",),
     "devils_sight_range_ft": ("int",),

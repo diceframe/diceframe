@@ -3745,4 +3745,9 @@ export const zhCN = {
   fieldSubmit: '使用动作',
   fieldHostileNeedsEncounter: '这个动作针对敌对目标，需要先开启遭遇并投掷先攻。',
   fieldOpenEncounter: '前往遭遇设置',
+  bookOfShadowsTitle: '影之书',
+  bookOfShadowsHint: '短休或长休结束时，你可以从任意职业的法术表中选择三个戏法和两个 1 环仪式法术；只要书在身上，它们就保持已准备。不选则保留当前影之书。',
+  bookOfShadowsCantrips: '戏法（{chosen} / {total}）',
+  bookOfShadowsRituals: '1 环仪式（{chosen} / {total}）',
+  bookOfShadowsPartial: '两池都选满后才会重唤影之书；只选一部分不会提交。',
 } as const

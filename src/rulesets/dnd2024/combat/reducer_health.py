@@ -6,6 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
+from src.rulesets.dnd2024.character.book_of_shadows import clear_book_of_shadows
 from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.events import EventBatchError
 
@@ -190,6 +191,7 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
                     conditions.pop("unconscious", None)
                     clear_attunement_on_death(character)
                     clear_pact_weapon(character)
+                    clear_book_of_shadows(character)
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -284,6 +286,7 @@ def _reduce_death_save_resolved(
         # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)
         clear_pact_weapon(character)
+        clear_book_of_shadows(character)
 
 
 HEALTH_HANDLERS: dict[str, EventHandler] = {

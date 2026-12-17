@@ -17,7 +17,9 @@ from typing import Any, Mapping
 from src.rulesets.bundle import LoadedRulesetBundle
 from .declarations import find_effect_items
 from .grants import check_modifiers, fixed_sources, saving_throw_sources
+from src.rulesets.dnd2024.character.book_of_shadows import book_of_shadows
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
+from src.rulesets.dnd2024.spells.catalog import known_spell_refs
 from src.rulesets.dnd2024.progression.catalog import (
     Dnd2024ProgressionCatalog,
     ProgressionCatalogError,
@@ -840,6 +842,20 @@ class Dnd2024ClassFeatureResolver:
                         int(definition.minimum_level), ability,
                         choice_id=free["slot_id"],
                     ))
+            if int(parameters.get("book_of_shadows_cantrip_count") or 0):
+                # Pact of the Tome: the book's chosen spells are always prepared
+                # while it exists.  They are not a level-up ledger -- a rest
+                # rewrites the block -- so nothing here reads spell_grant_choices.
+                book = book_of_shadows(character)
+                if book is not None:
+                    known = known_spell_refs(self.bundle)
+                    for ref in (*book["cantrips"], *book["rituals"]):
+                        if ref not in known:
+                            continue
+                        rows.append(self._grant_row(
+                            definition, ref, int(definition.minimum_level), ability,
+                            choice_id=definition.id,
+                        ))
         return rows
 
     @staticmethod
