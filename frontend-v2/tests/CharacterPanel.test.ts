@@ -141,9 +141,10 @@ describe('CharacterPanel magic item rarity and attunement', () => {
       { name: 'Potion of Healing', item_ref: 'item:potion_of_healing', type: 'potion' },
     ],
     attunement: {
-      refs: ['item:staff_of_healing'],
+      // S0-ID1: live projections address the bound instance, not the bare ref.
+      refs: ['item:staff_of_healing@inst-1'],
       capacity: 3,
-      pending: ['item:ring_of_fire_resistance'],
+      pending: ['item:ring_of_fire_resistance@inst-2'],
     },
   }
   const player = { user_id: 'player-magic', character_name: '法术装备', character_sheet: sheet }
@@ -220,7 +221,7 @@ describe('CharacterPanel magic item rarity and attunement', () => {
       attunement: {
         refs: ['item:staff_of_healing'],
         capacity: 3,
-        pending: ['item:staff_of_healing'],
+        pending: ['item:staff_of_healing@inst-1'],
       },
     }
     const wrapper = mount(CharacterPanel, {

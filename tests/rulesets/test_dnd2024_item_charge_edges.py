@@ -94,13 +94,13 @@ def _staff_ready(
 def _cast(
     combat, instance, *, level: int | None = None, spell: str = "cure_wounds",
     target: str = "player:gm", rng: SequenceRng | None = None,
-    intent_id: str = "heal-1",
+    intent_id: str = "heal-1", item_ref: str = STAFF,
 ) -> dict:
     intent = {
         "intent_id": intent_id, "type": "activate_item",
         "expected_version": int(ruleset_runtime.state(instance)["version"]),
         "submitted_by": "gm", "actor_id": "player:gm",
-        "target_id": target, "item_ref": STAFF, "spell": spell,
+        "target_id": target, "item_ref": item_ref, "spell": spell,
     }
     if level is not None:
         intent["slot_level"] = level
@@ -368,6 +368,39 @@ def test_spending_the_last_charge_can_destroy_the_staff() -> None:
     assert _event(result, "dnd2024.item.destroy_check")["destroyed"] is False
     assert "dnd2024.item.destroyed" not in _kinds(result)
     assert _charge(instance, "gm", STAFF) == 0
+
+
+def test_a_free_cast_at_zero_charges_does_not_roll_the_destroy_die() -> None:
+    """空池上放一条 0 费法术没有"耗尽"任何充能，不掷 d20。"""
+
+    runtime, instance = _party()
+    ref = "item:test_staff_free_destroy"
+    runtime.load_bundle("en").entities["item"]["test_staff_free_destroy"] = {
+        "schema_version": 1, "kind": "item", "id": "test_staff_free_destroy",
+        "source_ref": "test:item:test_staff_free_destroy",
+        "automation_level": "deterministic", "item_type": "staff", "rarity": "rare",
+        "charges": {"max": 5},
+        "destroy_on_empty": {"die": "1d20", "threshold": 20},
+        "activation": {
+            "cost": "action",
+            "spells": [
+                {"spell": "invisibility", "charge_cost": 0},
+                {"spell": "magic_missile", "charge_cost": 1},
+            ],
+        },
+    }
+    _carry(runtime, instance, "gm", {ref: 1})
+    _set_charges(instance, "gm", ref, 0)
+    combat = _in_combat(runtime, instance)
+
+    result = _cast(
+        combat, instance, spell="invisibility", target="player:gm",
+        rng=SequenceRng([20] * 10), intent_id="free-at-zero", item_ref=ref,
+    )
+    _applied(combat, instance, result)
+
+    assert "dnd2024.item.destroy_check" not in _kinds(result)
+    assert _charge(instance, "gm", ref) == 0
 
 
 # --------------------------------------------------------------------------

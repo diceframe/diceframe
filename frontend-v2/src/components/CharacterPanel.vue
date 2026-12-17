@@ -147,13 +147,20 @@ function rarityLabel(rarity: string): string {
   if (rarity === 'artifact') return t('rarityArtifact')
   return rarity
 }
+// Live sheets record attuned/pending targets with their instance id
+// (`item:staff_of_healing@inst-1`), while a row only carries the base ref.
+// Compare the base so an instance-bound item is not labelled "requires".
+function refIn(entries: string[], ref: string): boolean {
+  const base = ref.split('@')[0]
+  return entries.some(entry => entry.split('@')[0] === base)
+}
 function attunementState(it: CharacterItem): AttunementState {
   const attunement = cs.value.attunement
   const ref = String(it.item_ref || '')
   const refs = Array.isArray(attunement?.refs) ? attunement.refs : []
   const pending = Array.isArray(attunement?.pending) ? attunement.pending : []
-  if (ref && refs.includes(ref)) return 'attuned'
-  if (ref && pending.includes(ref)) return 'pending'
+  if (ref && refIn(refs, ref)) return 'attuned'
+  if (ref && refIn(pending, ref)) return 'pending'
   if (it.requires_attunement) return 'required'
   return ''
 }

@@ -63,8 +63,9 @@ export function itemSpellKey(row: { spell: string; slot_level?: number }): strin
 }
 
 // Which spells this item can cast *right now*: the server already dropped the
-// ones without automation, the ones an item cannot place, and the ones this
-// many charges cannot pay for, and counted them in `spells_pending`.
+// ones without automation or an item-placeable origin (counted in
+// `spells_pending`) and the ones this many charges cannot pay for (not
+// pending -- that is "out of charges right now", not "not implemented").
 export function itemSpells(
   item: { spells?: ItemSpellRow[] } | null | undefined,
 ): ItemSpellRow[] {

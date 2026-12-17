@@ -230,7 +230,9 @@ class CombatResolutionMixin(
         charge_cost: Any,
         rng: Any,
     ) -> list[dict[str, Any]]:
-        if charge_cost is None:
+        # A free spell (0 cost) spends no charge, so it can never empty the pool
+        # -- even when the pool already sits at 0.
+        if charge_cost is None or int(charge_cost) <= 0:
             return []
         current = charges_of(self._canonical_for_actor(instance, actor_id), instance_id)
         if current is None:
