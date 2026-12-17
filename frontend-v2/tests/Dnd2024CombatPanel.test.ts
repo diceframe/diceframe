@@ -803,6 +803,86 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
+  it('shows the creature target list and submits the chosen enemy for the wand', async () => {
+    const result = itemResponse()
+    const activate: any = result.available_actions.find((action: any) => action.type === 'activate_item')
+    activate.items.push({
+      item_ref: 'item:wand_of_magic_missiles', name: 'Wand of Magic Missiles',
+      cost: 'action', target: 'creature',
+    })
+    activate.targets.push({
+      actor_id: 'enemy:goblin-1', kind: 'enemy', side: 'enemy', name: 'Goblin',
+      hp: 18, max_hp: 18, position: 5,
+    })
+    mocks.fetch.mockResolvedValue(result)
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    const card = await openTile(wrapper, 'item')
+    await card.findAll('select')[0]!.setValue('item:wand_of_magic_missiles')
+    const targetSelect = card.findAll('select')[1]!
+    expect(targetSelect.findAll('option').map(option => option.attributes('value')))
+      .toEqual(['player:gm', 'player:ally', 'enemy:goblin-1'])
+    await targetSelect.setValue('enemy:goblin-1')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    const payload = mocks.submit.mock.calls[0][1]
+    expect(payload).toMatchObject({
+      type: 'activate_item', actor_id: 'player:gm',
+      item_ref: 'item:wand_of_magic_missiles', target_id: 'enemy:goblin-1',
+    })
+    for (const key of ['hp', 'healing', 'damage', 'charges', 'current', 'quantity', 'consumed']) {
+      expect(payload).not.toHaveProperty(key)
+    }
+    wrapper.unmount()
+  })
+
+  it('keeps enemies out of an ally item target list', async () => {
+    const result = itemResponse()
+    const activate: any = result.available_actions.find((action: any) => action.type === 'activate_item')
+    activate.targets.push({
+      actor_id: 'enemy:goblin-1', kind: 'enemy', side: 'enemy', name: 'Goblin',
+      hp: 18, max_hp: 18, position: 5,
+    })
+    mocks.fetch.mockResolvedValue(result)
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    await wrapper.get('#dock-tab-bonus').trigger('click')
+    const card = await openTile(wrapper, 'item')
+    await card.findAll('select')[0]!.setValue('item:wand_of_healing')
+    expect(card.findAll('select')[1]!.findAll('option').map(option => option.attributes('value')))
+      .toEqual(['player:gm', 'player:ally'])
+    wrapper.unmount()
+  })
+
+  it('disables a creature item with no target candidates and never sends a targetless payload', async () => {
+    const result = itemResponse()
+    const activate: any = result.available_actions.find((action: any) => action.type === 'activate_item')
+    activate.items.push({
+      item_ref: 'item:wand_of_magic_missiles', name: 'Wand of Magic Missiles',
+      cost: 'action', target: 'creature',
+    })
+    activate.targets = []
+    mocks.fetch.mockResolvedValue(result)
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    const card = await openTile(wrapper, 'item')
+    await card.findAll('select')[0]!.setValue('item:wand_of_magic_missiles')
+    expect(card.find('select').exists()).toBe(true)
+    const confirm = wrapper.get('.dock-confirm')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(mocks.submit).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('keeps two instances of one item as distinct options and submits the addressed target', async () => {
     const result = itemResponse()
     const activate: any = result.available_actions.find((action: any) => action.type === 'activate_item')
