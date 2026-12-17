@@ -6,6 +6,7 @@
     "id": "wand_of_the_war_mage_plus_1"
   },
   "fields": {
-    "name": "战法师魔杖 +1"
+    "name": "战法师魔杖 +1",
+    "guided_choice": "玩家：攻击时，手工处理忽略半掩护"
   }
 }

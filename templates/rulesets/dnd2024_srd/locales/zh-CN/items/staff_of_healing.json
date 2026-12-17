@@ -6,6 +6,7 @@
     "id": "staff_of_healing"
   },
   "fields": {
-    "name": "治愈法杖"
+    "name": "治愈法杖",
+    "guided_choice": "玩家：施法时，手工结算次级复原术与群体治疗术"
   }
 }

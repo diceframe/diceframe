@@ -6,6 +6,7 @@
     "id": "staff_of_the_magi"
   },
   "fields": {
-    "name": "大法师法杖"
+    "name": "大法师法杖",
+    "guided_choice": "玩家：施法时，手工结算没有自动化效果的法术"
   }
 }

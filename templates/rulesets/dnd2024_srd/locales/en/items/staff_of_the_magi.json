@@ -6,6 +6,7 @@
     "id": "staff_of_the_magi"
   },
   "fields": {
-    "name": "Staff of the Magi"
+    "name": "Staff of the Magi",
+    "guided_choice": "player: at cast time, resolve the spells without an effect by hand"
   }
 }

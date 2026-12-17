@@ -206,6 +206,28 @@ def test_guided_choice_must_be_a_non_empty_string(bundle, choice) -> None:
         validate_item_declarations(patched)
 
 
+def test_every_packaged_guided_item_localizes_its_guided_choice() -> None:
+    """英文 fallback 住在物品 JSON；中文文案住在 zh-CN locale 的字段覆盖。"""
+
+    runtime = Dnd2024Runtime()
+    en = runtime.load_bundle("en")
+    zh = runtime.load_bundle("zh-CN")
+    guided_ids = [
+        item["id"] for item in en.list("item")
+        if item.get("automation_level") == "guided"
+    ]
+    assert len(guided_ids) == 4
+    for item_id in guided_ids:
+        en_item = en.get("item", item_id)
+        zh_item = zh.get("item", item_id)
+        assert en_item["guided_choice"].startswith("player: "), item_id
+        assert zh_item["guided_choice"].startswith("玩家："), item_id
+        assert zh_item["guided_choice"] != en_item["guided_choice"], item_id
+        # 语言层只覆盖展示文案，机制字段原样保留。
+        assert zh_item["automation_level"] == "guided", item_id
+        assert en_item["rarity"] == zh_item["rarity"], item_id
+
+
 # --------------------------------------------------------------------------
 # srd_scope：来源书（source_ref）与 SRD 范围（srd_scope）双语义
 # --------------------------------------------------------------------------
