@@ -437,7 +437,7 @@ def test_divine_sense_key_order_is_recorded(paladin9) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 19. Hide：`ends_on` 排在末尾（攻击或施法即暴露）
+# 19. Hide：`ends_on` 排在末尾（攻击、造成伤害或施法即暴露）
 # ---------------------------------------------------------------------------
 
 
@@ -455,7 +455,7 @@ def test_hide_key_order_is_recorded() -> None:
         "type", "target_id", "condition", "duration", "source_actor_id",
         "ends_on",
     ]
-    assert applied[0]["ends_on"] == ["attack_roll", "spell_cast"]
+    assert applied[0]["ends_on"] == ["attack_roll", "damage_dealt", "spell_cast"]
 
 
 # ---------------------------------------------------------------------------
