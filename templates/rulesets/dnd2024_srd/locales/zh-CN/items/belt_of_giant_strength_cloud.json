@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "belt_of_giant_strength_cloud"
+  },
+  "fields": {
+    "name": "巨人力量腰带（云巨人）"
+  }
+}

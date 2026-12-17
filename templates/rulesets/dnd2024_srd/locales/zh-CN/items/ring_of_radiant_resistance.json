@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_radiant_resistance"
+  },
+  "fields": {
+    "name": "光耀抗性戒指"
+  }
+}

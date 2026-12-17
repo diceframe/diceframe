@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "headband_of_intellect",
+  "source_ref": "dmg-2024:treasure:headband-of-intellect",
+  "srd_scope": "srd-5.2.1:p225:magic-item:96",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "set_ability", "ability": "int", "score": 19 }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_psychic_resistance"
+  },
+  "fields": {
+    "name": "心灵抗性药水"
+  }
+}

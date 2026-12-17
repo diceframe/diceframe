@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_force_resistance",
+  "source_ref": "dmg-2024:treasure:ring-of-resistance:force",
+  "srd_scope": "srd-5.2.1:p238:magic-item:175",
+  "automation_level": "deterministic",
+  "item_type": "ring",
+  "rarity": "rare",
+  "worn": [
+    { "mode": "resistance", "damage_type": "force" }
+  ]
+}

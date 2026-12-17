@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "amulet_of_health",
+  "source_ref": "dmg-2024:treasure:amulet-of-health",
+  "srd_scope": "srd-5.2.1:p209:magic-item:4",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "set_ability", "ability": "con", "score": 19 }
+  ]
+}

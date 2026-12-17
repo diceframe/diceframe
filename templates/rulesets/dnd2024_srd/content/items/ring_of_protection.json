@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_protection",
+  "source_ref": "dmg-2024:treasure:ring-of-protection",
+  "srd_scope": "srd-5.2.1:p238:magic-item:173",
+  "automation_level": "deterministic",
+  "item_type": "ring",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "ac_bonus": 1,
+  "worn": [
+    { "mode": "save_bonus", "value": 1 }
+  ]
+}

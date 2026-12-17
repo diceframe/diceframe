@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_healing_superior",
+  "source_ref": "dmg-2024:treasure:potion-of-healing:superior",
+  "srd_scope": "srd-5.2.1:p236:magic-item:152",
+  "automation_level": "deterministic",
+  "item_type": "potion",
+  "rarity": "rare",
+  "consumable": true,
+  "activation": {
+    "cost": "bonus_action",
+    "target": "ally",
+    "effect": { "mode": "healing", "healing": "8d4+8" }
+  }
+}

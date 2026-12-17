@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_cold_resistance"
+  },
+  "fields": {
+    "name": "Potion of Cold Resistance"
+  }
+}

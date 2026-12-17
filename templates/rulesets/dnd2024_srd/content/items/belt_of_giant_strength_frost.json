@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "belt_of_giant_strength_frost",
+  "source_ref": "dmg-2024:treasure:belt-of-giant-strength:frost",
+  "srd_scope": "srd-5.2.1:p213:magic-item:21",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "set_ability", "ability": "str", "score": 23 }
+  ]
+}

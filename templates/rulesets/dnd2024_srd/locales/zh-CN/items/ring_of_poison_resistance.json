@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_poison_resistance"
+  },
+  "fields": {
+    "name": "毒素抗性戒指"
+  }
+}

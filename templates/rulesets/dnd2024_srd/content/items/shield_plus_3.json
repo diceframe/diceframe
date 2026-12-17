@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "shield_plus_3",
+  "source_ref": "dmg-2024:treasure:shield-plus-3",
+  "srd_scope": "srd-5.2.1:p243:magic-item:203",
+  "automation_level": "deterministic",
+  "item_type": "shield",
+  "ac_bonus": 5,
+  "rarity": "very_rare",
+  "requires_attunement": false
+}
