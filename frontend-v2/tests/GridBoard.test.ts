@@ -266,4 +266,43 @@ describe('GridBoard', () => {
     expect(wrapper.find('[data-token="enemy:b"] .grid-token-preview-ring').exists()).toBe(true)
     expect(wrapper.find('[data-token="enemy:b"] .grid-token-zone-ring').exists()).toBe(false)
   })
+
+  it('paints the declared range and refuses clicks outside it while placing', async () => {
+    const wrapper = mountBoard({
+      placement: { armed: true, origin: null, overlay: null },
+      rangeCells: new Set(['4,4', '0,0']),
+      rangeGates: true,
+    })
+
+    // 射程格只是提示层：照着服务端给的格子画，自己不是一个可点层。
+    const rings = wrapper.findAll('[data-range-cell]')
+    expect(rings.map(ring => ring.attributes('data-range-cell')).sort()).toEqual(['0,0', '4,4'])
+    expect(rings[0]!.attributes('pointer-events')).toBe('none')
+
+    // 射程外：灰掉并且点了不 emit（只灰不禁会放过点击）。
+    const far = wrapper.get('[data-place-cell="9,9"]')
+    expect(far.classes()).toContain('grid-placement-cell-disabled')
+    expect(far.attributes('role')).toBeUndefined()
+    expect(far.attributes('tabindex')).toBeUndefined()
+    await far.trigger('click')
+    expect(wrapper.emitted('pickCell')).toBeUndefined()
+
+    // 射程内：照常点击照常 emit。
+    await wrapper.get('[data-place-cell="4,4"]').trigger('click')
+    expect(wrapper.emitted('pickCell')).toEqual([[{ x: 4, y: 4 }, false]])
+    wrapper.unmount()
+  })
+
+  it('leaves the whole board clickable when gating is on but no range is declared', async () => {
+    const wrapper = mountBoard({
+      placement: { armed: true, origin: null, overlay: null },
+      rangeGates: true,
+    })
+
+    // 没有 rangeCells 就不该编造一个空射程把整块板锁死。
+    expect(wrapper.findAll('.grid-placement-cell-disabled')).toHaveLength(0)
+    await wrapper.get('[data-place-cell="9,9"]').trigger('click')
+    expect(wrapper.emitted('pickCell')).toEqual([[{ x: 9, y: 9 }, false]])
+    wrapper.unmount()
+  })
 })

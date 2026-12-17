@@ -13,6 +13,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping, Protocol
 
+from .capability_range import capability_range_ft
 from .kinds import KIND_HANDLERS
 from .models import (
     ACTIVE_LONG_EFFECT_REQUIREMENT,
@@ -318,6 +319,18 @@ def combat_capabilities(
             )
             if blocked and not include_unavailable:
                 continue
+            range_ft = (
+                int(capability.origin_limit_ft or 0)
+                if capability.target_kind == "position"
+                else capability_range_ft(capability.id, definition.parameters)
+            )
+            range_kind = (
+                "feet" if range_ft > 0
+                else "self" if (
+                    capability.target_kind == "none"
+                    and not capability.requires_hostile_target
+                ) else ""
+            )
             view = CombatCapabilityView(
                 id=capability.id,
                 feature_id=definition.id,
@@ -330,6 +343,8 @@ def combat_capabilities(
                 requires_target=capability.target_kind == "creature",
                 costs=_cost_views(catalog, capability, context, definitions),
                 target_kind=capability.target_kind,
+                range_ft=range_ft,
+                range_kind=range_kind,
             )
             details: dict[str, dict[str, Any]] = {}
             for action in capability.actions:

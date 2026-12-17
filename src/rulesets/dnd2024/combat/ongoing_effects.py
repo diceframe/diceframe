@@ -22,6 +22,7 @@ from ..features.attack_declarations import (
     SACRED_WEAPON,
     declaration_value,
 )
+from ..features.capability_range import capability_range_lookup
 from ..features.resources import long_effect_active, resource_state
 from .action_adapter import (
     formula_node_from_dice_formula,
@@ -950,9 +951,12 @@ class CombatOngoingEffectsMixin:
         if len(set(targets)) != len(targets):
             return "Intimidating Presence cannot target the same creature twice"
         character = self._feature_character(actor)
-        range_ft = int(self.features.feature_value(
-            character, capability.feature_id, "target_range_ft", 30,
-        ) or 30)
+        range_ft = capability_range_lookup(
+            str(capability.id),
+            lambda key, default: self.features.feature_value(
+                character, capability.feature_id, key, default,
+            ),
+        )
         eligible = 0
         for target_id in targets:
             if target_id == actor_id:
@@ -998,9 +1002,12 @@ class CombatOngoingEffectsMixin:
                 "Intimidating Presence needs one"
             )
         condition = str(items[0]["condition"].get("code") or "")
-        range_ft = int(self.features.feature_value(
-            character, feature_id, "target_range_ft", 30,
-        ) or 30)
+        range_ft = capability_range_lookup(
+            str(capability.id),
+            lambda key, default: self.features.feature_value(
+                character, feature_id, key, default,
+            ),
+        )
         dc_ability = str(self.features.feature_value(
             character, feature_id, "dc_ability", "str",
         ) or "str")

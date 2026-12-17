@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
-import type { JsonObject, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
+import type { JsonObject, RulesetCombatAction, RulesetGameplayView, RulesetRangeScope } from '@/api/types'
 import {
   areaOverlay, gridCellKey, gridReachableCells, movePriceFt, tokenAnchor,
   turnedApex, UNTURNED_AREA_SHAPES,
@@ -22,6 +22,9 @@ export interface PlaceableArea {
    * lands. Server projection (`apex.needs_direction`), never inferred here.
    */
   area_aim?: 'point' | 'angle'
+  /** Server range projection (S0-GEO14): cells the click may land on. */
+  range_scope?: RulesetRangeScope | null
+  range_kind?: string
 }
 
 export interface GridCombatOptions {
@@ -168,6 +171,17 @@ export function useGridCombat(options: GridCombatOptions) {
     return UNTURNED_AREA_SHAPES.has(area.shape) ? area : null
   })
   const canPlace = computed(() => Boolean(placeable.value))
+  // Only string cell keys reach the grid layer; a one-dimensional int slice
+  // belongs to the capability dock, not to the board.
+  const rangeCells = computed<Set<string> | null>(() => {
+    const scope = placeable.value?.range_scope
+    if (!scope || scope.kind !== 'cells' || !Array.isArray(scope.cells)) return null
+    if (!scope.cells.every(cell => typeof cell === 'string')) return null
+    return new Set(scope.cells.map(String))
+  })
+  const rangeGates = computed(() => (
+    canPlace.value && placeable.value?.area_aim !== 'angle' && rangeCells.value !== null
+  ))
   const placementArmed = computed(() => placingOrigin.value && canPlace.value)
   /** The template to draw, in cells. Never a membership answer. */
   const overlay = computed<AreaOverlay | null>(() => {
@@ -218,6 +232,7 @@ export function useGridCombat(options: GridCombatOptions) {
    */
   function chooseOrigin(cell: GridCell, atIntersection = false): void {
     if (!placementArmed.value) return
+    if (rangeGates.value && !rangeCells.value?.has(gridCellKey(cell.x, cell.y))) return
     originPoint.value = atIntersection
       ? { x: cell.x, y: cell.y }
       : { x: cell.x + 0.5, y: cell.y + 0.5 }
@@ -230,7 +245,7 @@ export function useGridCombat(options: GridCombatOptions) {
     selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost, diagonalRule,
     dockCost, moveRangeText, moveHint, targetCellLabel,
     cellLabel, chooseCell, stageMove, moveSummary, reset, pruneInvalid,
-    placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay, aimFrom,
+    placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay, aimFrom, rangeCells, rangeGates,
     beginPlacement, clearPlacement, chooseOrigin,
   })
 }

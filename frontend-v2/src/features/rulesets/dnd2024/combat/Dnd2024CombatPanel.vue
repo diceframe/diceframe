@@ -284,7 +284,7 @@ const gridSpellPlaceable = computed<PlaceableArea | null>(() => {
   const shape = String(spell.shape || '')
   if (aim !== 'angle' && (spell.origin_mode ?? 'center') !== 'center') return null
   if (aim !== 'angle' && !UNTURNED_AREA_SHAPES.has(shape)) return null
-  return {
+  return { ...spell,
     shape, size_ft: Number(spell.size_ft || 0), length_ft: Number(spell.length_ft || 0),
     width_ft: Number(spell.width_ft || 0), origin_mode: spell.origin_mode, area_aim: aim,
   }
