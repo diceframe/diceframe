@@ -38,6 +38,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
     heal_ability_modifier_node,
     roll_damage_node,
     spell_formula_node,
+    spell_target_limit,
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
@@ -591,7 +592,10 @@ class Dnd2024ExplorationEngine:
             raise ExplorationIntentError(
                 "this spell has no exploration-safe deterministic effect"
             )
-        required_count = int(effect.get("target_count", 1) or 1) if effect else 1
+        required_count = spell_target_limit(
+            effect or {}, spell, slot_level,
+            character_level=int((canonical.get("build") or {}).get("level", 1) or 1),
+        )
         if effect is not None and effect.get("mode") in _SUPPORTED_EFFECT_MODES:
             if not targets or len(targets) > required_count or len(set(targets)) != len(targets):
                 raise ExplorationIntentError(

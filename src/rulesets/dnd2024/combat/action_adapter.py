@@ -199,15 +199,51 @@ def maximize_dice_nodes(node: Mapping[str, Any]) -> dict[str, Any]:
     return walked
 
 
+def spell_target_limit(
+    effect: Mapping[str, Any], spell: Mapping[str, Any], slot_level: int, *,
+    character_level: int = 1, twinned: bool = False,
+) -> int:
+    """How many target entries one cast may take -- the single formula.
+
+    A cantrip that declares ``target_count_by_level`` replaces its base count
+    with the highest tier its character level has reached (Eldritch Blast's
+    beams); other spells add ``upcast_target_count`` per slot level above the
+    spell's own, with a boolean ``upcast_target_bonus`` meaning one. Twinned
+    Spell buys one extra such step, exactly as validation always charged it.
+    """
+
+    base = int(effect.get("target_count", 1) or 1)
+    spell_level = int(spell.get("level", 0) or 0)
+    tiers = effect.get("target_count_by_level")
+    if spell_level == 0 and isinstance(tiers, Mapping) and tiers:
+        reached = [
+            (int(threshold), int(count))
+            for threshold, count in tiers.items()
+            if int(threshold) <= int(character_level)
+        ]
+        if reached:
+            base = max(reached)[1]
+    upcast = int(effect.get("upcast_target_count", 0) or 0)
+    if not upcast and bool(effect.get("upcast_target_bonus")):
+        upcast = 1
+    if upcast and spell_level > 0:
+        steps = max(0, int(slot_level) - spell_level)
+        if twinned:
+            steps += 1
+        base += upcast * steps
+    return max(1, base)
+
+
 def spell_dice_counts(
     base: str, upcast: Any, spell_level: int, slot_level: int,
-    actor: dict[str, Any],
+    actor: dict[str, Any], *, cantrip_damage_scaling: bool = True,
 ) -> tuple[int, int, int]:
     """一条法术骰式在某个槽位下的（骰数、骰面、固定加值）。
 
     升环规则只有这一份：戏法按角色等级放大骰数，其余按槽位与法术环阶的差乘
     升环骰。``spell_formula_node`` 从这里取数，不自己再算一遍——"3 环的某条
-    法术是几颗骰"只能有一个答案。
+    法术是几颗骰"只能有一个答案。``cantrip_damage_scaling=False`` 的戏法用
+    别的轴放大（Eldritch Blast 按等级多束），不能两头都乘。
     """
 
     match = DICE_RE.fullmatch(base)
@@ -215,9 +251,12 @@ def spell_dice_counts(
         raise CombatIntentError(f"unsupported spell dice formula: {base}")
     count, sides, bonus = (int(value or 0) for value in match.groups())
     if spell_level == 0:
-        level = int(actor.get("build", {}).get("level", 1) or 1)
-        multiplier = 4 if level >= 17 else 3 if level >= 11 else 2 if level >= 5 else 1
-        count *= multiplier
+        if cantrip_damage_scaling:
+            level = int(actor.get("build", {}).get("level", 1) or 1)
+            multiplier = (
+                4 if level >= 17 else 3 if level >= 11 else 2 if level >= 5 else 1
+            )
+            count *= multiplier
     elif upcast and slot_level > spell_level:
         extra = DICE_RE.fullmatch(str(upcast))
         if extra is None:
@@ -235,12 +274,13 @@ def spell_dice_counts(
 
 def spell_formula_node(
     base: str, upcast: Any, spell: dict[str, Any], slot_level: int,
-    actor: dict[str, Any],
+    actor: dict[str, Any], *, cantrip_damage_scaling: bool = True,
 ) -> dict[str, Any]:
     """目录法术效果 + 升环 → 公式 AST（语义与旧 ``_spell_formula`` 一致）。"""
 
     count, sides, bonus = spell_dice_counts(
         base, upcast, int(spell["level"]), slot_level, actor,
+        cantrip_damage_scaling=cantrip_damage_scaling,
     )
     node: dict[str, Any] = {"op": "dice", "formula": f"{count}d{sides}"}
     if bonus:
@@ -376,4 +416,5 @@ __all__ = [
     "roll_damage_node_with_trace",
     "spell_ability_modifier",
     "spell_formula_node",
+    "spell_target_limit",
 ]

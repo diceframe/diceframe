@@ -19,6 +19,7 @@ from .environment import wall_cover_row
 from .obscurement import actor_light_tier
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
+from .action_adapter import spell_target_limit
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from ..spells.casting import free_cast_resource
 from .invocation_effects import cast_route_refusal
@@ -465,18 +466,13 @@ class CombatValidationSpellsMixin:
         )
         if refusal:
             raise CombatIntentError(refusal)
-        required_count = int(effect.get("target_count", 1) or 1)
-        upcast_targets = int(effect.get("upcast_target_count", 0) or 0)
-        if not upcast_targets and bool(effect.get("upcast_target_bonus")):
-            # 数据里"可升环多选一个目标"有两种写法：布尔标记只说明"每升一环
-            # 多一个目标"，等价于 count=1。
-            upcast_targets = 1
-        if upcast_targets:
-            required_count += upcast_targets * max(0, slot_level - int(spell["level"]))
-        if plan is not None and plan.has("twinned_spell") and upcast_targets:
-            # Twinned Spell 把法术的**有效环阶** +1：多出来的一个目标不花更高
-            # 的槽，槽位仍按原环阶结算。
-            required_count += upcast_targets
+        # 目标数只有一份公式：戏法按角色等级多束，其余按升环与 Twinned
+        # 加目标；校验与投影（面板/探索/野外）共用 `spell_target_limit`。
+        required_count = spell_target_limit(
+            effect, spell, slot_level,
+            character_level=int((actor.get("build") or {}).get("level", 1) or 1),
+            twinned=bool(plan is not None and plan.has("twinned_spell")),
+        )
         has_duplicates = len(set(target_ids)) != len(target_ids)
         # 几何字段只属于"由几何决定覆盖"的法术。别的模式收到它们会被**静默
         # 忽略**（遮蔽区那条路根本不把 intent 交给几何），而"接受了却没生效"

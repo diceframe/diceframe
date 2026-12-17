@@ -25,6 +25,7 @@ from .settlement_declarations import (
 )
 from .spatial import WALL_SIDES
 from .spell_condition_refs import first_undeclared_spell_condition
+from .spell_scaling import spell_scaling_error
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
@@ -293,10 +294,8 @@ class Dnd2024CombatCatalog:
                         f"combat weapon ammunition is not a bundled ammunition item: {weapon_id}"
                     )
         spell_catalog = bundle.get("spell_catalog", "srd_spells") or {}
-        spell_ids = {
-            str(item.get("id") or "") for item in spell_catalog.get("spells", [])
-            if isinstance(item, dict)
-        }
+        spell_entries = [item for item in spell_catalog.get("spells", []) if isinstance(item, dict)]
+        spell_ids = {str(item.get("id") or "") for item in spell_entries}
         # S0-HT1：Eldritch Smite 不再被法术化，`spell_effects` 只剩 339 条
         # 目录法术（与 `spell_catalog` 同一集合）。
         for spell_id, effect in effects.items():
@@ -448,6 +447,10 @@ class Dnd2024CombatCatalog:
                 or not 0 < upcast_targets <= 10
             ):
                 raise CombatCatalogError(f"combat spell upcast target count is invalid: {spell_id}")
+            # S0-SP-MB：戏法多束与关闭伤害骰缩放（判据与值域在 spell_scaling）。
+            scaling_error = spell_scaling_error(effect, spell_id, spell_entries)
+            if scaling_error:
+                raise CombatCatalogError(scaling_error)
             # S0-SP9：法术帧只写**一个**标记（`mark_target_id` 取 `target_ids[0]`）。
             # 声明了 `marks_target` 却允许多个目标，"标记了谁"就成了一个没人回答
             # 的问题：帧会静默只记第一个。升环加目标同理——所以目标数必须是那个

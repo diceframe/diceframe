@@ -150,6 +150,9 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         resolution=Resolution.ATTACK,
         keys=frozenset({
             "mode", "range", "range_kind", "target_count", "target_scope", "repeat_targets",
+            # S0-SP-MB：按角色等级多束（Eldritch Blast 2/3/4 束）与关闭戏法
+            # 伤害骰乘倍（同一轴不能两头都涨）。只在 0 环 `spell_attack` 合法。
+            "target_count_by_level", "cantrip_damage_scaling",
             "damage", "damage_type", "damage_type_choice", "half_on_miss",
             "heal_self_fraction", "upcast_damage", "upcast_target_count",
             "condition", "condition_duration", "concentration",
