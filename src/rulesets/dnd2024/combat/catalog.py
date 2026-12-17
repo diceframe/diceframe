@@ -293,9 +293,13 @@ class Dnd2024CombatCatalog:
                         f"combat weapon ammunition is not a bundled ammunition item: {weapon_id}"
                     )
         spell_catalog = bundle.get("spell_catalog", "srd_spells") or {}
-        spell_ids = {
-            str(item.get("id") or "") for item in spell_catalog.get("spells", [])
-            if isinstance(item, dict)
+        spell_entries = [
+            item for item in spell_catalog.get("spells", []) if isinstance(item, dict)
+        ]
+        spell_ids = {str(item.get("id") or "") for item in spell_entries}
+        spell_levels = {
+            str(item.get("id") or ""): int(item.get("level", 0) or 0)
+            for item in spell_entries
         }
         # S0-HT1：Eldritch Smite 不再被法术化，`spell_effects` 只剩 339 条
         # 目录法术（与 `spell_catalog` 同一集合）。
@@ -448,6 +452,61 @@ class Dnd2024CombatCatalog:
                 or not 0 < upcast_targets <= 10
             ):
                 raise CombatCatalogError(f"combat spell upcast target count is invalid: {spell_id}")
+            # S0-SP-MB：戏法按角色等级多束（总目标数）与关闭戏法伤害骰缩放
+            # 只对 0 环 `spell_attack` 成立（形状表已把键锁在该 mode 上）。
+            # 阈值必须从 2 级起是规范十进制串、严格递增，值严格递增且大于
+            # 基线 `target_count`，且不能与升环加目标并存——戏法没有槽位，
+            # 两套缩放不能叠。
+            if "target_count_by_level" in effect:
+                tiers = effect["target_count_by_level"]
+                base_targets = effect.get("target_count", 1)
+                if (
+                    spell_levels.get(spell_id, 0) != 0
+                    or not isinstance(tiers, dict)
+                    or not tiers
+                    or upcast_targets is not None
+                    or bool(effect.get("upcast_target_bonus"))
+                    or isinstance(base_targets, bool)
+                    or not isinstance(base_targets, int)
+                    or base_targets < 1
+                ):
+                    raise CombatCatalogError(
+                        f"combat spell target count by level is invalid: {spell_id}"
+                    )
+                parsed_tiers: list[tuple[int, int]] = []
+                for threshold, count in tiers.items():
+                    if (
+                        not isinstance(threshold, str)
+                        or not threshold.isdigit()
+                        or threshold != str(int(threshold))
+                        or not 2 <= int(threshold) <= 20
+                        or isinstance(count, bool)
+                        or not isinstance(count, int)
+                        or not 1 <= count <= 10
+                    ):
+                        raise CombatCatalogError(
+                            f"combat spell target count by level is invalid: {spell_id}"
+                        )
+                    parsed_tiers.append((int(threshold), count))
+                parsed_tiers.sort()
+                counts = [count for _threshold, count in parsed_tiers]
+                if (
+                    any(
+                        counts[index] <= counts[index - 1]
+                        for index in range(1, len(counts))
+                    )
+                    or counts[0] <= base_targets
+                ):
+                    raise CombatCatalogError(
+                        f"combat spell target count by level is invalid: {spell_id}"
+                    )
+            if "cantrip_damage_scaling" in effect and (
+                not isinstance(effect["cantrip_damage_scaling"], bool)
+                or spell_levels.get(spell_id, 0) != 0
+            ):
+                raise CombatCatalogError(
+                    f"combat spell cantrip damage scaling is invalid: {spell_id}"
+                )
             # S0-SP9：法术帧只写**一个**标记（`mark_target_id` 取 `target_ids[0]`）。
             # 声明了 `marks_target` 却允许多个目标，"标记了谁"就成了一个没人回答
             # 的问题：帧会静默只记第一个。升环加目标同理——所以目标数必须是那个

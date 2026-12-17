@@ -38,6 +38,7 @@ from src.localization.messages import t
 from src.rulesets.events import stable_batch_id
 
 from ..character.attunement import AttunementError, canonical_item_ref
+from ..combat.action_adapter import spell_target_limit
 from ..combat.engine import Dnd2024CombatEngine
 from ..combat.invocation_effects import cast_route_refusal
 from ..combat.ongoing_effects import drop_world_clock_conditions
@@ -526,12 +527,10 @@ class Dnd2024FieldMixin:
             for target_id in target_ids:
                 self._actor_view(instance, combat, target_id)
             return
-        required_count = int(effect.get("target_count", 1) or 1)
-        upcast_targets = int(effect.get("upcast_target_count", 0) or 0)
-        if not upcast_targets and bool(effect.get("upcast_target_bonus")):
-            upcast_targets = 1
-        if upcast_targets:
-            required_count += upcast_targets * max(0, slot_level - int(spell["level"]))
+        required_count = spell_target_limit(
+            effect, spell, slot_level,
+            character_level=int((actor.get("build") or {}).get("level", 1) or 1),
+        )
         if (
             not target_ids or len(target_ids) > required_count
             or (

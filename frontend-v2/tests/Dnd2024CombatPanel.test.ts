@@ -657,6 +657,87 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
+  it('submits two repeated beams for a level-five eldritch blast projection', async () => {
+    const data = response('active') as any
+    const goblin = data.gameplay.combat.actors[1]
+    const targets = [
+      ...data.gameplay.combat.actors,
+      { ...goblin, actor_id: 'enemy:goblin-2', name: 'Goblin 2' },
+    ]
+    data.available_actions.push({ type: 'cast_spell', expected_version: 1, actor_id: 'player:gm',
+      targets,
+      spells: [{
+        spell_ref: 'spell:eldritch_blast', name: 'Eldritch Blast', level: 0, mode: 'spell_attack',
+        casting_time: 'Action', available_slot_levels: [0],
+        target_side: 'enemy', target_count: 2, upcast_target_count: 0, repeat_targets: true,
+      }],
+    })
+    mocks.fetch.mockResolvedValue(data)
+    mocks.submit.mockResolvedValue(data)
+    const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
+    await flushPromises()
+    const card = await openTile(wrapper, 'spell')
+    const countSelect = card.findAll('select')[1]!
+    // 面板只允许投影给的束数：2 束可选，3 束不在选项里。
+    expect(countSelect.findAll('option').map(option => option.text())).toEqual(['1', '2'])
+    await countSelect.setValue('2')
+    await flushPromises()
+    expect(card.findAll('select')).toHaveLength(4)
+    await card.findAll('select')[2]!.setValue('enemy:goblin-1')
+    await card.findAll('select')[3]!.setValue('enemy:goblin-1')
+    await flushPromises()
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    const sent = mocks.submit.mock.calls[0][1]
+    expect(sent).toMatchObject({
+      type: 'cast_spell', target_ids: ['enemy:goblin-1', 'enemy:goblin-1'],
+    })
+    expect(sent).not.toHaveProperty('target_id')
+    wrapper.unmount()
+  })
+
+  it('submits three repeated beams for a level-eleven eldritch blast projection', async () => {
+    const data = response('active') as any
+    const goblin = data.gameplay.combat.actors[1]
+    const targets = [
+      ...data.gameplay.combat.actors,
+      { ...goblin, actor_id: 'enemy:goblin-2', name: 'Goblin 2' },
+    ]
+    data.available_actions.push({ type: 'cast_spell', expected_version: 1, actor_id: 'player:gm',
+      targets,
+      spells: [{
+        spell_ref: 'spell:eldritch_blast', name: 'Eldritch Blast', level: 0, mode: 'spell_attack',
+        casting_time: 'Action', available_slot_levels: [0],
+        target_side: 'enemy', target_count: 3, upcast_target_count: 0, repeat_targets: true,
+      }],
+    })
+    mocks.fetch.mockResolvedValue(data)
+    mocks.submit.mockResolvedValue(data)
+    const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
+    await flushPromises()
+    const card = await openTile(wrapper, 'spell')
+    const countSelect = card.findAll('select')[1]!
+    expect(countSelect.findAll('option').map(option => option.text())).toEqual(['1', '2', '3'])
+    await countSelect.setValue('3')
+    await flushPromises()
+    expect(card.findAll('select')).toHaveLength(5)
+    for (const index of [2, 3, 4]) {
+      await card.findAll('select')[index]!.setValue('enemy:goblin-1')
+    }
+    await flushPromises()
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    const sent = mocks.submit.mock.calls[0][1]
+    expect(sent).toMatchObject({
+      type: 'cast_spell',
+      target_ids: ['enemy:goblin-1', 'enemy:goblin-1', 'enemy:goblin-1'],
+    })
+    expect(sent).not.toHaveProperty('target_id')
+    wrapper.unmount()
+  })
+
   it('requires and submits a resistance choice', async () => {
     const data = response('active') as any
     data.available_actions.push({ type: 'cast_spell', expected_version: 1, actor_id: 'player:gm',

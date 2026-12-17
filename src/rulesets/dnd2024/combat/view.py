@@ -38,6 +38,7 @@ from src.rulesets.dnd2024.features.resources import (
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
 from . import statblock
+from .action_adapter import spell_target_limit
 from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
@@ -1310,6 +1311,7 @@ class CombatViewMixin:
             # 狂暴期间不能施法（SRD 5.2.1 Rage: No Concentration or Spells）。
             return []
         result = []
+        character_level = int((actor.get("build") or {}).get("level", 1) or 1)
         for ref in actor["spell_refs"]:
             spell = self.spells.get(ref)
             effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
@@ -1355,7 +1357,10 @@ class CombatViewMixin:
                     "casting_time": spell["casting_time"], "range": spell_range,
                     "mode": effect["mode"], "available_slot_levels": available_slots,
                     "target_side": _target_side(effect["mode"]),
-                    "target_count": int(effect.get("target_count", 1) or 1),
+                    "target_count": spell_target_limit(
+                        effect, spell, int(spell["level"]),
+                        character_level=character_level,
+                    ),
                     "upcast_target_count": int(effect.get("upcast_target_count", 0) or 0),
                     "repeat_targets": bool(effect.get("repeat_targets", False)),
                 }

@@ -944,6 +944,9 @@ class CombatSpellResolutionMixin:
                         upcast_damage=effect.get("upcast_damage"),
                         spell=spell, slot_level=slot_level, actor=actor,
                         critical=critical,
+                        cantrip_damage_scaling=bool(
+                            effect.get("cantrip_damage_scaling", True)
+                        ),
                     )
                     # Potent Spellcasting 是加值不是骰：先翻倍骰数再追加，
                     # 否则重击会把这个固定加值也一起翻倍。

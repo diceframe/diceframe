@@ -894,6 +894,10 @@ SPELL_CASTING_SECTIONS: dict[str, frozenset[str]] = {
     # S0-RG1：`range` 说距离，`range_kind` 说语义（feet/self/touch/...）。
     # 两者同在 targeting：一个法术的射程是一条声明，不是两处各说各话。
     "targeting": frozenset({"range", "range_kind", "target_count", "repeat_targets"}),
+    # S0-SP-MB：按角色等级缩放。`target_count_by_level` 让戏法到级多束
+    # （Eldritch Blast）；`cantrip_damage_scaling: false` 关掉同一轴上的伤害
+    # 骰乘倍。只在 0 环 `spell_attack` 合法（装载期校验值域与互斥）。
+    "scaling": frozenset({"target_count_by_level", "cantrip_damage_scaling"}),
     "upcast": frozenset({
         "upcast_damage", "upcast_target_count", "upcast_healing",
         "upcast_flat", "mark_duration_hours_by_slot",

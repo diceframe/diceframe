@@ -18,12 +18,14 @@ from .action_adapter import double_dice_counts, spell_formula_node
 def damage_node_for(
     item: dict[str, Any], *, upcast_damage: Any, spell: dict[str, Any],
     slot_level: int, actor: dict[str, Any], critical: bool = False,
+    cantrip_damage_scaling: bool = True,
 ) -> Any:
     payload = item.get("damage")
     if not isinstance(payload, dict) or not payload.get("dice"):
         raise ValueError("effect item has no damage to build a node from")
     node = spell_formula_node(
         str(payload["dice"]), upcast_damage, spell, slot_level, actor,
+        cantrip_damage_scaling=cantrip_damage_scaling,
     )
     # 重击翻的是**骰数**（`2d8` → `4d8`），不是把骰出的数值×2，也不动固定
     # 加值——`double_dice_counts` 只重写 `dice` 节点的 `formula`。
