@@ -9,6 +9,7 @@ from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
 from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.events import EventBatchError
 
+from .effect_items import CAST_OR_ALLIES
 from .primitives import trait_ids, RELENTLESS_RAGE_DECISION
 from .primitives import actor_kind as _actor_kind
 from .primitives import actor_side as _actor_side
@@ -39,7 +40,7 @@ def damage_ends_condition(meta: dict[str, Any], event: dict[str, Any]) -> bool:
     rule = meta.get("ends_on_damage")
     if not rule:
         return False
-    if rule != "caster_or_allies":
+    if rule != CAST_OR_ALLIES:
         return True
     dealer = str(event.get("source_actor_id") or "")
     caster = str(meta.get("source_actor_id") or "")

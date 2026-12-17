@@ -911,7 +911,8 @@ SPELL_LIFETIME_FIELDS = frozenset({
     "save_repeat_at",
     # 顶层法术效果也能说"受到（谁打的）伤害就结束"。此前只有效果项
     # `lifetime.ends_on_damage` 能写，`spell_effects` 点名它的那几条魅惑
-    # 法术于是无处分期声明——它们真的结束不了。值域同 `ENDS_ON_DAMAGE_VALUES`。
+    # 法术于是无处分期声明——它们真的结束不了。
+    # 值域同 `valid_ends_on_damage`（布尔或 `ENDS_ON_DAMAGE_VALUES` 里那一格）。
     "ends_on_damage",
 })
 

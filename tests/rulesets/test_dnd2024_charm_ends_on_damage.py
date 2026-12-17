@@ -22,17 +22,23 @@ rejection of values and placements that would silently mean something else.
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from dataclasses import replace
 
 import pytest
 
+from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat.catalog import (
     CombatCatalogError,
     Dnd2024CombatCatalog,
 )
 from src.rulesets.dnd2024.combat.reducer_health import damage_ends_condition
+from src.rulesets.dnd2024.combat.visibility import (
+    public_event_batch,
+    public_pending_decision,
+)
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.events import stable_batch_id
 
@@ -101,6 +107,34 @@ def test_charm_person_declares_the_caster_side_rule() -> None:
     assert applied["ends_on_damage"] == "caster_or_allies"
     assert applied["source_actor_id"] == CASTER
     assert enemy_conditions(instance)["charmed"]["ends_on_damage"] == "caster_or_allies"
+
+
+def test_charm_monster_declares_the_same_caster_side_rule() -> None:
+    """Charm Monster 的原文与 Charm Person 逐字相同（"until you or your
+    allies damage it"），所以同一条规则必须也落在它身上。"""
+
+    _, engine, _instance = new_combat()
+
+    assert engine.catalog.spell_effects["charm_monster"]["ends_on_damage"] == (
+        "caster_or_allies"
+    )
+
+
+def test_the_rule_survives_a_save_load_round_trip() -> None:
+    _, engine, instance = new_combat(equipment=["item:dagger"])
+    _charm(engine, instance)
+
+    restored = GameInstance.from_dict(json.loads(json.dumps(instance.to_dict())))
+    meta = enemy_conditions(restored)["charmed"]
+    assert meta["ends_on_damage"] == "caster_or_allies"
+    assert meta["source_actor_id"] == CASTER
+
+    result = attack(
+        engine, restored, actor_id=CASTER, target_id="enemy:goblin-1",
+        weapon="item:dagger", rolls=[15, 3, 1, 2],
+    )
+    assert damage_to(result, "enemy:goblin-1")["source_actor_id"] == CASTER
+    assert "charmed" not in enemy_conditions(restored)
 
 
 # --------------------------------------------------------------------------
@@ -197,6 +231,28 @@ def test_unknown_attribution_ends_the_state() -> None:
     }])
 
     assert "charmed" not in enemy_conditions(instance)
+
+
+# --------------------------------------------------------------------------
+# public projection
+# --------------------------------------------------------------------------
+
+
+def test_public_damage_projection_keeps_the_attribution() -> None:
+    event = {
+        "type": "resource.changed", "resource": "hp",
+        "target_id": "enemy:goblin-1", "source_actor_id": CASTER,
+        "delta": -3, "amount": 3, "damage_type": "force", "rolls": [3],
+    }
+    decision = {
+        "decision_id": "d", "kind": "test", "assigned_to": "gm",
+        "damage_event": dict(event),
+    }
+    shown = public_pending_decision(decision, viewer_id="gm")
+    assert shown is not None
+    assert shown["damage_event"]["source_actor_id"] == CASTER
+    batch = public_event_batch({"events": [dict(event)]}, viewer_id="gm")
+    assert batch["events"][0]["source_actor_id"] == CASTER
 
 
 # --------------------------------------------------------------------------
