@@ -777,6 +777,105 @@ describe('ProfessionalCharacterCenter', () => {
     expect(body.operation_id).toBeTruthy()
     expect(wrapper.emitted('rest-pending')).toHaveLength(1)
   })
+
+  const tomeRestOptions = {
+    ok: true,
+    rest_options: {
+      land_terrain: null,
+      free_cast: [],
+      short_recovery: [],
+      book_of_shadows: {
+        owner: 'class:warlock',
+        feature_id: 'pact_of_the_tome',
+        cantrip_count: 3,
+        ritual_count: 2,
+        ritual_level: 1,
+        current: null,
+        options: {
+          cantrips: [
+            { ref: 'spell:fire_bolt', name: 'Fire Bolt', level: 0, school: 'evocation', ritual: false },
+            { ref: 'spell:ray_of_frost', name: 'Ray of Frost', level: 0, school: 'evocation', ritual: false },
+            { ref: 'spell:sacred_flame', name: 'Sacred Flame', level: 0, school: 'evocation', ritual: false },
+            { ref: 'spell:acid_splash', name: 'Acid Splash', level: 0, school: 'evocation', ritual: false },
+          ],
+          rituals: [
+            { ref: 'spell:detect_magic', name: 'Detect Magic', level: 1, school: 'divination', ritual: true },
+            { ref: 'spell:identify', name: 'Identify', level: 1, school: 'divination', ritual: true },
+          ],
+        },
+      },
+    },
+  }
+
+  function mountTomeRest() {
+    mocks.api.mockImplementation((path: string) => (
+      String(path).endsWith('/rest/options')
+        ? Promise.resolve(tomeRestOptions)
+        : Promise.resolve({
+            ok: true,
+            character: { ...character, ruleset_revision: 4 },
+            events: [],
+          })
+    ))
+    return mount(ProfessionalCharacterCenter, {
+      props: {
+        character: { ...character, ruleset_revision: 3 },
+        target: 'game', gameKey: 'web|room|bot', userId: 'player/1',
+        ruleId: 'dnd2024_srd', language: 'zh-CN',
+      },
+      global: { stubs: { PortraitPicker: true } },
+    })
+  }
+
+  it('offers the Book of Shadows picks and sends nothing when partially chosen', async () => {
+    const wrapper = mountTomeRest()
+    await wrapper.get('.center-tabs button:nth-child(4)').trigger('click')
+    await flushPromises()
+
+    const block = wrapper.get('.rest-book-of-shadows')
+    expect(block.text()).toContain('Fire Bolt')
+    const chips = block.findAll('.spell-chip')
+    expect(chips).toHaveLength(6)
+    // 只选一部分：仍可休息，界面给出提示，但请求里绝不带书。
+    await chips[0].trigger('click')
+    await chips[2].trigger('click')
+    await chips[4].trigger('click')
+    expect(wrapper.find('[data-testid="book-of-shadows-partial"]').exists()).toBe(true)
+    await wrapper.get('.rest-confirm input').setValue(true)
+    await wrapper.get('.rest-center > button').trigger('click')
+    await flushPromises()
+
+    const submit = mocks.api.mock.calls.find(
+      ([path]) => String(path).endsWith('/character/player%2F1/rest'),
+    )
+    expect(submit).toBeTruthy()
+    expect(JSON.parse(submit![1].body)).not.toHaveProperty('book_of_shadows')
+  })
+
+  it('submits the Book of Shadows once both pools are full', async () => {
+    const wrapper = mountTomeRest()
+    await wrapper.get('.center-tabs button:nth-child(4)').trigger('click')
+    await flushPromises()
+
+    const chips = wrapper.findAll('.rest-book-of-shadows .spell-chip')
+    for (const index of [0, 1, 2, 4, 5]) await chips[index].trigger('click')
+    // 戏法池满了之后第四项点不动：数量上限来自服务端声明。
+    await chips[3].trigger('click')
+    expect(chips[3].classes()).not.toContain('selected')
+    expect(wrapper.find('[data-testid="book-of-shadows-partial"]').exists()).toBe(false)
+    await wrapper.get('.rest-confirm input').setValue(true)
+    await wrapper.get('.rest-center > button').trigger('click')
+    await flushPromises()
+
+    const submit = mocks.api.mock.calls.find(
+      ([path]) => String(path).endsWith('/character/player%2F1/rest'),
+    )
+    expect(submit).toBeTruthy()
+    expect(JSON.parse(submit![1].body).book_of_shadows).toEqual({
+      cantrips: ['spell:fire_bolt', 'spell:ray_of_frost', 'spell:sacred_flame'],
+      rituals: ['spell:detect_magic', 'spell:identify'],
+    })
+  })
 })
 
 describe('ProfessionalCharacterCenter · timed ritual', () => {
