@@ -30,6 +30,7 @@ from src.engine.modules import (  # noqa: F401
     round_safety,
     ruleset_runtime,
     tactical_scene,
+    table_chronicle,
     seat_activity,
     sheet_proposals,
     world_reports,

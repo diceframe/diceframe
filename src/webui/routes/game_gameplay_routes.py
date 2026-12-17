@@ -15,7 +15,6 @@ from src.webui.services._common import is_game_gm
 from src.webui.viewer import viewer_for
 
 logger = logging.getLogger("trpg")
-from src.webui.services._common import is_game_gm
 from src.webui.routes.game_route_common import (
     _broadcast_combat_change,
     _broadcast_ruleset_change,
@@ -695,13 +694,24 @@ async def api_payment_create(request: web.Request) -> web.Response:
 async def api_swipe(request: web.Request) -> web.Response:
     game_key = request.match_info["game_key"]
     round_num = int(request.match_info["round"])
-    body = await request.json() if request.method == "POST" else {}
+    try:
+        raw_body = await request.json()
+        body = raw_body if isinstance(raw_body, dict) else {}
+    except Exception:
+        body = {}
     api = _get_api(request)
     inst, denied = _gm_only_inst(request, game_key)
     if denied is not None:
         return denied
     if request.method == "PUT":
-        nar = await api.generate_game_swipe(inst, round_num)
+        guidance = str(body.get("guidance") or "").strip()[:240]
+        try:
+            temp_offset = float(body.get("temp_offset") or 0.0)
+        except (TypeError, ValueError):
+            temp_offset = 0.0
+        nar = await api.generate_game_swipe(
+            inst, round_num, guidance=guidance, temp_offset=temp_offset,
+        )
         external_effects_committed = await api.drain_economy_outbox(game_key)
         return web.json_response({
             "ok": True,

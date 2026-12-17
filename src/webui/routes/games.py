@@ -388,3 +388,5 @@ def register_games(app: web.Application) -> None:
     app.router.add_put(r"/api/games/{game_key}/swipe/{round:\d+}", api_swipe)
     from src.webui.routes.game_profiles import register as register_profiles
     register_profiles(app)
+    from src.webui.routes.table_chronicle import register as register_table_chronicle
+    register_table_chronicle(app)

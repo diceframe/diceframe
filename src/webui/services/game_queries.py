@@ -14,7 +14,15 @@ from src.engine.game_instance import GameState
 from src.engine.health import health_payload
 from src.engine.language import DEFAULT_LANGUAGE, normalize_language
 from src.engine import module_hooks
-from src.engine.modules import adventure_runtime_state, checks, economy_state, progression_state, room_access, ruleset_runtime, session_stats
+from src.engine.modules import (
+    adventure_runtime_state,
+    checks,
+    economy_state,
+    progression_state,
+    room_access,
+    ruleset_runtime,
+    session_stats,
+)
 from src.engine.player_control import away_control_policy
 from src.engine.visibility_rules import manual_roll_visible_to, proposal_visible_to
 from src.llm.parser import sanitize_narration
@@ -24,6 +32,7 @@ from src.webui.character_card_projection import display_level
 from src.webui.errors import error_payload
 from src.webui.services._common import _GAME_KEY_SEP
 from src.webui.services.rest_activity import rest_activity
+from src.webui.table_surface_projection import table_surface_projection
 from src.webui.ruleset_rest_projection import public_rest_session
 from src.game_profiles.projection import routing_descriptor
 
@@ -448,7 +457,76 @@ def game_detail(
         detail["ruleset_runtime"] = binding
         if isinstance(runtime, GameDetailProjectionRuntime):
             detail.update(runtime.game_detail_projection(instance))
+    try:
+        loaded_rule = dependencies.load_rule_for_game(instance)
+        rule_template = getattr(loaded_rule, "template", None) if loaded_rule is not None else None
+        detail["table_surface"] = table_surface_projection(
+            instance,
+            rule_template if isinstance(rule_template, dict) else None,
+            combat_extension=detail.get("combat_extension"),
+            multiplayer=detail.get("multiplayer"),
+            quick_actions=detail.get("quick_actions"),
+            viewer_uid=viewer_uid,
+        )
+    except Exception:  # noqa: BLE001 - visual HUD summary must never break game_detail
+        logger.warning("Failed to build table surface projection: %s", instance.game_key, exc_info=True)
+    is_gm_viewer = bool(viewer_is_gm or (viewer_uid and viewer_uid == (instance.gm_uid or "")))
+    chronicle_kind = (
+        module_hooks.TABLE_CHRONICLE_PROJECTION_GM
+        if is_gm_viewer
+        else module_hooks.TABLE_CHRONICLE_PROJECTION_PLAYER
+    )
+    chronicle_view = module_hooks.read_value(instance, chronicle_kind)
+    if chronicle_view is not None:
+        detail["table_chronicle"] = chronicle_view
+    detail["bonds"] = _project_bonds(instance, viewer_is_gm=is_gm_viewer)
     return detail
+
+
+def _attitude_tier(score: int) -> str:
+    if score <= -40:
+        return "hostile"
+    if score <= -15:
+        return "wary"
+    if score < 15:
+        return "neutral"
+    if score < 45:
+        return "friendly"
+    if score < 75:
+        return "close"
+    return "devoted"
+
+
+def _project_bonds(instance: Any, *, viewer_is_gm: bool) -> list[dict[str, Any]]:
+    """Project authoritative affection scores & plot relations into ruleset-agnostic bond cards."""
+    rows: dict[str, dict[str, Any]] = {}
+    raw_scores = module_hooks.read_value(instance, module_hooks.AFFECTION_SCORES) or {}
+    for subject, val in raw_scores.items():
+        row: dict[str, Any] = {
+            "subject": subject,
+            "tier": _attitude_tier(val),
+            "source": "affection",
+        }
+        if viewer_is_gm:
+            row["score"] = val
+        rows[subject] = row
+    pt = getattr(instance, "plot_tracker", None)
+    relations = getattr(pt, "relations", None) if pt else None
+    if isinstance(relations, dict):
+        for rel in relations.values():
+            npc_name = str(getattr(rel, "npc_name", "") or (rel.get("npc_name") if isinstance(rel, dict) else "")).strip()
+            tier = str(getattr(rel, "tier", "") or (rel.get("tier") if isinstance(rel, dict) else "")).strip().lower()
+            if not npc_name:
+                continue
+            if npc_name not in rows:
+                rows[npc_name] = {
+                    "subject": npc_name,
+                    "tier": tier or "neutral",
+                    "source": "relation",
+                }
+            elif tier and rows[npc_name]["tier"] == "neutral":
+                rows[npc_name]["tier"] = tier
+    return list(rows.values())
 
 
 def _public_manual_rolls(instance: Any, viewer_uid: str) -> list[dict[str, Any]]:

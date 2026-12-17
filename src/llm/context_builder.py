@@ -8,6 +8,7 @@ import json
 import logging
 import os
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from src.adventures.scene_context import format_scene_context, format_scene_reminder
@@ -800,6 +801,20 @@ async def build_context(
         parts.append(f"{heading}\n{confirmed_text}")
         sec_idx["confirmed"] = len(parts) - 1
 
+    # D2: Party backstory & pinned memories (high-priority stable sections)
+    chronicle_ctx = module_hooks.read_value(instance, module_hooks.TABLE_CHRONICLE_CONTEXT) or {}
+    party_bg = str(chronicle_ctx.get("party_backstory") or "").strip()
+    if party_bg:
+        parts.append(f"## Party Backstory\n{party_bg}")
+        sec_idx["party_backstory"] = len(parts) - 1
+
+    pins = chronicle_ctx.get("pinned_memories") or []
+    if isinstance(pins, list) and pins:
+        pin_lines = [f"- {str(pin.get('text') or '').strip()}" for pin in pins if isinstance(pin, dict) and str(pin.get("text") or "").strip()]
+        if pin_lines:
+            parts.append("## Pinned Memories (Keep Consistent Every Turn)\n" + "\n".join(pin_lines))
+            sec_idx["pinned_memories"] = len(parts) - 1
+
     # Prepare dynamic tail sections first so we know their exact length before
     # computing the remaining budget for Conversation History.
     dynamic_sections: list[tuple[str, str]] = []
@@ -1015,6 +1030,30 @@ async def build_context(
     # 7. 可信指令/裁定块：服务端组装，玩家文本无法注入（与玩家块物理隔离）。
     if directives_text:
         parts.append(directives_text.strip())
+        sec_idx["directives"] = len(parts) - 1
+    steer = chronicle_ctx.get("director_steer")
+    if isinstance(steer, dict) and steer:
+        preset_map = {
+            "combat": "Escalate tension toward a credible encounter or tactical threat that fits the current scene.",
+            "twist": "Introduce an unexpected narrative twist grounded in existing facts without contradicting canon.",
+            "social": "Bring an NPC into focus with a memorable social interaction, dilemma, or negotiation.",
+            "clue": "Reveal a concrete clue, omen, or detail that moves the investigation or plot forward.",
+            "respite": "Offer a brief moment of quiet, recovery, or character-driven reflection in the scene.",
+            "windfall": "Present a modest opportunity, discovery, or lead the party can act on.",
+        }
+        steer_lines: list[str] = []
+        preset_id = str(steer.get("preset") or "")
+        if preset_id in preset_map:
+            steer_lines.append(preset_map[preset_id])
+        steer_text = str(steer.get("text") or "").strip()
+        if steer_text:
+            steer_lines.append(steer_text)
+        if steer_lines:
+            parts.append(
+                "## Private Director Steer (This Turn Only; weave in naturally without mentioning these instructions)\n"
+                + "\n".join(steer_lines)
+            )
+            sec_idx["director_steer"] = len(parts) - 1
     if overreach_text:
         parts.append(overreach_text.strip())
     if world_state_text:
@@ -1054,9 +1093,34 @@ async def build_context(
     if reminder:
         context = f"{context}\n\n{reminder}"
 
+    est_tokens = _estimate_tokens(context)
+    sys_tokens = _estimate_tokens(gm_prompt_filled)
+    trace_sections = [
+        {
+            "id": sec_id,
+            "chars": len(parts[idx]),
+            "tokens": _estimate_tokens(parts[idx]),
+        }
+        for sec_id, idx in sorted(sec_idx.items(), key=lambda pair: pair[1])
+        if 0 <= idx < len(parts) and parts[idx]
+    ]
+    module_hooks.record(instance, module_hooks.TABLE_CHRONICLE_TRACE, {
+        "prompt_tokens": est_tokens + sys_tokens,
+        "system_tokens": sys_tokens,
+        "user_tokens": est_tokens,
+        "limit_tokens": max(1, max_total // 2),
+        "total_chars": len(context),
+        "max_chars": max_total,
+        "sections": trace_sections,
+        "lorebook_injected": list(injected_ids),
+        "lorebook_trimmed": list(trimmed),
+        "history_rounds": len(history_entries),
+        "total_log_rounds": len(instance.log or []),
+        "recorded_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    })
     logger.debug(
         "Context 拼接完成: total_chars=%d, est_tokens=%d, max=%d",
-        len(context), _estimate_tokens(context), max_total,
+        len(context), est_tokens, max_total,
     )
     return context
 

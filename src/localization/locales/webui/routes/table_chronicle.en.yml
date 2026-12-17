@@ -1,0 +1,3 @@
+"en":
+  invalid_json: "Request body must be a valid JSON object"
+  invalid_request: "Invalid request"

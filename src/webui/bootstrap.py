@@ -25,6 +25,8 @@ from src.web_transport import ServerTransport
 from src.webui.assistant_knowledge import prefetch_remote_indexes
 from src.webui.host_credentials import HostCredentials
 from src.webui.services import legal as legal_svc
+from src.webui.routes.table_chronicle import CHRONICLE_NARRATION_KEY
+from src.webui.routes.ui_bundles import UI_BUNDLE_REMOTE_KEY
 from src.webui.services import updater as updater_svc
 
 
@@ -217,6 +219,10 @@ class WebUIBootstrap:
                 check_updates=app["api"].check_updates,
             )
         )
+        app[CHRONICLE_NARRATION_KEY] = subsystems.handler
+        ui_remote = app.get(UI_BUNDLE_REMOTE_KEY)
+        if ui_remote is not None and plugin_host is not None:
+            ui_remote.attach_mirrors(lambda: plugin_host.mirrors)
         recovered = await subsystems.registry.recover_all()
         if recovered:
             self.logger.info("恢复了 %d 个存档", len(recovered))

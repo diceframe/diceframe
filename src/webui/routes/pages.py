@@ -100,11 +100,56 @@ def _guess_content_type(path: Path) -> str:
     return mime
 
 
+def _resolve_v3_dir(request: web.Request) -> Path:
+    from src.webui.routes.ui_bundles import UI_BUNDLE_MANAGER_KEY
+
+    manager = request.app.get(UI_BUNDLE_MANAGER_KEY)
+    if manager is not None:
+        return manager.resolve_active_dir()
+    return request.app["static_v2_dir"].parent / "static-v3"
+
+
+async def v3_index(request: web.Request) -> web.FileResponse:
+    static_v3_dir: Path = _resolve_v3_dir(request)
+    index_path = static_v3_dir / "index.html"
+    if not index_path.is_file():
+        raise web.HTTPNotFound(text="static-v3 not built")
+    return web.FileResponse(
+        index_path,
+        headers={
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-cache",
+        },
+    )
+
+
+async def v3_preview_redirect(_request: web.Request) -> web.Response:
+    raise web.HTTPFound("/v3-preview/")
+
+
+async def v3_static_asset(request: web.Request) -> web.FileResponse:
+    filename = request.match_info.get("file", "")
+    assets_dir: Path = (_resolve_v3_dir(request) / "assets").resolve()
+    path = (assets_dir / filename).resolve()
+    if assets_dir not in path.parents or not path.is_file():
+        raise web.HTTPForbidden(text="invalid static path")
+    return web.FileResponse(
+        path,
+        headers={
+            "Content-Type": _guess_content_type(path),
+            "Cache-Control": "public, max-age=31536000, immutable",
+        },
+    )
+
+
 def register_pages(app: web.Application) -> None:
     app.router.add_get("/robots.txt", robots_txt)
     app.router.add_get("/", index)
     app.router.add_get("/player", player_page)
     app.router.add_get("/player.html", player_page)
     app.router.add_get("/v2-preview/", index)
+    app.router.add_get("/v3-preview", v3_preview_redirect)
+    app.router.add_get("/v3-preview/", v3_index)
+    app.router.add_get("/v3-preview/assets/{file:.*}", v3_static_asset)
     app.router.add_get("/login", login_page)
     app.router.add_get("/v2-assets/{file:.*}", v2_static_file)

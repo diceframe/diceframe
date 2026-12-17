@@ -66,7 +66,10 @@ from src.town.service import TOWN_SERVICE_KEY, TownService
 from src.webui.routes.town import register_town
 from src.webui.routes.tunnel import register_tunnel
 from src.webui.routes.updater import register_updater
+from src.webui.routes.ui_bundles import UI_BUNDLE_MANAGER_KEY, UI_BUNDLE_REMOTE_KEY, register_ui_bundles
 from src.webui.routes.ui_actions import register_ui_actions
+from src.webui.services.system import NoReleaseError, fetch_ui_release_with_mirrors, is_newer_version
+from src.webui.services.ui_bundles import MAX_UI_BUNDLE_BYTES, UiBundleManager, UiBundleRemoteUpdater
 from src.webui.routes.worlds import register_worlds
 from src.webui.services.honors import HonorsService
 from src.webui.services.security import SecurityTransportService
@@ -105,7 +108,7 @@ class ApplicationDependencies:
 def create_app(dependencies: ApplicationDependencies) -> web.Application:
     """Construct a complete WebUI application without starting a listener."""
     application = web.Application(
-        client_max_size=MAX_PLUGIN_PACKAGE_BYTES + 1024 * 1024
+        client_max_size=max(MAX_PLUGIN_PACKAGE_BYTES, MAX_UI_BUNDLE_BYTES) + 1024 * 1024
     )
     application.on_startup.append(dependencies.on_startup)
     application.on_cleanup.append(dependencies.on_cleanup)
@@ -153,6 +156,19 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     )
     application[HONORS_SERVICE_KEY] = HonorsService(host_data)
     application[TOWN_SERVICE_KEY] = TownService(dependencies.data_dir, dependencies.config_state)
+    ui_bundle_manager = UiBundleManager(
+        Path(host_data),
+        Path(dependencies.static_v2_dir).parent / "static-v3",
+    )
+    application[UI_BUNDLE_MANAGER_KEY] = ui_bundle_manager
+    application[UI_BUNDLE_REMOTE_KEY] = UiBundleRemoteUpdater(
+        ui_bundle_manager,
+        config_state=lambda: dependencies.config_state,
+        fetch_release=fetch_ui_release_with_mirrors,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        proxy_url=lambda: str(dependencies.config_state.get("proxy_url") or ""),
+    )
     register_routes(application, dependencies)
     return application
 
@@ -178,6 +194,7 @@ def register_routes(
     register_town(application)
     register_system(application)
     register_updater(application)
+    register_ui_bundles(application)
     register_launcher(application)
     register_ui_actions(application)
     register_speech(application)

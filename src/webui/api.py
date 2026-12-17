@@ -1929,10 +1929,10 @@ class WebAPI:
 
         await self._reg.save(instance)
 
-    async def generate_game_swipe(self, instance, round_number: int) -> str:
+    async def generate_game_swipe(self, instance, round_number: int, *, guidance: str = "", temp_offset: float = 0.0) -> str:
         """Generate an alternate narration without exposing the command handler."""
 
-        return await self._handler.generate_swipe(instance, round_number)
+        return await self._handler.generate_swipe(instance, round_number, guidance=guidance, temp_offset=temp_offset)
 
     def saved_game_access(self, game_key: str) -> dict[str, Any]:
         return self._game_packages.saved_game_access(game_key)

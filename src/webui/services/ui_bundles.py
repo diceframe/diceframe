@@ -1,0 +1,784 @@
+"""Decoupled Frontend UI Bundle hot-update and local-modification guard.
+
+See ADR-0018 for design details.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+import hashlib
+import io
+import json
+import logging
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import time
+from typing import Any, Awaitable, Callable
+import zipfile
+
+import aiohttp
+
+from src.version import DEFAULT_UPDATE_REPOSITORY
+
+logger = logging.getLogger("trpg")
+
+UI_API_CONTRACT_VERSION = 1
+MAX_UI_BUNDLE_BYTES = 64 * 1024 * 1024
+MAX_UI_BUNDLE_FILES = 2500
+UI_RELEASE_TAG_PREFIX = "ui-v"
+_FALLBACK_BUILTIN_UI_VERSION = "3.0.0"
+_SHA256_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
+_BUNDLE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$")
+_CHECKSUM_FILE = "sha256sums.json"
+_MANIFEST_FILE = "ui-manifest.json"
+_ACTIVE_FILE = "active.json"
+
+
+class UiBundleError(ValueError):
+    """Structured domain rejection for UI bundle operations."""
+
+    def __init__(self, code: str, message: str, *, status: int = 400, details: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.details = details or {}
+
+
+@dataclass(frozen=True)
+class ModificationReport:
+    dirty: bool
+    tracked: bool
+    modified_files: list[str]
+    added_files: list[str]
+    removed_files: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dirty": self.dirty,
+            "tracked": self.tracked,
+            "modified_files": list(self.modified_files),
+            "added_files": list(self.added_files),
+            "removed_files": list(self.removed_files),
+        }
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def compute_directory_checksums(root: Path) -> dict[str, str]:
+    """Compute sorted POSIX-relative SHA-256 map for all bundle files."""
+    sums: dict[str, str] = {}
+    if not root.is_dir():
+        return sums
+    for item in sorted(root.rglob("*")):
+        if not item.is_file():
+            continue
+        rel = item.relative_to(root).as_posix()
+        if rel == _CHECKSUM_FILE:
+            continue
+        sums[rel] = _sha256_file(item)
+    return sums
+
+
+class UiBundleManager:
+    """Manages hot-swappable frontend bundles with local-edit protection."""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        builtin_dir: Path,
+        *,
+        api_contract_version: int = UI_API_CONTRACT_VERSION,
+    ) -> None:
+        self._bundles_root = Path(data_dir) / "ui_bundles"
+        self._builtin_dir = Path(builtin_dir)
+        self._api_contract_version = int(api_contract_version)
+
+    @property
+    def bundles_root(self) -> Path:
+        return self._bundles_root
+
+    @property
+    def builtin_dir(self) -> Path:
+        return self._builtin_dir
+
+    @property
+    def api_contract_version(self) -> int:
+        return self._api_contract_version
+
+    def _active_pointer_path(self) -> Path:
+        return self._bundles_root / _ACTIVE_FILE
+
+    def _read_pointer(self) -> dict[str, Any]:
+        pointer = self._active_pointer_path()
+        if not pointer.is_file():
+            return {"active_id": "builtin", "previous_id": "builtin"}
+        try:
+            data = json.loads(pointer.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {
+                    "active_id": str(data.get("active_id") or "builtin"),
+                    "previous_id": str(data.get("previous_id") or "builtin"),
+                    "updated_at": data.get("updated_at"),
+                }
+        except (OSError, ValueError):
+            pass
+        return {"active_id": "builtin", "previous_id": "builtin"}
+
+    def _write_pointer(self, active_id: str, previous_id: str) -> None:
+        self._bundles_root.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "active_id": active_id,
+            "previous_id": previous_id,
+            "updated_at": int(time.time()),
+        }
+        tmp = self._bundles_root / f".{_ACTIVE_FILE}.{time.time_ns()}.tmp"
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(self._active_pointer_path())
+
+    def _bundle_dir(self, bundle_id: str) -> Path:
+        if bundle_id == "builtin":
+            return self._builtin_dir
+        if not _BUNDLE_ID_RE.fullmatch(bundle_id):
+            raise UiBundleError("INVALID_BUNDLE_ID", "Invalid UI bundle identifier", status=400)
+        resolved = (self._bundles_root / bundle_id).resolve()
+        if self._bundles_root.resolve() not in resolved.parents:
+            raise UiBundleError("INVALID_BUNDLE_ID", "UI bundle path escapes storage root", status=400)
+        return resolved
+
+    def resolve_active_dir(self) -> Path:
+        """Return the active frontend directory, failing safe to built-in."""
+        pointer = self._read_pointer()
+        active_id = pointer["active_id"]
+        if active_id != "builtin":
+            try:
+                candidate = self._bundle_dir(active_id)
+                if (candidate / "index.html").is_file():
+                    return candidate
+            except UiBundleError:
+                pass
+        return self._builtin_dir
+
+    def inspect_modifications(self, target_dir: Path) -> ModificationReport:
+        """Detect user or AI modifications compared against recorded sha256sums.json."""
+        checksum_path = target_dir / _CHECKSUM_FILE
+        if not checksum_path.is_file():
+            return ModificationReport(False, False, [], [], [])
+        try:
+            expected_raw = json.loads(checksum_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ModificationReport(True, True, [_CHECKSUM_FILE], [], [])
+        if not isinstance(expected_raw, dict):
+            return ModificationReport(True, True, [_CHECKSUM_FILE], [], [])
+        expected = {str(k): str(v) for k, v in expected_raw.items()}
+        actual = compute_directory_checksums(target_dir)
+        modified = sorted(k for k, digest in actual.items() if k in expected and expected[k] != digest)
+        added = sorted(k for k in actual if k not in expected)
+        removed = sorted(k for k in expected if k not in actual)
+        dirty = bool(modified or added or removed)
+        return ModificationReport(dirty, True, modified, added, removed)
+
+    def _read_manifest(self, directory: Path, fallback_id: str) -> dict[str, Any]:
+        manifest_path = directory / _MANIFEST_FILE
+        if manifest_path.is_file():
+            try:
+                raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    return raw
+            except (OSError, ValueError):
+                pass
+        return {
+            "id": fallback_id,
+            "version": "builtin" if fallback_id == "builtin" else fallback_id,
+            "api_contract_version": self._api_contract_version,
+        }
+
+    def list_bundles(self) -> list[dict[str, Any]]:
+        pointer = self._read_pointer()
+        active_id = pointer["active_id"]
+        items: list[dict[str, Any]] = [
+            {
+                "id": "builtin",
+                "version": self._read_manifest(self._builtin_dir, "builtin").get("version", "builtin"),
+                "source": "builtin",
+                "active": active_id == "builtin",
+                "available": (self._builtin_dir / "index.html").is_file(),
+                "modification_check": self.inspect_modifications(self._builtin_dir).to_dict(),
+            }
+        ]
+        if self._bundles_root.is_dir():
+            for child in sorted(self._bundles_root.iterdir()):
+                if not child.is_dir() or child.name.startswith("."):
+                    continue
+                if not (child / "index.html").is_file():
+                    continue
+                manifest = self._read_manifest(child, child.name)
+                items.append({
+                    "id": child.name,
+                    "version": str(manifest.get("version") or child.name),
+                    "source": str(manifest.get("source") or ("backup" if child.name.startswith("custom-backup-") else "bundle")),
+                    "api_contract_version": manifest.get("api_contract_version"),
+                    "active": active_id == child.name,
+                    "available": True,
+                    "modification_check": self.inspect_modifications(child).to_dict(),
+                })
+        return items
+
+    def status(self) -> dict[str, Any]:
+        pointer = self._read_pointer()
+        active_dir = self.resolve_active_dir()
+        active_id = pointer["active_id"] if active_dir != self._builtin_dir else "builtin"
+        manifest = self._read_manifest(active_dir, active_id)
+        mod_check = self.inspect_modifications(active_dir)
+        return {
+            "ok": True,
+            "api_contract_version": self._api_contract_version,
+            "active_id": active_id,
+            "previous_id": pointer["previous_id"],
+            "active_version": str(manifest.get("version") or active_id),
+            "active_source": "builtin" if active_id == "builtin" else str(manifest.get("source") or "bundle"),
+            "active_dir_valid": (active_dir / "index.html").is_file(),
+            "modification_check": mod_check.to_dict(),
+            "bundles": self.list_bundles(),
+        }
+
+    def _backup_active_if_needed(self, active_id: str, active_dir: Path, on_conflict: str) -> str | None:
+        report = self.inspect_modifications(active_dir)
+        if not report.dirty:
+            return None
+        if on_conflict == "force":
+            return None
+        if on_conflict != "backup_and_replace":
+            raise UiBundleError(
+                "LOCAL_MODIFICATIONS_DETECTED",
+                "Local modifications detected in active UI bundle; confirm backup_and_replace or force",
+                status=409,
+                details={
+                    "active_id": active_id,
+                    "modification_check": report.to_dict(),
+                },
+            )
+        backup_id = f"custom-backup-{int(time.time())}"
+        backup_dir = self._bundles_root / backup_id
+        suffix = 1
+        while backup_dir.exists():
+            backup_id = f"custom-backup-{int(time.time())}-{suffix}"
+            backup_dir = self._bundles_root / backup_id
+            suffix += 1
+        self._bundles_root.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(active_dir, backup_dir)
+        manifest = self._read_manifest(backup_dir, backup_id)
+        manifest.update({"id": backup_id, "source": "backup", "backed_up_from": active_id})
+        (backup_dir / _MANIFEST_FILE).write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        fresh_sums = compute_directory_checksums(backup_dir)
+        (backup_dir / _CHECKSUM_FILE).write_text(
+            json.dumps(fresh_sums, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        return backup_id
+
+    def install_zip(self, payload: bytes, *, on_conflict: str = "prompt") -> dict[str, Any]:
+        """Validate, extract, checksum-verify, and hot-activate a frontend bundle ZIP."""
+        if not payload or len(payload) > MAX_UI_BUNDLE_BYTES:
+            raise UiBundleError("BUNDLE_SIZE_INVALID", "UI bundle archive is empty or exceeds 32 MiB limit", status=400)
+        if on_conflict not in {"prompt", "backup_and_replace", "force"}:
+            raise UiBundleError("INVALID_CONFLICT_POLICY", "Invalid on_conflict policy", status=400)
+
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(payload))
+        except zipfile.BadZipFile as exc:
+            raise UiBundleError("INVALID_ZIP", "Archive is not a valid ZIP file", status=400) from exc
+
+        with archive:
+            members = [info for info in archive.infolist() if not info.is_dir()]
+            if not members or len(members) > MAX_UI_BUNDLE_FILES:
+                raise UiBundleError("BUNDLE_FILE_COUNT_INVALID", "UI bundle file count is invalid", status=400)
+
+            normalized_files: dict[str, bytes] = {}
+            total_uncompressed = 0
+            for info in members:
+                if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise UiBundleError("UNSAFE_ARCHIVE_ENTRY", "Symlinks are forbidden in UI bundles", status=400)
+                posix = PurePosixPath(info.filename.replace("\\", "/"))
+                if posix.is_absolute() or ".." in posix.parts:
+                    raise UiBundleError("UNSAFE_ARCHIVE_ENTRY", "Archive contains unsafe relative path", status=400)
+                rel = posix.as_posix().lstrip("./")
+                if not rel:
+                    continue
+                data = archive.read(info)
+                total_uncompressed += len(data)
+                if total_uncompressed > MAX_UI_BUNDLE_BYTES * 2:
+                    raise UiBundleError("BUNDLE_SIZE_INVALID", "Uncompressed UI bundle exceeds safety limit", status=400)
+                normalized_files[rel] = data
+
+        if "index.html" not in normalized_files:
+            raise UiBundleError("MISSING_INDEX_HTML", "UI bundle must contain index.html at root", status=400)
+        if _MANIFEST_FILE not in normalized_files:
+            raise UiBundleError("MISSING_MANIFEST", "UI bundle must contain ui-manifest.json", status=400)
+
+        try:
+            manifest = json.loads(normalized_files[_MANIFEST_FILE].decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise UiBundleError("INVALID_MANIFEST", "ui-manifest.json must be valid JSON", status=400) from exc
+        if not isinstance(manifest, dict):
+            raise UiBundleError("INVALID_MANIFEST", "ui-manifest.json must be an object", status=400)
+
+        bundle_id = str(manifest.get("id") or manifest.get("version") or "").strip()
+        version = str(manifest.get("version") or bundle_id).strip()
+        if not bundle_id or bundle_id == "builtin" or not _BUNDLE_ID_RE.fullmatch(bundle_id):
+            raise UiBundleError("INVALID_BUNDLE_ID", "Manifest id/version is missing or invalid", status=400)
+
+        try:
+            req_contract = int(manifest.get("api_contract_version", 0))
+        except (TypeError, ValueError) as exc:
+            raise UiBundleError("INVALID_CONTRACT_VERSION", "Manifest api_contract_version must be an integer", status=400) from exc
+        if req_contract <= 0 or req_contract > self._api_contract_version:
+            raise UiBundleError(
+                "INCOMPATIBLE_API_CONTRACT",
+                f"Bundle requires api_contract_version={req_contract}, host supports {self._api_contract_version}",
+                status=409,
+                details={
+                    "required_api_contract_version": req_contract,
+                    "host_api_contract_version": self._api_contract_version,
+                },
+            )
+
+        # Verify declared sha256sums.json if included in the archive.
+        if _CHECKSUM_FILE in normalized_files:
+            try:
+                declared_sums = json.loads(normalized_files[_CHECKSUM_FILE].decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise UiBundleError("INVALID_CHECKSUMS", "sha256sums.json must be valid JSON", status=400) from exc
+            if not isinstance(declared_sums, dict):
+                raise UiBundleError("INVALID_CHECKSUMS", "sha256sums.json must be an object", status=400)
+            for rel, expected_digest in declared_sums.items():
+                if rel not in normalized_files:
+                    raise UiBundleError("CHECKSUM_MISMATCH", f"Declared file missing in archive: {rel}", status=400)
+                actual_digest = hashlib.sha256(normalized_files[rel]).hexdigest()
+                if actual_digest != str(expected_digest):
+                    raise UiBundleError("CHECKSUM_MISMATCH", f"SHA-256 mismatch for {rel}", status=400)
+
+        # Guard against silently overwriting locally edited active UI.
+        pointer = self._read_pointer()
+        current_active_id = pointer["active_id"]
+        current_active_dir = self.resolve_active_dir()
+        backup_id = self._backup_active_if_needed(current_active_id, current_active_dir, on_conflict)
+
+        # Extract into staging dir then atomically move into place.
+        self._bundles_root.mkdir(parents=True, exist_ok=True)
+        target_dir = self._bundle_dir(bundle_id)
+        staging_dir = self._bundles_root / f".staging-{bundle_id}-{time.time_ns()}"
+        try:
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            for rel, content in normalized_files.items():
+                dest = (staging_dir / rel).resolve()
+                if staging_dir.resolve() not in dest.parents:
+                    raise UiBundleError("UNSAFE_ARCHIVE_ENTRY", "Archive entry escaped staging root", status=400)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(content)
+
+            # Always write canonical manifest + sha256sums for future tamper/edit detection.
+            manifest_out = {**manifest, "id": bundle_id, "version": version, "source": "bundle"}
+            (staging_dir / _MANIFEST_FILE).write_text(
+                json.dumps(manifest_out, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            checksums = compute_directory_checksums(staging_dir)
+            (staging_dir / _CHECKSUM_FILE).write_text(
+                json.dumps(checksums, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8"
+            )
+
+            if target_dir.exists():
+                shutil.rmtree(target_dir)
+            staging_dir.replace(target_dir)
+        except Exception:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
+            raise
+
+        self._write_pointer(bundle_id, backup_id or current_active_id)
+        return {
+            **self.status(),
+            "installed_id": bundle_id,
+            "installed_version": version,
+            "backup_id": backup_id,
+        }
+
+    def activate(self, bundle_id: str, *, on_conflict: str = "prompt") -> dict[str, Any]:
+        target_id = str(bundle_id or "").strip()
+        if not target_id:
+            raise UiBundleError("INVALID_BUNDLE_ID", "bundle_id is required", status=400)
+        target_dir = self._bundle_dir(target_id)
+        if not (target_dir / "index.html").is_file():
+            raise UiBundleError("BUNDLE_NOT_FOUND", f"UI bundle not found: {target_id}", status=404)
+        pointer = self._read_pointer()
+        current_active_id = pointer["active_id"]
+        backup_id = None
+        if target_id != current_active_id:
+            backup_id = self._backup_active_if_needed(current_active_id, self.resolve_active_dir(), on_conflict)
+            self._write_pointer(target_id, backup_id or current_active_id)
+        return {**self.status(), "backup_id": backup_id}
+
+    def rollback(self) -> dict[str, Any]:
+        pointer = self._read_pointer()
+        current_active_id = pointer["active_id"]
+        previous_id = pointer["previous_id"]
+        target = previous_id if previous_id != current_active_id else "builtin"
+        if target != "builtin":
+            try:
+                if not (self._bundle_dir(target) / "index.html").is_file():
+                    target = "builtin"
+            except UiBundleError:
+                target = "builtin"
+        self._write_pointer(target, current_active_id)
+        return self.status()
+
+
+def _strip_ui_tag_prefix(tag: str) -> str:
+    raw = str(tag or "").strip()
+    if raw.lower().startswith(UI_RELEASE_TAG_PREFIX):
+        return raw[len(UI_RELEASE_TAG_PREFIX):].lstrip("vV")
+    return raw.lstrip("vV")
+
+
+def _select_ui_zip_asset(release: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        return None, None
+    zips = [a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower().endswith(".zip")]
+    if not zips:
+        return None, None
+    preferred = next((a for a in zips if "ui" in str(a.get("name") or "").lower()), zips[0])
+    zip_name = str(preferred.get("name") or "")
+    sha_asset = next(
+        (
+            a for a in assets
+            if isinstance(a, dict)
+            and str(a.get("name") or "").lower() in {f"{zip_name.lower()}.sha256", "sha256sums.txt"}
+        ),
+        None,
+    )
+    return preferred, sha_asset
+
+
+def _parse_sha256_text(text: str, filename: str) -> str:
+    lower_name = filename.lower()
+    for line in text.splitlines():
+        if lower_name and lower_name in line.lower():
+            m = _SHA256_RE.search(line)
+            if m:
+                return m.group(1).lower()
+    m = _SHA256_RE.search(text)
+    return m.group(1).lower() if m else ""
+
+
+class UiBundleRemoteUpdater:
+    """Checks `ui-v*` releases and downloads/installs them with conflict safety.
+
+    Uses injected release-fetcher and version comparator callables so services
+    remain decoupled (zero service -> service imports).
+    """
+
+    def __init__(
+        self,
+        manager: UiBundleManager,
+        *,
+        config_state: Callable[[], dict[str, Any]],
+        fetch_release: Callable[..., Awaitable[tuple[dict[str, Any], dict[str, Any]]]],
+        is_newer: Callable[[str, str], bool],
+        no_release_error_type: type[Exception] = RuntimeError,
+        proxy_url: Callable[[], str] = lambda: "",
+        mirrors: Callable[[], Any | None] = lambda: None,
+    ) -> None:
+        self._manager = manager
+        self._config_state = config_state
+        self._fetch_release = fetch_release
+        self._is_newer = is_newer
+        self._no_release_error_type = no_release_error_type
+        self._proxy_url = proxy_url
+        self._mirrors = mirrors
+        self._task: asyncio.Task[None] | None = None
+        self._last_check: dict[str, Any] | None = None
+        self._state: dict[str, Any] = {
+            "state": "idle",
+            "version": "",
+            "tag_name": "",
+            "downloaded_bytes": 0,
+            "total_bytes": 0,
+            "mirror_used": "",
+            "installed_id": "",
+            "backup_id": None,
+            "needs_conflict_confirm": False,
+            "modification_report": None,
+            "staged_path": "",
+            "error_code": None,
+            "error": "",
+            "updated_at": 0,
+        }
+
+    def attach_mirrors(self, getter: Callable[[], Any | None]) -> None:
+        self._mirrors = getter
+
+    def _resolve_repo(self) -> tuple[str, bool]:
+        app_repo = str(os.getenv("TRPG_UPDATE_REPOSITORY") or DEFAULT_UPDATE_REPOSITORY).strip()
+        ui_repo = str(os.getenv("TRPG_UI_UPDATE_REPOSITORY") or "").strip()
+        if ui_repo and "/" in ui_repo:
+            return ui_repo, ui_repo.lower() == app_repo.lower()
+        return app_repo, True
+
+    def _current_ui_version(self, status: dict[str, Any]) -> str:
+        raw = str(status.get("active_version") or "").strip()
+        if not raw or raw.lower() == "builtin":
+            return _FALLBACK_BUILTIN_UI_VERSION
+        return _strip_ui_tag_prefix(raw)
+
+    def download_status(self) -> dict[str, Any]:
+        payload = dict(self._state)
+        payload.pop("staged_path", None)
+        return payload
+
+    async def check_update(self, include_prerelease: bool | None = None) -> dict[str, Any]:
+        status = self._manager.status()
+        current_version = self._current_ui_version(status)
+        repo, require_ui_prefix = self._resolve_repo()
+        if not repo or "/" not in repo:
+            return {
+                "ok": False,
+                "error_code": "ui_update_repo_invalid",
+                "error": "UI update repository is invalid",
+                "current_version": current_version,
+                "update_available": False,
+                "repository": repo,
+                "tag_prefix": UI_RELEASE_TAG_PREFIX if require_ui_prefix else "v",
+            }
+
+        if include_prerelease is None:
+            cfg = self._config_state() or {}
+            include_prerelease = str(cfg.get("update_channel") or "stable") == "preview"
+        channel = "preview" if include_prerelease else "stable"
+
+        try:
+            release, check_source = await self._fetch_release(
+                self._mirrors(),
+                repo,
+                include_prerelease,
+                proxy_url=self._proxy_url(),
+                require_ui_prefix=require_ui_prefix,
+            )
+        except Exception as exc:
+            if isinstance(exc, self._no_release_error_type):
+                res = {
+                    "ok": True,
+                    "current_version": current_version,
+                    "active_id": status.get("active_id"),
+                    "repository": repo,
+                    "channel": channel,
+                    "tag_prefix": UI_RELEASE_TAG_PREFIX if require_ui_prefix else "v",
+                    "update_available": False,
+                    "no_release": True,
+                    "has_local_modifications": bool(status.get("modification_check", {}).get("dirty")),
+                    "download": self.download_status(),
+                }
+                self._last_check = res
+                return res
+            logger.warning("Remote UI bundle update check failed: %s", exc)
+            return {
+                "ok": False,
+                "error_code": "ui_update_check_failed",
+                "error": str(exc),
+                "current_version": current_version,
+                "repository": repo,
+                "update_available": False,
+            }
+
+        tag_name = str(release.get("tag_name") or "")
+        latest_version = _strip_ui_tag_prefix(tag_name)
+        zip_asset, sha_asset = _select_ui_zip_asset(release)
+        update_available = bool(zip_asset) and self._is_newer(latest_version, current_version)
+        res = {
+            "ok": True,
+            "current_version": current_version,
+            "active_id": status.get("active_id"),
+            "repository": repo,
+            "channel": channel,
+            "tag_prefix": UI_RELEASE_TAG_PREFIX if require_ui_prefix else "v",
+            "update_available": update_available,
+            "no_release": False,
+            "latest_version": latest_version,
+            "tag_name": tag_name,
+            "release_name": str(release.get("name") or tag_name),
+            "release_notes": str(release.get("body") or ""),
+            "release_url": str(release.get("html_url") or f"https://github.com/{repo}/releases"),
+            "published_at": str(release.get("published_at") or ""),
+            "prerelease": bool(release.get("prerelease")),
+            "asset_name": str(zip_asset.get("name") or "") if zip_asset else "",
+            "asset_url": str(zip_asset.get("browser_download_url") or "") if zip_asset else "",
+            "asset_size": int(zip_asset.get("size") or 0) if zip_asset else 0,
+            "sha256_url": str(sha_asset.get("browser_download_url") or "") if sha_asset else "",
+            "has_local_modifications": bool(status.get("modification_check", {}).get("dirty")),
+            "check_source": check_source,
+            "download": self.download_status(),
+        }
+        self._last_check = res
+        return res
+
+    async def start_download(self, *, on_conflict: str = "prompt") -> dict[str, Any]:
+        if self._task is not None and not self._task.done():
+            return {"ok": True, "already_running": True, "download": self.download_status()}
+
+        check = self._last_check
+        if not check or not check.get("ok") or not check.get("asset_url"):
+            check = await self.check_update()
+        if not check.get("ok") or not check.get("asset_url"):
+            raise UiBundleError(
+                "NO_REMOTE_UI_RELEASE",
+                str(check.get("error") or "No downloadable remote UI bundle release available"),
+                status=404,
+            )
+
+        self._state.update(
+            state="downloading",
+            version=str(check.get("latest_version") or ""),
+            tag_name=str(check.get("tag_name") or ""),
+            downloaded_bytes=0,
+            total_bytes=int(check.get("asset_size") or 0),
+            mirror_used="",
+            installed_id="",
+            backup_id=None,
+            needs_conflict_confirm=False,
+            modification_report=None,
+            staged_path="",
+            error="",
+            updated_at=int(time.time()),
+        )
+        self._task = asyncio.create_task(
+            self._run_download(check, on_conflict=on_conflict),
+            name="ui-bundle-remote-download",
+        )
+        return {"ok": True, "download": self.download_status()}
+
+    async def _download_direct(self, url: str, target: Path) -> None:
+        timeout = aiohttp.ClientTimeout(total=180)
+        proxy = self._proxy_url()
+        kwargs = {"proxy": proxy} if proxy else {}
+        downloaded = 0
+        async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "DiceFrame UI updater"}) as session:
+            async with session.get(url, **kwargs) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(f"HTTP {resp.status} downloading UI bundle")
+                if resp.content_length:
+                    self._state["total_bytes"] = int(resp.content_length)
+                with target.open("wb") as fh:
+                    async for chunk in resp.content.iter_chunked(65536):
+                        downloaded += len(chunk)
+                        if downloaded > MAX_UI_BUNDLE_BYTES:
+                            raise UiBundleError("BUNDLE_SIZE_INVALID", "UI bundle exceeds size limit", status=413)
+                        fh.write(chunk)
+                        self._state["downloaded_bytes"] = downloaded
+
+    async def _run_download(self, check: dict[str, Any], *, on_conflict: str) -> None:
+        dl_dir = self._manager.bundles_root / ".downloads"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        asset_name = Path(str(check.get("asset_name") or "ui-bundle.zip")).name
+        partial = dl_dir / f"{asset_name}.part"
+        staged = dl_dir / f"staged-{int(time.time())}-{asset_name}"
+        asset_url = str(check.get("asset_url") or "")
+        sha_url = str(check.get("sha256_url") or "")
+        mirrors = self._mirrors()
+        try:
+            expected_sha = ""
+            if sha_url and mirrors is not None:
+                sha_res = await mirrors.fetch_github_url(sha_url, binary=False, max_bytes=4096, resolve=False)
+                if sha_res.ok and isinstance(sha_res.data, str):
+                    expected_sha = _parse_sha256_text(sha_res.data, asset_name)
+
+            def on_progress(done: int, total: int) -> None:
+                self._state["downloaded_bytes"] = done
+                if total:
+                    self._state["total_bytes"] = total
+
+            if mirrors is not None:
+                res = await mirrors.download_to_file(
+                    asset_url,
+                    partial,
+                    max_bytes=MAX_UI_BUNDLE_BYTES,
+                    on_progress=on_progress,
+                    resolve=False,
+                )
+                if not res.ok:
+                    raise RuntimeError(res.error or "Mirror download failed")
+                self._state["mirror_used"] = str(res.mirror_name or "")
+            else:
+                await self._download_direct(asset_url, partial)
+                self._state["mirror_used"] = "GitHub"
+
+            self._state["state"] = "verifying"
+            raw = partial.read_bytes()
+            if expected_sha:
+                actual_sha = hashlib.sha256(raw).hexdigest().lower()
+                if actual_sha != expected_sha:
+                    raise UiBundleError("CHECKSUM_MISMATCH", "Downloaded UI bundle SHA-256 mismatch", status=400)
+
+            partial.replace(staged)
+            try:
+                result = self._manager.install_zip(raw, on_conflict=on_conflict)
+            except UiBundleError as exc:
+                if exc.code == "LOCAL_MODIFICATIONS_DETECTED":
+                    self._state.update(
+                        state="conflict",
+                        needs_conflict_confirm=True,
+                        modification_report=exc.details.get("modification_report"),
+                        staged_path=str(staged),
+                        error="",
+                        updated_at=int(time.time()),
+                    )
+                    return
+                raise
+
+            staged.unlink(missing_ok=True)
+            self._state.update(
+                state="done",
+                installed_id=str(result.get("installed_id") or ""),
+                backup_id=result.get("backup_id"),
+                needs_conflict_confirm=False,
+                staged_path="",
+                error="",
+                updated_at=int(time.time()),
+            )
+        except Exception as exc:
+            logger.warning("Remote UI bundle download/install failed: %s", exc)
+            partial.unlink(missing_ok=True)
+            self._state.update(
+                state="failed",
+                error=str(exc),
+                needs_conflict_confirm=False,
+                updated_at=int(time.time()),
+            )
+
+    def apply_staged(self, *, on_conflict: str = "backup_and_replace") -> dict[str, Any]:
+        staged_raw = str(self._state.get("staged_path") or "")
+        staged = Path(staged_raw) if staged_raw else None
+        if not staged or not staged.is_file():
+            raise UiBundleError("NO_STAGED_BUNDLE", "No staged UI bundle waiting for activation", status=404)
+        payload = staged.read_bytes()
+        result = self._manager.install_zip(payload, on_conflict=on_conflict)
+        staged.unlink(missing_ok=True)
+        self._state.update(
+            state="done",
+            installed_id=str(result.get("installed_id") or ""),
+            backup_id=result.get("backup_id"),
+            needs_conflict_confirm=False,
+            modification_report=None,
+            staged_path="",
+            error="",
+            updated_at=int(time.time()),
+        )
+        return {**result, "download": self.download_status()}

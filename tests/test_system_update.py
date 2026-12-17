@@ -110,3 +110,32 @@ async def test_check_updates_explicit_override_wins_over_channel(monkeypatch):
 
     assert captured["include_prerelease"] is True
     assert result["channel"] == "preview"
+
+
+@pytest.mark.asyncio
+async def test_parse_release_payload_ignores_ui_bundle_tags():
+    import json
+
+    releases = [
+        {
+            "tag_name": "ui-v3.5.0",
+            "name": "Frontend UI Bundle v3.5.0",
+            "draft": False,
+            "prerelease": False,
+            "assets": [{"name": "DiceFrame-ui-v3.5.0.zip", "browser_download_url": "https://example.com/ui.zip", "size": 100}],
+        },
+        {
+            "tag_name": "v1.4.0",
+            "name": "DiceFrame v1.4.0",
+            "draft": False,
+            "prerelease": False,
+            "assets": [],
+        },
+    ]
+    selected_stable = await system._parse_release_payload(json.dumps(releases), include_prerelease=False)
+    selected_preview = await system._parse_release_payload(json.dumps(releases), include_prerelease=True)
+    assert selected_stable["tag_name"] == "v1.4.0"
+    assert selected_preview["tag_name"] == "v1.4.0"
+
+    selected_ui = system._select_ui_release(releases, include_prerelease=False, require_ui_prefix=True)
+    assert selected_ui["tag_name"] == "ui-v3.5.0"

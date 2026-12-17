@@ -1,0 +1,3 @@
+"zh-CN":
+  invalid_json: "请求体必须是有效的 JSON 对象"
+  invalid_request: "请求参数无效"
