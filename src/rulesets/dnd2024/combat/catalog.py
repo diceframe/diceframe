@@ -294,14 +294,8 @@ class Dnd2024CombatCatalog:
                         f"combat weapon ammunition is not a bundled ammunition item: {weapon_id}"
                     )
         spell_catalog = bundle.get("spell_catalog", "srd_spells") or {}
-        spell_entries = [
-            item for item in spell_catalog.get("spells", []) if isinstance(item, dict)
-        ]
+        spell_entries = [item for item in spell_catalog.get("spells", []) if isinstance(item, dict)]
         spell_ids = {str(item.get("id") or "") for item in spell_entries}
-        spell_levels = {
-            str(item.get("id") or ""): int(item.get("level", 0) or 0)
-            for item in spell_entries
-        }
         # S0-HT1：Eldritch Smite 不再被法术化，`spell_effects` 只剩 339 条
         # 目录法术（与 `spell_catalog` 同一集合）。
         for spell_id, effect in effects.items():
@@ -453,12 +447,8 @@ class Dnd2024CombatCatalog:
                 or not 0 < upcast_targets <= 10
             ):
                 raise CombatCatalogError(f"combat spell upcast target count is invalid: {spell_id}")
-            # S0-SP-MB：戏法按角色等级多束与关闭戏法伤害骰缩放的装载期校验
-            # （键已由形状表锁在 0 环 `spell_attack`；值域与互斥在
-            # `spell_scaling.spell_scaling_error`，catalog 只负责抛错）。
-            scaling_error = spell_scaling_error(
-                effect, spell_id, spell_levels.get(spell_id, 0),
-            )
+            # S0-SP-MB：戏法多束与关闭伤害骰缩放（判据与值域在 spell_scaling）。
+            scaling_error = spell_scaling_error(effect, spell_id, spell_entries)
             if scaling_error:
                 raise CombatCatalogError(scaling_error)
             # S0-SP9：法术帧只写**一个**标记（`mark_target_id` 取 `target_ids[0]`）。

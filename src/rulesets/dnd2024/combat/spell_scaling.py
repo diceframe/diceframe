@@ -10,7 +10,7 @@ turns a returned message into ``CombatCatalogError``.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 #: Canonical decimal level thresholds, 2 through 20. A regex instead of
@@ -20,10 +20,19 @@ _LEVEL_THRESHOLD_RE = re.compile(r"(?:[2-9]|1[0-9]|20)")
 
 
 def spell_scaling_error(
-    effect: Mapping[str, Any], spell_id: str, spell_level: int,
+    effect: Mapping[str, Any], spell_id: str, spell_entries: Sequence[Mapping[str, Any]],
 ) -> str | None:
     """Return the refusal message for ``effect``'s scaling keys, or ``None``."""
 
+    if "target_count_by_level" not in effect and "cantrip_damage_scaling" not in effect:
+        return None
+    spell_level = next(
+        (
+            int(item.get("level", 0) or 0) for item in spell_entries
+            if str(item.get("id") or "") == spell_id
+        ),
+        0,
+    )
     upcast_targets = effect.get("upcast_target_count")
     if "target_count_by_level" in effect:
         tiers = effect["target_count_by_level"]
