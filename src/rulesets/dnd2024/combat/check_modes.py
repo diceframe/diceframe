@@ -11,7 +11,7 @@ from ..character.species import sense_rows
 from ..features.feat_parameters import grapple_attack_advantage
 from .flanking import _positions_known, flanking_source
 from .obscurement import SENSE_KINDS
-from .primitives import CombatIntentError, rider_attack_kind
+from .primitives import CombatIntentError, weapon_attack_is_ranged
 from src.rulesets.dnd2024.options import option_values_from_state
 
 
@@ -619,7 +619,7 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                 profile = engine._declared_attack(actor, intent)
                 distance = engine._distance(combat, actor_id, target["actor_id"])
                 target_view = engine._actor_view(instance, combat, target["actor_id"])
-                melee = rider_attack_kind(profile) != "ranged_weapon"
+                melee = not weapon_attack_is_ranged(profile, distance)
                 # 预览与结算必须问同一个函数：夹击在这里算出来，结算走
                 # ``_attack_check_mode``，两处都调 ``flanking_source``。
                 flanking = flanking_source(

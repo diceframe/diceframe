@@ -17,10 +17,10 @@ from ..features.attack_declarations import (
 )
 from .primitives import (
     CombatIntentError,
-    rider_attack_kind,
     save_action_target_size_error,
     size_at_most_step,
     two_handed_weapon_refs,
+    weapon_attack_is_ranged,
     world_minutes,
 )
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
@@ -776,7 +776,7 @@ class CombatValidationAttackMixin:
                     ability=self.attack_ability(actor, weapon),
                     declared_reckless=bool(reckless),
                     spend_luck=bool(intent.get("spend_luck")),
-                    melee=rider_attack_kind(weapon) != "ranged_weapon",
+                    melee=not weapon_attack_is_ranged(weapon, distance),
                 )
                 if any(
                     str(row.get("mode") or "") == "disadvantage"
