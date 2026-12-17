@@ -23,16 +23,20 @@ from .scope import classify
 
 
 def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
-    """Drop reaction activations the field validator would refuse."""
+    """Drop reaction and spell activations the field validator would refuse."""
 
     item = engine.bundle.get("item", str(item_ref or "").removeprefix("item:"))
     if not isinstance(item, dict):
         return False
     try:
-        declaration = validate_activation_declaration(item)
+        declaration = validate_activation_declaration(
+            item, spell_effects=engine.catalog.spell_effects,
+        )
     except ItemActivationError:
         return False
-    return declaration is not None and str(declaration.get("cost") or "") != "reaction"
+    if declaration is None or str(declaration.get("cost") or "") == "reaction":
+        return False
+    return str((declaration.get("effect") or {}).get("mode") or "") != "spell"
 
 
 def _field_targets(engine: Any, instance: Any, combat: dict[str, Any]) -> list[dict[str, Any]]:
