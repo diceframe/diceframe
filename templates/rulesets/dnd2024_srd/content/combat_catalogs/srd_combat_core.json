@@ -79,7 +79,7 @@
     "dissonant_whispers": {"mode": "saving_throw", "save": "wis", "damage": "3d6", "upcast_damage": "1d6", "damage_type": "psychic", "range_kind": "feet", "range": 60, "half_on_success": true},
     "dispel_magic": {"mode": "dispel", "range_kind": "feet", "range": 120, "target_count": 1},
     "revivify": {"mode": "revive", "range_kind": "touch", "range": 5},
-    "magic_missile": {"mode": "automatic_damage", "damage": "3d4+3", "upcast_damage": "1d4+1", "damage_type": "force", "range_kind": "feet", "range": 120},
+    "magic_missile": {"mode": "automatic_damage", "damage": "1d4+1", "damage_type": "force", "range_kind": "feet", "range": 120, "target_count": 3, "upcast_target_count": 1, "repeat_targets": true},
     "thunderwave": {"mode": "area", "shape": "cube", "size_ft": 15, "origin_mode": "face", "range_kind": "self", "range": 15, "upcast_damage": "1d8", "settlements": [{"at": "on_create", "subject": "others", "save": "con", "effect_items": [{"damage": {"dice": "2d8", "type": "thunder", "half_on_success": true, "shared_roll": true}}, {"push": {"feet": 10}}]}]},
     "burning_hands": {"mode": "saving_throw", "save": "dex", "damage": "3d6", "upcast_damage": "1d6", "damage_type": "fire", "range_kind": "self", "range": 15, "half_on_success": true},
     "shatter": {"mode": "area", "shape": "sphere", "size_ft": 10, "range_kind": "feet", "range": 60, "upcast_damage": "1d8", "settlements": [{"at": "on_create", "subject": "all", "save": "con", "effect_items": [{"damage": {"dice": "3d8", "type": "thunder", "half_on_success": true, "shared_roll": true}}]}]},

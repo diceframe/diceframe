@@ -22,15 +22,27 @@ def item_cast_events(
 
     ``settler`` 是提供 ``_spell_events`` 的战斗混入（``spell_resolution``）；
     独立成模块只为 ``spell_resolution.py`` 的体积棘轮，逻辑仍只有这一处。
+
+    物品激活只有一个 ``target_id``，而多发法术（Magic Missile 的三发飞弹）把
+    ``target_ids`` 的条数当发数。声明了 ``repeat_targets`` 的多目标法术由物品
+    施放时，把唯一的 ``target_id`` 重复到基础 ``target_count`` 次——物品按法术
+    自身环阶施放（不升环），所以这里读的就是本次施放的飞弹数；非 ``repeat_targets``
+    的多目标法术仍只指向一个目标。
     """
 
+    spell_id = str(entry["spell"])
+    spell_effect = settler.catalog.spell_effects.get(spell_id) or {}
+    count = int(spell_effect.get("target_count", 1) or 1)
+    target_ids = [target_id]
+    if count > 1 and bool(spell_effect.get("repeat_targets")):
+        target_ids = [target_id] * count
     intent: dict[str, Any] = {
         "type": "cast_spell",
         "actor_id": actor_id,
         # 数据写的是目录条目的裸 id，intent 里的施法者身份是 ``spell:<id>``；
         # 命名空间的补全只在这里发生一次。
-        "spell_ref": f"spell:{entry['spell']}",
-        "target_ids": [target_id],
+        "spell_ref": f"spell:{spell_id}",
+        "target_ids": target_ids,
     }
     declared = entry.get("slot_level")
     if isinstance(declared, int) and not isinstance(declared, bool):

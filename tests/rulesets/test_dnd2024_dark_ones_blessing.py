@@ -714,7 +714,7 @@ def test_automatic_damage_kill_grants_temp_hp() -> None:
     grant(instance, "gm", "spell:magic_missile")
     grant_slot(instance, "gm", 1)
 
-    result = cast(engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"],
+    result = cast(engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"] * 3,
                   rolls=[1, 1, 1])
 
     assert temp_event(result)["amount"] == 5
@@ -729,7 +729,7 @@ def test_automatic_damage_that_does_not_zero_grants_nothing() -> None:
     grant(instance, "gm", "spell:magic_missile")
     grant_slot(instance, "gm", 1)
 
-    result = cast(engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"],
+    result = cast(engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"] * 3,
                   rolls=[4, 4, 4])
 
     assert temp_events(result) == []

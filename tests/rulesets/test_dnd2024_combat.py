@@ -214,7 +214,8 @@ def test_prepared_spell_consumes_slot_and_cannot_trust_client_damage() -> None:
     _start(engine, instance, position=30)
     intent = {
         "intent_id": "spell-1", "type": "cast_spell", "expected_version": 1,
-        "submitted_by": "gm", "actor_id": "player:gm", "target_id": "enemy:goblin-1",
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "target_ids": ["enemy:goblin-1"] * 3,
         "spell_ref": "spell:magic_missile", "slot_level": 1, "damage": 9999,
     }
 
@@ -652,7 +653,8 @@ def test_cantrip_scales_at_level_five_and_spell_can_end_combat() -> None:
     ruleset_runtime.state(victory_instance)["combat"]["enemies"]["goblin-1"]["hp"] = 3
     missile = victory_engine.resolve_intent(victory_instance, {
         "intent_id": "missile-win", "type": "cast_spell", "expected_version": 1,
-        "submitted_by": "gm", "actor_id": "player:gm", "target_id": "enemy:goblin-1",
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "target_ids": ["enemy:goblin-1"] * 3,
         "spell_ref": "spell:magic_missile", "slot_level": 1,
     }, SequenceRng([1, 1, 1]))
     victory_engine.apply_batch(victory_instance, missile["event_batch"])

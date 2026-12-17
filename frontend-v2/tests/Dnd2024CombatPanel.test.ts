@@ -738,6 +738,50 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
+  it('allows repeated targets for magic missile and grows the dart count when upcast', async () => {
+    const data = response('active') as any
+    const goblin = data.gameplay.combat.actors[1]
+    const targets = [
+      ...data.gameplay.combat.actors,
+      { ...goblin, actor_id: 'enemy:goblin-2', name: 'Goblin 2' },
+    ]
+    data.available_actions.push({ type: 'cast_spell', expected_version: 1, actor_id: 'player:gm',
+      targets,
+      spells: [{
+        spell_ref: 'spell:magic_missile', name: 'Magic Missile', level: 1, mode: 'automatic_damage',
+        casting_time: 'Action', available_slot_levels: [1, 2],
+        target_side: 'enemy', target_count: 3, upcast_target_count: 1, repeat_targets: true,
+      }],
+    })
+    mocks.fetch.mockResolvedValue(data)
+    mocks.submit.mockResolvedValue(data)
+    const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
+    await flushPromises()
+    const card = await openTile(wrapper, 'spell')
+    expect(card.findAll('select')[2]!.findAll('option')).toHaveLength(3)
+    await card.findAll('select')[1]!.setValue('2')
+    await flushPromises()
+    expect(card.findAll('select')[2]!.findAll('option')).toHaveLength(4)
+    await card.findAll('select')[1]!.setValue('1')
+    await flushPromises()
+    await card.findAll('select')[2]!.setValue('3')
+    await flushPromises()
+    const dartSelects = card.findAll('select').slice(3)
+    expect(dartSelects).toHaveLength(3)
+    for (const select of dartSelects) {
+      await select.setValue('enemy:goblin-1')
+      await flushPromises()
+    }
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    const sent = mocks.submit.mock.calls[0][1]
+    expect(sent).toMatchObject({ type: 'cast_spell' })
+    expect(sent.target_ids).toEqual(['enemy:goblin-1', 'enemy:goblin-1', 'enemy:goblin-1'])
+    expect(sent).not.toHaveProperty('target_id')
+    wrapper.unmount()
+  })
+
   it('requires and submits a resistance choice', async () => {
     const data = response('active') as any
     data.available_actions.push({ type: 'cast_spell', expected_version: 1, actor_id: 'player:gm',

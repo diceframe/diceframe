@@ -255,8 +255,17 @@ def _event(result: dict, kind: str) -> dict:
     return events[0]
 
 
+def _damages(result: dict) -> list[dict]:
+    return [
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "resource.changed"
+        and event.get("resource") == "hp"
+        and not event.get("healing")
+    ]
+
+
 def test_the_wand_fires_three_darts_with_no_attack_roll() -> None:
-    """3d4+3 一次结算：不掷攻击、不判豁免，一次 ``resource.changed``。"""
+    """三发各 1d4+1 独立结算：不掷攻击、不判豁免，三次 ``resource.changed``。"""
 
     runtime, instance = _party()
     _carry(runtime, instance, "gm", {WAND: 1})
@@ -267,12 +276,13 @@ def test_the_wand_fires_three_darts_with_no_attack_roll() -> None:
     kinds = _kinds(result)
     assert "dnd2024.attack.roll" not in kinds
     assert "dnd2024.save.roll" not in kinds
-    damage = _event(result, "resource.changed")
-    assert damage["damage_type"] == "force"
-    assert damage["rolls"] == [1, 2, 3]
-    assert damage["amount"] == 9  # 1+2+3+3
-    assert damage["delta"] == -9
-    assert damage["target_id"] == "enemy:goblin-1"
+    damages = _damages(result)
+    assert [damage["damage_type"] for damage in damages] == ["force"] * 3
+    assert [damage["rolls"] for damage in damages] == [[1], [2], [3]]
+    assert [damage["amount"] for damage in damages] == [2, 3, 4]
+    assert [damage["delta"] for damage in damages] == [-2, -3, -4]
+    assert [damage["target_id"] for damage in damages] == ["enemy:goblin-1"] * 3
+    assert sum(damage["amount"] for damage in damages) == 9
 
 
 def test_the_activation_emits_the_declared_sequence() -> None:
@@ -289,6 +299,8 @@ def test_the_activation_emits_the_declared_sequence() -> None:
         "dnd2024.item.charge_spent",
         "dnd2024.spell.cast",
         "resource.changed",
+        "resource.changed",
+        "resource.changed",
         "dnd2024.item.activated",
     ]
     cast = _event(result, "dnd2024.spell.cast")
@@ -298,7 +310,7 @@ def test_the_activation_emits_the_declared_sequence() -> None:
     ]
     assert cast["spell_ref"] == "spell:magic_missile"
     assert cast["slot_level"] == 1
-    assert cast["target_ids"] == ["enemy:goblin-1"]
+    assert cast["target_ids"] == ["enemy:goblin-1"] * 3
 
 
 def test_the_cast_is_paid_by_the_charge_not_a_slot() -> None:
@@ -369,7 +381,8 @@ def test_the_wand_may_name_an_enemy_within_range() -> None:
     result = _activate(combat, instance)
 
     assert result["ok"] is True, result
-    assert _event(result, "resource.changed")["target_id"] == "enemy:goblin-1"
+    damages = _damages(result)
+    assert [damage["target_id"] for damage in damages] == ["enemy:goblin-1"] * 3
 
 
 def test_a_target_beyond_the_spells_range_is_refused() -> None:
@@ -547,10 +560,11 @@ def test_the_item_spell_is_halved_by_resistance() -> None:
 
     result = _activate(combat, instance, rng=SequenceRng([1, 2, 3]))
 
-    damage = _event(result, "resource.changed")
-    assert damage["amount"] == 4  # 9 减半（向下取整）
-    assert damage["resisted"] is True
-    assert damage["resistance"] == "resistance_force"
+    damages = _damages(result)
+    # 每发各自减半：2→1、3→1、4→2（向下取整），不是合计 9 再减半。
+    assert [damage["amount"] for damage in damages] == [1, 1, 2]
+    assert all(damage["resisted"] is True for damage in damages)
+    assert all(damage["resistance"] == "resistance_force" for damage in damages)
 
 
 def test_a_long_rest_rolls_the_wand_back_up() -> None:

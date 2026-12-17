@@ -595,10 +595,14 @@ def test_overchannel_validation_matrix(cleric17, wizard13, wizard14, runtime) ->
 
     # Explicit false is a no-op, not a request that still requires Overchannel.
     result = cast(
-        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"] * 3,
         overchannel=False, rolls=[1, 2, 3],
     )
-    assert damage_to(result, "enemy:goblin-1")["amount"] == 9
+    assert [
+        event["amount"] for event in events_of(result)
+        if event["type"] == "resource.changed"
+        and event.get("target_id") == "enemy:goblin-1"
+    ] == [2, 3, 4]
     assert not any(event.get("overchannel_cost") for event in events_of(result))
 
     engine, instance = new_combat(runtime, wizard14)
@@ -692,25 +696,36 @@ def test_overchannel_maximizes_saving_throw_damage(wizard14, runtime) -> None:
 # --- T10: automatic_damage face --------------------------------------------
 
 def test_overchannel_maximizes_automatic_damage(wizard14, runtime) -> None:
-    # magic_missile declares target_count 1, so a single cast cannot cover two
-    # enemies; the multi-target dimension is exercised with two independent casts.
+    # Magic Missile fires three independent darts at 1st level; each dart is a
+    # 1d4+1 damage event maximized on its own, and the two casts still share
+    # the one-overchannel-per-cast counter.
     enemies = [enemy("goblin-1", hp=40), enemy("goblin-2", hp=40)]
     engine, instance = new_combat(runtime, wizard14, enemies=enemies)
     grant(instance, "spell:magic_missile")
 
     first = cast(
-        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"] * 3,
         rolls=[1, 2], overchannel=True,
     )
-    assert damage_to(first, "enemy:goblin-1")["amount"] == 15  # 3d4+3 maximized
-    assert damage_to(first, "enemy:goblin-1")["rolls"] == []
+    first_damages = [
+        event for event in events_of(first)
+        if event["type"] == "resource.changed"
+        and event.get("target_id") == "enemy:goblin-1"
+    ]
+    assert [event["amount"] for event in first_damages] == [5, 5, 5]
+    assert all(event["rolls"] == [] for event in first_damages)
     assert not any(event.get("overchannel_cost") for event in events_of(first))
 
     second = cast(
-        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-2"],
+        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-2"] * 3,
         rolls=[3, 4], overchannel=True,
     )
-    assert damage_to(second, "enemy:goblin-2")["amount"] == 15
+    second_damages = [
+        event for event in events_of(second)
+        if event["type"] == "resource.changed"
+        and event.get("target_id") == "enemy:goblin-2"
+    ]
+    assert [event["amount"] for event in second_damages] == [5, 5, 5]
     assert overchannel_cost(second)["amount"] == 7  # 第二次：2d12
     enemies_state = ruleset_runtime.state(instance)["combat"]["enemies"]
     assert enemies_state["goblin-1"]["hp"] == 25
@@ -761,7 +776,7 @@ def test_overchannel_cost_lands_before_victory(wizard14, runtime) -> None:
     prime_overchannel(instance)
     before = int(canonical(instance)["resources"]["hp"])
     result = cast(
-        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"] * 3,
         rolls=[3, 4], overchannel=True,
     )
     events = events_of(result)
