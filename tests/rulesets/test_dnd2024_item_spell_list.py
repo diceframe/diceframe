@@ -30,6 +30,7 @@ from tests.rulesets.test_dnd2024_item_embedded_spell import (
     _canonical,
     _carry,
     _charge,
+    _damages,
     _event,
     _in_combat,
     _instance_key,
@@ -163,10 +164,11 @@ def test_the_declared_slot_level_reaches_the_settlement() -> None:
 
     assert result["ok"] is True, result
     assert _event(result, "dnd2024.spell.cast")["slot_level"] == 3
-    damage = _event(result, "resource.changed")
-    # 三环：5 发飞弹，每发 1d4+1。
-    assert damage["rolls"] == [1, 2, 2, 2, 3]
-    assert damage["amount"] == 15
+    # 三环：5 发飞弹，每发独立 1d4+1 事件（S0-SP-MM 逐发结算）。
+    damages = _damages(result)
+    assert [event["rolls"] for event in damages] == [[1], [2], [2], [2], [3]]
+    assert [event["amount"] for event in damages] == [2, 3, 3, 3, 4]
+    assert sum(event["amount"] for event in damages) == 15
 
 
 def test_an_at_will_spell_spends_no_charge() -> None:
