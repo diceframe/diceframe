@@ -502,8 +502,10 @@ def combine_sources(levels: Iterable[str]) -> str:
 
 
 #: Senses that change the answer, and how.  ``darkvision`` downgrades
-#: *nonmagical* obscurement by one rung; the others ignore it entirely because
-#: they do not use sight at all (Blindsight) or see through its causes (Truesight).
+#: *nonmagical* obscurement by one rung; ``blindsight`` ignores it entirely
+#: (it does not use sight); ``truesight`` sees through every cause; and
+#: ``devils_sight`` peels off Dim Light / Darkness and keeps only the cell's
+#: ``non_dark_level`` (fog and map marks still stop it).
 SENSE_KINDS = ("darkvision", "blindsight", "truesight", "devils_sight")
 
 

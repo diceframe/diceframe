@@ -28,9 +28,11 @@ __all__ = [
     "validate_species_declarations",
 ]
 
-#: 感官的封闭取值，与 ``combat.obscurement.SENSE_KINDS`` 同一集合。这里是
-#: 内容侧的受理口，那里是战斗侧的消费口；物种数据不许反向依赖战斗模块，
-#: 两者一致由测试盯着（``test_the_species_vocabulary_is_the_combat_vocabulary``）。
+#: 感官的封闭取值，是 ``combat.obscurement.SENSE_KINDS`` 里物种可声明的
+#: 那一部分：``devils_sight`` 只能由特性参数 ``devils_sight_range_ft`` 授予，
+#: 物种不能写。这里是内容侧的受理口，那里是战斗侧的消费口；物种数据不许反向
+#: 依赖战斗模块，两者的包含关系由测试盯着
+#: （``test_the_species_vocabulary_is_the_combat_vocabulary``）。
 SENSE_CODES = ("darkvision", "blindsight", "truesight")
 
 #: 物种实体允许出现的字段（闭合集合）。新增字段必须同时改这里：拼错的
