@@ -155,8 +155,18 @@ def test_gap_town_tree_is_exempt_from_size_and_emoji(v3_src: Path) -> None:
 
 
 def test_gap_message_dictionary_is_exempt(v3_src: Path) -> None:
-    _write(v3_src, "lib/v3Messages.ts", lines=audit_v3.MAX_NEW_FILE_LINES + 100)
+    """``i18n/**`` hosts standalone 5-locale catalogs and is exempt from size/emoji checks (§一.3, §四)."""
+    _write(v3_src, "i18n/index.ts", lines=audit_v3.MAX_NEW_FILE_LINES + 100)
     assert audit_v3.audit() == []
+
+
+def test_repo_passes_v3_locales_audit() -> None:
+    """Standalone 5-locale JSON catalogs pass parity and static t('...') key checks."""
+    import scripts.audit_v3_locales as audit_v3_locales
+
+    violations, checked = audit_v3_locales.audit()
+    assert violations == [], "frontend-v3 locales audit failed:\n" + "\n".join(violations)
+    assert checked > 0
 
 
 def test_gap_emoji_outside_checked_range_passes(v3_src: Path) -> None:
