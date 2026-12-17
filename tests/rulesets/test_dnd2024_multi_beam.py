@@ -258,7 +258,10 @@ def test_zero_level_tiers_ignore_the_slot_level_and_repeat_flag(bundle) -> None:
 def test_base_target_count_semantics_are_unchanged(bundle) -> None:
     effects = Dnd2024CombatCatalog.from_bundle(bundle).spell_effects
     assert spell_target_limit(effects["bless"], {"level": 1}, 1) == 3
-    assert spell_target_limit(effects["magic_missile"], {"level": 1}, 1) == 1
+    # S0-SP-MM turned Magic Missile into three darts; a spell without a
+    # `target_count` (Color Spray) still defaults to one target.
+    assert spell_target_limit(effects["magic_missile"], {"level": 1}, 1) == 3
+    assert spell_target_limit(effects["color_spray"], {"level": 1}, 1) == 1
     assert spell_target_limit(effects["longstrider"], {"level": 1}, 2) == 2
 
 
