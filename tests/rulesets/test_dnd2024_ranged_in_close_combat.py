@@ -8,6 +8,8 @@ cancellation still has exactly one implementation.
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 
 from src.engine.modules import ruleset_runtime
@@ -18,6 +20,7 @@ from src.rulesets.dnd2024.combat.check_modes import (
     spell_attack_is_ranged,
 )
 
+from dnd2024_monk_common import SequenceRng
 from test_dnd2024_flanking import _attack, _check, _codes, _goblin, _instance
 from test_dnd2024_metamagic import _cast, _sorcerer
 from test_dnd2024_obscurement_levels import _zone
@@ -297,3 +300,115 @@ def test_an_ally_within_five_feet_does_not_trigger() -> None:
     assert combat["positions"]["player:gm"] == 0
     assert combat["positions"]["companion:mira"] == 0
     assert SOURCE not in _codes_of(_mode(engine, instance))
+
+
+# ---------------------------------------------------------------------------
+# 10: weapon forms -- stat-block bows, dual-form weapons, thrown melee weapons
+# ---------------------------------------------------------------------------
+
+def _enemy_attack(
+    engine, instance, attack_id: str, *, rolls: list[int],
+    target_id: str = "player:gm",
+) -> dict:
+    """Advance to the goblin's turn and resolve one of its attack profiles."""
+
+    combat = _combat(instance)
+    while combat["initiative"][combat["turn_index"]] != "enemy:goblin-1":
+        current = combat["initiative"][combat["turn_index"]]
+        version = ruleset_runtime.state(instance)["version"]
+        ended = engine.resolve_intent(instance, {
+            "intent_id": f"end-{version}-{current}", "type": "end_turn",
+            "expected_version": version, "submitted_by": "gm", "actor_id": current,
+        }, SequenceRng([]))
+        assert ended["ok"] is True, ended
+        assert engine.apply_batch(instance, ended["event_batch"])["applied"] is True
+        combat = _combat(instance)
+    version = ruleset_runtime.state(instance)["version"]
+    batch = engine.resolve_intent(instance, {
+        "intent_id": f"enemy-attack-{version}", "type": "attack",
+        "expected_version": version, "submitted_by": "gm",
+        "actor_id": "enemy:goblin-1", "target_id": target_id,
+        "attack_id": attack_id,
+    }, SequenceRng(list(rolls)))
+    assert batch["ok"] is True, batch
+    return next(
+        event for event in batch["event_batch"]["events"]
+        if event.get("type") == "check.resolved" and event.get("kind") == "attack"
+    )
+
+
+def test_a_stat_block_ranged_attack_without_the_ranged_flag_still_triggers() -> None:
+    """Monster bows/crossbows store range/long_range and no ``ranged`` key."""
+
+    goblin = _goblin("goblin-1", position=5)
+    goblin["attacks"].append({
+        "id": "shortbow-0", "name": "Shortbow", "attack_bonus": 4,
+        "damage": "1d6+2", "range": 80, "long_range": 320,
+    })
+    _, engine, instance = _instance(equipment=("item:longbow",), enemies=[goblin])
+    check = _enemy_attack(engine, instance, "shortbow-0", rolls=[10, 3, 5, 5, 5, 5])
+    assert check["advantage_mode"] == "disadvantage"
+    assert SOURCE in _codes(check)
+    assert check["rolls"] == [10, 3]
+
+
+def test_dual_form_stat_block_weapon_is_melee_in_reach_and_ranged_beyond() -> None:
+    """``range`` is the reach; ``ranged`` is the thrown form past that reach."""
+
+    spear = {
+        "id": "spear-0", "name": "Spear", "attack_bonus": 3, "damage": "1d6+1",
+        "range": 5, "long_range": 60, "ranged": {"range": 20, "long_range": 60},
+    }
+    goblin = _goblin("goblin-1", position=5)
+    goblin["attacks"] = [spear]
+    _, engine, instance = _instance(equipment=("item:longbow",), enemies=[goblin])
+    in_reach = _enemy_attack(engine, instance, "spear-0", rolls=[10, 5, 5, 5, 5, 5])
+    assert in_reach["advantage_mode"] == ""
+    assert SOURCE not in _codes(in_reach)
+    assert in_reach["rolls"] == [10]
+
+    goblin = _goblin("goblin-1", position=15)
+    goblin["attacks"] = [deepcopy(spear)]
+    _, engine, instance = _instance(equipment=("item:longbow",), enemies=[goblin])
+    _combat(instance)["positions"]["companion:mira"] = 15
+    beyond_reach = _enemy_attack(engine, instance, "spear-0", rolls=[10, 3, 5, 5, 5, 5])
+    assert beyond_reach["advantage_mode"] == "disadvantage"
+    assert SOURCE in _codes(beyond_reach)
+    assert beyond_reach["rolls"] == [10, 3]
+
+
+def test_a_thrown_melee_weapon_is_ranged_beyond_reach_and_melee_in_hand() -> None:
+    """A javelin thrown past its 5-foot reach is a ranged attack."""
+
+    enemies = [_goblin("goblin-1", position=20), _goblin("goblin-2", position=5)]
+    _, engine, instance = _instance(
+        equipment=("item:javelin",), enemies=deepcopy(enemies),
+    )
+    previews = {
+        row["target_id"]: row
+        for row in policy(engine, instance, "gm")["previews"]
+        if str(row.get("weapon_ref") or "").startswith("item:javelin")
+    }
+    assert previews["enemy:goblin-1"]["mode"] == "disadvantage"
+    assert SOURCE in [row["code"] for row in previews["enemy:goblin-1"]["sources"]]
+    assert previews["enemy:goblin-2"]["mode"] == ""
+    assert SOURCE not in [row["code"] for row in previews["enemy:goblin-2"]["sources"]]
+
+    thrown = _check(_attack(
+        engine, instance, rolls=[12, 3, 1], weapon="item:javelin",
+        target_id="enemy:goblin-1",
+    ))
+    assert thrown["advantage_mode"] == "disadvantage"
+    assert SOURCE in _codes(thrown)
+    assert thrown["rolls"] == [12, 3]
+
+    _, melee_engine, melee_instance = _instance(
+        equipment=("item:javelin",), enemies=deepcopy(enemies),
+    )
+    in_hand = _check(_attack(
+        melee_engine, melee_instance, rolls=[12, 3, 1], weapon="item:javelin",
+        target_id="enemy:goblin-2",
+    ))
+    assert in_hand["advantage_mode"] == ""
+    assert SOURCE not in _codes(in_hand)
+    assert in_hand["rolls"] == [12]
