@@ -229,7 +229,8 @@ class CombatHitTriggersMixin:
         ) -> Any: ...
         def _stamp_persistent_effect(
             self, instance: Any, applied: Any, entry: Any, target: Any,
-            duration_code: str, slot_level: int, spell_level: int,
+            duration_code: str, slot_level: int, spell_level: int, *,
+            caster: dict[str, Any] | None = None,
         ) -> None: ...
         def _smite_of_protection_events(
             self, actor: dict[str, Any], spell_ref: str,
@@ -721,7 +722,7 @@ class CombatHitTriggersMixin:
                         instance, rendered,
                         self.catalog.effects.get(str(rendered["condition"])) or {},
                         target, str(rendered.get("duration") or ""), slot,
-                        int(spell["level"]),
+                        int(spell["level"]), caster=actor,
                     )
         return events
 

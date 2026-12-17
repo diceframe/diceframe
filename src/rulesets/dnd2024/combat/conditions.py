@@ -308,6 +308,24 @@ class CombatConditionsMixin:
                 "owner": "item",
                 "source_actor_id": target_id,
             }
+        # 携带中的状态自己声明的免疫（Heroism 的 "immune to the Frightened
+        # condition"）：与物品同属"这条状态带着就生效"，不需要解析角色卡，
+        # 所以排在职业特性之前。声明的消费方在目录，读法只有一个——看携带者
+        # 的条件集合里有没有哪条目录条目把 `wanted` 写进 `immune_conditions`。
+        for code, meta in (target.get("conditions") or {}).items():
+            entry = self.catalog.conditions.get(str(code)) or {}
+            declared = entry.get("immune_conditions")
+            if not isinstance(declared, list) or wanted not in declared:
+                continue
+            granted_by = (
+                str(meta.get("source_actor_id") or "")
+                if isinstance(meta, dict) else ""
+            )
+            return {
+                "feature_id": str(code),
+                "owner": "condition",
+                "source_actor_id": granted_by or target_id,
+            }
         character = self._feature_character(target)
         if not character:
             return None

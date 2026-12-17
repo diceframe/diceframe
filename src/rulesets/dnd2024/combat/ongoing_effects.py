@@ -27,6 +27,7 @@ from ..features.resources import long_effect_active, resource_state
 from .action_adapter import (
     formula_node_from_dice_formula,
     roll_damage_node,
+    spell_ability_modifier,
     spell_formula_node,
 )
 from .effect_items import (
@@ -118,6 +119,7 @@ def _duration_minutes(duration_code: str) -> int:
 def stamp_persistent_effect(
     applied: dict[str, Any], entry: dict[str, Any], target: dict[str, Any],
     duration_code: str, slot_level: int, *, now_minute: int, spell_level: int,
+    caster: dict[str, Any] | None = None,
 ) -> None:
     """Put a spell-made state's *facts* on the instance being applied.
 
@@ -131,7 +133,9 @@ def stamp_persistent_effect(
       replaces the base AC, the second floors the final AC;
     * ``tick`` -- the dice, the spell level and the slot level are known at
       cast time; the handler that runs at the holder's turn end should not
-      have to guess which level the spell was cast at;
+      have to guess which level the spell was cast at. A **temp HP** tick
+      (Heroism) bakes the caster's spellcasting ability modifier for the same
+      reason: ``caster`` is the one thing the turn boundary cannot look up;
     * ``expires_at_minute`` -- an hour-long buff ends on the world clock,
       not on a turn counter. Without this it has no ending at all (GAP-59);
     * ``bright_light_radius`` (S0-SP9) -- the declaration's own scale, copied
@@ -177,16 +181,31 @@ def stamp_persistent_effect(
             )
         existing = (target.get("conditions") or {}).get(str(applied["condition"]))
         pending = list(existing.get("ticks") or []) if isinstance(existing, dict) else []
-        row = {
-            "at": str(tick.get("at") or ""),
-            "damage": str(tick.get("damage") or ""),
-            "damage_type": str(tick.get("damage_type") or ""),
-            "upcast_damage": str(tick.get("upcast_damage") or ""),
-            "slot_level": int(slot_level),
-            # 法术环阶与槽位环阶分开记：升环用槽位，戏法判定只看法术本身。
-            "spell_level": int(spell_level),
-            "source_actor_id": str(applied.get("source_actor_id") or ""),
-        }
+        edge = str(tick.get("at") or "")
+        if tick.get("temp_hp") is not None:
+            # 回合边界上授予临时生命值（Heroism）：量是"施法者的施法属性调整
+            # 值"，那是盖章当刻施法者的事实——读实例的那一侧手里只有受害者的
+            # 视图，没有施法者可查。目录已经把值域关成 `spell_ability`。
+            if str(tick.get("temp_hp") or "") != "spell_ability" or caster is None:
+                raise CombatIntentError(
+                    "a temp HP tick needs its caster's spellcasting ability"
+                )
+            row = {
+                "at": edge,
+                "temp_hp": spell_ability_modifier(caster),
+                "source_actor_id": str(applied.get("source_actor_id") or ""),
+            }
+        else:
+            row = {
+                "at": edge,
+                "damage": str(tick.get("damage") or ""),
+                "damage_type": str(tick.get("damage_type") or ""),
+                "upcast_damage": str(tick.get("upcast_damage") or ""),
+                "slot_level": int(slot_level),
+                # 法术环阶与槽位环阶分开记：升环用槽位，戏法判定只看法术本身。
+                "spell_level": int(spell_level),
+                "source_actor_id": str(applied.get("source_actor_id") or ""),
+            }
         if tick.get("persist"):
             # S0-SP8：付完这一次之后条件还留不留。只在为真时写：`acid_arrow`
             # 的 tick 行因此仍是七个键，存档形状与行为都不变（缺键 = 付完即删）。
@@ -197,7 +216,6 @@ def stamp_persistent_effect(
             # 所以同一时点上重掷只刷新（行被替换，`turns_remaining` 与槽位由
             # 新事件整条覆盖），不叠层。`acid_arrow` 的行没有 `persist`，
             # 两发酸液仍然各付各的：那才是凭据该有的样子。
-            edge = str(tick.get("at") or "")
             pending = [
                 kept for kept in pending
                 if not (
@@ -527,7 +545,7 @@ class CombatOngoingEffectsMixin:
     def _stamp_persistent_effect(
         self, instance: Any, applied: dict[str, Any], entry: dict[str, Any],
         target: dict[str, Any], duration_code: str, slot_level: int,
-        spell_level: int,
+        spell_level: int, *, caster: dict[str, Any] | None = None,
     ) -> None:
         """The combat cast's stamp: the same facts, against this world clock."""
 
@@ -535,6 +553,7 @@ class CombatOngoingEffectsMixin:
             applied, entry, target, duration_code, slot_level,
             now_minute=self._logical_minutes(instance),
             spell_level=spell_level,
+            caster=caster,
         )
 
     def _superior_defense_expiry_events(
@@ -596,11 +615,15 @@ class CombatOngoingEffectsMixin:
         Acid Arrow is the carrier for ``holder_turn_end``: "2d4 Acid damage at
         the end of its next turn".  Searing Smite is the carrier for
         ``holder_turn_start``: "at the start of each of its turns, the target
-        takes 1d6 Fire damage".  The state was written when the spell landed;
-        this is where it pays out.  Rolling happens **here**, not in the
-        reducer's expiry sweep: that layer has no rng, and it removes
-        conditions by silent ``pop`` (GAP-60), so a damage roll there would be
-        both non-deterministic and unlogged.
+        takes 1d6 Fire damage".  Heroism is the carrier for a *grant* at the
+        same edge: "gains Temporary Hit Points equal to your spellcasting
+        ability modifier at the start of each of its turns" -- its row says
+        ``temp_hp`` instead of dice, and pays a temp HP grant rather than
+        damage (the amount was baked at cast time).  The state was written
+        when the spell landed; this is where it pays out.  Rolling happens
+        **here**, not in the reducer's expiry sweep: that layer has no rng,
+        and it removes conditions by silent ``pop`` (GAP-60), so a damage roll
+        there would be both non-deterministic and unlogged.
 
         ``at`` selects the edge, and a row whose ``at`` differs is skipped --
         two rows on one condition (a start tick and an end tick) must not both
@@ -655,6 +678,25 @@ class CombatOngoingEffectsMixin:
                     continue
                 paid = True
                 keep = keep or bool(row.get("persist"))
+                grant = row.get("temp_hp")
+                if grant is not None:
+                    # 这一行是"回合边界给临时生命值"（Heroism），不是伤害：量已经
+                    # 在盖章时烤成整数（施法者的施法属性调整值），这里没有骰可掷。
+                    # 0 点不产生事件，但这一行照样算"已付款"——重复豁免与条件
+                    # 寿命照旧由 persist / 时长决定。
+                    if (
+                        isinstance(grant, bool)
+                        or not isinstance(grant, int)
+                        or grant <= 0
+                    ):
+                        continue
+                    events.append({
+                        "type": "resource.changed", "resource": "temp_hp",
+                        "target_id": actor_id,
+                        "source_actor_id": str(row.get("source_actor_id") or ""),
+                        "delta": grant, "amount": grant,
+                    })
+                    continue
                 spell_level = row.get("spell_level")
                 if (
                     isinstance(spell_level, bool)
