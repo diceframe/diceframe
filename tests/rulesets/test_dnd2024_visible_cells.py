@@ -83,11 +83,13 @@ def _combat(
     zones: dict[str, dict[str, Any]] | None = None,
     positions: dict[str, dict[str, Any]] | None = None,
     doors: dict[str, str] | None = None,
+    ambient: str | None = "dark",
 ) -> dict[str, Any]:
     board = spatial.normalize_board({
         "id": "scene:vision", "width": width, "height": height,
         "cell_size": cell_size, "walls": list(walls), "lights": list(lights),
         **({"terrain": terrain} if terrain is not None else {}),
+        **({"ambient": ambient} if ambient is not None else {}),
     })
     combat: dict[str, Any] = {
         "position_mode": "grid", "board": board,

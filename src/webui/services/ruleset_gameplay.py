@@ -29,6 +29,7 @@ from src.engine.staged_transaction import fork_domain_state
 from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import PLACEABLE_UPDATE, TacticalSceneOpError
+from src.webui.scene_board import scene_ambient, scene_lights
 from src.webui.services.tactical_scene_ops import Broadcast, _broadcast_projection
 from src.engine.action_gate import (
     GateRequest, ROUND_PROCESSING, SOURCE_INTENT, STRUCTURED_INTENT_POLICY,
@@ -600,50 +601,6 @@ def _int_cells(raw: Any) -> list[list[int]]:
     return cells
 
 
-def _scene_lights(document: dict[str, Any], cell_px: int) -> list[dict[str, Any]]:
-    """The lights a board carries, in cells and feet.
-
-    Two lights are dropped rather than projected, both because the board is a
-    rules snapshot and not a picture of the editor:
-
-    * ``hidden`` -- the GM has staged the light and not revealed it.  The board
-      is frozen at ``combat.start``, so revealing it later could not reach this
-      fight anyway; letting it light cells now would reveal it early.
-    * zero radius on both rings -- a light that lights nothing is not a fact.
-
-    Radii stay in feet, exactly as the scene holds them.  Positions become
-    cells and keep their fraction: a lamp on a cell boundary is on that
-    boundary, and rounding it would move every distance measured from it.
-    """
-
-    lights: list[dict[str, Any]] = []
-    for key, light in (document["placeables"].get("lights") or {}).items():
-        if light.get("hidden"):
-            continue
-        radius = light.get("radius") or {}
-        bright = float(radius.get("bright") or 0.0)
-        dim = float(radius.get("dim") or 0.0)
-        if bright <= 0.0 and dim <= 0.0:
-            continue
-        anchor = light["position"]
-        raw_angle = light.get("angle")
-        lights.append({
-            "id": str(light.get("canonical_id") or key),
-            "x": float(anchor["x"]) / cell_px,
-            "y": float(anchor["y"]) / cell_px,
-            "bright_radius": bright,
-            "dim_radius": dim,
-            # Kept as a fact even though nothing reads it yet: a bullseye
-            # lantern is not a circle, and dropping the angle here would make
-            # that unanswerable where it matters (S0-GEO10).  Only a missing
-            # angle means a full circle -- an explicit 0 is a direction too.
-            "angle": 360.0 if raw_angle is None else float(raw_angle),
-            "provides_vision": bool(light.get("provides_vision")),
-            "blocked_by_walls": bool(light.get("blocked_by_walls")),
-        })
-    return lights
-
-
 def _scene_grid_start(
     instance: Any,
     runtime: Any | None = None,
@@ -738,9 +695,10 @@ def _scene_grid_start(
         # Only a scene that marks ground carries a terrain block; absence is
         # "this map has none", which is every board that predates it.
         **({"terrain": terrain} if terrain else {}),
-        # Lamps travel with the walls: both are scene facts frozen here, and
-        # both are needed by a replay that has no scene to read (S0-GEO9).
-        "lights": _scene_lights(document, cell_px),
+        # The scene's baseline light and its lamps travel with the walls: all
+        # are scene facts frozen here for a replay that has no scene to read.
+        "ambient": scene_ambient(document),
+        "lights": scene_lights(document, cell_px),
         # The revision captured here is the write-back fence: if the scene
         # moves under the combat, the final positions are not written back.
         "scene_revision": tactical_scene.revision(instance),

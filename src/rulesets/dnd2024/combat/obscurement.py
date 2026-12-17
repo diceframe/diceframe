@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from .board_terrain import board_cell_obscurement, footprint_cells
+from .light import board_ambient, brightest_tier, lit_cells
 from .spatial import (
     SpatialError,
     area_geometry,
@@ -237,6 +239,65 @@ def zone_contains_cell(
     return area_intersects_position(
         _grid_board(combat), _zone_area(zone), position,
     )
+
+
+def cell_obscurement(
+    combat: Mapping[str, Any],
+    cell: tuple[int, int],
+    *,
+    footprint: Mapping[str, Any] | None = None,
+    lit: Mapping[tuple[int, int], str] | None = None,
+) -> tuple[str, bool, list[str]]:
+    """``(level, magical, sources)`` for one body standing at ``cell``.
+
+    S0-GEO12.  The one place a cell's obscurement is assembled: the board's
+    ambient tier brightened by lamps (through ``light_obscurement``), every
+    ``grid_2d`` zone covering the body, and the map's own marked cells.  Both
+    ``vision.visible_cells`` and ``environment.query_obscurement_row`` read
+    this, so light, zones and terrain cannot mean two things.  Obscurement is a
+    ladder, never a sum: the worst source wins.
+
+    ``lit`` accepts a precomputed ``light.lit_cells`` mapping so the caller
+    that walks every cell of a board pays for the lamps once.  ``magical``
+    follows the existing exit: any covering magical zone makes the obscurement
+    magical for the darkvision question.
+    """
+
+    board = combat.get("board")
+    if not isinstance(board, Mapping):
+        board = {}
+    cells = list(footprint_cells(cell, footprint)) if footprint else [cell]
+    ambient = board_ambient(board)
+    lamps = lit_cells(combat) if lit is None else lit
+    levels: list[str] = []
+    sources: list[str] = []
+    for occupied in cells:
+        lamp_tier = lamps.get(occupied)
+        tier = brightest_tier(ambient, lamp_tier)
+        level = light_obscurement(tier)
+        if level == "none":
+            continue
+        levels.append(level)
+        source = "light" if lamp_tier == tier and lamp_tier != ambient else "ambient"
+        if source not in sources:
+            sources.append(source)
+    magical = False
+    for zone_id, zone in sorted((combat.get("zones") or {}).items()):
+        if not isinstance(zone, Mapping):
+            continue
+        if zone_projection(zone) != GRID_PROJECTION:
+            continue
+        if not any(zone_contains_cell(combat, zone, occupied) for occupied in cells):
+            continue
+        levels.append(str(zone.get("level") or "none"))
+        sources.append(f"zone:{zone_id}")
+        if zone.get("magical"):
+            magical = True
+    mapped = board_cell_obscurement(board, cell, footprint)
+    if mapped != "none":
+        levels.append(mapped)
+        sources.append("board")
+    return best_obscurement(levels), magical, sources
 
 
 def zone_contains(

@@ -17,9 +17,11 @@ so a light sitting on a cell boundary stays on that boundary instead of being
 snapped to a cell and shifting every distance by half a step.
 
 S0-GEO10 reads those facts into per-cell tiers (``lit_cells`` -> ``"bright"``
-or ``"dim"``, observer-free and never written back).  The tier-to-level
-judgement (bright -> none, dim -> lightly, dark -> heavily) still belongs to
-``obscurement`` (GEO12), so this module names tiers and never stores them.
+or ``"dim"``, observer-free and never written back).  S0-GEO12 adds the board's
+``ambient`` tier (projected from the scene once, ``normalize_ambient`` /
+``board_ambient``) and the brightest-of helper the cell assembly uses.  The
+tier-to-level judgement (bright -> none, dim -> lightly, dark -> heavily)
+belongs to ``obscurement``, so this module names tiers and never stores them.
 """
 
 from __future__ import annotations
@@ -137,6 +139,50 @@ def _flag(value: Any, label: str) -> bool:
     return value
 
 
+# ---- ambient + tier vocabulary (S0-GEO12) --------------------------------
+
+#: The three light tiers the rules name, brightest first.  ``lit_cells``
+#: returns only the two a lamp can produce; a cell absent from it sits in the
+#: board's ambient tier.  The tier-to-obscurement mapping stays in
+#: ``obscurement.light_obscurement`` -- this module only names tiers.
+LIGHT_TIERS: tuple[str, ...] = ("bright", "dim", "dark")
+
+_LIGHT_RANK = {"bright": 0, "dim": 1, "dark": 2}
+
+
+def normalize_ambient(raw: Any) -> str | None:
+    """Validate ``board.ambient``; absent is allowed, unknown is refused."""
+
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or raw not in LIGHT_TIERS:
+        _fail("board.ambient must be one of bright, dim, dark")
+    return raw
+
+
+def board_ambient(board: Mapping[str, Any]) -> str:
+    """The board's baseline light tier.  Absence means daylight.
+
+    Boards written before S0-GEO12 carry no ``ambient``; replaying them under
+    darkness would make every old grid fight suddenly heavily obscured, so a
+    missing key is ``"bright"`` -- no light judgement, the exact answer those
+    saves had before light reached the obscurement exit.
+    """
+
+    value = board.get("ambient")
+    return value if value in LIGHT_TIERS else "bright"
+
+
+def brightest_tier(*tiers: str | None) -> str:
+    """The brightest of ``tiers``; ``None`` and unknown values count as dark."""
+
+    best = "dark"
+    for tier in tiers:
+        if tier in _LIGHT_RANK and _LIGHT_RANK[tier] < _LIGHT_RANK[best]:
+            best = tier
+    return best
+
+
 # ---- derived lighting (S0-GEO10) -----------------------------------------
 
 #: Kept below the smallest real distance step (a 1-ft grid is still 0.2 cells):
@@ -157,8 +203,9 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
     and ``board.walls`` -- plus the doors opened during this combat
     (``combat["doors"]``), so a door opened mid-fight lets light through the
     same way it lets a sword through.  ``ambient``, zones and ``provides_vision``
-    are deliberately out of scope: GEO12 owns the one exit that folds light,
-    ambient and obscurement into a level; GEO11 owns what a creature can see.
+    are deliberately out of scope: this function names only what the lamps
+    themselves reach, while ``obscurement.cell_obscurement`` folds ambient and
+    lamps into a level and GEO11 owns what a creature can see.
 
     Geometry rules (each one is a decision, not an accident):
 

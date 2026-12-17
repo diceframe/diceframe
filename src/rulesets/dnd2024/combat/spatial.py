@@ -23,7 +23,7 @@ from typing import Any, Iterable, Mapping
 
 from .diagonal import FLAT, step_extra_cells
 from .board_terrain import normalize_terrain
-from .light import normalize_lights
+from .light import normalize_ambient, normalize_lights
 from .spatial_walls import (
     DOOR_STATES,
     WALL_CHANNELS,
@@ -140,6 +140,7 @@ def normalize_board(raw: Any) -> dict[str, Any]:
             ),
         })
     terrain = normalize_terrain(raw.get("terrain"))
+    ambient = normalize_ambient(raw.get("ambient"))
     return {
         "id": scene_ref,
         "width": width,
@@ -151,6 +152,10 @@ def normalize_board(raw: Any) -> dict[str, Any]:
         # dict would make every board look like it answered "none", which is a
         # different claim from "this board predates the question".
         **({"terrain": terrain} if terrain else {}),
+        # Scene baseline (S0-GEO12): optional like terrain, because a board
+        # with no ambient fact predates the light exit and must replay as it
+        # was answered then.
+        **({"ambient": ambient} if ambient else {}),
         # Scene fact like the walls, frozen at the same moment and for the same
         # reason -- see `combat/light.py`.
         "lights": normalize_lights(raw.get("lights")),
