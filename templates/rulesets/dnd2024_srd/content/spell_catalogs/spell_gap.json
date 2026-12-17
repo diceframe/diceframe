@@ -58,8 +58,7 @@
     "counter": {
       "label": "反制·防护",
       "missing_primitives": [
-        "dispel",
-        "damage_type_resist"
+        "dispel"
       ]
     },
     "trigger": {
@@ -191,7 +190,7 @@
     "glyph_of_warding": "trigger",
     "goodberry": "life",
     "greater_restoration": "counter",
-    "guardian_of_faith": "direct_fill",
+    "guardian_of_faith": "summon",
     "guards_and_wards": "trigger",
     "guidance": "ability_check",
     "gust_of_wind": "zone",
