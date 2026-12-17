@@ -240,7 +240,9 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     #   优势、不能受益于隐形）。
     # + S0-SP10 的三条（long_strider 的速度 +10、divine_favored 的命中附伤、
     #   expeditious_retreat_active 授予的附赠动作 Dash）。
-    assert len(catalog.effects) == 24
+    # + S0-SP-ACC3 的一条（phantasmal_killer_nightmare：回合末再付 4d10 的 tick
+    #   + 攻击劣势 + 能力检定劣势）。
+    assert len(catalog.effects) == 25
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id
