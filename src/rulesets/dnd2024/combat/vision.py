@@ -16,10 +16,11 @@ the order is the rule's priority, not an implementation detail):
    sense sees anything that is not behind Total Cover, and a ``sight`` wall is
    Total Cover.
 2. Magical darkness cannot be pierced by darkvision.  Truesight within range
-   sees through it; blindsight was already answered by step 1 (the shared
-   ``effective_level`` has always put blindsight before the magical check).
-   Devil's Sight is a class feature whose parameters say ``light_model`` and
-   that is not automated yet, so it contributes no sense row today.
+   sees through it, and so does Devil's Sight -- a regular sense row that
+   peels off every Dim Light / Darkness source (magical or not) and leaves
+   the cell's ``non_dark_level`` behind, so fog and map marks still stop it.
+   Blindsight was already answered by step 1 (the shared ``effective_level``
+   has always put blindsight before the magical check).
 3. Each cell reads its own light tier: the board's ``ambient`` baseline
    (GEO12; absent means bright, so pre-GEO12 saves replay as they did)
    brightened by ``light.lit_cells``.  ``cell_obscurement`` combines light,
@@ -114,9 +115,13 @@ def visible_cells(
                 max(abs(anchor_x - (cx + 0.5)), abs(anchor_y - (cy + 0.5)))
                 * cell_size
             ))
-            level, magical, _sources = cell_obscurement(combat, cell, lit=lit)
+            cell_facts = cell_obscurement(combat, cell, lit=lit)
             resolved, _bypass = effective_level(
-                level, magical=magical, senses=senses, distance_ft=distance,
+                cell_facts.level,
+                magical=cell_facts.magical,
+                senses=senses,
+                distance_ft=distance,
+                non_dark_level=cell_facts.non_dark_level,
             )
             if resolved != "heavily":
                 visible.add(cell)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
-from .invocation_effects import free_cast_scope, spell_slot_route
+from .invocation_effects import free_cast_blocked_reason, free_cast_offered, free_cast_scope, spell_slot_route
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
@@ -35,14 +35,14 @@ from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_SPELL_CLASS,
     fly_speed_from,
 )
-from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_caster, spellcasting_projection
+from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
 from . import statblock
 from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
 from .check_modes import marked_target_id, sense_declarations, species_senses
-from .obscurement import affecting_zones, zone_contains
+from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .equipment_view import declared_attack_profile, default_hands, equipment_entries
 from .primitives import (
@@ -167,6 +167,9 @@ class CombatViewMixin:
     """Project canonical combat state into presentation-safe actor views."""
 
     __slots__ = ()
+
+    # Supplied by the engine that composes this mixin.
+    features: Any
 
     def _companion(self, instance: Any, raw_id: str) -> dict[str, Any]:
         """从 DND party companion 权威状态读取一个活跃的 AI 队友。"""
@@ -1008,7 +1011,7 @@ class CombatViewMixin:
                 reason = "requires_melee_hit"
             elif ref not in available:
                 cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
-                reason = "action_spent" if not slot_available(economy, cost) else "slot_already_spent" if economy.get("slot_spell_cast") else "no_spell_slot"
+                reason = "action_spent" if not slot_available(economy, cost) else "slot_already_spent" if economy.get("slot_spell_cast") else free_cast_blocked_reason(self.features, self._feature_character(actor), actor, ref, int(spell["level"]), actor_light_tier(ruleset_runtime.read_state(instance).get("combat") or {}, str(actor["actor_id"]))) or "no_spell_slot"
             statuses.append({"spell_ref": ref, "name": spell["name"], "blocked_reason": reason})
         return statuses
 
@@ -1336,8 +1339,10 @@ class CombatViewMixin:
                 for level, count in (actor.get("font_slots") or {}).items():
                     if int(count) > 0 and int(level) >= int(spell["level"]):
                         available_slots.append(int(level))
-            if spell["level"] > 0 and free_cast_resource(
-                actor, ref, int(spell["level"]),
+            if spell["level"] > 0 and free_cast_offered(
+                self.features, self._feature_character(actor), actor, ref,
+                int(spell["level"]),
+                actor_light_tier(ruleset_runtime.read_state(instance).get("combat") or {}, str(actor["actor_id"])),
             ):
                 available_slots.insert(0, 0)
             available_slots = sorted(set(available_slots))

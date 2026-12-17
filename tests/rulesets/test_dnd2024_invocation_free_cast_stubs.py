@@ -1,4 +1,4 @@
-"""The eight invocations whose spell body does not exist yet.
+"""The seven invocations whose spell body does not exist yet.
 
 Wiring and refusal are two different decisions, and both are made here.  The
 free-slot row, the level and the "on yourself" restriction are written now, so
@@ -32,7 +32,6 @@ STUBS: dict[str, tuple[int, int, str, bool, str]] = {
     "mask_of_many_faces": (2, 1, "spell:disguise_self", False, "appearance_layer"),
     "master_of_myriad_forms": (5, 2, "spell:alter_self", False, "form_override"),
     "misty_visions": (2, 1, "spell:silent_image", False, "illusion_layer"),
-    "one_with_shadows": (5, 2, "spell:invisibility", True, "light_model"),
     "otherworldly_leap": (2, 1, "spell:jump", True, "movement_pricing"),
     "visions_of_distant_realms": (9, 4, "spell:arcane_eye", False, "sensor_entity"),
     "whispers_of_the_grave": (7, 3, "spell:speak_with_dead", False, "corpse_dialogue"),
@@ -40,7 +39,7 @@ STUBS: dict[str, tuple[int, int, str, bool, str]] = {
 
 #: 原文写了 "on yourself" 的三条。其余五条的法术本身就是 Range: Self，或者
 #: 原文没有把目标限死——多写一个 flag 会把那条规则改成它没有的规则。
-SELF_LIMITED = {"ascendant_step", "one_with_shadows", "otherworldly_leap"}
+SELF_LIMITED = {"ascendant_step", "otherworldly_leap"}
 
 
 @pytest.fixture(scope="module")
@@ -102,7 +101,7 @@ def test_at_the_level_it_becomes_legal_the_only_blocker_is_the_effect() -> None:
     runtime, sheet = invocation_core._sheet(4)
     preview, _ = invocation_core._plan(runtime, sheet, picks=[])
     requirement = invocation_core._pool_requirement(preview)
-    for feature_id in ("ascendant_step", "master_of_myriad_forms", "one_with_shadows"):
+    for feature_id in ("ascendant_step", "master_of_myriad_forms"):
         option = invocation_core._option(requirement, f"feature:{feature_id}")
         assert option["available"] is False
         assert option["unavailable_reasons"] == [
@@ -141,31 +140,19 @@ def test_armor_of_shadows_is_not_dragged_down_by_the_stubs() -> None:
     assert option["available"] is True, option["unavailable_reasons"]
 
 
-def test_one_with_shadows_waits_for_light_not_for_the_spell(
-    runtime: Dnd2024Runtime, resolver: Dnd2024ClassFeatureResolver,
-) -> None:
-    """Invisibility 早有可结算效果；这条卡的是光照，不是法术本体。"""
-
-    effects = Dnd2024CombatCatalog.from_bundle(runtime.load_bundle(LOCALE)).spell_effects
-    assert "invisibility" in effects
-    declared = resolver.catalog.features_by_key[(WARLOCK, "one_with_shadows")]
-    assert declared.parameters["invocation_unautomated_reason"] == "light_model"
-
-
 def test_a_landed_spell_body_forces_the_status_flip(
     runtime: Dnd2024Runtime,
 ) -> None:
     """法术本体一落地，这条就红：把 ``not_automated`` 改成 ``complete`` 再删它。
 
-    这是"无缝接上"的另一半——接线已经在了，唯一会漏的是那个状态位。只查
-    "等法术本体"的那几条：One with Shadows 的法术本来就在，它等的是光照。
+    这是"无缝接上"的另一半——接线已经在了，唯一会漏的是那个状态位。
     """
 
     effects = Dnd2024CombatCatalog.from_bundle(runtime.load_bundle(LOCALE)).spell_effects
     landed = sorted(
         feature_id
-        for feature_id, (_, _, spell_ref, _, reason) in STUBS.items()
-        if reason != "light_model" and spell_ref.removeprefix("spell:") in effects
+        for feature_id, (_, _, spell_ref, _, _reason) in STUBS.items()
+        if spell_ref.removeprefix("spell:") in effects
     )
     assert landed == [], (
         "these spells now have spell effects: "

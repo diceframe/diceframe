@@ -1114,6 +1114,7 @@ def zone_created_event(
         "origin": origin,
         "radius_ft": int(effect.get("radius_ft", 0) or 0),
         "magical": bool(effect.get("magical")),
+        "darkness": bool(effect.get("darkness")),
         "spell_ref": spell_ref,
         "caster_id": actor_id,
         # Terrain expires with the zone; only declared zones carry the key.

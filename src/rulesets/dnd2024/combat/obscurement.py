@@ -19,7 +19,7 @@ pair of booleans flattens that question into something you cannot ask back.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from .board_terrain import board_cell_obscurement, footprint_cells
 from .light import board_ambient, brightest_tier, lit_cells
@@ -27,6 +27,7 @@ from .spatial import (
     SpatialError,
     area_geometry,
     area_intersects_position,
+    is_grid,
     position_of,
 )
 from .primitives import actor_kind, actor_side
@@ -241,14 +242,41 @@ def zone_contains_cell(
     )
 
 
+class CellObscurement(NamedTuple):
+    """One cell's assembled obscurement.
+
+    ``level`` is the answer a plain eye gets; ``non_dark_level`` is the worst
+    source that is *not* Dim Light / Darkness (fog zones and map marks).  The
+    split exists because Devil's Sight sees normally in Dim Light and Darkness
+    -- magical or not -- but not through fog; a single merged ``heavily``
+    could not tell the two apart.
+    """
+
+    level: str
+    magical: bool
+    sources: list[str]
+    non_dark_level: str
+
+
+def zone_is_darkness(zone: Mapping[str, Any]) -> bool:
+    """Whether a zone is *Darkness* rather than a mere heavy obscurement.
+
+    The distinction is data, not a guess from ``magical``: a future magical fog
+    would also be magical and must still stop Devil's Sight.  Missing key is
+    False (fail closed).
+    """
+
+    return bool(zone.get("darkness"))
+
+
 def cell_obscurement(
     combat: Mapping[str, Any],
     cell: tuple[int, int],
     *,
     footprint: Mapping[str, Any] | None = None,
     lit: Mapping[tuple[int, int], str] | None = None,
-) -> tuple[str, bool, list[str]]:
-    """``(level, magical, sources)`` for one body standing at ``cell``.
+) -> CellObscurement:
+    """``(level, magical, sources, non_dark_level)`` for one body at ``cell``.
 
     S0-GEO12.  The one place a cell's obscurement is assembled: the board's
     ambient tier brightened by lamps (through ``light_obscurement``), every
@@ -260,7 +288,9 @@ def cell_obscurement(
     ``lit`` accepts a precomputed ``light.lit_cells`` mapping so the caller
     that walks every cell of a board pays for the lamps once.  ``magical``
     follows the existing exit: any covering magical zone makes the obscurement
-    magical for the darkvision question.
+    magical for the darkvision question.  Light (ambient and lamps) and zones
+    declared with ``darkness`` are Dim Light / Darkness, so they never enter
+    ``non_dark_level``.
     """
 
     board = combat.get("board")
@@ -270,6 +300,7 @@ def cell_obscurement(
     ambient = board_ambient(board)
     lamps = lit_cells(combat) if lit is None else lit
     levels: list[str] = []
+    non_dark: list[str] = []
     sources: list[str] = []
     for occupied in cells:
         lamp_tier = lamps.get(occupied)
@@ -289,15 +320,71 @@ def cell_obscurement(
             continue
         if not any(zone_contains_cell(combat, zone, occupied) for occupied in cells):
             continue
-        levels.append(str(zone.get("level") or "none"))
+        level = str(zone.get("level") or "none")
+        levels.append(level)
+        if not zone_is_darkness(zone):
+            non_dark.append(level)
         sources.append(f"zone:{zone_id}")
         if zone.get("magical"):
             magical = True
     mapped = board_cell_obscurement(board, cell, footprint)
     if mapped != "none":
         levels.append(mapped)
+        non_dark.append(mapped)
         sources.append("board")
-    return best_obscurement(levels), magical, sources
+    return CellObscurement(
+        best_obscurement(levels), magical, sources, best_obscurement(non_dark),
+    )
+
+
+def cell_light_tier(
+    combat: Mapping[str, Any],
+    cell: tuple[int, int],
+    *,
+    lit: Mapping[tuple[int, int], str] | None = None,
+) -> str:
+    """The light tier at one cell: board ambient brightened by any lamp."""
+
+    board = combat.get("board")
+    if not isinstance(board, Mapping):
+        board = {}
+    lamps = lit_cells(combat) if lit is None else lit
+    return brightest_tier(board_ambient(board), lamps.get(cell))
+
+
+def actor_light_tier(combat: Mapping[str, Any], actor_id: str) -> str | None:
+    """The light tier an actor stands in, or ``None`` when the framework has
+    no light fact for them (theater combat, a grid without a seat, or no board).
+
+    One exit for every light precondition (One with Shadows).  A Darkness zone
+    covering any occupied cell counts as Darkness even under bright ambient;
+    fog zones are not light and do not change the tier.  The lamp tier reads
+    the anchor cell, matching ``environment._grid_seat`` and
+    ``cell_obscurement`` -- a multi-cell body spanning bright and dark cells is
+    an approximation recorded in this slice's report.
+    """
+
+    board = combat.get("board")
+    if not actor_id or not isinstance(board, Mapping) or not is_grid(combat):
+        return None
+    try:
+        position = position_of(combat, actor_id)
+    except SpatialError:
+        return None
+    cell = (int(position.get("x") or 0), int(position.get("y") or 0))
+    footprint = position.get("footprint")
+    cells = (
+        list(footprint_cells(cell, footprint))
+        if isinstance(footprint, Mapping) else [cell]
+    )
+    for zone in (combat.get("zones") or {}).values():
+        if not isinstance(zone, Mapping) or not zone_is_darkness(zone):
+            continue
+        if zone_projection(zone) != GRID_PROJECTION:
+            continue
+        if any(zone_contains_cell(combat, zone, occupied) for occupied in cells):
+            return "dark"
+    return cell_light_tier(combat, cell)
 
 
 def zone_contains(
@@ -415,9 +502,11 @@ def combine_sources(levels: Iterable[str]) -> str:
 
 
 #: Senses that change the answer, and how.  ``darkvision`` downgrades
-#: *nonmagical* obscurement by one rung; the others ignore it entirely because
-#: they do not use sight at all (Blindsight) or see through its causes (Truesight).
-SENSE_KINDS = ("darkvision", "blindsight", "truesight")
+#: *nonmagical* obscurement by one rung; ``blindsight`` ignores it entirely
+#: (it does not use sight); ``truesight`` sees through every cause; and
+#: ``devils_sight`` peels off Dim Light / Darkness and keeps only the cell's
+#: ``non_dark_level`` (fog and map marks still stop it).
+SENSE_KINDS = ("darkvision", "blindsight", "truesight", "devils_sight")
 
 
 def sense_map(senses: Any) -> dict[str, int]:
@@ -460,12 +549,18 @@ def sense_map(senses: Any) -> dict[str, int]:
 
 def effective_level(
     level: str, *, magical: bool, senses: Any, distance_ft: int,
+    non_dark_level: str | None = None,
 ) -> tuple[str, str]:
     """``(level, bypass)`` after the observer's senses narrow the answer.
 
     ``bypass`` is the reason recorded on the event/answer so a table can see why
     a creature in heavy fog still fights normally -- silence here would look
     like a bug.
+
+    ``non_dark_level`` is the worst non-Darkness obscurement on the cell
+    (``CellObscurement.non_dark_level``).  Devil's Sight peels off Dim Light
+    and Darkness -- magical darkness included -- and leaves that remainder;
+    ``None`` means the caller did not separate sources, so it grants nothing.
     """
 
     if level == "none":
@@ -477,6 +572,10 @@ def effective_level(
     truesight = owned.get("truesight", 0)
     if truesight and distance_ft <= truesight:
         return "none", "truesight"
+    devils_sight = owned.get("devils_sight", 0)
+    if devils_sight and distance_ft <= devils_sight:
+        if non_dark_level is not None and non_dark_level != level:
+            return non_dark_level, "devils_sight"
     darkvision = owned.get("darkvision", 0)
     if darkvision and distance_ft <= darkvision:
         if magical:

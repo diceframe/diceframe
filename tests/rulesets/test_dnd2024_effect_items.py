@@ -430,6 +430,7 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "mark_find_skills": "mark",
         "target_scope": "scope",
         "level": "zone", "radius_ft": "zone", "magical": "zone",
+        "darkness": "zone",
         "shape": "area", "size_ft": "area", "settlements": "area",
         "origin_mode": "area",
         # 地面的价格是区域自己的事实（它随区域到期而消失），所以归宿是 area
@@ -626,6 +627,7 @@ def test_a_zone_carries_its_own_geometry_and_magicalness() -> None:
     _, items = normalize_spell_effect(EFFECTS["darkness"])
     zone = next(item["zone"] for item in items if "zone" in item)
     assert zone["radius_ft"] == 15 and zone["magical"] is True
+    assert zone["darkness"] is True
 
 
 def test_rounds_belong_to_lifetime_not_to_the_cast() -> None:

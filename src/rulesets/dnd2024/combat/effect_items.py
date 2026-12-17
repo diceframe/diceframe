@@ -68,7 +68,7 @@ MARK_FIELDS = frozenset({
     "retarget_ft", "grants_skills",
 })
 GRANT_FIELDS = frozenset({"resource", "amount"})
-ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical"})
+ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical", "darkness"})
 #: 区域（AoE）：几何子键与 `settlements` 一起回答"这块地是什么形状、谁在里面、
 #: 什么时候挨什么"。**这不是第二个读取者**：结算引擎读的是目录原文
 #: （`catalog._validate_area_effect` 在装载期把关），本载荷只把同一段声明收进
@@ -942,7 +942,7 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "marks_target", "mark_damage", "mark_damage_type", "mark_duration_hours",
     "mark_retarget_range", "mark_find_skills",
     "target_scope",
-    "level", "radius_ft", "magical",
+    "level", "radius_ft", "magical", "darkness",
     # 区域法术：几何与逐次结算。几何键只登记**有据可依**的那些。
     # `length_ft` / `width_ft` 被 `spatial._rotated_shape` 的 line 分支读（线的尺寸
     # 不是 `size_ft`）；`direction_deg` 是 `area_settlement` 建区域时的**默认朝向**
@@ -1125,6 +1125,8 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
             zone["radius_ft"] = int(effect["radius_ft"])
         if "magical" in effect:
             zone["magical"] = bool(effect["magical"])
+        if "darkness" in effect:
+            zone["darkness"] = bool(effect["darkness"])
         items.append(_stamp({"zone": zone}))
     if mode == "dispel":
         # 环阶上限由施放时的 slot 决定，目录里没有这个数——无线索就是无线索，

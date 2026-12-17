@@ -14,6 +14,7 @@ from ..character.primitives import ability_modifier
 from .primitives import slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
 from .environment import wall_cover_row
+from .obscurement import actor_light_tier
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
@@ -435,6 +436,7 @@ class CombatValidationSpellsMixin:
             self.features, self._feature_character(actor), actor, slot_level,
             spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
             target_ids, str(actor["actor_id"]),
+            light_tier=actor_light_tier(combat, str(actor["actor_id"])),
         )
         if refusal:
             raise CombatIntentError(refusal)

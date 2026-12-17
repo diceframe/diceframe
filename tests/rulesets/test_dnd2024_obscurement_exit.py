@@ -385,13 +385,15 @@ def test_cell_obscurement_reports_magical_zones_for_darkvision() -> None:
         positions={PLAYER: _at(0, 0)},
     )
 
-    level, magical, sources = cell_obscurement(
+    parts = cell_obscurement(
         combat, (0, 0), lit=light.lit_cells(combat),
     )
 
-    assert level == "heavily"
-    assert magical is True
-    assert sorted(sources) == ["ambient", "zone:zone:fog"]
+    assert parts.level == "heavily"
+    assert parts.magical is True
+    assert sorted(parts.sources) == ["ambient", "zone:zone:fog"]
+    # 未声明 darkness 的 zone 只按非黑暗遮蔽计（fail closed）。
+    assert parts.non_dark_level == "heavily"
 
 
 # ---------------------------------------------------------------------------

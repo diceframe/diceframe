@@ -108,10 +108,15 @@ def test_each_species_declares_the_darkvision_its_entry_grants() -> None:
 
 
 def test_the_species_vocabulary_is_the_combat_vocabulary() -> None:
-    """Two literals, one set: content may not import battle rules, so a test
-    keeps the spellings from drifting apart."""
+    """Species may declare every combat sense except feature-only ones:
+    content may not import battle rules, so a test keeps the spellings from
+    drifting apart."""
 
-    assert tuple(SENSE_CODES) == tuple(SENSE_KINDS)
+    # devils_sight 是特性感官（Devil's Sight 经参数 devils_sight_range_ft
+    # 声明），不是任何内容侧物种可写的码，所以物种词表仍是三码。
+    assert tuple(SENSE_CODES) == tuple(
+        code for code in SENSE_KINDS if code != "devils_sight"
+    )
 
 
 # ---------------------------------------------------------------------------
