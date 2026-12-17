@@ -1,7 +1,5 @@
 // Pure helpers shared by the combat panel and its encounter-prep section.
 
-// Pure helpers shared by the combat panel and its encounter-prep section.
-
 import type { JsonObject, RulesetActivatableItem } from '@/api/types'
 
 // A wand's `creature` target asks for any creature inside the spell's own range;
