@@ -13,6 +13,7 @@ from src.rulesets.dnd2024.combat.check_modes import policy
 from src.rulesets.dnd2024.combat.primitives import (
     rider_attack_kind,
     thrown_at_range,
+    weapon_attack_is_ranged,
 )
 from src.rulesets.dnd2024.combat.reaction_spells import attack_is_ranged
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
@@ -74,11 +75,45 @@ def test_rider_kind_splits_in_hand_from_thrown() -> None:
     assert rider_attack_kind(JAVELIN) == "melee_weapon"
     assert rider_attack_kind(JAVELIN, 5) == "melee_weapon"
     assert rider_attack_kind(JAVELIN, 30) == "ranged_weapon"
+    assert rider_attack_kind(HYBRID) == "melee_weapon"
     assert rider_attack_kind(HYBRID, 5) == "melee_weapon"
     assert rider_attack_kind(HYBRID, 30) == "ranged_weapon"
     assert rider_attack_kind({"ranged": True, "range": 25}) == "ranged_weapon"
     assert rider_attack_kind({"range": 5}, 30) == "melee_weapon"
+    assert rider_attack_kind({"range": 5, "ranged": {"range": 0}}, 30) == "melee_weapon"
+    assert rider_attack_kind({"range": 80, "long_range": 320}, 5) == "ranged_weapon"
     assert rider_attack_kind({"unarmed": True, "range": 5}, 30) == "unarmed_strike"
+
+
+def test_riders_close_combat_gate_and_reactions_share_one_answer() -> None:
+    """RG2's gate, RG3's rider kind and the reaction window cannot disagree.
+
+    A stat-block bow without a ``ranged`` flag is a ranged weapon in every
+    consumer, a dual-form weapon follows the reach boundary everywhere, and an
+    unknown distance fails closed to the in-hand form except for weapons that
+    are inherently ranged.
+    """
+
+    weapons = [
+        JAVELIN,
+        DAGGER,
+        HYBRID,
+        REACH_HYBRID,
+        {"ranged": True, "range": 5, "thrown_range": 20},
+        {"range": 80, "long_range": 320},
+        {"range": 10, "long_range": 10},
+        {"range": 5, "ranged": {"range": 0}},
+        {"unarmed": True, "range": 50},
+    ]
+    for weapon in weapons:
+        for distance in (None, 5, 10, 20, 30):
+            expected = weapon_attack_is_ranged(weapon, distance)
+            assert attack_is_ranged(weapon, distance) is expected
+            assert (
+                rider_attack_kind(weapon, distance) == "ranged_weapon"
+            ) is expected
+    assert weapon_attack_is_ranged({"range": 80, "long_range": 320}) is True
+    assert weapon_attack_is_ranged(JAVELIN) is False
 
 
 # ---------------------------------------------------------------------------
