@@ -210,3 +210,37 @@ def test_the_primitive_vocabulary_is_closed() -> None:
         used.update(values)
 
     assert used <= set(spell_coverage.GAP_PRIMITIVES)
+
+
+def test_the_gap_ledger_does_not_claim_a_repaid_primitive() -> None:
+    """P5 landed damage-type resistance; the counter bucket still waited on it.
+
+    Every spell in `counter` except `counterspell` (which overrides) inherits
+    the bucket default, so one stale default put `damage_type_resist` on ten
+    spells that never relied on it.
+    """
+
+    ledger = spell_coverage._load_gap()  # noqa: SLF001
+    assert ledger.defaults["counter"] == ("dispel",)
+    counter_spells = [
+        spell_id for spell_id, bucket in ledger.bucket_of.items()
+        if bucket == "counter"
+    ]
+    assert counter_spells
+    assert all(
+        "damage_type_resist" not in ledger.primitives(spell_id)
+        for spell_id in counter_spells
+    )
+
+
+def test_guardian_of_faith_is_not_filed_as_a_direct_fill() -> None:
+    """The spectral guardian occupies a space and has a 60-damage pool.
+
+    Nothing about it is "fill in the numbers": it is a placed, invulnerable
+    entity that damages enemies entering its reach on a turn -- the same shape
+    as Faithful Hound, which already sits in `summon`.
+    """
+
+    ledger = spell_coverage._load_gap()  # noqa: SLF001
+    assert ledger.bucket_of["guardian_of_faith"] == "summon"
+    assert ledger.primitives("guardian_of_faith") == ("summon",)

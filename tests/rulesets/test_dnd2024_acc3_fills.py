@@ -183,6 +183,40 @@ def test_charm_person_refuses_the_same_fiend() -> None:
     assert "charmed" not in enemy_conditions(instance)
 
 
+def test_charm_person_upcasts_to_a_second_humanoid() -> None:
+    """Charm Person upcasts like Charm Monster: one more target per slot above 1.
+
+    Both entries are one line apart in the catalog, but only Charm Monster
+    carried `target_count` + `upcast_target_count`; a 2nd-level Charm Person
+    was refused at validation ("spell requires 1 to 1 unique targets").
+    """
+
+    _runtime, engine, instance = new_combat(
+        enemies=[enemy(), enemy("goblin-2", position=9)],
+    )
+
+    refused = validate(
+        engine, instance, type="cast_spell", actor_id="player:gm",
+        spell_ref="spell:charm_person", slot_level=1,
+        target_ids=["enemy:goblin-1", "enemy:goblin-2"],
+    )
+    assert refused["ok"] is False
+    assert "1 to 1" in refused["error"]
+
+    result = cast(
+        engine, instance, "spell:charm_person", 2,
+        ["enemy:goblin-1", "enemy:goblin-2"], rolls=[1, 1],
+    )
+
+    applied = [
+        event for event in events_of(result)
+        if event["type"] == "condition.applied" and event.get("condition") == "charmed"
+    ]
+    assert len(applied) == 2
+    assert "charmed" in enemy_conditions(instance, "goblin-1")
+    assert "charmed" in enemy_conditions(instance, "goblin-2")
+
+
 def test_charm_monster_upcasts_to_a_second_target() -> None:
     _runtime, engine, instance = new_combat(
         enemies=[fiend(), enemy("goblin-2", position=9, creature_type="undead")],
