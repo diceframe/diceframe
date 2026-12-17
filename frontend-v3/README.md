@@ -1,0 +1,73 @@
+# DiceFrame Frontend V3
+
+现代 Vue 3.5 + TypeScript + Vite 8 + Tailwind CSS v4 + Reka UI + Pinia 前端工作区。
+
+> 多人协作前请先完整阅读正式工程契约：[docs/FRONTEND_V3_COLLABORATION_SPEC.md](../docs/FRONTEND_V3_COLLABORATION_SPEC.md)
+> 架构与热更新规范参考：[docs/ARCHITECTURE_CN.md](../docs/ARCHITECTURE_CN.md) · [docs/adr/0018-frontend-bundle-hot-update.md](../docs/adr/0018-frontend-bundle-hot-update.md)
+
+---
+
+## 快速开始
+
+```bash
+cd frontend-v3
+npm install --legacy-peer-deps
+npm run dev      # 默认 http://127.0.0.1:5179，API 代理至 http://127.0.0.1:18000
+```
+
+> 注：由于 `grid-engine@2.55.1` 声明的 peer 范围滞后于 `phaser@^4.2.1`，安装依赖时请带 `--legacy-peer-deps`。
+
+---
+
+## 常用脚本
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run dev` | 启动 Vite 开发服务器（含 `/api` 与 `/ws` 代理） |
+| `npm run check` | **提 PR 前一键全量门禁**：`typecheck` + `lint` + `test` + `locales:check` + `audit:ui` |
+| `npm run build` | 类型检查并构建生产产物至 `../static-v3/` |
+| `npm run lint` / `npm run lint:fix` | ESLint 9（`eslint-plugin-vue` + `typescript-eslint`）静态检查与自动修复 |
+| `npm run test` / `npm run test:watch` | 运行 Vitest（`happy-dom` + `@vue/test-utils`）单元与组件测试 |
+| `npm run locales:check` | 校验 5 语独立词条（`zh-CN`/`en`/`ja`/`de`/`ru`）完整性与 `t('...')` 引用存在性 |
+| `npm run audit:ui` | 设计系统守卫（禁 Naive UI / 禁无 scoped 样式 / 禁内联双语 / 禁 Emoji / 500 行棘轮） |
+
+---
+
+## 目录架构
+
+```text
+frontend-v3/
+├── eslint.config.js          # ESLint 9 Flat Config (Vue 3 + TS)
+├── vitest.config.ts          # Vitest 测试配置 (happy-dom)
+└── src/
+    ├── api/
+    │   ├── client.ts         # 统一 HTTP/SSE/Peer 请求客户端与鉴权令牌管理
+    │   ├── types.ts          # 核心领域 DTO 类型定义
+    │   ├── endpoints.ts      # 兼容聚合导出入口（9 行 barrel）
+    │   └── modules/          # 按业务域拆分 API（games / catalog / lorebook / characters / config / plugins / system / generation / assistant）
+    ├── components/
+    │   ├── ui/               # 共享无障碍原语（DfModal / DfSwitch / DfPopover / DfTabs 基于 Reka UI，DfButton / DfInput / DfSelect / DfCard / DfPageShell）
+    │   ├── character/        # 唯一共享角色卡表单 CharacterSheetForm.vue
+    │   └── shell/            # 应用外壳 AppShell / CommandPalette / ThemePanelDrawer / UpdatePromptModal
+    ├── composables/          # 可复用逻辑与异步/表单/流式/战术棋盘状态（useAsyncAction / useFormValidation / useGameStream / useGameAudio / useSidebarResize / useTacticalSceneState / useOverviewWorkspace / useLorebookWorkspace）
+    ├── features/             # 高内聚领域模块（rulesets / play-panels / assistant / honors / modules / tactical-scene / content-review / town）
+    ├── i18n/
+    │   ├── index.ts          # 独立 vue-i18n 实例与语言自动检测（零 frontend-v2 源码耦合）
+    │   └── locales/          # 五语 JSON 词条（zh-CN / en / ja / de / ru）
+    ├── pages/                # 路由页面编排（按域分目录，新文件 <= 500 行）
+    ├── router/               # 路由与守卫（懒加载）
+    ├── stores/               # Pinia 全局状态（useGamesStore / useSettingsStore / useToastStore / useUpdateStore）
+    └── styles/               # tokens.css 语义变量 + app.css（禁止在 SFC 写非 scoped 样式）
+```
+
+> 关于静态资源：`vite.config.ts` 的 `publicDir` 复用 `../frontend-v2/public` 以避免在 Git 中重复存放大体积图集与音频；**业务源码与 i18n 已与 `frontend-v2` 完全解耦**。
+
+---
+
+## Vue 3 最佳实践红线
+
+1. **交互原语优先 Reka UI**：弹窗用 `DfModal`、开关用 `DfSwitch`、下拉浮层用 `DfPopover`、标签切换用 `DfTabs`，禁止手写 `window.addEventListener('click')` 关闭弹层。
+2. **双向绑定用 `defineModel()`**：禁止在子组件中直接修改 `props.*`（`vue/no-mutating-props` 为 error）。
+3. **复杂逻辑沉入 `src/composables/`**：页面文件只负责视图编排与事件转发；有副作用（timer / EventSource / listener / Audio）的逻辑必须注册 `onBeforeUnmount` 清理。
+4. **API 按域归位**：通用接口放在 `src/api/modules/<domain>.ts`，领域专属接口放在 `src/features/<domain>/api.ts`。
+5. **词条写入 `src/i18n/locales/*.json`**：新增面向用户文案必须同步补齐 `zh-CN.json`、`en.json`（及社区语言占位）并通过 `npm run locales:check`。

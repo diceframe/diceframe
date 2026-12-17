@@ -1,0 +1,159 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  BookOpen,
+  Brain,
+  FolderKanban,
+  Gamepad2,
+  Globe,
+  Hammer,
+  LayoutGrid,
+  Package,
+  Plus,
+  Puzzle,
+  ScrollText,
+  Search,
+  Settings,
+  Shield,
+  Users,
+} from 'lucide-vue-next'
+import { useAppLocale } from '@/lib/i18n'
+import { useGamesStore } from '@/stores/useGamesStore'
+
+const props = defineProps<{ open: boolean }>()
+const emit = defineEmits<{ close: [] }>()
+
+const router = useRouter()
+const { t } = useAppLocale()
+const gamesStore = useGamesStore()
+
+const query = ref('')
+const activeIdx = ref(0)
+const inputEl = ref<HTMLInputElement | null>(null)
+
+interface PaletteEntry {
+  id: string
+  group: 'nav' | 'games'
+  label: string
+  meta?: string
+  to: string
+  icon: unknown
+}
+
+const entries = computed<PaletteEntry[]>(() => {
+  const nav: PaletteEntry[] = [
+    { id: 'overview', group: 'nav', label: t('navOverview'), to: '/overview', icon: LayoutGrid },
+    { id: 'create', group: 'nav', label: t('createNewGame'), to: '/create', icon: Plus },
+    { id: 'play', group: 'nav', label: t('navPlay'), to: gamesStore.currentGameKey ? `/play?game=${encodeURIComponent(gamesStore.currentGameKey)}` : '/play', icon: Gamepad2 },
+    { id: 'characters', group: 'nav', label: t('characterManagement'), to: '/characters', icon: Users },
+    { id: 'lorebook', group: 'nav', label: t('lorebook'), to: '/lorebook', icon: BookOpen },
+    { id: 'library', group: 'nav', label: t('contentLibrary'), to: '/library', icon: FolderKanban },
+    { id: 'creator', group: 'nav', label: t('creatorStudio'), to: '/creator', icon: Hammer },
+    { id: 'adventures', group: 'nav', label: t('adventuresLibrary'), to: '/adventures', icon: ScrollText },
+    { id: 'modules', group: 'nav', label: t('modulesLibrary'), to: '/modules', icon: Package },
+    { id: 'rules', group: 'nav', label: t('navRules'), to: '/rules', icon: Shield },
+    { id: 'town', group: 'nav', label: t('navTownWorlds'), to: '/town', icon: Globe },
+    { id: 'worlds', group: 'nav', label: t('worldsTitle'), to: '/worlds', icon: Globe },
+    { id: 'memory', group: 'nav', label: t('memoryVault'), to: '/memory', icon: Brain },
+    { id: 'logs', group: 'nav', label: t('gameDialogueLogs'), to: '/logs', icon: ScrollText },
+    { id: 'join', group: 'nav', label: t('joinFriend'), to: '/join', icon: Users },
+    { id: 'peer', group: 'nav', label: t('peerConnectTitle'), to: '/peer', icon: Globe },
+    { id: 'plugins', group: 'nav', label: t('settingsSectionPlugins'), to: '/plugins', icon: Puzzle },
+    { id: 'settings', group: 'nav', label: t('settings'), to: '/settings', icon: Settings },
+  ]
+  const saves: PaletteEntry[] = gamesStore.games.map(g => ({
+    id: `game:${g.game_key}`,
+    group: 'games',
+    label: g.world_name || g.game_key,
+    meta: g.rule_name || g.rule_id || '',
+    to: `/play?game=${encodeURIComponent(g.game_key)}`,
+    icon: Gamepad2,
+  }))
+  const q = query.value.trim().toLowerCase()
+  const all = [...nav, ...saves]
+  if (!q) return all
+  return all.filter(item => `${item.label} ${item.meta || ''}`.toLowerCase().includes(q))
+})
+
+watch(() => props.open, async (open) => {
+  if (!open) return
+  query.value = ''
+  activeIdx.value = 0
+  await nextTick()
+  inputEl.value?.focus()
+})
+
+watch(entries, () => {
+  activeIdx.value = 0
+})
+
+function select(item: PaletteEntry) {
+  emit('close')
+  void router.push(item.to)
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    emit('close')
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    if (entries.value.length) activeIdx.value = (activeIdx.value + 1) % entries.value.length
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    if (entries.value.length) activeIdx.value = (activeIdx.value - 1 + entries.value.length) % entries.value.length
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    const target = entries.value[activeIdx.value]
+    if (target) select(target)
+  }
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/32 dark:bg-black/52"
+      @mousedown.self="emit('close')"
+    >
+      <div
+        class="df-liquid-glass w-full max-w-[560px] rounded-2xl overflow-hidden"
+        @keydown="onKeydown"
+      >
+        <div class="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--border-subtle)]">
+          <Search class="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+          <input
+            ref="inputEl"
+            v-model="query"
+            type="text"
+            :placeholder="`${t('search')}…`"
+            class="flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none border-0"
+          />
+          <kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10.5px] font-mono text-[var(--text-muted)]">ESC</kbd>
+        </div>
+
+        <div class="max-h-[360px] overflow-y-auto p-2 space-y-0.5">
+          <button
+            v-for="(item, idx) in entries"
+            :key="item.id"
+            type="button"
+            class="w-full flex items-center justify-start gap-3 h-9 px-3 rounded-lg text-left text-[13px] transition-colors cursor-pointer"
+            :class="idx === activeIdx
+              ? 'bg-[var(--bg-surface-2)] text-[var(--text-primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'"
+            @mouseenter="activeIdx = idx"
+            @click="select(item)"
+          >
+            <span class="h-6 w-6 rounded-md bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] grid place-items-center shrink-0">
+              <component :is="item.icon" class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+            </span>
+            <span class="flex-1 truncate font-medium">{{ item.label }}</span>
+            <span v-if="item.meta" class="text-[11px] text-[var(--text-muted)] truncate max-w-[140px]">{{ item.meta }}</span>
+          </button>
+          <p v-if="!entries.length" class="py-8 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>

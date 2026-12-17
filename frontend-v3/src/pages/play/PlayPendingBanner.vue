@@ -1,0 +1,252 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import { AlertCircle, Check, Dices, Sparkles, X } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import { gamesApi } from '@/api/endpoints'
+import { errorMessage } from '@/api/client'
+import type { GameDetail } from '@/api/types'
+import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+import { playDeepApi } from '@/features/rulesets/api'
+
+const props = defineProps<{
+  gameKey: string
+  game: GameDetail | null
+}>()
+
+const emit = defineEmits<{ refresh: [] }>()
+const { t } = useAppLocale()
+const toast = useToastStore()
+const busyId = ref('')
+const pushDrafts = reactive<Record<string, string>>({})
+
+const rawGame = computed(() => (props.game || {}) as unknown as Record<string, unknown>)
+
+const pendingLuckChecks = computed<Array<Record<string, unknown>>>(() => {
+  const list = rawGame.value.pending_luck_decisions || rawGame.value.pending_luck_checks || rawGame.value.pending_checks
+  return Array.isArray(list) ? (list as Array<Record<string, unknown>>) : []
+})
+
+const pendingPushChecks = computed<Array<Record<string, unknown>>>(() => {
+  const list = rawGame.value.pending_push_decisions
+  return Array.isArray(list) ? (list as Array<Record<string, unknown>>) : []
+})
+
+const pendingDecisions = computed<Array<Record<string, unknown>>>(() => {
+  const list = rawGame.value.pending_decisions
+  return Array.isArray(list) ? (list as Array<Record<string, unknown>>) : []
+})
+
+const hasAny = computed(() =>
+  pendingLuckChecks.value.length > 0 || pendingPushChecks.value.length > 0 || pendingDecisions.value.length > 0,
+)
+
+function pushObj(chk: Record<string, unknown>): Record<string, unknown> {
+  return (chk.push && typeof chk.push === 'object' ? chk.push : {}) as Record<string, unknown>
+}
+
+async function handleLuck(checkId: string, spend: boolean) {
+  busyId.value = checkId
+  try {
+    await gamesApi.checkLuck(props.gameKey, checkId, spend)
+    emit('refresh')
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function handlePushOp(
+  chk: Record<string, unknown>,
+  operation: 'request' | 'offer' | 'reject' | 'confirm' | 'decline',
+) {
+  const checkId = String(chk.check_id || chk.id || '')
+  if (!checkId) return
+  const p = pushObj(chk)
+  const draft = (pushDrafts[checkId] || '').trim()
+  busyId.value = checkId
+  try {
+    const res = await playDeepApi.pushDecision(props.gameKey, checkId, operation, {
+      run_id: String(p.run_id || rawGame.value.run_id || ''),
+      round_number: Number(p.round ?? rawGame.value.round_number ?? 1),
+      expected_revision: Number(p.revision ?? 0),
+      ...(operation === 'request' || operation === 'reject' ? { reason: draft } : {}),
+      ...(operation === 'offer' ? { consequence: draft } : {}),
+    })
+    if (res?.ok === false) throw new Error(res.error || 'Push failed')
+    pushDrafts[checkId] = ''
+    emit('refresh')
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function handleDecision(decisionId: string, choice: unknown) {
+  busyId.value = decisionId
+  try {
+    await gamesApi.resolveDecision(props.gameKey, decisionId, {
+      choice,
+      option: choice,
+      approved: choice === true || choice === 'approve',
+    })
+    emit('refresh')
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busyId.value = ''
+  }
+}
+</script>
+
+<template>
+  <div v-if="hasAny" class="shrink-0 px-4 md:px-6 pt-2.5">
+    <div class="mx-auto w-full max-w-[840px] space-y-2">
+      <!-- Pending Luck Checks -->
+      <div
+        v-for="(chk, idx) in pendingLuckChecks"
+        :key="`luck-${String(chk.check_id || chk.id || idx)}`"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+      >
+        <div class="flex items-center gap-2 min-w-0 text-xs">
+          <Dices class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />
+          <strong class="text-[var(--text-primary)] truncate">{{ chk.skill || chk.label || chk.formula || 'Check' }}</strong>
+          <span v-if="chk.prompt || chk.summary" class="text-[var(--text-secondary)] truncate">{{ chk.prompt || chk.summary }}</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <DfButton size="xs" variant="primary" :loading="busyId === String(chk.check_id || chk.id)" @click="handleLuck(String(chk.check_id || chk.id), true)">
+            <Sparkles class="h-3.5 w-3.5" />
+            <span>{{ t('spendLuck') }}</span>
+          </DfButton>
+          <DfButton size="xs" variant="ghost" @click="handleLuck(String(chk.check_id || chk.id), false)">
+            {{ t('skipLuck') }}
+          </DfButton>
+        </div>
+      </div>
+
+      <!-- Pending 5-Step Push Decisions -->
+      <div
+        v-for="(chk, idx) in pendingPushChecks"
+        :key="`push-${String(chk.check_id || chk.id || idx)}`"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)]/95 px-4 py-3 space-y-2.5 text-xs"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <Dices class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />
+            <strong class="text-[var(--text-primary)]">{{ chk.skill || chk.label || 'Check' }}</strong>
+            <span class="text-[var(--text-muted)]">
+              {{ pushObj(chk).status === 'requested'
+                ? t('pushStatusRequested')
+                : pushObj(chk).status === 'offered'
+                  ? t('pushStatusOffered')
+                  : t('pushStatusPending') }}
+            </span>
+          </div>
+          <span v-if="pushObj(chk).status" class="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] font-mono text-[10.5px]">
+            {{ pushObj(chk).status }}
+          </span>
+        </div>
+
+        <p v-if="pushObj(chk).reason" class="text-[var(--text-secondary)]">
+          <strong>{{ t('pushReasonLabel') }}:</strong> {{ pushObj(chk).reason }}
+        </p>
+        <p v-if="pushObj(chk).consequence" class="text-[var(--warning)]">
+          <strong>{{ t('pushRiskLabel') }}:</strong> {{ pushObj(chk).consequence }}
+        </p>
+
+        <div v-if="['pending', 'requested', 'offered'].includes(String(pushObj(chk).status || 'pending'))" class="space-y-2">
+          <input
+            v-model="pushDrafts[String(chk.check_id || chk.id || idx)]"
+            type="text"
+            :placeholder="pushObj(chk).status === 'pending' ? t('pushReasonLabel') : t('pushRiskLabel')"
+            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 text-xs text-[var(--text-primary)]"
+          >
+          <div class="flex flex-wrap items-center gap-1.5">
+            <DfButton
+              v-if="String(pushObj(chk).status || 'pending') === 'pending'"
+              size="xs"
+              variant="primary"
+              :loading="busyId === String(chk.check_id || chk.id)"
+              @click="handlePushOp(chk, 'request')"
+            >
+              {{ t('pushRequestBtn') }}
+            </DfButton>
+            <template v-if="['requested', 'offered'].includes(String(pushObj(chk).status))">
+              <DfButton
+                size="xs"
+                variant="outline"
+                :loading="busyId === String(chk.check_id || chk.id)"
+                @click="handlePushOp(chk, 'offer')"
+              >
+                {{ t('pushOfferBtn') }}
+              </DfButton>
+              <DfButton
+                size="xs"
+                variant="danger"
+                :loading="busyId === String(chk.check_id || chk.id)"
+                @click="handlePushOp(chk, 'reject')"
+              >
+                {{ t('pushRejectBtn') }}
+              </DfButton>
+            </template>
+            <DfButton
+              v-if="String(pushObj(chk).status) === 'offered'"
+              size="xs"
+              variant="primary"
+              :loading="busyId === String(chk.check_id || chk.id)"
+              @click="handlePushOp(chk, 'confirm')"
+            >
+              {{ t('pushConfirmBtn') }}
+            </DfButton>
+            <DfButton
+              size="xs"
+              variant="ghost"
+              :loading="busyId === String(chk.check_id || chk.id)"
+              @click="handlePushOp(chk, 'decline')"
+            >
+              {{ t('pushDeclineBtn') }}
+            </DfButton>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pending GM / Ruleset Decisions -->
+      <div
+        v-for="(dec, idx) in pendingDecisions"
+        :key="`dec-${String(dec.id || dec.decision_id || idx)}`"
+        class="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-2)]/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+      >
+        <div class="flex items-center gap-2 min-w-0 text-xs">
+          <AlertCircle class="h-4 w-4 text-[var(--warning)] shrink-0" />
+          <strong class="text-[var(--text-primary)] truncate">{{ dec.title || dec.prompt || dec.kind || 'Decision' }}</strong>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <template v-if="Array.isArray(dec.options) && dec.options.length">
+            <DfButton
+              v-for="(opt, oIdx) in dec.options"
+              :key="oIdx"
+              size="xs"
+              variant="outline"
+              :loading="busyId === String(dec.id || dec.decision_id)"
+              @click="handleDecision(String(dec.id || dec.decision_id), typeof opt === 'string' ? opt : (opt as Record<string, unknown>).id || (opt as Record<string, unknown>).value)"
+            >
+              {{ typeof opt === 'string' ? opt : (opt as Record<string, unknown>).label || (opt as Record<string, unknown>).name || opt }}
+            </DfButton>
+          </template>
+          <template v-else>
+            <DfButton size="xs" variant="primary" :loading="busyId === String(dec.id || dec.decision_id)" @click="handleDecision(String(dec.id || dec.decision_id), 'approve')">
+              <Check class="h-3.5 w-3.5" />
+              <span>{{ t('approve') }}</span>
+            </DfButton>
+            <DfButton size="xs" variant="danger" @click="handleDecision(String(dec.id || dec.decision_id), 'reject')">
+              <X class="h-3.5 w-3.5" />
+              <span>{{ t('reject') }}</span>
+            </DfButton>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

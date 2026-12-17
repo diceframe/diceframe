@@ -1,0 +1,100 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { X } from 'lucide-vue-next'
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  VisuallyHidden,
+} from 'reka-ui'
+
+const SIZE_CLASSES: Record<string, string> = {
+  sm: 'max-w-sm',
+  md: 'max-w-lg',
+  lg: 'max-w-2xl',
+  xl: 'max-w-4xl',
+  '2xl': 'max-w-5xl',
+}
+
+const props = withDefaults(defineProps<{
+  open: boolean
+  title?: string
+  subtitle?: string
+  width?: string
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+}>(), {
+  title: '',
+  subtitle: '',
+  width: '',
+  size: 'md',
+})
+
+const emit = defineEmits<{
+  close: []
+  'update:open': [value: boolean]
+}>()
+
+function onOpenChange(next: boolean) {
+  emit('update:open', next)
+  if (!next) emit('close')
+}
+
+const isCssLength = computed(() => Boolean(props.width && !props.width.startsWith('max-w-')))
+const widthClass = computed(() => {
+  if (props.width && props.width.startsWith('max-w-')) return props.width
+  return SIZE_CLASSES[props.size] || 'max-w-lg'
+})
+const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width } : undefined))
+</script>
+
+<template>
+  <DialogRoot :open="open" @update:open="onOpenChange">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-50 bg-black/32 dark:bg-black/54 backdrop-blur-[2px]" />
+      <DialogContent
+        class="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] df-liquid-glass rounded-2xl overflow-hidden flex flex-col max-h-[88vh] outline-none"
+        :class="widthClass"
+        :style="widthStyle"
+      >
+        <header v-if="title" class="flex items-start justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-subtle)]">
+          <div class="min-w-0">
+            <DialogTitle class="text-[15px] font-semibold text-[var(--text-primary)] truncate">
+              {{ title }}
+            </DialogTitle>
+            <DialogDescription v-if="subtitle" class="text-xs text-[var(--text-muted)] mt-0.5">
+              {{ subtitle }}
+            </DialogDescription>
+            <VisuallyHidden v-else as-child>
+              <DialogDescription>{{ title }}</DialogDescription>
+            </VisuallyHidden>
+          </div>
+          <DialogClose
+            type="button"
+            class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+            aria-label="Close"
+          >
+            <X class="h-4 w-4" />
+          </DialogClose>
+        </header>
+        <VisuallyHidden v-else>
+          <DialogTitle>Dialog</DialogTitle>
+          <DialogDescription>Dialog content</DialogDescription>
+        </VisuallyHidden>
+
+        <div class="p-5 overflow-y-auto flex-1 min-h-0">
+          <slot />
+        </div>
+        <footer
+          v-if="$slots.footer"
+          class="flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40"
+        >
+          <slot name="footer" />
+        </footer>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>

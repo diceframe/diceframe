@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { Flame, Shield, Swords } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import { useAppLocale } from '@/lib/i18n'
+import type { JsonRecord } from './api'
+
+const props = defineProps<{
+  gameplay: JsonRecord | null
+  activeUserId: string
+}>()
+
+const emit = defineEmits<{ openCombat: [] }>()
+const { t } = useAppLocale()
+
+const combat = computed<JsonRecord | null>(() => {
+  const c = props.gameplay?.combat
+  return c && typeof c === 'object' ? (c as JsonRecord) : null
+})
+
+const encounterRequest = computed<JsonRecord | null>(() => {
+  const r = props.gameplay?.encounter_request
+  return r && typeof r === 'object' ? (r as JsonRecord) : null
+})
+
+const status = computed(() => String(combat.value?.status || ''))
+const isPending = computed(() => String(encounterRequest.value?.status || '') === 'pending')
+const visible = computed(() => status.value === 'active' || isPending.value)
+
+const actors = computed<JsonRecord[]>(() => {
+  const list = combat.value?.actors
+  return Array.isArray(list) ? (list as JsonRecord[]) : []
+})
+
+const currentActorId = computed(() => String(combat.value?.current_actor_id || ''))
+const currentActor = computed(() => actors.value.find(a => String(a.actor_id || '') === currentActorId.value) || null)
+const isOwnTurn = computed(() => Boolean(props.activeUserId) && currentActorId.value === `player:${props.activeUserId}`)
+
+const headline = computed(() => {
+  if (isPending.value && status.value !== 'active') return t('combatPendingReady')
+  const round = Number(combat.value?.round || 1)
+  if (isOwnTurn.value) return `${t('roundLabel', { round })} · ${t('combatYourTurn')}`
+  const name = String(currentActor.value?.name || currentActorId.value || '—')
+  return `${t('roundLabel', { round })} · ${t('combatActingNow', { name })}`
+})
+</script>
+
+<template>
+  <div v-if="visible" class="shrink-0 px-4 md:px-6 pt-2">
+    <div
+      class="mx-auto w-full max-w-[840px] rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 shadow-sm"
+      :class="isOwnTurn
+        ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)]'
+        : 'border-[var(--border-default)] bg-[var(--bg-surface-2)]/90'"
+    >
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <span class="h-7 w-7 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] grid place-items-center shrink-0">
+          <Swords v-if="status === 'active'" class="h-4 w-4 text-[var(--accent-strong)]" />
+          <Flame v-else class="h-4 w-4 text-[var(--warning)]" />
+        </span>
+        <div class="min-w-0">
+          <div class="text-xs font-bold text-[var(--text-primary)] truncate">{{ headline }}</div>
+          <div v-if="actors.length" class="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] font-mono text-[var(--text-secondary)]">
+            <span
+              v-for="a in actors.slice(0, 6)"
+              :key="String(a.actor_id)"
+              class="inline-flex items-center gap-1"
+              :class="String(a.actor_id) === currentActorId ? 'text-[var(--accent-strong)] font-semibold' : ''"
+            >
+              <Shield v-if="a.kind === 'player'" class="h-3 w-3 opacity-75" />
+              <span class="truncate max-w-[84px]">{{ a.name || a.actor_id }}</span>
+              <span v-if="a.hp !== undefined">{{ a.hp }}/{{ a.max_hp ?? '?' }}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <DfButton size="xs" variant="primary" @click="emit('openCombat')">
+        <Swords class="h-3.5 w-3.5" />
+        <span>{{ t('combatOpenPanel') }}</span>
+      </DfButton>
+    </div>
+  </div>
+</template>

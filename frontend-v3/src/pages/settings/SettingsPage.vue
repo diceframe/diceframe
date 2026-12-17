@@ -1,0 +1,213 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  Cloud,
+  Info,
+  Palette,
+  RefreshCw,
+  Search,
+  Server,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+  Users,
+  Volume2,
+} from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import DfPageShell from '@/components/ui/DfPageShell.vue'
+import ProvidersPane from './ProvidersPane.vue'
+import ModelsPane from './ModelsPane.vue'
+import ExperiencePanes from './ExperiencePanes.vue'
+import InfraPanes from './InfraPanes.vue'
+import { useAppLocale } from '@/lib/i18n'
+import { useSettingsStore } from '@/stores/useSettingsStore'
+import { useUpdateStore } from '@/stores/useUpdateStore'
+
+type SectionId = 'api' | 'models' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'security' | 'honors' | 'about'
+
+const route = useRoute()
+const router = useRouter()
+const { locale, t } = useAppLocale()
+const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
+const store = useSettingsStore()
+const updateStore = useUpdateStore()
+
+const activeSection = ref<SectionId>('api')
+const search = ref('')
+
+const categories = computed(() => [
+  {
+    id: 'ai',
+    label: t('settingsGroupAi'),
+    items: [
+      { id: 'api' as SectionId, label: t('settingsSectionApi'), desc: t('aiProvidersHint'), icon: Server },
+      { id: 'models' as SectionId, label: t('settingsSectionModels'), desc: t('modelRoutingHint'), icon: Sparkles },
+    ],
+  },
+  {
+    id: 'exp',
+    label: t('settingsSectionGeneral'),
+    items: [
+      { id: 'game' as SectionId, label: t('settingsNavPlayAssistant'), desc: t('assistantAgentTokensHint'), icon: Users },
+      { id: 'general' as SectionId, label: t('settingsNavVoice'), desc: t('ttsSettingsHint'), icon: Volume2 },
+      { id: 'appearance' as SectionId, label: t('settingsGroupAppearance'), desc: t('settingsGroupAppearanceDesc'), icon: Palette },
+    ],
+  },
+  {
+    id: 'net',
+    label: t('settingsGroupNetwork'),
+    items: [
+      { id: 'network' as SectionId, label: t('settingsNavNetworkMirrors'), desc: t('proxyHint'), icon: Cloud },
+      { id: 'sharing' as SectionId, label: t('settingsGroupConnect'), desc: t('settingsGroupConnectDesc'), icon: Share2 },
+      { id: 'security' as SectionId, label: t('settingsGroupSecurity'), desc: t('settingsGroupSecurityDesc'), icon: ShieldCheck },
+    ],
+  },
+  {
+    id: 'sys',
+    label: t('appNavGroupSystem'),
+    items: [
+      { id: 'honors' as SectionId, label: t('settingsSectionHonors'), desc: t('honorsCabinetSubtitle'), icon: Trophy },
+      { id: 'about' as SectionId, label: t('settingsGroupAbout'), desc: t('settingsGroupAboutDesc'), icon: Info },
+    ],
+  },
+])
+
+const allItems = computed(() => categories.value.flatMap(c => c.items))
+const currentItem = computed(() => allItems.value.find(i => i.id === activeSection.value) || allItems.value[0])
+
+const SEARCH_INDEX: Array<{ section: SectionId; keywords: string }> = [
+  { section: 'api', keywords: 'provider api key base url openai anthropic deepseek ollama gemini 模型 服务商 密钥' },
+  { section: 'models', keywords: 'model fallback reasoning effort check embedding vector imagegen tts asr temperature top_p tokens 推理 备用 向量 检定 生图 预算' },
+  { section: 'game', keywords: 'game defaults narrative perspective story mode push dice reveal assistant agent tokens 默认 视角 助手 推骰' },
+  { section: 'general', keywords: 'voice tts speed rate auto speak asr microphone 音色 朗读 语速 语音 录音' },
+  { section: 'appearance', keywords: 'theme dark light skin color background wallpaper login language ornaments effects icon 外观 皮肤 壁纸 登录 语言 纹样 动效' },
+  { section: 'network', keywords: 'proxy mirror speed github 代理 镜像 测速 网络' },
+  { section: 'sharing', keywords: 'public url cors bot token tunnel 公开地址 跨域 机器人 穿透 隧道' },
+  { section: 'security', keywords: 'password login history device pairing qr revoke 密码 登录 历史 配对 设备 吊销 安全' },
+  { section: 'honors', keywords: 'honor badge plaque trophy 荣誉 徽章 铭牌 激活' },
+  { section: 'about', keywords: 'about update channel rollback restart runtime logs timeout github afdian 关于 更新 回滚 重启 日志 超时' },
+]
+
+const filteredCategories = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  if (!q) return categories.value
+  const matchedSections = new Set(
+    SEARCH_INDEX.filter(entry => entry.keywords.toLowerCase().includes(q)).map(entry => entry.section),
+  )
+  return categories.value
+    .map(cat => ({
+      ...cat,
+      items: cat.items.filter(i => matchedSections.has(i.id) || `${i.label} ${i.desc}`.toLowerCase().includes(q)),
+    }))
+    .filter(cat => cat.items.length > 0)
+})
+
+function selectSection(id: SectionId) {
+  activeSection.value = id
+  void router.replace({ query: { ...route.query, section: id } })
+}
+
+watch(() => route.query.section, (val) => {
+  const s = String(val || '') as SectionId
+  if (allItems.value.some(i => i.id === s)) activeSection.value = s
+}, { immediate: true })
+
+onMounted(() => {
+  if (!store.loaded) void store.load()
+})
+</script>
+
+<template>
+  <DfPageShell hide-header>
+    <div class="grid grid-cols-1 md:grid-cols-[252px_minmax(0,1fr)] gap-6 md:gap-8 items-start pb-20 md:pb-8">
+      <!-- Mobile Compact Horizontal Settings Switcher -->
+      <div class="md:hidden df-glass-panel rounded-2xl p-3 space-y-2.5">
+        <div class="relative">
+          <Search class="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            v-model="search"
+            type="text"
+            :placeholder="t('searchSettingsPlaceholder')"
+            class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-9 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)]"
+          />
+        </div>
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            v-for="item in filteredCategories.flatMap(c => c.items)"
+            :key="item.id"
+            type="button"
+            class="h-8 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 border transition-colors cursor-pointer"
+            :class="activeSection === item.id
+              ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-strong)] font-semibold'
+              : 'bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]'"
+            @click="selectSection(item.id)"
+          >
+            <component :is="item.icon" class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ item.label }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop Flat 10-Item Left Settings Navigation -->
+      <aside class="hidden md:block df-glass-panel md:sticky md:top-5 rounded-2xl p-4 space-y-4">
+        <div class="relative">
+          <Search class="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            v-model="search"
+            type="text"
+            :placeholder="t('searchSettingsPlaceholder')"
+            class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-9 pr-3 text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)]"
+          />
+        </div>
+
+        <nav class="space-y-4">
+          <div v-for="cat in filteredCategories" :key="cat.id" class="space-y-1">
+            <p class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">{{ cat.label }}</p>
+            <button
+              v-for="item in cat.items"
+              :key="item.id"
+              type="button"
+              class="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-left text-[14px] transition-colors cursor-pointer"
+              :class="activeSection === item.id
+                ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'"
+              @click="selectSection(item.id)"
+            >
+              <component :is="item.icon" class="h-4 w-4 shrink-0" />
+              <span class="truncate">{{ item.label }}</span>
+              <span v-if="item.id === 'about' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0" />
+            </button>
+          </div>
+        </nav>
+      </aside>
+
+      <!-- Clean Right Content Pane -->
+      <div class="min-w-0 max-w-[1080px] space-y-6">
+        <header class="space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-4">
+            <div class="min-w-0">
+              <p v-if="showEyebrow" class="df-eyebrow">SYSTEM SETTINGS</p>
+              <h1 class="df-display df-illuminated-text text-[26px] md:text-[32px] font-bold mt-0.5">{{ currentItem.label }}</h1>
+              <p v-if="currentItem.desc" class="text-[13.5px] text-[var(--text-muted)] mt-1">{{ currentItem.desc }}</p>
+            </div>
+            <DfButton size="sm" :loading="store.loading" @click="store.load()">
+              <RefreshCw class="h-4 w-4" />
+              <span>{{ t('refresh') }}</span>
+            </DfButton>
+          </div>
+          <div class="df-ornate-divider" />
+        </header>
+
+        <ProvidersPane v-if="activeSection === 'api'" />
+        <ModelsPane v-else-if="activeSection === 'models'" />
+        <ExperiencePanes
+          v-else-if="activeSection === 'game' || activeSection === 'general' || activeSection === 'appearance'"
+          :section="activeSection"
+        />
+        <InfraPanes v-else :section="activeSection" />
+      </div>
+    </div>
+  </DfPageShell>
+</template>
