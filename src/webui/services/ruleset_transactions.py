@@ -357,12 +357,14 @@ async def execute_intent_transaction(
                     "time_advanced_minutes": minutes,
                 }
             # Field casts settle before the clock moves; a cast that crosses a
-            # deadline must sweep again after the advance.  The ruleset exposes
-            # one opaque runtime method so this service never imports a
-            # concrete ruleset or names one of its event types.
+            # deadline must sweep again after the advance.  Out-of-combat
+            # exploration casts now settle through the same field engine and
+            # keep their own audit context, so both contexts count.  The
+            # ruleset exposes one opaque runtime method so this service never
+            # imports a concrete ruleset or names one of its event types.
             expiry_batches: list[dict[str, Any]] = []
             field_action = any(
-                str(event.get("context") or "") == "field"
+                str(event.get("context") or "") in {"field", "exploration"}
                 for event in batch.get("events") or [] if isinstance(event, dict)
             )
             sweep = getattr(runtime, "expire_world_clock", None)

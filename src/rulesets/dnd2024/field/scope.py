@@ -49,7 +49,9 @@ HOSTILE_INTENT_TYPES = frozenset({
 })
 
 #: Declared spell effect modes that settle deterministically out of combat.
-FIELD_SPELL_MODES = frozenset({"healing", "buff", "temp_hp", "stabilize"})
+#: ``revive`` belongs here: the revive spell family is an ally-only settled
+#: effect, and out-of-combat casting has one implementation (the field engine).
+FIELD_SPELL_MODES = frozenset({"healing", "buff", "temp_hp", "stabilize", "revive"})
 
 #: Declared spell effect modes that target enemies or deal hostile effects.
 HOSTILE_SPELL_MODES = frozenset({

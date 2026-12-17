@@ -23,7 +23,6 @@ from src.rulesets.dnd2024.combat.effect_items import (
     LIFETIME_INSTANT,
     LIFETIME_MAINTAINED,
     SPELL_CASTING_SECTIONS,
-    ORDER_EXPLORATION_BUFF,
     ORDER_INNATE_SORCERY,
     ORDER_RIDER,
     ORDER_SMITE_OF_PROTECTION,
@@ -748,12 +747,6 @@ def test_an_open_ended_effect_writes_no_duration() -> None:
         {"condition": {"code": "shield"}, "lifetime": {"duration": "actor_turn_start"}},
         ["type", "target_id", "condition", "duration", "source_actor_id",
          "armor_class_bonus"],
-    ),
-    (
-        ORDER_EXPLORATION_BUFF,
-        {"condition": {"code": "blessed"}, "lifetime": {"duration": "concentration"}},
-        ["type", "target_id", "condition", "duration", "source_actor_id",
-         "concentration_owner"],
     ),
     (
         ORDER_INNATE_SORCERY,

@@ -18,11 +18,6 @@ from src.engine.modules import ruleset_runtime
 from src.engine.staged_transaction import fork_domain_state
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
-from src.rulesets.dnd2024.combat.effect_items import (
-    ORDER_EXPLORATION_BUFF,
-    EffectSource,
-    render_effect,
-)
 from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
     canonical_item_ref,
@@ -171,6 +166,9 @@ class Dnd2024ExplorationEngine:
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)
     treasure: Dnd2024TreasureCatalog = field(init=False)
+    #: Field settlement engine for delegated ``exploration.cast_spell``.
+    #: Built lazily so engine construction stays read-only and catalog-cheap.
+    _field_engine: Any = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         # 与战斗引擎共用内容快照上的只读投影（见
@@ -889,122 +887,61 @@ class Dnd2024ExplorationEngine:
                     intent, intent_id, expected, events, "exploration.activate_item",
                 ),
             }
-        spell_ref = str(intent["spell_ref"])
-        spell = self.spells.get(spell_ref)
-        if spell is None:  # pragma: no cover - validation guards this
-            raise ExplorationIntentError("spell does not exist in the ruleset")
-        ritual = _ritual_flag(intent)
-        # 仪式不花槽：这里把 0 写死，而不是"信任客户端传了 0"。
-        slot_level = 0 if ritual else int(intent.get("slot_level", spell["level"]) or 0)
-        effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
-        target_values = intent.get("target_ids")
-        target_ids = [str(item) for item in (target_values or []) if str(item)]
+        return self._resolve_cast_via_field(instance, intent, actor_id, rng)
 
-        events: list[dict[str, Any]] = [{
-            "type": "intent.submitted", "intent_type": "exploration.cast_spell",
-            "actor_id": actor_id, "submitted_by": str(intent.get("submitted_by") or ""),
-        }]
-        expected = int(intent["expected_version"])
-        intent_id = str(intent.get("intent_id") or "")
-        caster = spell_caster(self._actor_view(instance, actor_id), spell_ref)
-        if not ritual:
-            events.extend(spell_cost_events(caster, spell, slot_level))
-        if effect is not None and effect.get("concentration"):
-            actor_canonical = self._canonical_of(instance, actor_id)
-            if concentration_holder(actor_canonical).get("concentration"):
-                events.append({
-                    "type": "dnd2024.concentration.ended", "actor_id": actor_id,
-                    "reason": "new_concentration_spell",
-                })
-            events.append({
-                "type": "dnd2024.concentration.started", "actor_id": actor_id,
-                "spell_ref": spell_ref, "target_ids": target_ids,
-            })
-        cast_event: dict[str, Any] = {
-            "type": "dnd2024.spell.cast", "actor_id": actor_id, "spell_ref": spell_ref,
-            "slot_level": slot_level, "target_ids": target_ids,
-            "context": "exploration",
+    def _field_cast_engine(self) -> Any:
+        """The field engine that owns out-of-combat cast settlement."""
+
+        if self._field_engine is None:
+            from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
+
+            self._field_engine = Dnd2024FieldEngine(
+                self.bundle,
+                bundle_validated=bool(self.bundle_validated),
+                supported_locales=tuple(self.bundle.manifest.supported_locales),
+            )
+        return self._field_engine
+
+    def _resolve_cast_via_field(
+        self, instance: Any, intent: dict[str, Any], actor_id: str, rng: Any,
+    ) -> dict[str, Any]:
+        """Delegate one exploration cast to the field settlement engine.
+
+        The exploration entry keeps its intent name and audit context, but the
+        rules (cost, concentration, duration, world-clock sweep, revive) settle
+        through the single field implementation.  Only the batch envelope is
+        rewritten back to the exploration identity for compatibility with
+        existing receipts and clients.
+        """
+
+        translated = {
+            key: value for key, value in intent.items() if key != "type"
         }
-        if ritual:
-            # 事件必须说清"这一次是仪式"：审计要能区分"没花槽"的两种原因。
-            cast_event["ritual"] = True
-        events.append(cast_event)
-        revive = revive_definition(spell_ref)
-        if revive is not None:
-            for target_id in target_ids:
-                resources = self._canonical_of(instance, target_id).get("resources") or {}
-                max_hp = int(resources.get("max_hp", 0) or 0)
-                events.extend(revive_events(target_id, revive, max_hp))
-            return {
-                "ok": True, "events": events,
-                "event_batch": self._batch(intent, intent_id, expected, events),
-            }
-        if effect is None:
-            # 未自动化的 utility spell：合法施放、扣资源、事件交给叙事层（§32）。
-            events.append({
-                "type": "dnd2024.spell.narrative", "actor_id": actor_id,
-                "spell_ref": spell_ref, "slot_level": slot_level,
-                "resolution": "narrative",
-            })
-            return {"ok": True, "events": events, "event_batch": self._batch(intent, intent_id, expected, events)}
-        for target_id in target_ids:
-            target_canonical = self._canonical_of(instance, target_id)
-            mode = str(effect["mode"])
-            if mode == "healing":
-                healing_node = spell_formula_node(
-                    str(effect["healing"]), effect.get("upcast_healing"),
-                    spell, slot_level, caster,
-                )
-                if effect.get("add_spell_ability"):
-                    healing_node = heal_ability_modifier_node(
-                        healing_node, caster,
-                    )
-                healing, rolls = roll_damage_node(healing_node, rng)
-                healing = max(1, healing)
-                resources = target_canonical.get("resources", {})
-                before = int(resources.get("hp", 0) or 0)
-                maximum = int(resources.get("max_hp", 0) or 0)
-                events.append({
-                    "type": "resource.changed", "resource": "hp", "target_id": target_id,
-                    "delta": healing, "amount": healing, "healing": True, "rolls": rolls,
-                    "hp_after": min(maximum, before + healing),
-                })
-            elif mode == "buff":
-                condition = str(effect.get("condition") or "")
-                if condition:
-                    lifetime: dict[str, Any] = {
-                        "duration": str(effect.get("condition_duration") or ""),
-                    }
-                    # 探索里施放隐形术同样带"攻击/施法即暴露"：战斗内那一支
-                    # 一直带着它，这里以前漏了，同一条法术因此有两种寿命。
-                    if effect.get("ends_on"):
-                        lifetime["ends_on"] = list(effect["ends_on"])
-                    rendered = render_effect(
-                        {"condition": {"code": condition}, "lifetime": lifetime},
-                        target_id=target_id, source_actor_id=actor_id,
-                        source=EffectSource(
-                            order=ORDER_EXPLORATION_BUFF,
-                            extra=((
-                                "concentration_owner",
-                                actor_id if effect.get("concentration") else "",
-                            ),),
-                        ),
-                    )
-                    # 与战斗里的施法走同一个盖章：AC 地板、到期分钟这些"对这次
-                    # 施放、这个目标"的事实要写进实例，读实例的那一侧才读得到。
-                    # 少了这一步，赶路时施放的法师护甲到了下一场战斗里什么都不做。
-                    for event in rendered:
-                        if event.get("type") == "condition.applied":
-                            stamp_persistent_effect(
-                                event, self.catalog.effects.get(condition) or {},
-                                self._actor_view(instance, target_id),
-                                lifetime["duration"], slot_level,
-                                now_minute=world_minutes(instance),
-                                spell_level=int(spell["level"]),
-                            )
-                    events.extend(rendered)
-        batch = self._batch(intent, intent_id, expected, events)
-        return {"ok": True, "events": events, "event_batch": batch}
+        translated["type"] = "cast_spell"
+        translated["actor_id"] = actor_id
+        result = self._field_cast_engine().resolve_intent(instance, translated, rng)
+        if not result.get("ok"):
+            return result
+        batch = deepcopy(result["event_batch"])
+        expected = intent.get("expected_version")
+        intent_id = str(intent.get("intent_id") or "")
+        batch["batch_id"] = stable_batch_id(intent, expected)
+        batch["intent_type"] = "exploration.cast_spell"
+        batch["intent_id"] = intent_id
+        events = batch.get("events") or []
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            if event.get("type") == "intent.submitted":
+                event["intent_type"] = "exploration.cast_spell"
+            if event.get("type") in {"intent.submitted", "dnd2024.spell.cast"}:
+                event["context"] = "exploration"
+        return {
+            "ok": True,
+            "events": events,
+            "event_batch": batch,
+            "time_cost_seconds": int(result.get("time_cost_seconds") or 0),
+        }
 
     @staticmethod
     def _batch(
@@ -1039,6 +976,10 @@ class Dnd2024ExplorationEngine:
     # ------------------------------------------------------------------
 
     def apply_batch(self, instance: Any, batch: dict[str, Any]) -> dict[str, Any]:
+        if str(batch.get("intent_type") or "") == "exploration.cast_spell":
+            # Cast batches are produced by the field engine; apply them with
+            # its reducer so the settled state matches the settled events.
+            return self._field_cast_engine().apply_batch(instance, batch)
         ruleset_runtime.require_writable(instance)
         ruleset_runtime.require_binding(instance, self.bundle.manifest.runtime_id)
         # Writes own the materialization of default keys: use the normalized

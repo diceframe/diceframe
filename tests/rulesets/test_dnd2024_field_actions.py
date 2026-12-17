@@ -311,6 +311,34 @@ def test_lay_on_hands_spends_only_the_declared_pool(bundle, sheets) -> None:
     assert not _of_type(events, "dnd2024.action.spent")
 
 
+def test_a_creature_target_capability_requires_a_named_target(bundle, sheets) -> None:
+    """The shared gate refuses a creature-target capability with no target."""
+
+    engine, instance = _setup(bundle, sheets["paladin5"])
+    intent = _intent(
+        instance, "class_capability", capability_id="lay_on_hands",
+        healing_amount=7,
+    )
+    refusal = engine.validate_intent(instance, intent)
+    assert refusal == {
+        "ok": False,
+        "code": "INVALID_INTENT",
+        "error": "this capability requires a creature target",
+    }
+
+
+def test_a_creature_target_capability_rejects_an_unknown_actor(bundle, sheets) -> None:
+    engine, instance = _setup(bundle, sheets["paladin5"])
+    intent = _intent(
+        instance, "class_capability", capability_id="lay_on_hands",
+        target_id="player:nobody", healing_amount=7,
+    )
+    refusal = engine.validate_intent(instance, intent)
+    assert refusal["ok"] is False
+    assert refusal["code"] == "INVALID_INTENT"
+    assert "player actor does not exist" in refusal["error"]
+
+
 def test_healing_spell_targets_an_ally_and_spends_a_slot(bundle, sheets) -> None:
     engine, instance = _setup(
         bundle, sheets["cleric5"], others={"ally": sheets["fighter2"]},
@@ -733,6 +761,45 @@ async def test_transaction_moves_the_world_clock_for_a_long_cast(bundle, sheets)
     assert outcome.result["time_cost_seconds"] == 60
     assert outcome.result["time_advanced_minutes"] == 1
     assert _clock(instance) == before_clock + 1
+
+
+@pytest.mark.asyncio
+async def test_exploration_cast_that_crosses_a_deadline_sweeps_after_the_advance(
+    bundle, sheets,
+) -> None:
+    """An exploration cast now moves the clock; due effects must go with it."""
+
+    runtime = Dnd2024Runtime()
+    sheet = deepcopy(sheets["wizard5"])
+    block = sheet["ruleset_character"]["spellcasting"]["class"]
+    block["prepared_spell_refs"].append("spell:identify")
+    block["spellbook_refs"].append("spell:identify")
+    instance = _instance(sheet)
+    before_clock = _clock(instance)
+    canonical = _canonical(instance)
+    canonical.setdefault("conditions", {})["mage_armor"] = {
+        "duration": "one_hour", "expires_at_minute": before_clock + 1,
+        "armor_class_minimum": 13,
+    }
+
+    outcome = await _submit(
+        instance, runtime,
+        _intent(instance, "exploration.cast_spell", spell_ref="spell:identify",
+                slot_level=1, target_ids=["player:gm"]),
+    )
+
+    assert outcome.ok is True, outcome.error
+    assert outcome.result["time_advanced_minutes"] == 1
+    assert _clock(instance) == before_clock + 1
+    expiry = outcome.result["world_expiry_batches"]
+    assert len(expiry) == 1
+    assert any(
+        event.get("type") == "condition.removed"
+        and event.get("target_id") == "player:gm"
+        and event.get("condition") == "mage_armor"
+        for event in expiry[0]["events"]
+    )
+    assert "mage_armor" not in (_canonical(instance).get("conditions") or {})
 
 
 @pytest.mark.asyncio

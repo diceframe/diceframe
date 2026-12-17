@@ -61,6 +61,7 @@ from .obscurement import (
 from ..features.feat_parameters import grapple_drag_free
 from .primitives import (
     validate_reactions,
+    save_action_target_ids,
     slot_available,
     CONDITION_CODES,
     GM_CONDITION_DURATIONS,
@@ -1531,6 +1532,8 @@ class CombatValidationMixin(
         ):
             raise CombatIntentError("Stunning Strike requires a granted attack")
         context = KindContext(self, instance, combat, actor, intent)
+        if capability.target_kind == "creature":
+            self._validate_creature_targets(instance, combat, intent)
         for action in capability.actions:
             validate = KIND_HANDLERS[action.kind].validate_available
             if validate is not None:
@@ -1541,6 +1544,24 @@ class CombatValidationMixin(
             )
             if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
                 raise CombatIntentError("this capability requires a living hostile target")
+
+    def _validate_creature_targets(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> None:
+        """A capability that asks for a creature must name a real one.
+
+        Kind validators add living/range rules of their own; this shared gate
+        keeps ``target_kind: "creature"`` from slipping through without a
+        target or with an actor id the encounter does not know.
+        """
+
+        targets = save_action_target_ids(intent)
+        if not targets:
+            raise CombatIntentError("this capability requires a creature target")
+        for item in targets:
+            if not item.strip():
+                raise CombatIntentError("creature targets must be non-empty actor ids")
+            self._actor_view(instance, combat, item)
 
     def _canonical_actor(self, instance: Any, actor: dict[str, Any]) -> dict[str, Any]:
         if actor["kind"] == "player":

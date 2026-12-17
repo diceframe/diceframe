@@ -62,7 +62,7 @@ EXPECTED_SPELL_MODES: dict[str, str] = {
     "obscuring_zone": UNSUPPORTED,
     "teleport": UNSUPPORTED,
     "dispel": UNSUPPORTED,
-    "revive": UNSUPPORTED,
+    "revive": FIELD,
     "reaction_defense": UNSUPPORTED,
 }
 

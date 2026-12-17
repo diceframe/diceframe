@@ -276,6 +276,54 @@ class RemoteRulesetRuntimeAdapter:
             )
         return result
 
+    def expire_world_clock(self, instance: Any) -> dict[str, Any]:
+        """Sweep due field effects computed by the remote runtime.
+
+        The built-in runtime owns ``expire_world_clock`` locally; a remote
+        runtime computes due event batches in its own process, and the host
+        applies them one by one through ``apply_event_batch`` so ledger,
+        version and replay protections stay on the host side.  This optional
+        RPC is only sent when the runtime declares ``capabilities.world_clock_expiry``;
+        without it the runtime has no field expiry semantics to sweep.
+        """
+
+        if not self.capabilities.world_clock_expiry:
+            return {"ok": True, "applied": False, "event_batches": []}
+        result = self._call(
+            "expire_world_clock", {"instance": self._instance_dto(instance)},
+        )
+        if not isinstance(result, dict):
+            raise RuntimeProbeError("remote expire_world_clock result must be an object")
+        if result.get("ok") is False:
+            raise RuntimeProbeError(
+                str(result.get("error") or "remote runtime rejected world-clock expiry")
+            )
+        raw_batches = result.get("event_batches")
+        if raw_batches is None:
+            raw_batches = []
+        if not isinstance(raw_batches, list):
+            raise RuntimeProbeError(
+                "remote expire_world_clock event_batches must be a list"
+            )
+        event_batches: list[dict[str, Any]] = []
+        applied_result: dict[str, Any] | None = None
+        for batch in raw_batches:
+            if not isinstance(batch, dict):
+                raise RuntimeProbeError(
+                    "remote expire_world_clock batch must be an object"
+                )
+            applied = self.apply_event_batch(instance, batch)
+            if not isinstance(applied, dict) or applied.get("applied") is not True:
+                raise RuntimeProbeError("remote world-clock expiry batch was not applied")
+            event_batches.append(batch)
+            applied_result = applied
+        if not event_batches:
+            return {"ok": True, "applied": False, "event_batches": []}
+        return {
+            "ok": True, "applied": True,
+            "event_batches": event_batches, "applied_result": applied_result,
+        }
+
     def prepare_intent_submission(
         self, intent: dict[str, Any], requester_id: str, requester_is_gm: bool,
         instance: Any,
