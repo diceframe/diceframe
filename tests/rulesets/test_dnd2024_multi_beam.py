@@ -106,6 +106,9 @@ def test_eldritch_blast_loads_with_beam_scaling_and_no_dice_scaling(bundle) -> N
         {"21": 2},                      # above the level cap
         {"5x": 2},                      # not a decimal integer
         {"05": 2},                      # not canonical
+        {" 5": 2},                      # whitespace is not canonical
+        {"abc": 2},                     # not a number
+        {"²": 2},                       # non-ASCII digit: catalog error, not ValueError
         {5: 2},                         # key must be a string
         {"5": "2"},                     # count must be an integer
         {"5": True},                    # bool is not an integer count

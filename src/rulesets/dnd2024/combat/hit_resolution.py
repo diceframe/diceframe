@@ -844,6 +844,9 @@ class CombatHitResolutionMixin:
             return None
         node = spell_formula_node(
             str(effect["damage"]), effect.get("upcast_damage"), spell, slot_level, actor,
+            cantrip_damage_scaling=bool(
+                effect.get("cantrip_damage_scaling", True)
+            ),
         )
         amount, rolls = roll_damage_node(node, rng)
         kind = str(damage_type or effect.get("damage_type") or "")
