@@ -425,18 +425,25 @@ def test_witch_sight_is_not_offered_before_level_fifteen() -> None:
 
 
 def test_a_guided_option_stays_visible_and_unselectable() -> None:
-    """没有光照模型就标 guided：能看见、能读理由，但提交要被拒。"""
+    """没有实现就标 guided：能看见、能读理由，但提交要被拒。
+
+    Devil's Sight 已在 S0-F40 翻成 complete 并由光照模型接管；这里仍留一条
+    guided 的样例——Lessons of the First Ones，缺的是 origin feat 池。
+    """
 
     runtime, sheet = _sheet()
     requirement = _pool_requirement(_plan(runtime, sheet, picks=[])[0])
-    option = _option(requirement, "feature:devil_s_sight")
+    option = _option(requirement, "feature:lessons_of_the_first_ones")
     assert option["available"] is False
     # 面板只认 effect_not_implemented 这一类原因；声明里写的具体缺什么
-    # （light_model）跟在后面供审计看。
+    # （origin_feat_pool）跟在后面供审计看。
     assert option["unavailable_reasons"][0] == "effect_not_implemented"
-    assert "light_model" in option["unavailable_reasons"]
+    assert "origin_feat_pool" in option["unavailable_reasons"]
 
-    picks = ["feature:devil_s_sight", "feature:eldritch_mind", "feature:fiendish_vigor"]
+    picks = [
+        "feature:lessons_of_the_first_ones", "feature:eldritch_mind",
+        "feature:fiendish_vigor",
+    ]
     preview, _ = _plan(runtime, sheet, picks=picks)
     assert preview["ok"] is False
     assert any("effect_not_implemented" in error for error in preview["errors"])
@@ -1060,15 +1067,14 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
     )
     assert plan.requirement is not None
     # 两把伤害戏法：agonizing×2、spear×1、repelling×2，加上 mind、vigor、
-    # armor of shadows、pact of the blade = 9；witch_sight 要大 15 级，这一刻
-    # 不算。八条待法术本体的祈唤是 not_automated，Devil's Sight 与 Lessons
+    # armor of shadows、pact of the blade、devil_s_sight = 10；witch_sight
+    # 要大 15 级，这一刻不算。七条待法术本体的祈唤是 not_automated，Lessons
     # 是 guided，都不可选，也不进这个容量；Thirsting / Eldritch Smite（5 级）
-    # 与 Devouring（12 级）被等级挡住。总需求设为 10（超过当前内容能填的 9
-    # 次），容量把 count 压到 9、shortfall 记 1——若按选项行数（22）算，
-    # count 会是 10。饮命者（9 级）同样被等级挡住。
+    # 与 Devouring（12 级）被等级挡住。总需求设为 10 正好被这些选项填满，
+    # count 记 10、shortfall 记 0。
     assert len(definition.choice.enabled_options) == 22
-    assert plan.requirement["count"] == 9
-    assert plan.requirement["shortfall"] == 1
+    assert plan.requirement["count"] == 10
+    assert plan.requirement["shortfall"] == 0
 
 
 def test_two_options_granted_together_may_depend_on_each_other() -> None:

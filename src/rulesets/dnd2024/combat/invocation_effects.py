@@ -17,6 +17,7 @@ from typing import Any, Mapping
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.combat.primitives import size_at_most
 from src.rulesets.dnd2024.combat.spell_shapes import Window, shape_of
+from src.rulesets.dnd2024.spells.casting import free_cast_resource
 
 
 def exploration_spell_available(effect: Mapping[str, Any] | None) -> bool:
@@ -238,12 +239,16 @@ def cast_route_refusal(
     features: Any, character: Mapping[str, Any] | None,
     casting: Mapping[str, Any], slot_level: int, spell_ref: str,
     paid: Mapping[str, Any] | None, targets: list[str], actor_id: str,
+    *, light_tier: str | None = None,
 ) -> str:
     """Why this cast has no legal route or target, or "" when it is legal.
 
     Shared by combat and exploration so the two entry points cannot drift: a
-    slot cast needs a real slot route (a free-cast row is not one), and a free
-    cast limited to the caster may not name anyone else.
+    slot cast needs a real slot route (a free-cast row is not one), a free
+    cast limited to the caster may not name anyone else, and a free cast whose
+    paying feature requires Dim Light or Darkness needs ``light_tier`` to say
+    the caster is in one.  ``light_tier=None`` is the framework's "no light
+    fact here" and fails closed.
     """
 
     if int(slot_level or 0) != 0:
@@ -255,7 +260,109 @@ def cast_route_refusal(
         targets, actor_id,
     ):
         return "this free cast can only target the caster"
+    requirement = _paid_free_cast_light(
+        features, character, list(casting.get("free_cast_slots") or ()),
+        slot_level, spell_ref, str((paid or {}).get("free_slot_id") or ""),
+    )
+    if requirement:
+        if light_tier is None:
+            return "the caster's light is unknown, so this free cast cannot be used"
+        if light_tier not in ("dim", "dark"):
+            return "this free cast can only be used in dim light or darkness"
     return ""
+
+
+def _paid_free_cast_light(
+    features: Any, character: Mapping[str, Any] | None,
+    free_cast_rows: list[Mapping[str, Any]], slot_level: int, spell_ref: str,
+    paid_slot_id: str,
+) -> str:
+    """The light requirement of the feature paying *this* free cast."""
+
+    feature_id = _paid_free_cast_feature(
+        features, character, free_cast_rows, slot_level, spell_ref, paid_slot_id,
+    )
+    if not feature_id:
+        return ""
+    return str(features.feature_value(
+        character, feature_id, "invocation_free_cast_light", "",
+    ) or "")
+
+
+def free_cast_light_requirement(
+    features: Any, character: Mapping[str, Any] | None,
+    free_cast_rows: list[Mapping[str, Any]], spell_ref: str,
+) -> str:
+    """The light this character's free sources of the spell require, or ""."""
+
+    for row in free_cast_rows:
+        if str(row.get("spell_ref") or "") != spell_ref:
+            continue
+        feature_id = str(row.get("feature_id") or "")
+        if not feature_id or not features.has_feature(character, feature_id):
+            continue
+        requirement = str(features.feature_value(
+            character, feature_id, "invocation_free_cast_light", "",
+        ) or "")
+        if requirement:
+            return requirement
+    return ""
+
+
+def _free_cast_light_refusal(requirement: str, light_tier: str | None) -> str:
+    """Why the light precondition refuses, "" when it allows or does not apply."""
+
+    if not requirement:
+        return ""
+    if light_tier is None:
+        return "light_unknown"
+    if light_tier in ("dim", "dark"):
+        return ""
+    return "requires_dim_light"
+
+
+def free_cast_offered(
+    features: Any, character: Mapping[str, Any] | None,
+    resource_owner: Mapping[str, Any], spell_ref: str, spell_level: int,
+    light_tier: str | None,
+) -> bool:
+    """Whether the panel should offer the free slot at all.
+
+    Same answer as validation: ``free_cast_resource`` picks the source and the
+    paying feature's light requirement is checked against the framework tier.
+    ``light_tier=None`` means no light fact, so a light-gated cast is not
+    offered.
+    """
+
+    paid = free_cast_resource(resource_owner, spell_ref, spell_level)
+    if paid is None:
+        return False
+    requirement = _paid_free_cast_light(
+        features, character, list(resource_owner.get("free_cast_slots") or ()),
+        0, spell_ref, str(paid.get("free_slot_id") or ""),
+    )
+    return not _free_cast_light_refusal(requirement, light_tier)
+
+
+def free_cast_blocked_reason(
+    features: Any, character: Mapping[str, Any] | None,
+    resource_owner: Mapping[str, Any], spell_ref: str, spell_level: int,
+    light_tier: str | None,
+) -> str:
+    """The UI blocked reason for a free cast the light precondition stops.
+
+    Empty when there is no free source, no light requirement, or the light is
+    satisfied -- the caller keeps its ordinary fallback then.
+    """
+
+    paid = free_cast_resource(resource_owner, spell_ref, spell_level)
+    if paid is None:
+        return ""
+    requirement = _paid_free_cast_light(
+        features, character, list(resource_owner.get("free_cast_slots") or ()),
+        0, spell_ref, str(paid.get("free_slot_id") or ""),
+    )
+    return _free_cast_light_refusal(requirement, light_tier)
 
 
 def spell_slot_route(casting: Mapping[str, Any], spell_ref: str) -> bool:

@@ -3233,10 +3233,10 @@
           "source_ref": "srd-5.2.1:p74:one-with-shadows",
           "summary": "Prerequisite: Level 5+ Warlock. While you're in an area of Dim Light or Darkness, you can cast Invisibility on yourself without expending a spell slot.",
           "parameters": {
-            "invocation_effect_status": "not_automated",
-            "invocation_unautomated_reason": "light_model",
+            "invocation_effect_status": "complete",
             "free_cast_slots": ["one_with_shadows:2:unlimited:0:spell:invisibility"],
-            "invocation_free_cast_self_only": true
+            "invocation_free_cast_self_only": true,
+            "invocation_free_cast_light": "dim_or_dark"
           }
         },
         {
@@ -3287,8 +3287,8 @@
           "source_ref": "srd-5.2.1:p72:devils-sight",
           "summary": "Prerequisite: Level 2+ Warlock. You can see normally in Dim Light and Darkness, both magical and nonmagical, within 120 feet of yourself.",
           "parameters": {
-            "invocation_effect_status": "guided",
-            "invocation_unautomated_reason": "light_model"
+            "invocation_effect_status": "complete",
+            "devils_sight_range_ft": 120
           }
         },
         {

@@ -141,6 +141,7 @@ def _reduce_zone_created(
         "origin": int(event.get("origin", 0) or 0),
         "radius_ft": int(event.get("radius_ft", 0) or 0),
         "magical": bool(event.get("magical")),
+        "darkness": bool(event.get("darkness")),
         "spell_ref": str(event.get("spell_ref") or ""),
         "caster_id": str(event.get("caster_id") or ""),
         "concentration": bool(event.get("concentration")),

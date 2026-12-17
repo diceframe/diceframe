@@ -291,7 +291,7 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         zone=ZoneKind.OBSCURING,
         keys=frozenset({
             "mode", "range", "range_kind", "target_count", "target_scope",
-            "level", "radius_ft", "magical",
+            "level", "radius_ft", "magical", "darkness",
             "concentration", "duration_rounds",
         }),
         required=frozenset({"level", "radius_ft"}),

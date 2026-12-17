@@ -41,7 +41,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
-from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available
+from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available, free_cast_offered, spell_slot_route
 from src.rulesets.dnd2024.combat.ongoing_effects import (
     drop_world_clock_conditions,
     stamp_persistent_effect,
@@ -397,13 +397,22 @@ class Dnd2024ExplorationEngine:
                 ]
                 if int(spell["level"]) > 0 else [0]
             )
-            if int(spell["level"]) > 0:
+            slot_route = spell_slot_route(casting, spell_ref)
+            if int(spell["level"]) > 0 and not slot_route:
+                available_slots = []
+            if int(spell["level"]) > 0 and slot_route:
                 # Font of Magic 造的临时槽在普通槽表之外，但施法时是真槽。
                 for level, count in casting["font_slots"].items():
                     if int(count) > 0 and int(level) >= int(spell["level"]):
                         available_slots.append(int(level))
+            if int(spell["level"]) > 0:
                 available_slots = sorted(set(available_slots))
-                if free_cast_resource(casting, spell_ref, int(spell["level"])) is not None:
+                # 探索态没有框架光档事实（light_tier=None），带光照前置的
+                # 免槽行因此不列出候选；提交侧同样 fail closed。
+                if free_cast_offered(
+                    self.features, canonical, casting, spell_ref,
+                    int(spell["level"]), None,
+                ):
                     available_slots.insert(0, 0)
             if int(spell["level"]) > 0 and not available_slots and not ritual:
                 # 没槽又不是仪式：这一条现在不可用，投影里不再出现。

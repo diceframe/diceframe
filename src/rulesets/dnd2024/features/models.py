@@ -367,6 +367,9 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "invocation_concentration_advantage": ("bool",),
     "invocation_free_cast_maximized": ("bool",),
     "invocation_free_cast_self_only": ("bool",),
+    # 这次免费施法所在环境的光照前置（One with Shadows）：闭集见
+    # ``INVOCATION_FREE_CAST_LIGHT``。挂在支付它的免槽行所属特性上。
+    "invocation_free_cast_light": ("str",),
     # Pact of the Blade：绑定武器可以改成的伤害类型闭集。放参数而不是引擎
     # 常量——面板与校验读同一份声明，将来加一种类型不必改两处。
     "pact_weapon_damage_types": ("str_list",),
@@ -376,6 +379,7 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "pact_weapon_attacks": ("int",),
     # 感官参数跟 Feral Senses 同一个契约：``<code>_range_ft`` 必须是正数。
     "truesight_range_ft": ("int",),
+    "devils_sight_range_ft": ("int",),
     # 免槽施法表是通用机制，不是祈唤专属；池的选项允许声明它。
     "free_cast_slots": ("str_list",),
     # F32 的"特性把目录内法术放进列表"机制；`always_prepared` 本身保留。
@@ -405,6 +409,11 @@ INVOCATION_EFFECT_KEYS = (
 #: Bindings an option may declare; anything else means the pick stores an
 #: object no validation knows how to check.
 INVOCATION_BINDINGS = frozenset({"known_cantrip", "origin_feat"})
+
+#: Closed vocabulary for ``invocation_free_cast_light``.  The value names
+#: the light the caster must be standing in for this free cast; the tier
+#: itself comes from the framework light exit, never from the feature.
+INVOCATION_FREE_CAST_LIGHT = frozenset({"dim_or_dark"})
 
 
 def _parse_check_modifiers(feature_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
@@ -755,6 +764,12 @@ def _validate_option_parameters(option: ClassFeatureDefinition) -> None:
         raise ClassFeatureError(
             f"{option.id}.invocation_binds must be one of "
             f"{sorted(INVOCATION_BINDINGS)}, not {binding!r}"
+        )
+    light = str(option.parameters.get("invocation_free_cast_light") or "")
+    if light and light not in INVOCATION_FREE_CAST_LIGHT:
+        raise ClassFeatureError(
+            f"{option.id}.invocation_free_cast_light must be one of "
+            f"{sorted(INVOCATION_FREE_CAST_LIGHT)}, not {light!r}"
         )
 
 

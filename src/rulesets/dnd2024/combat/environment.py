@@ -25,6 +25,7 @@ from .obscurement import (
     effective_level,
     obscurement_row,
     zone_contains,
+    zone_is_darkness,
     zone_projection,
 )
 from .primitives import SMITE_OF_PROTECTION_CONDITION, world_minutes
@@ -91,12 +92,15 @@ def query_obscurement_row(
     """Pure obscurement query: level, its two effects, and where it came from."""
 
     levels: list[str] = []
+    non_dark: list[str] = []
     sources: list[str] = []
     declared = (combat.get("obscurement") or {}).get(str(actor_id))
     if isinstance(declared, dict):
         level = str(declared.get("level") or "none")
         if level != "none":
             levels.append(level)
+            # A declaration cannot prove it is Darkness; fail closed.
+            non_dark.append(level)
             sources.append(str(declared.get("source") or "gm"))
     seat = _grid_seat(combat, str(actor_id))
     for zone_id, zone in sorted((combat.get("zones") or {}).items()):
@@ -110,20 +114,25 @@ def query_obscurement_row(
             continue
         if not zone_contains(combat, zone, str(actor_id)):
             continue
-        levels.append(str(zone.get("level") or "none"))
+        level = str(zone.get("level") or "none")
+        levels.append(level)
+        if not zone_is_darkness(zone):
+            non_dark.append(level)
         sources.append(f"zone:{zone_id}")
     # Light, zones and the map's marks share one per-cell answer; the exit
     # takes the worst of that and whatever a declaration already said.
     if seat is not None:
-        level, _magical, cell_sources = cell_obscurement(
-            combat, seat[0], footprint=seat[1],
-        )
-        if level != "none" or cell_sources:
-            levels.append(level)
-            sources.extend(cell_sources)
+        cell = cell_obscurement(combat, seat[0], footprint=seat[1])
+        if cell.level != "none" or cell.sources:
+            levels.append(cell.level)
+            non_dark.append(cell.non_dark_level)
+            sources.extend(cell.sources)
     if not levels:
-        return obscurement_row("none")
-    return obscurement_row(best_obscurement(levels), sources)
+        return {**obscurement_row("none"), "non_dark_level": "none"}
+    return {
+        **obscurement_row(best_obscurement(levels), sources),
+        "non_dark_level": best_obscurement(non_dark),
+    }
 
 
 def query_effective_obscurement(
@@ -148,8 +157,12 @@ def query_effective_obscurement(
         magical=magical,
         senses=observer_senses,
         distance_ft=distance_ft,
+        non_dark_level=str(row["non_dark_level"]),
     )
-    resolved = obscurement_row(level, row["sources"])
+    resolved = {
+        **obscurement_row(level, row["sources"]),
+        "non_dark_level": row["non_dark_level"],
+    }
     resolved["bypass"] = bypass
     return resolved
 
