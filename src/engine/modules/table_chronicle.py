@@ -263,4 +263,30 @@ def _reset(instance: Any) -> None:
         _FALLBACK_CONTEXT_TRACES.pop(_trace_fallback_key(instance), None)
 
 
+def _read_state(instance: Any, kind: str) -> Any:
+    if kind == module_hooks.TABLE_CHRONICLE_CONTEXT:
+        return {
+            "party_backstory": party_backstory_view(instance)["text"].strip(),
+            "pinned_memories": pinned_memories(instance),
+            "director_steer": director_steer(instance),
+        }
+    if kind == module_hooks.TABLE_CHRONICLE_PROJECTION_GM:
+        return projection(instance, is_gm=True)
+    if kind == module_hooks.TABLE_CHRONICLE_PROJECTION_PLAYER:
+        return projection(instance, is_gm=False)
+    return None
+
+
+def _record_state(instance: Any, kind: str, value: Any) -> None:
+    if kind == module_hooks.TABLE_CHRONICLE_TRACE and isinstance(value, dict):
+        record_context_trace(instance, value)
+
+
+def _on_round_commit(instance: Any, _entry: Any, _pre: Any) -> None:
+    consume_director_steer(instance)
+
+
 module_hooks.register(module_hooks.INSTANCE_RESET, MODULE_NAME, _reset)
+module_hooks.register(module_hooks.STATE_READ, MODULE_NAME, _read_state)
+module_hooks.register(module_hooks.STATE_RECORD, MODULE_NAME, _record_state)
+module_hooks.register(module_hooks.ROUND_COMMIT, MODULE_NAME, _on_round_commit)

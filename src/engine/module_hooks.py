@@ -142,6 +142,12 @@ LUCK_TIMEOUT_SECONDS = "luck_timeout_seconds"
 PUSH_ENABLED = "push_enabled"
 QUICK_ACTIONS_ENABLED = "quick_actions_enabled"
 RUN_LIFECYCLE_VIEW = "run_lifecycle_view"  # public status/id/revision only
+# Optional chronicle & affection read/record projections.
+TABLE_CHRONICLE_CONTEXT = "table_chronicle_context"  # dict | None
+TABLE_CHRONICLE_TRACE = "table_chronicle_trace"  # dict
+TABLE_CHRONICLE_PROJECTION_GM = "table_chronicle_projection_gm"  # dict | None
+TABLE_CHRONICLE_PROJECTION_PLAYER = "table_chronicle_projection_player"  # dict | None
+AFFECTION_SCORES = "affection_scores"  # dict[str, int] | None
 # handler(instance, revisions) contributes its own GM-only invalidation value.
 # No module's private data is returned to clients by this contract.
 GM_WORKSPACE_REVISIONS = "gm.workspace.revisions"

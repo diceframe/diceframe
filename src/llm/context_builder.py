@@ -8,13 +8,14 @@ import json
 import logging
 import os
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from src.adventures.scene_context import format_scene_context, format_scene_reminder
 from src.engine import module_hooks
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text, normalize_language
-from src.engine.modules import checks, economy_state, progression_state, table_chronicle
+from src.engine.modules import checks, economy_state, progression_state
 from src.engine.visibility_rules import manual_roll_visible_to
 from src.knowledge.visibility import entry_visible_to_viewer
 from src.llm.parser import sanitize_narration
@@ -801,14 +802,15 @@ async def build_context(
         sec_idx["confirmed"] = len(parts) - 1
 
     # D2: Party backstory & pinned memories (high-priority stable sections)
-    party_bg = table_chronicle.party_backstory_view(instance)["text"].strip()
+    chronicle_ctx = module_hooks.read_value(instance, module_hooks.TABLE_CHRONICLE_CONTEXT) or {}
+    party_bg = str(chronicle_ctx.get("party_backstory") or "").strip()
     if party_bg:
         parts.append(f"## Party Backstory\n{party_bg}")
         sec_idx["party_backstory"] = len(parts) - 1
 
-    pins = table_chronicle.pinned_memories(instance)
-    if pins:
-        pin_lines = [f"- {str(pin.get('text') or '').strip()}" for pin in pins if str(pin.get("text") or "").strip()]
+    pins = chronicle_ctx.get("pinned_memories") or []
+    if isinstance(pins, list) and pins:
+        pin_lines = [f"- {str(pin.get('text') or '').strip()}" for pin in pins if isinstance(pin, dict) and str(pin.get("text") or "").strip()]
         if pin_lines:
             parts.append("## Pinned Memories (Keep Consistent Every Turn)\n" + "\n".join(pin_lines))
             sec_idx["pinned_memories"] = len(parts) - 1
@@ -1029,8 +1031,8 @@ async def build_context(
     if directives_text:
         parts.append(directives_text.strip())
         sec_idx["directives"] = len(parts) - 1
-    steer = table_chronicle.director_steer(instance)
-    if steer:
+    steer = chronicle_ctx.get("director_steer")
+    if isinstance(steer, dict) and steer:
         preset_map = {
             "combat": "Escalate tension toward a credible encounter or tactical threat that fits the current scene.",
             "twist": "Introduce an unexpected narrative twist grounded in existing facts without contradicting canon.",
@@ -1097,12 +1099,12 @@ async def build_context(
         {
             "id": sec_id,
             "chars": len(parts[idx]),
-            "tokens": table_chronicle.estimate_tokens(parts[idx]),
+            "tokens": _estimate_tokens(parts[idx]),
         }
         for sec_id, idx in sorted(sec_idx.items(), key=lambda pair: pair[1])
         if 0 <= idx < len(parts) and parts[idx]
     ]
-    table_chronicle.record_context_trace(instance, {
+    module_hooks.record(instance, module_hooks.TABLE_CHRONICLE_TRACE, {
         "prompt_tokens": est_tokens + sys_tokens,
         "system_tokens": sys_tokens,
         "user_tokens": est_tokens,
@@ -1114,7 +1116,7 @@ async def build_context(
         "lorebook_trimmed": list(trimmed),
         "history_rounds": len(history_entries),
         "total_log_rounds": len(instance.log or []),
-        "recorded_at": table_chronicle._now_iso(),
+        "recorded_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     })
     logger.debug(
         "Context 拼接完成: total_chars=%d, est_tokens=%d, max=%d",

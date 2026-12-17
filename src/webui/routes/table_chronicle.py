@@ -15,18 +15,24 @@ from src.webui.routes._common import _get_api
 from src.webui.routes.game_route_common import _gm_only_inst
 from src.webui.services._common import is_game_gm
 
+CHRONICLE_NARRATION_KEY: web.AppKey[Any] = web.AppKey("chronicle_narration_handler", object)
+
+
+def _get_narrator(request: web.Request) -> Any:
+    return request.app.get(CHRONICLE_NARRATION_KEY) or _get_api(request)
+
 
 async def _read_json_dict(request: web.Request) -> tuple[dict[str, Any], web.Response | None]:
     try:
         raw = await request.json()
     except (json.JSONDecodeError, ValueError, UnicodeDecodeError):
         return {}, web.json_response(
-            {"ok": False, "error": t("webui.errors.invalid_json"), "error_code": "invalid_json"},
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_json"), "error_code": "invalid_json"},
             status=400,
         )
     if not isinstance(raw, dict):
         return {}, web.json_response(
-            {"ok": False, "error": t("webui.errors.invalid_json"), "error_code": "invalid_json"},
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_json"), "error_code": "invalid_json"},
             status=400,
         )
     return raw, None
@@ -60,14 +66,13 @@ async def _broadcast_refresh(request: web.Request, game_key: str, event_type: st
 async def api_continue_round(request: web.Request) -> web.Response:
     game_key = request.match_info["game_key"]
     round_num = int(request.match_info["round"])
-    api = _get_api(request)
     inst, denied = _gm_only_inst(request, game_key)
     if denied is not None:
         return denied
-    narration = await api.continue_round_narration(inst, round_num)
+    narration = await _get_narrator(request).continue_round_narration(inst, round_num)
     if narration is None:
         return web.json_response(
-            {"ok": False, "error": t("webui.errors.invalid_request"), "error_code": "cannot_continue_round"},
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "cannot_continue_round"},
             status=400,
         )
     await _broadcast_refresh(request, game_key)
@@ -80,20 +85,19 @@ async def api_edit_narration(request: web.Request) -> web.Response:
     body, err = await _read_json_dict(request)
     if err is not None:
         return err
-    api = _get_api(request)
     inst, denied = _gm_only_inst(request, game_key)
     if denied is not None:
         return denied
     text = str(body.get("text") or "").strip()
     if not text:
         return web.json_response(
-            {"ok": False, "error": t("webui.errors.invalid_request"), "error_code": "text_required"},
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "text_required"},
             status=400,
         )
-    narration = await api.edit_round_narration(inst, round_num, text)
+    narration = await _get_narrator(request).edit_round_narration(inst, round_num, text)
     if narration is None:
         return web.json_response(
-            {"ok": False, "error": t("webui.errors.invalid_request"), "error_code": "round_edit_failed"},
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "round_edit_failed"},
             status=400,
         )
     await _broadcast_refresh(request, game_key)
@@ -178,7 +182,7 @@ async def api_add_fact(request: web.Request) -> web.Response:
     content = str(body.get("text") or body.get("content") or "").strip()[:400]
     if not content:
         return web.json_response(
-            {"ok": False, "error": t("webui.errors.invalid_request"), "error_code": "fact_text_required"},
+            {"ok": False, "error": t("webui.routes.table_chronicle.invalid_request"), "error_code": "fact_text_required"},
             status=400,
         )
     round_num = max(0, int(body.get("round") or 0))
@@ -265,7 +269,7 @@ async def api_post_party_backstory(request: web.Request) -> web.Response:
         return denied
     action = str(body.get("action") or "save").strip().lower()
     if action == "draft":
-        draft = await api.draft_party_backstory(inst, current=str(body.get("text") or ""))
+        draft = await _get_narrator(request).draft_party_backstory(inst, current=str(body.get("text") or ""))
         return web.json_response({"ok": True, "text": draft, "saved": False})
     saved = table_chronicle.set_party_backstory(
         inst,

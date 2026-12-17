@@ -47,7 +47,7 @@ async def api_ui_bundle_check(request: web.Request) -> web.Response:
     remote = _remote(request)
     if remote is None:
         return web.json_response(
-            {"ok": False, "error_code": "UI_REMOTE_UNAVAILABLE", "error": "Remote UI updater is not configured"},
+            {"ok": False, "error_code": "ui_remote_unavailable", "error": "Remote UI updater is not configured"},
             status=503,
         )
     raw_pre = request.query.get("prerelease")
@@ -65,7 +65,7 @@ async def api_ui_bundle_download(request: web.Request) -> web.Response:
     remote = _remote(request)
     if remote is None:
         return web.json_response(
-            {"ok": False, "error_code": "UI_REMOTE_UNAVAILABLE", "error": "Remote UI updater is not configured"},
+            {"ok": False, "error_code": "ui_remote_unavailable", "error": "Remote UI updater is not configured"},
             status=503,
         )
     on_conflict = "prompt"
@@ -91,7 +91,7 @@ async def api_ui_bundle_apply_staged(request: web.Request) -> web.Response:
     remote = _remote(request)
     if remote is None:
         return web.json_response(
-            {"ok": False, "error_code": "UI_REMOTE_UNAVAILABLE", "error": "Remote UI updater is not configured"},
+            {"ok": False, "error_code": "ui_remote_unavailable", "error": "Remote UI updater is not configured"},
             status=503,
         )
     on_conflict = "backup_and_replace"
@@ -116,12 +116,12 @@ async def api_ui_bundle_install(request: web.Request) -> web.Response:
         return denied
     if request.content_type != "multipart/form-data":
         return web.json_response(
-            {"ok": False, "error_code": "MULTIPART_REQUIRED", "error": "multipart/form-data required"},
+            {"ok": False, "error_code": "multipart_required", "error": "multipart/form-data required"},
             status=400,
         )
     if request.content_length and request.content_length > MAX_UI_BUNDLE_BYTES + 1024 * 1024:
         return web.json_response(
-            {"ok": False, "error_code": "BUNDLE_SIZE_INVALID", "error": "UI bundle archive too large"},
+            {"ok": False, "error_code": "bundle_size_invalid", "error": "UI bundle archive too large"},
             status=413,
         )
     reader = await request.multipart()
@@ -136,7 +136,7 @@ async def api_ui_bundle_install(request: web.Request) -> web.Response:
         while chunk := await part.read_chunk():
             if len(payload) + len(chunk) > MAX_UI_BUNDLE_BYTES:
                 return web.json_response(
-                    {"ok": False, "error_code": "BUNDLE_SIZE_INVALID", "error": "UI bundle archive too large"},
+                    {"ok": False, "error_code": "bundle_size_invalid", "error": "UI bundle archive too large"},
                     status=413,
                 )
             payload.extend(chunk)
@@ -156,12 +156,12 @@ async def api_ui_bundle_activate(request: web.Request) -> web.Response:
         body = await request.json()
     except (ValueError, TypeError):
         return web.json_response(
-            {"ok": False, "error_code": "INVALID_JSON", "error": "JSON object required"},
+            {"ok": False, "error_code": "invalid_json", "error": "JSON object required"},
             status=400,
         )
     if not isinstance(body, dict):
         return web.json_response(
-            {"ok": False, "error_code": "INVALID_JSON", "error": "JSON object required"},
+            {"ok": False, "error_code": "invalid_json", "error": "JSON object required"},
             status=400,
         )
     try:

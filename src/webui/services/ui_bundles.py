@@ -519,6 +519,7 @@ class UiBundleRemoteUpdater:
             "needs_conflict_confirm": False,
             "modification_report": None,
             "staged_path": "",
+            "error_code": None,
             "error": "",
             "updated_at": 0,
         }

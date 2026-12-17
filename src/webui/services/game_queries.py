@@ -16,14 +16,12 @@ from src.engine.language import DEFAULT_LANGUAGE, normalize_language
 from src.engine import module_hooks
 from src.engine.modules import (
     adventure_runtime_state,
-    affection,
     checks,
     economy_state,
     progression_state,
     room_access,
     ruleset_runtime,
     session_stats,
-    table_chronicle,
 )
 from src.engine.player_control import away_control_policy
 from src.engine.visibility_rules import manual_roll_visible_to, proposal_visible_to
@@ -473,7 +471,14 @@ def game_detail(
     except Exception:  # noqa: BLE001 - visual HUD summary must never break game_detail
         logger.warning("Failed to build table surface projection: %s", instance.game_key, exc_info=True)
     is_gm_viewer = bool(viewer_is_gm or (viewer_uid and viewer_uid == (instance.gm_uid or "")))
-    detail["table_chronicle"] = table_chronicle.projection(instance, is_gm=is_gm_viewer)
+    chronicle_kind = (
+        module_hooks.TABLE_CHRONICLE_PROJECTION_GM
+        if is_gm_viewer
+        else module_hooks.TABLE_CHRONICLE_PROJECTION_PLAYER
+    )
+    chronicle_view = module_hooks.read_value(instance, chronicle_kind)
+    if chronicle_view is not None:
+        detail["table_chronicle"] = chronicle_view
     detail["bonds"] = _project_bonds(instance, viewer_is_gm=is_gm_viewer)
     return detail
 
@@ -495,10 +500,7 @@ def _attitude_tier(score: int) -> str:
 def _project_bonds(instance: Any, *, viewer_is_gm: bool) -> list[dict[str, Any]]:
     """Project authoritative affection scores & plot relations into ruleset-agnostic bond cards."""
     rows: dict[str, dict[str, Any]] = {}
-    try:
-        raw_scores = affection.scores(instance)
-    except Exception:  # noqa: BLE001
-        raw_scores = {}
+    raw_scores = module_hooks.read_value(instance, module_hooks.AFFECTION_SCORES) or {}
     for subject, val in raw_scores.items():
         row: dict[str, Any] = {
             "subject": subject,

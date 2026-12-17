@@ -169,6 +169,15 @@ def _rewind(instance: Any, entry: Any, _round: int, _source: str) -> None:
     instance.modules[MODULE_NAME] = state
 
 
+def _read_state(instance: Any, kind: str) -> Any:
+    if kind == module_hooks.AFFECTION_SCORES:
+        try:
+            return scores(instance)
+        except ModuleStateError:
+            return {}
+    return None
+
+
 register_module_state(ModuleStateSpec(MODULE_NAME, SCHEMA_VERSION, fresh, ensure))
 module_hooks.register(module_hooks.ROUND_PROCESSING_BEGIN, MODULE_NAME, _begin)
 module_hooks.register(module_hooks.ROUND_COMMIT, MODULE_NAME, _commit)
@@ -177,3 +186,4 @@ module_hooks.register(module_hooks.ROUND_REWIND_RESTORE, MODULE_NAME, _rewind)
 module_hooks.register(module_hooks.ROUND_RECOVERY_PREFLIGHT, MODULE_NAME, require_writable)
 module_hooks.register(module_hooks.INSTANCE_RESET_PREFLIGHT, MODULE_NAME, require_writable)
 module_hooks.register(module_hooks.INSTANCE_RESET, MODULE_NAME, reset)
+module_hooks.register(module_hooks.STATE_READ, MODULE_NAME, _read_state)
