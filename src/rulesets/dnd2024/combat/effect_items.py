@@ -1353,7 +1353,7 @@ def _condition_applied(
             if upkeep.get("repeat_fail"):
                 applied["repeat_fail"] = deepcopy(upkeep["repeat_fail"])
     # `ends_on` 与来源类型无关：法术写"save_success"，Hide 写
-    # "attack_roll / spell_cast"——都是"什么会让它结束"。
+    # "attack_roll / damage_dealt / spell_cast"——都是"什么会让它结束"。
     if "ends_on" in lifetime:
         applied["ends_on"] = deepcopy(lifetime["ends_on"])
     if lifetime.get("ends_on_damage"):

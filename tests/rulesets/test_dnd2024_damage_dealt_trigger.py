@@ -81,7 +81,7 @@ def test_the_settled_tick_ends_the_dealers_damage_dealt_condition() -> None:
     _hold_concentration(instance, "gm", "spell:invisibility")
     # 只声明被测的那一个码：装运数据里 invisibility 三个码一起写，那样的话
     # `attack_roll` 也能把这条用例变绿，测不出 `damage_dealt` 到底有没有落点。
-    # 只声明另外两个码的形状（藏匿用的 `invisible`）交给第三条用例。
+    # 只声明另外两个码、不含 `damage_dealt` 的形状交给第三条用例。
     _inject(engine, instance, [
         _invisible(instance, "player:gm", ends_on=["damage_dealt"], owner="player:gm"),
     ])
