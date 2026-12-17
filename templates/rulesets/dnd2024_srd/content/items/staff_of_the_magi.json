@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "staff_of_the_magi",
   "source_ref": "dmg-2024:treasure:staff-of-the-magi",
+  "srd_scope": "srd-5.2.1:p246:magic-item:218",
   "automation_level": "guided",
   "item_type": "staff",
   "rarity": "legendary",

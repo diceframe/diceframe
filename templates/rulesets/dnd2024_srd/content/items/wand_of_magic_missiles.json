@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "wand_of_magic_missiles",
   "source_ref": "dmg-2024:treasure:wand-of-magic-missiles",
+  "srd_scope": "srd-5.2.1:p251:magic-item:246",
   "automation_level": "deterministic",
   "item_type": "wand",
   "rarity": "uncommon",

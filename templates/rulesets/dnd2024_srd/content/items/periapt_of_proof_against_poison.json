@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "periapt_of_proof_against_poison",
   "source_ref": "dmg-2024:treasure:periapt-of-proof-against-poison",
+  "srd_scope": "srd-5.2.1:p234:magic-item:137",
   "automation_level": "deterministic",
   "item_type": "wondrous",
   "rarity": "rare",

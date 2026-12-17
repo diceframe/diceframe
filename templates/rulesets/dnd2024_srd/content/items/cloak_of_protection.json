@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "cloak_of_protection",
   "source_ref": "dmg-2024:treasure:cloak-of-protection",
+  "srd_scope": "srd-5.2.1:p216:magic-item:44",
   "automation_level": "deterministic",
   "item_type": "wondrous",
   "rarity": "uncommon",

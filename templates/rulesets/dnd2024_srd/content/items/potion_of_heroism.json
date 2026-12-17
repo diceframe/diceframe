@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "potion_of_heroism",
   "source_ref": "dmg-2024:treasure:potion-of-heroism",
+  "srd_scope": "srd-5.2.1:p236:magic-item:153",
   "automation_level": "guided",
   "item_type": "potion",
   "rarity": "rare",

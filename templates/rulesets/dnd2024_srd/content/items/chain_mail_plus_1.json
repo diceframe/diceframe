@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "chain_mail_plus_1",
   "source_ref": "dmg-2024:treasure:armor-plus-1",
+  "srd_scope": "srd-5.2.1:p210:magic-item:9",
   "automation_level": "deterministic",
   "item_type": "armor",
   "category": "heavy",

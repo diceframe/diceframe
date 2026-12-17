@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -207,6 +208,37 @@ def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
         raise ItemActivationError(f"ac_bonus is not allowed on item_type {item_type!r}")
 
 
+#: ``srd_scope`` 的引用格式：``srd-5.2.1:p<页码>:<slug>[:<slug>...]``，
+#: 与仓库既有 ``source_ref`` 的 ``srd-5.2.1:p91:equipment`` 同构，魔法物品用
+#: ``srd-5.2.1:p210:magic-item:9``。它只声明"这条内容在 SRD 5.2.1 的哪一页"，
+#: 真实来源书仍由 ``source_ref`` 表达（例如 ``dmg-2024:treasure:...``）。
+SRD_SCOPE_RE = re.compile(
+    r"^srd-5\.2\.1:p[1-9]\d{0,3}:[a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)*$"
+)
+#: 引用 SRD 范围之外的真实来源书前缀：这些内容若放进 SRD 内容包，必须用
+#: ``srd_scope`` 说明它在 SRD 5.2.1 的出处（双语义：来源书 + SRD 范围）。
+_BOOK_SOURCE_PREFIXES = ("dmg-2024:", "phb-2024:")
+PRIMARY_SRD_CONTENT_PACK = "srd-5.2.1"
+
+
+def validate_srd_scope_declaration(item: Mapping[str, Any]) -> None:
+    """Validate ``item.srd_scope`` **if it is present**.
+
+    Shape errors fail for every bundle; "is it required" is a completeness
+    policy and lives in :func:`validate_item_completeness`.  The key must not
+    end in ``_ref``: the bundle loader treats every other ``*_ref`` as an
+    internal entity reference, which would make an SRD citation unloadable.
+    """
+
+    if "srd_scope" not in item:
+        return
+    value = item["srd_scope"]
+    if not isinstance(value, str) or SRD_SCOPE_RE.fullmatch(value) is None:
+        raise ItemActivationError(
+            "srd_scope must be an SRD 5.2.1 citation like srd-5.2.1:p210:magic-item:9"
+        )
+
+
 def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
     """Validate ``item.rarity`` **if it is present**.
 
@@ -258,6 +290,15 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
     problems: list[str] = []
     if "rarity" not in item:
         problems.append("missing rarity")
+    source_ref = str(item.get("source_ref") or "")
+    if (
+        str(item.get("content_pack") or "") == PRIMARY_SRD_CONTENT_PACK
+        and source_ref.startswith(_BOOK_SOURCE_PREFIXES)
+        and "srd_scope" not in item
+    ):
+        # 真实来源是 DMG/PHB 的条目放进 SRD 内容包，却没说它在 SRD 5.2.1 的
+        # 哪一页：两种语义缺一种，玩家无法核对"这条到底在不在 SRD 范围内"。
+        problems.append("missing srd_scope for SRD-scoped content")
     automation = str(item.get("automation_level") or "")
     rarity = item.get("rarity")
     if isinstance(rarity, str) and rarity != "none":
@@ -345,6 +386,7 @@ def validate_item_declarations(bundle: Any) -> None:
         validate_worn_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
+        validate_srd_scope_declaration(item)
         validate_item_completeness(item, strict=strict)
         maximum = validate_charges_declaration(item)
         recharge = validate_recharge_declaration(item)

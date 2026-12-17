@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "longsword_plus_1",
   "source_ref": "dmg-2024:treasure:weapon-plus-1",
+  "srd_scope": "srd-5.2.1:p253:magic-item:253",
   "automation_level": "deterministic",
   "item_type": "weapon",
   "damage": "1d8",
