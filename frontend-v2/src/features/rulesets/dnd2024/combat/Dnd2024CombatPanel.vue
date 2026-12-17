@@ -18,6 +18,7 @@ import {
 import type {
   CharacterClassResource,
   JsonObject,
+  RulesetActivatableItem,
   RulesetCombatAction,
   RulesetCombatSpell,
   RulesetCombatTarget,
@@ -34,6 +35,7 @@ import ActionTile from './hud/ActionTile.vue'
 import Battlefield from './hud/Battlefield.vue'
 import UnarmedStrikeOptions from './UnarmedStrikeOptions.vue'
 import ItemTargetSelect from './ItemTargetSelect.vue'
+import ItemSpellSelect from './ItemSpellSelect.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
@@ -53,8 +55,9 @@ import { useFeedback } from './hud/useFeedback'
 import { combatCopy } from './combatCopy'
 import { cleaveIntent, lightExtraIntent, lightRowsForTab, remainingAttacks } from './grantedAttacks'
 import {
-  explorationItemPayload, friendlyCombatError as friendlyCombatErrorFor, intentId,
-  itemDockRef, itemTargetReady, itemTargetsFor, itemTakesTarget, localizedTerm as localizedTermFor,
+  friendlyCombatError as friendlyCombatErrorFor, intentId, itemActivationPayload,
+  itemDockRef, itemReadyToStage, itemSpellFor, itemSpellKey, itemSpells, itemTargetsFor, itemTakesTarget,
+  localizedTerm as localizedTermFor,
 } from './combatSupport'
 import EncounterPrep from './EncounterPrep.vue'
 import SpellAvailability from './SpellAvailability.vue'
@@ -211,6 +214,7 @@ const treasureTableRef = ref('')
 const treasureResult = ref('')
 const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
+const selectedItemSpellRef = ref('')
 const explorationItemKey = ref('')
 const explorationItemTargetId = ref('')  // 与法术的 explorationTargetId 是两件事
 const itemChoices = computed(() => {
@@ -607,9 +611,9 @@ const canStageDock = computed(() => {
     case 'capability': return Boolean(selectedCapability.value
       && (!selectedCapability.value.requires_target || capabilityTargetId.value)
       && (!selectedCapability.value.payload || capabilityPayloadChoice.value !== ''))
-    case 'item': return itemTargetReady(selectedItem.value, selectedItemTargetId.value)
+    case 'item': return itemReadyToStage(selectedItem.value, selectedItemTargetId.value, selectedItemSpellRef.value)
     case 'explore': return Boolean(explorationSpellRef.value && explorationSlotValid.value)
-    case 'explore_item': return itemTargetReady(explorationItem.value, explorationItemTargetId.value)
+    case 'explore_item': return itemReadyToStage(explorationItem.value, explorationItemTargetId.value, null)
     case 'move': return grid.isGrid ? Boolean(grid.selectedCell) : Boolean(movementDistance.value)
     default: return false
   }
@@ -646,10 +650,13 @@ function stageDock(): void {
   if (dockMode.value === 'attack') stageAttack()
   else if (dockMode.value === 'form') stageForm()
   else if (dockMode.value === 'spell') stageSpell()
-  else if (dockMode.value === 'item') stageItem()
+  else if (dockMode.value === 'item') stageItemAction('activate_item', itemAction.value,
+    selectedItem.value, selectedItemTargetId.value,
+    itemSpellFor(selectedItem.value, selectedItemSpellRef.value))
   else if (dockMode.value === 'capability' && selectedCapability.value) stageCapability(selectedCapability.value)
   else if (dockMode.value === 'explore') stageExplorationSpell()
-  else if (dockMode.value === 'explore_item') stageExplorationItem()
+  else if (dockMode.value === 'explore_item') stageItemAction('exploration.activate_item',
+    explorationItemAction.value, explorationItem.value, explorationItemTargetId.value)
   else if (dockMode.value === 'move') stageMove()
 }
 
@@ -827,6 +834,9 @@ function resetSelections(): void {
   )
   if (!itemChoices.value.some(item => itemDockRef(item) === selectedItemKey.value)) {
     selectedItemKey.value = itemDockRef(itemChoices.value[0])
+  }
+  if (!itemSpellFor(selectedItem.value, selectedItemSpellRef.value)) {
+    selectedItemSpellRef.value = itemSpells(selectedItem.value).map(itemSpellKey)[0] || ''
   }
   if (!explorationItemAction.value?.items?.some(
     item => itemDockRef(item) === explorationItemKey.value,
@@ -1049,28 +1059,19 @@ function stageExplorationSpell(): void {
 }
 
 // Item activation only sends the canonical ref; HP, charges and consumption
-// stay authoritative on the server.
-function stageItem(): void {
-  const actionPayload = itemAction.value
-  const item = selectedItem.value
+// stay authoritative on the server.  `spell` is only attached when the item
+// declares a list -- a potion never "chooses".
+function stageItemAction(
+  type: string, actionPayload: { actor_id?: string } | null | undefined,
+  item: RulesetActivatableItem | null | undefined,
+  targetId: string, spell: { spell: string; slot_level?: number } | null = null,
+): void {
   if (!actionPayload || !item) return
-  const payload: JsonObject = {
-    type: 'activate_item', actor_id: actionPayload.actor_id, item_ref: itemDockRef(item),
-  }
-  if (itemTakesTarget(item)) {
-    if (!selectedItemTargetId.value) return
-    payload.target_id = selectedItemTargetId.value
-  }
-  stage(payload)
-}
-
-function stageExplorationItem(): void {
-  const actionPayload = explorationItemAction.value
-  const item = explorationItem.value
-  if (!actionPayload || !item) return
-  const payload = explorationItemPayload(
-    item, actionPayload.actor_id, itemDockRef(item), explorationItemTargetId.value,
-  )
+  const payload = itemActivationPayload({
+    type, actorId: String(actionPayload.actor_id || ''),
+    itemRef: itemDockRef(item), needsTarget: itemTakesTarget(item), targetId,
+    spell: spell?.spell, slotLevel: spell?.slot_level,
+  })
   if (payload) stage(payload)
 }
 
@@ -1584,6 +1585,8 @@ onMounted(() => {
                   </select>
                 </label>
                 <ItemTargetSelect v-if="itemTakesTarget(selectedItem)" v-model:target="selectedItemTargetId" :label="copy.target" :targets="itemTargetsFor(itemAction.targets, selectedItem)" />
+                <ItemSpellSelect v-if="itemSpells(selectedItem).length" v-model:spell="selectedItemSpellRef" :label="copy.spell" :unit="copy.charges" :level-unit="copy.levelUnit" :spells="itemSpells(selectedItem)" />
+                <p v-if="selectedItem?.spells_pending" class="dock-hint">{{ selectedItem.spells_pending }} {{ copy.pendingSpells }}</p>
               </template>
             </div>
 

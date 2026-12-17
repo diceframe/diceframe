@@ -522,6 +522,25 @@ def test_reaction_casting_is_not_available_out_of_combat(bundle, sheets) -> None
     assert resolved["code"] == FIELD_ACTION_UNSUPPORTED
 
 
+def test_item_spell_list_activation_is_refused_out_of_combat(bundle, sheets) -> None:
+    """A spell-list item casts in combat only: the field path refuses it."""
+
+    engine, instance = _setup(bundle, sheets["wizard5"])
+    before = deepcopy(_state(instance))
+
+    resolved = _resolve(
+        engine, instance,
+        _intent(
+            instance, "activate_item", item_ref="item:staff_of_the_magi",
+            spell="invisibility", target_id="player:gm",
+        ),
+    )
+
+    assert resolved["ok"] is False
+    assert resolved["code"] == FIELD_ACTION_UNSUPPORTED
+    assert _state(instance) == before
+
+
 def test_wild_shape_assume_settles_out_of_combat(runtime, bundle) -> None:
     engine, instance = _setup(bundle, _druid_sheet(runtime, 2))
 

@@ -60,6 +60,7 @@ def _install_item(runtime: Dnd2024Runtime, item_id: str, *, ac_bonus: int = 1) -
         "source_ref": f"test:item:{item_id}",
         "automation_level": "deterministic",
         "item_type": "armor",
+        "rarity": "uncommon",
         "category": "medium",
         "ac_base": 13,
         "use_dex": True,
@@ -87,6 +88,7 @@ def _install_magic_shield(
         "source_ref": f"test:item:{item_id}",
         "automation_level": "deterministic",
         "item_type": "shield",
+        "rarity": "uncommon",
         "ac_bonus": ac_bonus,
         "requires_attunement": True,
     }

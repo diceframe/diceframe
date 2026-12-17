@@ -37,6 +37,7 @@ from ..items.activation import (
     validate_activation_declaration,
     validate_consumable_declaration,
 )
+from ..items.activation_spells import resolve_item_activation
 from ..items.charges import (
     ChargesError,
     charges_of,
@@ -1599,9 +1600,7 @@ class CombatValidationMixin(
                 "that item was dropped when you shape-shifted"
             )
         try:
-            declaration = validate_activation_declaration(
-                item, spell_effects=self.catalog.spell_effects,
-            )
+            declaration = validate_activation_declaration(item)
             maximum = validate_charges_declaration(item)
             consumable = validate_consumable_declaration(item)
             # 销毁判定在全部效果之后才掷骰；声明有误要在这里拒绝，
@@ -1640,17 +1639,14 @@ class CombatValidationMixin(
             and instance_id not in attuned_instances(canonical)
         ):
             raise CombatIntentError("item requires attunement")
-        charge_cost = declaration.get("charge_cost")
-        if maximum is not None:
-            if charge_cost is None:
-                raise CombatIntentError("charged item activation requires charge_cost")
-            current = charges_of(canonical, instance_id)
-            if current is None:
-                raise CombatIntentError("item charges are not initialized")
-            if current < int(charge_cost):
-                raise CombatIntentError("not enough charges")
-        elif charge_cost is not None:
-            raise CombatIntentError("item has no charges")
+        try:
+            # 选了哪条法术、哪条能不能放、这条要几充能：与动作坞问同一个函数。
+            selected, charge_cost = resolve_item_activation(
+                declaration, intent, self.catalog.spell_effects,
+            )
+        except ItemActivationError as exc:
+            raise CombatIntentError(str(exc)) from None
+        self._validate_item_charges(maximum, charge_cost, canonical, instance_id)
         raw_target = intent.get("target_id")
         if raw_target is not None and not isinstance(raw_target, str):
             raise CombatIntentError("target_id must be a string")
@@ -1660,8 +1656,8 @@ class CombatValidationMixin(
         target = self._actor_view(instance, combat, target_id)
         if "dead" in (target.get("conditions") or {}):
             raise CombatIntentError("item cannot target a dead actor")
-        if declaration["target"] == "creature":
-            self._validate_item_spell_target(instance, combat, actor, target_id, declaration)
+        if selected is not None:
+            self._validate_item_spell_target(instance, combat, actor, target_id, selected)
             return
         if target["kind"] not in {"player", "companion"}:
             raise CombatIntentError("item targets a party member or the user")

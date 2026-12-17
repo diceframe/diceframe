@@ -2,47 +2,39 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from .errors import ItemActivationError
+
+logger = logging.getLogger(__name__)
+
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
-#: ``creature`` 与 ``ally`` 不是同一个问题：前者问"任何生物"，后者问"你这一边
-#: 的一个成员"。魔杖在 120 尺外打敌人，触碰治疗药水只够得着队友，两者的校验
-#: 完全相反，所以不能用一个值表达。只有 ``spell`` mode 可以声明它——否则一瓶
-#: 治疗药水也能声明 ``creature`` 把敌人治一遍。
-ACTIVATION_TARGETS = frozenset({"self", "ally", "creature"})
-_ACTIVATION_KEYS = frozenset({"cost", "target", "effect", "charge_cost"})
+#: 单效果物品的目标轴：``self`` 只对自己，``ally`` 只能给队友。**没有
+#: ``creature``**——"可以指向任何生物"是法术自己的性质（射程与作用轴写在
+#: 法术目录里），由 ``activation.spells`` 的表达承载；物品再声明一遍就是把
+#: 法术目录抄成第二份，必然漂。
+ACTIVATION_TARGETS = frozenset({"self", "ally"})
+_ACTIVATION_KEYS = frozenset({"cost", "target", "effect", "charge_cost", "spells"})
 #: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
-#: ``resistance`` 抗一种伤害一段时间，``spell`` 让物品**代替角色施放一个法术**。
-#: 同一件物品**不许**两个轴都给——两个来源都会写一条 ``resource.changed``，
-#: 读的一侧只能挑一个，另一个静默失效（与 ``combat/effect_items.py`` 对法术
-#: ``temp_hp`` 的「dice 或 flat 二选一」同一条纪律）。
-ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance", "spell"})
+#: ``resistance`` 抗一种伤害一段时间。**"替代角色施放法术"不在这张表里**：法术
+#: 不是一种效果，是一条可以选清单，形状也不同（``activation.spells``，每条一个
+#: 充能价）。同一件物品**不许** ``effect`` 与 ``spells`` 同给——两个来源都会写
+#: 一条 ``resource.changed`` 或一条 ``spell.cast``，读的一侧只能挑一个。
+ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance"})
 _EFFECT_KEYS = frozenset({
-    "mode", "healing", "temp_hp", "resistance", "duration_minutes", "spell",
+    "mode", "healing", "temp_hp", "resistance", "duration_minutes",
 })
-#: 每个 mode 的**载荷键闭集**。``resistance`` 是第一个两键的 mode：抗什么与抗
+#: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
-#: 或"默认抗火焰"都不是数据里写过的事。``spell`` 反过来只有一个键：法术自带的
-#: 环阶就是它被施放时的环阶（升环计价不在本片），多写一个 ``spell_level`` 就是
-#: 一条"声明 3 环、只付 1 充能"的数据口子。键名是 ``spell`` 不是 ``spell_ref``：
-#: 任何 ``<name>_ref`` 字段都会被 bundle 层当**实体引用**校验，而法术是目录条目
-#: （``spell_catalog``）不是实体，写成 ``_ref`` 会让整包装载失败。
+#: 或"默认抗火焰"都不是数据里写过的事。
 _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     "healing": frozenset({"healing"}),
     "temp_hp": frozenset({"temp_hp"}),
     "resistance": frozenset({"resistance", "duration_minutes"}),
-    "spell": frozenset({"spell"}),
 }
-#: 需要**放置**的法术：区域/遮蔽区要一个原点，触发伤害要一次"打中了"的上游。
-#: 物品激活两样都提供不了（合成出来的 intent 里没有 ``area_origin`` 也没有触发
-#: 源），照做只会让区域落在施法者脚下——不是崩，是**静默错**，比崩更难查。
-_ITEM_UNPLACEABLE_SPELL_MODES = frozenset({"area", "obscuring_zone", "triggered_damage"})
-
-
-class ItemActivationError(ValueError):
-    """Raised when an item activation declaration cannot be used."""
 
 
 def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
@@ -208,11 +200,10 @@ def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
 def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
     """Validate ``item.rarity`` **if it is present**.
 
-    Completeness -- every bundled item declaring one -- is a later slice's
-    policy: it needs the bundle identity to tell an internal pack from an
-    external one, and this boundary only ever sees one item at a time.  A typo
-    in a declaration that *is* written still fails here rather than in a UI
-    filter three layers away.
+    A typo in a declaration that *is* written fails here rather than in a UI
+    filter three layers away.  Whether an item must *have* one is the bundle's
+    policy and lives in :func:`validate_item_completeness`, which is the only
+    place that sees the bundle identity.
     """
 
     from .worn import ITEM_RARITIES
@@ -224,6 +215,71 @@ def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
         raise ItemActivationError(f"unknown item rarity: {rarity!r}")
 
 
+#: 第一方内容包（``core:dnd2024-srd`` 等）的 ``bundle_id`` 前缀。内置包必须
+#: 写全声明，外部包允许省略、按 warning 处理（§5.4）。
+_INTERNAL_BUNDLE_PREFIX = "core:"
+
+
+def _is_internal_bundle(bundle: Any) -> bool:
+    """Whether the bundle is a first-party pack (strict completeness policy)."""
+
+    manifest = getattr(bundle, "manifest", None)
+    bundle_id = str(getattr(manifest, "bundle_id", "") or "")
+    return bundle_id.startswith(_INTERNAL_BUNDLE_PREFIX)
+
+
+def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None:
+    """Enforce the §5.4 completeness policy for one item.
+
+    A first-party bundle must declare ``rarity`` on every item, and every magic
+    item (``rarity != "none"``) must also declare how it works: a non-empty
+    ``worn`` list, an ``activation`` block, the legacy top-level ``ac_bonus``
+    channel, or ``automation_level: "reference"``.  ``guided`` items must say
+    who handles the remainder in ``guided_choice``; the field is refused on any
+    other tier because a stale note lies about what the engine does.
+
+    Shape errors always raise, whoever shipped the bundle.  A missing
+    declaration on an external bundle is logged as a warning instead, so a
+    third-party pack that predates this policy stays loadable.
+    """
+
+    item_id = str(item.get("id") or "<unknown>")
+    validate_rarity_declaration(item)
+    problems: list[str] = []
+    if "rarity" not in item:
+        problems.append("missing rarity")
+    automation = str(item.get("automation_level") or "")
+    rarity = item.get("rarity")
+    if isinstance(rarity, str) and rarity != "none":
+        has_channel = (
+            bool(item.get("worn"))
+            or item.get("activation") is not None
+            or "ac_bonus" in item
+            or automation == "reference"
+        )
+        if not has_channel:
+            problems.append(
+                "magic item declares no worn, activation, ac_bonus, or reference"
+            )
+    if automation == "guided":
+        if "guided_choice" not in item:
+            problems.append("guided item is missing guided_choice")
+        elif not isinstance(item["guided_choice"], str) or not item["guided_choice"].strip():
+            raise ItemActivationError(
+                f"item {item_id} guided_choice must be a non-empty string"
+            )
+    elif "guided_choice" in item:
+        raise ItemActivationError(
+            f"item {item_id} declares guided_choice without automation_level guided"
+        )
+    if not problems:
+        return
+    message = f"item {item_id} " + "; ".join(problems)
+    if strict:
+        raise ItemActivationError(message)
+    logger.warning("D&D2024 item completeness warning: %s", message)
+
+
 def validate_item_declarations(bundle: Any) -> None:
     """Validate every bundled item's activation-related declarations.
 
@@ -232,7 +288,7 @@ def validate_item_declarations(bundle: Any) -> None:
     fail here instead of surfacing on first activation or rest.
     """
 
-    from .charges import ChargesError, validate_charges_declaration
+    from .charges import ChargesError, recharge_upper_bound, validate_charges_declaration
     from .charges import validate_destroy_declaration, validate_recharge_declaration
 
     # 条件白名单来自内容包自己的战斗目录：包声明了哪些状态，就以哪些为准。
@@ -245,6 +301,7 @@ def validate_item_declarations(bundle: Any) -> None:
     # 法术有没有机制"会把合法物品判死；"有没有机制"留给真正的结算入口判（战斗
     # 校验与动作坞都带完整表，拒绝时给的是可读消息，不是下标 KeyError）。
     spell_ids: set[str] | None = None
+    spell_levels: dict[str, int] | None = None
     try:
         catalog = bundle.get("combat_catalog", "srd_combat_core")
         spell_catalog = bundle.get("spell_catalog", "srd_spells")
@@ -260,30 +317,68 @@ def validate_item_declarations(bundle: Any) -> None:
             str(row["id"]) for row in rows
             if isinstance(row, Mapping) and isinstance(row.get("id"), str)
         }
+        spell_levels = {
+            str(row["id"]): int(row.get("level") or 0) for row in rows
+            if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+        }
 
+    strict = _is_internal_bundle(bundle)
     for item in bundle.list("item"):
         if not isinstance(item, Mapping):
             raise ItemActivationError("item must be an object")
         item_id = str(item.get("id") or "<unknown>")
-        activation = validate_activation_declaration(item, spell_ids=spell_ids)
+        activation = validate_activation_declaration(
+            item, spell_ids=spell_ids, spell_levels=spell_levels,
+        )
         validate_consumable_declaration(item)
         # 穿戴效果是纯投影：形状写错必须在这里失败，不能等到第一次攻击。
         validate_worn_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
-        validate_rarity_declaration(item)
+        validate_item_completeness(item, strict=strict)
         maximum = validate_charges_declaration(item)
         recharge = validate_recharge_declaration(item)
         if recharge is not None and recharge["on"] != "none" and maximum is None:
             raise ChargesError(f"item {item_id} declares recharge without charges")
+        if recharge is not None and maximum is not None:
+            # 恢复量的上界不得超过池子：`1d6+4` 写在 4 充能的物品上不是"慷慨"，
+            # 是一条在桌上不可能发生的声明。运行期会 `min(maximum, ...)` 把越界
+            # 部分悄悄吃掉，于是数据错到"每次长休都满"也永远不报。
+            upper = recharge_upper_bound(recharge)
+            if upper is not None and upper > maximum:
+                raise ChargesError(
+                    f"item {item_id} recharges more charges than it can hold"
+                )
         # 销毁判定只在「激活恰好耗尽充能」时触发：没有充能的声明永远不会生效，
         # 写错的声明也必须在加载时拒绝，而不是等到激活时才抛出。
         if validate_destroy_declaration(item) is not None and maximum is None:
             raise ChargesError(f"item {item_id} declares destroy_on_empty without charges")
-        if activation is not None and maximum is None and activation["charge_cost"] is not None:
-            raise ChargesError(f"item {item_id} declares activation charge_cost without charges")
-        if activation is not None and maximum is not None and activation["charge_cost"] is None:
-            raise ChargesError(f"item {item_id} declares charges without activation charge_cost")
+        if activation is not None:
+            costs = _declared_charge_costs(activation)
+            if any(costs) and maximum is None:
+                raise ChargesError(
+                    f"item {item_id} declares activation charge_cost without charges"
+                )
+            if maximum is not None and not any(costs):
+                raise ChargesError(
+                    f"item {item_id} declares charges without activation charge_cost"
+                )
+            if maximum is not None and costs and max(costs) > maximum:
+                # 一条永远付不起的条目：数据合法、运行时永远"充能不足"，比红着
+                # 拒绝更难查。
+                raise ChargesError(
+                    f"item {item_id} declares a spell costing more charges than it holds"
+                )
+
+
+def _declared_charge_costs(activation: Mapping[str, Any]) -> list[int]:
+    """Every charge price this activation can ask for (0 = at will)."""
+
+    spells = activation.get("spells")
+    if isinstance(spells, list):
+        return [int(row.get("charge_cost") or 0) for row in spells]
+    declared = activation.get("charge_cost")
+    return [] if declared is None else [int(declared)]
 
 
 def build_item_healing_event(
@@ -387,26 +482,24 @@ def build_item_resistance_event(
 
 
 def validate_activation_declaration(
-    item: Mapping[str, Any], *, spell_effects: Mapping[str, Any] | None = None,
-    spell_ids: Iterable[str] | None = None,
+    item: Mapping[str, Any], *, spell_ids: Iterable[str] | None = None,
+    spell_levels: Mapping[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """Validate ``item.activation`` and return a normalised copy.
 
     Items without an activation declaration return ``None``; every declared
     key is whitelisted so content errors fail closed instead of being ignored.
-    Exactly one effect axis comes back, so callers dispatch on ``effect["mode"]``
-    instead of probing for keys.
+    Exactly one shape comes back: ``effect`` (one of healing / temp_hp /
+    resistance) or ``spells`` (a list of castable spells), never both.
 
-    ``spell_ids`` is the bundle's spell catalog: a ``spell`` item naming an id
-    that catalog does not list is a typo and fails at load.
+    ``spell_ids`` is the bundle's spell catalog: an item naming a spell id the
+    catalog does not list is a typo and fails at load.  ``spell_levels`` is the
+    same catalog's level map, used only to reject a ``slot_level`` below the
+    spell's own level.
 
-    ``spell_effects`` is the combat catalog's spell-effect table: ``None`` keeps
-    this a pure shape check, which is what an editor preview or a bundle without
-    a catalog can answer; the *runtime* entry points pass the full table so a
-    ``spell`` item naming a spell with no automation is refused with a readable
-    message before it can be clicked -- resolution reads that table by subscript
-    and would raise there.  A partial table must not be used for this test (see
-    ``validate_item_declarations``), so the load boundary does not pass it.
+    "这条法术现在有没有机制 / 能不能被物品放置"**不在这里判**：战斗目录允许是
+    部分表（大量用例只塞一条效应），拿部分表判机制会把合法物品判死。那一轴由
+    运行期入口（动作坞与战斗校验）拿完整表判，拒绝时给的是可读消息。
     """
 
     if not isinstance(item, Mapping):
@@ -422,10 +515,19 @@ def validate_activation_declaration(
     cost = declaration.get("cost")
     if cost not in ACTIVATION_COSTS:
         raise ItemActivationError("activation.cost must be action or bonus_action")
+    effect = declaration.get("effect")
+    spells = declaration.get("spells")
+    if effect is not None and spells is not None:
+        # 两个来源都会写事件（一条 resource.changed 或一条 spell.cast），读的一
+        # 侧只能挑一个，另一个静默失效。
+        raise ItemActivationError("activation declares effect and spells")
+    if spells is not None:
+        return _normalise_spell_activation(
+            declaration, cost, spells, spell_ids=spell_ids, spell_levels=spell_levels,
+        )
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
-        raise ItemActivationError("activation.target must be self, ally or creature")
-    effect = declaration.get("effect")
+        raise ItemActivationError("activation.target must be self or ally")
     if not isinstance(effect, Mapping):
         raise ItemActivationError("activation.effect must be an object")
     unknown = sorted(set(effect) - _EFFECT_KEYS)
@@ -434,14 +536,7 @@ def validate_activation_declaration(
     mode = effect.get("mode")
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
-            "activation.effect.mode must be healing, temp_hp, resistance or spell"
-        )
-    if target == "creature" and mode != "spell":
-        # 目标轴的放宽只服务于"物品代替角色放法术"：其余三个 mode 的效果
-        # 都写在**目标身上**（回血、垫临时血、挂抗性），允许指向敌人就是把
-        # 治疗药水变成敌人的补给。
-        raise ItemActivationError(
-            "activation.target creature is only for spell activation"
+            "activation.effect.mode must be healing, temp_hp or resistance"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     if payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
@@ -475,29 +570,6 @@ def validate_activation_declaration(
             "resistance": damage_type,
             "duration_minutes": minutes,
         }
-    elif mode == "spell":
-        spell = effect.get("spell")
-        if not isinstance(spell, str) or not spell or ":" in spell:
-            raise ItemActivationError(
-                "activation.effect.spell must name a spell id"
-            )
-        if spell_ids is not None and spell not in spell_ids:
-            raise ItemActivationError(
-                "activation.effect.spell must name a spell in the bundle"
-            )
-        if spell_effects is not None:
-            automation = spell_effects.get(spell)
-            if not isinstance(automation, Mapping):
-                raise ItemActivationError(
-                    "activation.effect.spell must name an automated spell"
-                )
-            unplaceable = str(automation.get("mode") or "")
-            if unplaceable in _ITEM_UNPLACEABLE_SPELL_MODES:
-                raise ItemActivationError(
-                    "activation.effect.spell names a spell an item cannot place "
-                    f"({unplaceable})"
-                )
-        normalised = {"mode": "spell", "spell": spell}
     else:
         # 剩下的就是 temp_hp：mode 已在闭集里、载荷键也已按 mode 核对过，
         # 所以这里只做数值检查，不再问一次「是不是 temp_hp」——那句
@@ -521,4 +593,37 @@ def validate_activation_declaration(
         "target": target,
         "effect": normalised,
         "charge_cost": charge_cost,
+    }
+
+
+def _normalise_spell_activation(
+    declaration: Mapping[str, Any], cost: str, spells: Any, *,
+    spell_ids: Iterable[str] | None, spell_levels: Mapping[str, int] | None,
+) -> dict[str, Any]:
+    """The list shape: one price per spell, the reach comes from the spell.
+
+    返回的 ``target`` 是 ``creature``，但它是**推导值不是声明值**——法杖上的
+    ``dispel_magic`` 要敌人、``light`` 要触碰的人，一条 ``target`` 表达不了，
+    所以物品数据里禁止写它（写了就拒绝），这里给一个"恒需选目标"的标记，让前端
+    复用既有"要不要选目标"的判定。真正的射程校验由战斗校验按选中法术取。
+    """
+
+    from .activation_spells import normalise_spell_entries
+
+    if "target" in declaration:
+        raise ItemActivationError(
+            "activation.target is decided by each spell, not by the item"
+        )
+    if "charge_cost" in declaration:
+        raise ItemActivationError(
+            "activation.charge_cost belongs to each spell entry"
+        )
+    entries = normalise_spell_entries(
+        spells, spell_ids=spell_ids, spell_levels=spell_levels,
+    )
+    return {
+        "cost": cost,
+        "target": "creature",
+        "spells": entries,
+        "charge_cost": None,
     }

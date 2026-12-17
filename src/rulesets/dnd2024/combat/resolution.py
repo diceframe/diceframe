@@ -23,6 +23,7 @@ from ..items.activation import (
     ItemActivationError,
     validate_activation_declaration,
 )
+from ..items.activation_spells import resolve_item_activation
 from ..items.charges import (
     ChargesError,
     charge_waiver_roll,
@@ -135,9 +136,7 @@ class CombatResolutionMixin(
         if not isinstance(item, dict):  # pragma: no cover - validation guards this
             raise CombatIntentError("item is not defined in the active bundle")
         try:
-            declaration = validate_activation_declaration(
-                item, spell_effects=self.catalog.spell_effects,
-            )
+            declaration = validate_activation_declaration(item)
             maximum = validate_charges_declaration(item)
         except (ItemActivationError, ChargesError) as exc:  # pragma: no cover
             raise CombatIntentError(str(exc)) from None
@@ -153,7 +152,11 @@ class CombatResolutionMixin(
             "resource": declaration["cost"],
             "amount": 1,
         }]
-        charge_cost = declaration.get("charge_cost")
+        # 选了哪条法术、这条要几充能：与校验层**同一个函数**。分两份写会得到
+        # "校验按 3 充能放行、结算按 1 充能扣"的两套账（变异 M1 就死在这里）。
+        selected, charge_cost = resolve_item_activation(
+            declaration, intent, self.catalog.spell_effects,
+        )
         # 实际扣费：Use Magic Device 掷出阈值时本次为 0。后续的事件与销毁判定
         # 都读这个值，否则会出现"事件说免收、销毁检查照扣"的两套账。
         spent: int | None = None
@@ -193,9 +196,9 @@ class CombatResolutionMixin(
                 "item_ref": item_ref, "instance_id": instance_id,
                 "amount": 1,
             })
-        if declaration["effect"]["mode"] == "spell":
+        if selected is not None:
             events.extend(item_cast_events(
-                self, instance, combat, actor_id, declaration["effect"], target_id, rng,
+                self, instance, combat, actor_id, selected, target_id, rng,
             ))
         else:
             events.extend(activation_effect_events(
@@ -227,7 +230,9 @@ class CombatResolutionMixin(
         charge_cost: Any,
         rng: Any,
     ) -> list[dict[str, Any]]:
-        if charge_cost is None:
+        # A free spell (0 cost) spends no charge, so it can never empty the pool
+        # -- even when the pool already sits at 0.
+        if charge_cost is None or int(charge_cost) <= 0:
             return []
         current = charges_of(self._canonical_for_actor(instance, actor_id), instance_id)
         if current is None:

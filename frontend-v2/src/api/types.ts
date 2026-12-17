@@ -7,7 +7,7 @@ export interface CharacterIdentity { [key: string]: string | number | undefined 
 /** `effect` is player-authored skill description: display / AI context only, never mechanics. */
 export interface CharacterSkill { name: string; value?: number; effect?: string; id?: string }
 
-export interface CharacterItem { name?: string; type?: string; damage?: number; damage_dice?: string; slot?: string; quality?: string; qty?: number; effect?: string; category?: string; note?: string; [key: string]: unknown }
+export interface CharacterItem { name?: string; type?: string; damage?: number; damage_dice?: string; slot?: string; quality?: string; qty?: number; effect?: string; category?: string; note?: string; rarity?: string; requires_attunement?: boolean; [key: string]: unknown }
 
 export type GeneratedImagePurpose = 'scene' | 'avatar' | 'item' | 'map' | 'freeform'
 
@@ -115,6 +115,7 @@ export interface CharacterSheet {
   equipment?: CharacterItem[]
   inventory?: CharacterItem[]
   key_items?: CharacterItem[]
+  attunement?: { refs?: string[]; capacity?: number; pending?: string[] }
   portrait?: CharacterPortrait | null
   /**
    * Ruleset-projected class features of this character (display only). The
@@ -1878,6 +1879,18 @@ export interface RulesetActivatableItem {
   name: string
   cost: string
   target: string
+  /** Spells this item can cast **right now** (IT-5b); absent for single-effect items. */
+  spells?: RulesetItemSpell[]
+  /** Declared spells that cannot be cast yet: no automation, no item placement, … */
+  spells_pending?: number
+}
+
+/** One castable spell on one item: the item prices it, the spell owns the reach. */
+export interface RulesetItemSpell {
+  spell: string
+  name: string
+  charge_cost: number
+  slot_level: number
 }
 
 export interface RulesetTreasureTable {

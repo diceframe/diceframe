@@ -46,6 +46,77 @@ export function explorationItemPayload(
   }
 }
 
+export type ItemSpellRow = {
+  spell: string
+  name?: string
+  charge_cost: number
+  // Only present when the item sells this spell at a chosen level: a staff of
+  // healing lists cure wounds four times, one price per level.  A single-tier
+  // spell has no level here, so the selector cannot invent one.
+  slot_level?: number
+}
+
+// The selection is (spell, tier), not a spell id: two rows can name the same
+// spell, and picking the wrong one silently undercharges the item.
+export function itemSpellKey(row: { spell: string; slot_level?: number }): string {
+  return `${row.spell}@${row.slot_level ?? 0}`
+}
+
+// Which spells this item can cast *right now*: the server already dropped the
+// ones without automation or an item-placeable origin (counted in
+// `spells_pending`) and the ones this many charges cannot pay for (not
+// pending -- that is "out of charges right now", not "not implemented").
+export function itemSpells(
+  item: { spells?: ItemSpellRow[] } | null | undefined,
+): ItemSpellRow[] {
+  return item?.spells || []
+}
+
+export function itemSpellFor(
+  item: { spells?: ItemSpellRow[] } | null | undefined, ref: string | null | undefined,
+): ItemSpellRow | null {
+  return itemSpells(item).find(row => itemSpellKey(row) === ref) || null
+}
+
+// Whether the dock may stage this item right now: an item whose target matters
+// must have one, and an item that sells spells must have picked a row.  Lives
+// here rather than in the panel so the two engines' "can I use this" question
+// has one answer -- `itemActivationPayload` enforces the same two rules, and a
+// panel that judged them separately would light the button for a wand with no
+// target chosen.
+export function itemReadyToStage(
+  item: { target?: string; spells?: ItemSpellRow[] } | null | undefined,
+  targetId: string | null | undefined, spellRef: string | null | undefined,
+): boolean {
+  if (!item) return false
+  if (itemTakesTarget(item) && !targetId) return false
+  return !itemSpells(item).length || Boolean(itemSpellFor(item, spellRef))
+}
+
+// The payload both engines expect.  `spell` is only sent when there is one: a
+// potion that received `spell` would look like it could choose, and the server
+// refuses that on purpose.  `slot_level` goes with it for the same reason --
+// the tier is what the price was quoted for.
+export function itemActivationPayload(input: {
+  type: string
+  actorId: string
+  itemRef: string
+  needsTarget: boolean
+  targetId?: string | null
+  spell?: string | null
+  slotLevel?: number | null
+}): Record<string, unknown> | null {
+  if (!input.itemRef) return null
+  if (input.needsTarget && !input.targetId) return null
+  const payload: Record<string, unknown> = {
+    type: input.type, actor_id: input.actorId, item_ref: input.itemRef,
+  }
+  if (input.spell) payload.spell = input.spell
+  if (input.slotLevel) payload.slot_level = input.slotLevel
+  if (input.needsTarget && input.targetId) payload.target_id = input.targetId
+  return payload
+}
+
 export function localizedTerm(value: unknown, locale: string): string {
   const raw = String(value || '')
   const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')

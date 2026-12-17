@@ -4,6 +4,7 @@
   "id": "warhammer",
   "source_ref": "srd-5.2.1:p91:equipment",
   "automation_level": "deterministic",
+  "rarity": "none",
   "item_type": "weapon",
   "damage": "1d8"
 }

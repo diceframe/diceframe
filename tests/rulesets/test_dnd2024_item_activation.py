@@ -68,7 +68,7 @@ def _potion() -> dict:
     return {
         "schema_version": 1, "kind": "item", "id": "potion_of_healing",
         "source_ref": "test:item:potion_of_healing", "automation_level": "deterministic",
-        "item_type": "potion", "consumable": True,
+        "item_type": "potion", "rarity": "common", "consumable": True,
         "activation": {
             "cost": "action", "target": "self",
             "effect": {"mode": "healing", "healing": "2d4+2"},
@@ -83,7 +83,8 @@ def _wand(
     definition = {
         "schema_version": 1, "kind": "item", "id": item_id,
         "source_ref": f"test:item:{item_id}", "automation_level": "deterministic",
-        "item_type": "wand", "consumable": False, "charges": {"max": 3},
+        "item_type": "wand", "rarity": "uncommon", "consumable": False,
+        "charges": {"max": 3},
         "activation": {
             "cost": "bonus_action", "target": "self", "charge_cost": 1,
             "effect": {"mode": "healing", "healing": "1d6+1"},
@@ -481,7 +482,7 @@ def test_invalid_activation_declarations_fail_closed() -> None:
 
     cases = [
         (lambda a: a.__setitem__("cost", "reaction"), "cost must be action"),
-        (lambda a: a.__setitem__("target", "enemy"), "target must be self, ally or creature"),
+        (lambda a: a.__setitem__("target", "enemy"), "target must be self or ally"),
         (lambda a: a["effect"].__setitem__("mode", "damage"), "mode must be healing"),
         (lambda a: a["effect"].__setitem__("mode", ["healing"]), "mode must be healing"),
         (lambda a: a.__setitem__(

@@ -6,6 +6,7 @@
   "automation_level": "guided",
   "item_type": "focus",
   "rarity": "uncommon",
+  "guided_choice": "player: at attack time, apply ignoring half cover by hand",
   "requires_attunement": true,
   "worn": [
     { "mode": "spell_bonus", "attack": 1, "dc": 0 }

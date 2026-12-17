@@ -6,6 +6,7 @@
   "automation_level": "guided",
   "item_type": "potion",
   "rarity": "rare",
+  "guided_choice": "player: after drinking, track the 1-hour Bless by hand",
   "consumable": true,
   "activation": {
     "cost": "bonus_action",

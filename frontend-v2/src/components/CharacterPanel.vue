@@ -133,6 +133,59 @@ function itemAssetId(it: CharacterItem): string {
   const image = it.image
   return image && typeof image === 'object' && 'asset_id' in image ? String(image.asset_id || '') : ''
 }
+type AttunementState = 'attuned' | 'pending' | 'required' | ''
+function itemRarity(it: CharacterItem): string {
+  const rarity = String(it.rarity || '')
+  return rarity && rarity !== 'none' ? rarity : ''
+}
+function rarityLabel(rarity: string): string {
+  if (rarity === 'common') return t('rarityCommon')
+  if (rarity === 'uncommon') return t('rarityUncommon')
+  if (rarity === 'rare') return t('rarityRare')
+  if (rarity === 'very_rare') return t('rarityVeryRare')
+  if (rarity === 'legendary') return t('rarityLegendary')
+  if (rarity === 'artifact') return t('rarityArtifact')
+  return rarity
+}
+// Live sheets record attuned/pending targets with their instance id
+// (`item:staff_of_healing@inst-1`), while a row only carries the base ref.
+// Compare the base so an instance-bound item is not labelled "requires".
+function refIn(entries: string[], ref: string): boolean {
+  const base = ref.split('@')[0]
+  return entries.some(entry => entry.split('@')[0] === base)
+}
+function attunementState(it: CharacterItem): AttunementState {
+  const attunement = cs.value.attunement
+  const ref = String(it.item_ref || '')
+  const refs = Array.isArray(attunement?.refs) ? attunement.refs : []
+  const pending = Array.isArray(attunement?.pending) ? attunement.pending : []
+  if (ref && refIn(refs, ref)) return 'attuned'
+  if (ref && refIn(pending, ref)) return 'pending'
+  if (it.requires_attunement) return 'required'
+  return ''
+}
+function attunementLabel(state: AttunementState): string {
+  if (state === 'attuned') return t('attunementAttuned')
+  if (state === 'pending') return t('attunementPending')
+  if (state === 'required') return t('attunementRequired')
+  return ''
+}
+function itemRarityClass(it: CharacterItem): string {
+  const rarity = itemRarity(it)
+  return rarity ? `rarity-${rarity}` : ''
+}
+function itemAttunementClass(it: CharacterItem): string {
+  const state = attunementState(it)
+  return state ? `attunement-${state}` : ''
+}
+function itemChipTitle(it: CharacterItem): string {
+  const parts: string[] = []
+  const rarity = itemRarity(it)
+  if (rarity) parts.push(rarityLabel(rarity))
+  const state = attunementState(it)
+  if (state) parts.push(attunementLabel(state))
+  return parts.join(' · ')
+}
 function typeLabel(type?: string): string {
   if (type === 'weapon') return t('itemTypeWeapon')
   if (type === 'armor') return t('itemTypeArmor')
@@ -296,21 +349,21 @@ function submitLevelUp(attrs: Record<string, number>) {
         <div v-if="equipment.length" class="item-group">
           <span class="item-label item-label-equipment">{{ t('equipment') }}</span>
           <div class="item-chips">
-            <span v-for="(it, i) in equipment.slice(0, PREVIEW_LIMIT)" :key="'e'+i" class="item-chip"><GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="22" />{{ itemName(it) }}</span>
+            <span v-for="(it, i) in equipment.slice(0, PREVIEW_LIMIT)" :key="'e'+i" class="item-chip" :class="itemRarityClass(it)" :title="itemChipTitle(it) || undefined"><GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="22" />{{ itemName(it) }}</span>
             <span v-if="restCount(equipment.length)" class="item-more-count">{{ t('moreItems', { count: restCount(equipment.length) }) }}</span>
           </div>
         </div>
         <div v-if="inventory.length" class="item-group">
           <span class="item-label item-label-inventory">{{ t('inventory') }}</span>
           <div class="item-chips">
-            <span v-for="(it, i) in inventory.slice(0, PREVIEW_LIMIT)" :key="'i'+i" class="item-chip"><GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="22" />{{ itemName(it) }}<template v-if="itemQty(it)"> ×{{ itemQty(it) }}</template></span>
+            <span v-for="(it, i) in inventory.slice(0, PREVIEW_LIMIT)" :key="'i'+i" class="item-chip" :class="itemRarityClass(it)" :title="itemChipTitle(it) || undefined"><GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="22" />{{ itemName(it) }}<template v-if="itemQty(it)"> ×{{ itemQty(it) }}</template></span>
             <span v-if="restCount(inventory.length)" class="item-more-count">{{ t('moreItems', { count: restCount(inventory.length) }) }}</span>
           </div>
         </div>
         <div v-if="keyItems.length" class="item-group">
           <span class="item-label item-label-keyitems">{{ t('keyItems') }}</span>
           <div class="item-chips">
-            <span v-for="(it, i) in keyItems.slice(0, PREVIEW_LIMIT)" :key="'k'+i" class="item-chip"><GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="22" />{{ itemName(it) }}</span>
+            <span v-for="(it, i) in keyItems.slice(0, PREVIEW_LIMIT)" :key="'k'+i" class="item-chip" :class="itemRarityClass(it)" :title="itemChipTitle(it) || undefined"><GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="22" />{{ itemName(it) }}</span>
             <span v-if="restCount(keyItems.length)" class="item-more-count">{{ t('moreItems', { count: restCount(keyItems.length) }) }}</span>
           </div>
         </div>
@@ -326,7 +379,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <ul class="item-detail-list">
             <li v-for="(it, i) in equipment" :key="'e'+i" class="item-detail-row">
               <GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="48" />
-              <span class="item-detail-name">{{ itemName(it) }}</span>
+              <span class="item-detail-name">{{ itemName(it) }}<span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)">{{ attunementLabel(attunementState(it)) }}</span></span>
               <span v-if="equipmentDetail(it)" class="item-detail-meta">{{ equipmentDetail(it) }}</span>
             </li>
           </ul>
@@ -336,7 +389,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <ul class="item-detail-list">
             <li v-for="(it, i) in inventory" :key="'i'+i" class="item-detail-row">
               <GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="48" />
-              <span class="item-detail-name">{{ itemName(it) }}<template v-if="itemQty(it)"> ×{{ itemQty(it) }}</template></span>
+              <span class="item-detail-name">{{ itemName(it) }}<template v-if="itemQty(it)"> ×{{ itemQty(it) }}</template><span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)">{{ attunementLabel(attunementState(it)) }}</span></span>
               <span v-if="inventoryDetail(it)" class="item-detail-meta">{{ inventoryDetail(it) }}</span>
             </li>
           </ul>
@@ -346,7 +399,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <ul class="item-detail-list">
             <li v-for="(it, i) in keyItems" :key="'k'+i" class="item-detail-row">
               <GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="48" />
-              <span class="item-detail-name">{{ itemName(it) }}</span>
+              <span class="item-detail-name">{{ itemName(it) }}<span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)">{{ attunementLabel(attunementState(it)) }}</span></span>
               <span v-if="keyItemDetail(it)" class="item-detail-meta">{{ keyItemDetail(it) }}</span>
             </li>
           </ul>
@@ -599,6 +652,45 @@ function submitLevelUp(attrs: Record<string, number>) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.item-chip.rarity-common, .item-rarity-tag.rarity-common { --rarity-color: var(--df-text-muted); }
+.item-chip.rarity-uncommon, .item-rarity-tag.rarity-uncommon { --rarity-color: var(--df-success); }
+.item-chip.rarity-rare, .item-rarity-tag.rarity-rare { --rarity-color: var(--df-interactive); }
+.item-chip.rarity-very_rare, .item-rarity-tag.rarity-very_rare { --rarity-color: color-mix(in srgb, var(--df-interactive) 55%, var(--df-danger)); }
+.item-chip.rarity-legendary, .item-rarity-tag.rarity-legendary { --rarity-color: var(--df-warning); }
+.item-chip.rarity-artifact, .item-rarity-tag.rarity-artifact { --rarity-color: var(--df-danger); }
+.item-chip[class*="rarity-"] {
+  border-color: color-mix(in srgb, var(--rarity-color, var(--df-text-muted)) 55%, var(--df-border-soft));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--rarity-color, var(--df-text-muted)) 16%, var(--df-surface-2)), var(--df-surface-1));
+  color: var(--df-text);
+}
+.item-rarity-tag, .item-attunement-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border: 1px solid var(--df-border-soft);
+  border-radius: 999px;
+  background: var(--df-surface-3);
+  color: var(--df-text-secondary);
+  font-size: .66rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.item-rarity-tag {
+  border-color: color-mix(in srgb, var(--rarity-color, var(--df-text-muted)) 55%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--rarity-color, var(--df-text-muted)) 12%, transparent);
+  color: var(--rarity-color, var(--df-text-muted));
+}
+.item-attunement-tag.attunement-attuned {
+  border-color: color-mix(in srgb, var(--df-success) 55%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-success) 12%, transparent);
+  color: var(--df-success);
+}
+.item-attunement-tag.attunement-pending {
+  border-color: color-mix(in srgb, var(--df-warning) 55%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-warning) 12%, transparent);
+  color: var(--df-warning);
 }
 .item-more-count { color: var(--df-text-muted); font-size: .72rem; align-self: center; }
 .item-empty { margin: 0; color: var(--df-text-muted); font-size: .78rem; }

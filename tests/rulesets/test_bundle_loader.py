@@ -215,7 +215,7 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # 打包物品，此前 123 件里一件都没有——以及 IT-4b 的英勇药水）
         # + IT-4c 的火焰抗性药水（第一件限时效果）+ IT-5 的魔法飞弹魔杖
         # （第一件带充能、且"物品代替角色施放法术"的物品）
-        "item": 127,
+        "item": 129,
         "tool": 32,
         "quick_character_preset": 6,
     }

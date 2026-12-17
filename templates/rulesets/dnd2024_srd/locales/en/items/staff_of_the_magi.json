@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_the_magi"
+  },
+  "fields": {
+    "name": "Staff of the Magi"
+  }
+}

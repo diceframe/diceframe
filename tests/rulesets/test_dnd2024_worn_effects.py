@@ -180,12 +180,16 @@ def test_unknown_rarity_fails_at_load(bundle, rarity) -> None:
     assert "unknown item rarity" in str(error.value)
 
 
-def test_missing_rarity_is_still_loadable(bundle) -> None:
-    """完整性强制归 IT-7；本片只要求"写了就必须对"。"""
+def test_missing_rarity_fails_for_builtin_bundle(bundle) -> None:
+    """IT-7 起内置包缺 ``rarity`` 即拒；外部包降级为 warning。"""
 
     patched = _patched(bundle, "longsword_plus_1", lambda item: item.pop("rarity"))
 
-    validate_item_declarations(patched)
+    with pytest.raises(ItemActivationError) as error:
+        validate_item_declarations(patched)
+
+    assert "longsword_plus_1" in str(error.value)
+    assert "rarity" in str(error.value)
 
 
 def test_three_carriers_load_and_declare_worn_rows(bundle) -> None:

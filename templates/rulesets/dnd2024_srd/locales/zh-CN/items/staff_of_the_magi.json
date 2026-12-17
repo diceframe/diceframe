@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_the_magi"
+  },
+  "fields": {
+    "name": "大法师法杖"
+  }
+}

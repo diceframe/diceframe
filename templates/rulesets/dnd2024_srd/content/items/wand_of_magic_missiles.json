@@ -11,8 +11,8 @@
   "recharge": { "on": "dawn", "amount": "1d6+1" },
   "activation": {
     "cost": "action",
-    "target": "creature",
-    "charge_cost": 1,
-    "effect": { "mode": "spell", "spell": "magic_missile" }
+    "spells": [
+      { "spell": "magic_missile", "charge_cost": 1 }
+    ]
   }
 }

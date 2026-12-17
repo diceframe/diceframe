@@ -11,6 +11,8 @@ from ..features.models import ClassFeatureError
 from ..features.resources import OVERCHANNEL_FEATURE_ID, OVERCHANNEL_OWNER, OVERCHANNEL_SPELL_CLASS, feature_usage_count
 from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
+from ..items.activation_spells import spell_reach
+from ..items.charges import charges_of
 from .primitives import slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
 from .environment import wall_cover_row
@@ -70,26 +72,49 @@ class CombatValidationSpellsMixin:
             return "spell target is not active"
         return None
 
+    def _validate_item_charges(
+        self, maximum: int | None, charge_cost: int | None,
+        canonical: dict[str, Any], instance_id: str,
+    ) -> None:
+        """充能这一轴的三种失败：没声明价、没初始化、不够扣。
+
+        列表形状的 ``charge_cost`` 是**每条法术的**（0 = 不耗充能），所以
+        "有充能池但这一条免费"必须直接放行，而不是当成"没声明价格"。
+        """
+
+        if maximum is None:
+            if charge_cost:
+                raise CombatIntentError("item has no charges")
+            return
+        if charge_cost is None:
+            raise CombatIntentError("charged item activation requires charge_cost")
+        current = charges_of(canonical, instance_id)
+        if current is None:
+            raise CombatIntentError("item charges are not initialized")
+        if current < int(charge_cost):
+            raise CombatIntentError("not enough charges")
+
     def _validate_item_spell_target(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-        target_id: str, declaration: dict[str, Any],
+        target_id: str, entry: dict[str, Any],
     ) -> None:
         """An item casting a spell reaches as far as the spell, not as a hand.
 
-        射程来自法术自己的目录条目：魔杖 120 尺打敌人与药水 5 尺够队友是**两个
-        数**，共用一个就会让其中一个撒谎。没有整数 ``range`` 的法术不能远程瞄准
-        ——fail closed，而不是替数据编一个射程。目标规则与 ``_validate_spell``
-        共用同一行校验：物品施法不是绕过阵营、掩体或倒地判据的第二条通道。
+        射程来自**这一条法术**的目录条目，而不是物品：同一根法杖上
+        ``dispel_magic`` 够 120 尺、``light`` 只够触碰到的人，物品写一个数就会
+        让其中一条撒谎。没有整数 ``range`` 的法术不能远程瞄准——fail closed，
+        而不是替数据编一个射程。目标规则与 ``_validate_spell`` 共用同一行校验：
+        物品施法不是绕过阵营、掩体或倒地判据的第二条通道。
         """
 
-        effect = self.catalog.spell_effects.get(str(declaration["effect"]["spell"]))
-        if not isinstance(effect, dict):
+        automation = self.catalog.spell_effects.get(str(entry["spell"]))
+        if not isinstance(automation, dict):
             raise CombatIntentError("spell is not deterministically automated yet")
-        maximum = effect.get("range")
-        if not isinstance(maximum, int) or isinstance(maximum, bool):
+        maximum = spell_reach(automation)
+        if maximum is None:
             raise CombatIntentError("this spell declares no range")
         self._validate_spell_target_row(
-            instance, combat, actor, target_id, effect, shape_of(effect),
+            instance, combat, actor, target_id, automation, shape_of(automation),
             maximum=maximum,
         )
 
