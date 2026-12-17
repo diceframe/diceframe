@@ -17,7 +17,17 @@ ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
 #: 法术目录里），由 ``activation.spells`` 的表达承载；物品再声明一遍就是把
 #: 法术目录抄成第二份，必然漂。
 ACTIVATION_TARGETS = frozenset({"self", "ally"})
-_ACTIVATION_KEYS = frozenset({"cost", "target", "effect", "charge_cost", "spells"})
+_ACTIVATION_KEYS = frozenset({
+    "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
+})
+#: 物品自带的固定施法数值：键闭集，至少给一个轴。这些数来自物品数据而不是
+#: 角色卡，所以它只允许住在带 ``spells`` 的激活里，并由结算层替代施法者的
+#: 法术 DC / 法术攻击加值（见 ``combat/item_cast.py`` 的来源标记）。
+CAST_FIXED_KEYS = frozenset({"save_dc", "attack_bonus"})
+CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
+    "save_dc": (1, 30),
+    "attack_bonus": (0, 15),
+}
 #: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
 #: ``resistance`` 抗一种伤害一段时间。**"替代角色施放法术"不在这张表里**：法术
 #: 不是一种效果，是一条可以选清单，形状也不同（``activation.spells``，每条一个
@@ -525,6 +535,9 @@ def validate_activation_declaration(
         return _normalise_spell_activation(
             declaration, cost, spells, spell_ids=spell_ids, spell_levels=spell_levels,
         )
+    if "cast_fixed" in declaration:
+        # 单效果物品没有 DC / 攻击加值，写了就是"读的一方要猜它管什么"。
+        raise ItemActivationError("activation.cast_fixed requires spells")
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
         raise ItemActivationError("activation.target must be self or ally")
@@ -596,6 +609,31 @@ def validate_activation_declaration(
     }
 
 
+def normalise_cast_fixed(raw: Any) -> dict[str, int]:
+    """Validate ``activation.cast_fixed`` (item-owned DC / attack bonus)."""
+
+    if not isinstance(raw, Mapping):
+        raise ItemActivationError("activation.cast_fixed must be an object")
+    unknown = sorted(set(raw) - CAST_FIXED_KEYS)
+    if unknown:
+        raise ItemActivationError(f"unknown activation.cast_fixed field: {unknown[0]}")
+    if not raw:
+        raise ItemActivationError(
+            "activation.cast_fixed must declare save_dc or attack_bonus"
+        )
+    normalised: dict[str, int] = {}
+    for key, (low, high) in CAST_FIXED_BOUNDS.items():
+        if key not in raw:
+            continue
+        value = raw[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ItemActivationError(
+                f"activation.cast_fixed.{key} must be an integer from {low} to {high}"
+            )
+        normalised[key] = value
+    return normalised
+
+
 def _normalise_spell_activation(
     declaration: Mapping[str, Any], cost: str, spells: Any, *,
     spell_ids: Iterable[str] | None, spell_levels: Mapping[str, int] | None,
@@ -621,9 +659,12 @@ def _normalise_spell_activation(
     entries = normalise_spell_entries(
         spells, spell_ids=spell_ids, spell_levels=spell_levels,
     )
-    return {
+    normalised: dict[str, Any] = {
         "cost": cost,
         "target": "creature",
         "spells": entries,
         "charge_cost": None,
     }
+    if "cast_fixed" in declaration:
+        normalised["cast_fixed"] = normalise_cast_fixed(declaration["cast_fixed"])
+    return normalised
