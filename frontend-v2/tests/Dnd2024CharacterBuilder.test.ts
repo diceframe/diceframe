@@ -112,6 +112,43 @@ describe('D&D 2024 professional character builder', () => {
     expect(wrapper.emitted('submit')?.[0]?.[1]).toEqual({ targetLevel: 1 })
   })
 
+  it('writes the background story into the canonical profile on finish', async () => {
+    const wrapper = mountBuilder({})
+    await flushPromises()
+
+    await wrapper.findAll('button').find(item => item.text().includes('可靠守护者'))!.trigger('click')
+    const nameInput = wrapper.findAll('label').find(item => item.text().includes('角色名'))!.find('input')
+    await nameInput.setValue('阿岚')
+    await wrapper.findAll('[role="tab"]').find(item => item.text() === '引导创建')!.trigger('click')
+    await wrapper.find('textarea').setValue('  生于边境小村，因战乱离乡。  ')
+    await wrapper.findAll('[role="tab"]').find(item => item.text() === '快速创建')!.trigger('click')
+    await buttonByText(wrapper, '完成并使用这个角色').trigger('click')
+    await flushPromises()
+
+    const [submitted] = wrapper.emitted('submit')?.[0] as [Record<string, unknown>]
+    expect((submitted.ruleset_character as Record<string, unknown>).profile).toEqual({
+      backstory: '生于边境小村，因战乱离乡。',
+    })
+    expect(submitted.backstory).toBeUndefined()
+  })
+
+  it('shows the canonical profile backstory when reopening a card', async () => {
+    const wrapper = mountBuilder({
+      initial: {
+        character_name: '阿岚',
+        ruleset_character: {
+          identity: { name: '阿岚' },
+          build: { level: 1, class_levels: [{ class_ref: 'class:fighter', level: 1 }] },
+          profile: { backstory: '旧日的冒险故事' },
+        },
+      },
+    })
+    await flushPromises()
+
+    const textarea = wrapper.find('textarea').element as HTMLTextAreaElement
+    expect(textarea.value).toBe('旧日的冒险故事')
+  })
+
   it('reports a higher starting level without changing the level-1 draft', async () => {
     const wrapper = mountBuilder({})
     await flushPromises()

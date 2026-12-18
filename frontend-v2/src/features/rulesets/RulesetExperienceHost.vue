@@ -50,9 +50,26 @@ function onChainCompleted(character: CharacterSheet): void {
   chaining.value = null
   emit('submit', withCarriedNarrative(character))
 }
+// Mirrors PROFILE_FIELDS in src/webui/services/ruleset_characters.py; a
+// rebuilt card must not smuggle unknown keys into the canonical profile bag.
+const PROFILE_FIELDS = [
+  'pronouns', 'appearance', 'personality', 'backstory', 'ideals', 'bonds', 'flaws', 'notes',
+] as const
+
+function profileFields(source: unknown): Record<string, string> {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return {}
+  const picked: Record<string, string> = {}
+  for (const key of PROFILE_FIELDS) {
+    const value = (source as Record<string, unknown>)[key]
+    if (typeof value === 'string' && value.trim()) picked[key] = value
+  }
+  return picked
+}
+
 // 建卡器只重建机制：它拿到的是一份 draft，人物资料（ruleset_character.profile）
 // 和头像都不在 draft 里，所以「用一张已写好的卡重新打开建卡器」默认会把设定清空。
-// 这里从建卡器打开时的那张卡把它们带回来，避免提交后角色卡退回初始状态。
+// 这里把打开时的 profile 与建卡器新产出的 profile 合并（新值逐键优先），并把旧卡
+// 顶层 backstory 叠回去；避免提交后角色卡退回初始状态或丢掉刚写好的故事。
 function withCarriedNarrative(character: CharacterSheet): CharacterSheet {
   const initial = props.initial
   if (!initial) return character
@@ -64,16 +81,19 @@ function withCarriedNarrative(character: CharacterSheet): CharacterSheet {
       ? (source as Record<string, unknown>).profile
       : undefined
   )
-  if (
-    target
-    && typeof target === 'object'
-    && !Array.isArray(target)
-    && sourceProfile
-    && typeof sourceProfile === 'object'
-    && !Array.isArray(sourceProfile)
-    && !(target as Record<string, unknown>).profile
-  ) {
-    next.ruleset_character = { ...(target as Record<string, unknown>), profile: { ...sourceProfile as Record<string, string> } }
+  if (target && typeof target === 'object' && !Array.isArray(target)) {
+    const targetRecord = target as Record<string, unknown>
+    const merged = {
+      ...profileFields(sourceProfile),
+      ...profileFields(targetRecord.profile),
+    }
+    const topLevelStory = (next as Record<string, unknown>).backstory
+    if (typeof topLevelStory === 'string' && topLevelStory.trim()) {
+      merged.backstory = topLevelStory
+    }
+    if (Object.keys(merged).length > 0) {
+      next.ruleset_character = { ...targetRecord, profile: merged } as unknown as CharacterSheet['ruleset_character']
+    }
   }
   if (!next.portrait && initial.portrait && typeof initial.portrait === 'object') {
     next.portrait = { ...initial.portrait }

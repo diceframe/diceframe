@@ -77,7 +77,22 @@ const preview = ref<JsonObject | null>(null)
 const selectedPreset = ref('')
 const spellSearch = ref('')
 const portrait = ref<CharacterPortrait | null>(props.initial?.portrait ? { ...props.initial.portrait } : null)
-const backgroundStory = ref(String((props.initial as Record<string, unknown> | undefined)?.backstory || ''))
+function initialBackgroundStory(initial?: CharacterSheet): string {
+  const record = initial as Record<string, unknown> | undefined
+  if (!record) return ''
+  const canonical = record.ruleset_character
+  const profile = canonical && typeof canonical === 'object' && !Array.isArray(canonical)
+    ? (canonical as Record<string, unknown>).profile
+    : undefined
+  const canonicalStory = profile && typeof profile === 'object' && !Array.isArray(profile)
+    ? (profile as Record<string, unknown>).backstory
+    : undefined
+  if (typeof canonicalStory === 'string' && canonicalStory.trim()) return canonicalStory
+  // Old saves wrote the story at the top level; keep reading them until they
+  // are re-saved through the canonical profile bag.
+  return typeof record.backstory === 'string' ? record.backstory : ''
+}
+const backgroundStory = ref(initialBackgroundStory(props.initial))
 const voiceProfile = ref(String((props.initial as Record<string, unknown> | undefined)?.voice_profile || ''))
 const rolledPool = ref<RulesetAbilityRollRow[]>([])
 const rollingAbilities = ref(false)
@@ -800,7 +815,19 @@ async function finish(): Promise<void> {
     const finalized = { ...(result.character as CharacterSheet) } as Record<string, unknown>
     if (voiceProfile.value) finalized.voice_profile = voiceProfile.value
     if (portrait.value) finalized.portrait = { ...portrait.value }
-    if (backgroundStory.value.trim()) finalized.backstory = backgroundStory.value.trim()
+    const story = backgroundStory.value.trim()
+    if (story) {
+      const canonical = finalized.ruleset_character
+      if (canonical && typeof canonical === 'object' && !Array.isArray(canonical)) {
+        const record = canonical as Record<string, unknown>
+        const existing = record.profile
+        const profile = existing && typeof existing === 'object' && !Array.isArray(existing)
+          ? { ...(existing as Record<string, unknown>) }
+          : {}
+        profile.backstory = story
+        record.profile = profile
+      }
+    }
     store.clear()
     emit('submit', finalized as CharacterSheet, { targetLevel: targetLevel.value })
   } catch (cause: unknown) {
