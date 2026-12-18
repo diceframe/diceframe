@@ -81,7 +81,10 @@ ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical", "darkness"})
 #: 键序随 `PYTHONHASHSEED` 变，而这个仓库把键序当契约（见 ENGINEERING_RULES）。
 #: S0-SP fill：区域的遮蔽等级与 `difficult_terrain` 同为场地事实，随 `area`
 #: 载荷一起归一（`obscuring_zone` 那边同一个字段归一成 `zone.obscurement`）。
-AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain", "level")
+AREA_ORDER = (
+    *AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain", "level",
+    "anchor", "self_driven_ft", "once_per_turn",
+)
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
 REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
@@ -976,6 +979,9 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # "have the Prone condition and lose Concentration"）。它是原子载荷，
     # 与其余载荷同层登记。
     "end_concentration",
+    # S0-SP zone_cells S3：区域原点的锚定/移动（cloudkill 在施法者回合开始
+    # 时远离 10 尺）与"每回合最多结算一次"（cloudkill / black_tentacles 原文）。
+    "anchor", "self_driven_ft", "once_per_turn",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，

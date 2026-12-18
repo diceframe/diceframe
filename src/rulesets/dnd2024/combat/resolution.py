@@ -34,6 +34,7 @@ from ..items.charges import (
 from ..spells.font_of_magic import declaring_class_level
 from .area_settlement import (
     SettlementBoundary, SettlementStaging, move_entry_events, zone_settlement_events,
+    zone_turn_start_events,
 )
 from .pending_movement import resume_movement_events
 from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
@@ -1608,9 +1609,9 @@ class CombatResolutionMixin(
             *self._turn_start_aura_damage_events(instance, combat, actor),
             # 先"这个生物带着什么"（光环、持续效果），再"场上有什么"（区域）。
             *self._turn_start_persistent_events(instance, combat, actor, rng),
-            *zone_settlement_events(
-                self, instance, combat, "holder_turn_start", rng=rng,
-                holder_id=str(actor["actor_id"]), boundary=boundary,
+            *zone_turn_start_events(
+                self, instance, combat, str(actor["actor_id"]), rng=rng,
+                boundary=boundary,
             ),
         ]
 

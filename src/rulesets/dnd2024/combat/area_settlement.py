@@ -293,11 +293,17 @@ def zone_settlement_events(
             candidates = _candidates(combat, zone, trigger, holder_id, rule)
             if not candidates:
                 continue
+            # 声明了 `once_per_turn` 的区域（cloudkill / black_tentacles 原文：
+            # "A creature makes this save only once per turn"）把同一回合的
+            # 所有边界合并成一条账：一个生物在这个回合里无论先进入还是先
+            # 结束回合，都只结算一次。
+            per_turn = bool(zone.get("once_per_turn"))
+            ledger_key = "*" if per_turn else trigger
             subjects = [
                 actor_id
                 for actor_id in _subjects(zone, candidates, rule)
-                if not _settled_before(zone, actor_id, trigger, place)
-                and batch.claim(zone_id, actor_id, trigger, place.turn)
+                if not _settled_before(zone, actor_id, trigger, place, per_turn)
+                and batch.claim(zone_id, actor_id, ledger_key, place.turn)
             ]
             if not subjects:
                 continue
@@ -432,6 +438,7 @@ def _subjects(
 
 def _settled_before(
     zone: dict[str, Any], actor_id: str, boundary: str, place: SettlementBoundary,
+    once_per_turn: bool = False,
 ) -> bool:
     """Whether this creature already settled this boundary on this turn.
 
@@ -440,12 +447,18 @@ def _settled_before(
     honoured for the round it names and takes over as soon as a boundary record
     exists for that creature (an old round number cannot name a turn, so reading
     it as one would block the second turn of the same round).
+
+    ``once_per_turn`` switches the question from "this boundary" to "any
+    boundary of this zone on this turn": the declaration that carries it says
+    the creature saves at most once per turn whatever brought it in.
     """
 
     log = zone.get("settled_boundaries")
     if isinstance(log, dict):
         per_actor = log.get(actor_id)
         if isinstance(per_actor, dict) and per_actor:
+            if once_per_turn:
+                return place.turn in per_actor.values()
             return per_actor.get(boundary) == place.turn
     settled = zone.get("settled")
     if not isinstance(settled, dict):
@@ -634,6 +647,116 @@ def entered_zone_events(
         engine, instance, preview, "enter", rng=rng,
         holder_id=actor_id, zone_ids=entered, staging=staging,
     )
+
+
+def zone_turn_start_events(
+    engine: Any, instance: Any, combat: dict[str, Any], actor_id: str, *,
+    rng: Any, boundary: SettlementBoundary | None = None,
+    staging: SettlementStaging | None = None,
+) -> list[dict[str, Any]]:
+    """A turn begins: self-driven zones drift, then holder-turn-start rules settle.
+
+    The drift runs first and everything after it reads the moved geometry.
+    A sphere that moves into a creature's space settles that creature at once
+    (its ``enter`` rule); a holder-turn-start rule of the same zone then sees
+    the zone where it now is, not where it was.
+
+    ``combat`` is never mutated: the moved zones live in a preview handed to
+    the settlement pass, while the authoritative state changes only when the
+    reducer applies the ``zone.moved`` events.  Moving does not refresh the
+    zone's deadlines -- only its origin changes, as ``zone.moved`` always meant.
+    """
+
+    if not isinstance(combat, dict):
+        return []
+    batch = staging if staging is not None else SettlementStaging()
+    place = boundary if boundary is not None else SettlementBoundary.of_combat(combat)
+    zones = combat.get("zones") or {}
+    events: list[dict[str, Any]] = []
+    moved: dict[str, dict[str, Any]] = {}
+    for zone_id, zone in sorted(zones.items()):
+        if not isinstance(zone, dict):
+            continue
+        if str(zone.get("anchor") or "fixed") != "self_driven":
+            continue
+        if str(zone.get("caster_id") or "") != str(actor_id):
+            continue
+        feet = int(zone.get("self_driven_ft") or 0)
+        if feet <= 0:
+            continue
+        shifted = _drift_origin(combat, zone, str(actor_id), feet)
+        if shifted is None:
+            continue
+        moved_zone = {**zone, **shifted}
+        moved[zone_id] = moved_zone
+        events.append({
+            "type": "dnd2024.zone.moved", "zone_id": zone_id, **shifted,
+        })
+    preview = combat
+    if moved:
+        preview = {**combat, "zones": {**zones, **moved}}
+        for zone_id, zone in sorted(moved.items()):
+            before = set(zone_members(combat, zones[zone_id]))
+            after = set(zone_members(preview, zone))
+            for target_id in sorted(after - before):
+                events.extend(zone_settlement_events(
+                    engine, instance, preview, "enter", rng=rng,
+                    holder_id=target_id, zone_ids=[zone_id],
+                    boundary=place, staging=batch,
+                ))
+    events.extend(zone_settlement_events(
+        engine, instance, preview, "holder_turn_start", rng=rng,
+        holder_id=str(actor_id), boundary=place, staging=batch,
+    ))
+    return events
+
+
+def _drift_origin(
+    combat: Mapping[str, Any], zone: Mapping[str, Any], caster_id: str, feet: int,
+) -> dict[str, Any] | None:
+    """Where a self-driven zone sits after one step away from its caster.
+
+    The two projections answer "away" in their own coordinates.  On a board the
+    origin steps along the sign of (origin - caster centre) once per
+    ``cell_size`` of declared movement (10 ft = 2 cells); in theater the single
+    coordinate moves +/- feet, choosing + when origin and caster coincide (the
+    same convention `spatial.position_delta` uses for a push from the same
+    spot).  Walls and occupied cells do not stop a fog: the rule says the
+    sphere moves, not that it is pushed.
+    """
+
+    if spatial.is_grid(combat):
+        point = zone.get("origin_point")
+        if (
+            not isinstance(point, Mapping)
+            or point.get("x") is None or point.get("y") is None
+        ):
+            return None
+        board = combat.get("board") or {}
+        if not isinstance(board, Mapping) or "cell_size" not in board:
+            raise spatial.SpatialError("INVALID_BOARD", "grid combat has no board")
+        cell = int(board["cell_size"])
+        if cell <= 0:
+            raise spatial.SpatialError(
+                "INVALID_BOARD", "board.cell_size must be positive",
+            )
+        caster = spatial.anchor_point(spatial.position_of(combat, str(caster_id)))
+        dx = float(point["x"]) - float(caster["x"])
+        dy = float(point["y"]) - float(caster["y"])
+        sx = (dx > 0) - (dx < 0)
+        sy = (dy > 0) - (dy < 0)
+        if sx == 0 and sy == 0:
+            sx = 1
+        steps = max(1, int(feet) // cell)
+        return {"origin_point": {
+            "x": float(point["x"]) + sx * steps,
+            "y": float(point["y"]) + sy * steps,
+        }}
+    origin = int(zone.get("origin", 0) or 0)
+    positions = combat.get("positions") or {}
+    caster_position = int(positions.get(str(caster_id), 0) or 0)
+    direction = 1 if origin >= caster_position else -1
+    return {"origin": origin + direction * int(feet)}
 
 
 def move_entry_events(
@@ -1130,6 +1253,13 @@ def zone_created_event(
         "caster_id": actor_id,
         # Terrain expires with the zone; only declared zones carry the key.
         **({"difficult_terrain": True} if effect.get("difficult_terrain") else {}),
+        # S0-SP zone_cells S3：区域自身的锚定/移动/去重声明。只在数据写了时
+        # 才进事件（旧法术的事件形状逐字不变）；reducer 给缺省值。
+        **({"anchor": str(effect["anchor"])} if effect.get("anchor") else {}),
+        **({
+            "self_driven_ft": int(effect["self_driven_ft"])
+        } if effect.get("self_driven_ft") is not None else {}),
+        **({"once_per_turn": True} if effect.get("once_per_turn") else {}),
         "concentration": bool(effect.get("concentration")),
         "slot_level": slot_level,
         "expires_at_round": expires_at_round,

@@ -31,6 +31,7 @@ from typing import Any
 
 from .effect_items import AREA_ORDER
 from .obscurement import OBSCUREMENT_LEVELS
+from .settlement_declarations import ZONE_ANCHORS
 
 
 class Resolution(StrEnum):
@@ -348,3 +349,27 @@ def area_obscurement_error(effect: Mapping[str, Any]) -> str | None:
     if str(level) in OBSCUREMENT_LEVELS and str(level) != "none":
         return None
     return f"combat area obscurement level is invalid: {level}"
+
+
+def area_declared_error(effect: Mapping[str, Any]) -> str | None:
+    """区域自带的声明值域：遮蔽等级 + 锚定/移动 + 每回合一次。
+
+    与几何分开是因为这几项都是"这块地会发生什么"的事实，不是形状。装载期
+    拒绝写错的词，而不是让它在结算时静默退化成"不动"或"每回合都多掷一次"。
+    """
+
+    if error := area_obscurement_error(effect):
+        return error
+    anchor = effect.get("anchor")
+    if anchor is not None and str(anchor) not in ZONE_ANCHORS:
+        return f"combat area anchor is invalid: {anchor}"
+    move = effect.get("self_driven_ft")
+    if anchor == "self_driven":
+        if isinstance(move, bool) or not isinstance(move, int) or move <= 0:
+            return "combat area anchor self_driven needs a positive self_driven_ft"
+    elif move is not None:
+        return "combat area self_driven_ft needs a self_driven anchor"
+    once = effect.get("once_per_turn")
+    if once is not None and not isinstance(once, bool):
+        return "combat area once_per_turn must be a boolean"
+    return None

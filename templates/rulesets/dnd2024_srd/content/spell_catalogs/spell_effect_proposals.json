@@ -188,20 +188,6 @@
         "saving_throw"
       ]
     },
-    "cloudkill": {
-      "level": 5,
-      "resolution": "save",
-      "fields": {
-        "damage": "5d8",
-        "damage_type": "poison",
-        "save": "con",
-        "half_on_success": true,
-        "upcast_damage": "1d8"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "command": {
       "level": 1,
       "resolution": "save",

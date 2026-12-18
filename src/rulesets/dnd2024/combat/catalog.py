@@ -26,7 +26,7 @@ from .settlement_declarations import (
 from .spatial import WALL_SIDES
 from .spell_condition_refs import first_undeclared_spell_condition
 from .spell_scaling import spell_scaling_error
-from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_obscurement_error, shape_of
+from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
 
@@ -629,7 +629,7 @@ class Dnd2024CombatCatalog:
             raise CombatCatalogError(
                 f"combat area effect has unknown field: {spell_id}: {unknown[0]}"
             )
-        if error := area_obscurement_error(effect):
+        if error := area_declared_error(effect):
             raise CombatCatalogError(f"{error}: {spell_id}")
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
