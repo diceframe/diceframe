@@ -87,7 +87,7 @@ describe('RulesetExperienceHost narrative carry-over', () => {
     )
   })
 
-  it('never overwrites a profile the rebuild already produced', async () => {
+  it('keeps a rebuilt profile value over the carried one and still carries the rest', async () => {
     const wrapper = await renderHost(authoredCard())
     const rebuilt = rebuiltCard()
     const rebuiltProfile = { notes: 'typed inside the builder' }
@@ -97,7 +97,47 @@ describe('RulesetExperienceHost narrative carry-over', () => {
     await flushPromises()
 
     const [submitted] = wrapper.emitted('submit')?.[0] as [CharacterSheet]
-    expect((submitted.ruleset_character as Record<string, unknown>).profile).toEqual(rebuiltProfile)
+    expect((submitted.ruleset_character as Record<string, unknown>).profile).toEqual({
+      ...PROFILE,
+      notes: 'typed inside the builder',
+    })
+  })
+
+  it('merges a rebuilt backstory with the profile carried from the opened card', async () => {
+    const wrapper = await renderHost(authoredCard())
+    const rebuilt = rebuiltCard()
+    ;(rebuilt.ruleset_character as Record<string, unknown>).profile = {
+      backstory: 'Raised by the temple.',
+    }
+
+    wrapper.findComponent(BuilderStub).vm.$emit('submit', rebuilt)
+    await flushPromises()
+
+    const [submitted] = wrapper.emitted('submit')?.[0] as [CharacterSheet]
+    expect((submitted.ruleset_character as Record<string, unknown>).profile).toEqual({
+      ...PROFILE,
+      backstory: 'Raised by the temple.',
+    })
+  })
+
+  it('lets a legacy top-level backstory override the carried profile backstory', async () => {
+    const initial = authoredCard()
+    ;(initial.ruleset_character as Record<string, unknown>).profile = {
+      ...PROFILE,
+      backstory: 'Old story.',
+    }
+    const wrapper = await renderHost(initial)
+    const rebuilt = rebuiltCard() as Record<string, unknown>
+    rebuilt.backstory = 'Fresh story from the rebuild.'
+
+    wrapper.findComponent(BuilderStub).vm.$emit('submit', rebuilt)
+    await flushPromises()
+
+    const [submitted] = wrapper.emitted('submit')?.[0] as [CharacterSheet]
+    expect((submitted.ruleset_character as Record<string, unknown>).profile).toEqual({
+      ...PROFILE,
+      backstory: 'Fresh story from the rebuild.',
+    })
   })
 
   it('leaves a brand-new character untouched', async () => {
