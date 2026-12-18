@@ -400,6 +400,12 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "hit_trigger_condition": ("dict",),
     "hit_trigger_heal": ("dict",),
     "hit_trigger_upgrade": ("dict",),
+    # Gaze of Two Minds (S0-F42): touch reach when the link is established,
+    # the distance within which a spell may be cast from the linked space,
+    # and the turn count the link survives without maintenance.
+    "gaze_link_range_ft": ("int",),
+    "gaze_cast_range_ft": ("int",),
+    "gaze_duration_turns": ("int",),
 }
 
 #: Parameter keys that stand for "this option *is* the effect".  Combat finds the

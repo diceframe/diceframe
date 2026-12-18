@@ -55,6 +55,7 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .range_scope import attach_range_scopes
+from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
@@ -655,6 +656,9 @@ class CombatAvailabilityMixin:
             senses = sense_declarations(self, actor)
             if senses:
                 entry["senses"] = senses
+            origins = cast_origins(self, instance, combat, actor)
+            if origins:
+                entry["origins"] = origins
             actions.append(entry)
         items = self._available_item_activations(instance, combat, actor, economy)
         if items:

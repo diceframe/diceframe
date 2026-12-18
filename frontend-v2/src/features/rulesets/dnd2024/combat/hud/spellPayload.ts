@@ -1,11 +1,25 @@
-import type { JsonObject } from '@/api/types'
+import type { JsonObject, RulesetRangeScope } from '@/api/types'
 import type { GridPoint } from './battleView'
+
+/** One server-projected cast origin: a creature whose space is borrowed (S0-F42). */
+export interface CastOriginOption {
+  actor_id: string
+  name: string
+  range_ft?: number
+  available?: boolean
+  blocked_reason?: string
+  senses?: unknown[]
+}
 
 /** The shape fields of a spell the panel reads while building a cast. */
 export interface CastPayloadSpell {
   spell_ref: string
   mode?: string
   origin_mode?: string
+  /** The caster's own range scope, in cells when the board gates the click. */
+  range_scope?: RulesetRangeScope | null
+  /** Scopes measured from a borrowed cast origin, keyed by its actor id. */
+  origin_range_scopes?: Record<string, RulesetRangeScope | null>
   /**
    * What a board click means for this area (server projection, S0-GEO5):
    * `'angle'` = which way it points (cone, line, face-origin cube), so the cast
@@ -36,6 +50,8 @@ export interface CastPayloadInput {
   teleportDistance: number | string
   spendLuck: boolean
   overchannel: boolean
+  /** Borrowed cast origin (S0-F42); empty or absent = the caster's own space. */
+  originActorId?: string
 }
 
 /**
@@ -82,11 +98,31 @@ export function buildCastPayload(input: CastPayloadInput): JsonObject | null {
     }
   } else if (ids.length > 1) payload.target_ids = ids
   else payload.target_id = ids[0]
+  if (input.originActorId) payload.origin_actor_id = input.originActorId
   if (spell.resist_choice?.length) payload.resist_type = input.resistType
   if (spell.mode === 'teleport') payload.teleport_distance = Number(input.teleportDistance)
   if (input.spendLuck) payload.spend_luck = true
   if (input.overchannel) payload.overchannel = true
   return payload
+}
+
+/**
+ * The range scope the board should light for this cast (S0-F42).
+ *
+ * With a borrowed origin the server projects `origin_range_scopes[origin]`,
+ * measured from that creature's space; without one (or without a projection
+ * for it) the caster's own `range_scope` applies. Never re-derive cells here.
+ */
+export function castRangeScope(
+  spell: CastPayloadSpell | null | undefined, originActorId: string,
+): RulesetRangeScope | null {
+  if (!spell) return null
+  if (originActorId && spell.origin_range_scopes) {
+    if (Object.prototype.hasOwnProperty.call(spell.origin_range_scopes, originActorId)) {
+      return spell.origin_range_scopes[originActorId] ?? null
+    }
+  }
+  return spell.range_scope ?? null
 }
 
 /**

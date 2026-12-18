@@ -3034,4 +3034,7 @@ pluginWorkspaceSubtitle: 'DiceFrame の機能とランタイムを拡張しま�
   bookOfShadowsCantrips: '初級呪文（{chosen} / {total}）',
   bookOfShadowsRituals: '1レベル儀式（{chosen} / {total}）',
   bookOfShadowsPartial: '両方の枠が埋まるまで影の書は再召喚されません。一部だけ選んだ状態は送信されません。',
+  dndCastOrigin: '発動起点',
+  dndCastOriginSelf: '自分',
+  dndCastOriginBlocked: '{name}：{reason}',
 } as const

@@ -54,6 +54,7 @@ from . import spatial
 from .check_modes import condition_check_bonus_rolls, condition_flags, effective_speed
 from .check_windows import CombatCheckWindowsMixin
 from .divine_actions import CombatDivineActionsMixin
+from .gaze_of_two_minds import CombatGazeOfTwoMindsMixin
 from .terrain import reachable_cells
 from . import invocation_effects
 from .stealth_actions import CombatStealthActionsMixin
@@ -133,6 +134,7 @@ class Dnd2024CombatEngine(
     CombatReducerMixin, CombatViewMixin, CombatTriggeredSpellsMixin,
     CombatHitTriggersMixin,
     CombatReactionSpellsMixin, CombatCheckWindowsMixin, CombatDivineActionsMixin,
+    CombatGazeOfTwoMindsMixin,
     CombatStealthActionsMixin,
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,

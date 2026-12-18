@@ -1019,7 +1019,7 @@ def settle_area_on_create(
 
 def area_from_intent(
     engine: Any, combat: dict[str, Any], effect: dict[str, Any],
-    payload: Any, actor_id: str, target_ids: list[str],
+    payload: Any, actor_id: str, target_ids: list[str], *, anchor_actor_id: str | None = None,
 ) -> dict[str, Any]:
     """A zone-shaped area built from a cast, so it can be settled or stored.
 
@@ -1027,7 +1027,8 @@ def area_from_intent(
     cone or a line without one gets an apex derived from its direction (see
     ``_derived_origin``), and every other shape keeps the anchor's cell as the
     old fallback.  In theater the origin is the anchor's one-dimensional
-    position.
+    position.  ``anchor_actor_id`` (Gaze of Two Minds) opens self-originating
+    shapes from another space; the caster stays the area's owner.
     """
 
     point, direction = spatial.area_placement(payload)
@@ -1057,7 +1058,7 @@ def area_from_intent(
             area["origin_point"] = point
         else:
             point = _derived_origin(
-                combat, _anchor_actor(actor_id, target_ids, area), area,
+                combat, _anchor_actor(anchor_actor_id or actor_id, target_ids, area), area,
                 chosen_direction,
             )
             if point is None:
@@ -1076,7 +1077,7 @@ def area_from_intent(
                 area["origin_footprint"] = dict(footprint)
         area["projection"] = GRID_PROJECTION
     else:
-        anchor = _anchor_actor(actor_id, target_ids, area)
+        anchor = _anchor_actor(anchor_actor_id or actor_id, target_ids, area)
         area["origin"] = int((combat.get("positions") or {}).get(anchor, 0) or 0)
     if effect.get("designates_unaffected"):
         # 施放时点名的"放过谁"跟着区域走：on_create 结算与之后每一次 enter /
@@ -1184,17 +1185,17 @@ def cast_area_events(
     engine: Any, instance: Any, combat: dict[str, Any], payload: Any,
     effect: dict[str, Any], actor_id: str, spell: dict[str, Any] | None, rng: Any,
     target_ids: list[str] | None = None,
-    caster: dict[str, Any] | None = None, **zone_kwargs: Any,
+    caster: dict[str, Any] | None = None, anchor_actor_id: str | None = None, **zone_kwargs: Any,
 ) -> list[dict[str, Any]]:
     """Either settle an instantaneous area once, or leave a zone behind.
 
     ``caster`` is the already-resolved caster view for this cast (an item cast
     overrides the DC through ``cast_fixed``); when omitted the actor's own view
-    is read.
+    is read.  ``anchor_actor_id`` is a self-originating shape's space (Gaze of Two Minds).
     """
 
     picked = [str(item) for item in target_ids or [] if str(item)]
-    area = area_from_intent(engine, combat, effect, payload, actor_id, picked)
+    area = area_from_intent(engine, combat, effect, payload, actor_id, picked, anchor_actor_id=anchor_actor_id)
     if caster is None:
         caster = engine._actor_view(instance, combat, actor_id)
     area["save_dc"] = int(engine._spell_save_dc(caster, spell or {}) or 0)
@@ -1218,7 +1219,7 @@ def cast_area_events(
     if forms_a_zone(effect):
         zone_event = engine._obscuring_zone_event(
             instance, combat, payload, effect, actor_id, spell=spell,
-            target_ids=picked, area=area, **zone_kwargs,
+            target_ids=picked, area=area, anchor_actor_id=anchor_actor_id, **zone_kwargs,
         )
         zone_id = str(zone_event.get("zone_id") or "")
         events.append(zone_event)
@@ -1408,7 +1409,7 @@ def zone_created_event(
     engine: Any, instance: Any, combat: dict[str, Any], zone_id: str,
     effect: dict[str, Any], actor_id: str, spell_ref: str, slot_level: int,
     target_ids: list[str], spell: dict[str, Any] | None = None,
-    plan: Any = None, area: dict[str, Any] | None = None,
+    plan: Any = None, area: dict[str, Any] | None = None, anchor_actor_id: str | None = None,
 ) -> dict[str, Any]:
     """The zone a cast leaves behind: a fact on the battlefield, no targets.
 
@@ -1422,7 +1423,7 @@ def zone_created_event(
     staying intact for instantaneous ones.
     """
 
-    anchor_id = target_ids[0] if target_ids else actor_id
+    anchor_id = target_ids[0] if target_ids else (anchor_actor_id or actor_id)
     shape = shape_of(effect)
     origin = engine._position(combat, anchor_id)
     # 寿命存成两个绝对时限，不是倒计时：`turn.advanced` 是每人一次，谁在

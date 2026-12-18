@@ -3126,6 +3126,7 @@
               "feature:eldritch_smite",
               "feature:eldritch_spear",
               "feature:fiendish_vigor",
+              "feature:gaze_of_two_minds",
               "feature:lessons_of_the_first_ones",
               "feature:lifedrinker",
               "feature:mask_of_many_faces",
@@ -3399,6 +3400,47 @@
             ],
             "invocation_free_cast_maximized": true
           }
+        },
+        {
+          "id": "gaze_of_two_minds",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p73:gaze-of-two-minds",
+          "summary": "Prerequisite: Level 5+ Warlock. You can use a Bonus Action to touch a willing creature and perceive through its senses until the end of your next turn. As long as the creature is on the same plane of existence as you, you can take a Bonus Action on subsequent turns to maintain this connection, extending the duration until the end of your next turn. The connection ends if you don't maintain it in this way. While perceiving through the other creature's senses, you benefit from any special senses possessed by that creature, and you can cast spells as if you were in your space or the other creature's space if the two of you are within 60 feet of each other.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "gaze_link_range_ft": 5,
+            "gaze_cast_range_ft": 60,
+            "gaze_duration_turns": 2
+          },
+          "capabilities": [
+            {
+              "id": "gaze_of_two_minds",
+              "cost": {
+                "bonus_action": 1
+              },
+              "target_kind": "creature",
+              "actions": [
+                {
+                  "kind": "gaze_of_two_minds"
+                }
+              ]
+            },
+            {
+              "id": "gaze_of_two_minds_maintain",
+              "cost": {
+                "bonus_action": 1
+              },
+              "requires_condition": "gaze_of_two_minds",
+              "target_kind": "none",
+              "actions": [
+                {
+                  "kind": "gaze_of_two_minds_maintain"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "lessons_of_the_first_ones",

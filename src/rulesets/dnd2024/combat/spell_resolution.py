@@ -57,6 +57,7 @@ from . import spatial
 from . import spell_overchannel
 from .area_settlement import cast_area_events, move_entry_events, zone_created_event
 from .obscurement import zone_speed_halved
+from .spell_origin import resolve_spell_origin
 from ..spells.casting import free_cast_resource
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
@@ -121,7 +122,7 @@ class CombatSpellResolutionMixin:
         ) -> dict[str, Any]: ...
         def _cover_save_bonus(
             self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
-            ability: str, *, axis: tuple[str, str] = ("horizontal", ""),
+            ability: str, *, axis: tuple[str, str] = ("horizontal", ""), observer_id: str = "",
         ) -> dict[str, Any]: ...
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         def _effective_conditions(
@@ -564,7 +565,7 @@ class CombatSpellResolutionMixin:
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         effect: dict[str, Any], actor_id: str, spell_ref: str, slot_level: int,
         target_ids: list[str], spell: dict[str, Any] | None = None,
-        plan: Any = None, area: dict[str, Any] | None = None,
+        plan: Any = None, area: dict[str, Any] | None = None, anchor_actor_id: str | None = None,
     ) -> dict[str, Any]:
         # 造区域事实与结算区域伤害分属两个读者，构造那半在 `area_settlement`。
         # `intent_id` 在这里读：意图键只在本层读、以参数下传，是本包的一条硬规矩
@@ -572,7 +573,7 @@ class CombatSpellResolutionMixin:
         zone_id = f"{spell_ref}:{actor_id}:{str(intent.get('intent_id') or '')}"
         return zone_created_event(
             self, instance, combat, zone_id, effect, actor_id, spell_ref,
-            slot_level, target_ids, spell, plan, area,
+            slot_level, target_ids, spell, plan, area, anchor_actor_id=anchor_actor_id,
         )
 
     def _spell_source(
@@ -726,8 +727,7 @@ class CombatSpellResolutionMixin:
         """Settle one cast.  ``repeat`` is the second attack of a running spell:
         no slot, no earlier spell ended, no concentration instance started, and
         nothing reported as cast.  Everything after -- attack roll, damage,
-        the target's concentration check -- is shared, so the paths cannot
-        drift.
+        the target's concentration check -- is shared.
 
         ``pay_cost`` is ``False`` when somebody else already paid: an item
         activation spends the action and its own charge before calling in, so
@@ -742,12 +742,15 @@ class CombatSpellResolutionMixin:
         actor = self._spell_caster(self._actor_view(instance, combat, actor_id), spell_ref)
         if cast_fixed:
             actor = item_caster_view(actor, cast_fixed)
+        origin = resolve_spell_origin(
+            self, instance, combat, actor, intent,
+            active=pay_cost and not repeat and cast_fixed is None,
+        )
         spell = self.spells.get(spell_ref)
         if spell is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("spell is missing")
         effect = self.catalog.spell_effects[spell_ref.removeprefix("spell:")]
-        # 形状在装载期就定了（`catalog.from_bundle` → `_check_mode_shape`），
-        # 所以这里读表而不是比字符串：分派错了不会"落到下一个分支"。
+        # 形状在装载期就定了（`_check_mode_shape`），读表而不是比字符串。
         shape = shape_of(effect)
         if shape.window is Window.ON_HIT:
             # ON_HIT 法术只能在命中触发窗口里选（`combat/hit_triggers.py`），
@@ -769,8 +772,7 @@ class CombatSpellResolutionMixin:
         if not isinstance(target_ids, list):
             target_ids = [intent.get("target_id")]
         target_ids = [str(item) for item in target_ids if item]
-        # 一次施放只允许一次 Empowered / Seeking：多目标与多射线共享同一个
-        # "已用过"的标记，否则 1 点就能在三束 Magic Missile 上各重掷一次。
+        # 一次施放只允许一次 Empowered / Seeking：多目标与多射线共享标记。
         empowered_spent = False
         seeking_spent = False
         events: list[dict[str, Any]] = [
@@ -788,6 +790,7 @@ class CombatSpellResolutionMixin:
                 overchannel=overchannel,
                 prior_events=metamagic_events,
                 pay_cost=pay_cost,
+                origin_actor_id=origin.origin_actor_id,
             ),
         ]
         if shape.zone is ZoneKind.SETTLED:
@@ -795,9 +798,9 @@ class CombatSpellResolutionMixin:
                 self, instance, combat, intent, effect, actor_id, spell, rng,
                 target_ids=target_ids, spell_ref=spell_ref, slot_level=slot_level,
                 plan=metamagic_plan, caster=actor if cast_fixed else None,
+                anchor_actor_id=origin.space_id,
             ))
-            # 区域分支在这里就 return，走不到下面那段收尾：Overchannel 的记账
-            # 必须自己带上，否则"取满生效、使用次数没涨、自伤没掷"。
+            # 区域分支提前 return：Overchannel 的记账必须自己带上。
             if overchannel:
                 events.extend(spell_overchannel.cost_events(
                     self, instance, combat, actor, actor_id, spell_ref,
@@ -809,7 +812,7 @@ class CombatSpellResolutionMixin:
             # 那一点"展开并在施放瞬间定死，之后不随生物移动。
             events.append(self._obscuring_zone_event(
                 instance, combat, intent, effect, actor_id, spell_ref, slot_level,
-                target_ids, spell, metamagic_plan,
+                target_ids, spell, metamagic_plan, anchor_actor_id=origin.space_id,
             ))
             return events
         # Lucky's advantage face declares one extra source for the first
@@ -833,8 +836,6 @@ class CombatSpellResolutionMixin:
         consumed_conditions: set[tuple[str, str]] = set()
         hit_declarations = held_hit_declarations(intent)
         # 一次施放只归一一次：三个伤害分支与末尾的条件/推挤读同一份 item 列表。
-        # 分开归一的话，同一份 `effect` 会被翻成三个互不相干的列表，
-        # "所有效应走同一个应用点"就成了三处各走各的。
         _, effect_items = normalize_spell_effect(effect)
         for ray_index, target_id in enumerate(target_ids):
             target = self._actor_view(instance, combat, target_id)
@@ -842,9 +843,7 @@ class CombatSpellResolutionMixin:
             succeeded = False
             # 光环免疫拦截要把来源写回本次豁免事件；非 saving_throw 路径为 None。
             save_check_index: int | None = None
-            # 前两格按分辨率分派（彼此互斥、且各只对应一个 mode）；后面那些
-            # `elif mode == ...` 是载荷族——它们的参数住在施放上下文里，
-            # 不是"怎么定结果"的另一种答案，所以继续按名字分派。
+            # 前两格按分辨率分派；后面那些 `elif mode == ...` 是按载荷族分派。
             if shape.resolution is Resolution.ATTACK:
                 from .check_modes import attack_mode, spell_attack_is_ranged
 
@@ -865,6 +864,7 @@ class CombatSpellResolutionMixin:
                     self, instance, visible_actor, visible_target, False,
                     extra_sources=extra_sources, combat=combat,
                     ranged=spell_attack_is_ranged(effect),
+                    space=origin.space, observer=origin.observer,
                 )
                 rolls = [int(rng.randint(1, 20))]
                 if check_mode["mode"]:
@@ -883,10 +883,9 @@ class CombatSpellResolutionMixin:
                 sundering_bonus, sundering_condition = self._sundering_bonus(
                     visible_target, actor_id,
                 )
-                # 法术攻击同样对着被掩蔽的 AC：掩蔽是目标的位置事实，不是
-                # 武器攻击的特例。
+                # 法术攻击同样对着被掩蔽的 AC：掩蔽是目标的位置事实，不是武器攻击的特例。
                 cover = self._cover_record(
-                    instance, combat, target, observer_id=actor_id,
+                    instance, combat, target, observer_id=origin.space_id,
                 )
                 total = roll + bonus + check_bonus + sundering_bonus
                 target_ac = effective_armor_class(target) + int(
@@ -912,7 +911,7 @@ class CombatSpellResolutionMixin:
                 if (
                     succeeded and not critical
                     and condition_flags(self.catalog.conditions, target["conditions"])["crit_on_hit_within_5"]
-                    and self._distance(combat, actor_id, target_id) <= 5
+                    and self._distance(combat, origin.space_id, target_id) <= 5
                 ):
                     # 法术攻击也是攻击检定：5 尺内命中麻痹/昏迷目标自动重击。
                     critical = True
@@ -1007,11 +1006,11 @@ class CombatSpellResolutionMixin:
                     if push_ft:
                         direction = (
                             1 if self._position(combat, target_id)
-                            >= self._position(combat, actor_id) else -1
+                            >= self._position(combat, origin.space_id) else -1
                         )
                         pushed = {
                             "type": "dnd2024.position.changed", "actor_id": target_id,
-                            "feet": push_ft, "away_from": actor_id,
+                            "feet": push_ft, "away_from": origin.space_id,
                             "distance": direction * push_ft, "forced": True,
                             "source_rider": push_feature,
                         }
@@ -1131,7 +1130,7 @@ class CombatSpellResolutionMixin:
                     cover = self._cover_save_bonus(
                         instance, combat, target, save_ability,
                         # 效应自己声明"水平掩体与我无关"时不读等级。
-                        axis=cover_axis(effect),
+                        axis=cover_axis(effect), observer_id=origin.space_id,
                     )
                     total = int(check_event["total"]) + int(cover["bonus"])
                     total, replacement = self._strength_total_replacement(
@@ -1338,6 +1337,7 @@ class CombatSpellResolutionMixin:
                         "type": "dnd2024.position.changed", "actor_id": target_id,
                         "target_cell": spatial.teleport_target_cell(
                             combat, target_id, intent, range_ft=int(effect["range"]),
+                            start_actor_id=origin.space_id,
                         ),
                         "forced": True,
                     })
@@ -1545,12 +1545,12 @@ class CombatSpellResolutionMixin:
                             int(spell["level"]), caster=actor,
                         )
             if succeeded and int(effect.get("push", 0) or 0):
-                direction = 1 if self._position(combat, target_id) >= self._position(combat, actor_id) else -1
+                direction = 1 if self._position(combat, target_id) >= self._position(combat, origin.space_id) else -1
                 for item in effect_items:
                     if "push" not in item:
                         continue
                     events.extend(render_effect(
-                        item, target_id=target_id, source_actor_id=actor_id,
+                        item, target_id=target_id, source_actor_id=origin.space_id,
                         source=spell_source, direction=direction,
                     ))
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的

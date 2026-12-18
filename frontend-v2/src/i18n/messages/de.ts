@@ -3031,4 +3031,7 @@ pluginWorkspaceSubtitle: 'Erweitere DiceFrame um Funktionen und Laufzeitdienste;
   bookOfShadowsCantrips: 'Zaubertricks ({chosen} / {total})',
   bookOfShadowsRituals: 'Rituale der Stufe 1 ({chosen} / {total})',
   bookOfShadowsPartial: 'Das Buch wird erst neu beschworen, wenn beide Auswahlen vollständig sind; eine teilweise Auswahl wird nicht gesendet.',
+  dndCastOrigin: 'Zauberursprung',
+  dndCastOriginSelf: 'Du',
+  dndCastOriginBlocked: '{name}: {reason}',
 } as const

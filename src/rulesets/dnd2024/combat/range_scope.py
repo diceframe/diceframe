@@ -203,22 +203,25 @@ def _turned_area_cells(
 
 def _spell_target_scope(
     combat: Mapping[str, Any], actor_id: str, action: Mapping[str, Any],
+    *, space_id: str = "",
 ) -> dict[str, Any]:
     reach = int(action.get("range") or 0)
     trigger_target = action.get("trigger_target_id")
     if trigger_target:
         return _target_result([str(trigger_target)], reach)
     roster = _actor_roster(combat)
-    if str(action.get("target_scope") or "") == "self":
+    self_scoped = str(action.get("target_scope") or "") == "self"
+    if self_scoped:
         candidates = [actor_id] if actor_id else []
     else:
         candidates = [name for name in roster if name != actor_id]
+    anchor = actor_id if self_scoped else (space_id or actor_id)
     targets: list[str] = []
     for target_id in candidates:
-        distance = _distance_or_none(combat, actor_id, target_id)
+        distance = _distance_or_none(combat, anchor, target_id)
         if distance is None or distance > reach:
             continue
-        if _blocked_by_wall(combat, actor_id, target_id):
+        if _blocked_by_wall(combat, anchor, target_id):
             continue
         targets.append(target_id)
     return _target_result(targets, reach)
@@ -302,8 +305,13 @@ def action_range_scope(
     combat: Mapping[str, Any],
     actor: Mapping[str, Any] | None,
     action: Mapping[str, Any],
+    *, space_id: str = "",
 ) -> dict[str, Any]:
-    """The reach of one availability row, as cells or as actor ids."""
+    """The reach of one availability row, as cells or as actor ids.
+
+    ``space_id`` is the casting space (Gaze of Two Minds); empty keeps the
+    actor's own position.
+    """
 
     if not isinstance(action, Mapping):
         raise ValueError("action_range_scope expects an action mapping")
@@ -319,13 +327,14 @@ def action_range_scope(
             raise ValueError("cast_spell action has an unknown mode") from error
         if settled:
             base = _area_base_range(action)
+            anchor = space_id or actor_id
             cells = (
-                _turned_area_cells(combat, actor_id, action)
+                _turned_area_cells(combat, anchor, action)
                 if str(action.get("area_aim") or "") == "angle"
-                else _point_area_cells(combat, actor_id, base)
+                else _point_area_cells(combat, anchor, base)
             )
             return _cell_result(cells, base)
-        return _spell_target_scope(combat, actor_id, action)
+        return _spell_target_scope(combat, actor_id, action, space_id=space_id)
     if kind == "class_capability":
         target_kind = str(action.get("target_kind") or "none")
         if target_kind == "position":
@@ -364,6 +373,11 @@ def attach_range_scopes(
             continue
         kind = str(entry.get("type") or "")
         if kind == "cast_spell":
+            origins = [
+                str(origin.get("actor_id") or "")
+                for origin in entry.get("origins") or []
+                if isinstance(origin, Mapping) and str(origin.get("actor_id") or "")
+            ]
             for row in entry.get("spells") or []:
                 if not isinstance(row, dict):
                     continue
@@ -375,6 +389,14 @@ def attach_range_scopes(
                 row["range_scope"] = action_range_scope(
                     combat, actor, {**row, "type": "cast_spell"},
                 )
+                if origins:
+                    row["origin_range_scopes"] = {
+                        origin_id: action_range_scope(
+                            combat, actor, {**row, "type": "cast_spell"},
+                            space_id=origin_id,
+                        )
+                        for origin_id in origins
+                    }
         elif kind == "class_capability":
             if (
                 int(entry.get("range_ft") or 0) > 0

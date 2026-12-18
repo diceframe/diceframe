@@ -573,13 +573,14 @@ class CombatEnvironmentMixin:
     def _cover_save_bonus(
         self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
         ability: str, *, axis: tuple[str, str] = ("horizontal", ""),
+        observer_id: str = "",
     ) -> dict[str, Any]:
         """Cover's contribution to one saving throw, which is Dex-only."""
 
         if str(ability or "") != "dex" or axis[0] == "ignored":
             return {"bonus": 0, "sources": [], "level": "none"}
         return query_cover_save_bonus(
-            self._cover_record(instance, combat, target),
+            self._cover_record(instance, combat, target, observer_id=observer_id),
             ability,
             axis=axis,
         )

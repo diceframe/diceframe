@@ -57,6 +57,7 @@ def cast_frame_events(
     overchannel: bool = False,
     prior_events: Sequence[dict[str, Any]] = (),
     pay_cost: bool = True,
+    origin_actor_id: str = "",
 ) -> list[dict[str, Any]]:
     """``prior_events`` 参与"旧专注是否已被结束"的判断：同一次施放不能对
     同一个所有者发两条 ``concentration.ended``。
@@ -118,5 +119,9 @@ def cast_frame_events(
         }
         if overchannel:
             cast_event["overchannel"] = True
+        if origin_actor_id:
+            # Gaze of Two Minds: only a cast that used the linked space carries
+            # this key, so every earlier cast event keeps its exact shape.
+            cast_event["origin_actor_id"] = origin_actor_id
         events.append(cast_event)
     return events

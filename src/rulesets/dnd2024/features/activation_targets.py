@@ -82,6 +82,20 @@ class TargetOperations(Protocol):
         self, instance: Any, actor: dict[str, Any], capability: FeatureCapability,
     ) -> list[dict[str, Any]]: ...
 
+    def _validate_gaze_of_two_minds(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        actor: dict[str, Any], capability: FeatureCapability,
+    ) -> None: ...
+
+    def _gaze_of_two_minds_events(
+        self, actor: dict[str, Any], capability: FeatureCapability,
+        intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
+    def _gaze_of_two_minds_maintain_events(
+        self, actor: dict[str, Any], capability: FeatureCapability,
+    ) -> list[dict[str, Any]]: ...
+
 
 def validate_unarmed_strike(capability: FeatureCapability, action: CapabilityAction, ctx: KindContext) -> None:
     ctx.operations._validate_capability_unarmed_strike(
@@ -158,3 +172,17 @@ def lay_on_hands(capability: FeatureCapability, action: CapabilityAction, ctx: K
 
 def divine_sense(capability: FeatureCapability, action: CapabilityAction, ctx: KindContext, rng: Any) -> list[dict[str, Any]]:
     return ctx.operations._divine_sense_events(ctx.instance, ctx.actor, capability)
+
+
+def validate_gaze_of_two_minds(capability: FeatureCapability, action: CapabilityAction, ctx: KindContext) -> None:
+    ctx.operations._validate_gaze_of_two_minds(
+        ctx.instance, ctx.combat, ctx.intent, ctx.actor, capability,
+    )
+
+
+def resolve_gaze_of_two_minds(capability: FeatureCapability, action: CapabilityAction, ctx: KindContext, rng: Any) -> list[dict[str, Any]]:
+    return ctx.operations._gaze_of_two_minds_events(ctx.actor, capability, ctx.intent)
+
+
+def resolve_gaze_of_two_minds_maintain(capability: FeatureCapability, action: CapabilityAction, ctx: KindContext, rng: Any) -> list[dict[str, Any]]:
+    return ctx.operations._gaze_of_two_minds_maintain_events(ctx.actor, capability)

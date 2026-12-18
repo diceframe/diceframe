@@ -40,9 +40,10 @@ import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
 import SpellPlacement from './hud/SpellPlacement.vue'
+import CastOriginSelect from './hud/CastOriginSelect.vue'
 import { battleDistance, buildBattleTokens, tokenAnchor, UNTURNED_AREA_SHAPES } from './hud/battleView'
 import { useGridCombat, type PlaceableArea } from './hud/useGridCombat'
-import { buildCastPayload, fallbackAnchorName } from './hud/spellPayload'
+import { buildCastPayload, castRangeScope, fallbackAnchorName, type CastOriginOption } from './hud/spellPayload'
 import { aimDegrees } from './hud/spellAim'
 import { useSpellPreview } from './hud/useSpellPreview'
 import { useCapabilityDock } from './useCapabilityDock'
@@ -82,6 +83,7 @@ const error = ref('')
 const notice = ref('')
 const selectedWeaponId = ref('')
 const selectedSpellRef = ref('')
+const castOriginId = ref('')
 const selectedSlot = ref(0)
 const selectedTargetId = ref('')
 // 施法目标按"目标条目"维护：单目标仍是 1 条；升环或多射线时由 projection
@@ -184,6 +186,7 @@ const {
   stage: payload => stage(payload),
 })
 const spellAction = computed(() => action('cast_spell'))
+const spellOrigins = computed<CastOriginOption[]>(() => (spellAction.value?.origins as CastOriginOption[] | undefined) || [])
 const spellActor = computed(() => combat.value?.actors?.find(actor => actor.actor_id === (spellAction.value?.actor_id || `player:${props.actorId}`)))
 // 只有服务端投影出的数组才渲染：老存档 / 敌人 actor / 缺失投影一律退化为「没有
 // 职业资源」，绝不能让一个不是数组的值把整块战斗面板渲染炸掉。
@@ -292,6 +295,7 @@ const gridSpellPlaceable = computed<PlaceableArea | null>(() => {
   return { ...spell,
     shape, size_ft: Number(spell.size_ft || 0), length_ft: Number(spell.length_ft || 0),
     width_ft: Number(spell.width_ft || 0), origin_mode: spell.origin_mode, area_aim: aim,
+    range_scope: castRangeScope(spell, castOriginId.value),
   }
 })
 const latestEvents = computed(() => {
@@ -488,6 +492,7 @@ const dockTargetDistance = computed(() => (
 const grid = useGridCombat({
   combat, moveAction, tokens: battleTokens, currentToken, isOwnTurn, selectDockTab, stage, copy,
   placeable: gridSpellPlaceable,
+  originToken: computed(() => battleTokens.value.find(token => token.id === castOriginId.value) || null),
   t: (key, params) => t(key as never, params as never),
 })
 
@@ -556,6 +561,7 @@ const spellCastPayload = computed<JsonObject | null>(() => {
     teleportDistance: teleportDistance.value,
     spendLuck: declareSpellLuck.value,
     overchannel: declareMaximize.value,
+    originActorId: castOriginId.value,
   })
 })
 
@@ -574,8 +580,9 @@ const previewNames = computed(() => spellPreview.affected.map(id => targetName(i
 
 // 换法术就是换一个形状，旧落点不再代表这次施法；离开卡面同理——移动与落点
 // 共用同一格，不能带着一个已经看不见的落点回去施法（§6 的同一条理由）。
-watch(selectedSpellRef, () => grid.clearPlacement())
-watch(dockMode, mode => { if (mode !== 'spell') grid.clearPlacement() })
+watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = '' })
+watch(dockMode, mode => { if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = '' } })
+watch(castOriginId, () => grid.clearPlacement())
 const dockCost = computed(() => {
   if (dockMode.value === 'attack') return copy.value.action
   if (dockMode.value === 'form') return copy.value.bonus
@@ -1546,6 +1553,7 @@ onMounted(() => {
                   @toggle="togglePlacement"
                   @clear="grid.clearPlacement()"
                 />
+                <CastOriginSelect v-model="castOriginId" :origins="spellOrigins" />
                 <label v-for="(_entry, index) in (spellNeedsTargets ? selectedSpellTargets : [])" :key="index">
                   {{ copy.target }}{{ selectedSpellTargets.length > 1 ? ` ${index + 1}` : '' }}
                   <select v-model="selectedSpellTargets[index]">

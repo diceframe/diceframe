@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildCastPayload, fallbackAnchorName } from '../src/features/rulesets/dnd2024/combat/hud/spellPayload'
+import { buildCastPayload, castRangeScope, fallbackAnchorName } from '../src/features/rulesets/dnd2024/combat/hud/spellPayload'
 
 /**
  * One builder for both the staged intent and the dry-run (S0-GEO4 step 3).
@@ -102,6 +102,56 @@ describe('cast payload', () => {
       spend_luck: true, overchannel: true,
     })
     expect(payload!.target_id).toBeUndefined()
+  })
+
+  // ---- S0-F42: casting from a borrowed origin ------------------------------
+
+  it('sends origin_actor_id only when a borrowed origin was picked', () => {
+    const borrowed = buildCastPayload(base({
+      spell: MAGIC_MISSILE, targets: ['enemy:goblin-1'], originActorId: 'player:ally',
+    }))
+    expect(borrowed).toMatchObject({
+      type: 'cast_spell', actor_id: 'player:gm', origin_actor_id: 'player:ally',
+    })
+
+    // 自己施法不发这个键：服务端把它当"借位置施法"的门禁，历史载荷形状不变。
+    const own = buildCastPayload(base({
+      spell: MAGIC_MISSILE, targets: ['enemy:goblin-1'], originActorId: '',
+    }))
+    expect(Object.hasOwn(own!, 'origin_actor_id')).toBe(false)
+    const absent = buildCastPayload(base({
+      spell: MAGIC_MISSILE, targets: ['enemy:goblin-1'],
+    }))
+    expect(Object.hasOwn(absent!, 'origin_actor_id')).toBe(false)
+  })
+})
+
+describe('the range scope of a borrowed origin (S0-F42)', () => {
+  const OWN = { kind: 'cells' as const, cells: ['0,0'], reach_ft: 120, long_reach_ft: 0 }
+  const BORROWED = { kind: 'cells' as const, cells: ['8,8', '9,9'], reach_ft: 120, long_reach_ft: 0 }
+  const SCALED = {
+    ...MAGIC_MISSILE,
+    range_scope: OWN,
+    origin_range_scopes: { 'player:ally': BORROWED },
+  }
+
+  it('uses the borrowed origin scope the server projected for that origin', () => {
+    expect(castRangeScope(SCALED, 'player:ally')).toEqual(BORROWED)
+  })
+
+  it('keeps the caster scope when no origin was picked', () => {
+    expect(castRangeScope(SCALED, '')).toEqual(OWN)
+  })
+
+  it('falls back to the caster scope when the server projected none for it', () => {
+    // 服务端只投影存在的 origin；用户态里残留一个没有投影的 id 不能变成"全板可点"
+    // （null 会关掉 rangeGates），而是照旧用自身范围兜底。
+    expect(castRangeScope(SCALED, 'player:other')).toEqual(OWN)
+  })
+
+  it('returns null when nothing can be placed', () => {
+    expect(castRangeScope(null, 'player:ally')).toBeNull()
+    expect(castRangeScope({ spell_ref: 'spell:x' }, 'player:ally')).toBeNull()
   })
 })
 

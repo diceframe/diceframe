@@ -32,6 +32,8 @@ export interface GridCombatOptions {
   moveAction: Ref<RulesetCombatAction | undefined>
   tokens: Ref<BattleToken[]>
   currentToken: Ref<BattleToken | null>
+  /** Token whose space a cast starts from (S0-F42 borrowed origin); null = caster. */
+  originToken?: Ref<BattleToken | null>
   isOwnTurn: Ref<boolean>
   /** The area the open spell card would place; null when it cannot be placed. */
   placeable: Ref<PlaceableArea | null>
@@ -154,10 +156,15 @@ export function useGridCombat(options: GridCombatOptions) {
   const originPoint = ref<GridPoint | null>(null)
 
   /**
-   * The turn a turned area opens from: the caster's footprint centre (S0-GEO5).
-   * `null` in theater, where there is no coordinate to measure an angle from.
+   * The creature a turned area opens from: the borrowed origin token when one
+   * is selected (S0-F42), otherwise the caster's own (S0-GEO5).
    */
-  const aimFrom = computed<GridPoint | null>(() => tokenAnchor(currentToken.value))
+  const aimToken = computed(() => options.originToken?.value || currentToken.value)
+  /**
+   * Where the turn of a turned area is measured from: that token's footprint
+   * centre. `null` in theater, where there is no coordinate to measure from.
+   */
+  const aimFrom = computed<GridPoint | null>(() => tokenAnchor(aimToken.value))
 
   /**
    * The area this card may place, or null: a board, my turn, and a shape the
@@ -201,7 +208,7 @@ export function useGridCombat(options: GridCombatOptions) {
       // 顶点不是格心：服务端从 footprint 的边中点/角里挑一个不自伤的（S0-GEO6），
       // 覆盖层必须画在同一个点上，否则"预览会打到谁"和实际结算差半格。
       const apex = turnedApex(
-        currentToken.value, area.shape, Number(area.size_ft || 0), cellSize.value, aim,
+        aimToken.value, area.shape, Number(area.size_ft || 0), cellSize.value, aim,
       )
       if (!apex) return null
       return areaOverlay(

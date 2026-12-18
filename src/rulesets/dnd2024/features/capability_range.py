@@ -22,6 +22,7 @@ from typing import Any
 #: (``bonus_unarmed_strike``) takes its reach from the weapon, not from a
 #: feature parameter, so it is deliberately absent and projects ``range_ft=0``.
 CAPABILITY_RANGE_PARAMETERS: dict[str, tuple[str, int]] = {
+    "gaze_of_two_minds": ("gaze_link_range_ft", 5),
     "lay_on_hands": ("target_range_ft", 5),
     "divine_spark": ("spark_target_range_ft", 30),
     "turn_undead": ("turn_target_range_ft", 30),

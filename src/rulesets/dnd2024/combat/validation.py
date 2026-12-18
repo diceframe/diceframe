@@ -77,6 +77,7 @@ from .primitives import (
     RIDER_PUSH_MAXIMUM_FT,
     RIDER_PUSH_MINIMUM_FT,
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
+    reject_origin_override,
     stand_up_declaration,
     validate_statblock_text,
     PASSIVE_TRAITS,
@@ -724,6 +725,7 @@ class CombatValidationMixin(
         intent_type = str(intent.get("type") or "")
         if intent_type not in INTENT_TYPES:
             raise CombatIntentError("intent type is not supported")
+        reject_origin_override(intent, intent_type)
         state = self.read_state(instance)
         if intent_type == "ability_check":
             # 成本可变的检定不属于"动作经济块"，所以放在通用分支之前：

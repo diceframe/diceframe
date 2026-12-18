@@ -399,10 +399,7 @@ ORDER_SACRED_WEAPON = (
 )
 
 #: Hurl Through Hell：命中结算里发，`banishment` 排在最后。
-ORDER_HURL_THROUGH_HELL = (
-    "type", "target_id", "condition", "duration", "turns_remaining",
-    "source_actor_id", "feature_id", "banishment",
-)
+ORDER_HURL_THROUGH_HELL = ("type", "target_id", "condition", "duration", "turns_remaining", "source_actor_id", "feature_id", "banishment")
 
 #: Abjure Foes：`ends_on_damage` 与三选一限制排在 `channel_effect` 之后。
 ORDER_ABJURE_FOES = (
@@ -410,6 +407,9 @@ ORDER_ABJURE_FOES = (
     "source_actor_id", "feature_id", "channel_effect",
     "ends_on_damage", "turn_choice_limit",
 )
+
+#: Gaze of Two Minds: the link sits on the caster; linked id rides in the meta tail.
+ORDER_GAZE_OF_TWO_MINDS = ("type", "target_id", "condition", "duration", "turns_remaining", "source_actor_id", "feature_id")
 
 
 # ---------------------------------------------------------------------------

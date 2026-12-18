@@ -16,6 +16,7 @@ from ..items.charges import charges_of
 from .primitives import designated_unaffected, slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
 from .environment import wall_cover_row
+from .spell_origin import resolve_spell_origin
 from .obscurement import actor_light_tier
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
@@ -122,19 +123,24 @@ class CombatValidationSpellsMixin:
     def _validate_spell_target_row(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         target_id: str, effect: dict[str, Any], shape: Any, *,
-        maximum: int | None,
+        maximum: int | None, space_id: str = "",
+        observer: dict[str, Any] | None = None,
     ) -> None:
         """Every per-target rule of a spell, shared by ``cast_spell`` and items.
 
         ``maximum`` is the effective range in feet, or ``None`` for windows
         that never check range (``ON_HIT``).  Moving the loop body here keeps
         one copy of the wall / side / scope / downed / range judgements.
+        ``space_id`` is the casting space (Gaze of Two Minds); a self-scoped
+        spell still targets and measures from the caster.
         """
 
+        caster_id = str(actor["actor_id"])
+        anchor_id = caster_id if effect.get("target_scope") == "self" else (space_id or caster_id)
         target = self._actor_view(instance, combat, target_id)
         actor_side = str(actor.get("side") or "")
         target_side = str(target.get("side") or "")
-        if wall_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
+        if wall_cover_row(combat, anchor_id, target_id) is not None:
             # 墙对攻击与法术是同一条判据：Total Cover 的原文就是"不能被
             # 直接指定为目标"，而绝大多数法术要求"你能看见的一个生物"。
             # 区域法术不在这里——它选的是源点，能不能铺过去属于 E3。
@@ -172,9 +178,9 @@ class CombatValidationSpellsMixin:
         if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
             raise CombatIntentError("the spell target's creature type is not eligible")
         if maximum is not None:
-            self._require_range(combat, actor["actor_id"], target_id, maximum)
+            self._require_range(combat, anchor_id, target_id, maximum)
         if effect.get("marks_target") and not self._spell_target_visible(
-            instance, combat, actor, target,
+            instance, combat, actor, target, observer=observer,
         ):
             # 只有"你能看见的一个生物"才能被标记；不可见目标在 30 尺内
             # 被 Blindsight 覆盖时算看得见，这正是 Feral Senses 的作用点。
@@ -380,6 +386,7 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("you cannot cast spells while raging")
         if bool((actor.get("armor_training") or {}).get("untrained_armor_worn")):
             raise CombatIntentError("armor you are not trained in blocks spellcasting")
+        origin = resolve_spell_origin(self, instance, combat, actor, intent)
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
@@ -540,7 +547,7 @@ class CombatValidationSpellsMixin:
                 )
             try:
                 _point, direction = spatial.require_area_placement(
-                    combat, str(actor["actor_id"]), intent,
+                    combat, origin.space_id, intent,
                     int(effect.get("range") or 0),
                 )
                 # 转向形状的落点还要过"它是不是施法者 footprint 的顶点、会不会
@@ -548,7 +555,7 @@ class CombatValidationSpellsMixin:
                 # `apex` 复用 `spatial` 的几何基元——反向导入会成环，而架构审计
                 # 把函数内导入也算进依赖图（S0-GEO6 §4）。
                 apex.require_turned_apex(
-                    combat, str(actor["actor_id"]), effect, _point, direction,
+                    combat, origin.space_id, effect, _point, direction,
                 )
                 # 「哪一侧」是墙自己的自由度，与落点、朝向并列，也在这里拒绝：
                 # 一个非墙法术收到侧、或墙收到一个不是 left/right 的值，都要在
@@ -579,7 +586,8 @@ class CombatValidationSpellsMixin:
         for target_id in target_ids:
             self._validate_spell_target_row(
                 instance, combat, actor, target_id, effect, shape,
-                maximum=maximum,
+                maximum=maximum, space_id=origin.space_id,
+                observer=origin.observer,
             )
         self._validate_cantrip_temp_hp_target(instance, combat, intent, actor, spell, effect)
         damage_choices = effect.get("damage_type_choice")
@@ -640,6 +648,7 @@ class CombatValidationSpellsMixin:
                     spatial.teleport_target_cell(
                         combat, str(actor["actor_id"]), intent,
                         range_ft=int(effect["range"]),
+                        start_actor_id=origin.space_id,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
@@ -655,6 +664,7 @@ class CombatValidationSpellsMixin:
     def _spell_target_visible(
         self, instance: Any, combat: dict[str, Any],
         actor: dict[str, Any], target: dict[str, Any],
+        *, observer: dict[str, Any] | None = None,
     ) -> bool:
         """Whether the caster can see this creature right now.
 
@@ -662,7 +672,8 @@ class CombatValidationSpellsMixin:
         hide it from *me*".  The registry owns the second half -- the negations
         that cancel ``invisible`` -- so this method asks the same list the
         attack matrix asks, at this distance, instead of inventing a second
-        rule for spell targeting.
+        rule for spell targeting.  ``observer`` is who perceives right now
+        (the linked creature under Gaze of Two Minds).
         """
 
         target_conditions = target.get("conditions") or {}
@@ -673,10 +684,11 @@ class CombatValidationSpellsMixin:
             (self.catalog.conditions.get("invisible") or {}).get("attack_modes") or []
         ):
             negations.update(str(code) for code in declaration.get("negated_by") or [])
+        viewer = observer or actor
         distance = self._distance(
-            combat, str(actor["actor_id"]), str(target["actor_id"]),
+            combat, str(viewer["actor_id"]), str(target["actor_id"]),
         )
-        return bool(negations & vision_codes(self, actor, distance=distance))
+        return bool(negations & vision_codes(self, viewer, distance=distance))
 
     def _validate_mark_retarget(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
