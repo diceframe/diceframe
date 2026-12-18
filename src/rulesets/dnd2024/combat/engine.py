@@ -84,6 +84,7 @@ from .triggered_spells import CombatTriggeredSpellsMixin, reject_legacy_hit_wind
 from .hit_triggers import CombatHitTriggersMixin
 from .reaction_spells import CombatReactionSpellsMixin
 from .visibility import public_pending_decisions
+from .area_settlement import zone_expiry_ends_concentration
 
 
 def _death_attunement_events(
@@ -425,7 +426,7 @@ class Dnd2024CombatEngine(
             events.extend(self._form_change_events(instance, combat, intent))
         elif intent_type == "escape":
             events.extend(
-                self._escape_events(combat, intent, self._actor_view(instance, combat, actor_id), rng)
+                self._escape_events(instance, combat, intent, self._actor_view(instance, combat, actor_id), rng)
             )
         elif intent_type == "stand_up":
             events.extend(self._stand_up_events(
@@ -1525,6 +1526,7 @@ class Dnd2024CombatEngine(
                     "type": "dnd2024.zone.removed", "zone_id": zone_id,
                     "reason": reason,
                 })
+                events.extend(zone_expiry_ends_concentration(zone, reason, events))
         return events
     def _self_restoration_choice(
         self, actor: dict[str, Any],

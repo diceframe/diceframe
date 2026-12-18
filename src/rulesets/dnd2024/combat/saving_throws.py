@@ -429,6 +429,7 @@ class CombatSavingThrowsMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], rng: Any,
         *, skill: str, dc: int, kind: str, events: list[dict[str, Any]],
         sources: list[dict[str, Any]] | None = None, intent_id: str = "",
+        context: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
         """One d20 skill check: the only place a skill is rolled in combat.
 
@@ -493,7 +494,7 @@ class CombatSavingThrowsMixin:
             event["advantage_sources"] = declared
         window = self._ability_check_window_offer(
             instance, combat, actor, event,
-            {"kind": kind, "intent_id": intent_id},
+            {"kind": kind, "intent_id": intent_id, **(context or {})},
         )
         if window is not None:
             events.append({"type": "dnd2024.decision.pending", **window})

@@ -107,6 +107,7 @@ def _damage_basis(
 
 def _settlement_source(
     zone: dict[str, Any], item: dict[str, Any], dc: int,
+    zone_id: str = "",
 ) -> EffectSource:
     """这次施放的名义：解除魔法、专注、重复豁免都认这组键。
 
@@ -144,6 +145,8 @@ def _settlement_source(
     slot_level = int(zone.get("slot_level") or 0)
     spell_level = int(zone.get("spell_level") or 0)
     caster = str(zone.get("caster_id") or "")
+    condition = item.get("condition")
+    bound = bool(zone_id) and isinstance(condition, Mapping) and condition.get("while_in_zone") is True
     return EffectSource(
         ref=spell_ref,
         order=ORDER_SPELL,
@@ -153,6 +156,8 @@ def _settlement_source(
         duration_text=duration_of(item, "target_turn_end"),
         save_dc=dc,
         concentration_owner=caster if zone.get("concentration") else "",
+        # S0-SP S5：Web 的 Restrained 只在网内成立；实例记下区域 id 供离区检查。
+        extra=(("zone_id", zone_id),) if bound else (),
     )
 
 
@@ -315,7 +320,10 @@ def zone_settlement_events(
             for actor_id in subjects:
                 events.append(_settled_event(zone_id, actor_id, trigger, place))
             events.extend(
-                _settle_rule(engine, instance, combat, zone, rule, subjects, rng),
+                _settle_rule(
+                    engine, instance, combat, zone, rule, subjects, rng,
+                    zone_id=zone_id,
+                ),
             )
     return events
 
@@ -507,7 +515,7 @@ class RolledDamage:
 def _settle_rule(
     engine: Any, instance: Any, combat: dict[str, Any], zone: dict[str, Any],
     rule: dict[str, Any], subjects: list[str], rng: Any,
-    cast: SettlementCast | None = None,
+    cast: SettlementCast | None = None, zone_id: str = "",
 ) -> list[dict[str, Any]]:
     """One settlement rule, against everyone it lands on at this moment.
 
@@ -591,7 +599,7 @@ def _settle_rule(
             # 推挤排在条件之前，是渲染器的顺序（施法侧也是这个顺序）。
             events.extend(render_effect(
                 item, target_id=actor_id, source_actor_id=caster,
-                source=_settlement_source(zone, item, dc),
+                source=_settlement_source(zone, item, dc, zone_id),
                 direction=_push_direction(combat, item, actor_id, caster),
                 concentrating=bool(target.get("concentration")),
             ))
@@ -613,12 +621,68 @@ def _careful_targets(plan: Any) -> frozenset[str]:
     return frozenset(str(item) for item in chosen)
 
 
+def zone_bound_exit_events(
+    engine: Any, instance: Any, combat: dict[str, Any],
+    combat_after: Mapping[str, Any], actor_ids: list[str],
+) -> list[dict[str, Any]]:
+    """End conditions that only hold while their bearer stays in the zone.
+
+    A condition rendered with ``while_in_zone`` carries the id of the zone that
+    applied it (Web: "while in the webs"); leaving that zone, or the zone moving
+    away, ends it with the same ``condition.removed`` an escape emits.  Conditions
+    without a ``zone_id`` (Entangle, Black Tentacles) are not touched.
+    """
+
+    zones = combat_after.get("zones") or {}
+    events: list[dict[str, Any]] = []
+    for actor_id in actor_ids:
+        conditions = (
+            engine._actor_view(instance, combat, actor_id).get("conditions") or {}
+        )
+        for condition_id, meta in sorted(conditions.items()):
+            if not isinstance(meta, Mapping):
+                continue
+            zone_id = str(meta.get("zone_id") or "")
+            zone = zones.get(zone_id) if zone_id else None
+            if isinstance(zone, Mapping) and not zone_contains(
+                combat_after, zone, actor_id,
+            ):
+                events.append({
+                    "type": "condition.removed", "target_id": actor_id,
+                    "condition": str(condition_id), "reason": "left_zone",
+                })
+    return events
+
+
+def zone_expiry_ends_concentration(
+    zone: Mapping[str, Any], zone_reason: str, events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """A concentration zone that ends also ends the caster's Concentration.
+
+    Expiry removes the zone; the spell is over, so the caster no longer maintains
+    it and the reducer's cascade ends the conditions it applied.
+    """
+
+    caster_id = str(zone.get("caster_id") or "")
+    if not zone.get("concentration") or not caster_id:
+        return []
+    if any(
+        isinstance(event, Mapping)
+        and event.get("type") == "dnd2024.concentration.ended"
+        and str(event.get("actor_id") or "") == caster_id
+        for event in events
+    ):
+        return []
+    return [{"type": "dnd2024.concentration.ended", "actor_id": caster_id,
+             "reason": f"zone_{zone_reason}"}]
+
+
 def entered_zone_events(
     engine: Any, instance: Any, combat: dict[str, Any], actor_id: str, *,
     distance: int, target_cell: dict[str, int] | None, rng: Any,
     staging: SettlementStaging | None = None,
 ) -> list[dict[str, Any]]:
-    """Zones this move walks into, settled at the moment of entry.
+    """Zones this move walks into or out of, on the same transition preview.
 
     Entry is a *transition*, so it needs both sides: where the actor was and
     where the move puts them.  The preview is a shallow copy carrying only the
@@ -647,12 +711,14 @@ def entered_zone_events(
         and zone_contains(preview, zone, actor_id)
         and not zone_contains(combat, zone, actor_id)
     ]
+    events = zone_bound_exit_events(engine, instance, combat, preview, [actor_id])
     if not entered:
-        return []
-    return zone_settlement_events(
+        return events
+    events.extend(zone_settlement_events(
         engine, instance, preview, "enter", rng=rng,
         holder_id=actor_id, zone_ids=entered, staging=staging,
-    )
+    ))
+    return events
 
 
 def zone_turn_start_events(
@@ -704,6 +770,8 @@ def zone_turn_start_events(
         for zone_id, zone in sorted(moved.items()):
             before = set(zone_members(combat, zones[zone_id]))
             after = set(zone_members(preview, zone))
+            events.extend(zone_bound_exit_events(
+                engine, instance, combat, preview, sorted(before - after)))
             for target_id in sorted(after - before):
                 events.extend(zone_settlement_events(
                     engine, instance, preview, "enter", rng=rng,
@@ -843,6 +911,8 @@ def following_zone_events(
     for zone_id, zone in sorted(moved_zones.items()):
         before = set(zone_members(combat, zones[zone_id]))
         after = set(zone_members(preview, zone))
+        events.extend(zone_bound_exit_events(
+            engine, instance, combat, preview, sorted(before - after)))
         for target_id in sorted(after - before):
             events.extend(zone_settlement_events(
                 engine, instance, preview, "enter", rng=rng,
@@ -913,7 +983,7 @@ def move_entry_events(
 def settle_area_on_create(
     engine: Any, instance: Any, combat: dict[str, Any], area: dict[str, Any], *,
     rng: Any, settlements: Any, chosen: Any = None,
-    cast: SettlementCast | None = None,
+    cast: SettlementCast | None = None, zone_id: str = "",
 ) -> list[dict[str, Any]]:
     """An instantaneous area: one settlement, at cast, and no instance.
 
@@ -931,11 +1001,16 @@ def settle_area_on_create(
     if not any(str(rule.get("at")) == "on_create" for rule in rules):
         return []
     candidates = _candidates(combat, area, "on_create", "")
+    place = SettlementBoundary.of_combat(combat)
     events: list[dict[str, Any]] = []
     for rule in rules:
         if str(rule.get("at")) != "on_create":
             continue
         subjects = _subjects(area, candidates, rule, chosen)
+        if zone_id:
+            # 落地就结算也进账本：once_per_turn 的区域在施法回合内被移出再移回不得重复结算。
+            for actor_id in subjects:
+                events.append(_settled_event(zone_id, actor_id, "on_create", place))
         events.extend(
             _settle_rule(engine, instance, combat, area, rule, subjects, rng, cast),
         )
@@ -1139,11 +1214,14 @@ def cast_area_events(
     # 先让区域出现，再让它结算：同一次施放里"墙立起来了"在因果上先于"墙烧了
     # 谁"。两条路的载荷互不依赖（`settle_area_on_create` 读的是 `area`，不读
     # zones），所以顺序没有副作用，只影响读日志的人。
+    zone_id = ""
     if forms_a_zone(effect):
-        events.append(engine._obscuring_zone_event(
+        zone_event = engine._obscuring_zone_event(
             instance, combat, payload, effect, actor_id, spell=spell,
             target_ids=picked, area=area, **zone_kwargs,
-        ))
+        )
+        zone_id = str(zone_event.get("zone_id") or "")
+        events.append(zone_event)
     if any(str(rule.get("at")) == "on_create"
            for rule in settlements if isinstance(rule, dict)):
         # "出现时结算"不等于"只结算这一次"。`wall_of_fire` 在墙出现的一瞬烧
@@ -1156,6 +1234,7 @@ def cast_area_events(
                 intent=payload if isinstance(payload, dict) else {},
                 plan=zone_kwargs.get("plan"),
             ),
+            zone_id=zone_id,
         ))
     return events
 

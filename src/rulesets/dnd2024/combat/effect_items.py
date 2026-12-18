@@ -59,7 +59,7 @@ TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 #: "这段是什么伤害"；真出现额外段与本体不同型的法术，该拆第二个伤害事件，不是
 #: 在这里给 readers 加分支。
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
-CONDITION_FIELDS = frozenset({"code", "escape_dc", "escape_checks", "meta"})
+CONDITION_FIELDS = frozenset({"code", "escape_dc", "escape_checks", "while_in_zone", "meta"})
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})
 TELEPORT_FIELDS = frozenset({"feet"})
 MODIFIER_FIELDS = frozenset({
@@ -255,8 +255,8 @@ ORDER_SPELL = (
     "ends_on", "resist_damage_types", "save_repeat", "expires_after", "escape_dc",
     # 两个 2026-12 新增的键排在最后：它们是新发射点的键，历史形状不受影响。
     "ends_on_damage", "repeat_fail",
-    # S0-SP zone_cells S4：法术自身限定挣脱检定的能力（`escape_checks`）。
-    "escape_checks",
+    # S0-SP S4/S5：限定挣脱检定的能力（`escape_checks`）与离区即终止条件的区域绑定（`zone_id`）。
+    "escape_checks", "zone_id",
 )
 
 #: 应用点自己掷过豁免的那些来源（武器精通、`save_action` 结果行）：
@@ -505,6 +505,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
             raise CombatIntentError(
                 f"{label} effect item condition escape_checks is invalid"
             )
+        if "while_in_zone" in value and not isinstance(value["while_in_zone"], bool):
+            raise CombatIntentError(f"{label} effect item condition while_in_zone must be a boolean")
         meta = value.get("meta")
         if meta is not None and not isinstance(meta, dict):
             raise CombatIntentError(f"{label} effect item condition meta must be an object")
