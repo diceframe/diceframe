@@ -1,0 +1,545 @@
+{
+  "schema": "diceframe.character_workbench.fixture",
+  "contract_version": 1,
+  "name": "advance_fighter_l4",
+  "notes": "Advancement of a level 3 fighter card to level 4: target is a card reference echoed by plan and evaluate, requirements cover subclass, ASI and feat (no equipment), and the sheet diff has added and changed entries.",
+  "plan_request": {
+    "mode": "advancement",
+    "draft": {
+      "class_ref": "class:fighter",
+      "species_ref": "species:human",
+      "background_ref": "background:soldier",
+      "features": {
+        "subclass_ref": "subclass:champion"
+      }
+    },
+    "target_level": 4,
+    "target": {
+      "kind": "card",
+      "card_id": "card:demo-fighter",
+      "game_key": null,
+      "user_id": null
+    }
+  },
+  "plan_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "plan_id": "e73692e07ab6ed349986764900bcdd8a43d18d80342e9d1b7582d8304d8193c6",
+      "rule_id": "dnd2024_srd",
+      "mode": "advancement",
+      "target_level": 4,
+      "current_level": 3,
+      "target": {
+        "kind": "card",
+        "card_id": "card:demo-fighter",
+        "game_key": null,
+        "user_id": null
+      },
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "inputs": {
+        "class_ref": "class:fighter",
+        "species_ref": "species:human",
+        "background_ref": "background:soldier",
+        "subclass_ref": "subclass:champion"
+      },
+      "requirements": [
+        {
+          "id": "subclass",
+          "kind": "subclass",
+          "title": "Martial archetype",
+          "description": "Choose the fighter subclass path.",
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "subclass:champion",
+              "name": "Champion",
+              "description": "Improved critical range and athletic prowess.",
+              "source_ref": "subclass:champion",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "deterministic"
+            },
+            {
+              "ref": "subclass:battle_master",
+              "name": "Battle Master",
+              "description": "Superiority dice and combat maneuvers.",
+              "source_ref": "subclass:battle_master",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "subclass:eldritch_knight",
+              "name": "Eldritch Knight",
+              "description": null,
+              "source_ref": "subclass:eldritch_knight",
+              "facts": {},
+              "available": false,
+              "unavailable_reasons": [
+                {
+                  "code": "content_unavailable",
+                  "severity": "warning",
+                  "requirement_id": null,
+                  "field": "subclass_ref",
+                  "params": {},
+                  "message": "This subclass is not part of the loaded rules content."
+                }
+              ],
+              "automation_level": "guided"
+            }
+          ],
+          "recommended_refs": [
+            "subclass:champion"
+          ],
+          "default_refs": [
+            "subclass:champion"
+          ],
+          "total_options": 3,
+          "min_selections": 1,
+          "max_selections": 1,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "ability_score_improvement",
+          "kind": "asi",
+          "title": "Ability Score Improvement",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "asi:strength",
+              "name": "Strength +1, Constitution +1",
+              "description": null,
+              "source_ref": "asi:strength",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "asi:constitution",
+              "name": "Constitution +1, Wisdom +1",
+              "description": null,
+              "source_ref": "asi:constitution",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            }
+          ],
+          "recommended_refs": [],
+          "default_refs": [
+            "asi:strength"
+          ],
+          "total_options": 2,
+          "min_selections": 1,
+          "max_selections": 1,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "feat",
+          "kind": "feat",
+          "title": "Feat",
+          "description": null,
+          "guidance": null,
+          "required": false,
+          "default_layer": "full",
+          "options": [
+            {
+              "ref": "feat:alert",
+              "name": "Alert",
+              "description": null,
+              "source_ref": "feat:alert",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "feat:sentinel",
+              "name": "Sentinel",
+              "description": null,
+              "source_ref": "feat:sentinel",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "reference"
+            }
+          ],
+          "recommended_refs": [
+            "feat:alert"
+          ],
+          "default_refs": [],
+          "total_options": 2,
+          "min_selections": 0,
+          "max_selections": 1,
+          "abilities": null,
+          "persona": null
+        }
+      ]
+    }
+  },
+  "evaluate_request": {
+    "plan_id": "e73692e07ab6ed349986764900bcdd8a43d18d80342e9d1b7582d8304d8193c6",
+    "draft_revision": 2,
+    "draft": {
+      "class_ref": "class:fighter",
+      "species_ref": "species:human",
+      "background_ref": "background:soldier",
+      "features": {
+        "subclass_ref": "subclass:champion"
+      },
+      "level": 4,
+      "ability_method": "standard_array",
+      "base_abilities": {
+        "str": 16,
+        "dex": 13,
+        "con": 15,
+        "int": 8,
+        "wis": 12,
+        "cha": 10
+      }
+    },
+    "target": {
+      "kind": "card",
+      "card_id": "card:demo-fighter",
+      "game_key": null,
+      "user_id": null
+    }
+  },
+  "evaluate_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "rule_id": "dnd2024_srd",
+      "plan_id": "e73692e07ab6ed349986764900bcdd8a43d18d80342e9d1b7582d8304d8193c6",
+      "draft_revision": 2,
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "expected_revision": 3,
+      "sheet": {
+        "sections": [
+          {
+            "id": "identity",
+            "kind": "identity",
+            "title": "Identity",
+            "availability": "available",
+            "counts": {
+              "filled": 3,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "identity:name",
+                "label": "Name",
+                "value": "Borin Stonehelm",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "identity:level",
+                "label": "Level",
+                "value": "4",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "progression"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "identity:subclass",
+                "label": "Subclass",
+                "value": "Champion",
+                "detail": null,
+                "source_ref": "subclass:champion",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "abilities",
+            "kind": "abilities",
+            "title": "Ability scores",
+            "availability": "available",
+            "counts": {
+              "filled": 6,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "ability:str",
+                "label": "Strength",
+                "value": "16",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:dex",
+                "label": "Dexterity",
+                "value": "13",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:con",
+                "label": "Constitution",
+                "value": "15",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:int",
+                "label": "Intelligence",
+                "value": "8",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:wis",
+                "label": "Wisdom",
+                "value": "12",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:cha",
+                "label": "Charisma",
+                "value": "10",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "skills",
+            "kind": "skills",
+            "title": "Skills",
+            "availability": "available",
+            "counts": {
+              "filled": 2,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "skill:athletics",
+                "label": "Athletics",
+                "value": "+5",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "skill:perception",
+                "label": "Perception",
+                "value": "+3",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "features",
+            "kind": "features",
+            "title": "Features",
+            "availability": "available",
+            "counts": {
+              "filled": 4,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "feature:second_wind",
+                "label": "Second Wind",
+                "value": "Regain 1d10 + fighter level hit points",
+                "detail": null,
+                "source_ref": "feature:fighter_second_wind",
+                "tags": [],
+                "automation_level": "deterministic"
+              },
+              {
+                "id": "feature:action_surge",
+                "label": "Action Surge",
+                "value": "One additional action on your turn",
+                "detail": null,
+                "source_ref": "feature:fighter_action_surge",
+                "tags": [],
+                "automation_level": "deterministic"
+              },
+              {
+                "id": "feature:improved_critical",
+                "label": "Improved Critical",
+                "value": "Critical hits on 19-20",
+                "detail": null,
+                "source_ref": "feature:champion_improved_critical",
+                "tags": [],
+                "automation_level": "deterministic"
+              },
+              {
+                "id": "feature:ability_score_improvement",
+                "label": "Ability Score Improvement",
+                "value": "Strength +1, Constitution +1",
+                "detail": null,
+                "source_ref": "feature:fighter_ability_score_improvement",
+                "tags": [],
+                "automation_level": "deterministic"
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "equipment",
+            "kind": "equipment",
+            "title": "Equipment",
+            "availability": "available",
+            "counts": {
+              "filled": 1,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "equipment:longsword",
+                "label": "Longsword",
+                "value": "1",
+                "detail": null,
+                "source_ref": "equipment:longsword",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "persona",
+            "kind": "persona",
+            "title": "Persona",
+            "availability": "available",
+            "counts": {
+              "filled": 0,
+              "empty": 7
+            },
+            "entries": [],
+            "empty_slots": [
+              {
+                "id": "persona:pronouns",
+                "label": "Pronouns",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:personality",
+                "label": "Personality",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:backstory",
+                "label": "Backstory",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:appearance",
+                "label": "Appearance",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:ideals",
+                "label": "Ideals",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:bonds",
+                "label": "Bonds",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:flaws",
+                "label": "Flaws",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              }
+            ]
+          }
+        ]
+      },
+      "diff": {
+        "entries": [
+          {
+            "change": "added",
+            "section_id": "features",
+            "entry_id": "feature:ability_score_improvement",
+            "label": "Ability Score Improvement",
+            "before": null,
+            "after": "Strength +1, Constitution +1"
+          },
+          {
+            "change": "changed",
+            "section_id": "abilities",
+            "entry_id": "ability:str",
+            "label": "Strength",
+            "before": "15",
+            "after": "16"
+          },
+          {
+            "change": "changed",
+            "section_id": "abilities",
+            "entry_id": "ability:con",
+            "label": "Constitution",
+            "before": "14",
+            "after": "15"
+          }
+        ]
+      },
+      "issues": [],
+      "readiness": "ready",
+      "ability_status": "not_applicable"
+    }
+  }
+}

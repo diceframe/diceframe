@@ -75,6 +75,11 @@ class RulesetCapabilities:
     # runtimes have no field expiry to sweep.
     world_clock_expiry: bool = False
 
+    # Character workbench protocol (plan/evaluate/commit/sheet).  Only runtimes
+    # that declare this bit receive those calls; undeclared runtimes keep the
+    # legacy builder surface.
+    character_workbench: bool = False
+
     def __post_init__(self) -> None:
         if self.combat_scheduler and self.combat_scheduler not in SCHEDULER_KINDS:
             raise ValueError(f"unknown combat scheduler kind: {self.combat_scheduler!r}")

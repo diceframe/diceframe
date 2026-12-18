@@ -77,6 +77,16 @@ BUILDER_PER_IP_LIMIT = 300
 BUILDER_PER_IP_WINDOW_SECONDS = 60
 BUILDER_GLOBAL_LIMIT = 3000
 BUILDER_GLOBAL_WINDOW_SECONDS = 60
+# Character workbench plan/commit/sheet are stateless like the builder, while
+# evaluate (keypress rate) gets its own 4x bucket so neither drains the other.
+WORKBENCH_PER_IP_LIMIT = 300
+WORKBENCH_PER_IP_WINDOW_SECONDS = 60
+WORKBENCH_GLOBAL_LIMIT = 3000
+WORKBENCH_GLOBAL_WINDOW_SECONDS = 60
+WORKBENCH_EVALUATE_PER_IP_LIMIT = 1200
+WORKBENCH_EVALUATE_PER_IP_WINDOW_SECONDS = 60
+WORKBENCH_EVALUATE_GLOBAL_LIMIT = 12000
+WORKBENCH_EVALUATE_GLOBAL_WINDOW_SECONDS = 60
 AI_CONCURRENCY_LIMIT = 3
 AI_SLOT_WAIT_SECONDS = 2.0
 MAX_TRACKED_BUCKETS = 2000
@@ -86,6 +96,8 @@ _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _LOGIN_PATHS = frozenset({"/api/login", "/api/pairing/claim", "/api/player-passports"})
 _ROOM_PASSWORD_PATH = re.compile(r"^/api/games/([^/]+)/verify-room-password/?$")
 _BUILDER_PATH = re.compile(r"^/api/rules/[^/]+/builder/(?:choices|validate|derive|finalize|roll-abilities)$")
+_WORKBENCH_EVALUATE_PATH = re.compile(r"^/api/rules/[^/]+/workbench/evaluate$")
+_WORKBENCH_PATH = re.compile(r"^/api/rules/[^/]+/workbench/(?:plan|commit|sheet)$")
 _AI_EXACT_PATHS = frozenset({
     "/api/generate-world",
     "/api/generate-rule",
@@ -233,6 +245,14 @@ class AbuseGuard:
         builder_per_ip_window: int = BUILDER_PER_IP_WINDOW_SECONDS,
         builder_global_limit: int = BUILDER_GLOBAL_LIMIT,
         builder_global_window: int = BUILDER_GLOBAL_WINDOW_SECONDS,
+        workbench_per_ip_limit: int = WORKBENCH_PER_IP_LIMIT,
+        workbench_per_ip_window: int = WORKBENCH_PER_IP_WINDOW_SECONDS,
+        workbench_global_limit: int = WORKBENCH_GLOBAL_LIMIT,
+        workbench_global_window: int = WORKBENCH_GLOBAL_WINDOW_SECONDS,
+        workbench_evaluate_per_ip_limit: int = WORKBENCH_EVALUATE_PER_IP_LIMIT,
+        workbench_evaluate_per_ip_window: int = WORKBENCH_EVALUATE_PER_IP_WINDOW_SECONDS,
+        workbench_evaluate_global_limit: int = WORKBENCH_EVALUATE_GLOBAL_LIMIT,
+        workbench_evaluate_global_window: int = WORKBENCH_EVALUATE_GLOBAL_WINDOW_SECONDS,
         ai_concurrency: int = AI_CONCURRENCY_LIMIT,
         ai_wait_seconds: float = AI_SLOT_WAIT_SECONDS,
         limiter: SlidingWindowLimiter | None = None,
@@ -257,6 +277,14 @@ class AbuseGuard:
         self.builder_per_ip_window = builder_per_ip_window
         self.builder_global_limit = builder_global_limit
         self.builder_global_window = builder_global_window
+        self.workbench_per_ip_limit = workbench_per_ip_limit
+        self.workbench_per_ip_window = workbench_per_ip_window
+        self.workbench_global_limit = workbench_global_limit
+        self.workbench_global_window = workbench_global_window
+        self.workbench_evaluate_per_ip_limit = workbench_evaluate_per_ip_limit
+        self.workbench_evaluate_per_ip_window = workbench_evaluate_per_ip_window
+        self.workbench_evaluate_global_limit = workbench_evaluate_global_limit
+        self.workbench_evaluate_global_window = workbench_evaluate_global_window
         self.ai_wait_seconds = ai_wait_seconds
         self._limiter = limiter or SlidingWindowLimiter()
         self._ai_slots = asyncio.Semaphore(max(1, ai_concurrency))
@@ -292,6 +320,30 @@ class AbuseGuard:
                 "builder-global",
                 self.builder_global_limit,
                 self.builder_global_window,
+            )
+            if denied:
+                return _rate_limited_response(denied)
+        elif request.method == "POST" and _WORKBENCH_EVALUATE_PATH.match(request.path):
+            denied = self._check_pair(
+                "workbench-evaluate-ip",
+                ip,
+                self.workbench_evaluate_per_ip_limit,
+                self.workbench_evaluate_per_ip_window,
+                "workbench-evaluate-global",
+                self.workbench_evaluate_global_limit,
+                self.workbench_evaluate_global_window,
+            )
+            if denied:
+                return _rate_limited_response(denied)
+        elif request.method == "POST" and _WORKBENCH_PATH.match(request.path):
+            denied = self._check_pair(
+                "workbench-ip",
+                ip,
+                self.workbench_per_ip_limit,
+                self.workbench_per_ip_window,
+                "workbench-global",
+                self.workbench_global_limit,
+                self.workbench_global_window,
             )
             if denied:
                 return _rate_limited_response(denied)

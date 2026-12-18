@@ -1,0 +1,4636 @@
+{
+  "contract_version": 1,
+  "enums": {
+    "AbilityStatus": [
+      "not_applicable",
+      "verified",
+      "manual",
+      "unverified"
+    ],
+    "AutomationLevel": [
+      "deterministic",
+      "guided",
+      "reference"
+    ],
+    "DepthLayer": [
+      "guided",
+      "full",
+      "workshop"
+    ],
+    "IssueSeverity": [
+      "error",
+      "warning",
+      "info"
+    ],
+    "PersonaSlotKey": [
+      "pronouns",
+      "personality",
+      "backstory",
+      "appearance",
+      "ideals",
+      "bonds",
+      "flaws"
+    ],
+    "PlanMode": [
+      "creation",
+      "advancement"
+    ],
+    "Readiness": [
+      "incomplete",
+      "ready"
+    ],
+    "RequirementKind": [
+      "choice",
+      "feat",
+      "asi",
+      "skill",
+      "spell",
+      "subclass",
+      "feature_option",
+      "equipment",
+      "text",
+      "abilities",
+      "persona"
+    ],
+    "SectionAvailability": [
+      "available",
+      "unavailable"
+    ],
+    "SheetDiffChange": [
+      "added",
+      "removed",
+      "changed"
+    ],
+    "SheetSectionKind": [
+      "identity",
+      "abilities",
+      "skills",
+      "features",
+      "spells",
+      "equipment",
+      "persona"
+    ],
+    "SuggestionSlot": [
+      "personality",
+      "ideals",
+      "bonds",
+      "flaws"
+    ],
+    "TargetKind": [
+      "card",
+      "seat"
+    ]
+  },
+  "error_codes": {
+    "content_version_mismatch": 409,
+    "draft_not_ready": 422,
+    "invalid_json": 400,
+    "invalid_request": 400,
+    "operation_id_reused": 409,
+    "plan_stale": 409,
+    "request_too_large": 413,
+    "rule_not_found": 404,
+    "ruleset_workbench_unavailable": 422,
+    "stale_revision": 409,
+    "workbench_not_implemented": 501
+  },
+  "issue_codes": [
+    "ability_roll_required",
+    "ability_roll_mismatch"
+  ],
+  "models": {
+    "AbilitiesRequirement": {
+      "$defs": {
+        "AbilityMethodSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "$ref": "#/$defs/AutomationLevel"
+            },
+            "budget": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Budget"
+            },
+            "costs": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Costs"
+            },
+            "id": {
+              "enum": [
+                "standard_array",
+                "point_buy",
+                "rolled"
+              ],
+              "title": "Id",
+              "type": "string"
+            },
+            "roll": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AbilityRollSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "values": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Values"
+            }
+          },
+          "required": [
+            "id",
+            "automation_level"
+          ],
+          "title": "AbilityMethodSpec",
+          "type": "object"
+        },
+        "AbilityRollSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "const": 6,
+              "default": 6,
+              "title": "Count",
+              "type": "integer"
+            },
+            "formula": {
+              "const": "4d6kh3",
+              "default": "4d6kh3",
+              "title": "Formula",
+              "type": "string"
+            },
+            "modes": {
+              "items": {
+                "enum": [
+                  "roll",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              "title": "Modes",
+              "type": "array"
+            }
+          },
+          "title": "AbilityRollSpec",
+          "type": "object"
+        },
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "default_method": {
+          "const": "standard_array",
+          "default": "standard_array",
+          "title": "Default Method",
+          "type": "string"
+        },
+        "manual_max": {
+          "default": 18,
+          "title": "Manual Max",
+          "type": "integer"
+        },
+        "manual_min": {
+          "default": 3,
+          "title": "Manual Min",
+          "type": "integer"
+        },
+        "methods": {
+          "items": {
+            "$ref": "#/$defs/AbilityMethodSpec"
+          },
+          "title": "Methods",
+          "type": "array"
+        },
+        "recommended_values": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Recommended Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "methods"
+      ],
+      "title": "AbilitiesRequirement",
+      "type": "object"
+    },
+    "AbilityMethodSpec": {
+      "$defs": {
+        "AbilityRollSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "const": 6,
+              "default": 6,
+              "title": "Count",
+              "type": "integer"
+            },
+            "formula": {
+              "const": "4d6kh3",
+              "default": "4d6kh3",
+              "title": "Formula",
+              "type": "string"
+            },
+            "modes": {
+              "items": {
+                "enum": [
+                  "roll",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              "title": "Modes",
+              "type": "array"
+            }
+          },
+          "title": "AbilityRollSpec",
+          "type": "object"
+        },
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "automation_level": {
+          "$ref": "#/$defs/AutomationLevel"
+        },
+        "budget": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Budget"
+        },
+        "costs": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Costs"
+        },
+        "id": {
+          "enum": [
+            "standard_array",
+            "point_buy",
+            "rolled"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "roll": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbilityRollSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ref"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        }
+      },
+      "required": [
+        "id",
+        "automation_level"
+      ],
+      "title": "AbilityMethodSpec",
+      "type": "object"
+    },
+    "AbilityRoll": {
+      "$defs": {
+        "AbilityRollDie": {
+          "additionalProperties": false,
+          "properties": {
+            "dice": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Dice",
+              "type": "array"
+            },
+            "dropped": {
+              "title": "Dropped",
+              "type": "integer"
+            },
+            "total": {
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "dice",
+            "dropped",
+            "total"
+          ],
+          "title": "AbilityRollDie",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "formula": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Formula"
+        },
+        "mode": {
+          "enum": [
+            "rolled",
+            "manual"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "roll_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Roll Id"
+        },
+        "rolls": {
+          "items": {
+            "$ref": "#/$defs/AbilityRollDie"
+          },
+          "title": "Rolls",
+          "type": "array"
+        },
+        "values": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "roll_id",
+        "formula",
+        "rolls",
+        "values"
+      ],
+      "title": "AbilityRoll",
+      "type": "object"
+    },
+    "AbilityRollDie": {
+      "additionalProperties": false,
+      "properties": {
+        "dice": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Dice",
+          "type": "array"
+        },
+        "dropped": {
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dice",
+        "dropped",
+        "total"
+      ],
+      "title": "AbilityRollDie",
+      "type": "object"
+    },
+    "AbilityRollSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "const": 6,
+          "default": 6,
+          "title": "Count",
+          "type": "integer"
+        },
+        "formula": {
+          "const": "4d6kh3",
+          "default": "4d6kh3",
+          "title": "Formula",
+          "type": "string"
+        },
+        "modes": {
+          "items": {
+            "enum": [
+              "roll",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "title": "Modes",
+          "type": "array"
+        }
+      },
+      "title": "AbilityRollSpec",
+      "type": "object"
+    },
+    "CharacterPlan": {
+      "$defs": {
+        "AbilitiesRequirement": {
+          "additionalProperties": false,
+          "properties": {
+            "default_method": {
+              "const": "standard_array",
+              "default": "standard_array",
+              "title": "Default Method",
+              "type": "string"
+            },
+            "manual_max": {
+              "default": 18,
+              "title": "Manual Max",
+              "type": "integer"
+            },
+            "manual_min": {
+              "default": 3,
+              "title": "Manual Min",
+              "type": "integer"
+            },
+            "methods": {
+              "items": {
+                "$ref": "#/$defs/AbilityMethodSpec"
+              },
+              "title": "Methods",
+              "type": "array"
+            },
+            "recommended_values": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "title": "Recommended Values",
+              "type": "object"
+            }
+          },
+          "required": [
+            "methods"
+          ],
+          "title": "AbilitiesRequirement",
+          "type": "object"
+        },
+        "AbilityMethodSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "$ref": "#/$defs/AutomationLevel"
+            },
+            "budget": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Budget"
+            },
+            "costs": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Costs"
+            },
+            "id": {
+              "enum": [
+                "standard_array",
+                "point_buy",
+                "rolled"
+              ],
+              "title": "Id",
+              "type": "string"
+            },
+            "roll": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AbilityRollSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "values": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Values"
+            }
+          },
+          "required": [
+            "id",
+            "automation_level"
+          ],
+          "title": "AbilityMethodSpec",
+          "type": "object"
+        },
+        "AbilityRollSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "const": 6,
+              "default": 6,
+              "title": "Count",
+              "type": "integer"
+            },
+            "formula": {
+              "const": "4d6kh3",
+              "default": "4d6kh3",
+              "title": "Formula",
+              "type": "string"
+            },
+            "modes": {
+              "items": {
+                "enum": [
+                  "roll",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              "title": "Modes",
+              "type": "array"
+            }
+          },
+          "title": "AbilityRollSpec",
+          "type": "object"
+        },
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "DepthLayer": {
+          "enum": [
+            "guided",
+            "full",
+            "workshop"
+          ],
+          "title": "DepthLayer",
+          "type": "string"
+        },
+        "Issue": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Message"
+            },
+            "params": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Params",
+              "type": "object"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            },
+            "severity": {
+              "$ref": "#/$defs/IssueSeverity",
+              "default": "error"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "title": "Issue",
+          "type": "object"
+        },
+        "IssueSeverity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "IssueSeverity",
+          "type": "string"
+        },
+        "PersonaRequirement": {
+          "additionalProperties": false,
+          "properties": {
+            "slots": {
+              "items": {
+                "$ref": "#/$defs/PersonaSlot"
+              },
+              "title": "Slots",
+              "type": "array"
+            },
+            "suggestions": {
+              "items": {
+                "$ref": "#/$defs/PersonaSuggestion"
+              },
+              "title": "Suggestions",
+              "type": "array"
+            },
+            "total_limit": {
+              "default": 400,
+              "title": "Total Limit",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "slots"
+          ],
+          "title": "PersonaRequirement",
+          "type": "object"
+        },
+        "PersonaSlot": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/PersonaSlotKey"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "limit": {
+              "title": "Limit",
+              "type": "integer"
+            },
+            "required": {
+              "default": false,
+              "title": "Required",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "limit"
+          ],
+          "title": "PersonaSlot",
+          "type": "object"
+        },
+        "PersonaSlotKey": {
+          "enum": [
+            "pronouns",
+            "personality",
+            "backstory",
+            "appearance",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "PersonaSlotKey",
+          "type": "string"
+        },
+        "PersonaSuggestion": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "$ref": "#/$defs/SuggestionSlot"
+            },
+            "source_ref": {
+              "title": "Source Ref",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slot",
+            "text",
+            "source_ref"
+          ],
+          "title": "PersonaSuggestion",
+          "type": "object"
+        },
+        "PlanMode": {
+          "enum": [
+            "creation",
+            "advancement"
+          ],
+          "title": "PlanMode",
+          "type": "string"
+        },
+        "PlanOption": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AutomationLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "available": {
+              "default": true,
+              "title": "Available",
+              "type": "boolean"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Description"
+            },
+            "facts": {
+              "additionalProperties": true,
+              "title": "Facts",
+              "type": "object"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "ref": {
+              "title": "Ref",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "unavailable_reasons": {
+              "items": {
+                "$ref": "#/$defs/Issue"
+              },
+              "title": "Unavailable Reasons",
+              "type": "array"
+            }
+          },
+          "required": [
+            "ref",
+            "name"
+          ],
+          "title": "PlanOption",
+          "type": "object"
+        },
+        "Requirement": {
+          "additionalProperties": false,
+          "properties": {
+            "abilities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AbilitiesRequirement"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "default_layer": {
+              "$ref": "#/$defs/DepthLayer",
+              "default": "guided"
+            },
+            "default_refs": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Default Refs",
+              "type": "array"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Description"
+            },
+            "guidance": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Guidance"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/RequirementKind"
+            },
+            "max_selections": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Selections"
+            },
+            "min_selections": {
+              "default": 0,
+              "title": "Min Selections",
+              "type": "integer"
+            },
+            "options": {
+              "items": {
+                "$ref": "#/$defs/PlanOption"
+              },
+              "title": "Options",
+              "type": "array"
+            },
+            "persona": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PersonaRequirement"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "recommended_refs": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Recommended Refs",
+              "type": "array"
+            },
+            "required": {
+              "default": true,
+              "title": "Required",
+              "type": "boolean"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "total_options": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total Options"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "title"
+          ],
+          "title": "Requirement",
+          "type": "object"
+        },
+        "RequirementKind": {
+          "enum": [
+            "choice",
+            "feat",
+            "asi",
+            "skill",
+            "spell",
+            "subclass",
+            "feature_option",
+            "equipment",
+            "text",
+            "abilities",
+            "persona"
+          ],
+          "title": "RequirementKind",
+          "type": "string"
+        },
+        "SuggestionSlot": {
+          "enum": [
+            "personality",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "SuggestionSlot",
+          "type": "string"
+        },
+        "TargetKind": {
+          "enum": [
+            "card",
+            "seat"
+          ],
+          "title": "TargetKind",
+          "type": "string"
+        },
+        "WorkbenchTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "card_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Card Id"
+            },
+            "game_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Game Key"
+            },
+            "kind": {
+              "$ref": "#/$defs/TargetKind"
+            },
+            "user_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "User Id"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "WorkbenchTarget",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "content_version": {
+          "title": "Content Version",
+          "type": "string"
+        },
+        "current_level": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Level"
+        },
+        "inputs": {
+          "additionalProperties": true,
+          "title": "Inputs",
+          "type": "object"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlanMode"
+        },
+        "plan_id": {
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "projection_revision": {
+          "title": "Projection Revision",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/Requirement"
+          },
+          "title": "Requirements",
+          "type": "array"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target_level": {
+          "title": "Target Level",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plan_id",
+        "rule_id",
+        "mode",
+        "target_level",
+        "content_version",
+        "projection_revision",
+        "inputs",
+        "requirements"
+      ],
+      "title": "CharacterPlan",
+      "type": "object"
+    },
+    "CharacterSheetProjection": {
+      "$defs": {
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "SectionAvailability": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "SectionAvailability",
+          "type": "string"
+        },
+        "SheetCounts": {
+          "additionalProperties": false,
+          "properties": {
+            "empty": {
+              "title": "Empty",
+              "type": "integer"
+            },
+            "filled": {
+              "title": "Filled",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "filled",
+            "empty"
+          ],
+          "title": "SheetCounts",
+          "type": "object"
+        },
+        "SheetEmptySlot": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            }
+          },
+          "required": [
+            "id",
+            "label"
+          ],
+          "title": "SheetEmptySlot",
+          "type": "object"
+        },
+        "SheetEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AutomationLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Detail"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Tags",
+              "type": "array"
+            },
+            "value": {
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "value"
+          ],
+          "title": "SheetEntry",
+          "type": "object"
+        },
+        "SheetSection": {
+          "additionalProperties": false,
+          "properties": {
+            "availability": {
+              "$ref": "#/$defs/SectionAvailability",
+              "default": "available"
+            },
+            "counts": {
+              "$ref": "#/$defs/SheetCounts"
+            },
+            "empty_slots": {
+              "items": {
+                "$ref": "#/$defs/SheetEmptySlot"
+              },
+              "title": "Empty Slots",
+              "type": "array"
+            },
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/SheetEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/SheetSectionKind"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "title",
+            "counts"
+          ],
+          "title": "SheetSection",
+          "type": "object"
+        },
+        "SheetSectionKind": {
+          "enum": [
+            "identity",
+            "abilities",
+            "skills",
+            "features",
+            "spells",
+            "equipment",
+            "persona"
+          ],
+          "title": "SheetSectionKind",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/SheetSection"
+          },
+          "title": "Sections",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sections"
+      ],
+      "title": "CharacterSheetProjection",
+      "type": "object"
+    },
+    "CommitRequest": {
+      "$defs": {
+        "TargetKind": {
+          "enum": [
+            "card",
+            "seat"
+          ],
+          "title": "TargetKind",
+          "type": "string"
+        },
+        "WorkbenchTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "card_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Card Id"
+            },
+            "game_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Game Key"
+            },
+            "kind": {
+              "$ref": "#/$defs/TargetKind"
+            },
+            "user_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "User Id"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "WorkbenchTarget",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "additionalProperties": true,
+          "title": "Draft",
+          "type": "object"
+        },
+        "draft_revision": {
+          "title": "Draft Revision",
+          "type": "integer"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        },
+        "operation_id": {
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "plan_id": {
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "plan_id",
+        "operation_id",
+        "draft_revision",
+        "draft"
+      ],
+      "title": "CommitRequest",
+      "type": "object"
+    },
+    "CommitResult": {
+      "$defs": {
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "CharacterSheetProjection": {
+          "additionalProperties": false,
+          "properties": {
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/SheetSection"
+              },
+              "title": "Sections",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sections"
+          ],
+          "title": "CharacterSheetProjection",
+          "type": "object"
+        },
+        "PlanMode": {
+          "enum": [
+            "creation",
+            "advancement"
+          ],
+          "title": "PlanMode",
+          "type": "string"
+        },
+        "SectionAvailability": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "SectionAvailability",
+          "type": "string"
+        },
+        "SheetCounts": {
+          "additionalProperties": false,
+          "properties": {
+            "empty": {
+              "title": "Empty",
+              "type": "integer"
+            },
+            "filled": {
+              "title": "Filled",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "filled",
+            "empty"
+          ],
+          "title": "SheetCounts",
+          "type": "object"
+        },
+        "SheetEmptySlot": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            }
+          },
+          "required": [
+            "id",
+            "label"
+          ],
+          "title": "SheetEmptySlot",
+          "type": "object"
+        },
+        "SheetEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AutomationLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Detail"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Tags",
+              "type": "array"
+            },
+            "value": {
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "value"
+          ],
+          "title": "SheetEntry",
+          "type": "object"
+        },
+        "SheetSection": {
+          "additionalProperties": false,
+          "properties": {
+            "availability": {
+              "$ref": "#/$defs/SectionAvailability",
+              "default": "available"
+            },
+            "counts": {
+              "$ref": "#/$defs/SheetCounts"
+            },
+            "empty_slots": {
+              "items": {
+                "$ref": "#/$defs/SheetEmptySlot"
+              },
+              "title": "Empty Slots",
+              "type": "array"
+            },
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/SheetEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/SheetSectionKind"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "title",
+            "counts"
+          ],
+          "title": "SheetSection",
+          "type": "object"
+        },
+        "SheetSectionKind": {
+          "enum": [
+            "identity",
+            "abilities",
+            "skills",
+            "features",
+            "spells",
+            "equipment",
+            "persona"
+          ],
+          "title": "SheetSectionKind",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "character": {
+          "additionalProperties": true,
+          "title": "Character",
+          "type": "object"
+        },
+        "content_version": {
+          "title": "Content Version",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlanMode"
+        },
+        "operation_id": {
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "plan_id": {
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "projection_revision": {
+          "title": "Projection Revision",
+          "type": "string"
+        },
+        "replayed": {
+          "default": false,
+          "title": "Replayed",
+          "type": "boolean"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        },
+        "sheet": {
+          "$ref": "#/$defs/CharacterSheetProjection"
+        }
+      },
+      "required": [
+        "mode",
+        "plan_id",
+        "operation_id",
+        "content_version",
+        "projection_revision",
+        "character",
+        "sheet"
+      ],
+      "title": "CommitResult",
+      "type": "object"
+    },
+    "EvaluateRequest": {
+      "$defs": {
+        "TargetKind": {
+          "enum": [
+            "card",
+            "seat"
+          ],
+          "title": "TargetKind",
+          "type": "string"
+        },
+        "WorkbenchTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "card_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Card Id"
+            },
+            "game_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Game Key"
+            },
+            "kind": {
+              "$ref": "#/$defs/TargetKind"
+            },
+            "user_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "User Id"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "WorkbenchTarget",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "additionalProperties": true,
+          "title": "Draft",
+          "type": "object"
+        },
+        "draft_revision": {
+          "title": "Draft Revision",
+          "type": "integer"
+        },
+        "plan_id": {
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "plan_id",
+        "draft_revision",
+        "draft"
+      ],
+      "title": "EvaluateRequest",
+      "type": "object"
+    },
+    "Evaluation": {
+      "$defs": {
+        "AbilityStatus": {
+          "enum": [
+            "not_applicable",
+            "verified",
+            "manual",
+            "unverified"
+          ],
+          "title": "AbilityStatus",
+          "type": "string"
+        },
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "CharacterSheetProjection": {
+          "additionalProperties": false,
+          "properties": {
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/SheetSection"
+              },
+              "title": "Sections",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sections"
+          ],
+          "title": "CharacterSheetProjection",
+          "type": "object"
+        },
+        "Issue": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Message"
+            },
+            "params": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Params",
+              "type": "object"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            },
+            "severity": {
+              "$ref": "#/$defs/IssueSeverity",
+              "default": "error"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "title": "Issue",
+          "type": "object"
+        },
+        "IssueSeverity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "IssueSeverity",
+          "type": "string"
+        },
+        "Readiness": {
+          "enum": [
+            "incomplete",
+            "ready"
+          ],
+          "title": "Readiness",
+          "type": "string"
+        },
+        "SectionAvailability": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "SectionAvailability",
+          "type": "string"
+        },
+        "SheetCounts": {
+          "additionalProperties": false,
+          "properties": {
+            "empty": {
+              "title": "Empty",
+              "type": "integer"
+            },
+            "filled": {
+              "title": "Filled",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "filled",
+            "empty"
+          ],
+          "title": "SheetCounts",
+          "type": "object"
+        },
+        "SheetDiff": {
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/SheetDiffEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            }
+          },
+          "title": "SheetDiff",
+          "type": "object"
+        },
+        "SheetDiffChange": {
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ],
+          "title": "SheetDiffChange",
+          "type": "string"
+        },
+        "SheetDiffEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "After"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Before"
+            },
+            "change": {
+              "$ref": "#/$defs/SheetDiffChange"
+            },
+            "entry_id": {
+              "title": "Entry Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "section_id": {
+              "title": "Section Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "section_id",
+            "entry_id",
+            "label"
+          ],
+          "title": "SheetDiffEntry",
+          "type": "object"
+        },
+        "SheetEmptySlot": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            }
+          },
+          "required": [
+            "id",
+            "label"
+          ],
+          "title": "SheetEmptySlot",
+          "type": "object"
+        },
+        "SheetEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AutomationLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Detail"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Tags",
+              "type": "array"
+            },
+            "value": {
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "value"
+          ],
+          "title": "SheetEntry",
+          "type": "object"
+        },
+        "SheetSection": {
+          "additionalProperties": false,
+          "properties": {
+            "availability": {
+              "$ref": "#/$defs/SectionAvailability",
+              "default": "available"
+            },
+            "counts": {
+              "$ref": "#/$defs/SheetCounts"
+            },
+            "empty_slots": {
+              "items": {
+                "$ref": "#/$defs/SheetEmptySlot"
+              },
+              "title": "Empty Slots",
+              "type": "array"
+            },
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/SheetEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/SheetSectionKind"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "title",
+            "counts"
+          ],
+          "title": "SheetSection",
+          "type": "object"
+        },
+        "SheetSectionKind": {
+          "enum": [
+            "identity",
+            "abilities",
+            "skills",
+            "features",
+            "spells",
+            "equipment",
+            "persona"
+          ],
+          "title": "SheetSectionKind",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "ability_status": {
+          "$ref": "#/$defs/AbilityStatus"
+        },
+        "content_version": {
+          "title": "Content Version",
+          "type": "string"
+        },
+        "diff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SheetDiff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "draft_revision": {
+          "title": "Draft Revision",
+          "type": "integer"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/Issue"
+          },
+          "title": "Issues",
+          "type": "array"
+        },
+        "plan_id": {
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "projection_revision": {
+          "title": "Projection Revision",
+          "type": "string"
+        },
+        "readiness": {
+          "$ref": "#/$defs/Readiness"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "sheet": {
+          "$ref": "#/$defs/CharacterSheetProjection"
+        }
+      },
+      "required": [
+        "rule_id",
+        "plan_id",
+        "draft_revision",
+        "content_version",
+        "projection_revision",
+        "sheet",
+        "readiness",
+        "ability_status"
+      ],
+      "title": "Evaluation",
+      "type": "object"
+    },
+    "Issue": {
+      "$defs": {
+        "IssueSeverity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "IssueSeverity",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "requirement_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requirement Id"
+        },
+        "severity": {
+          "$ref": "#/$defs/IssueSeverity",
+          "default": "error"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "Issue",
+      "type": "object"
+    },
+    "LegacyAbilityRoll": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "unverified",
+          "title": "Mode",
+          "type": "string"
+        },
+        "source": {
+          "const": "legacy",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "source"
+      ],
+      "title": "LegacyAbilityRoll",
+      "type": "object"
+    },
+    "Persona": {
+      "additionalProperties": false,
+      "properties": {
+        "appearance": {
+          "default": "",
+          "title": "Appearance",
+          "type": "string"
+        },
+        "backstory": {
+          "default": "",
+          "title": "Backstory",
+          "type": "string"
+        },
+        "bonds": {
+          "default": "",
+          "title": "Bonds",
+          "type": "string"
+        },
+        "flaws": {
+          "default": "",
+          "title": "Flaws",
+          "type": "string"
+        },
+        "ideals": {
+          "default": "",
+          "title": "Ideals",
+          "type": "string"
+        },
+        "personality": {
+          "default": "",
+          "title": "Personality",
+          "type": "string"
+        },
+        "pronouns": {
+          "default": "",
+          "title": "Pronouns",
+          "type": "string"
+        }
+      },
+      "title": "Persona",
+      "type": "object"
+    },
+    "PersonaRequirement": {
+      "$defs": {
+        "PersonaSlot": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/PersonaSlotKey"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "limit": {
+              "title": "Limit",
+              "type": "integer"
+            },
+            "required": {
+              "default": false,
+              "title": "Required",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "limit"
+          ],
+          "title": "PersonaSlot",
+          "type": "object"
+        },
+        "PersonaSlotKey": {
+          "enum": [
+            "pronouns",
+            "personality",
+            "backstory",
+            "appearance",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "PersonaSlotKey",
+          "type": "string"
+        },
+        "PersonaSuggestion": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "$ref": "#/$defs/SuggestionSlot"
+            },
+            "source_ref": {
+              "title": "Source Ref",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slot",
+            "text",
+            "source_ref"
+          ],
+          "title": "PersonaSuggestion",
+          "type": "object"
+        },
+        "SuggestionSlot": {
+          "enum": [
+            "personality",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "SuggestionSlot",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "slots": {
+          "items": {
+            "$ref": "#/$defs/PersonaSlot"
+          },
+          "title": "Slots",
+          "type": "array"
+        },
+        "suggestions": {
+          "items": {
+            "$ref": "#/$defs/PersonaSuggestion"
+          },
+          "title": "Suggestions",
+          "type": "array"
+        },
+        "total_limit": {
+          "default": 400,
+          "title": "Total Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "slots"
+      ],
+      "title": "PersonaRequirement",
+      "type": "object"
+    },
+    "PersonaSlot": {
+      "$defs": {
+        "PersonaSlotKey": {
+          "enum": [
+            "pronouns",
+            "personality",
+            "backstory",
+            "appearance",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "PersonaSlotKey",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/PersonaSlotKey"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "limit": {
+          "title": "Limit",
+          "type": "integer"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "limit"
+      ],
+      "title": "PersonaSlot",
+      "type": "object"
+    },
+    "PersonaSuggestion": {
+      "$defs": {
+        "SuggestionSlot": {
+          "enum": [
+            "personality",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "SuggestionSlot",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "$ref": "#/$defs/SuggestionSlot"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "slot",
+        "text",
+        "source_ref"
+      ],
+      "title": "PersonaSuggestion",
+      "type": "object"
+    },
+    "PlanOption": {
+      "$defs": {
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "Issue": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Message"
+            },
+            "params": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Params",
+              "type": "object"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            },
+            "severity": {
+              "$ref": "#/$defs/IssueSeverity",
+              "default": "error"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "title": "Issue",
+          "type": "object"
+        },
+        "IssueSeverity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "IssueSeverity",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "automation_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutomationLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "available": {
+          "default": true,
+          "title": "Available",
+          "type": "boolean"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "facts": {
+          "additionalProperties": true,
+          "title": "Facts",
+          "type": "object"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ref"
+        },
+        "unavailable_reasons": {
+          "items": {
+            "$ref": "#/$defs/Issue"
+          },
+          "title": "Unavailable Reasons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ref",
+        "name"
+      ],
+      "title": "PlanOption",
+      "type": "object"
+    },
+    "PlanRequest": {
+      "$defs": {
+        "PlanMode": {
+          "enum": [
+            "creation",
+            "advancement"
+          ],
+          "title": "PlanMode",
+          "type": "string"
+        },
+        "TargetKind": {
+          "enum": [
+            "card",
+            "seat"
+          ],
+          "title": "TargetKind",
+          "type": "string"
+        },
+        "WorkbenchTarget": {
+          "additionalProperties": false,
+          "properties": {
+            "card_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Card Id"
+            },
+            "game_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Game Key"
+            },
+            "kind": {
+              "$ref": "#/$defs/TargetKind"
+            },
+            "user_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "User Id"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "WorkbenchTarget",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "additionalProperties": true,
+          "title": "Draft",
+          "type": "object"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlanMode"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target_level": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Level"
+        }
+      },
+      "required": [
+        "mode",
+        "draft"
+      ],
+      "title": "PlanRequest",
+      "type": "object"
+    },
+    "Requirement": {
+      "$defs": {
+        "AbilitiesRequirement": {
+          "additionalProperties": false,
+          "properties": {
+            "default_method": {
+              "const": "standard_array",
+              "default": "standard_array",
+              "title": "Default Method",
+              "type": "string"
+            },
+            "manual_max": {
+              "default": 18,
+              "title": "Manual Max",
+              "type": "integer"
+            },
+            "manual_min": {
+              "default": 3,
+              "title": "Manual Min",
+              "type": "integer"
+            },
+            "methods": {
+              "items": {
+                "$ref": "#/$defs/AbilityMethodSpec"
+              },
+              "title": "Methods",
+              "type": "array"
+            },
+            "recommended_values": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "title": "Recommended Values",
+              "type": "object"
+            }
+          },
+          "required": [
+            "methods"
+          ],
+          "title": "AbilitiesRequirement",
+          "type": "object"
+        },
+        "AbilityMethodSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "$ref": "#/$defs/AutomationLevel"
+            },
+            "budget": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Budget"
+            },
+            "costs": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Costs"
+            },
+            "id": {
+              "enum": [
+                "standard_array",
+                "point_buy",
+                "rolled"
+              ],
+              "title": "Id",
+              "type": "string"
+            },
+            "roll": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AbilityRollSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "values": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Values"
+            }
+          },
+          "required": [
+            "id",
+            "automation_level"
+          ],
+          "title": "AbilityMethodSpec",
+          "type": "object"
+        },
+        "AbilityRollSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "const": 6,
+              "default": 6,
+              "title": "Count",
+              "type": "integer"
+            },
+            "formula": {
+              "const": "4d6kh3",
+              "default": "4d6kh3",
+              "title": "Formula",
+              "type": "string"
+            },
+            "modes": {
+              "items": {
+                "enum": [
+                  "roll",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              "title": "Modes",
+              "type": "array"
+            }
+          },
+          "title": "AbilityRollSpec",
+          "type": "object"
+        },
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "DepthLayer": {
+          "enum": [
+            "guided",
+            "full",
+            "workshop"
+          ],
+          "title": "DepthLayer",
+          "type": "string"
+        },
+        "Issue": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Message"
+            },
+            "params": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Params",
+              "type": "object"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            },
+            "severity": {
+              "$ref": "#/$defs/IssueSeverity",
+              "default": "error"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "title": "Issue",
+          "type": "object"
+        },
+        "IssueSeverity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "IssueSeverity",
+          "type": "string"
+        },
+        "PersonaRequirement": {
+          "additionalProperties": false,
+          "properties": {
+            "slots": {
+              "items": {
+                "$ref": "#/$defs/PersonaSlot"
+              },
+              "title": "Slots",
+              "type": "array"
+            },
+            "suggestions": {
+              "items": {
+                "$ref": "#/$defs/PersonaSuggestion"
+              },
+              "title": "Suggestions",
+              "type": "array"
+            },
+            "total_limit": {
+              "default": 400,
+              "title": "Total Limit",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "slots"
+          ],
+          "title": "PersonaRequirement",
+          "type": "object"
+        },
+        "PersonaSlot": {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/PersonaSlotKey"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "limit": {
+              "title": "Limit",
+              "type": "integer"
+            },
+            "required": {
+              "default": false,
+              "title": "Required",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "limit"
+          ],
+          "title": "PersonaSlot",
+          "type": "object"
+        },
+        "PersonaSlotKey": {
+          "enum": [
+            "pronouns",
+            "personality",
+            "backstory",
+            "appearance",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "PersonaSlotKey",
+          "type": "string"
+        },
+        "PersonaSuggestion": {
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "$ref": "#/$defs/SuggestionSlot"
+            },
+            "source_ref": {
+              "title": "Source Ref",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slot",
+            "text",
+            "source_ref"
+          ],
+          "title": "PersonaSuggestion",
+          "type": "object"
+        },
+        "PlanOption": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AutomationLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "available": {
+              "default": true,
+              "title": "Available",
+              "type": "boolean"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Description"
+            },
+            "facts": {
+              "additionalProperties": true,
+              "title": "Facts",
+              "type": "object"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "ref": {
+              "title": "Ref",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "unavailable_reasons": {
+              "items": {
+                "$ref": "#/$defs/Issue"
+              },
+              "title": "Unavailable Reasons",
+              "type": "array"
+            }
+          },
+          "required": [
+            "ref",
+            "name"
+          ],
+          "title": "PlanOption",
+          "type": "object"
+        },
+        "RequirementKind": {
+          "enum": [
+            "choice",
+            "feat",
+            "asi",
+            "skill",
+            "spell",
+            "subclass",
+            "feature_option",
+            "equipment",
+            "text",
+            "abilities",
+            "persona"
+          ],
+          "title": "RequirementKind",
+          "type": "string"
+        },
+        "SuggestionSlot": {
+          "enum": [
+            "personality",
+            "ideals",
+            "bonds",
+            "flaws"
+          ],
+          "title": "SuggestionSlot",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "abilities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbilitiesRequirement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "default_layer": {
+          "$ref": "#/$defs/DepthLayer",
+          "default": "guided"
+        },
+        "default_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Default Refs",
+          "type": "array"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "guidance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Guidance"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RequirementKind"
+        },
+        "max_selections": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Selections"
+        },
+        "min_selections": {
+          "default": 0,
+          "title": "Min Selections",
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/PlanOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "persona": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PersonaRequirement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "recommended_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Recommended Refs",
+          "type": "array"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "total_options": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Options"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "SheetCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "empty": {
+          "title": "Empty",
+          "type": "integer"
+        },
+        "filled": {
+          "title": "Filled",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "filled",
+        "empty"
+      ],
+      "title": "SheetCounts",
+      "type": "object"
+    },
+    "SheetDiff": {
+      "$defs": {
+        "SheetDiffChange": {
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ],
+          "title": "SheetDiffChange",
+          "type": "string"
+        },
+        "SheetDiffEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "After"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Before"
+            },
+            "change": {
+              "$ref": "#/$defs/SheetDiffChange"
+            },
+            "entry_id": {
+              "title": "Entry Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "section_id": {
+              "title": "Section Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "section_id",
+            "entry_id",
+            "label"
+          ],
+          "title": "SheetDiffEntry",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/SheetDiffEntry"
+          },
+          "title": "Entries",
+          "type": "array"
+        }
+      },
+      "title": "SheetDiff",
+      "type": "object"
+    },
+    "SheetDiffEntry": {
+      "$defs": {
+        "SheetDiffChange": {
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ],
+          "title": "SheetDiffChange",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before"
+        },
+        "change": {
+          "$ref": "#/$defs/SheetDiffChange"
+        },
+        "entry_id": {
+          "title": "Entry Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "section_id": {
+          "title": "Section Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "section_id",
+        "entry_id",
+        "label"
+      ],
+      "title": "SheetDiffEntry",
+      "type": "object"
+    },
+    "SheetEmptySlot": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "requirement_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requirement Id"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "title": "SheetEmptySlot",
+      "type": "object"
+    },
+    "SheetEntry": {
+      "$defs": {
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "automation_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutomationLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ref"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "value"
+      ],
+      "title": "SheetEntry",
+      "type": "object"
+    },
+    "SheetRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "character": {
+          "additionalProperties": true,
+          "title": "Character",
+          "type": "object"
+        }
+      },
+      "required": [
+        "character"
+      ],
+      "title": "SheetRequest",
+      "type": "object"
+    },
+    "SheetResult": {
+      "$defs": {
+        "AbilityStatus": {
+          "enum": [
+            "not_applicable",
+            "verified",
+            "manual",
+            "unverified"
+          ],
+          "title": "AbilityStatus",
+          "type": "string"
+        },
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "CharacterSheetProjection": {
+          "additionalProperties": false,
+          "properties": {
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/SheetSection"
+              },
+              "title": "Sections",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sections"
+          ],
+          "title": "CharacterSheetProjection",
+          "type": "object"
+        },
+        "SectionAvailability": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "SectionAvailability",
+          "type": "string"
+        },
+        "SheetCounts": {
+          "additionalProperties": false,
+          "properties": {
+            "empty": {
+              "title": "Empty",
+              "type": "integer"
+            },
+            "filled": {
+              "title": "Filled",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "filled",
+            "empty"
+          ],
+          "title": "SheetCounts",
+          "type": "object"
+        },
+        "SheetEmptySlot": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            }
+          },
+          "required": [
+            "id",
+            "label"
+          ],
+          "title": "SheetEmptySlot",
+          "type": "object"
+        },
+        "SheetEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AutomationLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Detail"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Tags",
+              "type": "array"
+            },
+            "value": {
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "value"
+          ],
+          "title": "SheetEntry",
+          "type": "object"
+        },
+        "SheetSection": {
+          "additionalProperties": false,
+          "properties": {
+            "availability": {
+              "$ref": "#/$defs/SectionAvailability",
+              "default": "available"
+            },
+            "counts": {
+              "$ref": "#/$defs/SheetCounts"
+            },
+            "empty_slots": {
+              "items": {
+                "$ref": "#/$defs/SheetEmptySlot"
+              },
+              "title": "Empty Slots",
+              "type": "array"
+            },
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/SheetEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/SheetSectionKind"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "title",
+            "counts"
+          ],
+          "title": "SheetSection",
+          "type": "object"
+        },
+        "SheetSectionKind": {
+          "enum": [
+            "identity",
+            "abilities",
+            "skills",
+            "features",
+            "spells",
+            "equipment",
+            "persona"
+          ],
+          "title": "SheetSectionKind",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "ability_status": {
+          "$ref": "#/$defs/AbilityStatus"
+        },
+        "content_version": {
+          "title": "Content Version",
+          "type": "string"
+        },
+        "projection_revision": {
+          "title": "Projection Revision",
+          "type": "string"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "sheet": {
+          "$ref": "#/$defs/CharacterSheetProjection"
+        }
+      },
+      "required": [
+        "rule_id",
+        "content_version",
+        "projection_revision",
+        "ability_status",
+        "sheet"
+      ],
+      "title": "SheetResult",
+      "type": "object"
+    },
+    "SheetSection": {
+      "$defs": {
+        "AutomationLevel": {
+          "enum": [
+            "deterministic",
+            "guided",
+            "reference"
+          ],
+          "title": "AutomationLevel",
+          "type": "string"
+        },
+        "SectionAvailability": {
+          "enum": [
+            "available",
+            "unavailable"
+          ],
+          "title": "SectionAvailability",
+          "type": "string"
+        },
+        "SheetCounts": {
+          "additionalProperties": false,
+          "properties": {
+            "empty": {
+              "title": "Empty",
+              "type": "integer"
+            },
+            "filled": {
+              "title": "Filled",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "filled",
+            "empty"
+          ],
+          "title": "SheetCounts",
+          "type": "object"
+        },
+        "SheetEmptySlot": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            }
+          },
+          "required": [
+            "id",
+            "label"
+          ],
+          "title": "SheetEmptySlot",
+          "type": "object"
+        },
+        "SheetEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "automation_level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AutomationLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Detail"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "source_ref": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Ref"
+            },
+            "tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Tags",
+              "type": "array"
+            },
+            "value": {
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "value"
+          ],
+          "title": "SheetEntry",
+          "type": "object"
+        },
+        "SheetSectionKind": {
+          "enum": [
+            "identity",
+            "abilities",
+            "skills",
+            "features",
+            "spells",
+            "equipment",
+            "persona"
+          ],
+          "title": "SheetSectionKind",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/SectionAvailability",
+          "default": "available"
+        },
+        "counts": {
+          "$ref": "#/$defs/SheetCounts"
+        },
+        "empty_slots": {
+          "items": {
+            "$ref": "#/$defs/SheetEmptySlot"
+          },
+          "title": "Empty Slots",
+          "type": "array"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/SheetEntry"
+          },
+          "title": "Entries",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SheetSectionKind"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "counts"
+      ],
+      "title": "SheetSection",
+      "type": "object"
+    },
+    "WorkbenchError": {
+      "$defs": {
+        "Issue": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Message"
+            },
+            "params": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Params",
+              "type": "object"
+            },
+            "requirement_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Requirement Id"
+            },
+            "severity": {
+              "$ref": "#/$defs/IssueSeverity",
+              "default": "error"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "title": "Issue",
+          "type": "object"
+        },
+        "IssueSeverity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "IssueSeverity",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "default": 1,
+          "title": "Contract Version",
+          "type": "integer"
+        },
+        "error": {
+          "title": "Error",
+          "type": "string"
+        },
+        "error_code": {
+          "title": "Error Code",
+          "type": "string"
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/Issue"
+          },
+          "title": "Issues",
+          "type": "array"
+        },
+        "ok": {
+          "const": false,
+          "default": false,
+          "title": "Ok",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "error_code",
+        "error"
+      ],
+      "title": "WorkbenchError",
+      "type": "object"
+    },
+    "WorkbenchSuccess": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "default": 1,
+          "title": "Contract Version",
+          "type": "integer"
+        },
+        "ok": {
+          "const": true,
+          "default": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "result": {
+          "title": "Result"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "WorkbenchSuccess",
+      "type": "object"
+    },
+    "WorkbenchTarget": {
+      "$defs": {
+        "TargetKind": {
+          "enum": [
+            "card",
+            "seat"
+          ],
+          "title": "TargetKind",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "card_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Card Id"
+        },
+        "game_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Game Key"
+        },
+        "kind": {
+          "$ref": "#/$defs/TargetKind"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Id"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "WorkbenchTarget",
+      "type": "object"
+    }
+  },
+  "plan_affecting_fields": [
+    "class_ref",
+    "species_ref",
+    "background_ref",
+    "subclass_ref"
+  ],
+  "schema": "diceframe.character_workbench.contract"
+}

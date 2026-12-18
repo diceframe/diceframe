@@ -56,6 +56,7 @@ from src.webui.routes.pages import add_response_security_headers, register_pages
 from src.webui.routes.pairing import PAIRING_SERVICE_KEY, register_pairing
 from src.webui.routes.plugins import register_plugins
 from src.webui.routes.rules import register_rules
+from src.webui.routes.ruleset_workbench import register_ruleset_workbench
 from src.webui.routes.tactical_scene import register_tactical_scene
 from src.webui.routes.scene_images import register_scene_images
 from src.webui.routes.security import register_security
@@ -204,6 +205,7 @@ def register_routes(
     register_worlds(application)
     register_lorebooks(application)
     register_rules(application)
+    register_ruleset_workbench(application)
     register_adventures(application)
     register_modules(application)
     register_character_cards(application)
