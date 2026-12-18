@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_healing_superior"
+  },
+  "fields": {
+    "name": "治疗药水（高等）"
+  }
+}

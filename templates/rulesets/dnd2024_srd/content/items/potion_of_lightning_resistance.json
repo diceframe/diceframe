@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_lightning_resistance",
+  "source_ref": "dmg-2024:treasure:potion-of-resistance:lightning",
+  "srd_scope": "srd-5.2.1:p236:magic-item:159",
+  "automation_level": "deterministic",
+  "item_type": "potion",
+  "rarity": "uncommon",
+  "consumable": true,
+  "activation": {
+    "cost": "bonus_action",
+    "target": "self",
+    "effect": { "mode": "resistance", "resistance": "lightning", "duration_minutes": 60 }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "belt_of_giant_strength_frost"
+  },
+  "fields": {
+    "name": "Belt of Giant Strength (Frost)"
+  }
+}
