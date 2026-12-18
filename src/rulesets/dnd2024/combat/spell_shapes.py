@@ -181,12 +181,15 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         required=frozenset({"save"}),
     ),
     # 自动命中（Magic Missile）：没有豁免也没有攻击掷骰，所以没有任何"半"。
+    # 多份自动伤害（飞弹/飞剑）走 `target_count` + `upcast_target_count` 的
+    # 目标数轴，`repeat_targets` 允许同一目标吃多发（S0-SP-MM）。
     "automatic_damage": ModeShape(
         resolution=Resolution.AUTOMATIC,
         keys=frozenset({
             "mode", "range", "range_kind", "target_count", "target_scope",
-            "damage", "damage_type", "damage_type_choice",
-            "upcast_damage", "upcast_flat", "target_creature_types",
+            "repeat_targets", "damage", "damage_type", "damage_type_choice",
+            "upcast_damage", "upcast_flat", "upcast_target_count",
+            "target_creature_types",
         }),
         required=frozenset({"damage"}),
     ),

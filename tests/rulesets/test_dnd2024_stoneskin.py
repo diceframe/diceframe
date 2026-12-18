@@ -551,13 +551,20 @@ def test_magic_missile_is_halved_by_a_matching_resistance() -> None:
     add_enemy_condition(instance, "force_resistant", {"resist_damage_types": ["force"]})
 
     result = cast(
-        engine, instance, "gm", "spell:magic_missile", 1, ["enemy:goblin-1"],
+        engine, instance, "gm", "spell:magic_missile", 1,
+        ["enemy:goblin-1", "enemy:goblin-1", "enemy:goblin-1"],
         rolls=[4, 4, 4],
     )
 
-    damage = damage_to(result, "enemy:goblin-1")
-    assert damage["amount"] == 7  # (4 + 4 + 4 + 3) = 15, halved
-    assert damage["resisted"] is True
+    darts = [
+        event for event in events_of(result)
+        if event["type"] == "resource.changed"
+        and event.get("target_id") == "enemy:goblin-1"
+        and not event.get("healing")
+    ]
+    # 每一发各掷各减半：5 -> 2, 5 -> 2, 5 -> 2（不是合并 15 减半成 7）。
+    assert [dart["amount"] for dart in darts] == [2, 2, 2]
+    assert all(dart["resisted"] is True for dart in darts)
 
 
 # --- #10 save half then resistance -> a quarter ------------------------
