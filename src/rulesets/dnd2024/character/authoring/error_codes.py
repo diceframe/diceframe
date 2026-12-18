@@ -7,6 +7,7 @@ WORKBENCH_HTTP_ERROR_CODES: tuple[str, ...] = (
     "invalid_request",
     "request_too_large",
     "rule_not_found",
+    "target_not_found",
     "ruleset_workbench_unavailable",
     "plan_stale",
     "content_version_mismatch",
@@ -21,6 +22,7 @@ WORKBENCH_HTTP_STATUS: dict[str, int] = {
     "invalid_request": 400,
     "request_too_large": 413,
     "rule_not_found": 404,
+    "target_not_found": 404,
     "ruleset_workbench_unavailable": 422,
     "plan_stale": 409,
     "content_version_mismatch": 409,
@@ -33,6 +35,7 @@ WORKBENCH_HTTP_STATUS: dict[str, int] = {
 ABILITY_ISSUE_CODES: tuple[str, ...] = (
     "ability_roll_required",
     "ability_roll_mismatch",
+    "ability_roll_invalid",
 )
 
 ISSUE_CODE_PATTERN = r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"

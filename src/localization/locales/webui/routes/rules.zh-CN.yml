@@ -3,3 +3,7 @@
   body_must_be_json_object: "请求正文必须是 JSON 对象"
   draft_not_object: "角色草稿必须是 JSON 对象"
   draft_too_large: "角色草稿过大"
+  roll_rule_not_found: "未知规则：%{rule_id}"
+  roll_unsupported: "该规则集不支持属性掷骰"
+  invalid_json: "请求正文不是合法 JSON"
+  invalid_request: "请求正文必须是 JSON 对象"
