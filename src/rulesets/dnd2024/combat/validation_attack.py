@@ -25,6 +25,7 @@ from .primitives import (
 )
 from .attack_budget import spend_attack_budget, starts_new_attack_budget
 from .check_modes import effective_speed, marked_target_id
+from .obscurement import zone_speed_halved
 from .environment import wall_cover_row
 from .hands import apply_swap
 
@@ -627,6 +628,7 @@ class CombatValidationAttackMixin:
                 speed=effective_speed(
                     self.catalog.conditions, actor.get("conditions") or {},
                     max(0, int(actor.get("speed", 0) or 0)),
+                    zone_halved=zone_speed_halved(combat, str(actor["actor_id"])),
                 ),
             )
             if error:

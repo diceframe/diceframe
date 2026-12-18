@@ -48,6 +48,7 @@ from test_dnd2024_combat import (
 
 RUNTIME = Dnd2024Runtime()
 MIRA = "companion:mira"
+LYRA = "companion:lyra"
 GM = "player:gm"
 GOBLIN = "enemy:goblin-1"
 SECOND = "enemy:goblin-2"
@@ -57,6 +58,7 @@ SAVE_DC = 17
 # from its edge, so (9,10) (45-50 ft, 10 ft away) is inside and (10,10)
 # (50-55 ft, exactly 15 ft away) is outside.
 CASTER_CELL = (6, 10)
+ALLY_CELL = (8, 10)
 INSIDE_CELL = (9, 10)
 OUTSIDE_CELL = (10, 10)
 FAR_CELL = (11, 10)
@@ -71,6 +73,7 @@ def _grid_setup(
     alignment: str | None = None,
     slots: dict[int, int] | None = None,
     prepared: list[str] | None = None,
+    with_ally: bool = False,
 ):
     engine, instance = _instance()
     companion = _companion(
@@ -81,6 +84,13 @@ def _grid_setup(
         companion["ruleset_character"]["identity"] = {"alignment": alignment}
     companion["ruleset_character"]["derived"]["spell_save_dc"] = SAVE_DC
     _seed_companion(instance, companion)
+    if with_ally:
+        ally = _companion(
+            "lyra", "Lyra", hp=400, slots={1: 1},
+            prepared=["spell:expeditious_retreat"],
+        )
+        ally["ruleset_character"]["derived"]["spell_save_dc"] = SAVE_DC
+        _seed_companion(instance, ally)
     started = engine.resolve_intent(instance, {
         "intent_id": "start-guardians", "type": "combat.start",
         "expected_version": 0, "submitted_by": "gm",
@@ -100,7 +110,7 @@ def _grid_setup(
     positions = {MIRA: CASTER_CELL, GM: (0, 0), **{
         f"enemy:goblin-{index + 1}": cell
         for index, cell in enumerate(goblin_cells)
-    }}
+    }, **({LYRA: ALLY_CELL} if with_ally else {})}
     combat["spatial_position"] = {
         actor_id: {"x": cell[0], "y": cell[1], "footprint": {"w": 1, "h": 1}}
         for actor_id, cell in positions.items()
@@ -449,6 +459,34 @@ def test_the_emanation_halves_other_creatures_speed_only() -> None:
     caster_turn = _reach_turn_start(engine, instance, MIRA, rolls=[1] * 200)
     caster_economy = _turn_economy(caster_turn, MIRA)
     assert caster_economy["speed"] == 30 and caster_economy["movement"] == 30
+
+
+def test_a_speed_halving_aura_also_halves_a_granted_dash() -> None:
+    """A Dash spells grants Speed worth of movement: inside the aura that is
+    the halved Speed, not the unmodified one (Expeditious Retreat's cast_dash
+    must read the same `effective_speed` as the turn economy)."""
+
+    engine, instance = _grid_setup(with_ally=True)
+    resolved = _cast(engine, instance)
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+
+    ally_turn = _reach_turn_start(engine, instance, LYRA, rolls=[1] * 400)
+    assert _turn_economy(ally_turn, LYRA)["speed"] == 15
+
+    state = ruleset_runtime.state(instance)
+    result = engine.resolve_intent(instance, {
+        "intent_id": "lyra-dash", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": LYRA, "spell_ref": "spell:expeditious_retreat",
+        "target_id": LYRA, "slot_level": 1,
+        "expected_version": int(state["version"]),
+    }, SequenceRng([1] * 400))
+    assert result["ok"] is True, result
+    granted = _of(
+        result["event_batch"]["events"], "dnd2024.movement.granted",
+        actor_id=LYRA,
+    )
+    assert [int(row["amount"]) for row in granted] == [15]
 
 
 # --- designated creatures are unaffected -------------------------------------

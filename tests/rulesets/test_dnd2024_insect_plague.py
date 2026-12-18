@@ -177,6 +177,9 @@ def test_the_declaration_says_what_the_spell_text_says() -> None:
     assert effect["level"] == "lightly"
     assert effect["difficult_terrain"] is True
     assert effect["concentration"] is True
+    # SRD "Concentration, up to 10 minutes" = 100 rounds (the catalog row is
+    # authoritative; a 10-round value would end the swarm after one minute).
+    assert effect["duration_rounds"] == 100
     assert effect["upcast_damage"] == "1d10"
     _, items = normalize_spell_effect(effect)
     area = next(item["area"] for item in items if "area" in item)
