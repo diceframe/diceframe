@@ -865,15 +865,21 @@ def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str
 def cast_area_events(
     engine: Any, instance: Any, combat: dict[str, Any], payload: Any,
     effect: dict[str, Any], actor_id: str, spell: dict[str, Any] | None, rng: Any,
-    target_ids: list[str] | None = None, **zone_kwargs: Any,
+    target_ids: list[str] | None = None,
+    caster: dict[str, Any] | None = None, **zone_kwargs: Any,
 ) -> list[dict[str, Any]]:
-    """Either settle an instantaneous area once, or leave a zone behind."""
+    """Either settle an instantaneous area once, or leave a zone behind.
+
+    ``caster`` is the already-resolved caster view for this cast (an item cast
+    overrides the DC through ``cast_fixed``); when omitted the actor's own view
+    is read.
+    """
 
     picked = [str(item) for item in target_ids or [] if str(item)]
     area = area_from_intent(engine, combat, effect, payload, actor_id, picked)
-    area["save_dc"] = int(engine._spell_save_dc(
-        engine._actor_view(instance, combat, actor_id), spell or {},
-    ) or 0)
+    if caster is None:
+        caster = engine._actor_view(instance, combat, actor_id)
+    area["save_dc"] = int(engine._spell_save_dc(caster, spell or {}) or 0)
     # 结算要自己回答"几环放的、这法术每升一环多几颗骰"。三者都是**这次施放**
     # 的事实，和几何一样跟着区域走：瞬时区域会被丢掉，持续区域会入库，
     # 两条路都得带上，否则同一个法术走区域就退回不升环的骰子。

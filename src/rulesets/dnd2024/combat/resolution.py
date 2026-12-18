@@ -199,6 +199,7 @@ class CombatResolutionMixin(
         if selected is not None:
             events.extend(item_cast_events(
                 self, instance, combat, actor_id, selected, target_id, rng,
+                cast_fixed=declaration.get("cast_fixed"),
             ))
         else:
             events.extend(activation_effect_events(

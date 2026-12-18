@@ -14,6 +14,7 @@ import pytest
 
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
+    SRD_SCOPE_RE,
     validate_item_declarations,
 )
 from src.rulesets.dnd2024.items.worn import ITEM_RARITIES
@@ -203,6 +204,108 @@ def test_guided_choice_must_be_a_non_empty_string(bundle, choice) -> None:
 
     with pytest.raises(ItemActivationError, match="non-empty string"):
         validate_item_declarations(patched)
+
+
+def test_every_packaged_guided_item_localizes_its_guided_choice() -> None:
+    """英文 fallback 住在物品 JSON；中文文案住在 zh-CN locale 的字段覆盖。"""
+
+    runtime = Dnd2024Runtime()
+    en = runtime.load_bundle("en")
+    zh = runtime.load_bundle("zh-CN")
+    guided_ids = [
+        item["id"] for item in en.list("item")
+        if item.get("automation_level") == "guided"
+    ]
+    assert len(guided_ids) == 4
+    for item_id in guided_ids:
+        en_item = en.get("item", item_id)
+        zh_item = zh.get("item", item_id)
+        assert en_item["guided_choice"].startswith("player: "), item_id
+        assert zh_item["guided_choice"].startswith("玩家："), item_id
+        assert zh_item["guided_choice"] != en_item["guided_choice"], item_id
+        # 语言层只覆盖展示文案，机制字段原样保留。
+        assert zh_item["automation_level"] == "guided", item_id
+        assert en_item["rarity"] == zh_item["rarity"], item_id
+
+
+# --------------------------------------------------------------------------
+# srd_scope：来源书（source_ref）与 SRD 范围（srd_scope）双语义
+# --------------------------------------------------------------------------
+
+_BOOK_PREFIXES = ("dmg-2024:", "phb-2024:")
+
+
+def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
+    scoped = [
+        item for item in bundle.list("item")
+        if str(item.get("content_pack") or "") == "srd-5.2.1"
+        and str(item.get("source_ref") or "").startswith(_BOOK_PREFIXES)
+    ]
+    assert len(scoped) == 14
+    for item in scoped:
+        scope = item.get("srd_scope")
+        assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]
+        assert scope.startswith("srd-5.2.1:p"), item["id"]
+
+
+def test_srd_scoped_item_without_srd_scope_fails_at_load(bundle) -> None:
+    patched = _patched(bundle, "staff_of_healing", lambda item: item.pop("srd_scope"))
+
+    with pytest.raises(ItemActivationError, match="missing srd_scope"):
+        validate_item_declarations(patched)
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        "dmg-2024:treasure:staff-of-healing",
+        "srd-5.2.1",
+        "srd-5.2.1:p0:magic-item:1",
+        "srd-5.2.1:p210:",
+        "",
+        None,
+        17,
+    ],
+)
+def test_srd_scope_shape_errors_always_raise(scope) -> None:
+    item = {
+        **_PACK_MAGIC, "content_pack": "srd-5.2.1",
+        "source_ref": "dmg-2024:treasure:pack-magic", "srd_scope": scope,
+    }
+
+    with pytest.raises(ItemActivationError, match="srd_scope must be"):
+        validate_item_declarations(_StubBundle([item]))
+
+
+def test_external_bundle_missing_srd_scope_only_warns(caplog) -> None:
+    missing = {
+        **_PACK_MAGIC, "id": "pack_missing_scope",
+        "content_pack": "srd-5.2.1",
+        "source_ref": "dmg-2024:treasure:pack-magic",
+    }
+    not_srd_scoped = [
+        # SRD 自身来源的条目不需要再给 SRD 引用。
+        {
+            **_PACK_MAGIC, "id": "pack_srd_source",
+            "content_pack": "srd-5.2.1", "source_ref": "srd-5.2.1:p91:equipment",
+        },
+        # 属于别的来源包：内容包不是 SRD 主包，不要求 srd_scope。
+        {
+            **_PACK_MAGIC, "id": "pack_phb_pack",
+            "content_pack": "phb-2024", "source_ref": "phb-2024:feat:pack-magic",
+        },
+    ]
+
+    with caplog.at_level(
+        logging.WARNING, logger="src.rulesets.dnd2024.items.activation",
+    ):
+        validate_item_declarations(_StubBundle([missing, *not_srd_scoped]))
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("pack_missing_scope" in m and "srd_scope" in m for m in messages)
+    # 另外两条仍会因缺穿戴通道告警，但绝不能因 srd_scope 告警。
+    assert not any("pack_srd_source" in m and "srd_scope" in m for m in messages)
+    assert not any("pack_phb_pack" in m and "srd_scope" in m for m in messages)
 
 
 # --------------------------------------------------------------------------

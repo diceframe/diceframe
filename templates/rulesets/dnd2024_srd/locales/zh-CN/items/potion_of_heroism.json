@@ -6,6 +6,7 @@
     "id": "potion_of_heroism"
   },
   "fields": {
-    "name": "英勇药水"
+    "name": "英勇药水",
+    "guided_choice": "玩家：饮用后，手工记录持续 1 小时的祝福术"
   }
 }

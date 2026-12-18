@@ -23,6 +23,7 @@ from src.rulesets.dnd2024.character.reconciliation import (
 )
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
+    validate_activation_declaration,
     validate_item_declarations,
 )
 from src.rulesets.dnd2024.items.activation_spells import normalise_spell_entries
@@ -431,3 +432,57 @@ def test_the_real_staff_recharges_on_a_long_rest_only() -> None:
     # 面板上限真的封住：9 再加 7 也不会变成 16。
     recharge_for_rest(canonical, bundle, held, "long", rng=SequenceRng([6]))
     assert _charge(instance, "gm", STAFF) == 10
+
+
+# --------------------------------------------------------------------------
+# 6. 黎明回充 1d3（SRD 5.2.1 的 14 条真实物品）
+# --------------------------------------------------------------------------
+
+def test_a_d3_recharge_is_accepted_only_on_the_recharge_axis() -> None:
+    """``1d3`` 在 ``recharge.amount`` 合法；同一份 ``1d3`` 不能当治疗骰。
+
+    SRD 里 14 件魔法物品黎明回充 1d3（立方门、传送头盔等）。放开的是充能
+    恢复这一格：伤害/治疗仍走不含 d3 的 ``DICE_RE``，避免把 d3 扩散到战斗骰。
+    """
+
+    from src.rulesets.dnd2024.items.charges import (
+        recharge_upper_bound,
+        validate_recharge_declaration,
+    )
+
+    declaration = validate_recharge_declaration({"recharge": {"on": "dawn", "amount": "1d3"}})
+    assert declaration == {"on": "dawn", "amount": "1d3"}
+    assert recharge_upper_bound(declaration) == 3
+
+    with pytest.raises(ItemActivationError, match="healing must be a dice formula"):
+        validate_activation_declaration({"activation": {
+            "cost": "action", "target": "self",
+            "effect": {"mode": "healing", "healing": "1d3"},
+        }})
+
+
+def test_a_d3_recharge_restores_rolled_charges_on_a_long_rest() -> None:
+    runtime = Dnd2024Runtime()
+    bundle = runtime.load_bundle("en")
+    bundle.entities["item"]["test_staff_d3"] = {
+        "schema_version": 1, "kind": "item", "id": "test_staff_d3",
+        "source_ref": "test:item:test_staff_d3",
+        "automation_level": "deterministic", "item_type": "staff",
+        "rarity": "rare", "charges": {"max": 3},
+        "recharge": {"on": "dawn", "amount": "1d3"},
+        "activation": {
+            "cost": "action",
+            "spells": [{"spell": "invisibility", "charge_cost": 1}],
+        },
+    }
+    validate_item_declarations(bundle)
+    canonical = {"equipment": {"item_state": {"inst-1": {"charges": {"current": 0}}}}}
+
+    events = recharge_for_rest(
+        canonical, bundle, {"inst-1": "item:test_staff_d3"}, "long",
+        rng=SequenceRng([2]),
+    )
+
+    assert [event["type"] for event in events] == ["recharge_item"]
+    assert (events[0]["before"], events[0]["after"], events[0]["rolls"]) == (0, 2, [2])
+    assert canonical["equipment"]["item_state"]["inst-1"]["charges"]["current"] == 2

@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "staff_of_healing",
   "source_ref": "dmg-2024:treasure:staff-of-healing",
+  "srd_scope": "srd-5.2.1:p245:magic-item:214",
   "automation_level": "guided",
   "item_type": "staff",
   "rarity": "rare",

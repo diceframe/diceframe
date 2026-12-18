@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "wand_of_the_war_mage_plus_1",
   "source_ref": "dmg-2024:treasure:wand-of-the-war-mage-plus-1",
+  "srd_scope": "srd-5.2.1:p251:magic-item:250",
   "automation_level": "guided",
   "item_type": "focus",
   "rarity": "uncommon",

@@ -241,11 +241,13 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.validation_spells",
         "src.rulesets.dnd2024.combat.view",
     }),
-    # dnd2024: combat.catalog <-> items activation/charges (3 modules)
+    # dnd2024: combat.catalog <-> items activation (2 modules).
+    # IT-8 shrank this SCC: items/charges no longer borrows DICE_RE from
+    # combat.catalog (recharge has its own dice regex).  The entry is
+    # shrink-only, so the old 3-module frozenset is replaced rather than kept.
     frozenset({
         "src.rulesets.dnd2024.combat.catalog",
         "src.rulesets.dnd2024.items.activation",
-        "src.rulesets.dnd2024.items.charges",
     }),
     # webui: package <-> api <-> domain assembly (5 modules)
     # #974 severed content recovery / ui_actions edges; #975 extracted

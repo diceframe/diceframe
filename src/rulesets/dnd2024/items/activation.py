@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -17,7 +18,17 @@ ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
 #: 法术目录里），由 ``activation.spells`` 的表达承载；物品再声明一遍就是把
 #: 法术目录抄成第二份，必然漂。
 ACTIVATION_TARGETS = frozenset({"self", "ally"})
-_ACTIVATION_KEYS = frozenset({"cost", "target", "effect", "charge_cost", "spells"})
+_ACTIVATION_KEYS = frozenset({
+    "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
+})
+#: 物品自带的固定施法数值：键闭集，至少给一个轴。这些数来自物品数据而不是
+#: 角色卡，所以它只允许住在带 ``spells`` 的激活里，并由结算层替代施法者的
+#: 法术 DC / 法术攻击加值（见 ``combat/item_cast.py`` 的来源标记）。
+CAST_FIXED_KEYS = frozenset({"save_dc", "attack_bonus"})
+CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
+    "save_dc": (1, 30),
+    "attack_bonus": (0, 15),
+}
 #: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
 #: ``resistance`` 抗一种伤害一段时间。**"替代角色施放法术"不在这张表里**：法术
 #: 不是一种效果，是一条可以选清单，形状也不同（``activation.spells``，每条一个
@@ -197,6 +208,37 @@ def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
         raise ItemActivationError(f"ac_bonus is not allowed on item_type {item_type!r}")
 
 
+#: ``srd_scope`` 的引用格式：``srd-5.2.1:p<页码>:<slug>[:<slug>...]``，
+#: 与仓库既有 ``source_ref`` 的 ``srd-5.2.1:p91:equipment`` 同构，魔法物品用
+#: ``srd-5.2.1:p210:magic-item:9``。它只声明"这条内容在 SRD 5.2.1 的哪一页"，
+#: 真实来源书仍由 ``source_ref`` 表达（例如 ``dmg-2024:treasure:...``）。
+SRD_SCOPE_RE = re.compile(
+    r"^srd-5\.2\.1:p[1-9]\d{0,3}:[a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)*$"
+)
+#: 引用 SRD 范围之外的真实来源书前缀：这些内容若放进 SRD 内容包，必须用
+#: ``srd_scope`` 说明它在 SRD 5.2.1 的出处（双语义：来源书 + SRD 范围）。
+_BOOK_SOURCE_PREFIXES = ("dmg-2024:", "phb-2024:")
+PRIMARY_SRD_CONTENT_PACK = "srd-5.2.1"
+
+
+def validate_srd_scope_declaration(item: Mapping[str, Any]) -> None:
+    """Validate ``item.srd_scope`` **if it is present**.
+
+    Shape errors fail for every bundle; "is it required" is a completeness
+    policy and lives in :func:`validate_item_completeness`.  The key must not
+    end in ``_ref``: the bundle loader treats every other ``*_ref`` as an
+    internal entity reference, which would make an SRD citation unloadable.
+    """
+
+    if "srd_scope" not in item:
+        return
+    value = item["srd_scope"]
+    if not isinstance(value, str) or SRD_SCOPE_RE.fullmatch(value) is None:
+        raise ItemActivationError(
+            "srd_scope must be an SRD 5.2.1 citation like srd-5.2.1:p210:magic-item:9"
+        )
+
+
 def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
     """Validate ``item.rarity`` **if it is present**.
 
@@ -248,6 +290,15 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
     problems: list[str] = []
     if "rarity" not in item:
         problems.append("missing rarity")
+    source_ref = str(item.get("source_ref") or "")
+    if (
+        str(item.get("content_pack") or "") == PRIMARY_SRD_CONTENT_PACK
+        and source_ref.startswith(_BOOK_SOURCE_PREFIXES)
+        and "srd_scope" not in item
+    ):
+        # 真实来源是 DMG/PHB 的条目放进 SRD 内容包，却没说它在 SRD 5.2.1 的
+        # 哪一页：两种语义缺一种，玩家无法核对"这条到底在不在 SRD 范围内"。
+        problems.append("missing srd_scope for SRD-scoped content")
     automation = str(item.get("automation_level") or "")
     rarity = item.get("rarity")
     if isinstance(rarity, str) and rarity != "none":
@@ -335,6 +386,7 @@ def validate_item_declarations(bundle: Any) -> None:
         validate_worn_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
+        validate_srd_scope_declaration(item)
         validate_item_completeness(item, strict=strict)
         maximum = validate_charges_declaration(item)
         recharge = validate_recharge_declaration(item)
@@ -525,6 +577,9 @@ def validate_activation_declaration(
         return _normalise_spell_activation(
             declaration, cost, spells, spell_ids=spell_ids, spell_levels=spell_levels,
         )
+    if "cast_fixed" in declaration:
+        # 单效果物品没有 DC / 攻击加值，写了就是"读的一方要猜它管什么"。
+        raise ItemActivationError("activation.cast_fixed requires spells")
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
         raise ItemActivationError("activation.target must be self or ally")
@@ -596,6 +651,31 @@ def validate_activation_declaration(
     }
 
 
+def normalise_cast_fixed(raw: Any) -> dict[str, int]:
+    """Validate ``activation.cast_fixed`` (item-owned DC / attack bonus)."""
+
+    if not isinstance(raw, Mapping):
+        raise ItemActivationError("activation.cast_fixed must be an object")
+    unknown = sorted(set(raw) - CAST_FIXED_KEYS)
+    if unknown:
+        raise ItemActivationError(f"unknown activation.cast_fixed field: {unknown[0]}")
+    if not raw:
+        raise ItemActivationError(
+            "activation.cast_fixed must declare save_dc or attack_bonus"
+        )
+    normalised: dict[str, int] = {}
+    for key, (low, high) in CAST_FIXED_BOUNDS.items():
+        if key not in raw:
+            continue
+        value = raw[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ItemActivationError(
+                f"activation.cast_fixed.{key} must be an integer from {low} to {high}"
+            )
+        normalised[key] = value
+    return normalised
+
+
 def _normalise_spell_activation(
     declaration: Mapping[str, Any], cost: str, spells: Any, *,
     spell_ids: Iterable[str] | None, spell_levels: Mapping[str, int] | None,
@@ -621,9 +701,12 @@ def _normalise_spell_activation(
     entries = normalise_spell_entries(
         spells, spell_ids=spell_ids, spell_levels=spell_levels,
     )
-    return {
+    normalised: dict[str, Any] = {
         "cost": cost,
         "target": "creature",
         "spells": entries,
         "charge_cost": None,
     }
+    if "cast_fixed" in declaration:
+        normalised["cast_fixed"] = normalise_cast_fixed(declaration["cast_fixed"])
+    return normalised

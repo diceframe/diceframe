@@ -307,8 +307,9 @@ def test_three_defense_carriers_load(bundle) -> None:
 
     for item_id in CARRIERS:
         assert bundle.get("item", item_id) is not None
-    # SRD：抗性戒指需要同调；这条写错会让门控永远测不到。
-    assert bundle.get("item", "ring_of_fire_resistance")["requires_attunement"] is True
+    # SRD 5.2.1 p238：Ring of Resistance 是 "Ring, Rare"，不带 Requires
+    # Attunement——按 SRD 原文它不需要同调（写错会让门控多扣一件）。
+    assert "requires_attunement" not in bundle.get("item", "ring_of_fire_resistance")
     # 斗篷两个通道：顶层 AC + worn 的豁免加值。
     cloak = bundle.get("item", "cloak_of_protection")
     assert cloak["ac_bonus"] == CLOAK_AC_BONUS
@@ -572,12 +573,33 @@ def test_item_resistance_does_not_stack_with_a_condition(runtime) -> None:
     )
 
 
-def test_attunement_gate_covers_resistance(runtime) -> None:
-    """口径取自真实数据（SRD 里这枚戒指需要同调），不是运行时补丁。"""
+def test_attunement_gate_covers_resistance(bundle) -> None:
+    """同调门控也覆盖 ``resistance`` 模式。
+
+    SRD 5.2.1 的抗性戒指不带同调，所以这里在真实物品上补同调声明来验证
+    门控本身（未同调时的真实行为见下一条）。
+    """
+
+    patched = _patched(bundle, {
+        "ring_of_fire_resistance": lambda item: item.__setitem__(
+            "requires_attunement", True,
+        ),
+    })
+
+    assert worn_effects(_actor([RING]), patched).as_payload() == _empty()
+    assert worn_effects(_actor([RING], [RING]), patched).as_payload() == {
+        **_empty(), "resistance": {"fire": RING},
+    }
+
+
+def test_srd_ring_grants_resistance_without_attunement(runtime) -> None:
+    """SRD 5.2.1 p238："Ring, Rare"——抗性戒指不需要同调就生效。"""
 
     engine, instance = _combat_instance(runtime, [_equip(RING)])
 
-    assert engine._resist_damage(_view(engine, instance), 8, "fire") == (8, "")
+    assert engine._resist_damage(_view(engine, instance), 8, "fire") == (
+        4, f"item_resistance:{RING}",
+    )
 
 
 def test_fire_damage_event_carries_the_item_source(runtime, bundle) -> None:

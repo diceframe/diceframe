@@ -28,6 +28,7 @@ def build_item_spell_row(
     spells: list[Mapping[str, Any]], spell_effects: Mapping[str, Any],
     spell_catalog: Mapping[str, Any], maximum: int | None,
     current: int | None, count: int,
+    cast_fixed: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Project one activatable item, or ``None`` when nothing is castable."""
 
@@ -55,6 +56,10 @@ def build_item_spell_row(
         declared = entry.get("slot_level")
         if isinstance(declared, int) and not isinstance(declared, bool):
             row["slot_level"] = declared
+        if cast_fixed:
+            # 这一条法术的 DC / 攻击加值来自物品本身，不是施法者：透给动作坞，
+            # 让界面和日志能标明"来源=物品"（与结算事件同一份声明）。
+            row["cast_fixed"] = dict(cast_fixed)
         offered.append(row)
     if not offered:
         return None
@@ -87,6 +92,7 @@ def build_item_row(
             target=str(declaration["target"]), spells=spells,
             spell_effects=spell_effects, spell_catalog=spell_catalog,
             maximum=maximum, current=current, count=count,
+            cast_fixed=declaration.get("cast_fixed"),
         )
     charge_cost = declaration.get("charge_cost")
     if maximum is not None:

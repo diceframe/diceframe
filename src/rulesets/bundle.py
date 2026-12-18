@@ -32,7 +32,7 @@ _REF_ALIASES = {"languages": "language"}
 #: ——否则一份合法实体在合并 locale 之后会被判成"未知字段"。
 LOCALE_FIELDS = frozenset({
     "name", "description", "summary", "hint", "recommendation_reason",
-    "tutorial", "labels", "text",
+    "tutorial", "labels", "text", "guided_choice",
 })
 ALLOWED_EFFECT_OPS = frozenset({
     "grant_proficiency", "grant_language", "grant_item", "modify_ability",

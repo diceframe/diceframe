@@ -22,6 +22,7 @@ from .effect_items import (
     render_effect,
 )
 from .cast_frame import cast_frame_events
+from .item_cast import item_caster_view
 from .spell_damage import damage_node_for
 from .spell_shapes import Resolution, Window, ZoneKind, shape_of
 from .spell_repeat import self_heal_events
@@ -719,6 +720,7 @@ class CombatSpellResolutionMixin:
     def _spell_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
         *, repeat: bool = False, pay_cost: bool = True,
+        cast_fixed: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Settle one cast.  ``repeat`` is the second attack of a running spell:
         no slot, no earlier spell ended, no concentration instance started, and
@@ -737,6 +739,8 @@ class CombatSpellResolutionMixin:
         spell_ref = str(intent["spell_ref"])
         # 起源专长授予的法术按专长自己的施法属性结算命中、DC 与治疗加值。
         actor = self._spell_caster(self._actor_view(instance, combat, actor_id), spell_ref)
+        if cast_fixed:
+            actor = item_caster_view(actor, cast_fixed)
         spell = self.spells.get(spell_ref)
         if spell is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("spell is missing")
@@ -789,7 +793,7 @@ class CombatSpellResolutionMixin:
             events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
                 target_ids=target_ids, spell_ref=spell_ref, slot_level=slot_level,
-                plan=metamagic_plan,
+                plan=metamagic_plan, caster=actor if cast_fixed else None,
             ))
             # 区域分支在这里就 return，走不到下面那段收尾：Overchannel 的记账
             # 必须自己带上，否则"取满生效、使用次数没涨、自伤没掷"。

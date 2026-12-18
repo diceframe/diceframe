@@ -6,6 +6,7 @@
     "id": "potion_of_heroism"
   },
   "fields": {
-    "name": "Potion of Heroism"
+    "name": "Potion of Heroism",
+    "guided_choice": "player: after drinking, track the 1-hour Bless by hand"
   }
 }

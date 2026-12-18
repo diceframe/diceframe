@@ -2,12 +2,62 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
+
+
+def item_caster_view(
+    actor: dict[str, Any], cast_fixed: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The caster view for an item cast whose DC / attack bonus lives on the item.
+
+    The fixed numbers replace the character's derived spell numbers inside this
+    cast only: they come from ``activation.cast_fixed``, not from the sheet.
+    Innate Sorcery is removed from the view too — a fixed item number is not
+    the caster's sorcerer spell DC to improve.
+    """
+
+    view = dict(actor)
+    if "save_dc" in cast_fixed:
+        view["spell_save_dc"] = int(cast_fixed["save_dc"])
+    if "attack_bonus" in cast_fixed:
+        view["spell_attack_bonus"] = int(cast_fixed["attack_bonus"])
+    conditions = actor.get("conditions")
+    if isinstance(conditions, Mapping) and "innate_sorcery" in conditions:
+        view["conditions"] = {
+            code: value for code, value in conditions.items()
+            if code != "innate_sorcery"
+        }
+    return view
+
+
+def _tag_cast_provenance(
+    events: list[dict[str, Any]], actor_id: str, cast_fixed: Mapping[str, Any],
+) -> None:
+    """Name the source on the checks an item cast produced.
+
+    ``modifier_source`` / ``dc_source`` say ``item`` only when the number really
+    came from the declaration; a caster's own spell numbers never get tagged.
+    """
+
+    for event in events:
+        if event.get("type") != "check.resolved":
+            continue
+        kind = str(event.get("kind") or "")
+        if kind == "spell_attack" and "attack_bonus" in cast_fixed:
+            event["modifier_source"] = "item"
+        elif (
+            kind == "saving_throw"
+            and "save_dc" in cast_fixed
+            and str(event.get("source_actor_id") or "") == actor_id
+        ):
+            event["dc_source"] = "item"
 
 
 def item_cast_events(
     settler: Any, instance: Any, combat: dict[str, Any], actor_id: str,
     entry: dict[str, Any], target_id: str, rng: Any,
+    cast_fixed: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """One item casting one spell: the spell's own events, paid once.
 
@@ -15,6 +65,11 @@ def item_cast_events(
     "角色在施法"，这一次是物品在施法。``slot_level`` 只在数据**声明了**才写：
     法杖的"火球术（七环版本）"就是它付的那一环；没声明时才用法术自身环阶。
     写死一个数会让"以几环放"变成代码里的常量，而不是物品的声明。
+
+    ``cast_fixed`` 是物品自带的固定 DC / 攻击加值（``activation.cast_fixed``）：
+    它替代施法者自己的法术数值，并在结算事件里以 ``dc_source: "item"`` /
+    ``modifier_source: "item"`` 标明来源。玩家自己施法（intent 的
+    ``cast_spell``）永远拿不到这条覆盖。
 
     分派留在 ``resolution`` 那一层而不是 ``activation_effect_events``：那个
     工厂拿不到 combat、也不该拿（法术结算归引擎），脱战侧对同一个 mode 直接
@@ -59,4 +114,12 @@ def item_cast_events(
     if declared is not None:
         # 不新增 intent 键分支（fitness 的 intent_switch 只看字面量下标）。
         intent = {**intent, "slot_level": declared}
+    if cast_fixed:
+        # 只在声明了固定数值时才把新关键字传给 ``_spell_events``：没有
+        # ``cast_fixed`` 的施放与引入本片之前调用形状完全一致。
+        events = settler._spell_events(
+            instance, combat, intent, rng, pay_cost=False, cast_fixed=cast_fixed,
+        )
+        _tag_cast_provenance(events, actor_id, cast_fixed)
+        return events
     return settler._spell_events(instance, combat, intent, rng, pay_cost=False)

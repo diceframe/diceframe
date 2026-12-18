@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "potion_of_healing",
   "source_ref": "dmg-2024:treasure:potion-of-healing",
+  "srd_scope": "srd-5.2.1:p236:magic-item:152",
   "automation_level": "deterministic",
   "item_type": "potion",
   "rarity": "common",

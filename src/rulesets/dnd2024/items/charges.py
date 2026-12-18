@@ -9,6 +9,7 @@ budgets and recharge independently.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -21,6 +22,11 @@ RECHARGE_KEYS = frozenset({"on", "amount"})
 RECHARGE_TRIGGERS = frozenset({"dawn", "short_rest", "none"})
 DESTROY_KEYS = frozenset({"die", "threshold"})
 _RECHARGE_TRIGGER_TO_REST = {"dawn": "long", "short_rest": "short"}
+#: 恢复量专用的骰式：比伤害骰多一个 ``d3``。SRD 5.2.1 里有 14 条魔法物品在
+#: 黎明回充 ``1d3``（Cube of Force、Helm of Teleportation 等），而伤害/治疗
+#: 骰仍走 ``combat.catalog.DICE_RE``（不含 d3）——放开的只是充能恢复这一格，
+#: 不是把 d3 扩散到所有骰式。
+RECHARGE_DICE_RE = re.compile(r"^[1-9]\d*d(?:3|4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
 
 
 class ChargesError(ValueError):
@@ -28,9 +34,7 @@ class ChargesError(ValueError):
 
 
 def _dice_amount(formula: str) -> tuple[int, int, int]:
-    from ..combat.catalog import DICE_RE
-
-    if DICE_RE.fullmatch(formula) is None:
+    if RECHARGE_DICE_RE.fullmatch(formula) is None:
         raise ChargesError("recharge amount must be a positive integer or dice formula")
     count, sides = formula.split("d", 1)
     bonus = 0
@@ -86,9 +90,7 @@ def validate_recharge_declaration(item: Mapping[str, Any]) -> dict[str, Any] | N
         if amount < 1:
             raise ChargesError("recharge.amount must be a positive integer")
         return {"on": trigger, "amount": amount}
-    from ..combat.catalog import DICE_RE
-
-    if DICE_RE.fullmatch(amount) is None:
+    if RECHARGE_DICE_RE.fullmatch(amount) is None:
         raise ChargesError("recharge.amount must be a positive integer or dice formula")
     return {"on": trigger, "amount": amount}
 

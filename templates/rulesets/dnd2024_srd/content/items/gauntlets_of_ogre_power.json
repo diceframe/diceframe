@@ -3,6 +3,7 @@
   "kind": "item",
   "id": "gauntlets_of_ogre_power",
   "source_ref": "dmg-2024:treasure:gauntlets-of-ogre-power",
+  "srd_scope": "srd-5.2.1:p223:magic-item:83",
   "automation_level": "deterministic",
   "item_type": "wondrous",
   "rarity": "uncommon",
