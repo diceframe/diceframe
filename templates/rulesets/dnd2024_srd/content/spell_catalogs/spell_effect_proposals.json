@@ -1005,20 +1005,6 @@
         "triggered_damage"
       ]
     },
-    "spirit_guardians": {
-      "level": 3,
-      "resolution": "save",
-      "fields": {
-        "damage": "3d8",
-        "damage_type": "radiant",
-        "save": "wis",
-        "half_on_success": true,
-        "upcast_damage": "1d8"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "storm_of_vengeance": {
       "level": 9,
       "resolution": "save",

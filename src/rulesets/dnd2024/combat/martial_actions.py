@@ -25,6 +25,7 @@ from .effect_items import (
     render_effect,
 )
 from .area_settlement import move_entry_events
+from .obscurement import zone_speed_halved
 from .primitives import (
     CombatIntentError, ONE_MINUTE_DURATION, ONE_MINUTE_ROUNDS, UNARMED_STRIKE_REF,
     canonical as _canonical, current_turn_slot as _current_turn_slot,
@@ -257,6 +258,7 @@ class CombatMartialActionsMixin:
         allowance = effective_speed(
             self.catalog.conditions, actor.get("conditions") or {},
             int(actor.get("speed", 30) or 30),
+            zone_halved=zone_speed_halved(combat, str(actor["actor_id"])),
         ) // 2
         if distance <= 0 or abs(distance) > allowance:
             raise CombatIntentError("granted movement exceeds half your speed")
@@ -738,6 +740,7 @@ class CombatMartialActionsMixin:
         speed = max(0, int(attacker.get("speed", 0) or 0))
         speed = effective_speed(
             self.catalog.conditions, attacker.get("conditions") or {}, speed,
+            zone_halved=zone_speed_halved(combat, actor_id),
         )
         divisor = int(effect.get("speed_divisor") or 0)
         if divisor <= 0:

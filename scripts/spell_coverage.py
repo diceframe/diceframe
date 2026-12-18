@@ -60,8 +60,9 @@ GAP_LEDGER = (
 #: S0-SP fill 的 insect_plague，81 → 82；
 #: S0-SP zone_cells S2 lost-concentration payload（sleet_storm），82 → 83；
 #: S0-SP zone_cells S3 self-driven zone movement（cloudkill），83 → 84；
-#: S0-SP zone_cells S4 spell-DC escape（entangle / web / black_tentacles），84 → 87。
-BASELINE_EFFECTS = 87
+#: S0-SP zone_cells S4 spell-DC escape（entangle / web / black_tentacles），84 → 87；
+#: S0-SP zone_cells S5 aura and payload（spirit_guardians），87 → 88。
+BASELINE_EFFECTS = 88
 
 #: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
 #: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的

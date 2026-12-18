@@ -198,6 +198,9 @@ def _zone_area(zone: Mapping[str, Any], *, reach_ft: int = 0) -> dict[str, Any]:
     area["shape"] = zone_shape(zone)
     area["size_ft"] = zone_size_ft(zone)
     area["origin_point"] = zone.get("origin_point")
+    footprint = zone.get("origin_footprint")
+    if isinstance(footprint, Mapping):
+        area["origin_footprint"] = dict(footprint)
     if reach_ft > 0:
         area["wall_reach_ft"] = int(reach_ft)
     return area
@@ -465,6 +468,29 @@ def zone_applies_to(
     source_id = str(zone.get("owner_id") or zone.get("caster_id") or "").strip()
     ally_side = actor_side(actor_kind(source_id)[0]) if source_id else "party"
     return side == ally_side
+
+
+def zone_speed_halved(combat: Mapping[str, Any], actor_id: str) -> bool:
+    """Whether a zone halves this creature's Speed right now.
+
+    A zone may declare ``speed_halved`` (Spirit Guardians: "Any other
+    creature's Speed is halved in the Emanation").  The caster and the cast-time
+    ``unaffected`` list are exempt.  Like obscurement, the answer is read from
+    geometry and declarations on demand, so entering or leaving the area
+    changes it without a condition to apply and clean up.
+    """
+
+    wanted = str(actor_id)
+    for zone in (combat.get("zones") or {}).values():
+        if not isinstance(zone, Mapping) or not zone.get("speed_halved"):
+            continue
+        if str(zone.get("caster_id") or "") == wanted:
+            continue
+        if wanted in {str(item) for item in zone.get("unaffected") or []}:
+            continue
+        if zone_applies_to(combat, zone, wanted):
+            return True
+    return False
 
 
 def affecting_zones(

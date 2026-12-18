@@ -34,7 +34,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from ..character.primitives import ABILITY_IDS
+from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
 from .primitives import CombatIntentError
 from .spatial import AREA_GEOMETRY_KEYS
 
@@ -48,7 +48,8 @@ from .spatial import AREA_GEOMETRY_KEYS
 #: takes 8d6"才是共享。它放在 payload 而不是应用点，因为这是规则事实——放应用点
 #: 会让同一份内容在不同调用方行为不同，而内容作者无从表达。
 DAMAGE_FIELDS = frozenset({
-    "dice", "type", "type_choice", "half_on_success", "parts", "shared_roll",
+    "dice", "type", "type_choice", "type_by_alignment", "half_on_success",
+    "parts", "shared_roll",
 })
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
@@ -84,7 +85,8 @@ ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical", "darkness"})
 #: 载荷一起归一（`obscuring_zone` 那边同一个字段归一成 `zone.obscurement`）。
 AREA_ORDER = (
     *AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain", "level",
-    "anchor", "self_driven_ft", "once_per_turn",
+    "anchor", "self_driven_ft", "once_per_turn", "speed_halved",
+    "designates_unaffected",
 )
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
@@ -454,6 +456,25 @@ def _check_payload(key: str, value: Any, label: str) -> None:
             raise CombatIntentError(
                 f"{label} effect item {key} takes type or type_choice, not both",
             )
+        by_alignment = value.get("type_by_alignment")
+        if by_alignment is not None:
+            # 2024 Spirit Guardians：伤害类型不是施放时选的，而是随施法者的
+            # 道德阵营（good / neutral → radiant，evil → necrotic）。三档都
+            # 必须写明、值必须是合法伤害类型——缺一档会让某个阵营的施法者
+            # 结算时无类型可落。
+            if (
+                "type" in value
+                or "type_choice" in value
+                or not isinstance(by_alignment, dict)
+                or set(by_alignment) != {"good", "neutral", "evil"}
+                or any(
+                    not isinstance(kind, str) or kind not in DAMAGE_TYPES
+                    for kind in by_alignment.values()
+                )
+            ):
+                raise CombatIntentError(
+                    f"{label} effect item {key} type_by_alignment is invalid"
+                )
     if key == "heal" and not str(value.get("dice") or ""):
         raise CombatIntentError(f"{label} effect item heal needs dice")
     if key == "temp_hp" and ("dice" in value) == ("flat" in value):
@@ -1007,6 +1028,10 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # S0-SP zone_cells S3：区域原点的锚定/移动（cloudkill 在施法者回合开始
     # 时远离 10 尺）与"每回合最多结算一次"（cloudkill / black_tentacles 原文）。
     "anchor", "self_driven_ft", "once_per_turn",
+    # S0-SP zone_cells S5（spirit_guardians）：区域内的他人速度减半
+    # （`speed_halved`），以及"施放时指定不受影响的生物"（`designates_unaffected`
+    # 声明 + 意图的 `unaffected_ids`）。两者都是区域事实，不再是结算载荷。
+    "speed_halved", "designates_unaffected",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，

@@ -1171,10 +1171,15 @@ class Dnd2024CombatEngine(
             raise CombatIntentError("combat initiative state is invalid")
         return str(slot["actor_id"])
 
-    def _fresh_economy(self, actor: dict[str, Any]) -> dict[str, Any]:
+    def _fresh_economy(
+        self, actor: dict[str, Any], *, zone_speed_halved: bool = False,
+    ) -> dict[str, Any]:
         base = max(0, int(actor.get("speed", 0) or 0))
         # 速度修正来自条件注册表：speed_zero 压倒修正，其余按 speed_modifier 求和。
-        speed = effective_speed(self.catalog.conditions, actor.get("conditions") or {}, base)
+        speed = effective_speed(
+            self.catalog.conditions, actor.get("conditions") or {}, base,
+            zone_halved=zone_speed_halved,
+        )
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,

@@ -650,6 +650,7 @@ class CombatViewMixin:
             "size": str(
                 ((character.get("identity") or {}).get("size") or "")
             ),
+            "alignment": str((character.get("identity") or {}).get("alignment") or "neutral"),
             "hp": int(resources.get("hp", 0) or 0),
             "max_hp": int(resources.get("max_hp", 0) or 0),
             "temp_hp": int(resources.get("temp_hp", 0) or 0),

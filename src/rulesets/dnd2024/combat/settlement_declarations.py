@@ -56,8 +56,9 @@ def forms_a_zone(effect: Mapping[str, Any]) -> bool:
 
 
 #: 区域原点的锚定/移动策略（S0-GEO1 §2.5 的词表）。**只收有消费者的词**：
-#: ``fixed``（缺省，原点不动）与 ``self_driven``（施法者回合开始时按
-#: ``self_driven_ft`` 远离施法者移动）。``follows_caster`` / ``move_action``
-#: 还没有任何一条法术与读取者，写进数据只会装载通过而什么都不发生——和
-#: `RESERVED_TRIGGERS` 同一条纪律：等消费者，不先收词。
-ZONE_ANCHORS = frozenset({"fixed", "self_driven"})
+#: ``fixed``（缺省，原点不动）、``self_driven``（施法者回合开始时按
+#: ``self_driven_ft`` 远离施法者移动）与 ``follows_caster``（施法者移动时
+#: 原点跟到施法者的新位置，``spirit_guardians`` 的 15 尺 Emanation）。
+#: ``move_action`` 还没有任何一条法术与读取者，写进数据只会装载通过而什么都
+#: 不发生——和 `RESERVED_TRIGGERS` 同一条纪律：等消费者，不先收词。
+ZONE_ANCHORS = frozenset({"fixed", "self_driven", "follows_caster"})

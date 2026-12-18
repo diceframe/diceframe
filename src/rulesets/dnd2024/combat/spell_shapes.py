@@ -31,7 +31,7 @@ from typing import Any
 
 from .effect_items import AREA_ORDER
 from .obscurement import OBSCUREMENT_LEVELS
-from .settlement_declarations import ZONE_ANCHORS
+from .settlement_declarations import ZONE_ANCHORS, forms_a_zone
 
 
 class Resolution(StrEnum):
@@ -372,4 +372,12 @@ def area_declared_error(effect: Mapping[str, Any]) -> str | None:
     once = effect.get("once_per_turn")
     if once is not None and not isinstance(once, bool):
         return "combat area once_per_turn must be a boolean"
+    speed = effect.get("speed_halved")
+    if speed is not None and not isinstance(speed, bool):
+        return "combat area speed_halved must be a boolean"
+    if speed and not forms_a_zone(effect):
+        return "combat area speed_halved needs a lasting zone"
+    designate = effect.get("designates_unaffected")
+    if designate is not None and not isinstance(designate, bool):
+        return "combat area designates_unaffected must be a boolean"
     return None

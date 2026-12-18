@@ -11,6 +11,7 @@ from .action_adapter import attack_damage_node, average_damage, formula_node_fro
 from .primitives import CombatIntentError, attack_damage_parts, current_turn_slot as _current_turn_slot
 from .check_modes import HUNTERS_MARK_REF, effective_speed
 from .flanking import qualifying_ally_near
+from .obscurement import zone_speed_halved
 from .area_settlement import move_entry_events
 from .effect_items import (
     ORDER_SOURCE_FEATURE,
@@ -440,6 +441,7 @@ class CombatAttackRidersMixin:
         speed = effective_speed(
             self.catalog.conditions, actor.get("conditions") or {},
             max(0, int(actor.get("speed", 0) or 0)),
+            zone_halved=zone_speed_halved(combat, attacker_id),
         )
         budget = speed // divisor
         if budget <= 0:
@@ -484,6 +486,7 @@ class CombatAttackRidersMixin:
         speed = max(0, int(actor.get("speed", 0) or 0))
         speed = effective_speed(
             self.catalog.conditions, actor.get("conditions") or {}, speed,
+            zone_halved=zone_speed_halved(combat, actor_id),
         )
         budget = speed // int(grant["divisor"])
         if budget <= 0:

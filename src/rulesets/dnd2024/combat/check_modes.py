@@ -116,13 +116,15 @@ def condition_flags(
 
 def effective_speed(
     registry: dict[str, dict[str, Any]], conditions: dict[str, Any], base_speed: int,
+    *, zone_halved: bool = False,
 ) -> int:
     """回合开始的速度上限。
 
     ``speed_zero`` 压倒一切；否则先叠加全部 ``speed_modifier``（加法修正），
-    再应用一次 ``speed_halved``（乘数效应）。两者顺序固定：先减再折半，而不是
-    各自独立作用，否则"被减速 10 尺又减半"会算出两个不同的答案。多个减半来源
-    仍只折半一次——D&D 的乘数规则不与自身相乘。
+    再应用一次 ``speed_halved``（乘数效应，条件的或区域内 ``speed_halved``
+    的）。两者顺序固定：先减再折半，而不是各自独立作用，否则"被减速 10 尺又
+    减半"会算出两个不同的答案。多个减半来源仍只折半一次——D&D 的乘数规则不
+    与自身相乘。
     """
 
     flags = condition_flags(registry, conditions)
@@ -133,7 +135,7 @@ def effective_speed(
         if condition_id in conditions:
             total += int(entry.get("speed_modifier", 0) or 0)
     speed = max(0, int(base_speed) + total)
-    if flags["speed_halved"]:
+    if flags["speed_halved"] or zone_halved:
         speed //= 2
     return speed
 

@@ -37,7 +37,10 @@ from .area_settlement import (
     zone_turn_start_events,
 )
 from .pending_movement import resume_movement_events
-from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
+from .obscurement import (
+    SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
+    zone_speed_halved,
+)
 from . import spatial
 from . import terrain as terrain_rules
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
@@ -1566,7 +1569,10 @@ class CombatResolutionMixin(
                 "turn_index": next_index, "actor_id": next_actor,
                 "slot_id": str(slots[next_index]["slot_id"]),
                 "previous_actor_id": previous_actor,
-                "economy": self._fresh_economy(next_view),
+                "economy": self._fresh_economy(
+                    next_view,
+                    zone_speed_halved=zone_speed_halved(combat, next_actor),
+                ),
             },
             *self._turn_start_events(
                 instance, combat, next_view, rng,

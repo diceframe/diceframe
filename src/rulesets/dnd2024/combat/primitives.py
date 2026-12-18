@@ -887,6 +887,29 @@ def save_action_target_ids(payload: Mapping[str, Any]) -> list[str]:
     return [single] if single else []
 
 
+def designated_unaffected(payload: Mapping[str, Any]) -> list[str]:
+    """The creatures a cast designates as unaffected by its area.
+
+    ``unaffected_ids`` is a list of actor ids (Spirit Guardians: "you can
+    designate creatures to be unaffected by it").  Absent means nobody;
+    anything else must be a list of distinct, non-empty strings -- a malformed
+    list is refused here rather than stored as a zone field no reader can
+    interpret.  The argument is the submitted payload, the same shape the
+    target-list helper reads, so no dispatch switch is added.
+    """
+
+    raw = payload.get("unaffected_ids")
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or any(
+        not isinstance(item, str) or not item for item in raw
+    ):
+        raise CombatIntentError("unaffected_ids must be a list of actor ids")
+    if len(set(raw)) != len(raw):
+        raise CombatIntentError("unaffected_ids must not repeat an actor")
+    return [str(item) for item in raw]
+
+
 REACTION_KINDS = frozenset({"ac_bonus"})
 #: AC 加值的来源。``proficiency`` 表示"加熟练加值"，整数表示 stat block 印的
 #: 固定值。两者必须在数据里区分开：SRD 里七只 Parry 的印刷值恰好都等于熟练

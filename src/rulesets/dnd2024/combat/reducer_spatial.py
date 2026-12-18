@@ -157,6 +157,10 @@ def _reduce_zone_created(
         "anchor": str(event.get("anchor") or "fixed"),
         "self_driven_ft": int(event.get("self_driven_ft", 0) or 0),
         "once_per_turn": bool(event.get("once_per_turn")),
+        # S0-SP zone_cells S5（spirit_guardians）：区域内他人速度减半，以及施放
+        # 时点名"不受影响"的名单。两者都是随区域生灭的场地事实。
+        "speed_halved": bool(event.get("speed_halved")),
+        "unaffected": [str(item) for item in event.get("unaffected") or []],
         "resistance_from_owner": bool(event.get("resistance_from_owner")),
         "expires_at_minute": event.get("expires_at_minute"),
         "expires_at_round": event.get("expires_at_round"),
@@ -180,6 +184,12 @@ def _reduce_zone_created(
     if isinstance(point, dict):
         zones[zone_id]["origin_point"] = {
             "x": float(point["x"]), "y": float(point["y"]),
+        }
+    footprint = event.get("origin_footprint")
+    if isinstance(footprint, dict):
+        zones[zone_id]["origin_footprint"] = {
+            "w": int(footprint.get("w", 1) or 1),
+            "h": int(footprint.get("h", 1) or 1),
         }
     # 旋转几何：锥的方向、线的长与宽、贴面立方的原点在哪一面。
     # 不落盘就等于区域一入库就换了形状——判定下一次会抛
