@@ -780,6 +780,37 @@ def trait_params(traits: Any, trait_id: str) -> dict[str, Any]:
 # 花什么成本），数值面在实例（`escape_dc` 来自施加者）。两者缺一不可：
 # 只在注册表写 DC 会让不同擒抱者有同一个 DC，只在实例写又会让"能不能挣脱"
 # 变成施加者的自由裁量。
+def declared_escape(
+    registry: Mapping[str, Any], condition_id: str, instance: Any,
+) -> dict[str, Any] | None:
+    """The condition's escape declaration, narrowed by this application.
+
+    ``escape_checks`` on the applied instance (written from the spell's
+    ``condition.escape_checks`` field) keeps only the declared abilities it
+    names.  A Web or Entangle Restrained can only be left with Strength
+    (Athletics), while the generic Restrained condition also offers Dexterity
+    (Acrobatics).  The cost still comes from the condition registry: the spell
+    says what check frees you, not what action it costs.
+    """
+
+    declared = (registry.get(str(condition_id)) or {}).get("escape")
+    if not isinstance(declared, dict):
+        return None
+    checks = [
+        dict(row) for row in declared.get("checks") or []
+        if isinstance(row, dict)
+    ]
+    data = instance if isinstance(instance, Mapping) else {}
+    only = data.get("escape_checks")
+    if isinstance(only, list) and only:
+        allowed = {str(item) for item in only}
+        checks = [row for row in checks if str(row.get("ability")) in allowed]
+    return {
+        "cost": str(declared.get("cost") or "action"),
+        "checks": checks,
+    }
+
+
 def condition_escapes(
     registry: Mapping[str, Any], conditions: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
@@ -792,17 +823,17 @@ def condition_escapes(
 
     found: list[dict[str, Any]] = []
     for condition_id, entry in conditions.items():
-        declared = (registry.get(str(condition_id)) or {}).get("escape")
-        if not isinstance(declared, dict):
-            continue
         instance = entry if isinstance(entry, dict) else {}
+        declared = declared_escape(registry, str(condition_id), instance)
+        if declared is None:
+            continue
         dc = instance.get("escape_dc")
         if isinstance(dc, bool) or not isinstance(dc, int) or dc <= 0:
             continue
         found.append({
             "condition": str(condition_id),
-            "cost": str(declared.get("cost") or "action"),
-            "checks": [dict(row) for row in declared.get("checks") or []],
+            "cost": declared["cost"],
+            "checks": declared["checks"],
             "escape_dc": dc,
             "source_actor_id": str(instance.get("source_actor_id") or ""),
         })
@@ -854,6 +885,29 @@ def save_action_target_ids(payload: Mapping[str, Any]) -> list[str]:
     if isinstance(raw, list) and raw:
         return [str(item) for item in raw]
     return [single] if single else []
+
+
+def designated_unaffected(payload: Mapping[str, Any]) -> list[str]:
+    """The creatures a cast designates as unaffected by its area.
+
+    ``unaffected_ids`` is a list of actor ids (Spirit Guardians: "you can
+    designate creatures to be unaffected by it").  Absent means nobody;
+    anything else must be a list of distinct, non-empty strings -- a malformed
+    list is refused here rather than stored as a zone field no reader can
+    interpret.  The argument is the submitted payload, the same shape the
+    target-list helper reads, so no dispatch switch is added.
+    """
+
+    raw = payload.get("unaffected_ids")
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or any(
+        not isinstance(item, str) or not item for item in raw
+    ):
+        raise CombatIntentError("unaffected_ids must be a list of actor ids")
+    if len(set(raw)) != len(raw):
+        raise CombatIntentError("unaffected_ids must not repeat an actor")
+    return [str(item) for item in raw]
 
 
 REACTION_KINDS = frozenset({"ac_bonus"})

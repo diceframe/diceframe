@@ -11,7 +11,7 @@ from typing import Any
 from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
-from ..character.primitives import ABILITY_IDS
+from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
 from .effect_items import (
     EFFECT_PAYLOADS,
     SPELL_EFFECT_KEYS,
@@ -26,7 +26,7 @@ from .settlement_declarations import (
 from .spatial import WALL_SIDES
 from .spell_condition_refs import first_undeclared_spell_condition
 from .spell_scaling import spell_scaling_error
-from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
+from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
 
@@ -114,10 +114,6 @@ SPELL_MODES = frozenset({
     "obscuring_zone",
     # 区域生效：落一个区域事实，并在回合边界对区域内的人结算（S0-GEO1 步 2）。
     "area",
-})
-DAMAGE_TYPES = frozenset({
-    "bludgeoning", "slashing", "piercing", "acid", "cold", "fire", "lightning",
-    "thunder", "poison", "psychic", "force", "necrotic", "radiant",
 })
 SAVE_ABILITIES = frozenset({"str", "dex", "con", "int", "wis", "cha"})
 #: 生物类型的全集（规则词汇，不是某条法术的适用对象）。怪物目录实测的取值正好
@@ -612,7 +608,7 @@ class Dnd2024CombatCatalog:
     })
     #: 结算里允许出现的载荷：这三个引擎真的会渲染。收了不渲染的载荷，读起来
     #: 像"支持"，到了桌上什么也不发生——比没有声明更糟。
-    AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push"})
+    AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push", "end_concentration"})
 
     @classmethod
     def _validate_area_effect(cls, effect: dict[str, Any], spell_id: str) -> None:
@@ -625,11 +621,12 @@ class Dnd2024CombatCatalog:
         # 区域法术在施放路径上**不经过** `normalize_spell_effect`（area 分支在归一
         # 之前就 return），所以"未登记的键一律拒绝"这条纪律只能在这里守。不守的
         # 话，一个拼错的顶格键装载期通过、结算时被无视——正是 #905 的形态。
-        unknown = sorted(set(effect) - SPELL_EFFECT_KEYS)
-        if unknown:
+        if unknown := sorted(set(effect) - SPELL_EFFECT_KEYS):
             raise CombatCatalogError(
                 f"combat area effect has unknown field: {spell_id}: {unknown[0]}"
             )
+        if error := area_declared_error(effect):
+            raise CombatCatalogError(f"{error}: {spell_id}")
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
             raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")

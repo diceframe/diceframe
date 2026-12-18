@@ -56,6 +56,7 @@ from . import invocation_effects
 from . import spatial
 from . import spell_overchannel
 from .area_settlement import cast_area_events, move_entry_events, zone_created_event
+from .obscurement import zone_speed_halved
 from ..spells.casting import free_cast_resource
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
@@ -1423,9 +1424,9 @@ class CombatSpellResolutionMixin:
                     events.append({
                         "type": "dnd2024.movement.granted", "actor_id": target_id,
                         "amount": effective_speed(
-                            self.catalog.conditions,
-                            target.get("conditions") or {},
+                            self.catalog.conditions, target.get("conditions") or {},
                             int(target.get("speed", 0) or 0),
+                            zone_halved=zone_speed_halved(combat, target_id),
                         ),
                     })
             # S0-SP2：`condition` 可以是字符串，也可以是 {choices, picked} 对象

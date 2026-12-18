@@ -152,6 +152,15 @@ def _reduce_zone_created(
         # S0-TERRAIN1：这块地面每走一尺多付一尺。移动层读它，结算层不读它
         # （它不产生事件），所以它和 `level` 一样是场地事实而不是结算声明。
         "difficult_terrain": bool(event.get("difficult_terrain")),
+        # S0-SP zone_cells S3：原点怎么跟施法者走、每回合是否只结算一次。
+        # 缺省 fixed / 0 / False，旧事件的区域与从前逐字一致。
+        "anchor": str(event.get("anchor") or "fixed"),
+        "self_driven_ft": int(event.get("self_driven_ft", 0) or 0),
+        "once_per_turn": bool(event.get("once_per_turn")),
+        # S0-SP zone_cells S5（spirit_guardians）：区域内他人速度减半，以及施放
+        # 时点名"不受影响"的名单。两者都是随区域生灭的场地事实。
+        "speed_halved": bool(event.get("speed_halved")),
+        "unaffected": [str(item) for item in event.get("unaffected") or []],
         "resistance_from_owner": bool(event.get("resistance_from_owner")),
         "expires_at_minute": event.get("expires_at_minute"),
         "expires_at_round": event.get("expires_at_round"),
@@ -175,6 +184,12 @@ def _reduce_zone_created(
     if isinstance(point, dict):
         zones[zone_id]["origin_point"] = {
             "x": float(point["x"]), "y": float(point["y"]),
+        }
+    footprint = event.get("origin_footprint")
+    if isinstance(footprint, dict):
+        zones[zone_id]["origin_footprint"] = {
+            "w": int(footprint.get("w", 1) or 1),
+            "h": int(footprint.get("h", 1) or 1),
         }
     # 旋转几何：锥的方向、线的长与宽、贴面立方的原点在哪一面。
     # 不落盘就等于区域一入库就换了形状——判定下一次会抛
@@ -206,7 +221,20 @@ def _reduce_zone_moved(
     zone = (combat.get("zones") or {}).get(str(event["zone_id"]))
     if not isinstance(zone, dict):
         raise EventBatchError("zone does not exist")
-    zone["origin"] = int(event["origin"])
+    # 二维棋盘只认 origin_point，一维只认 origin：两种投影各改各的，不
+    # 伪造另一个坐标（旧事件只带 origin，走原来那条）。
+    if "origin_point" in event:
+        point = event["origin_point"]
+        if (
+            not isinstance(point, dict)
+            or point.get("x") is None or point.get("y") is None
+        ):
+            raise EventBatchError("zone move needs a complete origin_point")
+        zone["origin_point"] = {
+            "x": float(point["x"]), "y": float(point["y"]),
+        }
+    else:
+        zone["origin"] = int(event["origin"])
     # 移动不重建区域、不刷新时长：只改原点。
 
 

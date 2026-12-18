@@ -366,4 +366,10 @@ def test_a_zone_can_end_on_the_world_clock_without_a_single_turn(
     minutes = clock_to_minutes(instance.world_state["clock"]) + 10_000
     instance.world_state["clock"] = clock_from_minutes(minutes)
     events = engine._zone_expiry_events(instance, combat)
-    assert [event["reason"] for event in events] == ["expired"]
+    removed = [event for event in events if event["type"] == "dnd2024.zone.removed"]
+    assert [event["reason"] for event in removed] == ["expired"]
+    # 专注区域（云雾术）随区域到期一起断专注；油腻术不是专注，不发该事件。
+    ended = [event for event in events if event["type"] == "dnd2024.concentration.ended"]
+    assert [event["reason"] for event in ended] == (
+        ["zone_expired"] if spell_ref == FOG_CLOUD else []
+    )

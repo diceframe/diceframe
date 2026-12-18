@@ -58,6 +58,7 @@ from .cover import COVER_LEVELS
 from .obscurement import (
     LAND_AID_RANGE_FT,
     OBSCUREMENT_LEVELS,
+    zone_speed_halved,
 )
 from ..features.feat_parameters import grapple_drag_free
 from .primitives import (
@@ -1478,6 +1479,7 @@ class CombatValidationMixin(
             allowance = effective_speed(
                 self.catalog.conditions, actor.get("conditions") or {},
                 int(actor.get("speed", 30) or 30),
+                zone_halved=zone_speed_halved(combat, str(actor["actor_id"])),
             ) // 2
             if rider_move > allowance:
                 raise CombatIntentError("granted movement exceeds half your speed")

@@ -203,6 +203,72 @@ def test_escape_uses_the_skill_bonus_of_the_chosen_check() -> None:
     assert check["modifier"] == actor["skill_values"]["acrobatics"]
 
 
+def test_escape_rides_the_skill_check_pipeline_for_disadvantage() -> None:
+    """Escape is a Strength (Athletics) check, so Enfeebled rolls two dice."""
+
+    engine, instance = _instance()
+    _grappled(engine, instance)
+    _conditions(instance)["enfeebled"] = {"source": "test"}
+    actor = engine._actor_view(
+        instance, ruleset_runtime.state(instance)["combat"], "player:gm",
+    )
+    intent = {
+        **_escape_intent("str"),
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+    }
+
+    events = _events(engine, instance, intent, [20, 15])
+
+    check = next(row for row in events if row.get("kind") == "escape")
+    assert check["rolls"] == [20, 15]
+    assert check["natural"] == 15
+    assert check["advantage_mode"] == "disadvantage"
+    assert [row["code"] for row in check["advantage_sources"]] == ["enfeebled"]
+    assert check["modifier"] == actor["skill_values"]["athletics"]
+    assert "grappled" not in _conditions(instance)
+
+
+def test_a_windowed_escape_lands_the_same_consequence(monkeypatch) -> None:
+    """A pre-roll window owns the roll, not what a success does."""
+
+    engine, instance = _instance()
+    _grappled(engine, instance)
+    combat = ruleset_runtime.state(instance)["combat"]
+    monkeypatch.setattr(
+        engine, "_next_ability_window", lambda *args, **kwargs: None,
+    )
+    decision = {
+        "decision_id": "check-window:tactical_mind:escape-1:player:gm",
+        "kind": "ability_check", "actor_id": "player:gm",
+        "window_code": "tactical_mind", "window_owner_id": "player:gm",
+        "settlement": {
+            "kind": "escape", "intent_id": "escape-1",
+            "condition": "grappled", "source_actor_id": "enemy:wolf-1",
+        },
+    }
+    check = {
+        "type": "check.resolved", "kind": "escape",
+        "actor_id": "player:gm", "success": True,
+    }
+
+    events = engine._finish_ability_check_window(
+        instance, combat, decision, check, False, [], SequenceRng([]),
+    )
+
+    resolved = next(row for row in events if row.get("kind") == "escape")
+    assert resolved["condition"] == "grappled"
+    assert resolved["source_actor_id"] == "enemy:wolf-1"
+    assert [
+        row["condition"] for row in events if row["type"] == "condition.removed"
+    ] == ["grappled"]
+
+    failed = engine._finish_ability_check_window(
+        instance, combat, decision,
+        {**check, "success": False}, False, [], SequenceRng([]),
+    )
+    assert not [row for row in failed if row["type"] == "condition.removed"]
+
+
 # 契约拒绝 ------------------------------------------------------------------
 
 

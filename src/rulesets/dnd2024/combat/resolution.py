@@ -34,9 +34,13 @@ from ..items.charges import (
 from ..spells.font_of_magic import declaring_class_level
 from .area_settlement import (
     SettlementBoundary, SettlementStaging, move_entry_events, zone_settlement_events,
+    zone_turn_start_events,
 )
 from .pending_movement import resume_movement_events
-from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
+from .obscurement import (
+    SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
+    zone_speed_halved,
+)
 from . import spatial
 from . import terrain as terrain_rules
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
@@ -57,6 +61,7 @@ from .primitives import (
     attack_damage_parts,
     canonical as _canonical,
     combat_turn_slots,
+    declared_escape,
     companion_actor as _companion_actor,
     current_turn_slot as _current_turn_slot,
     enemy_actor as _enemy_actor,
@@ -69,6 +74,7 @@ from .primitives import (
 )
 from .check_modes import (
     HUNTERS_MARK_REF,
+    check_disadvantage_sources,
     condition_check_bonus_rolls,
     condition_flags,
     effective_speed,
@@ -696,8 +702,8 @@ class CombatResolutionMixin(
         return str(stored.get("damage_type") or "")
 
     def _escape_events(
-        self, combat: dict[str, Any], intent: dict[str, Any], actor: dict[str, Any],
-        rng: Any,
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        actor: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
         """S0-MM3e: one ability check, and the condition ends on a success.
 
@@ -705,44 +711,85 @@ class CombatResolutionMixin(
         instance, the allowed abilities and the cost from the condition type.
         A failed attempt still spends the action — that is the rule, and paying
         only on success would make escaping free to retry forever.
+
+        The check itself goes through ``_skill_check_events`` -- the only place a
+        skill is rolled -- so condition disadvantage (Enfeebled), d20 floors
+        (Reliable Talent) and pre-roll windows apply to an escape exactly as to
+        any other skill check.  A registry row without a skill is a bare ability
+        check and keeps the plain d20 + ability modifier arithmetic.
         """
 
         actor_id = str(actor["actor_id"])
         condition_id = str(intent["condition"])
         carried = (actor.get("conditions") or {}).get(condition_id) or {}
-        declared = (self.catalog.conditions.get(condition_id) or {}).get("escape") or {}
+        declared = declared_escape(
+            self.catalog.conditions, condition_id, carried,
+        ) or {}
         chosen = str(intent.get("check") or "")
         rows = [
             row for row in declared.get("checks") or []
             if isinstance(row, dict) and str(row.get("ability")) == chosen
         ]
         skill = str(rows[0].get("skill") or "") if rows else ""
-        bonus = (
-            int((actor.get("skill_values") or {}).get(skill, 0) or 0)
-            if skill else ability_modifier(int((actor.get("abilities") or {}).get(chosen, 10)))
-        )
         dc = int(carried.get("escape_dc") or 0)
+        source_actor_id = str(carried.get("source_actor_id") or "")
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.action.spent", "actor_id": actor_id,
             "resource": str(declared.get("cost") or "action"), "amount": 1,
         }]
-        roll = int(rng.randint(1, 20))
-        total = roll + bonus
-        events.append({
-            "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
-            "ability": chosen, "skill": skill, "rolls": [roll], "natural": roll,
-            "modifier": bonus, "total": total, "target": dc,
-            "success": total >= dc,
-            "condition": condition_id,
-            "source_actor_id": str(carried.get("source_actor_id") or ""),
-            "roll_id": self._roll_id(events, "escape", actor_id),
-        })
-        if total >= dc:
+        if skill:
+            events, check = self._skill_check_events(
+                instance, combat, actor, rng, skill=skill, dc=dc, kind="escape",
+                events=events, intent_id=str(intent.get("intent_id") or ""),
+                context={
+                    "condition": condition_id, "source_actor_id": source_actor_id,
+                },
+            )
+            if check is None:
+                return events
+        else:
+            check = self._ability_only_escape_check(
+                actor, actor_id, chosen, dc, events, rng,
+            )
+        check["condition"] = condition_id
+        check["source_actor_id"] = source_actor_id
+        events.append(check)
+        if check["success"]:
             events.append({
                 "type": "condition.removed", "target_id": actor_id,
                 "condition": condition_id,
             })
         return events
+
+    def _ability_only_escape_check(
+        self, actor: dict[str, Any], actor_id: str, ability: str, dc: int,
+        events: list[dict[str, Any]], rng: Any,
+    ) -> dict[str, Any]:
+        """The bare ability-modifier branch for escape rows that name no skill."""
+
+        bonus = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
+        disadvantage = check_disadvantage_sources(
+            self.catalog.conditions, actor.get("conditions") or {},
+            surface="ability_check", ability=ability,
+        )
+        first = int(rng.randint(1, 20))
+        second = int(rng.randint(1, 20)) if disadvantage else None
+        rolls = [first] if second is None else [first, second]
+        natural = min(rolls) if disadvantage else first
+        total = natural + bonus
+        check: dict[str, Any] = {
+            "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
+            "ability": ability, "skill": "", "rolls": rolls, "natural": natural,
+            "modifier": bonus, "total": total, "target": dc,
+            "success": total >= dc,
+            "roll_id": self._roll_id(events, "escape", actor_id),
+        }
+        if disadvantage:
+            check["advantage_mode"] = "disadvantage"
+            check["advantage_sources"] = [
+                {"code": cid, "mode": "disadvantage"} for cid in disadvantage
+            ]
+        return check
 
     def _stand_up_events(
         self, actor: dict[str, Any], intent: dict[str, Any], *, speed: int | None = None,
@@ -1562,7 +1609,10 @@ class CombatResolutionMixin(
                 "turn_index": next_index, "actor_id": next_actor,
                 "slot_id": str(slots[next_index]["slot_id"]),
                 "previous_actor_id": previous_actor,
-                "economy": self._fresh_economy(next_view),
+                "economy": self._fresh_economy(
+                    next_view,
+                    zone_speed_halved=zone_speed_halved(combat, next_actor),
+                ),
             },
             *self._turn_start_events(
                 instance, combat, next_view, rng,
@@ -1608,9 +1658,9 @@ class CombatResolutionMixin(
             *self._turn_start_aura_damage_events(instance, combat, actor),
             # 先"这个生物带着什么"（光环、持续效果），再"场上有什么"（区域）。
             *self._turn_start_persistent_events(instance, combat, actor, rng),
-            *zone_settlement_events(
-                self, instance, combat, "holder_turn_start", rng=rng,
-                holder_id=str(actor["actor_id"]), boundary=boundary,
+            *zone_turn_start_events(
+                self, instance, combat, str(actor["actor_id"]), rng=rng,
+                boundary=boundary,
             ),
         ]
 

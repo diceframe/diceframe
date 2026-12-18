@@ -13,7 +13,7 @@ from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
 from ..items.activation_spells import spell_reach
 from ..items.charges import charges_of
-from .primitives import slot_available, CombatIntentError
+from .primitives import designated_unaffected, slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
 from .environment import wall_cover_row
 from .obscurement import actor_light_tier
@@ -455,6 +455,20 @@ class CombatValidationSpellsMixin:
         target_ids: list[str] = [
             str(item or "") for item in target_values if str(item or "")
         ]
+        # 施放时指定"不受影响"的生物（Spirit Guardians）走自己的一列，不与
+        # `target_ids` 混用：后者是"打谁/选谁"，而这里选的是"放过谁"。只有
+        # 数据显式声明 `designates_unaffected` 的区域法术才收这个键。
+        unaffected = designated_unaffected(intent)
+        if unaffected and not effect.get("designates_unaffected"):
+            raise CombatIntentError(
+                "this spell does not designate unaffected creatures"
+            )
+        if effect.get("designates_unaffected") and target_ids:
+            raise CombatIntentError(
+                "designate unaffected creatures with unaffected_ids, not target_ids"
+            )
+        for unaffected_id in unaffected:
+            self._actor_view(instance, combat, unaffected_id)
         # 免槽行让法术"可以施放"，不等于学会了它（Armor of Shadows 的 Mage
         # Armor 只能免费放，且自限挂在**支付这次施法的**免槽行上，不挂在共用
         # 的法术效果上）。

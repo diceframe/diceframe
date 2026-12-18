@@ -11,6 +11,21 @@ ALIGNMENTS = frozenset({
     "lawful_neutral", "neutral", "chaotic_neutral",
     "lawful_evil", "neutral_evil", "chaotic_evil",
 })
+DAMAGE_TYPES = frozenset({
+    "bludgeoning", "slashing", "piercing", "acid", "cold", "fire", "lightning",
+    "thunder", "poison", "psychic", "force", "necrotic", "radiant",
+})
+
+
+def alignment_ethics(alignment: str) -> str:
+    """The ethical axis of an alignment id: ``good``, ``neutral`` or ``evil``.
+
+    Unknown or missing alignments read as ``neutral`` -- the character builder
+    already defaults an unset alignment to ``neutral``.
+    """
+
+    tail = str(alignment or "").rsplit("_", 1)[-1]
+    return tail if tail in {"good", "neutral", "evil"} else "neutral"
 
 
 def ability_modifier(score: int) -> int:

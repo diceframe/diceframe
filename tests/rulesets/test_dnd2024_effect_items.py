@@ -429,13 +429,20 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "mark_duration_hours": "mark", "mark_retarget_range": "mark",
         "mark_find_skills": "mark",
         "target_scope": "scope",
-        "level": "zone", "radius_ft": "zone", "magical": "zone",
+        # S0-SP fill：`level` 有两个归宿——遮蔽区归一进 `zone`（改名 obscurement），
+        # 结算区的遮蔽等级随 `area` 载荷原样保留，所以两边都要认。
+        "level": ("zone", "area"), "radius_ft": "zone", "magical": "zone",
         "darkness": "zone",
         "shape": "area", "size_ft": "area", "settlements": "area",
         "origin_mode": "area",
         # 地面的价格是区域自己的事实（它随区域到期而消失），所以归宿是 area
         # 载荷，不是某个 item：它不产生事件，也就没有 item 可落。
         "difficult_terrain": "area",
+        # S0-SP zone_cells S3：锚定/移动与每回合去重都是区域自己的声明
+        # （`AREA_ORDER` 收进 `area` 载荷），与 level 同层。
+        "anchor": "area", "self_driven_ft": "area", "once_per_turn": "area",
+        # S0-SP zone_cells S5：光环的速度减半与“放过谁”同样是区域声明。
+        "speed_halved": "area", "designates_unaffected": "area",
         # 线的两个尺寸也由 `area` 载荷接住（`AREA_ORDER = AREA_GEOMETRY_KEYS +
         # settlements`）。漏了这两条，"线"的声明会在"每个键都要有归宿"这条
         # 硬指标上被判成无处安放——`lightning_bolt` 进来时才第一次暴露。
@@ -460,7 +467,8 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         return any("scope" in item for item in items)
     if where is None:
         return False
-    return any(where in item for item in items)
+    places = where if isinstance(where, tuple) else (where,)
+    return any(place in item for place in places for item in items)
 
 
 def test_an_area_spell_normalises_into_one_area_item() -> None:
@@ -673,7 +681,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
     assert set(EFFECT_FIELDS_V2) == {
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
-        "grant", "zone", "dispel", "revive", "area",
+        "grant", "zone", "dispel", "revive", "area", "end_concentration",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 

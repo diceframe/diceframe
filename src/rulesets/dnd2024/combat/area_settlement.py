@@ -32,8 +32,9 @@ from .effect_items import (
     render_effect,
 )
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
-from .primitives import combat_turn_slots
+from .primitives import combat_turn_slots, designated_unaffected
 from .spell_damage import damage_node_for
+from ..character.primitives import alignment_ethics
 
 #: 词汇在 `settlement_declarations`：目录装载只需要认得这些名字，不该因此
 #: 依赖整个结算引擎（那会把目录的小循环并进战斗主循环）。这里再导出一次，
@@ -106,6 +107,7 @@ def _damage_basis(
 
 def _settlement_source(
     zone: dict[str, Any], item: dict[str, Any], dc: int,
+    zone_id: str = "",
 ) -> EffectSource:
     """这次施放的名义：解除魔法、专注、重复豁免都认这组键。
 
@@ -143,6 +145,8 @@ def _settlement_source(
     slot_level = int(zone.get("slot_level") or 0)
     spell_level = int(zone.get("spell_level") or 0)
     caster = str(zone.get("caster_id") or "")
+    condition = item.get("condition")
+    bound = bool(zone_id) and isinstance(condition, Mapping) and condition.get("while_in_zone") is True
     return EffectSource(
         ref=spell_ref,
         order=ORDER_SPELL,
@@ -152,6 +156,8 @@ def _settlement_source(
         duration_text=duration_of(item, "target_turn_end"),
         save_dc=dc,
         concentration_owner=caster if zone.get("concentration") else "",
+        # S0-SP S5：Web 的 Restrained 只在网内成立；实例记下区域 id 供离区检查。
+        extra=(("zone_id", zone_id),) if bound else (),
     )
 
 
@@ -293,19 +299,32 @@ def zone_settlement_events(
             candidates = _candidates(combat, zone, trigger, holder_id, rule)
             if not candidates:
                 continue
+            # 声明了 `once_per_turn` 的区域（cloudkill / black_tentacles 原文：
+            # "A creature makes this save only once per turn"）把同一回合的
+            # 所有边界合并成一条账：一个生物在这个回合里无论先进入还是先
+            # 结束回合，都只结算一次。
+            per_turn = bool(zone.get("once_per_turn"))
+            ledger_key = "*" if per_turn else trigger
             subjects = [
                 actor_id
                 for actor_id in _subjects(zone, candidates, rule)
-                if not _settled_before(zone, actor_id, trigger, place)
-                and batch.claim(zone_id, actor_id, trigger, place.turn)
+                if not _settled_before(zone, actor_id, trigger, place, per_turn)
+                and batch.claim(zone_id, actor_id, ledger_key, place.turn)
             ]
             if not subjects:
                 continue
-            events.extend(
-                _settle_rule(engine, instance, combat, zone, rule, subjects, rng),
-            )
+            # 账本记在效应之前：一条结算可以结束区域自己的专注（sleet_storm
+            # 的失败豁免），reducer 随后删掉这个区域；记账若排在后面，同一批
+            # 里就会对一个已经不存在的区域报 "settled zone does not exist"。
+            # 账本只回答"这个边界已结算过"，排在它引起的效应之前并不改变语义。
             for actor_id in subjects:
                 events.append(_settled_event(zone_id, actor_id, trigger, place))
+            events.extend(
+                _settle_rule(
+                    engine, instance, combat, zone, rule, subjects, rng,
+                    zone_id=zone_id,
+                ),
+            )
     return events
 
 
@@ -414,20 +433,26 @@ def _subjects(
     subject = str(rule.get("subject") or "all")
     if subject == "others":
         caster = str(zone.get("caster_id") or "")
-        return [actor for actor in candidates if actor != caster]
-    if subject == "chosen":
+        kept = [actor for actor in candidates if actor != caster]
+    elif subject == "chosen":
         # "of your choice"：客户端报的就是被选中者，与候选者求交——报一个
         # 区域外的人不会因此被法术影响。
         picked = {str(item) for item in chosen or []}
-        return [actor for actor in candidates if actor in picked]
-    if subject == "designated":
+        kept = [actor for actor in candidates if actor in picked]
+    elif subject == "designated":
         target = str(zone.get("target_id") or "")
-        return [actor for actor in candidates if actor == target]
-    return list(candidates)
+        kept = [actor for actor in candidates if actor == target]
+    else:
+        kept = list(candidates)
+    excluded = {str(item) for item in zone.get("unaffected") or []}
+    if not excluded:
+        return kept
+    return [actor for actor in kept if actor not in excluded]
 
 
 def _settled_before(
     zone: dict[str, Any], actor_id: str, boundary: str, place: SettlementBoundary,
+    once_per_turn: bool = False,
 ) -> bool:
     """Whether this creature already settled this boundary on this turn.
 
@@ -436,12 +461,18 @@ def _settled_before(
     honoured for the round it names and takes over as soon as a boundary record
     exists for that creature (an old round number cannot name a turn, so reading
     it as one would block the second turn of the same round).
+
+    ``once_per_turn`` switches the question from "this boundary" to "any
+    boundary of this zone on this turn": the declaration that carries it says
+    the creature saves at most once per turn whatever brought it in.
     """
 
     log = zone.get("settled_boundaries")
     if isinstance(log, dict):
         per_actor = log.get(actor_id)
         if isinstance(per_actor, dict) and per_actor:
+            if once_per_turn:
+                return place.turn in per_actor.values()
             return per_actor.get(boundary) == place.turn
     settled = zone.get("settled")
     if not isinstance(settled, dict):
@@ -484,7 +515,7 @@ class RolledDamage:
 def _settle_rule(
     engine: Any, instance: Any, combat: dict[str, Any], zone: dict[str, Any],
     rule: dict[str, Any], subjects: list[str], rng: Any,
-    cast: SettlementCast | None = None,
+    cast: SettlementCast | None = None, zone_id: str = "",
 ) -> list[dict[str, Any]]:
     """One settlement rule, against everyone it lands on at this moment.
 
@@ -568,8 +599,9 @@ def _settle_rule(
             # 推挤排在条件之前，是渲染器的顺序（施法侧也是这个顺序）。
             events.extend(render_effect(
                 item, target_id=actor_id, source_actor_id=caster,
-                source=_settlement_source(zone, item, dc),
+                source=_settlement_source(zone, item, dc, zone_id),
                 direction=_push_direction(combat, item, actor_id, caster),
+                concentrating=bool(target.get("concentration")),
             ))
     return events
 
@@ -589,12 +621,68 @@ def _careful_targets(plan: Any) -> frozenset[str]:
     return frozenset(str(item) for item in chosen)
 
 
+def zone_bound_exit_events(
+    engine: Any, instance: Any, combat: dict[str, Any],
+    combat_after: Mapping[str, Any], actor_ids: list[str],
+) -> list[dict[str, Any]]:
+    """End conditions that only hold while their bearer stays in the zone.
+
+    A condition rendered with ``while_in_zone`` carries the id of the zone that
+    applied it (Web: "while in the webs"); leaving that zone, or the zone moving
+    away, ends it with the same ``condition.removed`` an escape emits.  Conditions
+    without a ``zone_id`` (Entangle, Black Tentacles) are not touched.
+    """
+
+    zones = combat_after.get("zones") or {}
+    events: list[dict[str, Any]] = []
+    for actor_id in actor_ids:
+        conditions = (
+            engine._actor_view(instance, combat, actor_id).get("conditions") or {}
+        )
+        for condition_id, meta in sorted(conditions.items()):
+            if not isinstance(meta, Mapping):
+                continue
+            zone_id = str(meta.get("zone_id") or "")
+            zone = zones.get(zone_id) if zone_id else None
+            if isinstance(zone, Mapping) and not zone_contains(
+                combat_after, zone, actor_id,
+            ):
+                events.append({
+                    "type": "condition.removed", "target_id": actor_id,
+                    "condition": str(condition_id), "reason": "left_zone",
+                })
+    return events
+
+
+def zone_expiry_ends_concentration(
+    zone: Mapping[str, Any], zone_reason: str, events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """A concentration zone that ends also ends the caster's Concentration.
+
+    Expiry removes the zone; the spell is over, so the caster no longer maintains
+    it and the reducer's cascade ends the conditions it applied.
+    """
+
+    caster_id = str(zone.get("caster_id") or "")
+    if not zone.get("concentration") or not caster_id:
+        return []
+    if any(
+        isinstance(event, Mapping)
+        and event.get("type") == "dnd2024.concentration.ended"
+        and str(event.get("actor_id") or "") == caster_id
+        for event in events
+    ):
+        return []
+    return [{"type": "dnd2024.concentration.ended", "actor_id": caster_id,
+             "reason": f"zone_{zone_reason}"}]
+
+
 def entered_zone_events(
     engine: Any, instance: Any, combat: dict[str, Any], actor_id: str, *,
     distance: int, target_cell: dict[str, int] | None, rng: Any,
     staging: SettlementStaging | None = None,
 ) -> list[dict[str, Any]]:
-    """Zones this move walks into, settled at the moment of entry.
+    """Zones this move walks into or out of, on the same transition preview.
 
     Entry is a *transition*, so it needs both sides: where the actor was and
     where the move puts them.  The preview is a shallow copy carrying only the
@@ -623,12 +711,214 @@ def entered_zone_events(
         and zone_contains(preview, zone, actor_id)
         and not zone_contains(combat, zone, actor_id)
     ]
+    events = zone_bound_exit_events(engine, instance, combat, preview, [actor_id])
     if not entered:
-        return []
-    return zone_settlement_events(
+        return events
+    events.extend(zone_settlement_events(
         engine, instance, preview, "enter", rng=rng,
         holder_id=actor_id, zone_ids=entered, staging=staging,
-    )
+    ))
+    return events
+
+
+def zone_turn_start_events(
+    engine: Any, instance: Any, combat: dict[str, Any], actor_id: str, *,
+    rng: Any, boundary: SettlementBoundary | None = None,
+    staging: SettlementStaging | None = None,
+) -> list[dict[str, Any]]:
+    """A turn begins: self-driven zones drift, then holder-turn-start rules settle.
+
+    The drift runs first and everything after it reads the moved geometry.
+    A sphere that moves into a creature's space settles that creature at once
+    (its ``enter`` rule); a holder-turn-start rule of the same zone then sees
+    the zone where it now is, not where it was.
+
+    ``combat`` is never mutated: the moved zones live in a preview handed to
+    the settlement pass, while the authoritative state changes only when the
+    reducer applies the ``zone.moved`` events.  Moving does not refresh the
+    zone's deadlines -- only its origin changes, as ``zone.moved`` always meant.
+    """
+
+    if not isinstance(combat, dict):
+        return []
+    batch = staging if staging is not None else SettlementStaging()
+    place = boundary if boundary is not None else SettlementBoundary.of_combat(combat)
+    zones = combat.get("zones") or {}
+    events: list[dict[str, Any]] = []
+    moved: dict[str, dict[str, Any]] = {}
+    for zone_id, zone in sorted(zones.items()):
+        if not isinstance(zone, dict):
+            continue
+        if str(zone.get("anchor") or "fixed") != "self_driven":
+            continue
+        if str(zone.get("caster_id") or "") != str(actor_id):
+            continue
+        feet = int(zone.get("self_driven_ft") or 0)
+        if feet <= 0:
+            continue
+        shifted = _drift_origin(combat, zone, str(actor_id), feet)
+        if shifted is None:
+            continue
+        moved_zone = {**zone, **shifted}
+        moved[zone_id] = moved_zone
+        events.append({
+            "type": "dnd2024.zone.moved", "zone_id": zone_id, **shifted,
+        })
+    preview = combat
+    if moved:
+        preview = {**combat, "zones": {**zones, **moved}}
+        for zone_id, zone in sorted(moved.items()):
+            before = set(zone_members(combat, zones[zone_id]))
+            after = set(zone_members(preview, zone))
+            events.extend(zone_bound_exit_events(
+                engine, instance, combat, preview, sorted(before - after)))
+            for target_id in sorted(after - before):
+                events.extend(zone_settlement_events(
+                    engine, instance, preview, "enter", rng=rng,
+                    holder_id=target_id, zone_ids=[zone_id],
+                    boundary=place, staging=batch,
+                ))
+    events.extend(zone_settlement_events(
+        engine, instance, preview, "holder_turn_start", rng=rng,
+        holder_id=str(actor_id), boundary=place, staging=batch,
+    ))
+    return events
+
+
+def _drift_origin(
+    combat: Mapping[str, Any], zone: Mapping[str, Any], caster_id: str, feet: int,
+) -> dict[str, Any] | None:
+    """Where a self-driven zone sits after one step away from its caster.
+
+    The two projections answer "away" in their own coordinates.  On a board the
+    origin steps along the sign of (origin - caster centre) once per
+    ``cell_size`` of declared movement (10 ft = 2 cells); in theater the single
+    coordinate moves +/- feet, choosing + when origin and caster coincide (the
+    same convention `spatial.position_delta` uses for a push from the same
+    spot).  Walls and occupied cells do not stop a fog: the rule says the
+    sphere moves, not that it is pushed.
+    """
+
+    if spatial.is_grid(combat):
+        point = zone.get("origin_point")
+        if (
+            not isinstance(point, Mapping)
+            or point.get("x") is None or point.get("y") is None
+        ):
+            return None
+        board = combat.get("board") or {}
+        if not isinstance(board, Mapping) or "cell_size" not in board:
+            raise spatial.SpatialError("INVALID_BOARD", "grid combat has no board")
+        cell = int(board["cell_size"])
+        if cell <= 0:
+            raise spatial.SpatialError(
+                "INVALID_BOARD", "board.cell_size must be positive",
+            )
+        caster = spatial.anchor_point(spatial.position_of(combat, str(caster_id)))
+        dx = float(point["x"]) - float(caster["x"])
+        dy = float(point["y"]) - float(caster["y"])
+        sx = (dx > 0) - (dx < 0)
+        sy = (dy > 0) - (dy < 0)
+        if sx == 0 and sy == 0:
+            sx = 1
+        steps = max(1, int(feet) // cell)
+        return {"origin_point": {
+            "x": float(point["x"]) + sx * steps,
+            "y": float(point["y"]) + sy * steps,
+        }}
+    origin = int(zone.get("origin", 0) or 0)
+    positions = combat.get("positions") or {}
+    caster_position = int(positions.get(str(caster_id), 0) or 0)
+    direction = 1 if origin >= caster_position else -1
+    return {"origin": origin + direction * int(feet)}
+
+
+def following_zone_events(
+    engine: Any, instance: Any, combat: dict[str, Any], actor_id: str, *,
+    distance: int, target_cell: dict[str, int] | None, rng: Any,
+    staging: SettlementStaging | None = None,
+) -> list[dict[str, Any]]:
+    """Zones anchored to their caster follow a move, then settle who they cover.
+
+    ``follows_caster`` (Spirit Guardians' Emanation) is the aura that moves
+    with its caster.  A move of the caster writes the new origin as a normal
+    ``zone.moved`` event and, on a preview of the moved board, settles ``enter``
+    for every creature the moved zone now covers and did not before -- the
+    rulebook's "whenever the Emanation enters a creature's space".  Time and
+    duration are untouched: moving only changes the origin, as ``zone.moved``
+    always meant.
+
+    Only the mover's own zones follow; a zone whose caster is someone else
+    keeps the origin that caster's last move gave it.
+    """
+
+    if not isinstance(combat, dict):
+        return []
+    zones = combat.get("zones") or {}
+    following = [
+        (zone_id, zone)
+        for zone_id, zone in sorted(zones.items())
+        if isinstance(zone, dict)
+        and str(zone.get("anchor") or "fixed") == "follows_caster"
+        and str(zone.get("caster_id") or "") == str(actor_id)
+    ]
+    if not following:
+        return []
+    grid = spatial.is_grid(combat)
+    if grid:
+        if target_cell is None:
+            return []
+        positions = dict(combat.get("spatial_position") or {})
+        current = spatial.position_of(combat, actor_id)
+        moved_position = {
+            "x": int(target_cell["x"]), "y": int(target_cell["y"]),
+            "footprint": dict(current.get("footprint") or {"w": 1, "h": 1}),
+        }
+        positions[actor_id] = moved_position
+        moved_combat = {**combat, "spatial_position": positions}
+        point = spatial.anchor_point(moved_position)
+        shifted: dict[str, Any] = {
+            "origin_point": {"x": float(point["x"]), "y": float(point["y"])},
+        }
+    else:
+        positions = dict(combat.get("positions") or {})
+        moved_position_int = int(positions.get(actor_id, 0) or 0) + int(distance)
+        positions[actor_id] = moved_position_int
+        moved_combat = {**combat, "positions": positions}
+        shifted = {"origin": moved_position_int}
+    events: list[dict[str, Any]] = []
+    moved_zones: dict[str, dict[str, Any]] = {}
+    for zone_id, zone in following:
+        if grid:
+            current_origin = zone.get("origin_point")
+            same = (
+                isinstance(current_origin, Mapping)
+                and float(current_origin.get("x", -1)) == shifted["origin_point"]["x"]
+                and float(current_origin.get("y", -1)) == shifted["origin_point"]["y"]
+            )
+        else:
+            same = int(zone.get("origin", 0) or 0) == shifted["origin"]
+        if same:
+            continue
+        moved_zones[zone_id] = {**zone, **shifted}
+        events.append({
+            "type": "dnd2024.zone.moved", "zone_id": zone_id, **shifted,
+        })
+    if not moved_zones:
+        return []
+    preview = {**moved_combat, "zones": {**zones, **moved_zones}}
+    batch = staging if staging is not None else SettlementStaging()
+    for zone_id, zone in sorted(moved_zones.items()):
+        before = set(zone_members(combat, zones[zone_id]))
+        after = set(zone_members(preview, zone))
+        events.extend(zone_bound_exit_events(
+            engine, instance, combat, preview, sorted(before - after)))
+        for target_id in sorted(after - before):
+            events.extend(zone_settlement_events(
+                engine, instance, preview, "enter", rng=rng,
+                holder_id=target_id, zone_ids=[zone_id], staging=batch,
+            ))
+    return events
 
 
 def move_entry_events(
@@ -662,27 +952,38 @@ def move_entry_events(
     actor_id = str(event.get("actor_id") or "")
     if not actor_id or not isinstance(combat, dict):
         return []
+    batch = staging if staging is not None else SettlementStaging()
     if spatial.is_grid(combat):
         cell = event.get("target_cell")
         if not isinstance(cell, dict):
             cell = spatial.forced_target_cell(combat, actor_id, event)
         if not isinstance(cell, dict):
             return []
-        return entered_zone_events(
+        events = entered_zone_events(
             engine, instance, combat, actor_id, distance=0,
-            target_cell=cell, rng=rng, staging=staging,
+            target_cell=cell, rng=rng, staging=batch,
         )
-    return entered_zone_events(
+        events.extend(following_zone_events(
+            engine, instance, combat, actor_id, distance=0,
+            target_cell=cell, rng=rng, staging=batch,
+        ))
+        return events
+    distance = spatial.position_delta(combat, event)
+    events = entered_zone_events(
         engine, instance, combat, actor_id,
-        distance=spatial.position_delta(combat, event),
-        target_cell=None, rng=rng, staging=staging,
+        distance=distance, target_cell=None, rng=rng, staging=batch,
     )
+    events.extend(following_zone_events(
+        engine, instance, combat, actor_id, distance=distance,
+        target_cell=None, rng=rng, staging=batch,
+    ))
+    return events
 
 
 def settle_area_on_create(
     engine: Any, instance: Any, combat: dict[str, Any], area: dict[str, Any], *,
     rng: Any, settlements: Any, chosen: Any = None,
-    cast: SettlementCast | None = None,
+    cast: SettlementCast | None = None, zone_id: str = "",
 ) -> list[dict[str, Any]]:
     """An instantaneous area: one settlement, at cast, and no instance.
 
@@ -700,11 +1001,16 @@ def settle_area_on_create(
     if not any(str(rule.get("at")) == "on_create" for rule in rules):
         return []
     candidates = _candidates(combat, area, "on_create", "")
+    place = SettlementBoundary.of_combat(combat)
     events: list[dict[str, Any]] = []
     for rule in rules:
         if str(rule.get("at")) != "on_create":
             continue
         subjects = _subjects(area, candidates, rule, chosen)
+        if zone_id:
+            # 落地就结算也进账本：once_per_turn 的区域在施法回合内被移出再移回不得重复结算。
+            for actor_id in subjects:
+                events.append(_settled_event(zone_id, actor_id, "on_create", place))
         events.extend(
             _settle_rule(engine, instance, combat, area, rule, subjects, rng, cast),
         )
@@ -760,10 +1066,22 @@ def area_from_intent(
                     "a grid area needs area_origin or an anchor on the board",
                 )
             area["origin_point"] = point
+        if str(area["shape"]) == "emanation":
+            # 2024 Emanation 从源生物底座边缘向外延伸 size_ft（spatial 的
+            # `origin_footprint` 分支）：不写这块底座，圆盘会从底座中心量起，
+            # 斜向的边角格会少算。源生物是谁与原点同源（`_anchor_actor`）。
+            anchor_id = _anchor_actor(actor_id, target_ids, area)
+            footprint = spatial.position_of(combat, anchor_id).get("footprint")
+            if isinstance(footprint, Mapping):
+                area["origin_footprint"] = dict(footprint)
         area["projection"] = GRID_PROJECTION
     else:
         anchor = _anchor_actor(actor_id, target_ids, area)
         area["origin"] = int((combat.get("positions") or {}).get(anchor, 0) or 0)
+    if effect.get("designates_unaffected"):
+        # 施放时点名的"放过谁"跟着区域走：on_create 结算与之后每一次 enter /
+        # holder_turn_end 读的是同一份名单，否则只会在施放那一下放过他们。
+        area["unaffected"] = designated_unaffected(payload)
     return area
 
 
@@ -896,11 +1214,14 @@ def cast_area_events(
     # 先让区域出现，再让它结算：同一次施放里"墙立起来了"在因果上先于"墙烧了
     # 谁"。两条路的载荷互不依赖（`settle_area_on_create` 读的是 `area`，不读
     # zones），所以顺序没有副作用，只影响读日志的人。
+    zone_id = ""
     if forms_a_zone(effect):
-        events.append(engine._obscuring_zone_event(
+        zone_event = engine._obscuring_zone_event(
             instance, combat, payload, effect, actor_id, spell=spell,
             target_ids=picked, area=area, **zone_kwargs,
-        ))
+        )
+        zone_id = str(zone_event.get("zone_id") or "")
+        events.append(zone_event)
     if any(str(rule.get("at")) == "on_create"
            for rule in settlements if isinstance(rule, dict)):
         # "出现时结算"不等于"只结算这一次"。`wall_of_fire` 在墙出现的一瞬烧
@@ -913,6 +1234,7 @@ def cast_area_events(
                 intent=payload if isinstance(payload, dict) else {},
                 plan=zone_kwargs.get("plan"),
             ),
+            zone_id=zone_id,
         ))
     return events
 
@@ -930,6 +1252,11 @@ def apply_area_fields(payload: dict[str, Any], area: dict[str, Any]) -> None:
     # 事件流里带一个 `wall_side: null`，那会让"这一侧"看起来是被裁定过的。
     if area.get("wall_side"):
         payload["wall_side"] = area["wall_side"]
+    # Emanation 的源底座：不随事件落盘，区域一入库就退回"从中心量"的圆盘，
+    # 同一块光环在施放当刻与之后查询会盖住不同的格子。
+    footprint = area.get("origin_footprint")
+    if isinstance(footprint, Mapping):
+        payload["origin_footprint"] = dict(footprint)
     for key in ("origin_point", "origin"):
         if key in area:
             payload[key] = area[key]
@@ -986,8 +1313,15 @@ def _roll_damage_node(
             "type": "dnd2024.metamagic.rerolled",
             "actor_id": basis.caster_id, **empowered,
         })
+    damage_type = str(payload.get("type") or "force")
+    by_alignment = payload.get("type_by_alignment")
+    if isinstance(by_alignment, Mapping):
+        # 类型随施法者的道德阵营（Spirit Guardians）：good / neutral → radiant，
+        # evil → necrotic。对齐值缺失或未知时按 neutral 读，与建卡缺省一致。
+        ethics = alignment_ethics(str(basis.caster.get("alignment") or "neutral"))
+        damage_type = str(by_alignment.get(ethics) or by_alignment.get("neutral") or "force")
     return RolledDamage(
-        damage_type=str(payload.get("type") or "force"),
+        damage_type=damage_type,
         half_on_success=bool(payload.get("half_on_success")),
         amount=damage, rolls=rolls, overchannel=overchannel,
     )
@@ -1125,6 +1459,19 @@ def zone_created_event(
         "caster_id": actor_id,
         # Terrain expires with the zone; only declared zones carry the key.
         **({"difficult_terrain": True} if effect.get("difficult_terrain") else {}),
+        # S0-SP zone_cells S3：区域自身的锚定/移动/去重声明。只在数据写了时
+        # 才进事件（旧法术的事件形状逐字不变）；reducer 给缺省值。
+        **({"anchor": str(effect["anchor"])} if effect.get("anchor") else {}),
+        **({
+            "self_driven_ft": int(effect["self_driven_ft"])
+        } if effect.get("self_driven_ft") is not None else {}),
+        **({"once_per_turn": True} if effect.get("once_per_turn") else {}),
+        # S0-SP zone_cells S5（spirit_guardians）：区域内的他人速度减半，以及
+        # 施放时点名不受影响的名单（空名单不落键，旧事件形状不变）。
+        **({"speed_halved": True} if effect.get("speed_halved") else {}),
+        **({
+            "unaffected": list(area["unaffected"])
+        } if area and area.get("unaffected") else {}),
         "concentration": bool(effect.get("concentration")),
         "slot_level": slot_level,
         "expires_at_round": expires_at_round,

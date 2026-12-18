@@ -99,7 +99,6 @@
     "beacon_of_hope": "direct_fill",
     "befuddlement": "control",
     "bestow_curse": "direct_fill",
-    "black_tentacles": "zone",
     "blade_barrier": "zone",
     "blink": "movement",
     "call_lightning": "zone",
@@ -107,7 +106,6 @@
     "chain_lightning": "area_geometry",
     "clairvoyance": "narrative",
     "clone": "life",
-    "cloudkill": "zone",
     "command": "control",
     "commune": "narrative",
     "commune_with_nature": "narrative",
@@ -157,7 +155,6 @@
     "enhance_ability": "ability_check",
     "enlarge_reduce": "movement",
     "ensnaring_strike": "direct_fill",
-    "entangle": "area_geometry",
     "enthrall": "control",
     "etherealness": "movement",
     "eyebite": "direct_fill",
@@ -210,7 +207,6 @@
     "illusory_script": "narrative",
     "imprisonment": "control",
     "incendiary_cloud": "area_geometry",
-    "insect_plague": "zone",
     "instant_summons": "narrative",
     "irresistible_dance": "control",
     "jump": "movement",
@@ -287,14 +283,12 @@
     "silence": "zone",
     "silent_image": "narrative",
     "simulacrum": "summon",
-    "sleet_storm": "area_geometry",
     "slow": "movement",
     "speak_with_animals": "narrative",
     "speak_with_dead": "narrative",
     "speak_with_plants": "narrative",
     "spider_climb": "movement",
     "spike_growth": "zone",
-    "spirit_guardians": "zone",
     "spiritual_weapon": "zone",
     "stone_shape": "narrative",
     "storm_of_vengeance": "zone",
@@ -326,7 +320,6 @@
     "warding_bond": "direct_fill",
     "water_breathing": "narrative",
     "water_walk": "narrative",
-    "web": "zone",
     "weird": "control",
     "wind_walk": "movement",
     "wind_wall": "zone",
@@ -355,10 +348,6 @@
     ],
     "ensnaring_strike": [
       "condition_gate",
-      "escape_check"
-    ],
-    "entangle": [
-      "zone_cells",
       "escape_check"
     ],
     "etherealness": [
@@ -417,9 +406,6 @@
     "seeming": [
       "attack_sources"
     ],
-    "sleet_storm": [
-      "zone_cells"
-    ],
     "spiritual_weapon": [
       "movable_summons"
     ],
@@ -435,10 +421,6 @@
     ],
     "vitriolic_sphere": [
       "two_stage"
-    ],
-    "web": [
-      "zone_cells",
-      "escape_check"
     ]
   }
 }

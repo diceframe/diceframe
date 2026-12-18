@@ -1233,6 +1233,13 @@ class CombatCheckWindowsMixin:
 
         settlement = deepcopy(decision.get("settlement") or {})
         code = str(decision["window_code"])
+        escape_condition = (
+            str(settlement.get("condition") or "")
+            if str(settlement.get("kind") or "") == "escape" else ""
+        )
+        if escape_condition:
+            check["condition"] = escape_condition
+            check["source_actor_id"] = str(settlement.get("source_actor_id") or "")
         events.append(check)
         if spent and not check.get("success") and code in {
             "peerless_skill_check", "tactical_mind",
@@ -1282,6 +1289,14 @@ class CombatCheckWindowsMixin:
                 source_actor_id=str(decision["actor_id"]),
                 source=EffectSource(order=ORDER_HIDE),
             ))
+        if escape_condition and check.get("success"):
+            # Escape 的后果与直通路径一致：成功的挣脱移除该条件。窗口只改变
+            # 检定掷骰的结局，不改变成功之后发生什么事。
+            events.append({
+                "type": "condition.removed",
+                "target_id": str(decision["actor_id"]),
+                "condition": escape_condition,
+            })
         return events
 
     def _check_total(self, check: dict[str, Any], natural: int) -> int:

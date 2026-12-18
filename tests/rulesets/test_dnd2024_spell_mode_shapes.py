@@ -82,7 +82,12 @@ def test_every_vocabulary_key_is_part_of_at_least_one_mode() -> None:
     """
 
     covered = set().union(*(shape.keys for shape in SPELL_MODE_SHAPES.values()))
-    assert SPELL_EFFECT_KEYS - covered == {"push"}
+    # `end_concentration` is the same kind of gap for a different reason: it is
+    # authored only inside an area settlement's `effect_items` (Sleet Storm),
+    # never as a top-level spell field, so no mode shape claims it. Naming it
+    # here keeps the guard honest: a top-level use would have to come back and
+    # explain which mode owns it.
+    assert SPELL_EFFECT_KEYS - covered == {"push", "end_concentration"}
 
 
 def test_every_shipped_spell_fits_the_shape_of_its_own_mode() -> None:
