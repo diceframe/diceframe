@@ -675,6 +675,17 @@ def test_a24_plan_target_is_part_of_plan_identity() -> None:
     _expect_invalid(wb.CharacterPlan, creation)
 
 
+def test_legacy_fixture_character_has_no_profile_and_marks_legacy_roll() -> None:
+    fixture = _load("build_legacy_unverified.json")
+    request = wb.SheetRequest.model_validate({"character": fixture["character"]})
+    canonical = request.character["ruleset_character"]
+    assert "profile" not in canonical
+    assert canonical["build"]["ability_method"] == "rolled"
+    draft = fixture["evaluate_request"]["draft"]
+    assert draft["ability_roll"] == {"mode": "unverified", "source": "legacy"}
+    assert "persona" not in draft
+
+
 def test_commit_and_sheet_models_accept_valid_shapes() -> None:
     plan_id = _load("build_mage_l1.json")["plan_response"]["result"]["plan_id"]
     sheet = _fighter_sheet()
