@@ -3026,4 +3026,9 @@ pluginWorkspaceSubtitle: 'Erweitere DiceFrame um Funktionen und Laufzeitdienste;
   unsavedLeaveTitle: 'Ungespeicherte Einstellungen',
   unsavedLeaveContent: 'Deine Änderungen an Modell- und Spracheinstellungen sind noch nicht gespeichert. Trotzdem verlassen?',
   leaveWithoutSaving: 'Verwerfen & verlassen',
+  bookOfShadowsTitle: 'Schattenbuch',
+  bookOfShadowsHint: 'Am Ende einer kurzen oder langen Rast kannst du drei Zaubertricks und zwei Ritualzauber der Stufe 1 aus beliebigen Klassenlisten wählen; solange du das Buch bei dir trägst, bleiben sie vorbereitet. Ohne Auswahl bleibt das aktuelle Buch erhalten.',
+  bookOfShadowsCantrips: 'Zaubertricks ({chosen} / {total})',
+  bookOfShadowsRituals: 'Rituale der Stufe 1 ({chosen} / {total})',
+  bookOfShadowsPartial: 'Das Buch wird erst neu beschworen, wenn beide Auswahlen vollständig sind; eine teilweise Auswahl wird nicht gesendet.',
 } as const

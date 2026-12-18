@@ -22,6 +22,9 @@ from src.rulesets.dnd2024.spells.feat_spells import concentration_holder, restor
 from src.rulesets.dnd2024.spells.font_of_magic import clear_font_slots
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
+from .book_of_shadows import (
+    apply_conjure, plan_conjure, plan_rest_conjure, rest_book_of_shadows_options,
+)
 from .rituals import (
     RestError as RestError,
     RestingRitualsMixin,
@@ -275,6 +278,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         fiendish_resilience: str | None = None,
         hunter_options: dict[str, Any] | None = None,
         prepared_spells: dict[str, list[str]] | None = None,
+        book_of_shadows: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if free_cast:
             # Spell Mastery 的研究只发生在长休；短休给这个参数不是"没效果"，
@@ -311,6 +315,8 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
             self.parse_prepared_spells(character, prepared_request, "short_rest")
             if prepared_request is not None else None
         )
+        # 影之书的咒唤同样先校验再落账：非法选择不能留下已恢复的 HP 与槽位。
+        book_plan = plan_rest_conjure(character, self.bundle, book_of_shadows, payload)
         events: list[dict[str, Any]] = []
         rolls = hit_die_rolls or {}
         if not isinstance(rolls, dict):
@@ -350,6 +356,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         events.extend(self._apply_hunter_options(character, hunter_plan))
         if prepared_change:
             events.extend(self._apply_prepared_spells(character, prepared_change))
+        events.extend(apply_conjure(character, book_plan))
         events.extend(self._apply_fiendish_resilience(character, fiendish_choice))
         events.extend(self._reset_relentless_rage_dc(character))
         events.extend(self._apply_attunement(character, payload, attunement))
@@ -369,6 +376,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         fiendish_resilience: str | None = None,
         hunter_options: dict[str, Any] | None = None,
         wild_shape_forms: dict[str, Any] | None = None,
+        book_of_shadows: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         character = self.sync_resources(payload)
         self._require_conscious(character, "long_rest")
@@ -401,6 +409,9 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
             wild_shape_forms if wild_shape_forms is not None
             else payload.get("wild_shape_forms"),
         )
+        # 影之书在长休结束时也可以重唤（SRD p74 "at the end of a Short or
+        # Long Rest"）；同短休，先算计划再落账。
+        book_plan = plan_rest_conjure(character, self.bundle, book_of_shadows, payload)
         events: list[dict[str, Any]] = []
         events.extend(self._apply_hunter_options(character, hunter_plan))
         if form_plan is not None:
@@ -444,6 +455,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         events.extend(self._apply_land_terrain(character, terrain_plan))
         if prepared_spells:
             events.extend(self._apply_prepared_spells(character, prepared_spells))
+        events.extend(apply_conjure(character, book_plan))
         events.extend(self._apply_fiendish_resilience(character, fiendish_choice))
         events.extend(self._reset_relentless_rage_dc(character))
         # 长休作用域的特性使用计数只在这里清零：短休、战斗结束、回合结束、
@@ -527,8 +539,10 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         A character with neither gets two empty fields rather than an error, so
         a fighter's rest panel simply shows nothing extra.
 
-        This is a Long-Rest projection by construction: a Short Rest takes no
-        terrain and no study, and the Short Rest entry point rejects both.
+        Most fields are Long-Rest-only by construction: a Short Rest takes no
+        terrain and no study, and the Short Rest entry point rejects both.  The
+        short-rest recovery budgets and the Book of Shadows conjuring belong to
+        either rest, so the panel still reads every rest from this one table.
         """
 
         payload: dict[str, Any] = character if isinstance(character, Mapping) else {}
@@ -558,6 +572,9 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
             # 「这一觉能拿回什么槽」再去猜一份自己的表。
             "short_recovery": self._recovery_projection(payload),
             "hunter_options": self._hunter_option_projection(payload),
+            "book_of_shadows": rest_book_of_shadows_options(
+                payload, self.bundle, resolver,
+            ),
         }
 
     def _hunter_option_projection(
@@ -776,6 +793,10 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
             return
         probe = deepcopy(character)
         self._plan_land_terrain(probe, terrain)
+
+    def validate_book_of_shadows(self, character: dict[str, Any], request: Any) -> None:
+        """Validate a rest-time book conjuring without touching live state."""
+        plan_conjure(character, self.bundle, request)
 
     # ------------------------------------------------------------------
     # free-cast slots

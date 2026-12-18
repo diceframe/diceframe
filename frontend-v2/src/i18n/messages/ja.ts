@@ -3029,4 +3029,9 @@ pluginWorkspaceSubtitle: 'DiceFrame の機能とランタイムを拡張しま�
   unsavedLeaveTitle: '未保存の設定があります',
   unsavedLeaveContent: 'モデルや音声の設定変更が保存されていません。このまま移動しますか？',
   leaveWithoutSaving: '保存せず移動',
+  bookOfShadowsTitle: '影の書',
+  bookOfShadowsHint: '短休または長休の終わりに、任意のクラスの呪文リストから初級呪文3つと1レベル儀式呪文2つを選べます。書を所持している間、それらは準備済みとして扱われます。選ばなければ現在の影の書を保ちます。',
+  bookOfShadowsCantrips: '初級呪文（{chosen} / {total}）',
+  bookOfShadowsRituals: '1レベル儀式（{chosen} / {total}）',
+  bookOfShadowsPartial: '両方の枠が埋まるまで影の書は再召喚されません。一部だけ選んだ状態は送信されません。',
 } as const

@@ -251,6 +251,8 @@ export interface RestSubmissionOptions {
   freeCast?: Record<string, string>
   /** resource_id -> what to take back; Short Rest only. */
   recovery?: Record<string, { slots?: Record<string, number>; points?: number }>
+  /** Pact of the Tome: only sent once both pools are full. */
+  bookOfShadows?: { cantrips: string[]; rituals: string[] }
 }
 
 export function resolveLiveCharacterRest(
@@ -280,6 +282,11 @@ export function resolveLiveCharacterRest(
   // 而是一次没有意义的写入——不发它。
   const recovery = options?.recovery || {}
   if (Object.keys(recovery).length) body.recovery = recovery
+  // 影之书只整份提交：部分选择不算一次咒唤，调用方已挡在前面，这里再守一次。
+  const book = options?.bookOfShadows
+  if (book?.cantrips.length && book.rituals.length) {
+    body.book_of_shadows = { cantrips: book.cantrips, rituals: book.rituals }
+  }
   return api<RulesetRestResponse>(
     `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/rest`,
     { method: 'POST', body: JSON.stringify(body) },

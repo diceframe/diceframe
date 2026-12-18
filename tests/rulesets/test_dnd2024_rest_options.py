@@ -104,6 +104,8 @@ def test_a_character_without_rest_choices_gets_empty_fields(
         "land_terrain": None, "free_cast": [], "short_recovery": [],
         # Hunter 的两组选项也在这张表里；没有该子职的坐骑/战士得到空列表。
         "hunter_options": [],
+        # 书之魔契的影之书也只对持有该祈唤的魔契师下发；战士得到 null。
+        "book_of_shadows": None,
     }
 
 

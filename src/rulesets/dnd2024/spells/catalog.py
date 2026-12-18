@@ -31,6 +31,25 @@ def _spell_id(spell_ref: str) -> str:
     return value[len(prefix):] if value.startswith(prefix) else ""
 
 
+def known_spell_refs(bundle: LoadedRulesetBundle) -> frozenset[str]:
+    """Every spell ref the catalog declares, memoised on the content snapshot.
+
+    A reader that only asks "does this ref name a spell?" must not have to build
+    the whole validated catalog (or import a projection that would close an
+    import cycle), so the ref set is its own derived value.
+    """
+
+    def build() -> frozenset[str]:
+        raw = bundle.get("spell_catalog", "srd_spells") or {}
+        return frozenset(
+            f"spell:{row['id']}"
+            for row in raw.get("spells") or ()
+            if isinstance(row, dict) and row.get("id")
+        )
+
+    return bundle.derived("dnd2024.spell_catalog.known_refs", build)
+
+
 @dataclass(frozen=True, slots=True)
 class Dnd2024SpellCatalog:
     content_version: str

@@ -3747,4 +3747,9 @@ export const en = {
   fieldSubmit: 'Use action',
   fieldHostileNeedsEncounter: 'This action targets a hostile creature. It becomes available after an encounter and initiative.',
   fieldOpenEncounter: 'Open encounter setup',
+  bookOfShadowsTitle: 'Book of Shadows',
+  bookOfShadowsHint: 'At the end of a Short or Long Rest you may choose three cantrips and two level 1 ritual spells from any class list; they stay prepared while the book is with you. Leave them unselected to keep the current book.',
+  bookOfShadowsCantrips: 'Cantrips ({chosen} / {total})',
+  bookOfShadowsRituals: 'Level 1 rituals ({chosen} / {total})',
+  bookOfShadowsPartial: 'Both picks must be full before the book is re-conjured; a partial choice is not submitted.',
 } as const
