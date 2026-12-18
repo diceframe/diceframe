@@ -429,7 +429,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "mark_duration_hours": "mark", "mark_retarget_range": "mark",
         "mark_find_skills": "mark",
         "target_scope": "scope",
-        "level": "zone", "radius_ft": "zone", "magical": "zone",
+        # S0-SP fill：`level` 有两个归宿——遮蔽区归一进 `zone`（改名 obscurement），
+        # 结算区的遮蔽等级随 `area` 载荷原样保留，所以两边都要认。
+        "level": ("zone", "area"), "radius_ft": "zone", "magical": "zone",
         "darkness": "zone",
         "shape": "area", "size_ft": "area", "settlements": "area",
         "origin_mode": "area",
@@ -460,7 +462,8 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         return any("scope" in item for item in items)
     if where is None:
         return False
-    return any(where in item for item in items)
+    places = where if isinstance(where, tuple) else (where,)
+    return any(place in item for place in places for item in items)
 
 
 def test_an_area_spell_normalises_into_one_area_item() -> None:
