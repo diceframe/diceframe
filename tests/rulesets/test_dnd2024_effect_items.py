@@ -441,6 +441,8 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # S0-SP zone_cells S3：锚定/移动与每回合去重都是区域自己的声明
         # （`AREA_ORDER` 收进 `area` 载荷），与 level 同层。
         "anchor": "area", "self_driven_ft": "area", "once_per_turn": "area",
+        # S0-SP zone_cells S5：光环的速度减半与“放过谁”同样是区域声明。
+        "speed_halved": "area", "designates_unaffected": "area",
         # 线的两个尺寸也由 `area` 载荷接住（`AREA_ORDER = AREA_GEOMETRY_KEYS +
         # settlements`）。漏了这两条，"线"的声明会在"每个键都要有归宿"这条
         # 硬指标上被判成无处安放——`lightning_bolt` 进来时才第一次暴露。

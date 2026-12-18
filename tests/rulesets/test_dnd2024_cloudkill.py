@@ -369,7 +369,7 @@ def test_the_loader_accepts_a_valid_self_driven_once_per_turn_area() -> None:
 
 
 @pytest.mark.parametrize("extra, match", [
-    ({"anchor": "follows_caster"}, "anchor is invalid"),
+    ({"anchor": "move_action"}, "anchor is invalid"),
     ({"anchor": "self_driven"}, "needs a positive self_driven_ft"),
     ({"anchor": "self_driven", "self_driven_ft": 0}, "needs a positive self_driven_ft"),
     ({"anchor": "self_driven", "self_driven_ft": True}, "needs a positive self_driven_ft"),
