@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat.item_cast import item_caster_view
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
@@ -149,6 +150,27 @@ def test_fixed_attack_bonus_replaces_the_casters_spell_attack_bonus() -> None:
     assert attack["kind"] == "spell_attack"
     assert attack["modifier"] == 5
     assert attack["modifier_source"] == "item"
+
+
+def test_an_area_cast_settles_with_the_fixed_dc() -> None:
+    """区域路径共享 ``cast_fixed``：区域豁免的 DC 不是施法者自己的。"""
+
+    runtime, instance = _party()
+    combat = _in_combat(runtime, instance)
+    state = ruleset_runtime.state(instance)["combat"]
+    events = combat._spell_events(
+        instance, state,
+        {"actor_id": "player:gm", "spell_ref": "spell:thunderwave",
+         "slot_level": 1, "target_ids": []},
+        SequenceRng([1, 1, 1]), pay_cost=False, cast_fixed={"save_dc": 13},
+    )
+
+    saves = [
+        event for event in events
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "saving_throw"
+    ]
+    assert saves and all(event["target"] == 13 for event in saves)
 
 
 def test_item_caster_view_does_not_stack_caster_numbers_or_innate_sorcery() -> None:

@@ -793,7 +793,7 @@ class CombatSpellResolutionMixin:
             events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
                 target_ids=target_ids, spell_ref=spell_ref, slot_level=slot_level,
-                plan=metamagic_plan,
+                plan=metamagic_plan, caster=actor if cast_fixed else None,
             ))
             # 区域分支在这里就 return，走不到下面那段收尾：Overchannel 的记账
             # 必须自己带上，否则"取满生效、使用次数没涨、自伤没掷"。
