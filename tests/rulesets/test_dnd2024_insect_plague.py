@@ -180,11 +180,14 @@ def test_the_declaration_says_what_the_spell_text_says() -> None:
     # SRD "Concentration, up to 10 minutes" = 100 rounds (the catalog row is
     # authoritative; a 10-round value would end the swarm after one minute).
     assert effect["duration_rounds"] == 100
+    # SRD: "A creature makes this save only once per turn."
+    assert effect["once_per_turn"] is True
     assert effect["upcast_damage"] == "1d10"
     _, items = normalize_spell_effect(effect)
     area = next(item["area"] for item in items if "area" in item)
     assert area["level"] == "lightly"
     assert area["difficult_terrain"] is True
+    assert area["once_per_turn"] is True
     rules = {rule["at"]: rule for rule in effect["settlements"]}
     assert set(rules) == {"on_create", "enter", "holder_turn_end"}
     for rule in rules.values():
@@ -271,6 +274,41 @@ def test_walking_into_the_swarm_settles_the_entering_creature() -> None:
     settled = _of(events, "dnd2024.zone.settled", boundary="enter")
     assert [event["actor_id"] for event in settled] == [SECOND]
     assert _hit(events) == [(SECOND, 4, "piercing", 4)]
+
+
+def test_the_cast_settles_and_books_the_on_create_boundary() -> None:
+    _, instance, cast_events = _combat()
+    assert _hit(cast_events) == [(GOBLIN, 4, "piercing", 4)]
+    settled = _of(cast_events, "dnd2024.zone.settled", boundary="on_create")
+    assert [event["actor_id"] for event in settled] == [GOBLIN]
+    _, zone = _zone(instance)
+    assert zone["settled_boundaries"][GOBLIN]["on_create"]
+
+
+def test_entering_then_ending_the_turn_inside_settles_only_once() -> None:
+    engine, instance, cast_events = _combat(goblin_cells=(OUTSIDE_CELL,))
+    assert not _of(cast_events, "dnd2024.zone.settled")
+    assert _hit(cast_events) == []
+
+    _set_turn(engine, instance, GOBLIN)
+    state = ruleset_runtime.state(instance)
+    moved = engine.resolve_intent(instance, {
+        "intent_id": "walk-in", "type": "move", "submitted_by": "gm",
+        "actor_id": GOBLIN,
+        "target_cell": {"x": INSIDE_CELL[0], "y": INSIDE_CELL[1]},
+        "expected_version": state["version"],
+    }, SequenceRng([1] * 100))
+    assert moved["ok"] is True, moved
+    assert engine.apply_batch(instance, moved["event_batch"])["applied"] is True
+    walk = moved["event_batch"]["events"]
+    assert _of(walk, "dnd2024.zone.settled", boundary="enter")
+    assert _hit(walk) == [(GOBLIN, 4, "piercing", 4)]
+
+    _, ended = _end_turn(engine, instance)
+    # It ends its turn inside the swarm, but it already saved this turn.
+    assert not _of(ended, "dnd2024.zone.settled", boundary="holder_turn_end")
+    assert not _of(ended, "check.resolved", kind="saving_throw")
+    assert _hit(ended) == []
 
 
 # --- load-time refusal -------------------------------------------------------

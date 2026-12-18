@@ -226,7 +226,7 @@ def test_web_declaration_matches_the_spell_text() -> None:
         assert rule["effect_items"] == [{
             "condition": {
                 "code": "restrained", "escape_dc": "spell",
-                "escape_checks": ["str"],
+                "escape_checks": ["str"], "while_in_zone": True,
             },
             "lifetime": {"duration": "concentration"},
         }]
@@ -339,7 +339,8 @@ def test_web_restrains_at_turn_start_and_sets_the_ground() -> None:
     assert applied[GOBLIN]["escape_dc"] == SAVE_DC
     assert applied[GOBLIN]["escape_checks"] == ["str"]
     assert applied[GOBLIN]["concentration_owner"] == MIRA
-    assert zone_id
+    # "as long as it remains in the webs"：实例记住是哪片网锁住它。
+    assert applied[GOBLIN]["zone_id"] == zone_id
 
 
 def test_web_restrains_a_creature_walking_in() -> None:
@@ -364,6 +365,105 @@ def test_web_restrains_a_creature_walking_in() -> None:
     assert set(applied) == {SECOND}
     assert applied[SECOND]["escape_dc"] == SAVE_DC
     assert applied[SECOND]["escape_checks"] == ["str"]
+
+
+def _shove(engine, instance, *, actor_id: str, target_id: str, rolls: list[int]):
+    state = ruleset_runtime.state(instance)
+    return engine.resolve_intent(instance, {
+        "intent_id": f"shove:{actor_id}:{state['version']}", "type": "attack",
+        "submitted_by": "gm", "actor_id": actor_id, "target_id": target_id,
+        "weapon_ref": "unarmed_strike", "unarmed_option": "shove",
+        "shove_effect": "push", "expected_version": state["version"],
+    }, SequenceRng(list(rolls)))
+
+
+def test_leaving_the_web_ends_the_restraint() -> None:
+    """SRD: Restrained "as long as it remains in the webs" -- a shove out ends it."""
+
+    # Mira stands at (11,10), inside the cube on the far side of the goblin at
+    # (10,10), so the shove pushes it west out of the webs.
+    engine, instance, _ = _combat(
+        "spell:web", level=2, goblin_cells=((10, 10),),
+        caster_cell=(11, 10),
+    )
+    _reach_turn_start(engine, instance, GOBLIN, rolls=[1] * 50)
+    combat = ruleset_runtime.state(instance)["combat"]
+    assert "restrained" in engine._actor_view(instance, combat, GOBLIN)["conditions"]
+
+    # Round 2: Mira saves against the webs she stands in and shoves the goblin.
+    mira_turn = _reach_turn_start(engine, instance, MIRA, rolls=[20] * 50)
+    assert not _restrained(mira_turn), "Mira saved on her turn start"
+
+    shoved = _shove(
+        engine, instance, actor_id=MIRA, target_id=GOBLIN, rolls=[15, 1],
+    )
+    assert shoved["ok"] is True, shoved
+    assert engine.apply_batch(instance, shoved["event_batch"])["applied"] is True
+    events = shoved["event_batch"]["events"]
+    moved = _of(events, "dnd2024.position.changed", actor_id=GOBLIN)
+    assert moved and moved[0]["forced"] is True
+    after_state = ruleset_runtime.state(instance)
+    assert after_state["combat"]["spatial_position"][GOBLIN]["x"] == 9
+    removed = _of(events, "condition.removed", target_id=GOBLIN)
+    assert [row["condition"] for row in removed] == ["restrained"]
+    assert removed[0]["reason"] == "left_zone"
+    after = engine._actor_view(
+        instance, after_state["combat"], GOBLIN,
+    )
+    assert "restrained" not in after["conditions"]
+
+
+def test_leaving_an_entangle_area_keeps_the_restraint() -> None:
+    """Entangle is not "while in the area": the condition outlives the creature
+    being shoved out, so the exit cleanup must not touch it."""
+
+    engine, instance, events = _combat(
+        "spell:entangle", level=1, goblin_cells=((10, 10),),
+        caster_cell=(11, 10),
+    )
+    assert set(_restrained(events)) == {GOBLIN}
+    _reach_turn_start(engine, instance, GOBLIN, rolls=[20] * 50)
+    _reach_turn_start(engine, instance, MIRA, rolls=[20] * 50)
+
+    shoved = _shove(
+        engine, instance, actor_id=MIRA, target_id=GOBLIN, rolls=[15, 1],
+    )
+    assert shoved["ok"] is True, shoved
+    assert engine.apply_batch(instance, shoved["event_batch"])["applied"] is True
+    events = shoved["event_batch"]["events"]
+    moved = _of(events, "dnd2024.position.changed", actor_id=GOBLIN)
+    assert moved and moved[0]["forced"] is True
+    after_state = ruleset_runtime.state(instance)
+    assert after_state["combat"]["spatial_position"][GOBLIN]["x"] == 9
+    assert not _of(events, "condition.removed", target_id=GOBLIN)
+    after = engine._actor_view(
+        instance, ruleset_runtime.state(instance)["combat"], GOBLIN,
+    )
+    assert "restrained" in after["conditions"]
+
+
+def test_expiring_the_web_ends_concentration_and_frees_the_restrained() -> None:
+    engine, instance, _ = _combat("spell:web", level=2)
+    _reach_turn_start(engine, instance, GOBLIN, rolls=[1] * 50)
+    _, zone = _zone(instance)
+    combat = ruleset_runtime.state(instance)["combat"]
+    assert "restrained" in engine._actor_view(instance, combat, GOBLIN)["conditions"]
+
+    # Pull the deadline to now: the next intent boundary ends the zone.
+    zone["expires_at_round"] = int(combat.get("round", 1) or 1)
+    _, ended = _end_turn(engine, instance)
+    assert _of(ended, "dnd2024.zone.removed", reason="expired")
+    concentration = _of(ended, "dnd2024.concentration.ended", actor_id=MIRA)
+    assert len(concentration) == 1
+    assert concentration[0]["reason"] == "zone_expired"
+
+    state = ruleset_runtime.state(instance)
+    assert state["combat"]["zones"] == {}
+    assert "restrained" not in engine._actor_view(
+        instance, state["combat"], GOBLIN,
+    )["conditions"]
+    mira = state["party"]["companions"]["mira"]["ruleset_character"]
+    assert mira["spellcasting"]["class"]["concentration"] is None
 
 
 # --- Black Tentacles: damage + restrained, no half on a success --------------
@@ -438,3 +538,37 @@ def test_escape_dc_spell_without_a_source_dc_is_refused_at_render() -> None:
             _condition_item({"code": "restrained", "escape_dc": "spell"}),
             target_id=GOBLIN, source_actor_id=MIRA, source=source,
         )
+
+
+@pytest.mark.parametrize("value", [1, "yes", None])
+def test_while_in_zone_must_be_a_boolean(value) -> None:
+    with pytest.raises(CombatIntentError, match="while_in_zone must be a boolean"):
+        validate_effect_item(
+            _condition_item({"code": "restrained", "while_in_zone": value}),
+            "spell:test",
+        )
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_while_in_zone_accepts_a_boolean(value: bool) -> None:
+    validate_effect_item(
+        _condition_item({"code": "restrained", "while_in_zone": value}),
+        "spell:test",
+    )
+
+
+def test_a_zone_bound_condition_carries_the_zone_id_of_its_source() -> None:
+    source = EffectSource(
+        ref="spell:web", order=ORDER_SPELL, save_dc=SAVE_DC,
+        extra=(("zone_id", "zone:web"),),
+    )
+    events = render_effect(
+        _condition_item({
+            "code": "restrained", "escape_dc": "spell", "while_in_zone": True,
+        }),
+        target_id=GOBLIN, source_actor_id=MIRA, source=source,
+    )
+    applied = next(
+        event for event in events if event["type"] == "condition.applied"
+    )
+    assert applied["zone_id"] == "zone:web"

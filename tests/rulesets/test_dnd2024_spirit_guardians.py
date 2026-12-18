@@ -386,6 +386,36 @@ def test_entering_then_ending_the_turn_settles_only_once() -> None:
     assert _hit(ended) == []
 
 
+def test_the_cast_settles_and_books_the_on_create_boundary() -> None:
+    _, instance, cast_events = _combat()
+    assert _hit(cast_events) == [(GOBLIN, 3, "radiant", 3)]
+    settled = _of(cast_events, "dnd2024.zone.settled", boundary="on_create")
+    assert [event["actor_id"] for event in settled] == [GOBLIN]
+    _, zone = _zone(instance)
+    assert zone["settled_boundaries"][GOBLIN]["on_create"]
+
+
+def test_reentering_the_emanation_in_the_same_turn_settles_only_once() -> None:
+    """Moving away and back is still one turn: the on_create save owns it."""
+
+    engine, instance, cast_events = _combat(goblin_cells=(INSIDE_CELL,))
+    assert _hit(cast_events) == [(GOBLIN, 3, "radiant", 3)]
+
+    away = _move(engine, instance, actor_id=MIRA, target_cell={"x": 4, "y": 10})
+    assert away["ok"] is True, away
+    assert engine.apply_batch(instance, away["event_batch"])["applied"] is True
+    assert not _hit(away["event_batch"]["events"])
+
+    back = _move(engine, instance, actor_id=MIRA, target_cell={"x": 6, "y": 10})
+    assert back["ok"] is True, back
+    assert engine.apply_batch(instance, back["event_batch"])["applied"] is True
+    events = back["event_batch"]["events"]
+    assert _of(events, "dnd2024.zone.moved")
+    assert not _of(events, "dnd2024.zone.settled", boundary="enter")
+    assert not _of(events, "check.resolved", kind="saving_throw")
+    assert _hit(events) == []
+
+
 # --- the emanation follows the caster ----------------------------------------
 
 
