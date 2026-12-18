@@ -18,19 +18,24 @@ from ..character.item_targets import (
     resolve_item_target_in,
     target_for_instance,
 )
+from ..items.composition import (
+    is_enchantment_layer,
+    resolve_item,
+    resolve_weapon_profile,
+)
 from .primitives import CombatIntentError
 
 
-def equipment_entries(actor: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """(base item_ref, addressed weapon_ref) pairs in equipment order.
+def equipment_details(actor: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Equipped instances in equipment order, keeping the layer/base pair.
 
     New actor views carry ``equipment_items``; hand-built or legacy views only
     carry ``equipment_refs`` and fall back to base refs without synthetic
-    instance ids.
+    instance ids (and without a base item).
     """
 
     items = actor.get("equipment_items")
-    entries: list[tuple[str, str]] = []
+    entries: list[dict[str, Any]] = []
     if isinstance(items, list) and items:
         for item in items:
             if not isinstance(item, dict):
@@ -38,15 +43,95 @@ def equipment_entries(actor: Mapping[str, Any]) -> list[tuple[str, str]]:
             base_ref = str(item.get("item_ref") or "")
             if not base_ref:
                 continue
-            entries.append((
-                base_ref,
-                target_for_instance(base_ref, item.get("instance_id")),
-            ))
+            entries.append({
+                "item_ref": base_ref,
+                "base_item_ref": str(item.get("base_item_ref") or ""),
+                "instance_id": item.get("instance_id"),
+                "weapon_ref": target_for_instance(base_ref, item.get("instance_id")),
+            })
         return entries
     for raw in actor.get("equipment_refs") or []:
         ref = str(raw)
-        entries.append((ref.split("@", 1)[0], ref))
+        entries.append({
+            "item_ref": ref.split("@", 1)[0],
+            "base_item_ref": "",
+            "instance_id": ref.split("@", 1)[1] if "@" in ref else None,
+            "weapon_ref": ref,
+        })
     return entries
+
+
+def equipment_entries(actor: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """(base item_ref, addressed weapon_ref) pairs in equipment order."""
+
+    return [
+        (str(entry["item_ref"]), str(entry["weapon_ref"]))
+        for entry in equipment_details(actor)
+    ]
+
+
+def equipped_base_ref(actor: Mapping[str, Any], ref: str) -> str:
+    """The ``base_item_ref`` an equipped weapon ref names, or ``""``.
+
+    An addressed target matches its own instance; a bare ref matches the one
+    equipped instance of that item ref and falls back to any instance's base
+    when several share the ref (they can only share it with different bases,
+    in which case the caller should have addressed the instance).
+    """
+
+    raw = str(ref or "")
+    base, _, instance = raw.partition("@")
+    items = actor.get("equipment_items")
+    if not isinstance(items, list):
+        return ""
+    fallback = ""
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        if str(item.get("item_ref") or "") != base:
+            continue
+        base_item = str(item.get("base_item_ref") or "")
+        if not base_item:
+            continue
+        if instance and str(item.get("instance_id") or "") == instance:
+            return base_item
+        if not instance:
+            fallback = fallback or base_item
+    return fallback
+
+
+def weapon_profile_inputs(
+    actor: Mapping[str, Any], bundle: Any, weapons: Mapping[str, Any],
+) -> list[tuple[str, str, Any, str, Mapping[str, Any], str]]:
+    """Equipped weapon instances as (ref, item_ref, instance_id, id, profile, name).
+
+    A generic enchantment layer borrows its base weapon's profile and the
+    composite display name; its own ref stays the instance identity so grips,
+    swaps and worn bonuses keep addressing the same item.
+    """
+
+    rows: list[tuple[str, str, Any, str, Mapping[str, Any], str]] = []
+    for detail in equipment_details(actor):
+        item_ref = str(detail["item_ref"])
+        weapon_ref = str(detail["weapon_ref"])
+        base_item_ref = detail.get("base_item_ref")
+        profile = resolve_weapon_profile(bundle, weapons, item_ref, base_item_ref)
+        if not isinstance(profile, Mapping):
+            continue
+        item_id = item_definition_id(item_ref)
+        definition = bundle.get("item", item_id) or {}
+        if is_enchantment_layer(definition):
+            resolved = resolve_item(bundle, item_ref, base_item_ref) or {}
+            weapon_id = item_definition_id(resolved.get("base_item_ref")) or item_id
+            name = str(resolved.get("name") or "")
+        else:
+            weapon_id = item_id
+            name = str(definition.get("name") or "")
+        rows.append((
+            weapon_ref, item_ref, detail.get("instance_id"), weapon_id, profile,
+            name or str(profile.get("name") or weapon_id),
+        ))
+    return rows
 
 
 def default_hands(
@@ -67,10 +152,14 @@ def default_hands(
     two_handed: str = ""
     one_handed: list[str] = []
     shields: list[str] = []
-    for base_ref, ref in equipment_entries(actor):
+    for detail in equipment_details(actor):
+        base_ref = str(detail["item_ref"])
+        ref = str(detail["weapon_ref"])
         weapon_id = item_definition_id(base_ref)
-        weapon = catalog.weapons.get(weapon_id)
-        if isinstance(weapon, dict):
+        weapon = resolve_weapon_profile(
+            bundle, catalog.weapons, base_ref, detail.get("base_item_ref"),
+        )
+        if isinstance(weapon, Mapping):
             if weapon.get("two_handed") and not hand_exception(actor, weapon):
                 two_handed = two_handed or ref
             else:

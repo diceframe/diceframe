@@ -590,22 +590,28 @@ def two_handed_weapon_refs(
     """
 
     refs: set[str] = set()
-    candidates: list[str] = []
+    candidates: list[tuple[str, str]] = []
     for entry in actor.get("equipment_items") or []:
         if not isinstance(entry, Mapping):
             continue
         base = str(entry.get("item_ref") or "")
         if not base:
             continue
-        candidates.append(base)
+        base_item = str(entry.get("base_item_ref") or "")
+        candidates.append((base, base_item))
         instance_id = str(entry.get("instance_id") or "")
         if instance_id:
-            candidates.append(f"{base}@{instance_id}")
+            candidates.append((f"{base}@{instance_id}", base_item))
     if not candidates:
-        candidates = [str(raw) for raw in actor.get("equipment_refs") or []]
-    for ref in candidates:
+        candidates = [
+            (str(raw), "") for raw in actor.get("equipment_refs") or []
+        ]
+    for ref, base_item_ref in candidates:
         base = ref.split("@", 1)[0]
         weapon = weapons.get(base.removeprefix("item:"))
+        if not isinstance(weapon, Mapping) and base_item_ref:
+            # 通用附魔层（Weapon +N）借基座武器的双手属性。
+            weapon = weapons.get(base_item_ref.removeprefix("item:"))
         if not isinstance(weapon, Mapping) or not weapon.get("two_handed"):
             continue
         exception = str(weapon.get("two_handed_exception") or "")

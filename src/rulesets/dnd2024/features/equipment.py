@@ -97,47 +97,69 @@ class Dnd2024EquipmentCatalog:
             weapons=deepcopy(dict(weapons)),
         )
 
-    def equipped_refs(self, character: Mapping[str, Any] | None) -> tuple[str, ...]:
-        """Base refs currently worn/wielded, in equipment order.
+    def equipped_entries(
+        self, character: Mapping[str, Any] | None,
+    ) -> tuple[tuple[str, str], ...]:
+        """(item_ref, base_item_ref) pairs currently worn/wielded, in order.
 
-        The per-instance projection ``equipment.items`` is the authority; its
-        base refs are de-duplicated for the eligibility checks (two daggers are
-        still "a weapon").  ``equipment.item_refs`` remains the compatibility
-        view for older readers and is only the fallback when a card predates
-        the projection.
+        The per-instance projection ``equipment.items`` is the authority; a
+        generic enchantment layer carries its base item on the instance so the
+        category/weapon lookups below can resolve it (``item_ref`` itself keeps
+        the instance's identity).  ``equipment.item_refs`` remains the
+        compatibility view for older readers and is the fallback when a card
+        predates the projection.
         """
 
         equipment = character.get("equipment") if isinstance(character, Mapping) else None
         equipment = equipment if isinstance(equipment, Mapping) else {}
         items = equipment.get("items")
         if isinstance(items, list):
-            refs: list[str] = []
-            seen: set[str] = set()
+            entries: list[tuple[str, str]] = []
+            seen: set[tuple[str, str]] = set()
             for item in items:
                 if not isinstance(item, Mapping):
                     continue
                 ref = str(item.get("item_ref") or "")
-                if ref and ref not in seen:
-                    seen.add(ref)
-                    refs.append(ref)
-            return tuple(refs)
+                if not ref:
+                    continue
+                pair = (ref, str(item.get("base_item_ref") or ""))
+                if pair not in seen:
+                    seen.add(pair)
+                    entries.append(pair)
+            return tuple(entries)
         legacy = equipment.get("item_refs")
         if not isinstance(legacy, list):
             return ()
-        return tuple(str(ref) for ref in legacy if str(ref))
+        return tuple((str(ref), "") for ref in legacy if str(ref))
+
+    def equipped_refs(self, character: Mapping[str, Any] | None) -> tuple[str, ...]:
+        """Base refs currently worn/wielded, de-duplicated, in equipment order."""
+
+        return tuple(dict.fromkeys(
+            ref for ref, _base in self.equipped_entries(character)
+        ))
+
+    def _weapon_for(self, ref: str, base_ref: str = "") -> Any:
+        weapon = self.weapons.get(canonical_item_id(ref))
+        if weapon is None and base_ref:
+            weapon = self.weapons.get(canonical_item_id(base_ref))
+        return weapon
 
     def item_type(self, ref: str) -> str:
         return str(self.item_types.get(canonical_item_id(ref), ""))
 
-    def armor_category(self, ref: str) -> str:
+    def armor_category(self, ref: str, base_ref: str = "") -> str:
         """The canonical ``light``/``medium``/``heavy`` category of one item."""
 
-        return str(self.armor_categories.get(canonical_item_id(ref), ""))
+        category = self.armor_categories.get(canonical_item_id(ref))
+        if category is None and base_ref:
+            category = self.armor_categories.get(canonical_item_id(base_ref))
+        return str(category or "")
 
-    def is_monk_weapon(self, ref: str) -> bool:
+    def is_monk_weapon(self, ref: str, base_ref: str = "") -> bool:
         """The SRD 5.2.1 Monk Weapon test for one equipped ref."""
 
-        weapon = self.weapons.get(canonical_item_id(ref))
+        weapon = self._weapon_for(ref, base_ref)
         return weapon_matches_kind(weapon, "simple_melee") or weapon_matches_kind(
             weapon, "martial_melee_light",
         )
@@ -149,10 +171,10 @@ class Dnd2024EquipmentCatalog:
 
         wanted = tuple(str(kind) for kind in kinds)
         covered: list[str] = []
-        for ref in self.equipped_refs(character):
+        for ref, base_ref in self.equipped_entries(character):
             if self.item_type(ref) != "weapon":
                 continue
-            weapon = self.weapons.get(canonical_item_id(ref))
+            weapon = self._weapon_for(ref, base_ref)
             if any(weapon_matches_kind(weapon, kind) for kind in wanted):
                 covered.append(ref)
         return tuple(covered)
@@ -162,14 +184,15 @@ class Dnd2024EquipmentCatalog:
     ) -> bool:
         """Whether the character's current equipment satisfies a declaration."""
 
-        refs = self.equipped_refs(character)
+        entries = self.equipped_entries(character)
+        refs = [ref for ref, _base in entries]
         types = [self.item_type(ref) for ref in refs]
         if requirement.unarmored and "armor" in types:
             return False
         if requirement.no_shield and "shield" in types:
             return False
         if requirement.no_heavy_armor and any(
-            self.armor_category(ref) == "heavy" for ref in refs
+            self.armor_category(ref, base) == "heavy" for ref, base in entries
         ):
             # Light / Medium / 无甲都保留收益；Shield 不参与这个判定。
             return False

@@ -126,6 +126,7 @@ def append_inventory_item(
     category: str = "",
     qty: int = 1,
     item_ref: str = "",
+    base_item_ref: str = "",
 ) -> None:
     """Append a new inventory row carrying its own instance identity.
 
@@ -138,6 +139,7 @@ def append_inventory_item(
 
     qty = max(1, int(qty or 1))
     item_ref = str(item_ref or "")
+    base_item_ref = str(base_item_ref or "")
     ensure_item_instance_ids(character_sheet)
     inventory = character_sheet.setdefault("inventory", [])
     new_item = {
@@ -151,6 +153,8 @@ def append_inventory_item(
         new_item["category"] = category
     if item_ref:
         new_item["item_ref"] = item_ref
+    if base_item_ref:
+        new_item["base_item_ref"] = base_item_ref
     inventory.append(new_item)
 
 
@@ -161,6 +165,7 @@ def add_owned_equipment_to_inventory(
     quality: str = "common",
     qty: int = 1,
     item_ref: str = "",
+    base_item_ref: str = "",
 ) -> None:
     """Record an equipment item as owned but not currently equipped.
 
@@ -176,6 +181,7 @@ def add_owned_equipment_to_inventory(
         category="equipment",
         qty=qty,
         item_ref=item_ref,
+        base_item_ref=base_item_ref,
     )
 
 
@@ -205,12 +211,14 @@ def grant_classified_item(
     category: str = "",
     qty: int = 1,
     item_ref: str = "",
+    base_item_ref: str = "",
 ) -> None:
     """Grant one already-classified item to a character sheet."""
     item_name = str(item_name or "").strip()
     if not item_name:
         return
     item_ref = str(item_ref or "")
+    base_item_ref = str(base_item_ref or "")
     if category == "equipment":
         # Obtaining equipment is not the same action as equipping it.  Keep
         # the item owned in the backpack; only an explicit WEAPON/equip action
@@ -218,6 +226,7 @@ def grant_classified_item(
         # from silently replacing the weapon currently in hand.
         add_owned_equipment_to_inventory(
             character_sheet, item_name, qty=qty, item_ref=item_ref,
+            base_item_ref=base_item_ref,
         )
     elif category in ("key_item", "quest", "clue", "credential", "artifact"):
         append_key_item(character_sheet, item_name, category=category)
@@ -228,10 +237,12 @@ def grant_classified_item(
     elif category == "pills":
         append_inventory_item(
             character_sheet, item_name, category="丹药", qty=qty, item_ref=item_ref,
+            base_item_ref=base_item_ref,
         )
     else:
         append_inventory_item(
             character_sheet, item_name, qty=qty, item_ref=item_ref,
+            base_item_ref=base_item_ref,
         )
 
 

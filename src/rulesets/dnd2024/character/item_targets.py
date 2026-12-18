@@ -20,6 +20,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
+from ..items.composition import normalize_base_item_ref
+
 logger = logging.getLogger("trpg")
 
 #: Item types that always project onto canonical equipment state.
@@ -137,6 +139,23 @@ def _row_ref(row: Mapping[str, Any]) -> str:
     return f"item:{item_key}" if item_key else ""
 
 
+def _row_base_ref(row: Mapping[str, Any]) -> str:
+    """The canonical base item ref an enchantment instance names, or ``""``."""
+
+    raw = str(row.get("base_item_ref") or "").strip()
+    if not raw or "@" in raw:
+        return ""
+    if not raw.startswith("item:"):
+        if ":" in raw:
+            return ""
+        raw = f"item:{raw}"
+    try:
+        base, _embedded = split_target(raw)
+    except ItemTargetError:
+        return ""
+    return base
+
+
 def _row_qty(row: Mapping[str, Any]) -> int:
     raw = row.get("qty", 1)
     if isinstance(raw, bool):
@@ -182,6 +201,7 @@ def owned_item_instances(
             instances.append({
                 "instance_id": str(row.get("instance_id") or ""),
                 "item_ref": item_ref,
+                "base_item_ref": _row_base_ref(row),
                 "qty": _row_qty(row),
                 "container": container,
             })
@@ -199,6 +219,7 @@ def owned_item_instances(
             instances.append({
                 "instance_id": instance_id,
                 "item_ref": item_ref,
+                "base_item_ref": normalize_base_item_ref(entry.get("base_item_ref")),
                 "qty": 1,
                 "container": "canonical",
             })
@@ -233,7 +254,7 @@ def canonical_equipment_items(canonical: Any) -> list[dict[str, Any]]:
             base = split_target(raw)[0]
         except ItemTargetError:
             continue
-        entries.append({"instance_id": None, "item_ref": base, "slot": ""})
+        entries.append({"instance_id": None, "item_ref": base, "slot": "", "base_item_ref": ""})
     return entries
 
 
@@ -682,11 +703,17 @@ def project_equipped_items(
         if instance_id in seen:
             raise ItemTargetError(f"duplicate equipped instance: {instance_id!r}")
         seen.add(instance_id)
-        items.append({
+        projected = {
             "instance_id": instance_id,
             "item_ref": item_ref,
             "slot": str(entry.get("slot") or ""),
-        })
+        }
+        # 通用附魔层的实例：基础物品身份是实例数据，不是定义字段，只在显式
+        # 携带且合法时才投影（普通物品的规范条目形状保持不变）。
+        base_item_ref = normalize_base_item_ref(entry.get("base_item_ref"))
+        if base_item_ref:
+            projected["base_item_ref"] = base_item_ref
+        items.append(projected)
     return items
 
 

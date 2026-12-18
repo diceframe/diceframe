@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "armor_of_acid_resistance",
+  "source_ref": "dmg-2024:treasure:armor-of-resistance:acid",
+  "srd_scope": "srd-5.2.1:p210:magic-item:11",
+  "automation_level": "deterministic",
+  "item_type": "armor",
+  "base_kind": "armor",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "worn": [
+    {
+      "mode": "resistance",
+      "damage_type": "acid"
+    }
+  ]
+}

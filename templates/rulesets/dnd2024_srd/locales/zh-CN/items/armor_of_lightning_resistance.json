@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "armor_of_lightning_resistance"
+  },
+  "fields": {
+    "name": "闪电抗性护甲"
+  }
+}

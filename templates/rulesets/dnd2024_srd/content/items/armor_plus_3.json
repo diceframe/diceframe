@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "armor_plus_3",
+  "source_ref": "dmg-2024:treasure:armor-plus-3",
+  "srd_scope": "srd-5.2.1:p210:magic-item:9",
+  "automation_level": "deterministic",
+  "item_type": "armor",
+  "base_kind": "armor",
+  "ac_bonus": 3,
+  "rarity": "legendary",
+  "requires_attunement": false
+}

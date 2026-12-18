@@ -8,7 +8,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from ..character.attunement import AttunementError, canonical_item_ref, inventory_ref_counts, owned_ref_counts
 from ..character.item_targets import item_definition_id
+from ..items.composition import resolve_weapon_profile
 from ..features.attack_declarations import light_extra_attack_source
+from .equipment_view import equipped_base_ref
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, STUNNING_STRIKE,
@@ -93,8 +95,22 @@ class CombatValidationAttackMixin:
         ):
             raise CombatIntentError("a shield in the other hand blocks two-handed use")
 
-    def _is_weapon_ref(self, ref: str) -> bool:
-        return item_definition_id(ref) in self.catalog.weapons
+    def _is_weapon_ref(
+        self, ref: str, actor: dict[str, Any] | None = None,
+    ) -> bool:
+        return self._weapon_profile(actor, ref) is not None
+
+    def _weapon_profile(self, actor: dict[str, Any] | None, ref: str) -> Any:
+        """The weapon profile a carried ref names (layers resolve to base)."""
+
+        if item_definition_id(ref) in self.catalog.weapons:
+            return self.catalog.weapons[item_definition_id(ref)]
+        base_item = equipped_base_ref(actor or {}, ref)
+        if not base_item:
+            return None
+        return resolve_weapon_profile(
+            self.bundle, self.catalog.weapons, ref, base_item,
+        )
 
     def _two_handed_refs(self, actor: dict[str, Any]) -> set[str]:
         """Carried refs whose weapon needs both hands (mounted exception aside)."""
@@ -150,7 +166,7 @@ class CombatValidationAttackMixin:
                     raise CombatIntentError("weapon to draw is not carried")
             if stow:
                 stow = resolve_swap_ref(stow)
-                if not self._is_weapon_ref(stow):
+                if not self._is_weapon_ref(stow, actor):
                     raise CombatIntentError(
                         "only a weapon can be stowed as part of an attack"
                     )
@@ -324,7 +340,7 @@ class CombatValidationAttackMixin:
                 raise CombatIntentError(
                     "the Dual Wielder extra attack needs the feat"
                 )
-            catalog_weapon = self.catalog.weapons.get(item_definition_id(ref)) or {}
+            catalog_weapon = self._weapon_profile(actor, ref) or {}
             if bool(catalog_weapon.get("ranged")) or bool(catalog_weapon.get("two_handed")):
                 raise CombatIntentError(
                     "a Dual Wielder's extra attack must use a melee weapon "
@@ -351,7 +367,7 @@ class CombatValidationAttackMixin:
             for used in record.get("weapon_refs") or []
             if item_definition_id(str(used)) != item_definition_id(ref)
             and bool(
-                (self.catalog.weapons.get(item_definition_id(str(used))) or {}).get("light")
+                (self._weapon_profile(actor, str(used)) or {}).get("light")
             )
         ]
         if not enabling:

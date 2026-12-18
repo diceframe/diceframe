@@ -185,6 +185,30 @@ def validate_worn_declaration(
         raise ItemActivationError(f"worn declares resistance and immunity for {both[0]}")
 
 
+def validate_enchantment_layer_declaration(item: Mapping[str, Any]) -> None:
+    """A generic enchantment layer names its base kind and no base-item fields.
+
+    Shape errors fail for every bundle: a layer whose ``item_type`` disagrees
+    with ``base_kind`` could never resolve, and a layer that restates base
+    stats would silently fight the merge in ``items.composition.resolve_item``.
+    """
+
+    if "base_kind" not in item:
+        return
+    from .composition import BASE_KINDS, BASE_OWNED_FIELDS
+
+    kind = item["base_kind"]
+    if not isinstance(kind, str) or kind not in BASE_KINDS:
+        raise ItemActivationError("base_kind must be armor or weapon")
+    if str(item.get("item_type") or "") != kind:
+        raise ItemActivationError("enchantment layer item_type must match base_kind")
+    forbidden = sorted(set(item) & BASE_OWNED_FIELDS)
+    if forbidden:
+        raise ItemActivationError(
+            f"enchantment layer must not declare base item field: {forbidden[0]}"
+        )
+
+
 def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
     """``item.ac_bonus`` 只对"本身有 AC 概念"的物品类型合法。
 
@@ -386,6 +410,7 @@ def validate_item_declarations(bundle: Any) -> None:
         validate_worn_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
+        validate_enchantment_layer_declaration(item)
         validate_srd_scope_declaration(item)
         validate_item_completeness(item, strict=strict)
         maximum = validate_charges_declaration(item)

@@ -11,10 +11,7 @@ from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
 from ..character.builder import ability_modifier
 from ..character.derivation import derive_armor_class
-from ..character.item_targets import (
-    canonical_equipment_items,
-    item_definition_id,
-)
+from ..character.item_targets import canonical_equipment_items
 from ..character.pact_weapon import (
     carried_pact_weapon_instance,
     carried_pact_weapon_ref,
@@ -45,7 +42,9 @@ from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
-from .equipment_view import declared_attack_profile, default_hands, equipment_entries
+from .equipment_view import (
+    declared_attack_profile, default_hands, weapon_profile_inputs,
+)
 from .primitives import (
     slot_available,
     world_minutes,
@@ -513,14 +512,15 @@ class CombatViewMixin:
         只会**低估**自己的 AC，绝不会让形态凭空变强（取高时更保守）。
         """
 
-        equipment = character.get("equipment")
-        refs = [
-            str(ref) for ref in (equipment or {}).get("item_refs") or []
-            if str(ref) not in merged_refs
+        # 装备实例条目保留通用附魔层的 base_item_ref；旧的 item_refs 回退见
+        # ``canonical_equipment_items``。
+        equipped = [
+            entry for entry in canonical_equipment_items(character)
+            if str(entry.get("item_ref") or "") not in merged_refs
         ]
         proficiencies = character.get("proficiencies") or {}
         return derive_armor_class(
-            character.get("abilities") or {}, refs, self.bundle,
+            character.get("abilities") or {}, equipped, self.bundle,
             armor_category_refs=proficiencies.get("armor_category_refs") or [],
         )
 
@@ -884,45 +884,40 @@ class CombatViewMixin:
         bonded = str(actor.get("pact_weapon_ref") or "")
         bonded_instance = str(actor.get("pact_weapon_instance") or "")
         result = []
-        for base_ref, ref in equipment_entries(actor):
-            weapon_id = item_definition_id(base_ref)
-            weapon = self.catalog.weapons.get(weapon_id)
-            if weapon:
-                item = self.bundle.get("item", weapon_id) or {}
-                instance_id = (
-                    ref.split("@", 1)[1] if "@" in ref else None
+        for ref, base_ref, instance_id, weapon_id, weapon, name in weapon_profile_inputs(
+            actor, self.bundle, self.catalog.weapons,
+        ):
+            profile = {
+                "weapon_ref": ref,
+                "item_ref": base_ref,
+                "instance_id": instance_id,
+                "id": weapon_id,
+                **deepcopy(weapon),
+                "name": name,
+            }
+            if base_ref in benefitting or ref in benefitting:
+                profile = martial_arts_profile(
+                    profile,
+                    damage_die=str(actor.get("martial_arts_die") or ""),
+                    ability_choice=actor.get("unarmed_ability_choice") or (),
                 )
+            is_bonded = (
+                bool(bonded_instance) and instance_id == bonded_instance
+            ) or (
+                not bonded_instance and not instance_id and bool(bonded)
+                and base_ref == bonded
+            )
+            if is_bonded:
+                # 契约刃：魅力**可以**替代力量/敏捷，不是必须。V1 与 Martial
+                # Arts 同一条口径——给出候选项，由 `attack_ability()` 取修正
+                # 值最高者；因为 Cha 不会比 Str/Dex 更差，这等价于"用魅力"，
+                # 却不需要在意图里加个开关，也不会让客户端传 modifier 进来。
                 profile = {
-                    "weapon_ref": ref,
-                    "item_ref": base_ref,
-                    "instance_id": instance_id,
-                    "id": weapon_id,
-                    **deepcopy(weapon),
-                    "name": str(item.get("name") or weapon.get("name") or weapon_id),
+                    **profile,
+                    "ability_choice": ["str", "dex", "cha"],
+                    "pact_weapon": True,
                 }
-                if base_ref in benefitting or ref in benefitting:
-                    profile = martial_arts_profile(
-                        profile,
-                        damage_die=str(actor.get("martial_arts_die") or ""),
-                        ability_choice=actor.get("unarmed_ability_choice") or (),
-                    )
-                is_bonded = (
-                    bool(bonded_instance) and instance_id == bonded_instance
-                ) or (
-                    not bonded_instance and not instance_id and bool(bonded)
-                    and base_ref == bonded
-                )
-                if is_bonded:
-                    # 契约刃：魅力**可以**替代力量/敏捷，不是必须。V1 与 Martial
-                    # Arts 同一条口径——给出候选项，由 `attack_ability()` 取修正
-                    # 值最高者；因为 Cha 不会比 Str/Dex 更差，这等价于"用魅力"，
-                    # 却不需要在意图里加个开关，也不会让客户端传 modifier 进来。
-                    profile = {
-                        **profile,
-                        "ability_choice": ["str", "dex", "cha"],
-                        "pact_weapon": True,
-                    }
-                result.append(profile)
+            result.append(profile)
         unarmed = self._unarmed_strike(actor)
         if unarmed is not None:
             result.append(unarmed)

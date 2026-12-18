@@ -6,6 +6,8 @@ import logging
 from typing import TYPE_CHECKING, Any, Mapping
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.character.item_targets import item_definition_id
+from src.rulesets.dnd2024.items.composition import resolve_weapon_profile
+from .equipment_view import equipped_base_ref
 from src.rulesets.dnd2024.features.attack_declarations import (
     cunning_strike_capacity,
     cunning_strike_options,
@@ -947,7 +949,10 @@ class CombatAvailabilityMixin:
             return []
         light_refs = [
             str(used) for used in record.get("weapon_refs") or []
-            if (self.catalog.weapons.get(item_definition_id(used)) or {}).get("light")
+            if bool((resolve_weapon_profile(
+                self.bundle, self.catalog.weapons, str(used),
+                equipped_base_ref(actor, str(used)),
+            ) or {}).get("light"))
         ]
         if not light_refs:
             return []

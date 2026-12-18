@@ -1589,8 +1589,8 @@ class Dnd2024CombatEngine(
             return False
         equipment = self.features.equipment
         return any(
-            equipment.armor_category(str(ref)) == "heavy"
-            for ref in equipment.equipped_refs(character)
+            equipment.armor_category(ref, base) == "heavy"
+            for ref, base in equipment.equipped_entries(character)
         )
     @staticmethod
     def _last_hostile_defeated(
