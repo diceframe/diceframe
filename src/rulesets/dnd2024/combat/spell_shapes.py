@@ -30,6 +30,7 @@ from enum import StrEnum
 from typing import Any
 
 from .effect_items import AREA_ORDER
+from .obscurement import OBSCUREMENT_LEVELS
 
 
 class Resolution(StrEnum):
@@ -332,3 +333,18 @@ def shape_of(effect: Mapping[str, Any]) -> ModeShape:
     """
     return SPELL_MODE_SHAPES[str(effect["mode"])]
 
+
+def area_obscurement_error(effect: Mapping[str, Any]) -> str | None:
+    """区域自带的遮蔽等级值域；``None`` 表示没有这项事实。
+
+    写错一个词在装载期不该通过：``obscurement_rank`` 对未知等级返回 0，
+    结算时那句话会静默变成"这团虫子不遮任何东西"。``none`` 是缺省的
+    等价物，不接受显式声明——它不改变任何答案，只会让数据看起来说过什么。
+    """
+
+    level = effect.get("level")
+    if level is None:
+        return None
+    if str(level) in OBSCUREMENT_LEVELS and str(level) != "none":
+        return None
+    return f"combat area obscurement level is invalid: {level}"

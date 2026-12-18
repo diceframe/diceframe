@@ -26,7 +26,7 @@ from .settlement_declarations import (
 from .spatial import WALL_SIDES
 from .spell_condition_refs import first_undeclared_spell_condition
 from .spell_scaling import spell_scaling_error
-from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
+from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_obscurement_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
 
@@ -625,11 +625,12 @@ class Dnd2024CombatCatalog:
         # 区域法术在施放路径上**不经过** `normalize_spell_effect`（area 分支在归一
         # 之前就 return），所以"未登记的键一律拒绝"这条纪律只能在这里守。不守的
         # 话，一个拼错的顶格键装载期通过、结算时被无视——正是 #905 的形态。
-        unknown = sorted(set(effect) - SPELL_EFFECT_KEYS)
-        if unknown:
+        if unknown := sorted(set(effect) - SPELL_EFFECT_KEYS):
             raise CombatCatalogError(
                 f"combat area effect has unknown field: {spell_id}: {unknown[0]}"
             )
+        if error := area_obscurement_error(effect):
+            raise CombatCatalogError(f"{error}: {spell_id}")
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
             raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")

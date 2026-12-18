@@ -735,20 +735,6 @@
         "saving_throw"
       ]
     },
-    "insect_plague": {
-      "level": 5,
-      "resolution": "save",
-      "fields": {
-        "damage": "4d10",
-        "damage_type": "piercing",
-        "save": "con",
-        "half_on_success": true,
-        "upcast_damage": "1d10"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "irresistible_dance": {
       "level": 6,
       "resolution": "save",

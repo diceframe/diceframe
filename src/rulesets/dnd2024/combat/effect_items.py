@@ -77,7 +77,9 @@ ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical", "darkness"})
 #: 一个答案），再加 `settlements`——它回答"谁、什么时候、挨什么"，不是几何。
 #: **有序元组是权威**：载荷的键序就是这里的顺序。用 frozenset 直接构造字典会让
 #: 键序随 `PYTHONHASHSEED` 变，而这个仓库把键序当契约（见 ENGINEERING_RULES）。
-AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain")
+#: S0-SP fill：区域的遮蔽等级与 `difficult_terrain` 同为场地事实，随 `area`
+#: 载荷一起归一（`obscuring_zone` 那边同一个字段归一成 `zone.obscurement`）。
+AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain", "level")
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
 REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
