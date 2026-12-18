@@ -176,7 +176,7 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     choice = parent.choice
     assert choice.count_track == POOL
     assert choice.replace_per_level == 1
-    assert len(choice.enabled_options) == 23
+    assert len(choice.enabled_options) == 24
     levels = {
         ref[len("feature:"):]: resolver.catalog.features_by_key[
             (WARLOCK, ref[len("feature:"):])
@@ -200,7 +200,8 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     } == {
         "agonizing_blast": 2, "ascendant_step": 5, "devil_s_sight": 2,
         "devouring_blade": 12, "eldritch_smite": 5, "eldritch_spear": 2,
-        "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
+        "fiendish_vigor": 2, "gaze_of_two_minds": 5,
+        "lessons_of_the_first_ones": 2,
         "lifedrinker": 9,
         "mask_of_many_faces": 2, "master_of_myriad_forms": 5,
         "misty_visions": 2, "one_with_shadows": 5, "otherworldly_leap": 2,
@@ -1077,7 +1078,7 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
     # not_automated，Lessons 是 guided，都不可选，也不进这个容量；Thirsting /
     # Eldritch Smite（5 级）与 Devouring（12 级）被等级挡住。本级的 track_total
     # 按 10 给，候选比槽多：count 封顶 10、shortfall 记 0。
-    assert len(definition.choice.enabled_options) == 23
+    assert len(definition.choice.enabled_options) == 24
     assert plan.requirement["count"] == 10
     assert plan.requirement["shortfall"] == 0
 

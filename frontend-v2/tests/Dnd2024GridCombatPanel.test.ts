@@ -527,4 +527,113 @@ describe('D&D 2024 grid combat panel', () => {
     expect(wrapper.get('[data-testid="combat-spell-origin"]').text()).toContain('Aim')
     wrapper.unmount()
   })
+
+  // ---- S0-F42: casting from the creature linked by Gaze of Two Minds -------
+
+  function borrowedOriginResponse(
+    spells: Array<Record<string, unknown>>,
+    origins: Array<Record<string, unknown>> = [{
+      actor_id: 'player:ally', name: 'Ally', range_ft: 60, available: true, blocked_reason: '',
+    }],
+  ) {
+    const data = gridResponse(true, spells) as any
+    const row = data.available_actions.find((entry: any) => entry.type === 'cast_spell')
+    row.origins = origins
+    data.gameplay.combat.actors.push({
+      actor_id: 'player:ally', kind: 'player', name: 'Ally', hp: 12, max_hp: 12, position: 0,
+      armor_class: 15, conditions: {},
+      spatial_position: { x: 8, y: 8, footprint: { w: 1, h: 1 } }, position_authority: 'combat',
+    })
+    data.gameplay.combat.spatial_position['player:ally'] = { x: 8, y: 8, footprint: { w: 1, h: 1 } }
+    return data
+  }
+
+  it('lights the borrowed origin scope and sends origin_actor_id with the cast', async () => {
+    const own = { kind: 'cells', cells: ['0,0'], reach_ft: 150, long_reach_ft: 0 }
+    const borrowed = { kind: 'cells', cells: ['8,8', '9,9'], reach_ft: 150, long_reach_ft: 0 }
+    const data = borrowedOriginResponse([{
+      ...FIREBALL, range_scope: own,
+      origin_range_scopes: { 'player:ally': borrowed },
+    }])
+    const wrapper = await mountPanel(data)
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+
+    const origin = wrapper.get('[data-testid="combat-cast-origin-select"]')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    expect(
+      wrapper.findAll('[data-range-cell]').map(cell => cell.attributes('data-range-cell')),
+    ).toEqual(['0,0'])
+
+    // 选链接生物：旧落点作废（换源点就是换范围），重新进入落点后亮的是服务端按
+    // 它位置算的那份 scope。
+    await origin.setValue('player:ally')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="combat-spell-place-hint"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    expect(
+      wrapper.findAll('[data-range-cell]').map(cell => cell.attributes('data-range-cell')).sort(),
+    ).toEqual(['8,8', '9,9'])
+
+    await wrapper.get('[data-place-cell="9,9"]').trigger('click')
+    await settlePreview()
+    await wrapper.get('.dock-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    const payload = mocks.submit.mock.calls[0]![1] as Record<string, unknown>
+    expect(payload.type).toBe('cast_spell')
+    expect(payload.origin_actor_id).toBe('player:ally')
+    expect(payload.area_origin).toEqual({ x: 9.5, y: 9.5 })
+    // 预览走的是同一个载荷，也带着同一个源点。
+    expect((mocks.preview.mock.calls.at(-1)![1] as Record<string, unknown>).origin_actor_id)
+      .toBe('player:ally')
+    wrapper.unmount()
+  })
+
+  it('aims a turned area from the borrowed origin token, not the caster', async () => {
+    const wrapper = await mountPanel(borrowedOriginResponse([CONE]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-cast-origin-select"]').setValue('player:ally')
+    await flushPromises()
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    // 盟友在 (8,8)，点 (8,3) 的格心：从盟友量是 -y 方向 -90°。
+    await wrapper.get('[data-place-cell="8,3"]').trigger('click')
+    await settlePreview()
+    expect(wrapper.findAll('.grid-placement-area polygon')).toHaveLength(1)
+
+    await wrapper.get('.dock-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    const payload = mocks.submit.mock.calls[0]![1] as Record<string, unknown>
+    expect(payload.direction_deg).toBe(-90)
+    expect(payload.origin_actor_id).toBe('player:ally')
+    wrapper.unmount()
+  })
+
+  it('keeps a blocked origin visible but unpickable and resets on spell change', async () => {
+    const blocked = [{
+      actor_id: 'player:ally', name: 'Ally', range_ft: 60, available: false,
+      blocked_reason: 'the linked creature is more than 60 feet away',
+    }]
+    const wrapper = await mountPanel(borrowedOriginResponse([FIREBALL, SLEEP], blocked))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    expect(wrapper.get('[data-testid="combat-cast-origin-blocked"]').text())
+      .toContain('more than 60 feet away')
+    expect(wrapper.findAll('[data-testid="combat-cast-origin-select"] option')[1]!.attributes('disabled'))
+      .toBeDefined()
+
+    // 可用时选中，换法术回到自己：上一个法术的源点不能跟着走。
+    wrapper.unmount()
+    const usable = await mountPanel(borrowedOriginResponse([FIREBALL, SLEEP]))
+    await usable.get('[data-tile="spell"]').trigger('click')
+    await usable.get('[data-testid="combat-cast-origin-select"]').setValue('player:ally')
+    await flushPromises()
+    await usable.findAll('.quick-card')[1]!.trigger('click')
+    await flushPromises()
+    expect((usable.get('[data-testid="combat-cast-origin-select"]').element as HTMLSelectElement).value)
+      .toBe('')
+    usable.unmount()
+  })
 })

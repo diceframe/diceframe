@@ -3750,4 +3750,7 @@ export const zhCN = {
   bookOfShadowsCantrips: '戏法（{chosen} / {total}）',
   bookOfShadowsRituals: '1 环仪式（{chosen} / {total}）',
   bookOfShadowsPartial: '两池都选满后才会重唤影之书；只选一部分不会提交。',
+  dndCastOrigin: '施法源点',
+  dndCastOriginSelf: '你',
+  dndCastOriginBlocked: '{name}：{reason}',
 } as const

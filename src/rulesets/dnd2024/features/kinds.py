@@ -267,6 +267,13 @@ KIND_HANDLERS: dict[str, KindHandler] = {
         resolve=targets.lay_on_hands, validate_available=targets.validate_lay_on_hands,
     ),
     "divine_sense": KindHandler(resolve=targets.divine_sense),
+    "gaze_of_two_minds": KindHandler(
+        resolve=targets.resolve_gaze_of_two_minds,
+        validate_available=targets.validate_gaze_of_two_minds,
+    ),
+    "gaze_of_two_minds_maintain": KindHandler(
+        resolve=targets.resolve_gaze_of_two_minds_maintain,
+    ),
     "inspiration_slot_exchange": KindHandler(
         resolve=exchanges.inspiration_slot_exchange,
         validate_available=exchanges.validate_inspiration_slot_exchange,

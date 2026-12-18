@@ -435,7 +435,7 @@ def spell_attack_is_ranged(effect: Mapping[str, Any]) -> bool:
 
 def ranged_in_close_combat(
     engine: Any, instance: Any, combat: dict[str, Any],
-    actor: Mapping[str, Any],
+    actor: Mapping[str, Any], *, space: Mapping[str, Any] | None = None,
 ) -> bool:
     """Whether an able enemy that can see the attacker stands within 5 feet.
 
@@ -443,24 +443,27 @@ def ranged_in_close_combat(
     candidate without a recorded position is skipped rather than treated as
     adjacent.  "Enemy" is answered by side, so the target itself counts when it
     stands next to the attacker -- and so does any other hostile creature.
+    ``space`` is where the attack originates (Gaze of Two Minds); conditions
+    such as Invisible stay on the caster (``actor``).
     """
 
     if combat.get("status") != "active":
         return False
-    actor_id = str(actor.get("actor_id") or "")
-    if not actor_id:
+    space_actor = space or actor
+    space_id = str(space_actor.get("actor_id") or "")
+    if not space_id:
         return False
     actor_conditions = actor.get("conditions") or {}
-    for row in engine._hostile_targets(instance, combat, actor_id):
+    for row in engine._hostile_targets(instance, combat, space_id):
         enemy_id = str(row.get("actor_id") or "")
-        if not enemy_id or enemy_id == actor_id:
+        if not enemy_id or enemy_id == space_id:
             continue
         if bool(row.get("is_dead")) or int(row.get("hp", 0) or 0) <= 0:
             continue
-        if not _positions_known(combat, actor_id, enemy_id):
+        if not _positions_known(combat, space_id, enemy_id):
             continue
         try:
-            distance = engine._distance(combat, actor_id, enemy_id)
+            distance = engine._distance(combat, space_id, enemy_id)
         except CombatIntentError:
             continue
         if distance > CLOSE_COMBAT_FEET:
@@ -471,7 +474,7 @@ def ranged_in_close_combat(
             continue
         if condition_flags(engine.catalog.conditions, conditions)["incapacitated"]:
             continue
-        if engine.effective_obscurement(instance, combat, enemy_id, actor_id)["blocks_sight"]:
+        if engine.effective_obscurement(instance, combat, enemy_id, space_id)["blocks_sight"]:
             continue
         if "invisible" in actor_conditions:
             negations: set[str] = set()
@@ -491,7 +494,9 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
                 range_disadvantage: bool, *, use_grant: bool = True,
                 extra_sources: tuple[dict, ...] = (),
                 combat: dict[str, Any] | None = None,
-                ranged: bool = False) -> dict:
+                ranged: bool = False,
+                space: dict[str, Any] | None = None,
+                observer: dict[str, Any] | None = None) -> dict:
     """Both sides of the roll, with suppressed conditions already removed.
 
     ``combat`` is optional so the pure pre-roll callers can keep passing just
@@ -504,6 +509,10 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
     spell attack).  Only then does an enemy within 5 feet that can see the
     attacker and is not Incapacitated add Disadvantage; melee attacks and
     touch spells keep the default and pay nothing.
+
+    ``space`` is where the attack geometrically originates and ``observer`` is
+    who perceives it (Gaze of Two Minds).  Conditions stay on ``actor``; only
+    distance, senses and obscurement move to the chosen space/observer.
     """
 
     if combat is not None:
@@ -511,15 +520,23 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
         target = engine._effective_target(instance, combat, target)
     if combat is None:
         combat = ruleset_runtime.read_state(instance).get("combat") or {}
+    geometry = space or actor
+    senses_holder = observer or geometry
+    geometry_id = str(geometry.get("actor_id") or "")
+    observer_id = str(senses_holder.get("actor_id") or geometry_id)
+    target_id_ = str(target.get("actor_id") or "")
     # 感官依赖两只生物之间的距离，所以在这里按本次攻击求值；写进任一方身上
     # 都会变成"隔着 60 尺也看得见"。
     distance: int | None = None
+    sight_distance: int | None = None
     if combat.get("positions") is not None:
-        distance = engine._distance(
-            combat, str(actor.get("actor_id") or ""), str(target.get("actor_id") or ""),
+        distance = engine._distance(combat, geometry_id, target_id_)
+        sight_distance = (
+            distance if observer_id == geometry_id
+            else engine._distance(combat, observer_id, target_id_)
         )
     actor_senses = frozenset(
-        row["code"] for row in observer_senses(engine, actor, distance=distance)
+        row["code"] for row in observer_senses(engine, senses_holder, distance=sight_distance)
     )
     target_senses = frozenset(
         row["code"] for row in observer_senses(engine, target, distance=distance)
@@ -528,18 +545,16 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
         engine.catalog.conditions, actor, target, range_disadvantage,
         actor_senses=actor_senses, target_senses=target_senses, distance=distance,
     )
-    if ranged and ranged_in_close_combat(engine, instance, combat, actor):
+    if ranged and ranged_in_close_combat(engine, instance, combat, actor, space=geometry):
         sources.append({"code": "ranged_in_close_combat", "mode": "disadvantage"})
     # 遮蔽只在"看不见"这一层影响攻击：轻度遮蔽只改感知检定，不改攻击。
     # 两个方向都要算——看不见目标给劣势，自己不被看见给优势，而"看不看得见"
     # 是成对事实（还要过感官），所以读 effective_obscurement 而不是原始等级。
     if combat.get("status") == "active":
-        actor_id_ = str(actor.get("actor_id") or "")
-        target_id_ = str(target.get("actor_id") or "")
-        if actor_id_ and target_id_:
-            if engine.effective_obscurement(instance, combat, actor_id_, target_id_)["blocks_sight"]:
+        if observer_id and target_id_:
+            if engine.effective_obscurement(instance, combat, observer_id, target_id_)["blocks_sight"]:
                 sources.append({"code": "obscured_target", "mode": "disadvantage"})
-            if engine.effective_obscurement(instance, combat, target_id_, actor_id_)["blocks_sight"]:
+            if engine.effective_obscurement(instance, combat, target_id_, geometry_id)["blocks_sight"]:
                 sources.append({"code": "unseen_attacker", "mode": "advantage"})
     # 意图声明的来源（如 Lucky）只在本次掷骰生效，不写进持续条件注册表：
     # 追加到来源列表后由同一个归一函数处理优劣势抵消。

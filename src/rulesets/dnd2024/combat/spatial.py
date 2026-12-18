@@ -724,20 +724,23 @@ def forced_target_cell(
 
 def teleport_target_cell(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
-    *, range_ft: int,
+    *, range_ft: int, start_actor_id: str | None = None,
 ) -> dict[str, int]:
     """Validate a grid ``target_cell`` teleport: in range, free, in the board.
 
     Teleportation is not movement: it ignores walls and spends no movement, but
     it still may not land on another creature or outside the board.
+    ``start_actor_id`` measures the distance from another creature's space
+    (Gaze of Two Minds); occupancy still checks the creature that lands.
     """
 
     board = combat.get("board") or {}
     if not isinstance(board, Mapping) or "cell_size" not in board:
         raise SpatialError("INVALID_BOARD", "grid combat has no board")
     raw = require_target_cell(payload)
-    start = position_of(combat, actor_id)
-    target = normalize_position({**raw, "footprint": start.get("footprint")}, board)
+    landing = position_of(combat, actor_id)
+    start = landing if start_actor_id is None else position_of(combat, start_actor_id)
+    target = normalize_position({**raw, "footprint": landing.get("footprint")}, board)
     if chebyshev(start, target) == 0:
         raise SpatialError(
             "GRID_TELEPORT_NO_DISTANCE", "teleport target is the current cell",

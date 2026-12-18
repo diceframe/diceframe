@@ -3013,7 +3013,10 @@
       "bookOfShadowsHint": "97188d687d41f519",
       "bookOfShadowsCantrips": "262802989bc723b7",
       "bookOfShadowsRituals": "966fd5eb4d8c20d0",
-      "bookOfShadowsPartial": "0bd793a04384eec6"
+      "bookOfShadowsPartial": "0bd793a04384eec6",
+      "dndCastOrigin": "6e6910868a97930c",
+      "dndCastOriginSelf": "cb6a9c1a1757adbc",
+      "dndCastOriginBlocked": "3ac4d1dd4c095ee2"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3289,7 +3292,10 @@
       "bookOfShadowsHint": "97188d687d41f519",
       "bookOfShadowsCantrips": "262802989bc723b7",
       "bookOfShadowsRituals": "966fd5eb4d8c20d0",
-      "bookOfShadowsPartial": "0bd793a04384eec6"
+      "bookOfShadowsPartial": "0bd793a04384eec6",
+      "dndCastOrigin": "6e6910868a97930c",
+      "dndCastOriginSelf": "cb6a9c1a1757adbc",
+      "dndCastOriginBlocked": "3ac4d1dd4c095ee2"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3565,7 +3571,10 @@
       "bookOfShadowsHint": "97188d687d41f519",
       "bookOfShadowsCantrips": "262802989bc723b7",
       "bookOfShadowsRituals": "966fd5eb4d8c20d0",
-      "bookOfShadowsPartial": "0bd793a04384eec6"
+      "bookOfShadowsPartial": "0bd793a04384eec6",
+      "dndCastOrigin": "6e6910868a97930c",
+      "dndCastOriginSelf": "cb6a9c1a1757adbc",
+      "dndCastOriginBlocked": "3ac4d1dd4c095ee2"
     }
   }
 }

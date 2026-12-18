@@ -101,6 +101,12 @@ TURN_UNDEAD_DURATION = "turn_undead"
 TURN_UNDEAD_MAX_ROUNDS = 10
 DIVINE_SENSE_CONDITION = "divine_sense"
 DIVINE_SENSE_DURATION = "divine_sense"
+# Gaze of Two Minds (S0-F42): a link on the caster that expires at the end of
+# the caster's next turn unless maintained.  The linked creature's id rides on
+# the condition's meta; `caster_next_turn_end` already owns the expiry sweep.
+GAZE_OF_TWO_MINDS_CONDITION = "gaze_of_two_minds"
+GAZE_OF_TWO_MINDS_FEATURE = "gaze_of_two_minds"
+GAZE_OF_TWO_MINDS_DURATION = "caster_next_turn_end"
 # 圣洁武器绑定的是一把具体的武器引用，因此它是"持有者身上 + weapon_ref"的
 # 一段状态，按世界时钟计时（十分钟），也按装备协调结束（不再携带该武器）。
 SACRED_WEAPON_CONDITION = "sacred_weapon"
@@ -908,6 +914,21 @@ def designated_unaffected(payload: Mapping[str, Any]) -> list[str]:
     if len(set(raw)) != len(raw):
         raise CombatIntentError("unaffected_ids must not repeat an actor")
     return [str(item) for item in raw]
+
+
+def reject_origin_override(payload: Mapping[str, Any], intent_type: str) -> None:
+    """Only a direct ``cast_spell`` may name a spell origin (Gaze of Two Minds).
+
+    Weapons, item activations and class capabilities have no caster-space
+    override; accepting the key there would silently ignore it.
+    """
+
+    if intent_type == "cast_spell":
+        return
+    if payload.get("origin_actor_id") is not None:
+        raise CombatIntentError(
+            "origin_actor_id is only valid for cast_spell intents"
+        )
 
 
 REACTION_KINDS = frozenset({"ac_bonus"})

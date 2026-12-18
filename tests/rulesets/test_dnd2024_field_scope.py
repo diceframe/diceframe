@@ -76,6 +76,8 @@ EXPECTED_UNSUPPORTED_CAPABILITY_KINDS = frozenset({
     "dodge",
     "dragon_wings",
     "end_long_effect",
+    "gaze_of_two_minds",
+    "gaze_of_two_minds_maintain",
     "hide",
     "holy_nimbus",
     "innate_sorcery",
@@ -485,7 +487,7 @@ def test_capability_declarations_from_the_shipped_catalog(
         for capability_id in capabilities
     }
     counts = Counter(decisions.values())
-    assert counts == {FIELD: 18, HOSTILE: 7, UNSUPPORTED: 25}
+    assert counts == {FIELD: 18, HOSTILE: 7, UNSUPPORTED: 27}
     for capability_id in (
         "lay_on_hands", "second_wind", "wholeness_of_body", "tireless",
         "wild_shape_assume", "wild_shape_revert", "bardic_inspiration",

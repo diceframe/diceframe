@@ -2871,4 +2871,7 @@ pluginWorkspaceSubtitle: 'Расширяйте DiceFrame функциями и �
   bookOfShadowsCantrips: 'Заговоры ({chosen} / {total})',
   bookOfShadowsRituals: 'Ритуалы 1-го уровня ({chosen} / {total})',
   bookOfShadowsPartial: 'Книга призывается заново только после заполнения обоих списков; частичный выбор не отправляется.',
+  dndCastOrigin: 'Источник заклинания',
+  dndCastOriginSelf: 'Вы',
+  dndCastOriginBlocked: '{name}: {reason}',
 } as const

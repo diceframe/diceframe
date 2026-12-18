@@ -3752,4 +3752,7 @@ export const en = {
   bookOfShadowsCantrips: 'Cantrips ({chosen} / {total})',
   bookOfShadowsRituals: 'Level 1 rituals ({chosen} / {total})',
   bookOfShadowsPartial: 'Both picks must be full before the book is re-conjured; a partial choice is not submitted.',
+  dndCastOrigin: 'Cast origin',
+  dndCastOriginSelf: 'You',
+  dndCastOriginBlocked: '{name}: {reason}',
 } as const
