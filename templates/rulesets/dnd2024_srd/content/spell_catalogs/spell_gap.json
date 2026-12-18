@@ -99,7 +99,6 @@
     "beacon_of_hope": "direct_fill",
     "befuddlement": "control",
     "bestow_curse": "direct_fill",
-    "black_tentacles": "zone",
     "blade_barrier": "zone",
     "blink": "movement",
     "call_lightning": "zone",
@@ -156,7 +155,6 @@
     "enhance_ability": "ability_check",
     "enlarge_reduce": "movement",
     "ensnaring_strike": "direct_fill",
-    "entangle": "area_geometry",
     "enthrall": "control",
     "etherealness": "movement",
     "eyebite": "direct_fill",
@@ -323,7 +321,6 @@
     "warding_bond": "direct_fill",
     "water_breathing": "narrative",
     "water_walk": "narrative",
-    "web": "zone",
     "weird": "control",
     "wind_walk": "movement",
     "wind_wall": "zone",
@@ -352,10 +349,6 @@
     ],
     "ensnaring_strike": [
       "condition_gate",
-      "escape_check"
-    ],
-    "entangle": [
-      "zone_cells",
       "escape_check"
     ],
     "etherealness": [
@@ -429,10 +422,6 @@
     ],
     "vitriolic_sphere": [
       "two_stage"
-    ],
-    "web": [
-      "zone_cells",
-      "escape_check"
     ]
   }
 }

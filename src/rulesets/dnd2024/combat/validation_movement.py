@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
     CombatIntentError,
+    declared_escape,
     save_action_target_ids,
     save_action_target_size_error,
     slot_available,
@@ -220,11 +221,13 @@ class CombatValidationMovementMixin:
         }:
             raise CombatIntentError("escape intent has unknown field(s)")
         condition_id = str(intent.get("condition") or "")
-        declared = self.catalog.conditions.get(condition_id) or {}
-        escape = declared.get("escape")
-        if not isinstance(escape, dict):
-            raise CombatIntentError("this condition cannot be escaped")
         carried = (actor.get("conditions") or {}).get(condition_id)
+        # Escapability is a property of the condition registry, so it is
+        # checked before the actor's own state (prone is refused as
+        # unescapable whether or not the actor is prone).
+        escape = declared_escape(self.catalog.conditions, condition_id, carried)
+        if escape is None:
+            raise CombatIntentError("this condition cannot be escaped")
         if not isinstance(carried, dict):
             raise CombatIntentError("the actor does not have that condition")
         dc = carried.get("escape_dc")

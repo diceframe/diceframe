@@ -126,18 +126,6 @@
         "saving_throw"
       ]
     },
-    "black_tentacles": {
-      "level": 4,
-      "resolution": "save",
-      "fields": {
-        "damage": "3d6",
-        "damage_type": "bludgeoning",
-        "save": "str"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "blade_barrier": {
       "level": 6,
       "resolution": "save",
@@ -395,17 +383,6 @@
         "damage_type": "piercing",
         "save": "str",
         "upcast_damage": "1d6"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
-    "entangle": {
-      "level": 1,
-      "resolution": "save",
-      "fields": {
-        "save": "str",
-        "condition": "restrained"
       },
       "modes": [
         "saving_throw"

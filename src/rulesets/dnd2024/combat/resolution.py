@@ -58,6 +58,7 @@ from .primitives import (
     attack_damage_parts,
     canonical as _canonical,
     combat_turn_slots,
+    declared_escape,
     companion_actor as _companion_actor,
     current_turn_slot as _current_turn_slot,
     enemy_actor as _enemy_actor,
@@ -711,7 +712,9 @@ class CombatResolutionMixin(
         actor_id = str(actor["actor_id"])
         condition_id = str(intent["condition"])
         carried = (actor.get("conditions") or {}).get(condition_id) or {}
-        declared = (self.catalog.conditions.get(condition_id) or {}).get("escape") or {}
+        declared = declared_escape(
+            self.catalog.conditions, condition_id, carried,
+        ) or {}
         chosen = str(intent.get("check") or "")
         rows = [
             row for row in declared.get("checks") or []

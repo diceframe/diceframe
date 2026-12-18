@@ -34,6 +34,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from ..character.primitives import ABILITY_IDS
 from .primitives import CombatIntentError
 from .spatial import AREA_GEOMETRY_KEYS
 
@@ -57,7 +58,7 @@ TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 #: "这段是什么伤害"；真出现额外段与本体不同型的法术，该拆第二个伤害事件，不是
 #: 在这里给 readers 加分支。
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
-CONDITION_FIELDS = frozenset({"code", "escape_dc", "meta"})
+CONDITION_FIELDS = frozenset({"code", "escape_dc", "escape_checks", "meta"})
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})
 TELEPORT_FIELDS = frozenset({"feet"})
 MODIFIER_FIELDS = frozenset({
@@ -252,6 +253,8 @@ ORDER_SPELL = (
     "ends_on", "resist_damage_types", "save_repeat", "expires_after", "escape_dc",
     # 两个 2026-12 新增的键排在最后：它们是新发射点的键，历史形状不受影响。
     "ends_on_damage", "repeat_fail",
+    # S0-SP zone_cells S4：法术自身限定挣脱检定的能力（`escape_checks`）。
+    "escape_checks",
 )
 
 #: 应用点自己掷过豁免的那些来源（武器精通、`save_action` 结果行）：
@@ -459,6 +462,28 @@ def _check_payload(key: str, value: Any, label: str) -> None:
     if key == "condition":
         if not str(value.get("code") or ""):
             raise CombatIntentError(f"{label} effect item condition needs a code")
+        escape_dc = value.get("escape_dc")
+        if escape_dc is not None and escape_dc != "spell":
+            # `"spell"` 是 S4 新增的来源表达式：落地那一刻取施法者的法术豁免
+            # DC（`_settlement_source` 已经带着它）。其余仍须是 1..30 的整数，
+            # bool 是 int 的子类，不能当成"1 点 DC"。
+            if (
+                isinstance(escape_dc, bool)
+                or not isinstance(escape_dc, int)
+                or not 1 <= escape_dc <= 30
+            ):
+                raise CombatIntentError(
+                    f"{label} effect item condition escape_dc must be 1..30 or 'spell'"
+                )
+        checks = value.get("escape_checks")
+        if checks is not None and (
+            not isinstance(checks, list)
+            or not checks
+            or any(not isinstance(item, str) or item not in ABILITY_IDS for item in checks)
+        ):
+            raise CombatIntentError(
+                f"{label} effect item condition escape_checks is invalid"
+            )
         meta = value.get("meta")
         if meta is not None and not isinstance(meta, dict):
             raise CombatIntentError(f"{label} effect item condition meta must be an object")
@@ -1427,8 +1452,19 @@ def _condition_applied(
         applied[key] = deepcopy(value)
     if expires_after:
         applied["expires_after"] = int(expires_after)
-    if condition.get("escape_dc"):
-        applied["escape_dc"] = int(condition["escape_dc"])
+    escape_dc = condition.get("escape_dc")
+    if escape_dc == "spell":
+        # 来源表达式：结算把法术豁免 DC 放进 `source.save_dc`；没有它的来源
+        # 写这个值，宁可当场拒绝也不落一个"挣不脱的条件"。
+        if source.save_dc is None:
+            raise CombatIntentError(
+                "condition escape_dc 'spell' needs a source save DC"
+            )
+        applied["escape_dc"] = int(source.save_dc)
+    elif escape_dc:
+        applied["escape_dc"] = int(escape_dc)
+    if isinstance(condition.get("escape_checks"), list):
+        applied["escape_checks"] = list(condition["escape_checks"])
     meta = condition.get("meta") or {}
     for key, value in meta.items():
         applied.setdefault(str(key), value)
