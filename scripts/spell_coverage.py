@@ -55,8 +55,9 @@ GAP_LEDGER = (
 #: 62，之后 SP5/SP7/SP8/SP9 四片都没抬，于是这个棘轮在 72 条实现上仍然只要求
 #: 62 ——丢 10 条也不会红。S0-SP10 一次补齐到 75，之后随各片落地逐次上调。
 #: S0-HT1 去掉被法术化的 Eldritch Smite（不是法术），78 → 77；
-#: S0-SP-ACC3 三条（charm_monster / mass_healing_word / phantasmal_killer），77 → 80。
-BASELINE_EFFECTS = 80
+#: S0-SP-ACC3 三条（charm_monster / mass_healing_word / phantasmal_killer），77 → 80；
+#: S0-SP 填量动物交友（animal_friendship），80 → 81。
+BASELINE_EFFECTS = 81
 
 #: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
 #: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的

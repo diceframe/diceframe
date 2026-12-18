@@ -73,8 +73,9 @@ def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     effects = _effects()
     # S0-HT1 removed Eldritch Smite from `spell_effects`; every remaining row
     # is a catalog spell (77 after the rebase, 80 after S0-SP-ACC3 lands
-    # charm_monster / mass_healing_word / phantasmal_killer).
-    assert len(effects) == 80
+    # charm_monster / mass_healing_word / phantasmal_killer, 81 after the
+    # S0-SP fill lands Animal Friendship).
+    assert len(effects) == 81
     assert {effect["range_kind"] for effect in effects.values()} <= SPELL_RANGE_KINDS
     touches = frozenset(
         name for name, effect in effects.items()

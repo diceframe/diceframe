@@ -23,17 +23,6 @@
         "temp_hp"
       ]
     },
-    "animal_friendship": {
-      "level": 1,
-      "resolution": "save",
-      "fields": {
-        "save": "wis",
-        "condition": "charmed"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "animal_messenger": {
       "level": 2,
       "resolution": "save",
