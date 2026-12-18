@@ -75,8 +75,8 @@ def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     # is a catalog spell (77 after the rebase, 80 after S0-SP-ACC3 lands
     # charm_monster / mass_healing_word / phantasmal_killer, 81 after the
     # S0-SP fill lands Animal Friendship, 82 with insect_plague, 83 with sleet_storm,
-    # 84 with cloudkill).
-    assert len(effects) == 84
+    # 84 with cloudkill, 87 with entangle / web / black_tentacles).
+    assert len(effects) == 87
     assert {effect["range_kind"] for effect in effects.values()} <= SPELL_RANGE_KINDS
     touches = frozenset(
         name for name, effect in effects.items()
