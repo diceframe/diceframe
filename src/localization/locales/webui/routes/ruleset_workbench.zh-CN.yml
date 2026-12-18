@@ -1,0 +1,6 @@
+# src/webui/routes/ruleset_workbench.py 返回给请求方的提示。
+"zh-CN":
+  request_too_large: "请求正文过大"
+  invalid_json: "请求正文不是合法 JSON"
+  invalid_request: "请求正文必须是 JSON 对象"
+  not_implemented: "角色工作台协议尚未实现"

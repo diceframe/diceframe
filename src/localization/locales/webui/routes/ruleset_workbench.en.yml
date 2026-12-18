@@ -1,0 +1,6 @@
+# src/webui/routes/ruleset_workbench.py 返回给请求方的提示。
+"en":
+  request_too_large: "The request body is too large"
+  invalid_json: "The request body must be valid JSON"
+  invalid_request: "The request body must be a JSON object"
+  not_implemented: "The character workbench protocol is not implemented yet"

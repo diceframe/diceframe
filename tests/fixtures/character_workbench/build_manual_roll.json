@@ -1,0 +1,567 @@
+{
+  "schema": "diceframe.character_workbench.fixture",
+  "contract_version": 1,
+  "name": "build_manual_roll",
+  "notes": "Creation with the rolled method but a manually entered ability_roll record (no roll_id or dice groups); ability_status is manual and the persona section mixes two filled entries with five empty slots.",
+  "plan_request": {
+    "mode": "creation",
+    "draft": {
+      "class_ref": "class:rogue",
+      "species_ref": "species:halfling",
+      "background_ref": "background:criminal",
+      "features": {
+        "subclass_ref": null
+      }
+    },
+    "target_level": 1
+  },
+  "plan_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "plan_id": "258ad8f0b102596a1235f1475a418520328e1050339429824cec34d63feab5e0",
+      "rule_id": "dnd2024_srd",
+      "mode": "creation",
+      "target_level": 1,
+      "current_level": null,
+      "target": null,
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "inputs": {
+        "class_ref": "class:rogue",
+        "species_ref": "species:halfling",
+        "background_ref": "background:criminal",
+        "subclass_ref": null
+      },
+      "requirements": [
+        {
+          "id": "abilities",
+          "kind": "abilities",
+          "title": "Ability scores",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [],
+          "recommended_refs": [],
+          "default_refs": [],
+          "total_options": null,
+          "min_selections": 0,
+          "max_selections": null,
+          "abilities": {
+            "methods": [
+              {
+                "id": "standard_array",
+                "automation_level": "deterministic",
+                "source_ref": "original:standard_array",
+                "values": [
+                  15,
+                  14,
+                  13,
+                  12,
+                  10,
+                  8
+                ],
+                "budget": null,
+                "costs": null,
+                "roll": null
+              },
+              {
+                "id": "point_buy",
+                "automation_level": "deterministic",
+                "source_ref": "original:point_buy",
+                "values": null,
+                "budget": 27,
+                "costs": {
+                  "8": 0,
+                  "9": 1,
+                  "10": 2,
+                  "11": 3,
+                  "12": 4,
+                  "13": 5,
+                  "14": 7,
+                  "15": 9
+                },
+                "roll": null
+              },
+              {
+                "id": "rolled",
+                "automation_level": "guided",
+                "source_ref": "original:rolled",
+                "values": null,
+                "budget": null,
+                "costs": null,
+                "roll": {
+                  "formula": "4d6kh3",
+                  "count": 6,
+                  "modes": [
+                    "roll",
+                    "manual"
+                  ]
+                }
+              }
+            ],
+            "default_method": "standard_array",
+            "manual_min": 3,
+            "manual_max": 18,
+            "recommended_values": {
+              "str": 9,
+              "dex": 15,
+              "con": 14,
+              "int": 12,
+              "wis": 10,
+              "cha": 13
+            }
+          },
+          "persona": null
+        },
+        {
+          "id": "class_skills",
+          "kind": "skill",
+          "title": "Class skills",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "skill:stealth",
+              "name": "Stealth",
+              "description": null,
+              "source_ref": "skill:stealth",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "skill:sleight_of_hand",
+              "name": "Sleight of Hand",
+              "description": null,
+              "source_ref": "skill:sleight_of_hand",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "skill:deception",
+              "name": "Deception",
+              "description": null,
+              "source_ref": "skill:deception",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            }
+          ],
+          "recommended_refs": [
+            "skill:stealth",
+            "skill:sleight_of_hand"
+          ],
+          "default_refs": [],
+          "total_options": 3,
+          "min_selections": 2,
+          "max_selections": 2,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "persona",
+          "kind": "persona",
+          "title": "Character persona",
+          "description": null,
+          "guidance": null,
+          "required": false,
+          "default_layer": "guided",
+          "options": [],
+          "recommended_refs": [],
+          "default_refs": [],
+          "total_options": null,
+          "min_selections": 0,
+          "max_selections": null,
+          "abilities": null,
+          "persona": {
+            "slots": [
+              {
+                "key": "pronouns",
+                "label": "Pronouns",
+                "limit": 24,
+                "required": false
+              },
+              {
+                "key": "personality",
+                "label": "Personality",
+                "limit": 120,
+                "required": false
+              },
+              {
+                "key": "backstory",
+                "label": "Backstory",
+                "limit": 160,
+                "required": false
+              },
+              {
+                "key": "appearance",
+                "label": "Appearance",
+                "limit": 100,
+                "required": false
+              },
+              {
+                "key": "ideals",
+                "label": "Ideals",
+                "limit": 60,
+                "required": false
+              },
+              {
+                "key": "bonds",
+                "label": "Bonds",
+                "limit": 60,
+                "required": false
+              },
+              {
+                "key": "flaws",
+                "label": "Flaws",
+                "limit": 60,
+                "required": false
+              }
+            ],
+            "total_limit": 400,
+            "suggestions": [
+              {
+                "slot": "personality",
+                "text": "Curious and methodical, takes notes on everything.",
+                "source_ref": "original:mage_personality"
+              },
+              {
+                "slot": "ideals",
+                "text": "Knowledge exists to serve the living.",
+                "source_ref": "original:mage_ideals"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "evaluate_request": {
+    "plan_id": "258ad8f0b102596a1235f1475a418520328e1050339429824cec34d63feab5e0",
+    "draft_revision": 0,
+    "draft": {
+      "class_ref": "class:rogue",
+      "species_ref": "species:halfling",
+      "background_ref": "background:criminal",
+      "features": {
+        "subclass_ref": null
+      },
+      "ability_method": "rolled",
+      "base_abilities": {
+        "str": 9,
+        "dex": 16,
+        "con": 14,
+        "int": 12,
+        "wis": 10,
+        "cha": 15
+      },
+      "ability_roll": {
+        "mode": "manual",
+        "roll_id": null,
+        "formula": null,
+        "rolls": [],
+        "values": [
+          16,
+          15,
+          14,
+          12,
+          10,
+          9
+        ]
+      },
+      "persona": {
+        "pronouns": "they/them",
+        "personality": "Quick with a joke and quicker with a lockpick.",
+        "backstory": "",
+        "appearance": "",
+        "ideals": "",
+        "bonds": "",
+        "flaws": ""
+      }
+    }
+  },
+  "evaluate_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "rule_id": "dnd2024_srd",
+      "plan_id": "258ad8f0b102596a1235f1475a418520328e1050339429824cec34d63feab5e0",
+      "draft_revision": 0,
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "expected_revision": null,
+      "sheet": {
+        "sections": [
+          {
+            "id": "identity",
+            "kind": "identity",
+            "title": "Identity",
+            "availability": "available",
+            "counts": {
+              "filled": 3,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "identity:name",
+                "label": "Name",
+                "value": "Pip Quickfingers",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "identity:species",
+                "label": "Species",
+                "value": "Halfling",
+                "detail": null,
+                "source_ref": "species:halfling",
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "identity:background",
+                "label": "Background",
+                "value": "Criminal",
+                "detail": null,
+                "source_ref": "background:criminal",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "abilities",
+            "kind": "abilities",
+            "title": "Ability scores",
+            "availability": "available",
+            "counts": {
+              "filled": 6,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "ability:str",
+                "label": "Strength",
+                "value": "9",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:dex",
+                "label": "Dexterity",
+                "value": "16",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:con",
+                "label": "Constitution",
+                "value": "14",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:int",
+                "label": "Intelligence",
+                "value": "12",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:wis",
+                "label": "Wisdom",
+                "value": "10",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:cha",
+                "label": "Charisma",
+                "value": "15",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "skills",
+            "kind": "skills",
+            "title": "Skills",
+            "availability": "available",
+            "counts": {
+              "filled": 2,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "skill:stealth",
+                "label": "Stealth",
+                "value": "+7",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "skill:sleight_of_hand",
+                "label": "Sleight of Hand",
+                "value": "+5",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "features",
+            "kind": "features",
+            "title": "Features",
+            "availability": "available",
+            "counts": {
+              "filled": 1,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "feature:sneak_attack",
+                "label": "Sneak Attack",
+                "value": "1d6 extra damage once per turn",
+                "detail": null,
+                "source_ref": "feature:rogue_sneak_attack",
+                "tags": [],
+                "automation_level": "deterministic"
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "equipment",
+            "kind": "equipment",
+            "title": "Equipment",
+            "availability": "available",
+            "counts": {
+              "filled": 1,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "equipment:shortbow",
+                "label": "Shortbow",
+                "value": "1",
+                "detail": null,
+                "source_ref": "equipment:shortbow",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "persona",
+            "kind": "persona",
+            "title": "Persona",
+            "availability": "available",
+            "counts": {
+              "filled": 2,
+              "empty": 5
+            },
+            "entries": [
+              {
+                "id": "persona:pronouns",
+                "label": "Pronouns",
+                "value": "they/them",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "persona:personality",
+                "label": "Personality",
+                "value": "Quick with a joke and quicker with a lockpick.",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": [
+              {
+                "id": "persona:backstory",
+                "label": "Backstory",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:appearance",
+                "label": "Appearance",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:ideals",
+                "label": "Ideals",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:bonds",
+                "label": "Bonds",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:flaws",
+                "label": "Flaws",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              }
+            ]
+          }
+        ]
+      },
+      "diff": null,
+      "issues": [],
+      "readiness": "ready",
+      "ability_status": "manual"
+    }
+  }
+}

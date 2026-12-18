@@ -1,0 +1,874 @@
+{
+  "schema": "diceframe.character_workbench.fixture",
+  "contract_version": 1,
+  "name": "build_mage_l1",
+  "notes": "Creation with rolled abilities verified against the six dice groups; persona filled to every per-field limit (584 characters total, above the 400 summary budget) and a caster sheet with a spells section.",
+  "plan_request": {
+    "mode": "creation",
+    "draft": {
+      "class_ref": "class:mage",
+      "species_ref": "species:elf",
+      "background_ref": "background:sage",
+      "features": {
+        "subclass_ref": null
+      }
+    },
+    "target_level": 1
+  },
+  "plan_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "plan_id": "cc96f0627771142fe2d84da1281d5e1644cb8fd50d369078224344eb50da4d87",
+      "rule_id": "dnd2024_srd",
+      "mode": "creation",
+      "target_level": 1,
+      "current_level": null,
+      "target": null,
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "inputs": {
+        "class_ref": "class:mage",
+        "species_ref": "species:elf",
+        "background_ref": "background:sage",
+        "subclass_ref": null
+      },
+      "requirements": [
+        {
+          "id": "abilities",
+          "kind": "abilities",
+          "title": "Ability scores",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [],
+          "recommended_refs": [],
+          "default_refs": [],
+          "total_options": null,
+          "min_selections": 0,
+          "max_selections": null,
+          "abilities": {
+            "methods": [
+              {
+                "id": "standard_array",
+                "automation_level": "deterministic",
+                "source_ref": "original:standard_array",
+                "values": [
+                  15,
+                  14,
+                  13,
+                  12,
+                  10,
+                  8
+                ],
+                "budget": null,
+                "costs": null,
+                "roll": null
+              },
+              {
+                "id": "point_buy",
+                "automation_level": "deterministic",
+                "source_ref": "original:point_buy",
+                "values": null,
+                "budget": 27,
+                "costs": {
+                  "8": 0,
+                  "9": 1,
+                  "10": 2,
+                  "11": 3,
+                  "12": 4,
+                  "13": 5,
+                  "14": 7,
+                  "15": 9
+                },
+                "roll": null
+              },
+              {
+                "id": "rolled",
+                "automation_level": "guided",
+                "source_ref": "original:rolled",
+                "values": null,
+                "budget": null,
+                "costs": null,
+                "roll": {
+                  "formula": "4d6kh3",
+                  "count": 6,
+                  "modes": [
+                    "roll",
+                    "manual"
+                  ]
+                }
+              }
+            ],
+            "default_method": "standard_array",
+            "manual_min": 3,
+            "manual_max": 18,
+            "recommended_values": {
+              "str": 8,
+              "dex": 14,
+              "con": 13,
+              "int": 15,
+              "wis": 12,
+              "cha": 10
+            }
+          },
+          "persona": null
+        },
+        {
+          "id": "class_skills",
+          "kind": "skill",
+          "title": "Class skills",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "skill:arcana",
+              "name": "Arcana",
+              "description": null,
+              "source_ref": "skill:arcana",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "skill:history",
+              "name": "History",
+              "description": null,
+              "source_ref": "skill:history",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "skill:insight",
+              "name": "Insight",
+              "description": null,
+              "source_ref": "skill:insight",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "skill:medicine",
+              "name": "Medicine",
+              "description": null,
+              "source_ref": "skill:medicine",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            }
+          ],
+          "recommended_refs": [
+            "skill:arcana",
+            "skill:history"
+          ],
+          "default_refs": [],
+          "total_options": 4,
+          "min_selections": 2,
+          "max_selections": 2,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "cantrips",
+          "kind": "spell",
+          "title": "Cantrips",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "spell:fire_bolt",
+              "name": "Fire Bolt",
+              "description": null,
+              "source_ref": "spell:fire_bolt",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "spell:mage_hand",
+              "name": "Mage Hand",
+              "description": null,
+              "source_ref": "spell:mage_hand",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "spell:minor_illusion",
+              "name": "Minor Illusion",
+              "description": null,
+              "source_ref": "spell:minor_illusion",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "spell:ray_of_frost",
+              "name": "Ray of Frost",
+              "description": null,
+              "source_ref": "spell:ray_of_frost",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            }
+          ],
+          "recommended_refs": [
+            "spell:fire_bolt"
+          ],
+          "default_refs": [],
+          "total_options": 4,
+          "min_selections": 3,
+          "max_selections": 3,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "equipment",
+          "kind": "equipment",
+          "title": "Starting equipment",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "equipment:scholar_pack",
+              "name": "Scholar's pack",
+              "description": null,
+              "source_ref": "equipment:scholar_pack",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "deterministic"
+            }
+          ],
+          "recommended_refs": [],
+          "default_refs": [
+            "equipment:scholar_pack"
+          ],
+          "total_options": 1,
+          "min_selections": 1,
+          "max_selections": 1,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "persona",
+          "kind": "persona",
+          "title": "Character persona",
+          "description": null,
+          "guidance": null,
+          "required": false,
+          "default_layer": "guided",
+          "options": [],
+          "recommended_refs": [],
+          "default_refs": [],
+          "total_options": null,
+          "min_selections": 0,
+          "max_selections": null,
+          "abilities": null,
+          "persona": {
+            "slots": [
+              {
+                "key": "pronouns",
+                "label": "Pronouns",
+                "limit": 24,
+                "required": false
+              },
+              {
+                "key": "personality",
+                "label": "Personality",
+                "limit": 120,
+                "required": false
+              },
+              {
+                "key": "backstory",
+                "label": "Backstory",
+                "limit": 160,
+                "required": false
+              },
+              {
+                "key": "appearance",
+                "label": "Appearance",
+                "limit": 100,
+                "required": false
+              },
+              {
+                "key": "ideals",
+                "label": "Ideals",
+                "limit": 60,
+                "required": false
+              },
+              {
+                "key": "bonds",
+                "label": "Bonds",
+                "limit": 60,
+                "required": false
+              },
+              {
+                "key": "flaws",
+                "label": "Flaws",
+                "limit": 60,
+                "required": false
+              }
+            ],
+            "total_limit": 400,
+            "suggestions": [
+              {
+                "slot": "personality",
+                "text": "Curious and methodical, takes notes on everything.",
+                "source_ref": "original:mage_personality"
+              },
+              {
+                "slot": "ideals",
+                "text": "Knowledge exists to serve the living.",
+                "source_ref": "original:mage_ideals"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "evaluate_request": {
+    "plan_id": "cc96f0627771142fe2d84da1281d5e1644cb8fd50d369078224344eb50da4d87",
+    "draft_revision": 0,
+    "draft": {
+      "class_ref": "class:mage",
+      "species_ref": "species:elf",
+      "background_ref": "background:sage",
+      "features": {
+        "subclass_ref": null
+      },
+      "ability_method": "rolled",
+      "base_abilities": {
+        "str": 9,
+        "dex": 13,
+        "con": 13,
+        "int": 17,
+        "wis": 10,
+        "cha": 15
+      },
+      "ability_roll": {
+        "mode": "rolled",
+        "roll_id": "roll_mage_0001",
+        "formula": "4d6kh3",
+        "rolls": [
+          {
+            "dice": [
+              6,
+              5,
+              4,
+              2
+            ],
+            "dropped": 2,
+            "total": 15
+          },
+          {
+            "dice": [
+              6,
+              4,
+              3,
+              1
+            ],
+            "dropped": 1,
+            "total": 13
+          },
+          {
+            "dice": [
+              5,
+              5,
+              3,
+              2
+            ],
+            "dropped": 2,
+            "total": 13
+          },
+          {
+            "dice": [
+              5,
+              3,
+              2,
+              1
+            ],
+            "dropped": 1,
+            "total": 10
+          },
+          {
+            "dice": [
+              6,
+              6,
+              5,
+              3
+            ],
+            "dropped": 3,
+            "total": 17
+          },
+          {
+            "dice": [
+              4,
+              3,
+              2,
+              1
+            ],
+            "dropped": 1,
+            "total": 9
+          }
+        ],
+        "values": [
+          17,
+          15,
+          13,
+          13,
+          10,
+          9
+        ]
+      },
+      "ability_roll_history": [
+        {
+          "mode": "rolled",
+          "roll_id": "roll_mage_0001",
+          "formula": "4d6kh3",
+          "rolls": [
+            {
+              "dice": [
+                6,
+                5,
+                4,
+                2
+              ],
+              "dropped": 2,
+              "total": 15
+            },
+            {
+              "dice": [
+                6,
+                4,
+                3,
+                1
+              ],
+              "dropped": 1,
+              "total": 13
+            },
+            {
+              "dice": [
+                5,
+                5,
+                3,
+                2
+              ],
+              "dropped": 2,
+              "total": 13
+            },
+            {
+              "dice": [
+                5,
+                3,
+                2,
+                1
+              ],
+              "dropped": 1,
+              "total": 10
+            },
+            {
+              "dice": [
+                6,
+                6,
+                5,
+                3
+              ],
+              "dropped": 3,
+              "total": 17
+            },
+            {
+              "dice": [
+                4,
+                3,
+                2,
+                1
+              ],
+              "dropped": 1,
+              "total": 9
+            }
+          ],
+          "values": [
+            17,
+            15,
+            13,
+            13,
+            10,
+            9
+          ]
+        }
+      ],
+      "persona": {
+        "pronouns": "she/hershe/hershe/hershe",
+        "personality": "Quietly observant, endlessly curious, and patient with beginners. Quietly observant, endlessly curious, and patient with",
+        "backstory": "Raised in the lantern-lit stacks of the capital archive, she copied scrolls by day and read them by night. Raised in the lantern-lit stacks of the capital archi",
+        "appearance": "Tall and ink-stained, with silver-grey eyes and a braid pinned by a brass quill. Tall and ink-staine",
+        "ideals": "Knowledge must serve the living, never the powerful. Knowled",
+        "bonds": "The archive that raised her still holds her first spellbook.",
+        "flaws": "She trusts written words over spoken promises. She trusts wr"
+      }
+    }
+  },
+  "evaluate_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "rule_id": "dnd2024_srd",
+      "plan_id": "cc96f0627771142fe2d84da1281d5e1644cb8fd50d369078224344eb50da4d87",
+      "draft_revision": 0,
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "expected_revision": null,
+      "sheet": {
+        "sections": [
+          {
+            "id": "identity",
+            "kind": "identity",
+            "title": "Identity",
+            "availability": "available",
+            "counts": {
+              "filled": 3,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "identity:name",
+                "label": "Name",
+                "value": "Lirael",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "identity:species",
+                "label": "Species",
+                "value": "Elf",
+                "detail": null,
+                "source_ref": "species:elf",
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "identity:background",
+                "label": "Background",
+                "value": "Sage",
+                "detail": null,
+                "source_ref": "background:sage",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "abilities",
+            "kind": "abilities",
+            "title": "Ability scores",
+            "availability": "available",
+            "counts": {
+              "filled": 6,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "ability:str",
+                "label": "Strength",
+                "value": "9",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:dex",
+                "label": "Dexterity",
+                "value": "13",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:con",
+                "label": "Constitution",
+                "value": "13",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:int",
+                "label": "Intelligence",
+                "value": "17",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:wis",
+                "label": "Wisdom",
+                "value": "10",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:cha",
+                "label": "Charisma",
+                "value": "15",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "skills",
+            "kind": "skills",
+            "title": "Skills",
+            "availability": "available",
+            "counts": {
+              "filled": 2,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "skill:arcana",
+                "label": "Arcana",
+                "value": "+5",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "skill:history",
+                "label": "History",
+                "value": "+5",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "features",
+            "kind": "features",
+            "title": "Features",
+            "availability": "available",
+            "counts": {
+              "filled": 2,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "feature:spellcasting",
+                "label": "Spellcasting",
+                "value": "Intelligence-based arcane spellcasting",
+                "detail": null,
+                "source_ref": "feature:mage_spellcasting",
+                "tags": [],
+                "automation_level": "guided"
+              },
+              {
+                "id": "feature:arcane_recovery",
+                "label": "Arcane Recovery",
+                "value": "Recover spell slots on a short rest once per day",
+                "detail": null,
+                "source_ref": "feature:mage_arcane_recovery",
+                "tags": [],
+                "automation_level": "reference"
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "spells",
+            "kind": "spells",
+            "title": "Spells",
+            "availability": "available",
+            "counts": {
+              "filled": 3,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "spell:fire_bolt",
+                "label": "Fire Bolt",
+                "value": "Cantrip, 1d10 fire",
+                "detail": null,
+                "source_ref": "spell:fire_bolt",
+                "tags": [
+                  "cantrip"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "spell:mage_hand",
+                "label": "Mage Hand",
+                "value": "Cantrip, spectral hand",
+                "detail": null,
+                "source_ref": "spell:mage_hand",
+                "tags": [
+                  "cantrip"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "spell:minor_illusion",
+                "label": "Minor Illusion",
+                "value": "Cantrip, sound or image",
+                "detail": null,
+                "source_ref": "spell:minor_illusion",
+                "tags": [
+                  "cantrip"
+                ],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "equipment",
+            "kind": "equipment",
+            "title": "Equipment",
+            "availability": "available",
+            "counts": {
+              "filled": 1,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "equipment:scholar_pack",
+                "label": "Scholar's pack",
+                "value": "1",
+                "detail": null,
+                "source_ref": "equipment:scholar_pack",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "persona",
+            "kind": "persona",
+            "title": "Persona",
+            "availability": "available",
+            "counts": {
+              "filled": 7,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "persona:pronouns",
+                "label": "Pronouns",
+                "value": "she/hershe/hershe/hershe",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "persona:personality",
+                "label": "Personality",
+                "value": "Quietly observant, endlessly curious, and patient with beginners. Quietly observant, endlessly curious, and patient with",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "persona:backstory",
+                "label": "Backstory",
+                "value": "Raised in the lantern-lit stacks of the capital archive, she copied scrolls by day and read them by night. Raised in the lantern-lit stacks of the capital archi",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "persona:appearance",
+                "label": "Appearance",
+                "value": "Tall and ink-stained, with silver-grey eyes and a braid pinned by a brass quill. Tall and ink-staine",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "persona:ideals",
+                "label": "Ideals",
+                "value": "Knowledge must serve the living, never the powerful. Knowled",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "persona:bonds",
+                "label": "Bonds",
+                "value": "The archive that raised her still holds her first spellbook.",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "persona:flaws",
+                "label": "Flaws",
+                "value": "She trusts written words over spoken promises. She trusts wr",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          }
+        ]
+      },
+      "diff": null,
+      "issues": [],
+      "readiness": "ready",
+      "ability_status": "verified"
+    }
+  }
+}

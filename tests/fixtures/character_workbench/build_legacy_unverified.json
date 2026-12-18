@@ -1,0 +1,586 @@
+{
+  "schema": "diceframe.character_workbench.fixture",
+  "contract_version": 1,
+  "name": "build_legacy_unverified",
+  "notes": "Reopening a legacy or imported card: rolled abilities with no dice record (LegacyAbilityRoll fail-open, no issues), no stored profile and empty persona.",
+  "plan_request": {
+    "mode": "creation",
+    "draft": {
+      "class_ref": "class:fighter",
+      "species_ref": "species:human",
+      "background_ref": "background:soldier",
+      "features": {}
+    },
+    "target_level": 1
+  },
+  "plan_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "plan_id": "2e1b7f2f60880e1b3d33f47c260cadecc74cf78003992990845b45751e68c4df",
+      "rule_id": "dnd2024_srd",
+      "mode": "creation",
+      "target_level": 1,
+      "current_level": null,
+      "target": null,
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "inputs": {
+        "class_ref": "class:fighter",
+        "species_ref": "species:human",
+        "background_ref": "background:soldier",
+        "subclass_ref": null
+      },
+      "requirements": [
+        {
+          "id": "abilities",
+          "kind": "abilities",
+          "title": "Ability scores",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [],
+          "recommended_refs": [],
+          "default_refs": [],
+          "total_options": null,
+          "min_selections": 0,
+          "max_selections": null,
+          "abilities": {
+            "methods": [
+              {
+                "id": "standard_array",
+                "automation_level": "deterministic",
+                "source_ref": "original:standard_array",
+                "values": [
+                  15,
+                  14,
+                  13,
+                  12,
+                  10,
+                  8
+                ],
+                "budget": null,
+                "costs": null,
+                "roll": null
+              },
+              {
+                "id": "point_buy",
+                "automation_level": "deterministic",
+                "source_ref": "original:point_buy",
+                "values": null,
+                "budget": 27,
+                "costs": {
+                  "8": 0,
+                  "9": 1,
+                  "10": 2,
+                  "11": 3,
+                  "12": 4,
+                  "13": 5,
+                  "14": 7,
+                  "15": 9
+                },
+                "roll": null
+              },
+              {
+                "id": "rolled",
+                "automation_level": "guided",
+                "source_ref": "original:rolled",
+                "values": null,
+                "budget": null,
+                "costs": null,
+                "roll": {
+                  "formula": "4d6kh3",
+                  "count": 6,
+                  "modes": [
+                    "roll",
+                    "manual"
+                  ]
+                }
+              }
+            ],
+            "default_method": "standard_array",
+            "manual_min": 3,
+            "manual_max": 18,
+            "recommended_values": {
+              "str": 15,
+              "dex": 13,
+              "con": 14,
+              "int": 8,
+              "wis": 12,
+              "cha": 10
+            }
+          },
+          "persona": null
+        },
+        {
+          "id": "class_skills",
+          "kind": "skill",
+          "title": "Class skills",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "skill:athletics",
+              "name": "Athletics",
+              "description": null,
+              "source_ref": "skill:athletics",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "skill:perception",
+              "name": "Perception",
+              "description": null,
+              "source_ref": "skill:perception",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            },
+            {
+              "ref": "skill:intimidation",
+              "name": "Intimidation",
+              "description": null,
+              "source_ref": "skill:intimidation",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "guided"
+            }
+          ],
+          "recommended_refs": [
+            "skill:athletics",
+            "skill:perception"
+          ],
+          "default_refs": [],
+          "total_options": 3,
+          "min_selections": 2,
+          "max_selections": 2,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "equipment",
+          "kind": "equipment",
+          "title": "Starting equipment",
+          "description": null,
+          "guidance": null,
+          "required": true,
+          "default_layer": "guided",
+          "options": [
+            {
+              "ref": "equipment:longsword",
+              "name": "Longsword",
+              "description": null,
+              "source_ref": "equipment:longsword",
+              "facts": {},
+              "available": true,
+              "unavailable_reasons": [],
+              "automation_level": "deterministic"
+            }
+          ],
+          "recommended_refs": [],
+          "default_refs": [
+            "equipment:longsword"
+          ],
+          "total_options": 1,
+          "min_selections": 1,
+          "max_selections": 1,
+          "abilities": null,
+          "persona": null
+        },
+        {
+          "id": "persona",
+          "kind": "persona",
+          "title": "Character persona",
+          "description": null,
+          "guidance": null,
+          "required": false,
+          "default_layer": "guided",
+          "options": [],
+          "recommended_refs": [],
+          "default_refs": [],
+          "total_options": null,
+          "min_selections": 0,
+          "max_selections": null,
+          "abilities": null,
+          "persona": {
+            "slots": [
+              {
+                "key": "pronouns",
+                "label": "Pronouns",
+                "limit": 24,
+                "required": false
+              },
+              {
+                "key": "personality",
+                "label": "Personality",
+                "limit": 120,
+                "required": false
+              },
+              {
+                "key": "backstory",
+                "label": "Backstory",
+                "limit": 160,
+                "required": false
+              },
+              {
+                "key": "appearance",
+                "label": "Appearance",
+                "limit": 100,
+                "required": false
+              },
+              {
+                "key": "ideals",
+                "label": "Ideals",
+                "limit": 60,
+                "required": false
+              },
+              {
+                "key": "bonds",
+                "label": "Bonds",
+                "limit": 60,
+                "required": false
+              },
+              {
+                "key": "flaws",
+                "label": "Flaws",
+                "limit": 60,
+                "required": false
+              }
+            ],
+            "total_limit": 400,
+            "suggestions": [
+              {
+                "slot": "personality",
+                "text": "Curious and methodical, takes notes on everything.",
+                "source_ref": "original:mage_personality"
+              },
+              {
+                "slot": "ideals",
+                "text": "Knowledge exists to serve the living.",
+                "source_ref": "original:mage_ideals"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "evaluate_request": {
+    "plan_id": "2e1b7f2f60880e1b3d33f47c260cadecc74cf78003992990845b45751e68c4df",
+    "draft_revision": 0,
+    "draft": {
+      "class_ref": "class:fighter",
+      "species_ref": "species:human",
+      "background_ref": "background:soldier",
+      "features": {},
+      "ability_method": "rolled",
+      "base_abilities": {
+        "str": 16,
+        "dex": 14,
+        "con": 15,
+        "int": 10,
+        "wis": 12,
+        "cha": 8
+      },
+      "ability_roll": {
+        "mode": "unverified",
+        "source": "legacy"
+      }
+    }
+  },
+  "evaluate_response": {
+    "ok": true,
+    "contract_version": 1,
+    "result": {
+      "rule_id": "dnd2024_srd",
+      "plan_id": "2e1b7f2f60880e1b3d33f47c260cadecc74cf78003992990845b45751e68c4df",
+      "draft_revision": 0,
+      "content_version": "srd-5.2.1+r5",
+      "projection_revision": "proj.2026-12-18.a",
+      "expected_revision": null,
+      "sheet": {
+        "sections": [
+          {
+            "id": "identity",
+            "kind": "identity",
+            "title": "Identity",
+            "availability": "available",
+            "counts": {
+              "filled": 3,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "identity:name",
+                "label": "Name",
+                "value": "Imported Hero",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "identity:species",
+                "label": "Species",
+                "value": "Human",
+                "detail": null,
+                "source_ref": "species:human",
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "identity:background",
+                "label": "Background",
+                "value": "Soldier",
+                "detail": null,
+                "source_ref": "background:soldier",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "abilities",
+            "kind": "abilities",
+            "title": "Ability scores",
+            "availability": "available",
+            "counts": {
+              "filled": 6,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "ability:str",
+                "label": "Strength",
+                "value": "16",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:dex",
+                "label": "Dexterity",
+                "value": "14",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:con",
+                "label": "Constitution",
+                "value": "15",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:int",
+                "label": "Intelligence",
+                "value": "10",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:wis",
+                "label": "Wisdom",
+                "value": "12",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              },
+              {
+                "id": "ability:cha",
+                "label": "Charisma",
+                "value": "8",
+                "detail": null,
+                "source_ref": null,
+                "tags": [
+                  "ability"
+                ],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "skills",
+            "kind": "skills",
+            "title": "Skills",
+            "availability": "available",
+            "counts": {
+              "filled": 2,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "skill:athletics",
+                "label": "Athletics",
+                "value": "+5",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              },
+              {
+                "id": "skill:perception",
+                "label": "Perception",
+                "value": "+4",
+                "detail": null,
+                "source_ref": null,
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "features",
+            "kind": "features",
+            "title": "Features",
+            "availability": "available",
+            "counts": {
+              "filled": 1,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "feature:second_wind",
+                "label": "Second Wind",
+                "value": "Regain 1d10 + fighter level hit points",
+                "detail": null,
+                "source_ref": "feature:fighter_second_wind",
+                "tags": [],
+                "automation_level": "deterministic"
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "equipment",
+            "kind": "equipment",
+            "title": "Equipment",
+            "availability": "available",
+            "counts": {
+              "filled": 1,
+              "empty": 0
+            },
+            "entries": [
+              {
+                "id": "equipment:longsword",
+                "label": "Longsword",
+                "value": "1",
+                "detail": null,
+                "source_ref": "equipment:longsword",
+                "tags": [],
+                "automation_level": null
+              }
+            ],
+            "empty_slots": []
+          },
+          {
+            "id": "persona",
+            "kind": "persona",
+            "title": "Persona",
+            "availability": "available",
+            "counts": {
+              "filled": 0,
+              "empty": 7
+            },
+            "entries": [],
+            "empty_slots": [
+              {
+                "id": "persona:pronouns",
+                "label": "Pronouns",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:personality",
+                "label": "Personality",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:backstory",
+                "label": "Backstory",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:appearance",
+                "label": "Appearance",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:ideals",
+                "label": "Ideals",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:bonds",
+                "label": "Bonds",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              },
+              {
+                "id": "persona:flaws",
+                "label": "Flaws",
+                "reason": "Not filled in yet",
+                "requirement_id": "persona"
+              }
+            ]
+          }
+        ]
+      },
+      "diff": null,
+      "issues": [],
+      "readiness": "ready",
+      "ability_status": "unverified"
+    }
+  },
+  "character": {
+    "ruleset_character": {
+      "identity": {
+        "name": "Imported Hero"
+      },
+      "build": {
+        "ability_method": "rolled",
+        "base_abilities": {
+          "str": 16,
+          "dex": 14,
+          "con": 15,
+          "int": 10,
+          "wis": 12,
+          "cha": 8
+        }
+      },
+      "features": {}
+    }
+  }
+}

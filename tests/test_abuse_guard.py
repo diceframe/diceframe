@@ -28,6 +28,7 @@ def _app(guard: AbuseGuard) -> web.Application:
     app.router.add_post("/api/games/room/action", _ok)
     app.router.add_get("/api/games/room", _ok)
     app.router.add_post("/api/rules/{rule_id}/builder/{action}", _ok)
+    app.router.add_post("/api/rules/{rule_id}/workbench/{action}", _ok)
     return app
 
 
@@ -474,3 +475,120 @@ def test_write_budget_ignores_unusable_overrides(monkeypatch, raw: str) -> None:
     # 一个写坏的 env 不能把限流关掉，也不能让写请求全被拒。
     monkeypatch.setenv(WRITE_PER_IP_LIMIT_ENV, raw)
     assert write_per_ip_limit_from_env() == WRITE_PER_IP_LIMIT
+
+
+# ---------------------------------------------------------------------------
+# character workbench buckets
+# ---------------------------------------------------------------------------
+
+def _workbench_url(action: str) -> str:
+    return f"/api/rules/dnd2024_srd/workbench/{action}"
+
+
+@pytest.mark.asyncio
+async def test_workbench_plan_commit_sheet_share_one_budget() -> None:
+    guard = AbuseGuard(
+        workbench_per_ip_limit=2,
+        workbench_global_limit=100,
+        ai_concurrency=10,
+    )
+    app = _app(guard)
+
+    async with TestClient(TestServer(app)) as client:
+        first = await client.post(_workbench_url("plan"))
+        second = await client.post(_workbench_url("plan"))
+        blocked = await client.post(_workbench_url("plan"))
+        shared = await client.post(_workbench_url("sheet"))
+
+    assert first.status == 200
+    assert second.status == 200
+    assert blocked.status == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+    assert shared.status == 429
+
+
+@pytest.mark.asyncio
+async def test_workbench_evaluate_has_an_independent_bucket() -> None:
+    guard = AbuseGuard(
+        workbench_evaluate_per_ip_limit=2,
+        workbench_evaluate_global_limit=100,
+        workbench_per_ip_limit=100,
+        workbench_global_limit=100,
+        ai_concurrency=10,
+    )
+    app = _app(guard)
+
+    async with TestClient(TestServer(app)) as client:
+        first = await client.post(_workbench_url("evaluate"))
+        second = await client.post(_workbench_url("evaluate"))
+        blocked = await client.post(_workbench_url("evaluate"))
+        plan = await client.post(_workbench_url("plan"))
+
+    assert first.status == 200
+    assert second.status == 200
+    assert blocked.status == 429
+    assert plan.status == 200
+
+
+@pytest.mark.asyncio
+async def test_workbench_evaluate_does_not_drain_builder_or_write_buckets() -> None:
+    guard = AbuseGuard(
+        workbench_evaluate_per_ip_limit=2,
+        workbench_evaluate_global_limit=100,
+        builder_per_ip_limit=2,
+        builder_global_limit=100,
+        write_per_ip_limit=2,
+        write_global_limit=100,
+        ai_concurrency=10,
+    )
+    app = _app(guard)
+
+    async with TestClient(TestServer(app)) as client:
+        assert (await client.post(_workbench_url("evaluate"))).status == 200
+        assert (await client.post(_workbench_url("evaluate"))).status == 200
+        assert (await client.post(_workbench_url("evaluate"))).status == 429
+        builder = await client.post("/api/rules/dnd2024_srd/builder/finalize")
+        write = await client.post("/api/games/room/action")
+
+    assert builder.status == 200
+    assert write.status == 200
+
+
+@pytest.mark.asyncio
+async def test_saturated_builder_bucket_does_not_block_workbench() -> None:
+    guard = AbuseGuard(
+        builder_per_ip_limit=2,
+        builder_global_limit=100,
+        workbench_per_ip_limit=100,
+        workbench_global_limit=100,
+        ai_concurrency=10,
+    )
+    app = _app(guard)
+
+    async with TestClient(TestServer(app)) as client:
+        assert (await client.post("/api/rules/dnd2024_srd/builder/finalize")).status == 200
+        assert (await client.post("/api/rules/dnd2024_srd/builder/finalize")).status == 200
+        saturated = await client.post("/api/rules/dnd2024_srd/builder/finalize")
+        sheet = await client.post(_workbench_url("sheet"))
+
+    assert saturated.status == 429
+    assert sheet.status == 200
+
+
+@pytest.mark.asyncio
+async def test_unknown_workbench_subpath_uses_the_general_write_bucket() -> None:
+    guard = AbuseGuard(
+        write_per_ip_limit=2,
+        write_global_limit=100,
+        workbench_per_ip_limit=100,
+        workbench_global_limit=100,
+        ai_concurrency=10,
+    )
+    app = _app(guard)
+
+    async with TestClient(TestServer(app)) as client:
+        assert (await client.post(_workbench_url("other"))).status == 200
+        assert (await client.post(_workbench_url("other"))).status == 200
+        blocked = await client.post(_workbench_url("other"))
+
+    assert blocked.status == 429

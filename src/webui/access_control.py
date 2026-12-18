@@ -444,6 +444,10 @@ class WebAccessControl:
                     and parts[4] in {"preview", "apply"}
                 )
                 or (parts[3] == "rest" and parts[4] == "resolve")
+                or (
+                    parts[3] == "workbench"
+                    and parts[4] in {"plan", "evaluate", "commit", "sheet"}
+                )
             )
         )
 
