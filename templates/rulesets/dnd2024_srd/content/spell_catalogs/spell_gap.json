@@ -19,7 +19,7 @@
     "zone": {
       "label": "持续区域·墙",
       "missing_primitives": [
-        "zone_cells"
+        "zone_barrier"
       ]
     },
     "narrative": {
@@ -191,7 +191,7 @@
     "guidance": "ability_check",
     "gust_of_wind": "zone",
     "hallow": "trigger",
-    "hallucinatory_terrain": "zone",
+    "hallucinatory_terrain": "narrative",
     "harm": "direct_fill",
     "haste": "movement",
     "heal": "life",
@@ -328,6 +328,9 @@
     "zone_of_truth": "control"
   },
   "overrides": {
+    "antimagic_field": [
+      "magic_suppression"
+    ],
     "arcane_hand": [
       "movable_summons"
     ],
@@ -337,11 +340,21 @@
     "astral_projection": [
       "narrative"
     ],
+    "aura_of_life": [
+      "aura_payload"
+    ],
+    "blade_barrier": [
+      "zone_barrier",
+      "zone_topology"
+    ],
     "call_lightning": [
       "recall_area"
     ],
     "counterspell": [
       "reaction_cast"
+    ],
+    "daylight": [
+      "light_zone"
     ],
     "dragon_s_breath": [
       "action_grant"
@@ -359,12 +372,20 @@
     "flaming_sphere": [
       "movable_summons"
     ],
+    "forcecage": [
+      "zone_barrier",
+      "zone_topology"
+    ],
     "gate": [
       "narrative"
     ],
     "glyph_of_warding": [
-      "zone_cells",
       "trigger_model"
+    ],
+    "gust_of_wind": [
+      "zone_environment",
+      "zone_retarget",
+      "zone_step"
     ],
     "heat_metal": [
       "object_premise"
@@ -372,8 +393,11 @@
     "hellish_rebuke": [
       "reaction_cast"
     ],
+    "holy_aura": [
+      "attack_sources",
+      "aura_payload"
+    ],
     "ice_storm": [
-      "zone_cells",
       "per_item_upcast"
     ],
     "mass_cure_wounds": [
@@ -400,27 +424,69 @@
     "prayer_of_healing": [
       "multi_target_loop"
     ],
+    "prismatic_wall": [
+      "light_zone",
+      "zone_destructible",
+      "zone_script",
+      "zone_topology"
+    ],
     "sanctuary": [
       "attack_sources"
     ],
     "seeming": [
       "attack_sources"
     ],
+    "silence": [
+      "aura_payload",
+      "zone_barrier"
+    ],
+    "spike_growth": [
+      "movement_triggered_damage"
+    ],
     "spiritual_weapon": [
       "movable_summons"
+    ],
+    "storm_of_vengeance": [
+      "zone_script"
     ],
     "sunbeam": [
       "recall_area"
     ],
     "symbol": [
-      "zone_cells",
       "trigger_model"
     ],
     "time_stop": [
       "extra_turn"
     ],
+    "tsunami": [
+      "ability_check",
+      "zone_script"
+    ],
     "vitriolic_sphere": [
       "two_stage"
+    ],
+    "wall_of_force": [
+      "zone_barrier",
+      "zone_topology"
+    ],
+    "wall_of_ice": [
+      "zone_barrier",
+      "zone_destructible",
+      "zone_topology"
+    ],
+    "wall_of_stone": [
+      "zone_barrier",
+      "zone_destructible",
+      "zone_topology"
+    ],
+    "wall_of_thorns": [
+      "zone_barrier",
+      "zone_step",
+      "zone_topology"
+    ],
+    "wind_wall": [
+      "zone_barrier",
+      "zone_topology"
     ]
   }
 }

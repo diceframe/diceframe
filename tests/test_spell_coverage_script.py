@@ -48,7 +48,7 @@ def test_every_undeclared_spell_has_a_bucket() -> None:
 def test_every_spell_in_the_ledger_still_lacks_an_effect() -> None:
     """落地一条法术要同时销账。
 
-    账本说 `fireball` 缺 `zone_cells` 而它早就落地了，覆盖率不会算错（已实现的
+    账本说 `fireball` 缺 `two_stage` 而它早就落地了，覆盖率不会算错（已实现的
     不进缺口），但「它缺什么」从此说谎。这里**直接**对账本与 `spell_effects`
     求交，不读报告里的同名字段——读报告字段就是拿被测代码的结论证明它自己。
     """
@@ -68,7 +68,7 @@ def _ledger(**overrides: object) -> dict[str, object]:
         "automation_level": "reference",
         "buckets": {
             "direct_fill": {"label": "直填", "missing_primitives": []},
-            "zone": {"label": "持续区域", "missing_primitives": ["zone_cells"]},
+            "zone": {"label": "持续区域", "missing_primitives": ["two_stage"]},
         },
         "spells": {"acid_splash": "direct_fill", "fireball": "zone"},
         "overrides": {"fireball": ["two_stage"]},
@@ -84,7 +84,7 @@ def _ledger(**overrides: object) -> dict[str, object]:
         (_ledger(spells=None), "has no spells map"),
         (_ledger(overrides=[]), "overrides must be an object"),
         (
-            _ledger(buckets={"direct_fill": "直填", "zone": {"missing_primitives": ["zone_cells"]}}),
+            _ledger(buckets={"direct_fill": "直填", "zone": {"missing_primitives": ["two_stage"]}}),
             "bucket 'direct_fill' must be an object",
         ),
         (
@@ -244,3 +244,75 @@ def test_guardian_of_faith_is_not_filed_as_a_direct_fill() -> None:
     ledger = spell_coverage._load_gap()  # noqa: SLF001
     assert ledger.bucket_of["guardian_of_faith"] == "summon"
     assert ledger.primitives("guardian_of_faith") == ("summon",)
+
+
+def test_the_zone_bucket_no_longer_waits_on_the_repaid_zone_cells_primitive() -> None:
+    """S0-SP zone_cells S1-S5 landed the zone subsystem; the claim is now stale.
+
+    Every zone spell must say which next capability it actually waits on, and
+    `zone_cells` (repaid) must not linger in the vocabulary or in any override.
+    """
+
+    ledger = spell_coverage._load_gap()  # noqa: SLF001
+    assert "zone_cells" not in spell_coverage.GAP_PRIMITIVES
+    assert ledger.defaults["zone"] == ("zone_barrier",)
+    zone_spells = [
+        spell_id for spell_id, bucket in ledger.bucket_of.items()
+        if bucket == "zone"
+    ]
+    assert zone_spells
+    assert all(ledger.primitives(spell_id) for spell_id in zone_spells)
+    assert all(
+        "zone_cells" not in values
+        for values in ledger.overrides.values()
+    )
+    assert all(
+        "zone_cells" not in ledger.primitives(spell_id)
+        for spell_id in ledger.bucket_of
+    )
+
+
+def test_hallucinatory_terrain_is_filed_as_a_narrative_spell() -> None:
+    """It only changes how terrain looks and smells; a Study check sees through it.
+
+    Nothing in it moves a number, so it belongs with the out-of-combat tools --
+    not with the zone bucket waiting on a zone capability.
+    """
+
+    ledger = spell_coverage._load_gap()  # noqa: SLF001
+    assert ledger.bucket_of["hallucinatory_terrain"] == "narrative"
+    assert ledger.primitives("hallucinatory_terrain") == ("narrative",)
+
+
+def test_the_zone_bucket_names_the_real_gap_for_each_spell() -> None:
+    """The bucket default is only the majority claim; exceptions say what they lack."""
+
+    ledger = spell_coverage._load_gap()  # noqa: SLF001
+    pinned = {
+        "antilife_shell": ("zone_barrier",),
+        "antimagic_field": ("magic_suppression",),
+        "aura_of_life": ("aura_payload",),
+        "blade_barrier": ("zone_barrier", "zone_topology"),
+        "daylight": ("light_zone",),
+        "forcecage": ("zone_barrier", "zone_topology"),
+        "gust_of_wind": ("zone_environment", "zone_retarget", "zone_step"),
+        "holy_aura": ("attack_sources", "aura_payload"),
+        "ice_storm": ("per_item_upcast",),
+        "prismatic_wall": (
+            "light_zone", "zone_destructible", "zone_script", "zone_topology",
+        ),
+        "resilient_sphere": ("zone_barrier",),
+        "silence": ("aura_payload", "zone_barrier"),
+        "spike_growth": ("movement_triggered_damage",),
+        "storm_of_vengeance": ("zone_script",),
+        "tsunami": ("ability_check", "zone_script"),
+        "wall_of_force": ("zone_barrier", "zone_topology"),
+        "wall_of_ice": ("zone_barrier", "zone_destructible", "zone_topology"),
+        "wall_of_stone": ("zone_barrier", "zone_destructible", "zone_topology"),
+        "wall_of_thorns": ("zone_barrier", "zone_step", "zone_topology"),
+        "wind_wall": ("zone_barrier", "zone_topology"),
+        "glyph_of_warding": ("trigger_model",),
+        "symbol": ("trigger_model",),
+    }
+    for spell_id, primitives in pinned.items():
+        assert ledger.primitives(spell_id) == primitives, spell_id
