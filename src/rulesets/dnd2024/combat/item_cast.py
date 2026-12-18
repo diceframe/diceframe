@@ -114,9 +114,12 @@ def item_cast_events(
     if declared is not None:
         # 不新增 intent 键分支（fitness 的 intent_switch 只看字面量下标）。
         intent = {**intent, "slot_level": declared}
-    events = settler._spell_events(
-        instance, combat, intent, rng, pay_cost=False, cast_fixed=cast_fixed,
-    )
     if cast_fixed:
+        # 只在声明了固定数值时才把新关键字传给 ``_spell_events``：没有
+        # ``cast_fixed`` 的施放与引入本片之前调用形状完全一致。
+        events = settler._spell_events(
+            instance, combat, intent, rng, pay_cost=False, cast_fixed=cast_fixed,
+        )
         _tag_cast_provenance(events, actor_id, cast_fixed)
-    return events
+        return events
+    return settler._spell_events(instance, combat, intent, rng, pay_cost=False)
