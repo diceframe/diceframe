@@ -676,7 +676,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
     assert set(EFFECT_FIELDS_V2) == {
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
-        "grant", "zone", "dispel", "revive", "area",
+        "grant", "zone", "dispel", "revive", "area", "end_concentration",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 

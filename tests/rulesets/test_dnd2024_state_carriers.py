@@ -697,8 +697,8 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     # 就只剩这一条。main 落到 78，S0-HT1 把 Eldritch Smite 从法术效果表移除
     # （特性触发）后是 77；S0-SP-ACC3 三条（charm_monster / mass_healing_word /
     # phantasmal_killer）+3 → 80；S0-SP 填量动物交友 +1 → 81；insect_plague +1
-    # → 82。每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
-    assert len(catalog.spell_effects) == 82
+    # → 82；sleet_storm +1 → 83。每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
+    assert len(catalog.spell_effects) == 83
     assert catalog.effects[FAVORED]["hit_extra_damage"] == {
         "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
     }
