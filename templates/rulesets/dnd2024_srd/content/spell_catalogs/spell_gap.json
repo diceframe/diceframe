@@ -286,7 +286,6 @@
     "silence": "zone",
     "silent_image": "narrative",
     "simulacrum": "summon",
-    "sleet_storm": "area_geometry",
     "slow": "movement",
     "speak_with_animals": "narrative",
     "speak_with_dead": "narrative",
@@ -415,9 +414,6 @@
     ],
     "seeming": [
       "attack_sources"
-    ],
-    "sleet_storm": [
-      "zone_cells"
     ],
     "spiritual_weapon": [
       "movable_summons"

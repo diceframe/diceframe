@@ -5,9 +5,11 @@
 
 形状分两层：
 
-* **原子载荷**（15 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
+* **原子载荷**（16 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
   ``condition`` ``remove_condition`` ``push`` ``teleport`` ``modifier`` ``mark``
-  ``grant`` ``zone`` ``dispel`` ``revive`` ``area``。每个自带闭集。
+  ``grant`` ``zone`` ``dispel`` ``revive`` ``area`` ``end_concentration``。每个
+  自带闭集。``end_concentration`` 不落状态，它结束目标正在维持的那段专注
+  （Sleet Storm 的"have the Prone condition and lose Concentration"）。
   ``zone`` 是"留下来的一个遮蔽/几何事实"，``area`` 是"这块地在什么时候对谁结算
   什么"——雾墙与火球都有形状，但只有后者的形状带逐次结算。
 * **维度**（5 个）：``scope`` ``gate`` ``lifetime`` ``upkeep`` ``face``。
@@ -83,6 +85,9 @@ AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain", "level")
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
 REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
+#: 失去专注：不是一种状态，而是一次后果——结束目标正在维持的那段专注。
+#: 没有参数：谁的专注、由谁结束都已在来源与目标里，载荷自己不再说一遍。
+END_CONCENTRATION_FIELDS: frozenset[str] = frozenset()
 
 #: 每个原子载荷的字段闭集。值是 ``None`` 的载荷取列表或标量（见 ``_check``）。
 PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
@@ -101,6 +106,7 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
     "area": AREA_FIELDS,
     "dispel": DISPEL_FIELDS,
     "revive": REVIVE_FIELDS,
+    "end_concentration": END_CONCENTRATION_FIELDS,
 }
 
 EFFECT_PAYLOADS = frozenset(PAYLOAD_FIELDS)
@@ -109,7 +115,7 @@ EFFECT_PAYLOADS = frozenset(PAYLOAD_FIELDS)
 #: 就是"它发生了"。`dispel` 的环阶上限与 `revive` 的 1 点生命都由施放时的上下文
 #: 决定，不在目录数据里——硬塞一个默认值才是编数据。校验器必须能区分
 #: "载荷本身没有必填字段"与"写了载荷却什么也没说"。
-PARAMETERLESS_PAYLOADS = frozenset({"dispel", "revive"})
+PARAMETERLESS_PAYLOADS = frozenset({"dispel", "revive", "end_concentration"})
 
 GATE_FIELDS = frozenset({"save", "size_at_most", "creature_types"})
 #: `open_ended`：这条效应**没有 `duration` 词**，结束由别的机制决定——被消费
@@ -966,6 +972,10 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # 只对 `area` 模式成立——其它模式在施放路径上会把它当效应项吞掉，
     # 装载期因此显式拒绝（见 `catalog` 的 half_on_miss 旁）。
     "difficult_terrain",
+    # S0-SP zone_cells S2：结算里让失败者失去专注（Sleet Storm 的
+    # "have the Prone condition and lose Concentration"）。它是原子载荷，
+    # 与其余载荷同层登记。
+    "end_concentration",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，
@@ -1181,6 +1191,7 @@ def render_effect(
     direction: int = 1,
     expires_after: int | None = None,
     present_conditions: Container[str] = (),
+    concentrating: bool = False,
 ) -> list[dict[str, Any]]:
     """把一个效果项渲染成事件列表。
 
@@ -1196,10 +1207,21 @@ def render_effect(
     ``present_conditions`` 用于 ``remove_condition``：只撤销目标身上真的有的
     条件。不存在的条件也发一条 ``condition.removed``，会让日志里出现一次
     没有发生过的移除。
+
+    ``concentrating`` 是目标此刻是否真的在维持专注，与 ``present_conditions``
+    同一个角色：``end_concentration`` 只有在为真时才发事件。给一个没专注的人
+    写一条 ``dnd2024.concentration.ended`` 会让日志出现一次没有发生的失去，
+    也会让 reducer 清一份它本来就不持有的状态。没有在维持专注的调用方不传，
+    默认便是不发。
     """
 
     src = source or EffectSource()
     events: list[dict[str, Any]] = []
+    if item.get("end_concentration") is not None and concentrating:
+        events.append({
+            "type": "dnd2024.concentration.ended", "actor_id": target_id,
+            "reason": "spell_effect",
+        })
     removed = item.get("remove_condition")
     if isinstance(removed, list):
         # 先撤销、后施加：`protection_from_poison` 同一刻解除 poisoned 并挂上

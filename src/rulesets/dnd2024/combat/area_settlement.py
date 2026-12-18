@@ -301,11 +301,15 @@ def zone_settlement_events(
             ]
             if not subjects:
                 continue
+            # 账本记在效应之前：一条结算可以结束区域自己的专注（sleet_storm
+            # 的失败豁免），reducer 随后删掉这个区域；记账若排在后面，同一批
+            # 里就会对一个已经不存在的区域报 "settled zone does not exist"。
+            # 账本只回答"这个边界已结算过"，排在它引起的效应之前并不改变语义。
+            for actor_id in subjects:
+                events.append(_settled_event(zone_id, actor_id, trigger, place))
             events.extend(
                 _settle_rule(engine, instance, combat, zone, rule, subjects, rng),
             )
-            for actor_id in subjects:
-                events.append(_settled_event(zone_id, actor_id, trigger, place))
     return events
 
 
@@ -570,6 +574,7 @@ def _settle_rule(
                 item, target_id=actor_id, source_actor_id=caster,
                 source=_settlement_source(zone, item, dc),
                 direction=_push_direction(combat, item, actor_id, caster),
+                concentrating=bool(target.get("concentration")),
             ))
     return events
 

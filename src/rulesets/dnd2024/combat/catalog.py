@@ -612,7 +612,7 @@ class Dnd2024CombatCatalog:
     })
     #: 结算里允许出现的载荷：这三个引擎真的会渲染。收了不渲染的载荷，读起来
     #: 像"支持"，到了桌上什么也不发生——比没有声明更糟。
-    AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push"})
+    AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push", "end_concentration"})
 
     @classmethod
     def _validate_area_effect(cls, effect: dict[str, Any], spell_id: str) -> None:
