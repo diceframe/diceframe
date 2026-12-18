@@ -234,12 +234,13 @@ def test_every_shipped_spell_gets_a_shape_from_the_loaded_catalog() -> None:
 
 #: 区域法术点名表。任务书写"settlements 13 条"，main 的 S0-GEO6 把墙带进了
 #: 第 14 条（`wall_of_fire`）；S0-SP fill 的 `insect_plague` 是第 15 条；
-#: S0-SP zone_cells S2 的 `sleet_storm` 是第 16 条。点名而不是数数：换掉其中一条也是回归。
+#: S0-SP zone_cells S2 的 `sleet_storm` 是第 16 条、S3 的 `cloudkill` 是第
+#: 17 条。点名而不是数数：换掉其中一条也是回归。
 SETTLING_ZONES = {
-    "circle_of_death", "cone_of_cold", "faerie_fire", "fireball", "flame_strike",
-    "freezing_sphere", "grease", "insect_plague", "lightning_bolt", "shatter",
-    "sleet_storm", "sleep", "stinking_cloud", "sunburst", "thunderwave",
-    "wall_of_fire",
+    "circle_of_death", "cloudkill", "cone_of_cold", "faerie_fire", "fireball",
+    "flame_strike", "freezing_sphere", "grease", "insect_plague",
+    "lightning_bolt", "shatter", "sleet_storm", "sleep", "stinking_cloud",
+    "sunburst", "thunderwave", "wall_of_fire",
 }
 
 

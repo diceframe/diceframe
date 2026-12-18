@@ -438,6 +438,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # 地面的价格是区域自己的事实（它随区域到期而消失），所以归宿是 area
         # 载荷，不是某个 item：它不产生事件，也就没有 item 可落。
         "difficult_terrain": "area",
+        # S0-SP zone_cells S3：锚定/移动与每回合去重都是区域自己的声明
+        # （`AREA_ORDER` 收进 `area` 载荷），与 level 同层。
+        "anchor": "area", "self_driven_ft": "area", "once_per_turn": "area",
         # 线的两个尺寸也由 `area` 载荷接住（`AREA_ORDER = AREA_GEOMETRY_KEYS +
         # settlements`）。漏了这两条，"线"的声明会在"每个键都要有归宿"这条
         # 硬指标上被判成无处安放——`lightning_bolt` 进来时才第一次暴露。
