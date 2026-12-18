@@ -67,10 +67,16 @@ BASELINE_EFFECTS = 88
 #: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
 #: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的
 #: 名字是账本写错了，不是这份词汇表该长。
+#:
+#: ``zone_cells`` 已随 S0-SP zone_cells S1–S5 落地而退休（区域遮蔽/失专注/漂移/
+#: 法术 DC 挣脱/光环跟随都有了），zone 桶改挂它真正缺的下一层机制：屏障语义、
+#: 非直线墙形、可破坏墙段、自定义移动价、移动触发伤害、逐回合脚本、环境互动、
+#: 光域、反魔压制与光环非伤害载荷。
 GAP_PRIMITIVES = (
     "ability_check",
     "action_grant",
     "attack_sources",
+    "aura_payload",
     "condition_gate",
     "damage_type_resist",
     "dispel",
@@ -78,7 +84,10 @@ GAP_PRIMITIVES = (
     "extra_turn",
     "form_override",
     "hp_pool",
+    "light_zone",
+    "magic_suppression",
     "movable_summons",
+    "movement_triggered_damage",
     "multi_area",
     "multi_target_loop",
     "narrative",
@@ -92,7 +101,13 @@ GAP_PRIMITIVES = (
     "trigger_model",
     "turn_takeover",
     "two_stage",
-    "zone_cells",
+    "zone_barrier",
+    "zone_destructible",
+    "zone_environment",
+    "zone_retarget",
+    "zone_script",
+    "zone_step",
+    "zone_topology",
 )
 
 #: 环阶分档，与玩家实际体验对应：1–3 环是 1–5 级团的主战场。
