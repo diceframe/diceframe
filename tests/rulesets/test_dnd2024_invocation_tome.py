@@ -836,6 +836,21 @@ def test_the_engine_also_reads_the_request_from_its_payload(
     assert len(_conjured_events(result)) == 1
 
 
+@pytest.mark.parametrize("rest", ["short", "long"])
+def test_a_bare_canonical_payload_keeps_its_stored_book_unrequested(
+    engine: Dnd2024RestEngine, runtime: Dnd2024Runtime, rest: str,
+) -> None:
+    # 引擎直调也收裸 canonical；那里自己的 book_of_shadows 是状态不是请求。
+    canonical = _conjured_sheet(runtime)["ruleset_character"]
+    complete = (
+        engine.complete_short_rest if rest == "short"
+        else engine.complete_long_rest
+    )
+    result = complete(deepcopy(canonical))
+    assert _conjured_events(result) == []
+    assert result["character"][FIELD] == BOOK
+
+
 def test_an_illegal_book_fails_before_the_rest_changes_anything(
     runtime: Dnd2024Runtime,
 ) -> None:

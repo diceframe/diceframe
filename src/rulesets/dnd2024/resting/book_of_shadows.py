@@ -216,9 +216,18 @@ def plan_rest_conjure(
     character: Mapping[str, Any], bundle: LoadedRulesetBundle,
     requested: dict[str, Any] | None, payload: Mapping[str, Any],
 ) -> dict[str, Any] | None:
-    """The rest entry point's plan step: explicit argument first, else payload."""
+    """The rest entry point's plan step: explicit argument first, else payload.
 
-    value = requested if requested is not None else payload.get("book_of_shadows")
+    Only a live-sheet wrapper (canonical state nested under
+    ``ruleset_character``) carries request options next to the character.  A
+    bare canonical character is also a legal engine payload, but its own
+    ``book_of_shadows`` key is the stored book: reading that as a request would
+    re-conjure the book with ``replaced=True`` on every rest nobody asked for.
+    """
+
+    value = requested
+    if value is None and isinstance(payload.get("ruleset_character"), Mapping):
+        value = payload.get("book_of_shadows")
     return plan_conjure(character, bundle, value)
 
 
