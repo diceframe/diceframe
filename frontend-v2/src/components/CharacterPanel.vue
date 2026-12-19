@@ -184,6 +184,7 @@ function itemChipTitle(it: CharacterItem): string {
   if (rarity) parts.push(rarityLabel(rarity))
   const state = attunementState(it)
   if (state) parts.push(attunementLabel(state))
+  if (it.attunement_requirement_text) parts.push(String(it.attunement_requirement_text))
   return parts.join(' · ')
 }
 function typeLabel(type?: string): string {
@@ -379,7 +380,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <ul class="item-detail-list">
             <li v-for="(it, i) in equipment" :key="'e'+i" class="item-detail-row">
               <GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="48" />
-              <span class="item-detail-name">{{ itemName(it) }}<span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)">{{ attunementLabel(attunementState(it)) }}</span></span>
+              <span class="item-detail-name">{{ itemName(it) }}<span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)" :title="it.attunement_requirement_text || undefined">{{ attunementLabel(attunementState(it)) }}</span></span>
               <span v-if="equipmentDetail(it)" class="item-detail-meta">{{ equipmentDetail(it) }}</span>
             </li>
           </ul>
@@ -389,7 +390,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <ul class="item-detail-list">
             <li v-for="(it, i) in inventory" :key="'i'+i" class="item-detail-row">
               <GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="48" />
-              <span class="item-detail-name">{{ itemName(it) }}<template v-if="itemQty(it)"> ×{{ itemQty(it) }}</template><span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)">{{ attunementLabel(attunementState(it)) }}</span></span>
+              <span class="item-detail-name">{{ itemName(it) }}<template v-if="itemQty(it)"> ×{{ itemQty(it) }}</template><span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)" :title="it.attunement_requirement_text || undefined">{{ attunementLabel(attunementState(it)) }}</span></span>
               <span v-if="inventoryDetail(it)" class="item-detail-meta">{{ inventoryDetail(it) }}</span>
             </li>
           </ul>
@@ -399,7 +400,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <ul class="item-detail-list">
             <li v-for="(it, i) in keyItems" :key="'k'+i" class="item-detail-row">
               <GeneratedImageThumbnail v-if="itemAssetId(it)" :asset-id="itemAssetId(it)" :alt="itemName(it)" :size="48" />
-              <span class="item-detail-name">{{ itemName(it) }}<span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)">{{ attunementLabel(attunementState(it)) }}</span></span>
+              <span class="item-detail-name">{{ itemName(it) }}<span v-if="itemRarity(it)" class="item-rarity-tag" :class="itemRarityClass(it)">{{ rarityLabel(itemRarity(it)) }}</span><span v-if="attunementLabel(attunementState(it))" class="item-attunement-tag" :class="itemAttunementClass(it)" :title="it.attunement_requirement_text || undefined">{{ attunementLabel(attunementState(it)) }}</span></span>
               <span v-if="keyItemDetail(it)" class="item-detail-meta">{{ keyItemDetail(it) }}</span>
             </li>
           </ul>

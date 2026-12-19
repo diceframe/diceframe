@@ -9,6 +9,13 @@
   "rarity": "legendary",
   "guided_choice": "player: at cast time, resolve the spells without an effect by hand",
   "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      { "kind": "class", "id": "sorcerer" },
+      { "kind": "class", "id": "warlock" },
+      { "kind": "class", "id": "wizard" }
+    ]
+  },
   "charges": { "max": 50 },
   "recharge": { "on": "dawn", "amount": "4d6+2" },
   "activation": {

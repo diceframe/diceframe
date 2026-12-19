@@ -369,6 +369,7 @@ def validate_item_declarations(bundle: Any) -> None:
     from .charges import ChargesError, recharge_upper_bound, validate_charges_declaration
     from .charges import validate_destroy_declaration, validate_recharge_declaration
     from .permanent import validate_permanent_effect_declaration
+    from ..character.attunement import validate_item_declaration as _validate_attunement_declaration
 
     # 条件白名单来自内容包自己的战斗目录：包声明了哪些状态，就以哪些为准。
     # 读不到（没写 conditions 段、或替身 bundle 不实现该 kind）就是 ``None``，
@@ -402,12 +403,28 @@ def validate_item_declarations(bundle: Any) -> None:
         }
 
     strict = _is_internal_bundle(bundle)
-    for item in bundle.list("item"):
+    items = bundle.list("item")
+    item_ids = {
+        str(row["id"]) for row in items
+        if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+    } or None
+    class_ids = {
+        str(row["id"]) for row in bundle.list("class")
+        if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+    } or None
+    species_ids = {
+        str(row["id"]) for row in bundle.list("species")
+        if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+    } or None
+    for item in items:
         if not isinstance(item, Mapping):
             raise ItemActivationError("item must be an object")
         item_id = str(item.get("id") or "<unknown>")
         activation = validate_activation_declaration(
             item, spell_ids=spell_ids, spell_levels=spell_levels,
+        )
+        _validate_attunement_declaration(
+            item, class_ids=class_ids, species_ids=species_ids, item_ids=item_ids,
         )
         validate_consumable_declaration(item)
         # 穿戴效果是纯投影：形状写错必须在这里失败，不能等到第一次攻击。

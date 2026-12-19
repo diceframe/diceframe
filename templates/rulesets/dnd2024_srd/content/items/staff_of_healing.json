@@ -9,6 +9,13 @@
   "rarity": "rare",
   "guided_choice": "player: at cast time, resolve lesser restoration and mass cure wounds by hand",
   "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      { "kind": "class", "id": "bard" },
+      { "kind": "class", "id": "cleric" },
+      { "kind": "class", "id": "druid" }
+    ]
+  },
   "charges": { "max": 10 },
   "recharge": { "on": "dawn", "amount": "1d6+4" },
   "destroy_on_empty": { "die": "1d20", "threshold": 1 },

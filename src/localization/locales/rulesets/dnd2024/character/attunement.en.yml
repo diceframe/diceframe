@@ -1,0 +1,9 @@
+en:
+  requires_prefix: "Requires attunement by %{terms}"
+  class_term: "a %{name}"
+  species_term: "a %{name}"
+  spellcaster_term: "a spellcaster"
+  attuned_to_term: "a creature attuned to %{name}"
+  list_separator: ", "
+  list_pair: "%{first} or %{second}"
+  list_tail: "%{head}, or %{last}"
