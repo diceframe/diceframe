@@ -3,7 +3,6 @@
   request_too_large: "The request body is too large"
   invalid_json: "The request body must be valid JSON"
   invalid_request: "The request body must be a JSON object"
-  not_implemented: "The character workbench protocol is not implemented yet"
   rule_not_found: "The ruleset was not found"
   target_not_found: "The target character was not found"
   ruleset_workbench_unavailable: "The character workbench is unavailable for this ruleset"
@@ -12,4 +11,3 @@
   stale_revision: "The character has changed since it was loaded"
   operation_id_reused: "This operation was already submitted"
   draft_not_ready: "The draft is not ready for this operation"
-  workbench_not_implemented: "This character workbench operation is not implemented yet"

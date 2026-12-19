@@ -76,4 +76,3 @@
     stale_revision: "The character has changed since it was loaded"
     operation_id_reused: "This operation was already submitted"
     draft_not_ready: "The draft is not ready for this operation"
-    workbench_not_implemented: "This character workbench operation is not implemented yet"

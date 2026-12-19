@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 from src.localization.messages import t
 from src.rulesets.contracts import RulesetCapabilities
 from src.rulesets.dnd2024.character.authoring import (
+    CommitResponse,
     EvaluateResponse,
     PlanResponse,
     SheetResponse,
@@ -22,6 +24,7 @@ from src.rulesets.dnd2024.character.authoring.error_codes import (
     WORKBENCH_HTTP_ERROR_CODES,
     WORKBENCH_HTTP_STATUS,
 )
+from src.rulesets.dnd2024.progression.advancement import Dnd2024AdvancementEngine
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.legacy_adapter import LegacyRulesetAdapter
 from src.rulesets.registry import RulesetRuntimeRegistry
@@ -105,7 +108,13 @@ def _workbench_app(
     with_subsystems: bool = True,
     runtime: Dnd2024Runtime | None = None,
 ) -> web.Application:
-    app = web.Application()
+    @web.middleware
+    async def identity(request: web.Request, handler):
+        request["user_id"] = request.headers.get("X-Test-User", "")
+        request["owner_authenticated"] = request.headers.get("X-Test-Owner") == "1"
+        return await handler(request)
+
+    app = web.Application(middlewares=[identity])
     if with_api:
         app["api"] = api if api is not None else _FakeApi(tmp_path)
     if with_subsystems:
@@ -176,18 +185,177 @@ async def test_b1_workbench_routes_return_model_valid_results(tmp_path: Path) ->
         model.model_validate(body)
 
 
+def _wizard_draft(runtime: Dnd2024Runtime) -> dict:
+    presets = runtime.builder_choices(None, {"locale": "en"})["quick_presets"]
+    preset = next(item for item in presets if item["id"] == "curious_arcanist")
+    return {**preset["draft"], "locale": "en", "name": "Route Student"}
+
+
+def _levelled_fighter(runtime: Dnd2024Runtime, level: int) -> dict:
+    presets = runtime.builder_choices(None, {"locale": "en"})["quick_presets"]
+    preset = next(item for item in presets if item["id"] == "stalwart_guardian")
+    canonical = runtime.finalize_character(
+        None, {**preset["draft"], "locale": "en", "name": "Route Target"},
+    )["ruleset_character"]
+    engine = Dnd2024AdvancementEngine(runtime.load_bundle("en"))
+    while canonical["build"]["level"] < level:
+        requirements = engine.preview_next_level(canonical)["requirements"]
+        if any(row["id"] == "subclass_ref" for row in requirements):
+            canonical = engine.apply_next_level(
+                canonical, {"subclass_ref": "subclass:champion"},
+            )
+        else:
+            canonical = engine.apply_next_level(canonical, {})
+    return canonical
+
+
+def _advancement_route_fixture(
+    runtime: Dnd2024Runtime,
+) -> tuple[dict, dict, dict]:
+    card = {
+        "id": "card:route-target",
+        "rule_id": RULE_ID,
+        "schema_version": 2,
+        "character_name": "Route Target",
+        "language": "en",
+        "gold": 42,
+        "equipment": [],
+        "ruleset_revision": 3,
+        "ruleset_operation_log": [{"operation_id": "legacy-route"}],
+        "ruleset_character": _levelled_fighter(runtime, 3),
+    }
+    draft = {
+        "class_ref": "class:fighter",
+        "species_ref": "species:human",
+        "background_ref": "background:soldier",
+        "locale": "en",
+        "features": {"subclass_ref": "subclass:champion"},
+        "choices": {
+            "subclass_ref": "subclass:champion",
+            "ability_score_increases": {"str": 1, "con": 1},
+            "feat_ref": "feat:ability_score_improvement",
+        },
+    }
+    target = {"kind": "card", "card_id": card["id"]}
+    plan = runtime.workbench_plan(
+        _template(),
+        {"mode": "advancement", "target_level": 4, "target": target, "draft": draft},
+        target_character={
+            "ruleset_character": card["ruleset_character"],
+            "ruleset_revision": 3,
+        },
+    )
+    assert plan["ok"] is True, plan
+    request = {
+        "plan_id": plan["result"]["plan_id"],
+        "operation_id": "route-card-op-1",
+        "expected_revision": 3,
+        "draft_revision": 1,
+        "target": target,
+        "draft": draft,
+    }
+    return card, request, plan["result"]
+
+
 @pytest.mark.asyncio
-async def test_b2_commit_remains_not_implemented_stub(tmp_path: Path) -> None:
-    async with TestClient(TestServer(_workbench_app(tmp_path))) as client:
-        response = await client.post(_path("commit"), json={})
+async def test_b2_commit_creation_route_returns_model_valid_result(
+    tmp_path: Path,
+) -> None:
+    runtime = Dnd2024Runtime()
+    draft = _wizard_draft(runtime)
+    plan = runtime.workbench_plan(
+        _template(), {"mode": "creation", "draft": draft},
+    )
+    request = {
+        "plan_id": plan["result"]["plan_id"],
+        "operation_id": "route-create-1",
+        "draft_revision": 1,
+        "draft": draft,
+    }
+    app = _workbench_app(tmp_path, runtime=runtime)
+    async with TestClient(TestServer(app)) as client:
+        response = await client.post(_path("commit"), json=request)
         body = await response.json()
-    assert response.status == 501
-    assert set(body) == {"ok", "contract_version", "error_code", "error"}
-    assert body["ok"] is False
-    assert body["contract_version"] == WORKBENCH_CONTRACT_VERSION
-    assert body["error_code"] == "workbench_not_implemented"
-    assert body["error"] == t("webui.routes.ruleset_workbench.not_implemented")
-    assert body["error"].strip()
+    assert response.status == 200
+    assert set(body) == {"ok", "contract_version", "result"}
+    assert body["ok"] is True
+    assert body["contract_version"] == CONTRACT_VERSION
+    parsed = CommitResponse.model_validate(body)
+    assert parsed.result.mode.value == "creation"
+    assert parsed.result.revision is None
+    assert parsed.result.replayed is False
+    assert parsed.result.plan_id == request["plan_id"]
+    assert parsed.result.operation_id == request["operation_id"]
+
+
+@pytest.mark.asyncio
+async def test_b2_commit_card_route_updates_library_and_checks_owner(
+    tmp_path: Path,
+) -> None:
+    runtime = Dnd2024Runtime()
+    card, request, _plan = _advancement_route_fixture(runtime)
+    cards_path = tmp_path / "character_cards.json"
+    cards_path.write_text(json.dumps([card]), encoding="utf-8")
+    initial_text = cards_path.read_text(encoding="utf-8")
+    app = _workbench_app(tmp_path, runtime=runtime)
+    async with TestClient(TestServer(app)) as client:
+        denied_response = await client.post(_path("commit"), json=request)
+        denied_body = await denied_response.json()
+        assert cards_path.read_text(encoding="utf-8") == initial_text
+        allowed_response = await client.post(
+            _path("commit"), json=request, headers={"X-Test-Owner": "1"},
+        )
+        allowed_body = await allowed_response.json()
+        replay_response = await client.post(
+            _path("commit"), json=request, headers={"X-Test-Owner": "1"},
+        )
+        replay_body = await replay_response.json()
+    assert denied_response.status == 404
+    assert denied_body["error_code"] == "target_not_found"
+    assert allowed_response.status == 200
+    parsed = CommitResponse.model_validate(allowed_body)
+    assert parsed.result.revision == 4
+    assert parsed.result.replayed is False
+    stored = json.loads(cards_path.read_text(encoding="utf-8"))
+    assert stored[0]["ruleset_revision"] == 4
+    assert len(stored[0]["ruleset_workbench_operations"]) == 1
+    assert stored[0]["ruleset_operation_log"] == [{"operation_id": "legacy-route"}]
+    assert replay_response.status == 200
+    replayed = CommitResponse.model_validate(replay_body)
+    assert replayed.result.replayed is True
+    assert replayed.result.revision == 4
+    assert json.loads(cards_path.read_text(encoding="utf-8")) == stored
+
+
+@pytest.mark.asyncio
+async def test_c10_removed_stub_and_empty_commit_is_invalid_request(
+    tmp_path: Path,
+) -> None:
+    import src.rulesets.dnd2024.character.authoring as authoring
+
+    assert "workbench_not_implemented" not in WORKBENCH_HTTP_ERROR_CODES
+    assert "workbench_not_implemented" not in WORKBENCH_HTTP_STATUS
+    assert "workbench_not_implemented" not in _STATUS_BY_CODE
+    assert set(WORKBENCH_HTTP_ERROR_CODES) == set(WORKBENCH_HTTP_STATUS)
+    assert set(WORKBENCH_HTTP_STATUS.values()) <= {400, 404, 409, 413, 422, 501}
+    schema_path = (
+        Path(__file__).parent
+        / "fixtures"
+        / "character_workbench"
+        / "contract.schema.json"
+    )
+    assert "workbench_not_implemented" not in schema_path.read_text(encoding="utf-8")
+    assert "workbench_not_implemented" not in json.dumps(
+        authoring.contract_schema(),
+    )
+    async with TestClient(TestServer(_workbench_app(tmp_path))) as client:
+        for action in WORKBENCH_ACTIONS:
+            response = await client.post(_path(action), json={})
+            body = await response.json()
+            assert response.status == 400
+            assert body["ok"] is False
+            assert body["error_code"] == "invalid_request"
+            assert body["error"].strip()
 
 
 @pytest.mark.asyncio
@@ -377,9 +545,7 @@ def test_b8_route_status_table_matches_authoring_error_codes() -> None:
 
 def test_b9_workbench_messages_are_localized() -> None:
     assert WORKBENCH_CONTRACT_VERSION == CONTRACT_VERSION
-    keys = {"not_implemented"}
-    for code in WORKBENCH_HTTP_ERROR_CODES:
-        keys.add("not_implemented" if code == "workbench_not_implemented" else code)
+    keys = set(WORKBENCH_HTTP_ERROR_CODES)
     for key in keys:
         english = t(f"webui.routes.ruleset_workbench.{key}", "en")
         chinese = t(f"webui.routes.ruleset_workbench.{key}", "zh-CN")

@@ -76,4 +76,3 @@
     stale_revision: "角色在读取后已发生变化"
     operation_id_reused: "该操作已提交过"
     draft_not_ready: "草稿尚未满足该操作的条件"
-    workbench_not_implemented: "该角色工作台操作尚未实现"

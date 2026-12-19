@@ -14,7 +14,6 @@ WORKBENCH_HTTP_ERROR_CODES: tuple[str, ...] = (
     "stale_revision",
     "operation_id_reused",
     "draft_not_ready",
-    "workbench_not_implemented",
 )
 
 WORKBENCH_HTTP_STATUS: dict[str, int] = {
@@ -29,7 +28,6 @@ WORKBENCH_HTTP_STATUS: dict[str, int] = {
     "stale_revision": 409,
     "operation_id_reused": 409,
     "draft_not_ready": 422,
-    "workbench_not_implemented": 501,
 }
 
 ABILITY_ISSUE_CODES: tuple[str, ...] = (

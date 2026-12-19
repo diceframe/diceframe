@@ -296,6 +296,7 @@ def assemble_content_creator_domain(
         runtime_for_card=lambda card: ruleset_characters.runtime_for_card(
             ruleset_character_deps, card,
         ),
+        lock=lambda: character_cards.library_lock(character_card_deps),
     )
 
     tavern_import_service = tavern.TavernImportService(

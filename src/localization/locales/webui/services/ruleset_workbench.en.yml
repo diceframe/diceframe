@@ -3,3 +3,5 @@
   invalid_request: "The request body must be a JSON object"
   target_not_found: "The target character was not found"
   ruleset_workbench_unavailable: "The character workbench is unavailable for this ruleset"
+  stale_revision: "The character has changed since it was loaded"
+  operation_id_reused: "This operation was already submitted"

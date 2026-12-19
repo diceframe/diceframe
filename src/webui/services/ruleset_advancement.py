@@ -32,6 +32,7 @@ class CardAdvancementDependencies:
     write_cards: Callable[[list[dict[str, Any]]], None]
     load_rule_by_id: Callable[[str, str], Any | None]
     runtime_for_card: Callable[[dict[str, Any]], Any | None]
+    lock: Callable[[], Any]
 
 
 @dataclass(frozen=True)
@@ -210,6 +211,15 @@ def apply_card(
     card_id: str,
     body: Any,
 ) -> dict[str, Any]:
+    with dependencies.lock():
+        return _apply_card_locked(dependencies, card_id, body)
+
+
+def _apply_card_locked(
+    dependencies: CardAdvancementDependencies,
+    card_id: str,
+    body: Any,
+) -> dict[str, Any]:
     cards, index, card, rule, runtime, error = _card_context(
         dependencies, card_id,
     )
@@ -328,6 +338,15 @@ def pending_card_choices(
 
 
 def complete_card_choices(
+    dependencies: CardAdvancementDependencies,
+    card_id: str,
+    body: Any,
+) -> dict[str, Any]:
+    with dependencies.lock():
+        return _complete_card_choices_locked(dependencies, card_id, body)
+
+
+def _complete_card_choices_locked(
     dependencies: CardAdvancementDependencies,
     card_id: str,
     body: Any,

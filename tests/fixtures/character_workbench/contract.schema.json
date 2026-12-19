@@ -92,8 +92,7 @@
     "rule_not_found": 404,
     "ruleset_workbench_unavailable": 422,
     "stale_revision": 409,
-    "target_not_found": 404,
-    "workbench_not_implemented": 501
+    "target_not_found": 404
   },
   "issue_codes": [
     "ability_roll_required",
