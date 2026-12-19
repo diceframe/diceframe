@@ -295,7 +295,12 @@ class Dnd2024SpellSelection:
             spells = self._spells_for_lists(list(row["spell_lists"]), level)
         wanted = str(row.get("casting_time") or "")
         return [
-            {"ref": spell["ref"], "name": spell["name"], "level": int(spell["level"])}
+            {
+                "ref": spell["ref"],
+                "name": spell["name"],
+                "level": int(spell["level"]),
+                "description": spell.get("description"),
+            }
             for spell in spells
             if int(spell["level"]) == level
             and (

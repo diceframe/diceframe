@@ -31,8 +31,9 @@ _REF_ALIASES = {"languages": "language"}
 #: 拒绝"用 locale 改机制"，规则集的实体校验器也要把它并进自己的闭合字段集
 #: ——否则一份合法实体在合并 locale 之后会被判成"未知字段"。
 LOCALE_FIELDS = frozenset({
-    "name", "description", "summary", "hint", "recommendation_reason",
-    "tutorial", "labels", "text", "guided_choice",
+    "name", "description", "descriptions", "summary", "hint",
+    "recommendation_reason", "tutorial", "labels", "text", "guided_choice",
+    "persona_suggestions",
 })
 ALLOWED_EFFECT_OPS = frozenset({
     "grant_proficiency", "grant_language", "grant_item", "modify_ability",

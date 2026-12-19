@@ -12,6 +12,7 @@ from src.rulesets.bundle import LOCALE_FIELDS, LoadedRulesetBundle
 from ..primitives import ABILITY_IDS, humanize_id, ref_id
 from ...features.resolver import Dnd2024ClassFeatureResolver
 from ...narrative_profile import FIELD_LIMITS
+from ...spells.descriptions import spell_description
 from .contracts import (
     CharacterSheetProjection,
     SheetCounts,
@@ -305,6 +306,7 @@ def _spells_section(
             id=f"spell:{spell_id}",
             label=label,
             value=value,
+            detail=spell_description(bundle, spell_id),
             source_ref=str(row.get("source_ref") or f"spell:{spell_id}"),
             tags=tags,
         ))

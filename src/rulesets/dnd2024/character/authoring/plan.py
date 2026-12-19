@@ -9,6 +9,7 @@ from typing import Any
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 
+from ..persona_suggestions import persona_suggestions
 from ..primitives import ABILITY_IDS, humanize_id
 from .contracts import (
     ABILITY_ROLL_FORMULA,
@@ -22,9 +23,11 @@ from .contracts import (
     PersonaRequirement,
     PersonaSlot,
     PersonaSlotKey,
+    PersonaSuggestion,
     PlanOption,
     Requirement,
     RequirementKind,
+    SuggestionSlot,
 )
 from .error_codes import ISSUE_CODE_PATTERN
 
@@ -65,6 +68,13 @@ def _issue_from_reason(reason: Any, locale: str) -> Issue:
     return Issue(code=code, severity=IssueSeverity.WARNING, message=message)
 
 
+def _description_from_row(row: dict[str, Any]) -> str | None:
+    raw = row.get("description")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return None
+
+
 def _option_from_row(
     row: dict[str, Any],
     locale: str,
@@ -100,6 +110,7 @@ def _option_from_row(
     return PlanOption(
         ref=ref_text,
         name=name,
+        description=_description_from_row(row),
         source_ref=source_ref,
         facts=dict(facts or {}),
         available=available,
@@ -263,7 +274,10 @@ def _feature_choice_requirement(
 
 
 def creation_requirements(
-    choices: dict[str, Any], bundle: LoadedRulesetBundle,
+    choices: dict[str, Any],
+    bundle: LoadedRulesetBundle,
+    *,
+    background_ref: str | None = None,
 ) -> list[Requirement]:
     """Map ``builder_choices`` output onto ordered workbench requirements."""
 
@@ -579,6 +593,14 @@ def creation_requirements(
         )
         for key, limit in PERSONA_FIELD_LIMITS.items()
     ]
+    suggestions = [
+        PersonaSuggestion(
+            slot=SuggestionSlot(row["slot"]),
+            text=row["text"],
+            source_ref=row["source_ref"],
+        )
+        for row in persona_suggestions(bundle, background_ref)
+    ]
     requirements.append(Requirement(
         id="persona",
         kind=RequirementKind.PERSONA,
@@ -586,7 +608,7 @@ def creation_requirements(
         required=False,
         min_selections=0,
         max_selections=None,
-        persona=PersonaRequirement(slots=slots),
+        persona=PersonaRequirement(slots=slots, suggestions=suggestions),
     ))
     return requirements
 
@@ -692,6 +714,7 @@ def _advancement_requirement(
             spell_options.append(PlanOption(
                 ref=ref,
                 name=name,
+                description=_description_from_row(row),
                 source_ref=(
                     raw_source
                     if isinstance(raw_source, str) and raw_source.strip()

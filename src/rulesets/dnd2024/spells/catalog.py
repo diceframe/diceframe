@@ -13,6 +13,8 @@ from typing import Any
 
 from src.rulesets.bundle import LoadedRulesetBundle
 
+from .descriptions import spell_descriptions
+
 
 SCHOOLS = frozenset({
     "abjuration", "conjuration", "divination", "enchantment",
@@ -56,6 +58,7 @@ class Dnd2024SpellCatalog:
     source_ref: str
     labels: dict[str, str]
     spells: dict[str, dict[str, Any]]
+    descriptions: dict[str, str]
 
     @classmethod
     def from_bundle(cls, bundle: LoadedRulesetBundle) -> Dnd2024SpellCatalog:
@@ -104,11 +107,17 @@ class Dnd2024SpellCatalog:
             spells[spell_id] = deepcopy(row)
         if set(labels) != set(spells):
             raise SpellCatalogError("spell locale labels must cover the catalog exactly")
+        descriptions = dict(spell_descriptions(bundle))
+        if set(descriptions) != set(spells):
+            raise SpellCatalogError(
+                "spell description catalog must cover the spell catalog exactly"
+            )
         return cls(
             content_version=bundle.manifest.content_version,
             source_ref=str(raw["source_ref"]),
             labels={str(key): str(value) for key, value in labels.items()},
             spells=spells,
+            descriptions=descriptions,
         )
 
     def get(self, spell_ref: str) -> dict[str, Any] | None:
@@ -119,6 +128,7 @@ class Dnd2024SpellCatalog:
         return {
             **deepcopy(spell), "ref": f"spell:{spell_id}",
             "name": self.labels.get(spell_id),
+            "description": self.descriptions.get(spell_id),
         }
 
     def list_for_class(
@@ -136,6 +146,7 @@ class Dnd2024SpellCatalog:
                 **deepcopy(spell),
                 "ref": f"spell:{spell_id}",
                 "name": self.labels[spell_id],
+                "description": self.descriptions.get(spell_id),
             })
         return sorted(result, key=lambda item: (item["level"], item["name"], item["id"]))
 

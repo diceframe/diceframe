@@ -504,10 +504,12 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         from .character.species import validate_species_declarations
         from .items.activation import validate_item_declarations
         from .maps.tactical_map import validate_tactical_maps
+        from .spells.descriptions import validate_spell_descriptions
         from .treasure import validate_treasure_tables
 
         validate_item_declarations(bundle)
         validate_tactical_maps(bundle)
+        validate_spell_descriptions(bundle)
         validate_treasure_tables(bundle)
         validate_species_declarations(bundle)
         _validate_class_feature_effects(bundle)
