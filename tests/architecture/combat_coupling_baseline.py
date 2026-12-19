@@ -292,7 +292,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "spend_luck"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "target_ids"),
-    DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "teleport_distance"),
     DependencyDebt("src/rulesets/dnd2024/combat/support_actions.py", "feature_literal", "feature_value:bardic_inspiration"),
     DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "feature_literal", "feature_value:smite_of_protection"),
     DependencyDebt("src/rulesets/dnd2024/combat/triggered_spells.py", "feature_literal", "has_feature:smite_of_protection"),
