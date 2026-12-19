@@ -77,7 +77,9 @@ export function useSpellPreview(options: SpellPreviewOptions) {
         return
       }
       affected.value = answer.ok ? answer.result?.affected ?? [] : []
-      error.value = answer.ok ? '' : answer.error || answer.code || ''
+      // Server refusal text goes through the same localization as a thrown
+      // request error: the card must not show raw English beside the button.
+      error.value = answer.ok ? '' : (answer.error || answer.code ? describeError(answer.error || answer.code) : '')
     } catch (cause: unknown) {
       if (mine !== sequence || key !== gameKey.value) return
       affected.value = []

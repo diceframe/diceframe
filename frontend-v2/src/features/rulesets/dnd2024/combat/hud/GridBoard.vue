@@ -50,6 +50,14 @@ const props = defineProps<{
   rangeCells?: Set<string> | null
   /** Whether the placement layer refuses cells outside `rangeCells`. */
   rangeGates?: boolean
+  /**
+   * Teleport destination/companion marks and the click picker (S0-MV S3-FE).
+   * `null`/absent = not a teleport card: no picker and no marks.
+   */
+  teleportCells?: {
+    caster?: GridCell | null
+    companions?: Array<{ actorId: string; cell: GridCell | null }>
+  } | null
   /** The table's diagonal rule: the path label shows what the move costs. */
   diagonal?: DiagonalRule
 }>()
@@ -418,6 +426,18 @@ function floatersFor(id: string): Floater[] {
 
 // 预览名单是服务端给的 id，这里只做"画不画环"的查表，不判断谁该在里面。
 const previewIds = computed(() => new Set(props.previewAffected || []))
+
+// Teleport marks are display-only: the panel already narrowed them to the
+// server-projected cells; this only lays them over the board.
+const teleportMarks = computed(() => {
+  const marks: Array<{ key: string; cell: GridCell }> = []
+  const caster = props.teleportCells?.caster
+  if (caster) marks.push({ key: 'caster', cell: caster })
+  for (const item of props.teleportCells?.companions || []) {
+    if (item.cell) marks.push({ key: item.actorId, cell: item.cell })
+  }
+  return marks
+})
 
 // Precompute per-token geometry, sanitised clip ids and derived labels once per
 // render instead of re-running tokenBox()/replace() dozens of times per token
@@ -955,6 +975,31 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
           >{{ floater.text }}</text>
         </g>
 
+        <!-- Teleport picker (S0-MV S3-FE): a full-board click layer plus
+             read-only marks for the chosen destination and companion cells. -->
+        <BoardCellLayer
+          v-if="teleportCells"
+          kind="teleport"
+          :cell-size="CELL"
+          :cols="board.width"
+          :rows="board.height"
+          @pick="onPickCell"
+        />
+        <g v-if="teleportMarks.length" class="grid-cell-layer grid-teleport-marks" pointer-events="none">
+          <rect
+            v-for="mark in teleportMarks"
+            :key="`teleport-mark-${mark.key}`"
+            class="grid-teleport-mark"
+            :class="{ caster: mark.key === 'caster' }"
+            :data-teleport-cell="mark.key"
+            :x="mark.cell.x * CELL + 3"
+            :y="mark.cell.y * CELL + 3"
+            :width="CELL - 6"
+            :height="CELL - 6"
+            rx="6"
+          />
+        </g>
+
         <!-- Area placement: pick a point, then keep the template on screen.
              Above the tokens so a cast may land on a creature's cell; the tile
              fill is translucent so the tokens under it stay readable. -->
@@ -1355,4 +1400,7 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 .grid-token-zone-ring { fill: none; stroke: #8fd0ff; stroke-width: 2; opacity: .9; pointer-events: none; }
 /* 预览环用金色虚线，与"已经在区域内"的蓝实线区分：一个是会发生，一个是已发生。 */
 .grid-token-preview-ring { fill: none; stroke: #e4b75e; stroke-width: 2; stroke-dasharray: 5 4; opacity: .95; pointer-events: none; }
+/* S0-MV S3-FE：传送落点（法器）与同行者落点（青色）标记，只读不挡点击。 */
+.grid-teleport-mark { fill: rgba(143, 208, 255, .16); stroke: #8fd0ff; stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.grid-teleport-mark.caster { fill: rgba(228, 183, 94, .18); stroke: #e4b75e; }
 </style>
