@@ -23,6 +23,13 @@ from .primitives import ATTACK_KINDS, CombatIntentError
 from .settlement_declarations import (
     NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
 )
+from .catalog_errors import CombatCatalogError
+from .condition_rules import (
+    SAVE_ABILITIES,
+    validate_condition_release,
+    validate_condition_speed,
+    validate_suppression_targets,
+)
 from .spatial import WALL_SIDES
 from .spell_condition_refs import first_undeclared_spell_condition
 from .spell_scaling import spell_scaling_error
@@ -115,7 +122,7 @@ SPELL_MODES = frozenset({
     # 区域生效：落一个区域事实，并在回合边界对区域内的人结算（S0-GEO1 步 2）。
     "area",
 })
-SAVE_ABILITIES = frozenset({"str", "dex", "con", "int", "wis", "cha"})
+#: Re-exported from ``condition_rules`` for the lazy importers in validation.
 #: 生物类型的全集（规则词汇，不是某条法术的适用对象）。怪物目录实测的取值正好
 #: 是这 14 种；`extra_damage_creature_types` 用它做闭集校验。把它写在这里而不是
 #: 写在某个法术的校验分支里：`{"fiend","undead"}` 那种写法是"某条法术打谁"，
@@ -127,10 +134,6 @@ CREATURE_TYPES = frozenset({
 # check_bonus_dice 使用规则语言的语义检定类别，而不是事件 kind 值。
 CHECK_BONUS_KINDS = frozenset({"attack", "saving_throw", "ability_check"})
 CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})
-
-
-class CombatCatalogError(ValueError):
-    """Raised when compact combat data cannot be used authoritatively."""
 
 
 def _check_mode_shape(effect: dict[str, Any], spell_id: str) -> None:
@@ -574,7 +577,7 @@ class Dnd2024CombatCatalog:
         # 所以运行时必须看到合并视图；分表的目的是"谁能被手工施加"。
         conditions = {**states, **condition_effects}
         cls._validate_tick_save_alignment(effects, conditions)
-        cls._validate_suppression_targets(conditions)
+        validate_suppression_targets(conditions)
         undeclared = first_undeclared_spell_condition(effects, conditions)
         if undeclared:
             raise CombatCatalogError(
@@ -872,7 +875,10 @@ class Dnd2024CombatCatalog:
             if set(entry) - {
                 "kind", "source_ref", "attack_modes", "resist_damage_types", "implies_incapacitated",
                 "speed_zero", "auto_fail_saves", "crit_on_hit_within_5",
-                "speed_modifier", "speed_halved", "check_bonus_dice",
+                "speed_modifier", "speed_halved", "speed_doubled", "check_bonus_dice",
+                # S0-MV S1：条件授予速度类型（飞/泳、定值或等于速度）、免疫困难
+                # 地形，以及携带状态给 AC 的平加值（读实例上的盖章值，不认名字）。
+                "speed_grants", "difficult_terrain_immune", "armor_class_bonus",
                 "initiative_advantage", "cannot_attack_source", "cannot_approach_source",
                 # S0-SP2：条件对**检定**的劣势与对**伤害骰**的减值。
                 # 与 `check_modifiers`（特性给的加值/替换）不是同一件事：那是
@@ -1078,7 +1084,7 @@ class Dnd2024CombatCatalog:
                     )
             # 携带中的状态授予的免疫（Heroism）。列自己等于"这条状态一落地就
             # 让自己落不下来"，是写错而不是玩法；对象是否存在由合并表的交叉
-            # 校验（`_validate_suppression_targets`）回答。
+            # 校验（`validate_suppression_targets`）回答。
             immune = entry.get("immune_conditions")
             if immune is not None:
                 if (
@@ -1110,7 +1116,7 @@ class Dnd2024CombatCatalog:
             for flag in (
                 "implies_incapacitated", "speed_zero", "crit_on_hit_within_5",
                 "initiative_advantage", "cannot_attack_source", "cannot_approach_source",
-                "speed_halved",
+                "speed_halved", "speed_doubled", "difficult_terrain_immune",
             ):
                 if flag in entry and not isinstance(entry[flag], bool):
                     raise CombatCatalogError(
@@ -1126,6 +1132,7 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(
                     f"combat condition speed modifier is invalid: {condition_id}"
                 )
+            validate_condition_speed(entry, str(condition_id))
             auto_fail = entry.get("auto_fail_saves")
             if auto_fail is not None and (
                 not isinstance(auto_fail, list)
@@ -1259,7 +1266,8 @@ class Dnd2024CombatCatalog:
                     key in entry for key in (
                         "implies_incapacitated", "speed_zero",
                         "auto_fail_saves", "crit_on_hit_within_5", "speed_modifier",
-                        "speed_halved", "cannot_attack_source", "cannot_approach_source",
+                        "speed_halved", "speed_doubled", "cannot_attack_source",
+                        "cannot_approach_source",
                         "escape", "stand_up",
                         # S0-SP5：AC 下限与到期 tick 同样是"这条效应声明了机制"，
                         # 与攻击模式无关，所以走同一条免 `attack_modes` 的快路径。
@@ -1273,6 +1281,9 @@ class Dnd2024CombatCatalog:
                         "immune_conditions",
                         # S0-SP10：专给命中附伤 / 授予动词的效应也是有效应。
                         "hit_extra_damage", "convert_actions",
+                        # S0-MV S1：速度授予、困难地形免疫与 AC 加值同理。
+                        "speed_grants", "difficult_terrain_immune",
+                        "armor_class_bonus",
                     )
                 )
             ):
@@ -1331,7 +1342,7 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition consume_on is invalid: {condition_id}"
                     )
-            Dnd2024CombatCatalog._validate_condition_release(entry, str(condition_id))
+            validate_condition_release(entry, str(condition_id))
             result[str(condition_id)] = deepcopy(entry)
         return result
 
@@ -1383,95 +1394,6 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(
                     f"combat spell tick must persist when its condition also "
                     f"repeats a save: {spell_id}"
-                )
-
-    @staticmethod
-    def _validate_suppression_targets(conditions: dict[str, Any]) -> None:
-        """S0-SP9: a suppression or immunity must name a state that exists.
-
-        ``suppresses_conditions: ["invizible"]`` loads, is stored, and then
-        matches nothing -- the caster spends a slot on a sentence that does
-        nothing, and the single entry looks perfectly fine on its own. Only
-        the merged registry can tell a typo from a code, so the check lives
-        here next to the tick/save cross-check and not in the per-entry
-        validator. ``immune_conditions`` has the same failure shape: the
-        condition it names would never be blocked.
-        """
-
-        for condition_id, entry in conditions.items():
-            if not isinstance(entry, dict):
-                continue
-            for field, verb in (
-                ("suppresses_conditions", "suppresses"),
-                ("immune_conditions", "grants immunity to"),
-            ):
-                for code in entry.get(field) or ():
-                    if code not in conditions:
-                        raise CombatCatalogError(
-                            f"combat condition {verb} an unknown condition: "
-                            f"{condition_id} -> {code}"
-                        )
-
-    @staticmethod
-    def _validate_condition_release(entry: dict[str, Any], condition_id: str) -> None:
-        """S0-MM3e: how a condition can be ended from inside it.
-
-        ``escape`` names the checks that may remove it and what they cost;
-        ``stand_up`` names the movement price of ending it yourself.  The DC is
-        *not* here: two creatures can grab with different DCs, so the number
-        lives on the applied instance and this block only says what shape the
-        attempt has.
-        """
-
-        escape = entry.get("escape")
-        if escape is not None:
-            if not isinstance(escape, dict) or set(escape) - {"cost", "checks"}:
-                raise CombatCatalogError(
-                    f"combat condition escape is invalid: {condition_id}"
-                )
-            if escape.get("cost") not in {"action", "bonus_action"}:
-                raise CombatCatalogError(
-                    f"combat condition escape cost is invalid: {condition_id}"
-                )
-            checks = escape.get("checks")
-            if not isinstance(checks, list) or not 1 <= len(checks) <= 4:
-                raise CombatCatalogError(
-                    f"combat condition escape checks are invalid: {condition_id}"
-                )
-            seen_abilities: set[str] = set()
-            for row in checks:
-                if not isinstance(row, dict) or set(row) - {"ability", "skill"}:
-                    raise CombatCatalogError(
-                        f"combat condition escape check is invalid: {condition_id}"
-                    )
-                ability = row.get("ability")
-                if ability not in SAVE_ABILITIES or ability in seen_abilities:
-                    raise CombatCatalogError(
-                        f"combat condition escape ability is invalid: {condition_id}"
-                    )
-                seen_abilities.add(str(ability))
-                skill = row.get("skill")
-                if skill is not None and (not isinstance(skill, str) or not skill):
-                    raise CombatCatalogError(
-                        f"combat condition escape skill is invalid: {condition_id}"
-                    )
-        stand_up = entry.get("stand_up")
-        if stand_up is not None:
-            if not isinstance(stand_up, dict) or set(stand_up) - {"cost", "fraction"}:
-                raise CombatCatalogError(
-                    f"combat condition stand up is invalid: {condition_id}"
-                )
-            if stand_up.get("cost") != "movement":
-                raise CombatCatalogError(
-                    f"combat condition stand up cost is invalid: {condition_id}"
-                )
-            fraction = stand_up.get("fraction")
-            if (
-                isinstance(fraction, bool) or not isinstance(fraction, int)
-                or not 1 <= fraction <= 4
-            ):
-                raise CombatCatalogError(
-                    f"combat condition stand up fraction is invalid: {condition_id}"
                 )
 
     @staticmethod

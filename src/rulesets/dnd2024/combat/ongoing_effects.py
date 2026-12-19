@@ -166,6 +166,10 @@ def stamp_persistent_effect(
             abilities = target.get("abilities") or {}
             value += ability_modifier(int(abilities.get("dex", 10) or 10))
         applied[field] = value
+    bonus = entry.get("armor_class_bonus")
+    if isinstance(bonus, int) and not isinstance(bonus, bool):
+        # S0-MV S1：平加值也烤进实例，AC 路径按实例求和、不认状态名。
+        applied["armor_class_bonus"] = bonus
     tick = entry.get("tick")
     if isinstance(tick, dict):
         # 没有法术环阶就不能记录一条 tick：`spell_formula_node` 会把环阶 0

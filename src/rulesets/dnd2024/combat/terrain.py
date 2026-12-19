@@ -66,6 +66,7 @@ __all__ = [
     "cell_is_difficult",
     "deep_water_extra_ft",
     "diagonal_mode",
+    "difficult_terrain_immune",
     "difficult_terrain_extra_ft",
     "extra_ft",
     "gate_extra_ft",
@@ -99,30 +100,47 @@ def movement_mode_of(combat: Mapping[str, Any], actor_id: str) -> str:
 
     Enemies keep their ``speeds`` map in the combat snapshot, so the answer is
     the same one ``movement_budget`` used.  An active form's ``speeds`` are
-    projected over the true form's, the same merge ``view`` performs.  Everyone
-    else only has a ``speed`` integer projected onto the actor view — the
-    number, not the legs that produced it — so a player is priced as walking.  That is correct for every
-    character without a fly speed and overpriced for the ones with one; the
-    limitation is recorded in the slice report rather than hidden behind a
-    guess, because guessing "fly" would spare the mud for everyone.
+    projected over the true form's, the same merge ``view`` performs.
+
+    Everyone else answers from the turn's economy snapshot, which carries
+    ``fly_speed`` next to ``speed`` (a condition's grant already merged in).
+    The same rule decides: flight funds the budget when it is at least as fast
+    as walking (``statblock.movement_mode``), a snapshot written before
+    ``fly_speed`` existed answers ``walk``, and another actor's economy is not
+    this actor's legs -- reading it would spare the mud for the wrong creature.
     """
 
     kind, raw_id = actor_kind(str(actor_id))
     if kind != "enemy":
-        return "walk"
+        economy = combat.get("economy")
+        if (
+            not isinstance(economy, Mapping)
+            or str(economy.get("actor_id") or "") != str(actor_id)
+        ):
+            return "walk"
+        fly = _feet(economy.get("fly_speed"))
+        if fly <= 0:
+            return "walk"
+        return movement_mode({"walk": _feet(economy.get("speed")), "fly": fly})
     enemies = combat.get("enemies") or {}
     enemy = enemies.get(raw_id) if isinstance(enemies, Mapping) else None
     if not isinstance(enemy, Mapping):
         return movement_mode(None)
-    speeds = enemy.get("speeds")
+    raw_speeds = enemy.get("speeds")
+    speeds: dict[str, Any] = dict(raw_speeds) if isinstance(raw_speeds, Mapping) else {}
     form = enemy.get("form")
     if isinstance(form, Mapping) and isinstance(form.get("speeds"), Mapping):
         # ``view`` projects the form's speeds over the true form's, because the
         # legs that fund the budget are the ones currently worn.  Reading the
         # base speeds here would price a flying shape as a walker.
-        merged = dict(speeds) if isinstance(speeds, Mapping) else {}
-        merged.update(form["speeds"])
-        return movement_mode(merged)
+        speeds.update(form["speeds"])
+    economy = combat.get("economy")
+    if isinstance(economy, Mapping) and str(economy.get("actor_id") or "") == str(actor_id):
+        # A carried condition's grant is already merged into this turn's
+        # snapshot; the stat block's own map is the floor, never the cap.
+        fly = _feet(economy.get("fly_speed"))
+        if fly > _feet(speeds.get("fly")):
+            speeds["fly"] = fly
     return movement_mode(speeds)
 
 
@@ -167,6 +185,24 @@ def swim_speed_of(combat: Mapping[str, Any], actor_id: str) -> int:
     if str(economy.get("actor_id") or "") != str(actor_id):
         return 0
     return _feet(economy.get("swim_speed"))
+
+
+def difficult_terrain_immune(combat: Mapping[str, Any], actor_id: str) -> bool:
+    """Whether this move's mover ignores difficult terrain.
+
+    A hole in the ground does not cost a creature that "can move across
+    difficult terrain without extra movement" (Freedom of Movement).  That is a
+    fact about the mover, snapshotted into the turn's economy together with the
+    speed types, so this asks the one place the turn's facts already live: the
+    mover's own economy.  A snapshot belonging to another actor, or written
+    before the field existed, answers ``False`` -- the mover pays until proven
+    otherwise.
+    """
+
+    economy = combat.get("economy")
+    if not isinstance(economy, Mapping) or str(economy.get("actor_id") or "") != str(actor_id):
+        return False
+    return bool(economy.get("difficult_terrain_immune"))
 
 
 def _feet(raw: Any) -> int:
@@ -376,9 +412,10 @@ def difficult_terrain_extra_ft(
     """Extra feet this move owes for the mud it crosses, on top of the distance.
 
     Zero when the mover is not walking (flight crosses the same ground for
-    free), and zero on a theatre board: one dimension has no "which cells did
-    you cross", so there is nothing to charge against.  That is the projection's
-    limit, not a rule that terrain does not exist there.
+    free), zero for a mover that ignores difficult terrain (a carried state's
+    ``difficult_terrain_immune``), and zero on a theatre board: one dimension
+    has no "which cells did you cross", so there is nothing to charge against.
+    That is the projection's limit, not a rule that terrain does not exist there.
 
     Each crossed step is charged **its own price**, not a flat five feet: when
     the table prices a diagonal at ten, walking that diagonal through mud costs
@@ -405,6 +442,8 @@ def difficult_terrain_extra_ft(
     if not is_grid(combat):
         return 0
     if movement_mode_of(combat, actor_id) != "walk":
+        return 0
+    if difficult_terrain_immune(combat, actor_id):
         return 0
     board = combat.get("board") or {}
     if not isinstance(board, Mapping) or "width" not in board or "height" not in board:
@@ -636,9 +675,11 @@ def reachable_cells(
     walking = movement_mode_of(combat, str(actor_id)) == "walk"
     doors = door_overrides(combat)
     # Parsed once, not once per candidate cell: this loop asks "is it
-    # difficult" for every neighbour it expands.
-    zones = _difficult_zones(combat) if walking else []
-    marked = _difficult_marks(combat) if walking else frozenset()
+    # difficult" for every neighbour it expands.  A mover that ignores
+    # difficult terrain has no mud to parse: nothing it enters is priced.
+    pays_mud = walking and not difficult_terrain_immune(combat, str(actor_id))
+    zones = _difficult_zones(combat) if pays_mud else []
+    marked = _difficult_marks(combat) if pays_mud else frozenset()
     # Deep water is parsed once for the same reason, and dropped entirely for a
     # swimmer: "does the water cost me anything" is a fact about the mover, not
     # about the cell, so it is not a per-cell question at all.

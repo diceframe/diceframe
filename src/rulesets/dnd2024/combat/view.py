@@ -42,7 +42,7 @@ from .action_adapter import spell_target_limit
 from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
-from .check_modes import marked_target_id, sense_declarations, species_senses
+from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .equipment_view import declared_attack_profile, default_hands, equipment_entries
@@ -448,6 +448,8 @@ class CombatViewMixin:
             "abilities": dict(merged.abilities),
             "armor_class": merged.armor_class,
             "speed": int(merged.speeds.get("walk", view.get("speed", 0)) or 0),
+            "fly_speed": max(int(view.get("fly_speed", 0) or 0), int(merged.speeds.get("fly", 0) or 0)),
+            "swim_speed": max(int(view.get("swim_speed", 0) or 0), int(merged.speeds.get("swim", 0) or 0)),
             "saving_throws": dict(merged.saving_throws),
             "skill_values": dict(merged.skills),
             "attacks": list(merged.attacks),
@@ -642,6 +644,8 @@ class CombatViewMixin:
         # 固定环阶、recharge、剩余次数与所选法术，结算时按 (slot, level)
         # 匹配一个来源。
         free_cast_slots = casting["free_cast_slots"]
+        derived = character.get("derived") or {}
+        derived_speed = max(0, int(derived.get("speed", 30) or 30))
         view: dict[str, Any] = {
             "actor_id": _player_actor(uid), "kind": "player", "id": uid, "side": "party",
             # 尺寸是角色卡上的事实（species 的 size_options），也是"击倒只对
@@ -662,14 +666,11 @@ class CombatViewMixin:
             # 再减一遍 ``armor_training.speed_penalty``，角色卡与战斗就会报出
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边
             # 都不报错。派生值只有一份，投影只搬不重算。
-            "speed": max(0, int(character.get("derived", {}).get("speed", 30) or 30)),
-            # 游泳速度是深水计价唯一要看的东西：同一格对农夫收双倍、对鲨鱼
-            # 一文不取。派生值只有一份（``derive_movement_profile``），投影
-            # 只搬不重算；不投影的话战斗侧只能当所有人不会游泳。
-            "swim_speed": max(0, int(character.get("derived", {}).get("swim_speed", 0) or 0)),
-            # 飞行不住在静态派生里：它来自 long_effects（每个来源取最高），
-            # 到期按世界时钟的绝对分钟判定。
-            "fly_speed": fly_speed_from(character, now_minutes),
+            "speed": derived_speed,
+            # 游泳速度是深水计价唯一要看的东西；派生只此一份，条件授予（speed_grants）取高。
+            "swim_speed": max(0, int(derived.get("swim_speed", 0) or 0), condition_granted_speed(self.catalog.conditions, conditions, derived_speed, "swim")),
+            # 飞行不住静态派生里：long_effects 取最高（按世界时钟到期），条件授予并入。
+            "fly_speed": max(fly_speed_from(character, now_minutes), condition_granted_speed(self.catalog.conditions, conditions, derived_speed, "fly")),
             # 过期项不投出去：同一份视图里 fly_speed 已按到期判定归零，
             # long_effects 若原样搬出去，两个字段会互相矛盾。
             "long_effects": {

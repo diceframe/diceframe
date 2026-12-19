@@ -110,6 +110,7 @@
     "hex": {"mode": "debuff", "range_kind": "feet", "range": 90, "target_count": 1, "condition": "hexed", "condition_duration": "concentration", "concentration": true},
     "faerie_fire": {"mode": "area", "shape": "cube", "size_ft": 20, "range_kind": "feet", "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "all", "save": "dex", "effect_items": [{"condition": {"code": "faerie_fire"}, "lifetime": {"duration": "concentration"}}]}]},
     "heroism": {"mode": "buff", "range_kind": "touch", "range": 5, "target_count": 1, "condition": "heroism", "condition_duration": "concentration", "concentration": true},
+    "fly": {"mode": "buff", "range_kind": "touch", "range": 5, "target_count": 1, "upcast_target_count": 1, "condition": "fly", "condition_duration": "concentration", "concentration": true},
     "hunter_s_mark": {
       "mode": "debuff",
       "range_kind": "feet",
@@ -264,6 +265,8 @@
     "expeditious_retreat_active": {"kind": "effect", "source_ref": "spell:expeditious_retreat", "convert_actions": [{"id": "spell_expeditious_retreat_dash", "name": "Dash (Bonus Action)", "grants": ["dash"], "cost": "bonus_action"}]},
     "long_strider": {"kind": "effect", "source_ref": "spell:longstrider", "speed_modifier": 10},
     "phantasmal_killer_nightmare": {"kind": "effect", "source_ref": "spell:phantasmal_killer", "tick": {"at": "holder_turn_end", "damage": "4d10", "damage_type": "psychic", "upcast_damage": "1d10", "persist": true}, "attack_modes": [{"side": "actor", "mode": "disadvantage"}], "check_modes": [{"surface": "ability_check", "mode": "disadvantage"}]},
-    "heroism": {"kind": "effect", "source_ref": "spell:heroism", "immune_conditions": ["frightened"], "tick": {"at": "holder_turn_start", "temp_hp": "spell_ability", "persist": true}}
+    "heroism": {"kind": "effect", "source_ref": "spell:heroism", "immune_conditions": ["frightened"], "tick": {"at": "holder_turn_start", "temp_hp": "spell_ability", "persist": true}},
+    "fly": {"kind": "effect", "source_ref": "spell:fly", "speed_grants": [{"mode": "fly", "feet": 60}]},
+    "shield_of_faith": {"kind": "effect", "source_ref": "spell:shield_of_faith", "armor_class_bonus": 2}
   }
 }

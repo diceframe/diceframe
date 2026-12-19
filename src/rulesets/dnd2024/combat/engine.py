@@ -51,7 +51,7 @@ from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
-from .check_modes import condition_check_bonus_rolls, condition_flags, effective_speed
+from .check_modes import condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed
 from .check_windows import CombatCheckWindowsMixin
 from .divine_actions import CombatDivineActionsMixin
 from .gaze_of_two_minds import CombatGazeOfTwoMindsMixin
@@ -1177,17 +1177,16 @@ class Dnd2024CombatEngine(
     def _fresh_economy(
         self, actor: dict[str, Any], *, zone_speed_halved: bool = False,
     ) -> dict[str, Any]:
-        base = max(0, int(actor.get("speed", 0) or 0))
         # 速度修正来自条件注册表：speed_zero 压倒修正，其余按 speed_modifier 求和。
-        speed = effective_speed(
-            self.catalog.conditions, actor.get("conditions") or {}, base,
-            zone_halved=zone_speed_halved,
-        )
+        conditions = actor.get("conditions") or {}
+        base = economy_base_speed(self.catalog.conditions, conditions, actor)
+        walk = effective_speed(self.catalog.conditions, conditions, max(0, int(actor.get("speed", 0) or 0)), zone_halved=zone_speed_halved)
+        speed = effective_speed(self.catalog.conditions, conditions, base, zone_halved=zone_speed_halved)
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,
-            # 游泳速度与 speed 同生同灭：同一回合同一只生物，一起换、一起消失。
-            "swim_speed": max(0, int(actor.get("swim_speed", 0) or 0)),
+            # 速度类型与困难地形免疫随 speed 一起快照、一起消失。
+            **economy_speed_fields(self.catalog.conditions, conditions, speed=walk, actor=actor),
             "attacks_remaining": 0, "pact_attacks_remaining": 0, "disengaged": False,
         }
         # 回合开始窗口属于这个回合，因此随经济预算一起生成、一起消失。

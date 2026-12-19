@@ -888,9 +888,9 @@ class CombatSpellResolutionMixin:
                     instance, combat, target, observer_id=origin.space_id,
                 )
                 total = roll + bonus + check_bonus + sundering_bonus
-                target_ac = effective_armor_class(target) + int(
-                    cover["armor_class_bonus"]
-                )
+                target_ac = effective_armor_class(
+                    target, self.catalog.conditions,
+                ) + int(cover["armor_class_bonus"])
                 succeeded = roll != 1 and (roll == 20 or total >= target_ac)
                 seeking: dict[str, Any] | None = None
                 if (
