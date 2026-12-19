@@ -132,7 +132,7 @@ describe('CharacterPanel magic item rarity and attunement', () => {
     attributes: {}, skills: [],
     equipment: [
       { name: 'Chain Mail +1', item_ref: 'item:chain_mail_plus_1', type: 'armor', rarity: 'rare', requires_attunement: false },
-      { name: 'Staff of Healing', item_ref: 'item:staff_of_healing', type: 'staff', rarity: 'rare', requires_attunement: true },
+      { name: 'Staff of Healing', item_ref: 'item:staff_of_healing', type: 'staff', rarity: 'rare', requires_attunement: true, attunement_requirement_text: '需由吟游诗人、牧师或德鲁伊同调' },
       { name: 'Ring of Fire Resistance', item_ref: 'item:ring_of_fire_resistance', type: 'ring', rarity: 'rare', requires_attunement: true },
       { name: 'Gauntlets of Ogre Power', item_ref: 'item:gauntlets_of_ogre_power', type: 'wondrous', rarity: 'uncommon', requires_attunement: true },
     ],
@@ -172,6 +172,7 @@ describe('CharacterPanel magic item rarity and attunement', () => {
     expect(staff?.classes()).toContain('rarity-rare')
     expect(staff?.attributes('title')).toContain('稀有')
     expect(staff?.attributes('title')).toContain('已同调')
+    expect(staff?.attributes('title')).toContain('需由吟游诗人、牧师或德鲁伊同调')
 
     const sword = chipFor(wrapper, 'Longsword')
     expect(sword?.classes().some(name => name.startsWith('rarity-'))).toBe(false)
@@ -198,6 +199,7 @@ describe('CharacterPanel magic item rarity and attunement', () => {
     expect(staff?.querySelector('.item-rarity-tag')?.textContent).toBe('稀有')
     expect(staff?.querySelector('.item-attunement-tag')?.textContent).toBe('已同调')
     expect(staff?.querySelector('.item-attunement-tag')?.classList.contains('attunement-attuned')).toBe(true)
+    expect(staff?.querySelector('.item-attunement-tag')?.getAttribute('title')).toBe('需由吟游诗人、牧师或德鲁伊同调')
 
     const ring = detailRow('Ring of Fire Resistance')
     expect(ring?.querySelector('.item-attunement-tag')?.textContent).toBe('待同调')
@@ -207,6 +209,7 @@ describe('CharacterPanel magic item rarity and attunement', () => {
     expect(gauntlets?.querySelector('.item-rarity-tag')?.textContent).toBe('非普通')
     expect(gauntlets?.querySelector('.item-attunement-tag')?.textContent).toBe('需同调')
     expect(gauntlets?.querySelector('.item-attunement-tag')?.classList.contains('attunement-required')).toBe(true)
+    expect(gauntlets?.querySelector('.item-attunement-tag')?.getAttribute('title')).toBeNull()
 
     const sword = detailRow('Longsword')
     expect(sword?.querySelector('.item-rarity-tag')).toBeNull()
