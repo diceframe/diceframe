@@ -25,6 +25,7 @@ from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from ..spells.casting import free_cast_resource
 from .invocation_effects import cast_route_refusal
 from . import apex, spatial
+from .teleport import has_teleport_passengers, validate_teleport_cast
 
 
 class CombatValidationSpellsMixin:
@@ -651,25 +652,21 @@ class CombatValidationSpellsMixin:
             except ClassFeatureError as exc:
                 raise CombatIntentError(str(exc)) from exc
         if effect["mode"] == "teleport":
-            if spatial.is_grid(combat):
-                # Grid teleport names its destination cell; theatre keeps the
-                # signed one-dimensional distance it has always used.
-                try:
-                    spatial.teleport_target_cell(
-                        combat, str(actor["actor_id"]), intent,
-                        range_ft=int(effect["range"]),
-                        start_actor_id=origin.space_id,
-                    )
-                except spatial.SpatialError as exc:
-                    raise CombatIntentError(str(exc)) from exc
-            else:
-                distance = intent.get("teleport_distance")
-                if isinstance(distance, bool) or not isinstance(distance, int) or distance == 0:
-                    raise CombatIntentError("teleport distance must be a non-zero integer")
-                if abs(distance) > int(effect["range"]):
-                    raise CombatIntentError("teleport distance exceeds the spell range")
+            # One plan answers validation and settlement: destination/range,
+            # companions and the blocked-landing rule cannot drift apart.
+            try:
+                validate_teleport_cast(
+                    combat, actor, effect, intent,
+                    range_ft=int(effect["range"]),
+                    origin_space_id=origin.space_id,
+                    view_of=lambda target: self._actor_view(instance, combat, target),
+                )
+            except spatial.SpatialError as exc:
+                raise CombatIntentError(str(exc)) from exc
         elif intent.get("teleport_distance") is not None:
             raise CombatIntentError("teleport distance is not valid for this spell")
+        elif has_teleport_passengers(intent):
+            raise CombatIntentError("teleport passengers is not valid for this spell")
 
     def _spell_target_visible(
         self, instance: Any, combat: dict[str, Any],

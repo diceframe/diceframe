@@ -40,6 +40,7 @@ from .primitives import (
     action_available_in_form,
     actor_kind as _actor_kind,
     actor_side as _actor_side,
+    auto_escape_for,
     canonical as _canonical,
     condition_escapes,
     player_actor as _player_actor,
@@ -708,7 +709,7 @@ class CombatAvailabilityMixin:
         # 挣脱与起身都是"从状态里长出来的动作"：面板不该自己推断能不能用、
         # 需要多少成本，所以两条入口都由注册表 + 实例现算。
         for escape in condition_escapes(self.catalog.conditions, actor["conditions"]):
-            actions.append({
+            action = {
                 "type": "escape", "label": "Escape", "actor_id": current,
                 "expected_version": version,
                 "condition": escape["condition"],
@@ -716,7 +717,18 @@ class CombatAvailabilityMixin:
                 "checks": escape["checks"],
                 "cost": escape["cost"],
                 "available": int(economy.get(escape["cost"], 0) or 0) > 0,
-            })
+            }
+            grant = auto_escape_for(
+                self.catalog.conditions, actor["conditions"],
+                escape["condition"], actor["conditions"].get(escape["condition"]),
+            )
+            if grant is not None:
+                action.update({
+                    "cost": "movement", "movement_cost": grant["movement_ft"],
+                    "auto_escape": grant["condition"],
+                    "available": int(economy.get("movement", 0) or 0) >= grant["movement_ft"],
+                })
+            actions.append(action)
         stand_up = stand_up_declaration(self.catalog.conditions, actor["conditions"])
         if stand_up is not None:
             effective_speed = economy.get("speed")
