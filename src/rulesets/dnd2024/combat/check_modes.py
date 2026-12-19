@@ -248,6 +248,7 @@ def condition_flags(
     speed_halved = False
     speed_doubled = False
     difficult_terrain_immune = False
+    speed_reduction_immune = False
     cannot_take_reactions = False
     auto_fail_saves: set[str] = set()
     crit_on_hit_within_5 = False
@@ -260,6 +261,9 @@ def condition_flags(
         speed_doubled = speed_doubled or bool(entry.get("speed_doubled"))
         difficult_terrain_immune = difficult_terrain_immune or bool(
             entry.get("difficult_terrain_immune")
+        )
+        speed_reduction_immune = speed_reduction_immune or bool(
+            entry.get("speed_reduction_immune")
         )
         cannot_take_reactions = cannot_take_reactions or bool(
             entry.get("cannot_take_reactions")
@@ -278,6 +282,7 @@ def condition_flags(
         "auto_fail_saves": auto_fail_saves,
         "crit_on_hit_within_5": crit_on_hit_within_5,
         "difficult_terrain_immune": difficult_terrain_immune,
+        "speed_reduction_immune": speed_reduction_immune,
         "cannot_take_reactions": cannot_take_reactions,
     }
 
@@ -293,17 +298,26 @@ def effective_speed(
     ``speed_halved`` 的）折半。乘数遵循 D&D 的乘数规则：每种乘数只作用一次，
     彼此抵消而不是相乘——既翻倍又减半回到加值后的原值，多个减半来源仍只折半
     一次。顺序固定：先加值再乘，否则"被减速 10 尺又减半"会算出两个不同答案。
+
+    ``speed_reduction_immune``（Freedom of Movement）让持有者的速度不被削减：
+    负的 ``speed_modifier`` 与 ``speed_halved``（含区域内）都不生效，正加值与
+    ``speed_doubled`` 照算；``speed_zero`` 仍在最前面——擒抱/麻痹的"速度为 0"
+    不是削减，Freedom of Movement 也不解除擒抱，只允许花移动自动挣脱。
     """
 
     flags = condition_flags(registry, conditions)
     if flags["speed_zero"]:
         return 0
+    immune = flags["speed_reduction_immune"]
     total = 0
     for condition_id, entry in registry.items():
         if condition_id in conditions:
-            total += int(entry.get("speed_modifier", 0) or 0)
+            modifier = int(entry.get("speed_modifier", 0) or 0)
+            if immune and modifier < 0:
+                continue
+            total += modifier
     speed = max(0, int(base_speed) + total)
-    halved = flags["speed_halved"] or zone_halved
+    halved = (flags["speed_halved"] or zone_halved) and not immune
     if flags["speed_doubled"] and halved:
         return speed
     if flags["speed_doubled"]:

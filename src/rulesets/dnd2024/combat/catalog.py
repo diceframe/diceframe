@@ -28,6 +28,7 @@ from .condition_rules import (
     CHECK_SURFACES,
     SAVE_ABILITIES,
     validate_condition_attack_limit,
+    validate_condition_auto_escape,
     validate_condition_check_modes,
     validate_condition_extra_action,
     validate_condition_release,
@@ -888,6 +889,9 @@ class Dnd2024CombatCatalog:
                 # S0-MV S1：条件授予速度类型（飞/泳、定值或等于速度）、免疫困难
                 # 地形，以及携带状态给 AC 的平加值（读实例上的盖章值，不认名字）。
                 "speed_grants", "difficult_terrain_immune", "armor_class_bonus",
+                # S0-MV S1 收尾：速度削减免疫（Freedom of Movement）与
+                # "花移动自动挣脱"声明。
+                "speed_reduction_immune", "auto_escape",
                 "initiative_advantage", "cannot_attack_source", "cannot_approach_source",
                 # S0-SP2：条件对**检定**的劣势与对**伤害骰**的减值。
                 # 与 `check_modifiers`（特性给的加值/替换）不是同一件事：那是
@@ -1119,6 +1123,7 @@ class Dnd2024CombatCatalog:
             validate_condition_turn_choice_limit(entry, str(condition_id))
             validate_condition_extra_action(entry, str(condition_id))
             validate_condition_attack_limit(entry, str(condition_id))
+            validate_condition_auto_escape(entry, str(condition_id))
             auto_fail = entry.get("auto_fail_saves")
             if auto_fail is not None and (
                 not isinstance(auto_fail, list)
@@ -1270,6 +1275,7 @@ class Dnd2024CombatCatalog:
                         # S0-MV S1：速度授予、困难地形免疫与 AC 加值同理。
                         "speed_grants", "difficult_terrain_immune",
                         "armor_class_bonus",
+                        "speed_reduction_immune", "auto_escape",
                         # S0-MV S2：豁免平加值、受限额外动作、动作槽位上限、
                         # 攻击次数上限与禁止反应都是完整机制声明。
                         "saving_throw_bonus", "extra_action",
