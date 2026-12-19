@@ -1055,7 +1055,9 @@ class CombatAttackResolutionMixin:
         cover = self._cover_record(
             instance, combat, target, observer_id=actor_id,
         )
-        target_ac = effective_armor_class(target) + int(cover["armor_class_bonus"])
+        target_ac = effective_armor_class(
+            target, self.catalog.conditions,
+        ) + int(cover["armor_class_bonus"])
         # 精通重击 / 高效重击只拓宽武器与徒手攻击的重击阈值：取已拥有特性中
         # 最小的阈值，缺省 20。天然 1 的失手判定继续由下方 hit 组合表达。
         crit_threshold = self.features.min_feature_value(

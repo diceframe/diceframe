@@ -244,7 +244,9 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     #   + 攻击劣势 + 能力检定劣势）。
     # + heroism 的一条：它一直是悬空引用（`spell_effects.heroism` 指向一条不存在
     #   的状态，施放零效果），补成 `condition_effects` 条目后 25 → 26。
-    assert len(catalog.effects) == 26
+    # + S0-MV S1 的两条：fly（速度授予）与 shield_of_faith（AC 平加值，从状态名
+    #   硬编码搬进声明）→ 28。
+    assert len(catalog.effects) == 28
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id

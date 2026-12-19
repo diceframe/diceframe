@@ -91,6 +91,8 @@ def condition_flags(
     incapacitated = False
     speed_zero = False
     speed_halved = False
+    speed_doubled = False
+    difficult_terrain_immune = False
     auto_fail_saves: set[str] = set()
     crit_on_hit_within_5 = False
     for condition_id, entry in registry.items():
@@ -99,6 +101,10 @@ def condition_flags(
         incapacitated = incapacitated or bool(entry.get("implies_incapacitated"))
         speed_zero = speed_zero or bool(entry.get("speed_zero"))
         speed_halved = speed_halved or bool(entry.get("speed_halved"))
+        speed_doubled = speed_doubled or bool(entry.get("speed_doubled"))
+        difficult_terrain_immune = difficult_terrain_immune or bool(
+            entry.get("difficult_terrain_immune")
+        )
         crit_on_hit_within_5 = crit_on_hit_within_5 or bool(
             entry.get("crit_on_hit_within_5")
         )
@@ -109,22 +115,24 @@ def condition_flags(
         "incapacitated": incapacitated,
         "speed_zero": speed_zero,
         "speed_halved": speed_halved,
+        "speed_doubled": speed_doubled,
         "auto_fail_saves": auto_fail_saves,
         "crit_on_hit_within_5": crit_on_hit_within_5,
+        "difficult_terrain_immune": difficult_terrain_immune,
     }
 
 
 def effective_speed(
-    registry: dict[str, dict[str, Any]], conditions: dict[str, Any], base_speed: int,
-    *, zone_halved: bool = False,
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    base_speed: int, *, zone_halved: bool = False,
 ) -> int:
     """回合开始的速度上限。
 
     ``speed_zero`` 压倒一切；否则先叠加全部 ``speed_modifier``（加法修正），
-    再应用一次 ``speed_halved``（乘数效应，条件的或区域内 ``speed_halved``
-    的）。两者顺序固定：先减再折半，而不是各自独立作用，否则"被减速 10 尺又
-    减半"会算出两个不同的答案。多个减半来源仍只折半一次——D&D 的乘数规则不
-    与自身相乘。
+    再应用乘数：``speed_doubled`` 翻倍、``speed_halved``（条件的或区域内
+    ``speed_halved`` 的）折半。乘数遵循 D&D 的乘数规则：每种乘数只作用一次，
+    彼此抵消而不是相乘——既翻倍又减半回到加值后的原值，多个减半来源仍只折半
+    一次。顺序固定：先加值再乘，否则"被减速 10 尺又减半"会算出两个不同答案。
     """
 
     flags = condition_flags(registry, conditions)
@@ -135,9 +143,124 @@ def effective_speed(
         if condition_id in conditions:
             total += int(entry.get("speed_modifier", 0) or 0)
     speed = max(0, int(base_speed) + total)
-    if flags["speed_halved"] or zone_halved:
-        speed //= 2
+    halved = flags["speed_halved"] or zone_halved
+    if flags["speed_doubled"] and halved:
+        return speed
+    if flags["speed_doubled"]:
+        return speed * 2
+    if halved:
+        return speed // 2
     return speed
+
+
+def condition_speed_grants(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    *, speed: int,
+) -> dict[str, int]:
+    """Speed types carried conditions grant, with ``equal_to: "speed"`` resolved.
+
+    Each mode answers with its highest grant: speed types do not stack, and a
+    grant saying "a Fly Speed of 60 feet" next to a slower one must not be
+    lowered.  ``speed`` is the holder's effective walking speed at the moment
+    of asking -- "a Swim Speed equal to its Speed" reads that number.  What the
+    holder has on its own is not answered here; this reports only what the
+    conditions add.
+    """
+
+    granted: dict[str, int] = {}
+    for condition_id, entry in registry.items():
+        if condition_id not in conditions:
+            continue
+        for row in entry.get("speed_grants") or []:
+            if not isinstance(row, Mapping):
+                continue
+            mode = str(row.get("mode") or "")
+            feet = int(row["feet"]) if "feet" in row else int(speed)
+            granted[mode] = max(granted.get(mode, 0), feet)
+    return granted
+
+
+def _positive_feet(raw: Any) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return max(0, raw)
+
+
+def economy_base_speed(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    actor: Mapping[str, Any],
+) -> int:
+    """The base speed a turn's movement budget starts from: ``max(walk, fly)``.
+
+    The stat block rule (``statblock.movement_budget``) treats flight as
+    another kind of walking: a creature with a Fly Speed spends the faster of
+    the two.  A player and a companion answer the same way now that the view
+    carries ``fly_speed`` (long effects and condition grants merged), and an
+    enemy with a carried grant answers from the same snapshot field.  Climb and
+    swim stay out of the budget for the reason ``movement_budget`` gives.
+
+    Modifiers and multipliers are applied once to this number by the caller,
+    so ``speed_halved`` halves the funded speed rather than only the walking
+    half.  ``equal_to: "speed"`` resolves against the walking speed, not the
+    budget: a spell saying "Swim Speed equal to its Speed" means the walking
+    number.
+    """
+
+    walk = _positive_feet(actor.get("speed"))
+    raw_speeds = actor.get("speeds")
+    speeds: Mapping[str, Any] = raw_speeds if isinstance(raw_speeds, Mapping) else {}
+    fly = max(_positive_feet(actor.get("fly_speed")), _positive_feet(speeds.get("fly")))
+    grants = condition_speed_grants(registry, conditions, speed=walk)
+    return max(walk, fly, grants.get("fly", 0))
+
+
+def economy_speed_fields(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    *, speed: int, actor: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The turn snapshot's speed-type fields, read the same way for every kind.
+
+    ``swim_speed`` stays an economy key because that is where terrain already
+    looks for a player's legs; ``fly_speed`` joins it so ``terrain`` can price
+    a player's flight the way it prices a monster's.  A snapshot written before
+    ``fly_speed`` existed answers 0 ("still walking"), which old saves rely on.
+
+    The baseline of each type comes from the actor view: players carry
+    ``swim_speed`` / ``fly_speed`` for the legs they always have, enemies carry
+    their stat block's ``speeds`` map.  ``speed`` is the holder's effective
+    walking speed: ``equal_to: "speed"`` resolves against it.  A carried
+    condition's grant wins when higher, because "Fly Speed 60" must not be
+    lowered by slower wings printed earlier.  ``difficult_terrain_immune``
+    rides the same snapshot: it is a fact about this turn's mover, and terrain
+    reads the mover's economy anyway.
+    """
+
+    raw_speeds = actor.get("speeds")
+    speeds: Mapping[str, Any] = raw_speeds if isinstance(raw_speeds, Mapping) else {}
+    base_swim = max(_positive_feet(actor.get("swim_speed")), _positive_feet(speeds.get("swim")))
+    base_fly = max(_positive_feet(actor.get("fly_speed")), _positive_feet(speeds.get("fly")))
+    grants = condition_speed_grants(registry, conditions, speed=speed)
+    flags = condition_flags(registry, conditions)
+    return {
+        "swim_speed": max(base_swim, grants.get("swim", 0)),
+        "fly_speed": max(base_fly, grants.get("fly", 0)),
+        "difficult_terrain_immune": bool(flags["difficult_terrain_immune"]),
+    }
+
+
+def condition_granted_speed(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    base_speed: int, mode: str,
+) -> int:
+    """One speed type carried conditions grant, for the actor view.
+
+    ``equal_to: "speed"`` resolves against this holder's effective speed; a
+    fixed grant (Fly's 60 feet) is copied as printed.  The caller combines it
+    with the baseline it already has -- this answers only what conditions add.
+    """
+
+    speed = effective_speed(registry, conditions, max(0, int(base_speed)))
+    return condition_speed_grants(registry, conditions, speed=speed).get(str(mode), 0)
 
 
 def condition_check_bonus_rolls(

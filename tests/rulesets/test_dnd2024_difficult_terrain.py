@@ -24,9 +24,10 @@ What this pins, and nothing else:
   projection's limit, and it is recorded here rather than left to be
   rediscovered as a bug.
 
-The known limits are recorded in the slice report: a player character has no
-``speeds`` map in combat state, so players are priced as walking; and the AI's
-candidate generator still quotes flat distance (GAP-70).
+The known limits are recorded in the slice report: a player character's speed
+types come from the turn's economy snapshot (``fly_speed`` / ``swim_speed``,
+condition grants merged in), so a player is priced by what funded the turn; and
+the AI's candidate generator still quotes flat distance (GAP-70).
 """
 
 from __future__ import annotations

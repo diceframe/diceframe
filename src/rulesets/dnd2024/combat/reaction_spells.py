@@ -10,6 +10,7 @@ Clients never supply the attack total, the AC, or the damage.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 import re
 from typing import Any
@@ -101,7 +102,9 @@ REACTION_FEATURE_EFFECTS: dict[str, dict[str, Any]] = {
 }
 
 
-def effective_armor_class(target: dict[str, Any]) -> int:
+def effective_armor_class(
+    target: dict[str, Any], registry: Mapping[str, Any] | None = None,
+) -> int:
     """AC after the defensive spell conditions currently on the target.
 
     Three kinds of contribution, applied in the order the rules do:
@@ -113,16 +116,22 @@ def effective_armor_class(target: dict[str, Any]) -> int:
     * **最终下限** (``barkskin`` "AC cannot be less than 17") 在加值之后取
       较高者——基础 12 + 圣佑 +2 仍是 17，而不是 19。
 
-    下限与基础替换都在施加时按目标算成一个数字写进实例
-    （``armor_class_base_min`` / ``armor_class_min``），所以这里只读实例、不回查
-    目录——AC 计算是每次攻击都要走的路径，不该有目录查找。
+    三种贡献都在施加时按目标算成一个数字写进实例（``armor_class_base_min`` /
+    ``armor_class_min`` / ``armor_class_bonus``），所以这里读实例、不认状态名。
+    ``registry`` 只服务盖章之前写下的旧存档：实例上没有 ``armor_class_bonus``
+    时回查一次声明（S0-MV S1 之前的状态没有这个字段），新实例永远走实例值。
     """
 
     conditions = target.get("conditions") or {}
-    bonus = 2 if "shield_of_faith" in conditions else 0
-    shield = conditions.get("shield")
-    if isinstance(shield, dict):
-        bonus += int(shield.get("armor_class_bonus", 0) or 0)
+    bonus = 0
+    for condition_id, row in conditions.items():
+        if not isinstance(row, dict):
+            continue
+        value = row.get("armor_class_bonus")
+        if not isinstance(value, int) or isinstance(value, bool):
+            value = ((registry or {}).get(str(condition_id)) or {}).get("armor_class_bonus")
+        if isinstance(value, int) and not isinstance(value, bool):
+            bonus += value
     base = int(target["armor_class"])
     # Mage Armor replaces the base before any bonus lands.
     for row in conditions.values():

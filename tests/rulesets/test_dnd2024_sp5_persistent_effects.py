@@ -222,15 +222,18 @@ def test_barkskin_floors_final_ac_while_mage_armor_replaces_the_base() -> None:
     replaces the base, so the same +2 stacks on top of it normally.
     """
 
+    # 旧存档里 `shield_of_faith` 实例是空块（S0-MV S1 之前没有盖章字段）：
+    # 生产路径把目录注册表传进来，按声明补回 +2；盖章后的新实例则自带数字。
+    registry = {"shield_of_faith": {"armor_class_bonus": 2}}
     bark = {
         "actor_id": "x", "armor_class": 12,
         "conditions": {"barkskinned": {"armor_class_min": 17}},
     }
     assert effective_armor_class(bark) == 17
     bark["conditions"]["shield_of_faith"] = {}
-    assert effective_armor_class(bark) == 17
+    assert effective_armor_class(bark, registry) == 17
     bark["conditions"]["shield"] = {"armor_class_bonus": 5}
-    assert effective_armor_class(bark) == 19
+    assert effective_armor_class(bark, registry) == 19
 
     mage = {
         "actor_id": "y", "armor_class": 12,
@@ -239,6 +242,8 @@ def test_barkskin_floors_final_ac_while_mage_armor_replaces_the_base() -> None:
             "shield_of_faith": {},
         },
     }
+    assert effective_armor_class(mage, registry) == 15
+    mage["conditions"]["shield_of_faith"] = {"armor_class_bonus": 2}
     assert effective_armor_class(mage) == 15
 
 

@@ -698,9 +698,9 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     # （特性触发）后是 77；S0-SP-ACC3 三条（charm_monster / mass_healing_word /
     # phantasmal_killer）+3 → 80；S0-SP 填量动物交友 +1 → 81；insect_plague +1
     # → 82；sleet_storm +1 → 83；cloudkill +1 → 84；entangle / web /
-    # black_tentacles +3 → 87；spirit_guardians +1 → 88。每落一条法术都要跟着抬
-    # （`S0SP_PLAN.md` §3）。
-    assert len(catalog.spell_effects) == 88
+    # black_tentacles +3 → 87；spirit_guardians +1 → 88；S0-MV S1 速度词汇与贯通
+    # （fly）+1 → 89。每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
+    assert len(catalog.spell_effects) == 89
     assert catalog.effects[FAVORED]["hit_extra_damage"] == {
         "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
     }

@@ -20,9 +20,10 @@ from typing import Any
 #: `condition_effects` 框架（S0-SP5）之前就有的形状：`shield` 的 +5 AC、
 #: `cannot_regain_hp` 的"不能恢复生命值"、`see_invisibility` 的"看破隐形"……
 #: 机制散在读它的地方（`reaction_spells`、各治疗路径、`invisible` 的
-#: `negated_by`），搬进目录要先有新词汇（例如反应法术的 AC 加值只存在于
-#: spell payload，状态条目没有这一格），不在这次翻修里。
-#: 除这 8 个以外，`spell_effects` 点名的条件必须在目录里有定义——`heroism`
+#: `negated_by`），搬进目录要先把这些读法收成声明，不在这次翻修里。
+#: S0-MV S1 把 `shield_of_faith` 搬了出去：`condition_effects` 有了
+#: `armor_class_bonus` 这一格，它的 +2 由声明盖章进实例，不再靠状态名。
+#: 除这 7 个以外，`spell_effects` 点名的条件必须在目录里有定义——`heroism`
 #: 悬空引用了很久却零效果，就是因为装载期没人查这件事。往这张表加名字之前
 #: 先问：引擎真的在读这个码吗？读，就该给它一条 `condition_effects` 条目。
 LEGACY_CODE_ONLY_CONDITIONS = frozenset({
@@ -33,7 +34,6 @@ LEGACY_CODE_ONLY_CONDITIONS = frozenset({
     "opportunity_attack_blocked",
     "see_invisibility",
     "shield",
-    "shield_of_faith",
 })
 
 
