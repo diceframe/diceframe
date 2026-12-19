@@ -3,3 +3,7 @@
   body_must_be_json_object: "The request body must be a JSON object"
   draft_not_object: "The character draft must be a JSON object"
   draft_too_large: "The character draft is too large"
+  roll_rule_not_found: "Unknown rule: %{rule_id}"
+  roll_unsupported: "This ruleset does not support ability rolling"
+  invalid_json: "The request body must be valid JSON"
+  invalid_request: "The request body must be a JSON object"

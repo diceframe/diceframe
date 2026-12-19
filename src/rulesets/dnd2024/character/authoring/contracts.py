@@ -20,7 +20,7 @@ from typing import Any, Generic, Literal, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
-from src.rulesets.dnd2024.narrative_profile import FIELD_LIMITS, TOTAL_LIMIT
+import src.rulesets.dnd2024.narrative_profile as _narrative_profile
 
 from .error_codes import (
     ABILITY_ISSUE_CODES,
@@ -37,8 +37,23 @@ ABILITY_ROLL_SIDES = 6
 ABILITY_IDS = ("str", "dex", "con", "int", "wis", "cha")
 PLAN_AFFECTING_FIELDS = ("class_ref", "species_ref", "background_ref", "subclass_ref")
 
-PERSONA_FIELD_LIMITS: dict[str, int] = dict(FIELD_LIMITS)
-PERSONA_TOTAL_LIMIT: int = TOTAL_LIMIT
+
+def _persona_field_limits() -> dict[str, int]:
+    return dict(_narrative_profile.FIELD_LIMITS)
+
+
+def _persona_total_limit() -> int:
+    return int(_narrative_profile.TOTAL_LIMIT)
+
+
+def __getattr__(name: str) -> Any:
+    # Derived on access: importing this package eagerly (via runtime) must not
+    # freeze the shared narrative-profile limits before callers read them.
+    if name == "PERSONA_FIELD_LIMITS":
+        return _persona_field_limits()
+    if name == "PERSONA_TOTAL_LIMIT":
+        return _persona_total_limit()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 _PLAN_ID_RE = re.compile(r"^[0-9a-f]{64}$")
 _OPERATION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
@@ -520,18 +535,22 @@ class PersonaSuggestion(_ClosedModel):
 
 class PersonaRequirement(_ClosedModel):
     slots: list[PersonaSlot]
-    total_limit: int = PERSONA_TOTAL_LIMIT
+    total_limit: int = Field(
+        default_factory=_persona_total_limit,
+        json_schema_extra={"default": _persona_total_limit()},
+    )
     suggestions: list[PersonaSuggestion] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_slots(self) -> Self:
-        expected_keys = list(PERSONA_FIELD_LIMITS)
+        limits = _persona_field_limits()
+        expected_keys = list(limits)
         if [slot.key.value for slot in self.slots] != expected_keys:
             raise ValueError("persona slots must follow the seven field keys in order")
         for slot in self.slots:
-            if slot.limit != PERSONA_FIELD_LIMITS[slot.key.value]:
+            if slot.limit != limits[slot.key.value]:
                 raise ValueError("persona slot limits must match the shared field limits")
-        if self.total_limit != PERSONA_TOTAL_LIMIT:
+        if self.total_limit != _persona_total_limit():
             raise ValueError("persona total_limit must match the shared summary budget")
         return self
 
@@ -547,7 +566,7 @@ class Persona(_ClosedModel):
 
     @model_validator(mode="after")
     def _check_limits(self) -> Self:
-        for key, limit in PERSONA_FIELD_LIMITS.items():
+        for key, limit in _persona_field_limits().items():
             value = getattr(self, key)
             if len(value) > limit:
                 raise ValueError(f"persona field {key} exceeds its limit of {limit}")
@@ -570,6 +589,7 @@ class Requirement(_ClosedModel):
     max_selections: int | None = None
     abilities: AbilitiesRequirement | None = None
     persona: PersonaRequirement | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("id", "title")
     @classmethod

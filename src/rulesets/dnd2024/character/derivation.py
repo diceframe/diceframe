@@ -787,10 +787,13 @@ class CharacterDerivationMixin:
 
     __slots__ = ()
 
-    def derive(self, draft: dict[str, Any]) -> dict[str, Any]:
-        errors = self.validate(draft)
-        if errors:
-            raise ValueError("; ".join(errors))
+    def derive(
+        self, draft: dict[str, Any], *, validate: bool = True,
+    ) -> dict[str, Any]:
+        if validate:
+            errors = self.validate(draft)
+            if errors:
+                raise ValueError("; ".join(errors))
 
         level = int(draft.get("level", 1))
         prof = proficiency_bonus(level)

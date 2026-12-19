@@ -1,86 +1,199 @@
-"""Character workbench route skeleton (CWB0): transport checks only.
+"""Character workbench HTTP endpoints.
 
-The four endpoints exist so authentication, rate limiting and the error
-envelope can be wired and tested before the runtime owns the protocol.  Every
-valid JSON object currently receives 501 ``workbench_not_implemented``; the
-next slice replaces the stub with runtime calls.  This module deliberately does
-not import the authoritative ruleset package.
+CWB1a wires ``plan`` / ``evaluate`` / ``sheet`` to the stateless workbench
+service and keeps ``commit`` on the explicit 501 stub.  This module resolves
+the rule template, runtime capability gate and authorization inputs through
+public surfaces only; it never imports a concrete ruleset package.
 """
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from src.localization.messages import t
-from src.webui.ruleset_draft_validation import MAX_BUILDER_DRAFT_BYTES
+from src.webui.api import can_modify_character
+from src.webui.routes.character_cards import sees_full_card_library
+from src.webui.ruleset_draft_validation import (
+    MAX_BUILDER_DRAFT_BYTES,
+    validate_draft_shape,
+)
+from src.webui.services import character_cards
+from src.webui.services import ruleset_workbench as workbench
 
 WORKBENCH_CONTRACT_VERSION = 1
+_NS = "webui.routes.ruleset_workbench"
+_WORKBENCH_METHODS = (
+    "workbench_plan",
+    "workbench_evaluate",
+    "workbench_sheet",
+    "workbench_commit",
+)
+_STATUS_BY_CODE: dict[str, int] = {
+    "invalid_json": 400,
+    "invalid_request": 400,
+    "request_too_large": 413,
+    "rule_not_found": 404,
+    "target_not_found": 404,
+    "ruleset_workbench_unavailable": 422,
+    "plan_stale": 409,
+    "content_version_mismatch": 409,
+    "stale_revision": 409,
+    "operation_id_reused": 409,
+    "draft_not_ready": 422,
+    "workbench_not_implemented": 501,
+}
+_MESSAGE_KEYS = {
+    "workbench_not_implemented": "not_implemented",
+}
 
 
-def _error_response(error_code: str, message_key: str, *, status: int) -> web.Response:
+def _error_response(error_code: str) -> web.Response:
+    message_key = _MESSAGE_KEYS.get(error_code, error_code)
     return web.json_response(
         {
             "ok": False,
             "contract_version": WORKBENCH_CONTRACT_VERSION,
             "error_code": error_code,
-            "error": t(message_key),
+            "error": t(f"{_NS}.{message_key}"),
         },
-        status=status,
+        status=_STATUS_BY_CODE.get(error_code, 400),
     )
 
 
 async def _workbench_body(request: web.Request) -> dict[str, Any] | web.Response:
     if request.content_length and request.content_length > MAX_BUILDER_DRAFT_BYTES:
-        return _error_response(
-            "request_too_large",
-            "webui.routes.ruleset_workbench.request_too_large",
-            status=413,
-        )
+        return _error_response("request_too_large")
     try:
         body = await request.json()
     except (ValueError, json.JSONDecodeError):
-        return _error_response(
-            "invalid_json",
-            "webui.routes.ruleset_workbench.invalid_json",
-            status=400,
-        )
+        return _error_response("invalid_json")
     if not isinstance(body, dict):
-        return _error_response(
-            "invalid_request",
-            "webui.routes.ruleset_workbench.invalid_request",
-            status=400,
-        )
+        return _error_response("invalid_request")
+    try:
+        validate_draft_shape(body)
+    except ValueError:
+        return _error_response("invalid_request")
     return body
 
 
-async def _workbench_stub(request: web.Request) -> web.Response:
-    body = await _workbench_body(request)
-    if isinstance(body, web.Response):
-        return body
-    return _error_response(
-        "workbench_not_implemented",
-        "webui.routes.ruleset_workbench.not_implemented",
-        status=501,
+def _runtime_for(request: web.Request, template: dict[str, Any]) -> Any | None:
+    subsystems = request.app.get("subsystems")
+    if subsystems is None:
+        return None
+    registry = getattr(subsystems, "ruleset_registry", None)
+    if registry is None:
+        return None
+    try:
+        runtime = registry.resolve(template)
+    except Exception:
+        return None
+    capabilities = getattr(runtime, "capabilities", None)
+    if getattr(capabilities, "character_workbench", False) is not True:
+        return None
+    if getattr(capabilities, "character_builder", "") != "professional":
+        return None
+    if not all(
+        callable(getattr(runtime, name, None)) for name in _WORKBENCH_METHODS
+    ):
+        return None
+    return runtime
+
+
+def _context(
+    request: web.Request,
+) -> tuple[Any, dict[str, Any] | None, Any, web.Response | None]:
+    api = request.app.get("api")
+    if api is None or request.app.get("subsystems") is None:
+        return None, None, None, _error_response("ruleset_workbench_unavailable")
+    rule_id = str(request.match_info.get("rule_id") or "").strip()
+    template: dict[str, Any] | None = None
+    if rule_id:
+        try:
+            result = api.get_rule_template(rule_id, "")
+        except Exception:
+            result = None
+        if isinstance(result, dict) and result.get("ok") is not False:
+            raw_rule = result.get("rule")
+            if isinstance(raw_rule, dict):
+                template = raw_rule
+    if template is None:
+        return api, None, None, _error_response("rule_not_found")
+    runtime = _runtime_for(request, template)
+    if runtime is None:
+        return api, None, None, _error_response("ruleset_workbench_unavailable")
+    return api, template, runtime, None
+
+
+def _dependencies(
+    request: web.Request,
+    api: Any,
+    template: dict[str, Any],
+    runtime: Any,
+) -> workbench.RulesetWorkbenchDependencies:
+    cards = character_cards.CharacterCardDependencies(
+        cards_path=Path(api.data_dir) / "character_cards.json",
+    )
+    return workbench.RulesetWorkbenchDependencies(
+        rule_id=str(request.match_info.get("rule_id") or "").strip(),
+        rule_template=template,
+        runtime=runtime,
+        cards=cards,
+        get_game_instance=getattr(api, "get_game_instance", None),
+        save_game_instance=getattr(api, "save_game_instance", None),
+        card_library_allowed=sees_full_card_library(request),
+        session_uid=str(request.get("user_id") or ""),
+        owner_authenticated=bool(request.get("owner_authenticated", False)),
+        can_modify=can_modify_character,
+        read_cards=lambda: character_cards.read_library(cards),
+        cards_lock=lambda: character_cards.library_lock(cards),
+        language=str(request.query.get("language", "") or ""),
     )
 
 
+def _workbench_response(envelope: Any) -> web.Response:
+    if not isinstance(envelope, dict):
+        return _error_response("ruleset_workbench_unavailable")
+    if envelope.get("ok") is True:
+        return web.json_response(envelope, status=200)
+    code = str(envelope.get("error_code") or "ruleset_workbench_unavailable")
+    return web.json_response(
+        envelope,
+        status=_STATUS_BY_CODE.get(code, 422),
+    )
+
+
+async def _serve(request: web.Request, action: str) -> web.Response:
+    body = await _workbench_body(request)
+    if isinstance(body, web.Response):
+        return body
+    api, template, runtime, error = _context(request)
+    if error is not None:
+        return error
+    if action == "commit":
+        return _error_response("workbench_not_implemented")
+    dependencies = _dependencies(request, api, template, runtime)
+    handler = getattr(workbench, action)
+    return _workbench_response(handler(dependencies, body))
+
+
 async def api_character_workbench_plan(request: web.Request) -> web.Response:
-    return await _workbench_stub(request)
+    return await _serve(request, "plan")
 
 
 async def api_character_workbench_evaluate(request: web.Request) -> web.Response:
-    return await _workbench_stub(request)
+    return await _serve(request, "evaluate")
 
 
 async def api_character_workbench_commit(request: web.Request) -> web.Response:
-    return await _workbench_stub(request)
+    return await _serve(request, "commit")
 
 
 async def api_character_workbench_sheet(request: web.Request) -> web.Response:
-    return await _workbench_stub(request)
+    return await _serve(request, "sheet")
 
 
 def register_ruleset_workbench(app: web.Application) -> None:

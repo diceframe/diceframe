@@ -92,11 +92,13 @@
     "rule_not_found": 404,
     "ruleset_workbench_unavailable": 422,
     "stale_revision": 409,
+    "target_not_found": 404,
     "workbench_not_implemented": 501
   },
   "issue_codes": [
     "ability_roll_required",
-    "ability_roll_mismatch"
+    "ability_roll_mismatch",
+    "ability_roll_invalid"
   ],
   "models": {
     "AbilitiesRequirement": {
@@ -1056,6 +1058,11 @@
               },
               "title": "Options",
               "type": "array"
+            },
+            "payload": {
+              "additionalProperties": true,
+              "title": "Payload",
+              "type": "object"
             },
             "persona": {
               "anyOf": [
@@ -3605,6 +3612,11 @@
           },
           "title": "Options",
           "type": "array"
+        },
+        "payload": {
+          "additionalProperties": true,
+          "title": "Payload",
+          "type": "object"
         },
         "persona": {
           "anyOf": [

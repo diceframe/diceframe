@@ -492,6 +492,35 @@ class CharacterStateReconciliationRuntime(Protocol):
 
 
 @runtime_checkable
+class CharacterWorkbenchRuntime(Protocol):
+    """Optional character workbench protocol declared by a ruleset runtime.
+
+    The host only calls these methods when ``RulesetCapabilities`` declares
+    ``character_workbench``.  Requests and results are plain JSON-compatible
+    dicts so the generic web layer never imports ruleset models.
+    """
+
+    def workbench_plan(
+        self, rule: Any, request: dict[str, Any], *,
+        target_character: dict[str, Any] | None = None,
+    ) -> dict[str, Any]: ...
+
+    def workbench_evaluate(
+        self, rule: Any, request: dict[str, Any], *,
+        target_character: dict[str, Any] | None = None,
+    ) -> dict[str, Any]: ...
+
+    def workbench_sheet(self, rule: Any, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    def workbench_roll(self, rule: Any, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    def workbench_commit(
+        self, rule: Any, request: dict[str, Any], *,
+        target_character: dict[str, Any] | None = None,
+    ) -> dict[str, Any]: ...
+
+
+@runtime_checkable
 class CharacterItemPreparationRuntime(Protocol):
     """Optional hook: canonicalize owned item rows *before* a generic mutation.
 

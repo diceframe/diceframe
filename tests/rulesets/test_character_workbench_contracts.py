@@ -185,7 +185,9 @@ def test_a4_workbench_error_codes_are_closed_and_consistent() -> None:
         assert re.fullmatch(wb.ISSUE_CODE_PATTERN, code)
     assert set(wb.WORKBENCH_HTTP_ERROR_CODES) == set(wb.WORKBENCH_HTTP_STATUS)
     assert set(wb.WORKBENCH_HTTP_STATUS.values()) <= {400, 404, 409, 413, 422, 501}
-    assert wb.ABILITY_ISSUE_CODES == ("ability_roll_required", "ability_roll_mismatch")
+    assert wb.ABILITY_ISSUE_CODES == (
+        "ability_roll_required", "ability_roll_mismatch", "ability_roll_invalid",
+    )
     _expect_invalid(
         wb.WorkbenchError,
         {"error_code": "invalid_request", "error": "  "},

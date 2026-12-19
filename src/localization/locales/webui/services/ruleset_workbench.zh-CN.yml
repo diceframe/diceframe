@@ -1,0 +1,5 @@
+# src/webui/services/ruleset_workbench.py：runtime 调用前由服务层返回的错误。
+"zh-CN":
+  invalid_request: "请求正文必须是 JSON 对象"
+  target_not_found: "未找到目标角色"
+  ruleset_workbench_unavailable: "该规则集的角色工作台不可用"

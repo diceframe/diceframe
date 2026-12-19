@@ -37,6 +37,7 @@ import src.rulesets.dnd2024.advancement_access as advancement_access
 from src.rulesets.dnd2024.binding import rule_binding
 from src.rulesets.dnd2024.character.attunement import attunement_state_for_projection
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
+from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterWorkbenchRuntimeMixin
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS, ability_modifier
 from src.rulesets.dnd2024.character.reconciliation import (
@@ -161,7 +162,7 @@ class _Dnd2024Capabilities(RulesetCapabilities):
     combat_spatial_modes: tuple[str, ...] = ("theater", "zone", "grid")
 
 
-class Dnd2024Runtime:
+class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def scene_objective_context(self, instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
         from src.engine.staged_transaction import fork_domain_state
         snapshot = fork_domain_state(instance)
@@ -213,6 +214,7 @@ class Dnd2024Runtime:
         tutorial_coach=True,
         narrative_turns=True,
         adventure_formats=(ADVENTURE_GRAPH_FORMAT, ADVENTURE_GRAPH_FORMAT_V2),
+        character_workbench=True,
     )
 
     def initialize_new_run(
@@ -878,6 +880,7 @@ class Dnd2024Runtime:
         self, rule: Any, character: dict[str, Any], locale: str = "",
     ) -> dict[str, Any]:
         del rule
+        from src.rulesets.dnd2024.character.authoring.roll import preserve_ability_roll
         canonical = character.get("ruleset_character")
         canonical_locale = (
             str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
@@ -902,6 +905,9 @@ class Dnd2024Runtime:
                 rebuilt = self._sync_class_resources(bundle, rebuilt)
             except SpellCatalogError as exc:
                 raise ValueError(f"professional character spell choices are invalid: {exc}") from exc
+            preserved_roll = preserve_ability_roll(canonical.get("ability_roll"))
+            if preserved_roll is not None:
+                rebuilt["ability_roll"] = preserved_roll
             return {
                 **builder.project_legacy(rebuilt),
                 "rule_binding": deepcopy(rebuilt["rule_binding"]),
@@ -944,6 +950,9 @@ class Dnd2024Runtime:
             except ProgressionCatalogError as exc:
                 raise ValueError(f"professional character advancement is invalid: {exc}") from exc
         rebuilt = self._sync_class_resources(bundle, rebuilt)
+        preserved_roll = preserve_ability_roll(canonical.get("ability_roll"))
+        if preserved_roll is not None:
+            rebuilt["ability_roll"] = preserved_roll
         projected = builder.project_legacy(rebuilt)
         return {
             **projected,

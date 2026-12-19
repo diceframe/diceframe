@@ -125,53 +125,137 @@ async def api_ruleset_builder_finalize(request: web.Request) -> web.Response:
 
 
 async def api_ruleset_builder_roll_abilities(request: web.Request) -> web.Response:
-    """Authoritative server-side ability roll (6x 4d6 drop lowest) for compatible rulesets."""
-    import random
+    """Authoritative server-side ability roll (6x 4d6 drop lowest) for the workbench."""
+    import re
 
     rule_id = str(request.match_info.get("rule_id") or "").strip()
     api = _get_api(request)
-    detail = api.rule_detail(rule_id) if hasattr(api, "rule_detail") else None
-    if not detail:
+    template_result = None
+    if rule_id:
+        try:
+            template_result = api.get_rule_template(rule_id, "")
+        except Exception:
+            template_result = None
+    template = (
+        template_result.get("rule")
+        if isinstance(template_result, dict)
+        and template_result.get("ok") is not False
+        else None
+    )
+    if not isinstance(template, dict):
         return web.json_response(
-            {"ok": False, "code": "RULE_NOT_FOUND", "error_code": "RULE_NOT_FOUND", "error": f"Unknown rule: {rule_id}"},
+            {
+                "ok": False,
+                "code": "RULE_NOT_FOUND",
+                "error_code": "RULE_NOT_FOUND",
+                "error": t(
+                    "webui.routes.rules.roll_rule_not_found", rule_id=rule_id,
+                ),
+            },
             status=404,
         )
-    template = str(detail.get("template") or detail.get("rule_id") or rule_id).lower()
-    dice_system = str(detail.get("dice_system") or "").lower()
-    if "dnd" not in template and dice_system != "d20":
+
+    subsystems = request.app.get("subsystems")
+    registry = getattr(subsystems, "ruleset_registry", None)
+    runtime = None
+    if registry is not None:
+        try:
+            runtime = registry.resolve(template)
+        except Exception:
+            runtime = None
+    capabilities = getattr(runtime, "capabilities", None)
+    if (
+        runtime is None
+        or getattr(capabilities, "character_workbench", False) is not True
+        or getattr(capabilities, "character_builder", "") != "professional"
+        or not callable(getattr(runtime, "workbench_roll", None))
+    ):
         return web.json_response(
             {
                 "ok": False,
                 "code": "ability_roll_unsupported",
                 "error_code": "ability_roll_unsupported",
-                "error": f"Rule {rule_id} does not support 4d6kh3 ability rolling",
+                "error": t("webui.routes.rules.roll_unsupported"),
             },
             status=422,
         )
 
-    rng = random.SystemRandom()
-    rolls: list[dict[str, object]] = []
-    values: list[int] = []
-    for _ in range(6):
-        dice = [rng.randint(1, 6) for _ in range(4)]
-        lowest_idx = min(range(4), key=lambda idx: dice[idx])
-        dropped = dice[lowest_idx]
-        total = sum(dice) - dropped
-        rolls.append({
-            "dice": dice,
-            "dropped": dropped,
-            "total": total,
-        })
-        values.append(total)
-    values_sorted = sorted(values, reverse=True)
-    return web.json_response({
+    body: dict = {}
+    raw_body = b""
+    if request.can_read_body:
+        raw_body = await request.read()
+    if raw_body:
+        try:
+            parsed = json.loads(raw_body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return web.json_response(
+                {
+                    "ok": False,
+                    "code": "invalid_json",
+                    "error_code": "invalid_json",
+                    "error": t("webui.routes.rules.invalid_json"),
+                },
+                status=400,
+            )
+        if not isinstance(parsed, dict):
+            return web.json_response(
+                {
+                    "ok": False,
+                    "code": "invalid_request",
+                    "error_code": "invalid_request",
+                    "error": t("webui.routes.rules.invalid_request"),
+                },
+                status=400,
+            )
+        body = parsed
+    plan_id = body.get("plan_id")
+    if plan_id is not None and (
+        not isinstance(plan_id, str)
+        or re.fullmatch(r"[0-9a-f]{64}", plan_id) is None
+    ):
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "invalid_request",
+                "error_code": "invalid_request",
+                "error": t("webui.routes.rules.invalid_request"),
+            },
+            status=400,
+        )
+
+    try:
+        envelope = runtime.workbench_roll(template, {})
+    except Exception:
+        envelope = None
+    ability_roll = (
+        envelope.get("result")
+        if isinstance(envelope, dict) and envelope.get("ok") is True
+        else None
+    )
+    if not isinstance(ability_roll, dict):
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "ability_roll_unsupported",
+                "error_code": "ability_roll_unsupported",
+                "error": t("webui.routes.rules.roll_unsupported"),
+            },
+            status=422,
+        )
+    rolls = ability_roll.get("rolls") if isinstance(ability_roll.get("rolls"), list) else []
+    values = ability_roll.get("values") if isinstance(ability_roll.get("values"), list) else []
+    response_payload = {
         "ok": True,
         "rule_id": rule_id,
-        "formula": "4d6kh3",
+        "formula": ability_roll.get("formula") or "4d6kh3",
         "rolls": rolls,
-        "values": values_sorted,
-        "total_sum": sum(values_sorted),
-    })
+        "values": values,
+        "total_sum": sum(value for value in values if isinstance(value, int)),
+        "ability_roll": ability_roll,
+    }
+    if plan_id is not None:
+        response_payload["plan_id"] = plan_id
+    return web.json_response(response_payload)
 
 
 async def api_ruleset_progression(request: web.Request) -> web.Response:
