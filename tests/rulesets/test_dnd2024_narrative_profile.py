@@ -18,8 +18,11 @@ from src.engine.game_instance import GameInstance
 from src.rulesets.contracts import NarrativeProfileRuntime
 from src.rulesets.dnd2024.narrative_profile import (
     FIELD_LIMITS,
+    GUARANTEED_SLOT_FLOOR,
+    GUARANTEED_SLOTS,
     TOTAL_LIMIT,
     narrative_profile_excerpt,
+    narrative_profile_excerpts,
     profile_excerpt,
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
@@ -107,6 +110,134 @@ def test_excerpt_tolerates_missing_or_malformed_data() -> None:
     assert narrative_profile_excerpt({"ruleset_character": {"profile": {"bonds": "The watch."}}}) == {
         "bonds": "The watch.",
     }
+
+
+def _full_profile() -> dict[str, str]:
+    return {key: "x" * 5000 for key, _limit in FIELD_LIMITS}
+
+
+def _character_with(profile: dict | None) -> dict:
+    return {"character_sheet": {}, "ruleset_character": {"profile": profile}}
+
+
+def test_a_long_profile_keeps_every_guaranteed_slot() -> None:
+    limits = dict(FIELD_LIMITS)
+
+    excerpt = profile_excerpt(_full_profile())
+
+    assert sum(len(value) for value in excerpt.values()) <= TOTAL_LIMIT
+    for key, value in excerpt.items():
+        assert len(value) <= limits[key]
+    for slot in GUARANTEED_SLOTS:
+        assert excerpt.get(slot), f"guaranteed slot {slot} was starved"
+        assert len(excerpt[slot]) >= GUARANTEED_SLOT_FLOOR
+    # Backstory keeps its own limit and does not consume the guaranteed floor.
+    assert 0 < len(excerpt["backstory"]) <= limits["backstory"]
+    assert GUARANTEED_SLOTS == ("personality", "ideals", "bonds", "flaws")
+
+
+def test_a_tight_budget_still_keeps_the_guaranteed_slots() -> None:
+    excerpt = profile_excerpt(_full_profile(), total_limit=48)
+
+    assert sum(len(value) for value in excerpt.values()) <= 48
+    assert list(excerpt) == ["personality", "ideals", "bonds", "flaws"]
+    assert all(len(value) == GUARANTEED_SLOT_FLOOR for value in excerpt.values())
+
+    assert profile_excerpt(_full_profile(), total_limit=0) == {}
+    tiny = profile_excerpt(_full_profile(), total_limit=3)
+    assert sum(len(value) for value in tiny.values()) <= 3
+    assert tiny
+
+
+def test_an_excerpt_that_fits_the_budget_is_not_truncated() -> None:
+    assert profile_excerpt(PROFILE) == {
+        key: PROFILE[key]
+        for key, _limit in FIELD_LIMITS
+        if PROFILE.get(key)
+    }
+    tight_but_enough = {
+        "personality": "p" * 12,
+        "ideals": "i" * 12,
+        "bonds": "b" * 12,
+        "flaws": "f" * 12,
+        "backstory": "s" * 20,
+        "pronouns": "they/them",
+    }
+    assert profile_excerpt(tight_but_enough) == tight_but_enough
+
+
+def test_table_excerpts_split_the_budget_between_authored_seats() -> None:
+    full = _full_profile()
+    characters = {
+        "a": _character_with(full),
+        "b": _character_with(full),
+        "empty": _character_with(None),
+        "blank": _character_with({"personality": "   "}),
+    }
+
+    excerpts = narrative_profile_excerpts(characters, total_budget=900)
+
+    assert set(excerpts) == set(characters)
+    for uid in ("a", "b"):
+        assert excerpts[uid] == profile_excerpt(full, total_limit=TOTAL_LIMIT)
+        for slot in GUARANTEED_SLOTS:
+            assert excerpts[uid][slot]
+    assert excerpts["empty"] == {}
+    assert excerpts["blank"] == {}
+
+
+def test_empty_seats_do_not_take_a_share_of_the_table_budget() -> None:
+    full = _full_profile()
+    two_authored = {"a": _character_with(full), "b": _character_with(full), "c": _character_with(None)}
+    three_authored = {
+        "a": _character_with(full),
+        "b": _character_with(full),
+        "c": _character_with(full),
+    }
+
+    two = narrative_profile_excerpts(two_authored, total_budget=900)
+    three = narrative_profile_excerpts(three_authored, total_budget=900)
+
+    assert sum(len(value) for value in two["a"].values()) == TOTAL_LIMIT
+    assert sum(len(value) for value in three["a"].values()) == 900 // 3
+    assert sum(len(value) for value in two["a"].values()) > sum(
+        len(value) for value in three["a"].values()
+    )
+
+
+@pytest.mark.parametrize("total_budget", [300, 100, 60])
+def test_a_tight_table_budget_keeps_every_authored_seat_bounded(total_budget: int) -> None:
+    full = _full_profile()
+    characters = {
+        uid: _character_with(full)
+        for uid in ("a", "b", "c")
+    }
+    share = total_budget // 3
+
+    excerpts = narrative_profile_excerpts(characters, total_budget=total_budget)
+
+    for excerpt in excerpts.values():
+        assert sum(len(value) for value in excerpt.values()) <= share
+        for slot in GUARANTEED_SLOTS:
+            assert excerpt.get(slot), f"guaranteed slot {slot} was starved at {total_budget}"
+
+
+def test_a_single_seat_table_matches_the_per_character_excerpt() -> None:
+    character = _character_with(deepcopy(PROFILE))
+
+    assert narrative_profile_excerpts({"gm": character}) == {
+        "gm": narrative_profile_excerpt(character),
+    }
+    assert narrative_profile_excerpt(character) == profile_excerpt(PROFILE)
+
+
+def test_table_excerpts_tolerate_malformed_input() -> None:
+    assert narrative_profile_excerpts(None) == {}
+    assert narrative_profile_excerpts(["not", "a", "bag"]) == {}
+    assert narrative_profile_excerpts({"gm": "nope"}, total_budget=100) == {"gm": {}}
+    assert narrative_profile_excerpts(
+        {"gm": _character_with(PROFILE)}, total_budget=0,
+    ) == {"gm": {}}
 
 
 # ---- per-round LLM state ----------------------------------------------------

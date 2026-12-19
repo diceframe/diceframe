@@ -153,7 +153,9 @@ def _plan(
         )
         try:
             choices = runtime.builder_choices(rule, draft)
-            requirements = creation_requirements(choices, bundle)
+            requirements = creation_requirements(
+                choices, bundle, background_ref=draft.get("background_ref"),
+            )
         except Exception as exc:
             return _error(
                 "ruleset_workbench_unavailable",
