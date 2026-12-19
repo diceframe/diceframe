@@ -16,6 +16,7 @@ from ..character.item_targets import (
     split_target,
     target_for_instance,
 )
+from ..items.composition import resolve_item, resolve_weapon_profile
 from ..features.attack_declarations import (
     PACT_OF_THE_BLADE,
     PACT_WEAPON_DAMAGE_KEY,
@@ -1140,14 +1141,16 @@ class CombatOngoingEffectsMixin:
                 # 规则集生成的 conjured 实例只属于 conjure 绑定，不是可绑定持有物。
                 continue
             ref = str(entry.get("item_ref") or "")
-            item_id = item_definition_id(ref)
-            weapon = self.catalog.weapons.get(item_id)
+            base_ref = str(entry.get("base_item_ref") or "")
+            weapon = resolve_weapon_profile(
+                self.bundle, self.catalog.weapons, ref, base_ref,
+            )
             if weapon is None or bool(weapon.get("ranged")):
                 continue
             if str(weapon.get("category") or "") not in {"simple", "martial"}:
                 continue
             instance_id = str(entry.get("instance_id") or "")
-            item = self.bundle.get("item", item_id) or {}
+            item = resolve_item(self.bundle, ref, base_ref) or {}
             options.append({
                 "item_ref": ref,
                 "instance_id": instance_id,
@@ -1170,6 +1173,22 @@ class CombatOngoingEffectsMixin:
         except ItemTargetError as exc:
             return "", "", str(exc)
         weapon = self.catalog.weapons.get(item_definition_id(base))
+        if weapon is None:
+            # 通用附魔层（Weapon +N）按已装备实例的基座武器类别判定。
+            base_item = ""
+            kind, raw_id = _actor_kind(str(actor["actor_id"]))
+            if kind == "player" and raw_id in (getattr(instance, "players", {}) or {}):
+                sheet = instance.get_character_sheet(raw_id)
+                base_item = next((
+                    str(entry.get("base_item_ref") or "")
+                    for entry in canonical_equipment_items(_canonical(sheet))
+                    if str(entry.get("item_ref") or "") == base
+                    and not entry.get("conjured")
+                    and entry.get("base_item_ref")
+                ), "")
+            weapon = resolve_weapon_profile(
+                self.bundle, self.catalog.weapons, base, base_item,
+            ) if base_item else None
         if weapon is None:
             return "", "", "a pact weapon must be a simple or martial weapon"
         if bool(weapon.get("ranged")):

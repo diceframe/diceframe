@@ -242,7 +242,8 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
         and str(item.get("source_ref") or "").startswith(_BOOK_PREFIXES)
     ]
     # 14 件黄金集 + I0-A 的 32 件 deterministic SRD 魔法物品
-    assert len(scoped) == 46
+    # + IT-9 的 16 个通用附魔层（护甲 +1/+2/+3、抗性护甲 ×10、武器 +1/+2/+3）
+    assert len(scoped) == 62
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

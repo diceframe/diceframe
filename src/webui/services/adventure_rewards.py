@@ -38,6 +38,9 @@ def queue_adventure_reward_intents(
         item_ref = str(intent.get("item_ref") or "")
         if item_ref:
             reward["item_ref"] = item_ref
+        base_item_ref = str(intent.get("base_item_ref") or "")
+        if base_item_ref:
+            reward["base_item_ref"] = base_item_ref
         named.append(reward)
     if not named:
         return []

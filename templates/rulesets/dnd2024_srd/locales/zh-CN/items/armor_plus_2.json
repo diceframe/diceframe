@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "armor_plus_2"
+  },
+  "fields": {
+    "name": "{base} +2"
+  }
+}

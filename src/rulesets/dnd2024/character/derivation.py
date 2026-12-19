@@ -16,6 +16,7 @@ from src.rulesets.dnd2024.features.feat_provenance import (
     feat_provenance,
     owned_feat_refs,
 )
+from src.rulesets.dnd2024.items.composition import entry_item_refs, resolve_item
 
 from .attunement import AttunementError as _AttunementError
 from .attunement import attunement_capacity as _attunement_capacity
@@ -151,7 +152,7 @@ def feat_initiative_bonus(
 
 def derive_armor_class(
     abilities: Mapping[str, int],
-    equipped_item_refs: Iterable[str],
+    equipped_item_refs: Iterable[Any],
     bundle: Any,
     *,
     armor_category_refs: Collection[str],
@@ -168,7 +169,14 @@ def derive_armor_class(
     item definitions -- never from an LLM, the frontend, the generic layer, or a
     localized display name.
 
-    The result is independent of the order ``equipped_item_refs`` arrives in.
+    ``equipped_item_refs`` items are either plain item refs or equipped instance
+    entries (``{item_ref, base_item_ref}``): a generic enchantment layer
+    (``armor_plus_1``) is resolved onto its base item through
+    :func:`~src.rulesets.dnd2024.items.composition.resolve_item`, and a layer
+    with no usable base is skipped with a warning rather than read as armor
+    with no base AC.
+
+    The result is independent of the order the refs arrive in.
     Abnormal live state is contained rather than amplified: several armors
     resolve to the single best one instead of stacking their bases, only one
     shield bonus is ever applied, and an item the bundle does not define is
@@ -201,8 +209,8 @@ def derive_armor_class(
     extra_bonus = 0
     bound = _bound_refs(attuned_refs)
     for raw_ref in equipped_item_refs:
-        ref = str(raw_ref or "")
-        item = bundle.get("item", _ref_id(ref, "item"))
+        ref, base_ref = entry_item_refs(raw_ref)
+        item = resolve_item(bundle, ref, base_ref)
         if item is None:
             if warnings is not None:
                 warnings.append(f"unknown item reference ignored by armor class: {ref}")
@@ -735,7 +743,7 @@ def derive_movement_profile(
 
 def derive_armor_training_state(
     abilities: Mapping[str, int],
-    equipped_item_refs: Iterable[str],
+    equipped_item_refs: Iterable[Any],
     armor_category_refs: Collection[str],
     bundle: Any,
 ) -> dict[str, Any]:
@@ -759,8 +767,8 @@ def derive_armor_training_state(
     speed_penalty = 0
     stealth_disadvantage = False
     for raw_ref in equipped_item_refs:
-        ref = str(raw_ref or "")
-        item = bundle.get("item", _ref_id(ref, "item"))
+        ref, base_ref = entry_item_refs(raw_ref)
+        item = resolve_item(bundle, ref, base_ref)
         if item is None or item.get("item_type") != "armor":
             continue
         category = item.get("category")

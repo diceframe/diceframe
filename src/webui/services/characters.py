@@ -1371,6 +1371,8 @@ def grant_reward_to_sheet(sheet: dict[str, Any], reward: dict[str, Any]) -> None
 
     ``item_ref`` 是**不透明身份 metadata**：本层不解释 D&D 规则，只保证它
     随奖励一起落到背包行，让规则集侧能按身份取件（缺失时行为与旧版一致）。
+    ``base_item_ref`` 同样是透传 metadata：通用附魔条目的实例用它与层组合成
+    完整物品。
     """
 
     item_name = str(reward.get("name") or "").strip()
@@ -1381,6 +1383,7 @@ def grant_reward_to_sheet(sheet: dict[str, Any], reward: dict[str, Any]) -> None
         item_name,
         str(reward.get("category") or ""),
         item_ref=str(reward.get("item_ref") or ""),
+        base_item_ref=str(reward.get("base_item_ref") or ""),
     )
 
 

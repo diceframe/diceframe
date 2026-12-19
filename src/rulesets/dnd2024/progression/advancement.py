@@ -1588,6 +1588,13 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         equipment = character.get("equipment")
         equipment = equipment if isinstance(equipment, dict) else {}
         equipped_refs = [str(ref) for ref in (equipment.get("item_refs") or [])]
+        # 装备实例条目保留通用附魔层的 base_item_ref；为空时回退旧的 ref 列表。
+        equipped_items = equipment.get("items")
+        equipped = (
+            list(equipped_items)
+            if isinstance(equipped_items, list) and equipped_items
+            else equipped_refs
+        )
         armor_category_refs = [
             str(ref) for ref in (proficiencies.get("armor_category_refs") or [])
         ]
@@ -1595,7 +1602,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         feat_state = feat_state if isinstance(feat_state, dict) else {}
         owned_refs = feat_state.get("feat_refs")
         derived["armor_class"] = derive_armor_class(
-            abilities, equipped_refs, self.bundle,
+            abilities, equipped, self.bundle,
             armor_category_refs=armor_category_refs,
             unarmored_ability_bonuses=self._feature_resolver.unarmored_ac_bonus_abilities(
                 character
@@ -1607,7 +1614,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         # 速度与 AC 同源：升级当次就按当前装备与等级重算，不等下一次换装。
         # 力量不足的 -10 也在这里重新判，因为 abilities 可能刚被 ASI 改过。
         armor_training = derive_armor_training_state(
-            abilities, equipped_refs, armor_category_refs, self.bundle,
+            abilities, equipped, armor_category_refs, self.bundle,
         )
         derived["armor_training"] = armor_training
         species_ref = str(

@@ -45,6 +45,11 @@ from .derivation import (
 from .primitives import ABILITY_IDS, derived_save, ref_id as _ref_id
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.items.charges import initialize_item_state
+from src.rulesets.dnd2024.items.composition import (
+    is_enchantment_layer,
+    normalize_base_item_ref,
+    resolve_item,
+)
 
 logger = logging.getLogger("trpg")
 
@@ -409,11 +414,22 @@ class Dnd2024CharacterStateReconciler:
                 continue
             item = self.bundle.get("item", item_id) or {}
             if item.get("item_type") in _PROJECTED_ITEM_TYPES:
-                entries.append({
+                entry = {
                     "instance_id": str(row.get("instance_id") or ""),
                     "item_ref": f"item:{item_id}",
                     "slot": str(row.get("slot") or ""),
-                })
+                }
+                base_ref = normalize_base_item_ref(row.get("base_item_ref"))
+                if base_ref and (
+                    is_enchantment_layer(item)
+                    and resolve_item(self.bundle, f"item:{item_id}", base_ref) is not None
+                ):
+                    entry["base_item_ref"] = base_ref
+                elif base_ref:
+                    warnings.append(
+                        f"enchantment base item ignored: {row.get('name')!r}"
+                    )
+                entries.append(entry)
         return project_equipped_items(entries)
 
     def _annotate_live_rows(self, rows: Iterable[Any]) -> None:
@@ -448,6 +464,19 @@ class Dnd2024CharacterStateReconciler:
         item_type = str(item.get("item_type") or "")
         slot = _GENERIC_SLOTS.get(item_type, "")
         changed = False
+        # 通用附魔层的实例身份：基础物品引用是实例数据（不是定义字段），
+        # 合法时保留规范化值；普通物品或解析不出的基座不得留在行上。
+        base_ref = normalize_base_item_ref(row.get("base_item_ref"))
+        if base_ref and (
+            is_enchantment_layer(item)
+            and resolve_item(self.bundle, f"item:{item_id}", base_ref) is not None
+        ):
+            if row.get("base_item_ref") != base_ref:
+                row["base_item_ref"] = base_ref
+                changed = True
+        elif row.get("base_item_ref"):
+            row.pop("base_item_ref", None)
+            changed = True
         if row.get("item_ref") != f"item:{item_id}":
             row["item_ref"] = f"item:{item_id}"
             changed = True
@@ -527,12 +556,12 @@ class Dnd2024CharacterStateReconciler:
                     continue
                 before = (
                     row.get("item_ref"), row.get("item_key"),
-                    row.get("type"), row.get("slot"),
+                    row.get("type"), row.get("slot"), row.get("base_item_ref"),
                 )
                 self._annotate_row(row)
                 after = (
                     row.get("item_ref"), row.get("item_key"),
-                    row.get("type"), row.get("slot"),
+                    row.get("type"), row.get("slot"), row.get("base_item_ref"),
                 )
                 if after != before or not wanted:
                     prepared.append(item_id)
@@ -592,11 +621,14 @@ class Dnd2024CharacterStateReconciler:
             {"equipment_refs": list(item_refs), "attuned_refs": bound}, self.bundle,
         )
         effective = effective_abilities(abilities, worn.set_ability)
+        # 装备实例条目（带通用附魔层的 base_item_ref）优先于去重的 ref 视图：
+        # 同款层的两件不同基座不能塌成同一个 ref。
+        equipped = list(equipped_items or ()) or list(item_refs)
         armor_training = derive_armor_training_state(
-            effective, item_refs, armor_category_refs, self.bundle,
+            effective, equipped, armor_category_refs, self.bundle,
         )
         armor_class = derive_armor_class(
-            effective, item_refs, self.bundle,
+            effective, equipped, self.bundle,
             armor_category_refs=armor_category_refs, warnings=warnings,
             unarmored_ability_bonuses=features.unarmored_ac_bonus_abilities(canonical),
             attuned_refs=bound,

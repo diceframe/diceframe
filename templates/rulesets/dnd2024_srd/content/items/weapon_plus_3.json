@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "weapon_plus_3",
+  "source_ref": "dmg-2024:treasure:weapon-plus-3",
+  "srd_scope": "srd-5.2.1:p253:magic-item:253",
+  "automation_level": "deterministic",
+  "item_type": "weapon",
+  "base_kind": "weapon",
+  "rarity": "very_rare",
+  "requires_attunement": false,
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    }
+  ]
+}
