@@ -1764,6 +1764,12 @@ export interface RulesetCombatSpell extends JsonObject {
   lucky_advantage_available?: boolean
   /** The server exposes this only when Overchannel can legally maximize this casting. */
   overchannel_available?: boolean
+  /** S0-MV S3 teleport declaration: passengers this cast may carry and how far they land. */
+  companions?: { max: number; within_ft: number; arrival_ft: number }
+  /** S0-MV S3 teleport declaration: what happens to every traveller on a blocked landing. */
+  failed_arrival?: { damage: string; damage_type: string }
+  /** Server-projected ids that may ride along right now (same predicates as validation). */
+  teleport_companions?: string[]
 }
 
 export interface RulesetCombatReactionFeature extends JsonObject {

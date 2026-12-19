@@ -41,8 +41,10 @@ import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
 import SpellPlacement from './hud/SpellPlacement.vue'
 import CastOriginSelect from './hud/CastOriginSelect.vue'
-import { battleDistance, buildBattleTokens, tokenAnchor, UNTURNED_AREA_SHAPES } from './hud/battleView'
+import { battleDistance, buildBattleTokens, tokenAnchor, UNTURNED_AREA_SHAPES, type GridCell } from './hud/battleView'
 import { useGridCombat, type PlaceableArea } from './hud/useGridCombat'
+import { useTeleportCast } from './hud/useTeleportCast'
+import TeleportControls from './hud/TeleportControls.vue'
 import { buildCastPayload, castRangeScope, fallbackAnchorName, type CastOriginOption } from './hud/spellPayload'
 import { aimDegrees } from './hud/spellAim'
 import { useSpellPreview } from './hud/useSpellPreview'
@@ -91,7 +93,6 @@ const selectedTargetId = ref('')
 const selectedSpellTargets = ref<string[]>([''])
 const selectedSpellTargetCount = ref(1)
 const selectedResistType = ref('')
-const teleportDistance = ref<number | string>('')
 const movementDistance = ref(5)
 const declareAttackLuck = ref(false)
 const declareTwoHanded = ref(false)
@@ -495,6 +496,7 @@ const grid = useGridCombat({
   originToken: computed(() => battleTokens.value.find(token => token.id === castOriginId.value) || null),
   t: (key, params) => t(key as never, params as never),
 })
+const teleport = useTeleportCast({ spell: selectedSpell, grid: computed(() => grid.isGrid), rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)) })
 
 // 区域法术有落点之后还要不要点名？`chosen_subject`（睡眠术的 "of your choice"）
 // 要；火球不要，点名反而会把球锚到那个人脚下。没有落点时才回落到旧写法
@@ -534,7 +536,7 @@ const spellTargetsValid = computed(() => {
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
-  if (spell.mode === 'teleport' && !validTeleportDistance()) return false
+  if (spell.mode === 'teleport' && !teleport.valid) return false
   return true
 })
 
@@ -558,7 +560,8 @@ const spellCastPayload = computed<JsonObject | null>(() => {
     origin: grid.originPoint,
     degrees: spellAimDegrees.value,
     resistType: selectedResistType.value,
-    teleportDistance: teleportDistance.value,
+    teleportDistance: teleport.distance, grid: grid.isGrid,
+    teleportCell: teleport.usableCell, teleportPassengers: teleport.usablePassengers,
     spendLuck: declareSpellLuck.value,
     overchannel: declareMaximize.value,
     originActorId: castOriginId.value,
@@ -570,7 +573,7 @@ const spellCastPayload = computed<JsonObject | null>(() => {
 // "有落点，或能选落点且点了目标"就问；两者都没有等于"球在自己脚下"，那是另一件事。
 const spellPreview = useSpellPreview({
   gameKey: computed(() => props.gameKey),
-  payload: computed(() => (grid.originPoint || (grid.canPlace && selectedSpellTargets.value.some(Boolean)) ? spellCastPayload.value : null)),
+  payload: computed(() => ((selectedSpell.value?.mode === 'teleport' || grid.originPoint || (grid.canPlace && selectedSpellTargets.value.some(Boolean))) ? spellCastPayload.value : null)),
   version: computed(() => Number(gameplay.value?.state_version || 0)),
   enabled: computed(() => !busy.value),
   send: (gameKey, intent) => previewRulesetCast(gameKey, intent),
@@ -580,9 +583,9 @@ const previewNames = computed(() => spellPreview.affected.map(id => targetName(i
 
 // 换法术就是换一个形状，旧落点不再代表这次施法；离开卡面同理——移动与落点
 // 共用同一格，不能带着一个已经看不见的落点回去施法（§6 的同一条理由）。
-watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = '' })
-watch(dockMode, mode => { if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = '' } })
-watch(castOriginId, () => grid.clearPlacement())
+watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() })
+watch(dockMode, mode => { if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() } })
+watch([() => Boolean(selectedSpell.value), () => grid.isGrid], () => teleport.reset()); watch(castOriginId, () => grid.clearPlacement())
 const dockCost = computed(() => {
   if (dockMode.value === 'attack') return copy.value.action
   if (dockMode.value === 'form') return copy.value.bonus
@@ -761,10 +764,7 @@ function targetsFor(spell?: RulesetCombatSpell): RulesetCombatTarget[] {
   return targets.filter(target => beneficial ? allied(target) : !allied(target))
 }
 
-function validTeleportDistance(): boolean {
-  const distance = Number(teleportDistance.value)
-  return Number.isInteger(distance) && distance !== 0
-}
+function onBoardPick(cell: GridCell, atIntersection: boolean): void { if (!teleport.pick(cell)) grid.chooseOrigin(cell, atIntersection) }
 
 function spellTargetOptions(): string[] {
   return targetsFor(selectedSpell.value).map(target => target.actor_id)
@@ -787,7 +787,6 @@ function syncSpellTargets(): void {
   selectedSpellTargetCount.value = 1
   selectedSpellTargets.value = [targetsFor(spell)[0]?.actor_id || '']
   selectedResistType.value = spell?.resist_choice?.[0] || ''
-  teleportDistance.value = ''
 }
 
 // A refresh (the 30 s poll, a teammate's turn) must not throw away what the
@@ -907,7 +906,7 @@ function clearGameScopedState(): void {
   selectedSpellTargets.value = ['']
   selectedSpellTargetCount.value = 1
   selectedResistType.value = ''
-  teleportDistance.value = ''
+  teleport.reset()
   movementDistance.value = 5
   declareAttackLuck.value = false
   declareTwoHanded.value = false
@@ -1334,10 +1333,11 @@ onMounted(() => {
               :grid="grid"
               :move-active="dockMode === 'move'"
               :preview-affected="spellPreview.affected"
+              :range-cells="selectedSpell?.mode === 'teleport' ? teleport.rangeCells : undefined" :teleport-cells="selectedSpell?.mode === 'teleport' ? { caster: teleport.usableCell, companions: teleport.usablePassengers } : null"
               @select-token="pickBattleTarget"
               @choose-position="chooseTrackPosition"
               @choose-cell="grid.chooseCell"
-              @pick-cell="(cell, atIntersection) => grid.chooseOrigin(cell, atIntersection)"
+              @pick-cell="onBoardPick"
             />
             <TargetCard :token="cardToken" :distance="cardDistance" :labels="targetCardLabels" />
           </div>
@@ -1567,9 +1567,8 @@ onMounted(() => {
                     <option v-for="kind in selectedSpell.resist_choice" :key="kind" :value="kind">{{ localizedTerm(kind) }}</option>
                   </select>
                 </label>
-                <label v-if="selectedSpell?.mode === 'teleport'">{{ copy.teleportDistance }}
-                  <input v-model.number="teleportDistance" type="number" step="5" />
-                </label>
+                <TeleportControls v-if="selectedSpell?.mode === 'teleport'" :spell="selectedSpell" :grid="grid.isGrid" :teleport="teleport"
+                  :targets="spellAction?.targets || []" :preview-error="spellPreview.error" :preview-pending="spellPreview.loading" />
                 <label v-if="selectedSpell?.lucky_advantage_available" class="declare-toggle">
                   <input v-model="declareSpellLuck" type="checkbox" />
                   <span>{{ copy.luckyAdvantage }}<small>{{ copy.luckyHint }}</small></span>

@@ -725,6 +725,7 @@ def forced_target_cell(
 def teleport_target_cell(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
     *, range_ft: int, start_actor_id: str | None = None,
+    allow_occupied: bool = False,
 ) -> dict[str, int]:
     """Validate a grid ``target_cell`` teleport: in range, free, in the board.
 
@@ -732,6 +733,9 @@ def teleport_target_cell(
     it still may not land on another creature or outside the board.
     ``start_actor_id`` measures the distance from another creature's space
     (Gaze of Two Minds); occupancy still checks the creature that lands.
+    ``allow_occupied`` is for teleports whose declaration settles a blocked
+    landing itself (Dimension Door's failed arrival); the caller then owns the
+    occupancy verdict for every traveller.
     """
 
     board = combat.get("board") or {}
@@ -751,7 +755,7 @@ def teleport_target_cell(
             f"teleport target is {distance_ft(board, start, target)} feet away, "
             f"range is {range_ft}",
         )
-    if _occupied_by_other(combat, actor_id, target):
+    if not allow_occupied and _occupied_by_other(combat, actor_id, target):
         raise SpatialError(
             "GRID_TELEPORT_CELL_OCCUPIED", "another creature occupies that cell",
         )

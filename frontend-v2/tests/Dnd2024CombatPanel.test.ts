@@ -6,7 +6,7 @@ import { ApiError } from '../src/api/client'
 import { i18n } from '../src/i18n'
 
 const mocks = vi.hoisted(() => ({
-  fetch: vi.fn(), submit: vi.fn(), decide: vi.fn(), plan: vi.fn(), api: vi.fn(),
+  fetch: vi.fn(), submit: vi.fn(), preview: vi.fn(), decide: vi.fn(), plan: vi.fn(), api: vi.fn(),
   locale: 'en',
 }))
 
@@ -19,6 +19,7 @@ vi.mock('../src/api/client', async importOriginal => ({
 vi.mock('../src/features/rulesets/dnd2024/api', () => ({
   fetchRulesetAvailableActions: mocks.fetch,
   submitRulesetIntent: mocks.submit,
+  previewRulesetCast: mocks.preview,
   resolveRulesetDecision: mocks.decide,
   planRulesetTemporaryEncounter: mocks.plan,
 }))
@@ -211,6 +212,7 @@ describe('D&D 2024 combat panel', () => {
     i18n.global.locale.value = 'en'
     mocks.fetch.mockReset().mockResolvedValue(response('none'))
     mocks.submit.mockReset().mockResolvedValue(response('active'))
+    mocks.preview.mockReset().mockResolvedValue({ ok: true, preview: true, version: 1, result: { affected: [] } })
     mocks.decide.mockReset().mockResolvedValue(response('active'))
     mocks.plan.mockReset().mockResolvedValue({ ok: false, error: 'unavailable' })
     mocks.api.mockReset().mockRejectedValue(new Error('offline'))
@@ -814,7 +816,7 @@ describe('D&D 2024 combat panel', () => {
       targets: data.gameplay.combat.actors,
       spells: [{
         spell_ref: 'spell:misty_step', name: 'Misty Step', level: 2, mode: 'teleport',
-        casting_time: 'Bonus Action', available_slot_levels: [2],
+        casting_time: 'Bonus Action', available_slot_levels: [2], range: 30,
         target_scope: 'self', target_side: 'ally', target_count: 1,
       }],
     })
@@ -824,6 +826,8 @@ describe('D&D 2024 combat panel', () => {
     await flushPromises()
     await wrapper.get('#dock-tab-bonus').trigger('click')
     const card = await openTile(wrapper, 'spell')
+    expect(wrapper.find('[data-testid="teleport-companions"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="teleport-failed-arrival"]').exists()).toBe(false)
     expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeDefined()
     await card.get('input[type=number]').setValue('25')
     expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeUndefined()
@@ -833,6 +837,93 @@ describe('D&D 2024 combat panel', () => {
     expect(mocks.submit.mock.calls[0][1]).toMatchObject({
       type: 'cast_spell', target_id: 'player:gm', teleport_distance: 25,
     })
+    expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('target_cell')
+    expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('teleport_passengers')
+    wrapper.unmount()
+  })
+
+  function teleportTheaterResponse(spell: Record<string, unknown>): any {
+    const data = response('active') as any
+    data.available_actions.push({
+      type: 'cast_spell', expected_version: 1, actor_id: 'player:gm', targets: [
+        { actor_id: 'player:gm', kind: 'player', side: 'party', name: 'Guardian', hp: 12, max_hp: 12, position: 0 },
+        { actor_id: 'player:ally', kind: 'player', side: 'party', name: 'Ally', hp: 12, max_hp: 12, position: 5 },
+        { actor_id: 'enemy:goblin-1', kind: 'enemy', side: 'enemy', name: 'Goblin', hp: 7, max_hp: 7, position: 10 },
+      ],
+      spells: [spell],
+    })
+    return data
+  }
+
+  it('keeps the theater distance input and carries companions without a failed-arrival warning', async () => {
+    const door = {
+      spell_ref: 'spell:dimension_door', name: 'Dimension Door', level: 4, mode: 'teleport',
+      casting_time: 'Action', range: 500, range_base: 500, available_slot_levels: [4],
+      target_scope: 'self', target_side: 'ally', target_count: 1,
+      companions: { max: 1, within_ft: 5, arrival_ft: 5 },
+      failed_arrival: { damage: '4d6', damage_type: 'force' },
+      teleport_companions: ['player:ally'],
+    }
+    const data = teleportTheaterResponse(door)
+    mocks.fetch.mockResolvedValue(data)
+    mocks.submit.mockResolvedValue(data)
+    const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
+    await flushPromises()
+    const card = await openTile(wrapper, 'spell')
+    expect(wrapper.find('[data-testid="combat-teleport-controls"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="teleport-distance-input"]').exists()).toBe(true)
+    expect(wrapper.get('.teleport-hint').text()).toContain('500')
+    // 一维战场没有占格冲突：失败落点警示不能亮。
+    expect(wrapper.find('[data-testid="teleport-failed-arrival"]').exists()).toBe(false)
+    expect(card.find('[data-testid="teleport-companions"]').exists()).toBe(true)
+
+    const distance = card.get('[data-testid="teleport-distance-input"]')
+    await distance.setValue('0')
+    expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeDefined()
+    await distance.setValue('501')
+    expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeDefined()
+    await distance.setValue('-30')
+    expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeUndefined()
+
+    const select = card.get('[data-testid="teleport-companion-select"]')
+    expect(select.findAll('option').map(option => option.attributes('value'))).toEqual(['', 'player:ally'])
+    await select.setValue('player:ally')
+    await card.get('[data-testid="teleport-add-companion"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="teleport-passenger"]').attributes('data-passenger')).toBe('player:ally')
+    // Theatre has no landing cell for companions.
+    expect(wrapper.find('[data-testid="teleport-pick-passenger-cell"]').exists()).toBe(false)
+    expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeUndefined()
+
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    const sent = mocks.submit.mock.calls[0][1] as Record<string, unknown>
+    expect(sent).toMatchObject({
+      type: 'cast_spell', teleport_distance: -30,
+      teleport_passengers: [{ actor_id: 'player:ally' }],
+    })
+    expect(typeof (sent.teleport_passengers as Array<Record<string, unknown>>)[0]!.target_cell).toBe('undefined')
+    expect(sent).not.toHaveProperty('target_cell')
+    wrapper.unmount()
+  })
+
+  it('bounds the theater distance by range_base rather than the printed range', async () => {
+    const data = teleportTheaterResponse({
+      spell_ref: 'spell:dimension_door', name: 'Dimension Door', level: 4, mode: 'teleport',
+      casting_time: 'Action', range: 60, range_base: 30, available_slot_levels: [4],
+      target_scope: 'self', target_side: 'ally', target_count: 1,
+    })
+    mocks.fetch.mockResolvedValue(data)
+    const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
+    await flushPromises()
+    const card = await openTile(wrapper, 'spell')
+    expect(wrapper.get('.teleport-hint').text()).toContain('30')
+    const distance = card.get('[data-testid="teleport-distance-input"]')
+    await distance.setValue('45')
+    expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeDefined()
+    await distance.setValue('30')
+    expect(wrapper.get('.dock-confirm').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -2556,6 +2647,7 @@ describe('D&D 2024 combat panel class capabilities', () => {
     mocks.locale = 'en'
     mocks.fetch.mockReset().mockResolvedValue(response('none'))
     mocks.submit.mockReset().mockResolvedValue(response('active'))
+    mocks.preview.mockReset().mockResolvedValue({ ok: true, preview: true, version: 1, result: { affected: [] } })
     mocks.decide.mockReset().mockResolvedValue(response('active'))
     mocks.plan.mockReset().mockResolvedValue({ ok: false, error: 'unavailable' })
     mocks.api.mockReset().mockRejectedValue(new Error('offline'))
@@ -2902,6 +2994,7 @@ describe('D&D 2024 combat decisions and declarations', () => {
     i18n.global.locale.value = 'zh-CN'
     mocks.fetch.mockReset().mockResolvedValue(response('none'))
     mocks.submit.mockReset().mockResolvedValue(response('active'))
+    mocks.preview.mockReset().mockResolvedValue({ ok: true, preview: true, version: 1, result: { affected: [] } })
     mocks.decide.mockReset().mockResolvedValue(response('active'))
     mocks.plan.mockReset().mockResolvedValue({ ok: false, error: 'unavailable' })
     mocks.api.mockReset().mockRejectedValue(new Error('offline'))

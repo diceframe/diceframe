@@ -174,6 +174,35 @@ export function friendlyCombatError(cause: unknown, locale: string): string {
   if (/overchannel is required to maximize damage/i.test(message)) return '当前法术或角色没有伤害最大化资格。'
   if (/overchannel only applies to Wizard spells/i.test(message)) return '超限导能只对法师法术生效。'
   if (/automatic combat turn exceeded the safety limit/i.test(message)) return '敌方自动回合未能正常结束，本次操作已安全回滚。请刷新战斗状态后重试。'
+  // S0-MV S3 / S3-FE teleport messages (exact server wording, parameters refilled).
+  if (/grid move needs target_cell/i.test(message)) return '请先在棋盘上选择传送落点。'
+  if (/teleport target is the current cell/i.test(message)) return '传送目的地不能是当前所在的格子。'
+  const teleportRange = message.match(/teleport target is (\d+) feet away, range is (\d+)/i)
+  if (teleportRange) {
+    return `目的地距离 ${teleportRange[1]} 尺，超出法术射程 ${teleportRange[2]} 尺。请选近一点的格子。`
+  }
+  if (/another creature occupies that cell/i.test(message)) return '这个格子已被其他生物占据，无法在那里落地。'
+  if (/teleport distance must be a non-zero integer/i.test(message)) return '传送距离必须是非零整数。'
+  if (/teleport distance exceeds the spell range/i.test(message)) return '传送距离超出了法术射程。'
+  const withinCaster = message.match(/teleport passenger must be within (\d+) feet of the caster/i)
+  if (withinCaster) return `同行者必须在施法者 ${withinCaster[1]} 尺范围内。`
+  if (/teleport passenger must arrive within range of the destination/i.test(message)) return '同行者的落点必须在目的地附近。'
+  const maxPassengers = message.match(/this teleport carries at most (\d+) creature\(s\)/i)
+  if (maxPassengers) return `这个传送法术最多携带 ${maxPassengers[1]} 名同行者。`
+  if (/only a willing allied creature can travel with a teleport/i.test(message)) return '只有愿意同行的盟友才能一起传送。'
+  if (/a dead creature cannot travel as a passenger/i.test(message)) return '已死亡的生物不能作为同行者传送。'
+  if (/the caster cannot travel as a passenger/i.test(message)) return '施法者不能把自己当作同行者。'
+  if (/a grid teleport passenger needs a target_cell/i.test(message)) return '请为同行者选择落点格。'
+  if (/a teleport passenger target_cell is grid only/i.test(message)) return '只有棋盘战斗才需要指定同行者落点。'
+  if (/teleport passenger is listed twice/i.test(message)) return '同行者名单里有重复的角色。'
+  if (/teleport passenger needs an actor_id/i.test(message)) return '同行者条目缺少角色标识。'
+  if (/teleport passenger must be an object/i.test(message)) return '同行者条目格式无效。'
+  if (/teleport passengers must be a list/i.test(message)) return '同行者参数格式无效。'
+  if (/teleport passenger has unknown field/i.test(message)) return '同行者条目包含无法识别的字段。'
+  if (/this teleport does not carry passengers/i.test(message)) return '这个传送法术不能携带同行者。'
+  if (/teleport passengers is not valid for this spell/i.test(message)) return '这个法术不能携带同行者。'
+  if (/teleport distance is not valid for this spell/i.test(message)) return '这个法术不能使用传送距离参数。'
+  if (/teleport (passenger|distance|target)/i.test(message)) return '这次施法的传送参数无效。'
   return message
 }
 
