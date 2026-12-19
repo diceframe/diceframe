@@ -214,6 +214,45 @@ def persona_profile(raw: Any) -> dict[str, str]:
     return profile
 
 
+def commit_creation_canonical(
+    runtime: Any, bundle: Any, draft: dict[str, Any],
+) -> dict[str, Any]:
+    """Derive a creation canonical and persist the roll and valid persona."""
+
+    canonical = runtime._builder(draft).derive(draft, validate=False)
+    canonical = runtime._configure_class_spells(
+        bundle, canonical, draft.get("class_spell_choices"),
+    )
+    canonical = runtime._sync_class_resources(bundle, canonical)
+    raw_roll = draft.get("ability_roll")
+    if isinstance(raw_roll, dict):
+        try:
+            roll = AbilityRoll.model_validate(raw_roll)
+        except ValidationError:
+            roll = None
+        if roll is not None and roll.mode in ("rolled", "manual"):
+            canonical["ability_roll"] = deepcopy(raw_roll)
+    profile = persona_profile(draft.get("persona"))
+    if profile:
+        existing = canonical.get("profile")
+        merged = deepcopy(existing) if isinstance(existing, dict) else {}
+        merged.update(profile)
+        canonical["profile"] = merged
+    return canonical
+
+
+def commit_creation_character(
+    runtime: Any, draft: dict[str, Any], canonical: dict[str, Any],
+) -> dict[str, Any]:
+    """The creation commit character envelope, shaped like finalize."""
+
+    return {
+        **runtime._builder(draft).project_legacy(canonical),
+        "rule_binding": deepcopy(canonical["rule_binding"]),
+        "ruleset_character": canonical,
+    }
+
+
 def extract_advancement_choices(draft: dict[str, Any]) -> dict[str, Any]:
     """The advancement choice payload; a features subclass fills the gap."""
 

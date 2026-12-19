@@ -1,9 +1,9 @@
 """Character workbench HTTP endpoints.
 
-CWB1a wires ``plan`` / ``evaluate`` / ``sheet`` to the stateless workbench
-service and keeps ``commit`` on the explicit 501 stub.  This module resolves
-the rule template, runtime capability gate and authorization inputs through
-public surfaces only; it never imports a concrete ruleset package.
+The workbench routes wire ``plan`` / ``evaluate`` / ``commit`` / ``sheet`` to
+the stateless workbench service.  This module resolves the rule template,
+runtime capability gate and authorization inputs through public surfaces only;
+it never imports a concrete ruleset package.
 """
 
 from __future__ import annotations
@@ -44,21 +44,16 @@ _STATUS_BY_CODE: dict[str, int] = {
     "stale_revision": 409,
     "operation_id_reused": 409,
     "draft_not_ready": 422,
-    "workbench_not_implemented": 501,
-}
-_MESSAGE_KEYS = {
-    "workbench_not_implemented": "not_implemented",
 }
 
 
 def _error_response(error_code: str) -> web.Response:
-    message_key = _MESSAGE_KEYS.get(error_code, error_code)
     return web.json_response(
         {
             "ok": False,
             "contract_version": WORKBENCH_CONTRACT_VERSION,
             "error_code": error_code,
-            "error": t(f"{_NS}.{message_key}"),
+            "error": t(f"{_NS}.{error_code}"),
         },
         status=_STATUS_BY_CODE.get(error_code, 400),
     )
@@ -149,6 +144,7 @@ def _dependencies(
         owner_authenticated=bool(request.get("owner_authenticated", False)),
         can_modify=can_modify_character,
         read_cards=lambda: character_cards.read_library(cards),
+        write_cards=lambda updated: character_cards.write_library(cards, updated),
         cards_lock=lambda: character_cards.library_lock(cards),
         language=str(request.query.get("language", "") or ""),
     )
@@ -173,9 +169,11 @@ async def _serve(request: web.Request, action: str) -> web.Response:
     api, template, runtime, error = _context(request)
     if error is not None:
         return error
-    if action == "commit":
-        return _error_response("workbench_not_implemented")
+    if template is None or runtime is None:
+        return _error_response("ruleset_workbench_unavailable")
     dependencies = _dependencies(request, api, template, runtime)
+    if action == "commit":
+        return _workbench_response(await workbench.commit(dependencies, body))
     handler = getattr(workbench, action)
     return _workbench_response(handler(dependencies, body))
 

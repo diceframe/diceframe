@@ -3,3 +3,5 @@
   invalid_request: "请求正文必须是 JSON 对象"
   target_not_found: "未找到目标角色"
   ruleset_workbench_unavailable: "该规则集的角色工作台不可用"
+  stale_revision: "角色在读取后已发生变化"
+  operation_id_reused: "该操作已提交过"

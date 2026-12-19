@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import asyncio
 import json
+from contextlib import nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -128,6 +129,7 @@ class _Api:
                 runtime_for_card=lambda card: ruleset_characters.runtime_for_card(
                     self._ruleset_character_dependencies, card,
                 ),
+                lock=lambda: nullcontext(),
             )
         )
         self._live_advancement_dependencies = (

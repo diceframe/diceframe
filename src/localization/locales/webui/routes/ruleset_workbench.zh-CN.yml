@@ -3,7 +3,6 @@
   request_too_large: "请求正文过大"
   invalid_json: "请求正文不是合法 JSON"
   invalid_request: "请求正文必须是 JSON 对象"
-  not_implemented: "角色工作台协议尚未实现"
   rule_not_found: "未找到该规则集"
   target_not_found: "未找到目标角色"
   ruleset_workbench_unavailable: "该规则集的角色工作台不可用"
@@ -12,4 +11,3 @@
   stale_revision: "角色在读取后已发生变化"
   operation_id_reused: "该操作已提交过"
   draft_not_ready: "草稿尚未满足该操作的条件"
-  workbench_not_implemented: "该角色工作台操作尚未实现"

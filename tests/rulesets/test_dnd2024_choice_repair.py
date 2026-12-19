@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -575,6 +576,7 @@ def _card_dependencies(
             rule_id=rule_id,
         ),
         runtime_for_card=lambda card: runtime,
+        lock=lambda: nullcontext(),
     )
 
 
@@ -751,6 +753,7 @@ def test_a_ruleset_without_the_repair_path_is_refused_instead_of_crashing() -> N
             preview_advancement=lambda *args, **kwargs: {"ok": True},
             apply_advancement=lambda *args, **kwargs: {},
         ),
+        lock=lambda: nullcontext(),
     )
 
     pending = pending_card_choices(dependencies, "card-1")

@@ -604,17 +604,243 @@ def _roll(runtime: Any, rule: Any, request: Any) -> dict[str, Any]:
         )
 
 
-def _commit_stub(
+def _commit_creation(
+    runtime: Any,
+    rule: Any,
+    rule_id: str,
+    parsed: Any,
+) -> dict[str, Any]:
+    from .contracts import (
+        CommitResponse,
+        Issue,
+        IssueSeverity,
+        compute_plan_id,
+        extract_plan_inputs,
+    )
+    from .evaluate import (
+        commit_creation_canonical,
+        commit_creation_character,
+        validate_ability_roll,
+        validate_persona,
+    )
+    from .sheet import project_sheet, projection_revision
+
+    draft = parsed.draft
+    locale = str(draft.get("locale") or "")
+    if parsed.expected_revision is not None:
+        return _error(
+            "invalid_request",
+            locale,
+            message=_text(
+                "invalid_request",
+                locale,
+                detail="expected_revision must be omitted for creation commits",
+            ),
+        )
+    bundle = runtime.load_bundle(locale)
+    content_version = bundle.manifest.content_version
+    projection = projection_revision(bundle)
+    inputs = extract_plan_inputs(draft)
+    recomputed = compute_plan_id(
+        rule_id=rule_id,
+        mode="creation",
+        target=None,
+        target_level=1,
+        inputs=inputs,
+        content_version=content_version,
+        projection_revision=projection,
+    )
+    if recomputed != parsed.plan_id:
+        return _error("plan_stale", locale)
+    ability_issues, _status = validate_ability_roll(draft, locale)
+    persona_issues = validate_persona(draft, locale)
+    issues: list[Issue] = [*ability_issues, *persona_issues]
+    try:
+        raw_errors = runtime.validate_character(rule, draft)
+    except Exception as exc:
+        raw_errors = [str(exc)]
+    for raw in raw_errors or []:
+        issues.append(Issue(
+            code="draft_invalid",
+            severity=IssueSeverity.ERROR,
+            message=str(raw),
+        ))
+    canonical: dict[str, Any] | None = None
+    if not any(issue.severity == IssueSeverity.ERROR for issue in issues):
+        try:
+            canonical = commit_creation_canonical(runtime, bundle, draft)
+        except Exception as exc:
+            issues.append(Issue(
+                code="draft_invalid",
+                severity=IssueSeverity.ERROR,
+                message=str(exc),
+            ))
+    if canonical is None:
+        return _error("draft_not_ready", locale, issues=issues)
+    try:
+        sheet = project_sheet(
+            canonical, bundle, persona_source=draft.get("persona"),
+        )
+        payload = {
+            "mode": "creation",
+            "plan_id": parsed.plan_id,
+            "operation_id": parsed.operation_id,
+            "replayed": False,
+            "content_version": content_version,
+            "projection_revision": projection,
+            "revision": None,
+            "character": commit_creation_character(runtime, draft, canonical),
+            "sheet": sheet.model_dump(mode="json"),
+        }
+        return _success_payload(CommitResponse, payload)
+    except Exception as exc:
+        issues.append(Issue(
+            code="draft_invalid",
+            severity=IssueSeverity.ERROR,
+            message=str(exc),
+        ))
+        return _error("draft_not_ready", locale, issues=issues)
+
+
+def _commit_advancement(
+    runtime: Any,
+    rule: Any,
+    rule_id: str,
+    parsed: Any,
+    target_character: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from .contracts import (
+        CommitResponse,
+        Issue,
+        IssueSeverity,
+        compute_plan_id,
+        extract_plan_inputs,
+    )
+    from .evaluate import (
+        WorkbenchRequestError,
+        extract_advancement_choices,
+    )
+    from .sheet import project_sheet, projection_revision
+
+    draft = parsed.draft
+    draft_locale = _locale_of_draft(draft)
+    if not isinstance(target_character, Mapping):
+        return _error("target_not_found", draft_locale)
+    canonical = target_character.get("ruleset_character")
+    if not isinstance(canonical, Mapping):
+        return _error("ruleset_workbench_unavailable", draft_locale)
+    locale = str(canonical.get("locale") or target_character.get("language") or "")
+    bundle = runtime.load_bundle(locale)
+    content_version = bundle.manifest.content_version
+    projection = projection_revision(bundle)
+    binding = canonical.get("rule_binding")
+    binding = binding if isinstance(binding, dict) else {}
+    if str(binding.get("content_version") or "") != content_version:
+        return _error("content_version_mismatch", locale)
+    current_level = _canonical_level(canonical)
+    if current_level is None:
+        return _error("ruleset_workbench_unavailable", locale)
+    if current_level >= 20:
+        return _error(
+            "invalid_request",
+            locale,
+            message=_text("advancement_target_level", locale),
+        )
+    target_level = current_level + 1
+    inputs = extract_plan_inputs(draft)
+    recomputed = compute_plan_id(
+        rule_id=rule_id,
+        mode="advancement",
+        target=parsed.target,
+        target_level=target_level,
+        inputs=inputs,
+        content_version=content_version,
+        projection_revision=projection,
+    )
+    if recomputed != parsed.plan_id:
+        return _error("plan_stale", locale)
+    current_revision = _int_or_zero(target_character.get("ruleset_revision", 0))
+    if parsed.expected_revision != current_revision:
+        return _error("stale_revision", locale)
+    try:
+        choices = extract_advancement_choices(draft)
+    except WorkbenchRequestError as exc:
+        return _error("invalid_request", locale, message=str(exc))
+    issues: list[Issue] = []
+    try:
+        preview = runtime.preview_advancement(rule, target_character, choices)
+    except Exception as exc:
+        issues.append(Issue(
+            code="draft_invalid",
+            severity=IssueSeverity.ERROR,
+            message=str(exc),
+        ))
+        preview = None
+    if isinstance(preview, Mapping):
+        for raw in preview.get("errors") or []:
+            issues.append(Issue(
+                code="draft_invalid",
+                severity=IssueSeverity.ERROR,
+                message=str(raw),
+            ))
+    if issues:
+        return _error("draft_not_ready", locale, issues=issues)
+    try:
+        advanced = runtime.apply_advancement(
+            rule, deepcopy(dict(target_character)), choices,
+        )
+        new_canonical = (
+            advanced.get("ruleset_character")
+            if isinstance(advanced, dict)
+            else None
+        )
+        if not isinstance(new_canonical, dict):
+            raise ValueError("advancement did not produce a canonical character")
+        sheet = project_sheet(
+            new_canonical, bundle, persona_source=new_canonical.get("profile"),
+        )
+        payload = {
+            "mode": "advancement",
+            "plan_id": parsed.plan_id,
+            "operation_id": parsed.operation_id,
+            "replayed": False,
+            "content_version": content_version,
+            "projection_revision": projection,
+            "revision": current_revision + 1,
+            "character": advanced,
+            "sheet": sheet.model_dump(mode="json"),
+        }
+        return _success_payload(CommitResponse, payload)
+    except Exception as exc:
+        issues.append(Issue(
+            code="draft_invalid",
+            severity=IssueSeverity.ERROR,
+            message=str(exc),
+        ))
+        return _error("draft_not_ready", locale, issues=issues)
+
+
+def _commit(
     runtime: Any,
     rule: Any,
     request: Any,
     target_character: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    del runtime, rule, target_character
-    locale = ""
-    if isinstance(request, Mapping):
-        locale = _locale_of_draft(request.get("draft"))
-    return _error("workbench_not_implemented", locale)
+    from .contracts import CommitRequest
+
+    raw_locale = (
+        _locale_of_draft(request.get("draft"))
+        if isinstance(request, Mapping)
+        else ""
+    )
+    try:
+        parsed = CommitRequest.model_validate(request)
+    except ValidationError as exc:
+        return _invalid_request(exc, raw_locale)
+    rule_id = _rule_id_of(rule)
+    if parsed.target is None:
+        return _commit_creation(runtime, rule, rule_id, parsed)
+    return _commit_advancement(runtime, rule, rule_id, parsed, target_character)
 
 
 class CharacterWorkbenchRuntimeMixin:
@@ -642,4 +868,4 @@ class CharacterWorkbenchRuntimeMixin:
         self, rule: Any, request: dict[str, Any], *,
         target_character: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return _commit_stub(self, rule, request, target_character)
+        return _commit(self, rule, request, target_character)
