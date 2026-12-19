@@ -229,7 +229,7 @@ class CombatValidationAttackMixin:
         # 攻击不在这份预算里），或者上一个 Attack action 的额度已经用完。
         # 只看 ``action > 0 or surge_action > 0`` 会把"surge_action 还在、
         # 旧额度也还在"误判成必开新额度，而 reducer 那里会去扣旧额度。
-        if starts_new_attack_budget(economy, self._spend_action_resource(combat)):
+        if starts_new_attack_budget(economy, self._spend_action_resource(combat, verb="attack")):
             return
         if spend_attack_budget(economy, pact_weapon=False) is None:
             raise CombatIntentError(
@@ -254,7 +254,7 @@ class CombatValidationAttackMixin:
             return
         resource = (
             "bonus_action" if declaration_value(intent, LIGHT_EXTRA_ATTACK)
-            else self._spend_action_resource(combat)
+            else self._spend_action_resource(combat, verb="attack")
         )
         record = (combat.get("loading_shots") or {}).get(str(actor["actor_id"]))
         if not isinstance(record, dict):

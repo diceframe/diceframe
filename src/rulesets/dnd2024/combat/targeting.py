@@ -70,7 +70,7 @@ def takes_chosen_targets(effect: Mapping[str, Any]) -> bool:
       ``holder_turn_start: chosen`` rule is the holder's own turn, not a name the
       caster gives now, and asking for it at cast time would be a prompt with no
       effect.
-    - ``designated`` needs a name too (``area_settlement._subjects`` reads
+    - ``designated`` needs a name too (``settlement_declarations.declared_subjects`` reads
       ``zone.target_id`` for it), so it is the same question as ``chosen``.
 
     Lives here because two callers ask it for opposite reasons: the view projects

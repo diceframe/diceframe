@@ -23,6 +23,7 @@ from .terrain import diagonal_mode
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from .check_modes import (
     HUNTERS_MARK_REF,
+    action_pool_available,
     condition_flags,
     mark_find_sources,
     owned_mark,
@@ -456,9 +457,8 @@ class CombatAvailabilityMixin:
         if cleave_row:
             actions.append(cleave_row)
         has_action = (
-            int(economy.get("action", 0) or 0) > 0
+            action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
-            or int(economy.get("surge_action", 0) or 0) > 0
         )
         if has_action:
             weapons = self._available_attacks(actor)
@@ -1193,9 +1193,8 @@ class CombatAvailabilityMixin:
         ))
         economy = combat.get("economy") or {}
         can_act = (
-            int(economy.get("action", 0) or 0) > 0
+            action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
-            or int(economy.get("surge_action", 0) or 0) > 0
         )
         if can_act and targets:
             # 同一个落点判定，对敌人与盟友一视同仁：side 决定谁算"友军"，几何
@@ -1317,9 +1316,8 @@ class CombatAvailabilityMixin:
         actor = self._actor_view(instance, combat, actor_id)
         economy = combat.get("economy") or {}
         can_act = (
-            int(economy.get("action", 0) or 0) > 0
+            action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
-            or int(economy.get("surge_action", 0) or 0) > 0
         )
         allies = [
             target for target in self._party_targets(instance, combat)

@@ -581,16 +581,6 @@
         "saving_throw"
       ]
     },
-    "haste": {
-      "level": 3,
-      "resolution": "save",
-      "fields": {
-        "save": "dex"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "heat_metal": {
       "level": 2,
       "resolution": "save",
@@ -977,17 +967,6 @@
       "resolution": "save",
       "fields": {
         "save": "cha"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
-    "slow": {
-      "level": 3,
-      "resolution": "save",
-      "fields": {
-        "save": "wis",
-        "target_count": 6
       },
       "modes": [
         "saving_throw"

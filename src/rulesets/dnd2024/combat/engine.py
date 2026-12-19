@@ -51,7 +51,7 @@ from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
-from .check_modes import condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed
+from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
 from .divine_actions import CombatDivineActionsMixin
 from .gaze_of_two_minds import CombatGazeOfTwoMindsMixin
@@ -453,14 +453,14 @@ class Dnd2024CombatEngine(
         elif intent_type in {"dash", "dodge", "disengage"}:
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
             if conversion is not None:
-                events.extend(self._convert_spend_events(combat, actor_id, conversion))
+                events.extend(self._convert_spend_events(combat, actor_id, conversion, intent_type))
             events.extend(self._basic_action_events(
                 combat, intent_type, actor_id, spend_action=conversion is None,
             ))
         elif intent_type == "hide":
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
             if conversion is not None:
-                events.extend(self._convert_spend_events(combat, actor_id, conversion))
+                events.extend(self._convert_spend_events(combat, actor_id, conversion, intent_type))
             events.extend(self._hide_events(
                 instance, combat, actor_id, rng,
                 intent_id=str(intent.get("intent_id") or ""),
@@ -1187,6 +1187,7 @@ class Dnd2024CombatEngine(
             "reaction": 1, "movement": speed, "speed": speed,
             # 速度类型与困难地形免疫随 speed 一起快照、一起消失。
             **economy_speed_fields(self.catalog.conditions, conditions, speed=walk, actor=actor),
+            **extra_action_economy_fields(self.catalog.conditions, conditions),
             "attacks_remaining": 0, "pact_attacks_remaining": 0, "disengaged": False,
         }
         # 回合开始窗口属于这个回合，因此随经济预算一起生成、一起消失。
@@ -1238,24 +1239,24 @@ class Dnd2024CombatEngine(
         # RAW 不叠加、取最大值，见 ``ClassFeatureResolver.attacks_per_action``。
         # Companion 复用玩家职业 Extra Attack 语义（canonical build 相同）；
         # 敌人没有职业等级，恒为 1。
-        if actor["kind"] not in {"player", "companion"}:
-            return 1
-        return self.features.attacks_per_action(actor)
+        class_attacks = self.features.attacks_per_action(actor) if actor["kind"] in {"player", "companion"} else 1
+        return capped_attacks(self.catalog.conditions, actor.get("conditions") or {}, class_attacks)
 
-    def _attack_cost_event(
-        self, combat: dict[str, Any], actor: dict[str, Any], *, resource: str = "",
-        weapon: dict[str, Any] | None = None, attacks_per_action: int = 0,
-        nick_extra: bool = False, free: bool = False, cleave_extra: bool = False,
-    ) -> dict[str, Any]:
+    def _attack_cost_event(self, combat: dict[str, Any], actor: dict[str, Any], *, resource: str = "",
+        verb: str = "attack", weapon: dict[str, Any] | None = None,
+        attacks_per_action: int = 0, nick_extra: bool = False, free: bool = False,
+        cleave_extra: bool = False) -> dict[str, Any]:
         # Thirsting/Devouring：这次动作开多少额度、其中多少只能用契约武器花。
         total, pact_only = attack_budget(
             self.features, self._feature_character(actor), weapon,
             attacks_per_action or self._attacks_per_action(actor), kind=str(actor["kind"]),
         )
+        chosen = resource or self._spend_action_resource(combat, verb=verb)
+        total, pact_only = cap_attack_budget(self.catalog.conditions, actor.get("conditions") or {}, chosen, total, pact_only, combat.get("economy") or {})
         return {
             "type": "dnd2024.attack.spent", "actor_id": actor["actor_id"],
             **({"free": True} if free else {}),
-            "resource": resource or self._spend_action_resource(combat),
+            "resource": chosen,
             "attacks_per_action": total,
             **({"pact_attacks_per_action": pact_only} if pact_only else {}),
             **({"pact_weapon": True} if (weapon or {}).get("pact_weapon") else {}),

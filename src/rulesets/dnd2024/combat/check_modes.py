@@ -23,19 +23,19 @@ def context_id(engine: Any, instance: Any) -> str:
     return f"combat:{int(ruleset_runtime.read_state(instance).get('version', 0))}:{current}"
 
 
-def check_disadvantage_sources(
+def check_mode_sources(
     registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
-    *, surface: str, ability: str = "",
+    *, surface: str, mode: str, ability: str = "",
 ) -> list[str]:
-    """Conditions that impose disadvantage on one kind of check.
+    """Conditions that impose Advantage or Disadvantage on one kind of check.
 
     `attack_modes` covers attacks; this covers the three check surfaces.  An
     entry with no ``abilities`` applies to all of them, matching how a condition
     like Enfeebled works: "Strength-based D20 Tests" narrows it, a plain
     "ability checks" would not.
 
-    Returns the condition ids, so an event can say *why* the roll was at
-    disadvantage rather than just that it was.
+    Returns the condition ids, so an event can say *why* the roll had
+    Advantage/Disadvantage rather than just that it did.
     """
 
     found: list[str] = []
@@ -45,7 +45,7 @@ def check_disadvantage_sources(
         for row in entry.get("check_modes") or []:
             if str(row.get("surface") or "") != surface:
                 continue
-            if str(row.get("mode") or "") != "disadvantage":
+            if str(row.get("mode") or "") != mode:
                 continue
             scoped = row.get("abilities")
             # 查询没给属性**不等于**"任意属性"：声明里 abilities 缺省才是
@@ -55,6 +55,161 @@ def check_disadvantage_sources(
             if condition_id not in found:
                 found.append(condition_id)
     return found
+
+
+def check_disadvantage_sources(
+    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
+    *, surface: str, ability: str = "",
+) -> list[str]:
+    """Conditions that impose Disadvantage on one kind of check (S0-SP2 API)."""
+
+    return check_mode_sources(
+        registry, conditions, surface=surface, mode="disadvantage", ability=ability,
+    )
+
+
+def condition_saving_throw_bonus(
+    registry: dict[str, dict[str, Any]], conditions: dict[str, Any], ability: str,
+) -> list[dict[str, Any]]:
+    """Signed flat saving-throw modifiers carried by active conditions.
+
+    Slow's "-2 penalty to Dexterity saving throws" is a number, not Advantage.
+    Each matching row stays separate so the check event can show where the
+    modifier came from; an entry without ``abilities`` applies to every save.
+    """
+
+    rows: list[dict[str, Any]] = []
+    for condition_id, entry in registry.items():
+        if condition_id not in conditions:
+            continue
+        for declaration in entry.get("saving_throw_bonus") or []:
+            if not isinstance(declaration, dict):
+                continue
+            abilities = declaration.get("abilities")
+            if abilities and (not ability or ability not in abilities):
+                continue
+            bonus = declaration.get("bonus")
+            if isinstance(bonus, bool) or not isinstance(bonus, int) or bonus == 0:
+                continue
+            rows.append({"condition": str(condition_id), "bonus": bonus})
+    return rows
+
+
+def attack_action_limit(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+) -> int:
+    """The tightest declared cap on attacks per Attack action, or ``0``.
+
+    Slow is the first user ("it can make only one attack if it takes the
+    Attack action").  Several sources take the lowest cap: two limits are
+    restrictions, not grants, so they never add up.
+    """
+
+    limit = 0
+    for condition_id, entry in registry.items():
+        if condition_id not in conditions:
+            continue
+        declared = entry.get("attack_action_limit")
+        if isinstance(declared, bool) or not isinstance(declared, int) or declared < 1:
+            continue
+        limit = declared if not limit else min(limit, declared)
+    return limit
+
+
+def capped_attacks(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    attacks: int,
+) -> int:
+    """Class attacks after any active Attack action cap."""
+
+    limit = attack_action_limit(registry, conditions)
+    return min(int(attacks), limit) if limit else int(attacks)
+
+
+def extra_action_economy_fields(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The restricted extra-action pool a turn snapshot starts with.
+
+    The pool is opened at the holder's turn start from the active condition
+    declarations (Haste: one extra action usable for Attack, Dash, Disengage,
+    Hide).  Empty when no state grants one, so an unhasted economy keeps its
+    historical shape bit for bit.
+    """
+
+    declarations: list[dict[str, Any]] = []
+    for condition_id, entry in registry.items():
+        if condition_id not in conditions:
+            continue
+        declared = entry.get("extra_action")
+        if isinstance(declared, dict):
+            declarations.append(declared)
+    if not declarations:
+        return {}
+    verbs: list[str] = []
+    attacks = 0
+    for declared in declarations:
+        for verb in declared.get("verbs") or []:
+            if str(verb) not in verbs:
+                verbs.append(str(verb))
+        value = declared.get("attacks")
+        value = int(value) if isinstance(value, int) and not isinstance(value, bool) else 1
+        attacks = min(attacks, value) if attacks else value
+    return {
+        "extra_action": 1,
+        "extra_action_verbs": verbs,
+        "extra_action_attacks": max(1, attacks),
+    }
+
+
+def action_pool_available(
+    economy: Mapping[str, Any], required: str, verb: str = "",
+) -> bool:
+    """Whether a pool that may pay for ``verb`` still has a use left."""
+
+    if required == "bonus_action":
+        return int(economy.get("bonus_action", 0) or 0) > 0
+    if int(economy.get("action", 0) or 0) > 0:
+        return True
+    if int(economy.get("surge_action", 0) or 0) > 0:
+        return True
+    if int(economy.get("extra_action", 0) or 0) > 0 and verb:
+        return str(verb) in {
+            str(item) for item in economy.get("extra_action_verbs") or ()
+        }
+    return False
+
+
+def extra_action_can_pay(economy: Mapping[str, Any], verb: str) -> bool:
+    """Whether the restricted extra-action pool exists and covers ``verb``."""
+
+    return (
+        int(economy.get("extra_action", 0) or 0) > 0
+        and str(verb) in {str(item) for item in economy.get("extra_action_verbs") or ()}
+    )
+
+
+def cap_attack_budget(
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
+    resource: str, total: int, pact_only: int, economy: Mapping[str, Any],
+) -> tuple[int, int]:
+    """Clamp an Attack action's budget by condition caps and the paying pool.
+
+    Slow caps every Attack action at one attack; Haste's extra action pays
+    for an Attack that is one attack only even when the class table grants
+    more.  When the total shrinks the bonded-only share is clamped so the
+    remaining attack is not locked behind the pact weapon.
+    """
+
+    limit = attack_action_limit(registry, conditions)
+    if resource == "extra_action":
+        extra = int(economy.get("extra_action_attacks", 0) or 0)
+        if extra > 0:
+            limit = extra if not limit else min(limit, extra)
+    if limit and total > limit:
+        total = limit
+        pact_only = min(pact_only, max(total - 1, 0))
+    return total, pact_only
 
 
 def damage_roll_penalty(
@@ -93,6 +248,7 @@ def condition_flags(
     speed_halved = False
     speed_doubled = False
     difficult_terrain_immune = False
+    cannot_take_reactions = False
     auto_fail_saves: set[str] = set()
     crit_on_hit_within_5 = False
     for condition_id, entry in registry.items():
@@ -104,6 +260,9 @@ def condition_flags(
         speed_doubled = speed_doubled or bool(entry.get("speed_doubled"))
         difficult_terrain_immune = difficult_terrain_immune or bool(
             entry.get("difficult_terrain_immune")
+        )
+        cannot_take_reactions = cannot_take_reactions or bool(
+            entry.get("cannot_take_reactions")
         )
         crit_on_hit_within_5 = crit_on_hit_within_5 or bool(
             entry.get("crit_on_hit_within_5")
@@ -119,6 +278,7 @@ def condition_flags(
         "auto_fail_saves": auto_fail_saves,
         "crit_on_hit_within_5": crit_on_hit_within_5,
         "difficult_terrain_immune": difficult_terrain_immune,
+        "cannot_take_reactions": cannot_take_reactions,
     }
 
 

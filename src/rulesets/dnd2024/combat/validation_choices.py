@@ -127,6 +127,18 @@ class CombatValidationChoicesMixin:
         if cost != "none" and not slot_available(economy, cost):
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
 
+    @staticmethod
+    def _choice_limit_text(limit: list[str]) -> str:
+        labels = {
+            "move": "move", "action": "one action",
+            "bonus_action": "one Bonus Action",
+        }
+        names = [labels.get(name, name) for name in limit]
+        joined = names[0] if len(names) == 1 else (
+            ", ".join(names[:-1]) + " or " + names[-1]
+        )
+        return joined
+
     def _validate_turn_choice(
         self, intent: dict[str, Any], intent_type: str, actor: dict[str, Any],
         economy: dict[str, Any], conditions: dict[str, Any],
@@ -151,14 +163,15 @@ class CombatValidationChoicesMixin:
         choice = self._intent_choice(intent, intent_type, actor)
         if choice not in limit:
             return
+        allowed = self._choice_limit_text(limit)
         if (
             choice == "action"
             and int(economy.get("action", 0) or 0) < 1
             and int(economy.get("surge_action", 0) or 0) > 0
         ):
             raise CombatIntentError(
-                "your turn is limited to one of move, one action or one Bonus "
-                "Action: Action Surge cannot buy another action"
+                f"your turn allows only {allowed}: "
+                "Action Surge cannot buy another action"
             )
         spent = {
             name for name in limit
@@ -171,17 +184,24 @@ class CombatValidationChoicesMixin:
             }
             used = ", ".join(sorted(labels.get(name, name) for name in spent))
             raise CombatIntentError(
-                "your turn is limited to one of move, one action or one Bonus "
-                f"Action: you already chose to {used}"
+                f"your turn allows only {allowed}: you already chose to {used}"
             )
 
     def _turn_choice_limit(self, conditions: dict[str, Any]) -> list[str]:
-        """The three-way cap this condition set carries, if any."""
+        """The cap this condition set carries, if any.
 
-        for meta in conditions.values():
-            if not isinstance(meta, dict):
-                continue
-            declared = meta.get("turn_choice_limit")
+        Abjure Foes and Cunning Strike stamp the list on the instance; a spell
+        effect (Slow) declares it on its catalog entry, so both are read.
+        """
+
+        candidates: list[Any] = []
+        for code, meta in conditions.items():
+            if isinstance(meta, dict):
+                candidates.append(meta.get("turn_choice_limit"))
+            candidates.append(
+                (self.catalog.conditions.get(str(code)) or {}).get("turn_choice_limit")
+            )
+        for declared in candidates:
             if isinstance(declared, list):
                 limit = [str(item) for item in declared if str(item)]
                 if limit:

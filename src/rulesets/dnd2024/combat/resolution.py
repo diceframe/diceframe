@@ -1278,9 +1278,10 @@ class CombatResolutionMixin(
     @staticmethod
     def _convert_spend_events(
         combat: dict[str, Any], actor_id: str, declared: dict[str, Any],
+        intent_type: str,
     ) -> list[dict[str, Any]]:
         resource = CombatResolutionMixin._spend_action_resource(
-            combat, str(declared.get("cost") or "action"),
+            combat, str(declared.get("cost") or "action"), verb=intent_type,
         )
         return convert_spend_events(actor_id, resource)
 
@@ -1293,7 +1294,7 @@ class CombatResolutionMixin(
         if spend_action:
             events.append({
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
-                "resource": CombatResolutionMixin._spend_action_resource(combat),
+                "resource": CombatResolutionMixin._spend_action_resource(combat, verb=intent_type),
                 "amount": 1,
             })
         if intent_type == "dash":
