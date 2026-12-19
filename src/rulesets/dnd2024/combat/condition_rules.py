@@ -17,6 +17,26 @@ from .catalog_errors import CombatCatalogError
 #: abilities without importing the catalog back (the catalog imports this module).
 SAVE_ABILITIES = frozenset({"str", "dex", "con", "int", "wis", "cha"})
 
+#: The three d20-test surfaces a condition can bend.  ``saving_throw`` is the
+#: only one with an Advantage consumer today (S0-MV S2); the other two still
+#: roll Disadvantage from ``check_modes`` and flat bonuses from
+#: ``saving_throw_bonus`` only where a reader exists.
+CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
+
+#: Modes a ``check_modes`` row may state.  Advantage is refused on a surface
+#: with no Advantage reader, so a declaration can never look effective while
+#: the roll ignores it.
+CHECK_MODES = frozenset({"advantage", "disadvantage"})
+
+#: Choices the turn-choice cap can name.  Same three names Abjure Foes' data
+#: already uses; nothing new is invented for Slow.
+TURN_CHOICE_LIMITS = frozenset({"move", "action", "bonus_action"})
+
+#: Verbs the restricted extra-action pool can pay for.  Only verbs with a
+#: combat intent and a consumer are accepted; Haste's printed "Utilize" has
+#: no intent in this engine yet and is left out rather than accepted silently.
+EXTRA_ACTION_VERBS = frozenset({"attack", "dash", "disengage", "hide"})
+
 #: Speed types a carried condition may grant.  Only the two the movement layer
 #: actually prices: flight spares the mud (``terrain.movement_mode_of``) and a
 #: swim speed spares the deep water (``terrain.swim_speed_of``).  Climb and
@@ -34,10 +54,11 @@ def validate_condition_speed(entry: dict[str, Any], condition_id: str) -> None:
     the same mode would need a stacking rule nobody has, so a duplicate is
     refused instead of letting catalog order pick a winner.
 
-    ``armor_class_bonus`` is the flat bonus a carried state adds to AC
-    (Shield of Faith's +2).  The AC path reads the stamped instance, so this is
-    the declaration that gets stamped -- the reader never looks up a condition
-    name.  The bound matches the ``reaction_defense`` payload (1..10).
+    ``armor_class_bonus`` is the signed flat modifier a carried state adds to
+    AC (Shield of Faith's +2, Slow's -2).  The AC path reads the stamped
+    instance, so this is the declaration that gets stamped -- the reader never
+    looks up a condition name.  Zero is refused because a zero modifier states
+    nothing; the bound stays at +-10 so a typo cannot silently erase AC.
     """
 
     grants = entry.get("speed_grants")
@@ -84,10 +105,168 @@ def validate_condition_speed(entry: dict[str, Any], condition_id: str) -> None:
                 )
     bonus = entry.get("armor_class_bonus")
     if bonus is not None and (
-        isinstance(bonus, bool) or not isinstance(bonus, int) or not 1 <= bonus <= 10
+        isinstance(bonus, bool) or not isinstance(bonus, int)
+        or bonus == 0 or not -10 <= bonus <= 10
     ):
         raise CombatCatalogError(
             f"combat condition armor class bonus is invalid: {condition_id}"
+        )
+
+
+def validate_condition_check_modes(entry: dict[str, Any], condition_id: str) -> None:
+    """Validate ``check_modes`` rows (the S0-SP2 vocabulary, extended by S2).
+
+    ``advantage`` is accepted only on ``saving_throw``: that is the surface
+    with an Advantage reader today.  Writing it on ability or skill checks
+    would load and then roll a straight d20, which is the silent-ignore shape
+    the original validator was written to refuse.
+    """
+
+    check_modes = entry.get("check_modes")
+    if check_modes is None:
+        return
+    if not isinstance(check_modes, list):
+        raise CombatCatalogError(
+            f"combat condition check_modes must be an array: {condition_id}"
+        )
+    for row in check_modes:
+        if not isinstance(row, dict):
+            raise CombatCatalogError(
+                f"combat condition check_modes row must be an object: {condition_id}"
+            )
+        if set(row) - {"surface", "mode", "abilities"}:
+            raise CombatCatalogError(
+                f"combat condition check_modes row has unknown fields: {condition_id}"
+            )
+        surface = str(row.get("surface") or "")
+        if surface not in CHECK_SURFACES:
+            raise CombatCatalogError(
+                f"combat condition check_modes surface is invalid: {condition_id}"
+            )
+        mode = str(row.get("mode") or "")
+        if mode not in CHECK_MODES or (mode == "advantage" and surface != "saving_throw"):
+            raise CombatCatalogError(
+                f"combat condition check_modes mode is invalid: {condition_id}"
+            )
+        abilities = row.get("abilities")
+        if abilities is not None and (
+            not isinstance(abilities, list)
+            or any(str(a) not in SAVE_ABILITIES for a in abilities)
+        ):
+            raise CombatCatalogError(
+                f"combat condition check_modes abilities are invalid: {condition_id}"
+            )
+
+
+def validate_condition_saving_throw_bonus(
+    entry: dict[str, Any], condition_id: str,
+) -> None:
+    """Signed flat modifiers a carried state adds to saving throws.
+
+    Slow's "-2 penalty to Dexterity saving throws" is a number, not Advantage,
+    so it cannot ride ``check_modes``.  Rows are scoped by optional ``abilities``
+    exactly like ``check_modes``: absent means every save, present narrows.
+    """
+
+    rows = entry.get("saving_throw_bonus")
+    if rows is None:
+        return
+    if not isinstance(rows, list) or not rows:
+        raise CombatCatalogError(
+            f"combat condition saving_throw_bonus must be a non-empty array: {condition_id}"
+        )
+    for row in rows:
+        if not isinstance(row, dict) or set(row) - {"bonus", "abilities"}:
+            raise CombatCatalogError(
+                f"combat condition saving_throw_bonus row is invalid: {condition_id}"
+            )
+        bonus = row.get("bonus")
+        if (
+            isinstance(bonus, bool) or not isinstance(bonus, int)
+            or bonus == 0 or not -20 <= bonus <= 20
+        ):
+            raise CombatCatalogError(
+                f"combat condition saving_throw_bonus bonus is invalid: {condition_id}"
+            )
+        abilities = row.get("abilities")
+        if abilities is not None and (
+            not isinstance(abilities, list) or not abilities
+            or any(str(a) not in SAVE_ABILITIES for a in abilities)
+            or len(set(map(str, abilities))) != len(abilities)
+        ):
+            raise CombatCatalogError(
+                f"combat condition saving_throw_bonus abilities are invalid: {condition_id}"
+            )
+
+
+def validate_condition_turn_choice_limit(
+    entry: dict[str, Any], condition_id: str,
+) -> None:
+    """Declaration form of the turn-choice cap Abjure Foes already used.
+
+    Stored on the applied instance so the validator keeps reading one place;
+    the declaration only names which choices compete.
+    """
+
+    limit = entry.get("turn_choice_limit")
+    if limit is None:
+        return
+    if (
+        not isinstance(limit, list) or not limit
+        or any(str(item) not in TURN_CHOICE_LIMITS for item in limit)
+        or len(set(map(str, limit))) != len(limit)
+    ):
+        raise CombatCatalogError(
+            f"combat condition turn_choice_limit is invalid: {condition_id}"
+        )
+
+
+def validate_condition_extra_action(entry: dict[str, Any], condition_id: str) -> None:
+    """The restricted extra action Haste grants on each of its turns.
+
+    ``verbs`` is the closed list of intents that pool may pay for; ``attacks``
+    caps how many attacks an Attack paid with it buys (Haste: one).
+    """
+
+    declaration = entry.get("extra_action")
+    if declaration is None:
+        return
+    if not isinstance(declaration, dict) or set(declaration) - {"verbs", "attacks"}:
+        raise CombatCatalogError(
+            f"combat condition extra_action is invalid: {condition_id}"
+        )
+    verbs = declaration.get("verbs")
+    if (
+        not isinstance(verbs, list) or not verbs
+        or any(not isinstance(verb, str) or verb not in EXTRA_ACTION_VERBS for verb in verbs)
+        or len(set(verbs)) != len(verbs)
+    ):
+        raise CombatCatalogError(
+            f"combat condition extra_action verbs are invalid: {condition_id}"
+        )
+    attacks = declaration.get("attacks")
+    if attacks is not None and (
+        isinstance(attacks, bool) or not isinstance(attacks, int)
+        or not 1 <= attacks <= 10
+    ):
+        raise CombatCatalogError(
+            f"combat condition extra_action attacks are invalid: {condition_id}"
+        )
+
+
+def validate_condition_attack_limit(entry: dict[str, Any], condition_id: str) -> None:
+    """Maximum attacks one Attack action may make while this state holds.
+
+    Slow's "it can make only one attack if it takes the Attack action".  It
+    caps the Attack action budget only; Multiattack is a different action.
+    """
+
+    limit = entry.get("attack_action_limit")
+    if limit is not None and (
+        isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10
+    ):
+        raise CombatCatalogError(
+            f"combat condition attack_action_limit is invalid: {condition_id}"
         )
 
 

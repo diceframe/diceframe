@@ -182,7 +182,8 @@ class CombatReactionSpellsMixin:
             return False
         if opportunity and "opportunity_attack_blocked" in conditions:
             return False
-        if condition_flags(self.catalog.conditions, conditions)["incapacitated"]:
+        flags = condition_flags(self.catalog.conditions, conditions)
+        if flags["incapacitated"] or flags["cannot_take_reactions"]:
             return False
         return True
 

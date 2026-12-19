@@ -62,3 +62,35 @@ def forms_a_zone(effect: Mapping[str, Any]) -> bool:
 #: ``move_action`` 还没有任何一条法术与读取者，写进数据只会装载通过而什么都
 #: 不发生——和 `RESERVED_TRIGGERS` 同一条纪律：等消费者，不先收词。
 ZONE_ANCHORS = frozenset({"fixed", "self_driven", "follows_caster"})
+
+
+def declared_subjects(
+    zone: Mapping[str, Any], candidates: list[str], rule: Mapping[str, Any],
+    chosen: Any = None,
+) -> list[str]:
+    """The candidates the rule's ``subject`` filter keeps.
+
+    Also the single place ``max_targets`` ("up to six creatures of your
+    choice") is applied, so validation and settlement cannot disagree about
+    how many creatures a chosen-area spell may affect.
+    """
+
+    subject = str(rule.get("subject") or "all")
+    if subject == "others":
+        caster = str(zone.get("caster_id") or "")
+        kept = [actor for actor in candidates if actor != caster]
+    elif subject == "chosen":
+        picked = {str(item) for item in chosen or []}
+        kept = [actor for actor in candidates if actor in picked]
+    elif subject == "designated":
+        target = str(zone.get("target_id") or "")
+        kept = [actor for actor in candidates if actor == target]
+    else:
+        kept = list(candidates)
+    excluded = {str(item) for item in zone.get("unaffected") or []}
+    if excluded:
+        kept = [actor for actor in kept if actor not in excluded]
+    cap = rule.get("max_targets")
+    if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+        kept = kept[:cap]
+    return kept

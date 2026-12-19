@@ -543,7 +543,8 @@ class CombatAttackResolutionMixin:
                     # 这一 part 是本批次做的第一件事，动作由它买断：即使它立刻
                     # 把人打倒或挂起决策窗口，也已经精确花掉 1 次 Action。
                     events.append(self._attack_cost_event(
-                        combat, actor, attacks_per_action=total,
+                        combat, actor, verb="", attack_action=False,
+                        attacks_per_action=total,
                     ))
                     action_paid = True
                 part_events = self._multiattack_action_part_events(
@@ -602,6 +603,7 @@ class CombatAttackResolutionMixin:
                     spend_attack_action=pays,
                     # Multiattack is its own action, not the Attack action.
                     from_attack_action=False,
+                    multiattack=True,
                 )
                 if made == 0:
                     action_paid = True
@@ -877,6 +879,7 @@ class CombatAttackResolutionMixin:
         attacks_in_action: int = 0,
         opportunity: bool = False,
         from_attack_action: bool | None = None,
+        multiattack: bool = False,
     ) -> list[dict[str, Any]]:
         if from_attack_action is None:
             # Only a real Attack action qualifies for Punch and Grab.  Internal
@@ -1093,6 +1096,8 @@ class CombatAttackResolutionMixin:
                     if declaration_value(intent, LIGHT_EXTRA_ATTACK) else ""
                 ),
                 nick_extra=nick_here,
+                verb="attack" if from_attack_action else "",
+                attack_action=not multiattack,
                 free=bool(nick_here or intent.get("cleave_from")),
                 cleave_extra=bool(intent.get("cleave_from")),
                 weapon=weapon,

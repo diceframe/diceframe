@@ -213,7 +213,9 @@
     "acid_arrow": {"mode": "spell_attack", "damage": "4d4", "upcast_damage": "1d4", "damage_type": "acid", "half_on_miss": true, "range_kind": "feet", "range": 90, "condition": "acid_arrow_acid", "condition_duration": "target_turn_end"},
     "charm_monster": {"mode": "saving_throw", "save": "wis", "range_kind": "feet", "range": 30, "target_count": 1, "upcast_target_count": 1, "condition": "charmed", "condition_duration": "1_hour", "ends_on_damage": "caster_or_allies"},
     "mass_healing_word": {"mode": "healing", "healing": "2d4", "upcast_healing": "1d4", "add_spell_ability": true, "range_kind": "feet", "range": 60, "target_count": 6},
-    "phantasmal_killer": {"mode": "saving_throw", "save": "wis", "damage": "4d10", "upcast_damage": "1d10", "damage_type": "psychic", "half_on_success": true, "range_kind": "feet", "range": 120, "target_count": 1, "condition": "phantasmal_killer_nightmare", "condition_duration": "concentration", "concentration": true, "save_repeat": "wis", "save_repeat_at": "holder_turn_end"}
+    "phantasmal_killer": {"mode": "saving_throw", "save": "wis", "damage": "4d10", "upcast_damage": "1d10", "damage_type": "psychic", "half_on_success": true, "range_kind": "feet", "range": 120, "target_count": 1, "condition": "phantasmal_killer_nightmare", "condition_duration": "concentration", "concentration": true, "save_repeat": "wis", "save_repeat_at": "holder_turn_end"},
+    "haste": {"mode": "buff", "range_kind": "feet", "range": 30, "target_count": 1, "condition": "hasted", "condition_duration": "concentration", "concentration": true},
+    "slow": {"mode": "area", "shape": "cube", "size_ft": 40, "range_kind": "feet", "range": 120, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "chosen", "save": "wis", "max_targets": 6, "effect_items": [{"condition": {"code": "slowed"}, "lifetime": {"duration": "concentration"}, "upkeep": {"repeat_save": "wis"}}]}]}
   },
   "conditions": {
     "invisible": {"kind": "condition", "initiative_advantage": true, "attack_modes": [{"side": "target", "mode": "disadvantage", "negated_by": ["see_invisibility", "truesight", "blindsight"]}, {"side": "actor", "mode": "advantage", "negated_by": ["see_invisibility", "truesight", "blindsight"]}]},
@@ -267,6 +269,8 @@
     "phantasmal_killer_nightmare": {"kind": "effect", "source_ref": "spell:phantasmal_killer", "tick": {"at": "holder_turn_end", "damage": "4d10", "damage_type": "psychic", "upcast_damage": "1d10", "persist": true}, "attack_modes": [{"side": "actor", "mode": "disadvantage"}], "check_modes": [{"surface": "ability_check", "mode": "disadvantage"}]},
     "heroism": {"kind": "effect", "source_ref": "spell:heroism", "immune_conditions": ["frightened"], "tick": {"at": "holder_turn_start", "temp_hp": "spell_ability", "persist": true}},
     "fly": {"kind": "effect", "source_ref": "spell:fly", "speed_grants": [{"mode": "fly", "feet": 60}]},
-    "shield_of_faith": {"kind": "effect", "source_ref": "spell:shield_of_faith", "armor_class_bonus": 2}
+    "shield_of_faith": {"kind": "effect", "source_ref": "spell:shield_of_faith", "armor_class_bonus": 2},
+    "hasted": {"kind": "effect", "source_ref": "spell:haste", "speed_doubled": true, "armor_class_bonus": 2, "check_modes": [{"surface": "saving_throw", "mode": "advantage", "abilities": ["dex"]}], "extra_action": {"verbs": ["attack", "dash", "disengage", "hide"], "attacks": 1}},
+    "slowed": {"kind": "effect", "source_ref": "spell:slow", "speed_halved": true, "armor_class_bonus": -2, "saving_throw_bonus": [{"bonus": -2, "abilities": ["dex"]}], "cannot_take_reactions": true, "turn_choice_limit": ["action", "bonus_action"], "attack_action_limit": 1}
   }
 }

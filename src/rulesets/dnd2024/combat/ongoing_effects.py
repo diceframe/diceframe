@@ -44,6 +44,7 @@ from .effect_items import (
     render_effect_items,
 )
 from ..timeunits import duration_turns, rounds_to_minutes
+from .check_modes import extra_action_can_pay
 from .pact_conjure import validate_conjure_payload
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
@@ -1354,6 +1355,7 @@ class CombatOngoingEffectsMixin:
             if (
                 int(economy.get("action", 0) or 0) < 1
                 and int(economy.get("surge_action", 0) or 0) < 1
+                and not extra_action_can_pay(economy, "attack")
             ):
                 raise CombatIntentError("sacred weapon requires the Attack action")
             pool = resource_state(character, "channel_divinity")

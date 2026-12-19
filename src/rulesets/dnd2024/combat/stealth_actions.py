@@ -20,7 +20,7 @@ class CombatStealthActionsMixin:
     if TYPE_CHECKING:
         _actor_view: Callable[[Any, dict[str, Any], str], dict[str, Any]]
         _all_targets: Callable[[Any, dict[str, Any]], list[dict[str, Any]]]
-        _spend_action_resource: Callable[[dict[str, Any]], str]
+        _spend_action_resource: Callable[..., str]
         cover_level: Callable[[Any, dict[str, Any], str], str]
         obscurement_level: Callable[[dict[str, Any], str], str]
 
@@ -139,7 +139,7 @@ class CombatStealthActionsMixin:
         if spend_action:
             events.append({
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
-                "resource": self._spend_action_resource(combat), "amount": 1,
+                "resource": self._spend_action_resource(combat, verb="hide"), "amount": 1,
             })
         actor_side = str(actor.get("side") or "")
         alive_wisdom = [

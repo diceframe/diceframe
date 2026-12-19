@@ -1311,6 +1311,7 @@ class CombatCheckWindowsMixin:
             int(natural)
             + int(check.get("modifier", 0) or 0)
             + int(check.get("check_bonus", 0) or 0)
+            + int(check.get("saving_throw_bonus", 0) or 0)
             + int(check.get("aura_bonus", 0) or 0)
             + int(check.get("window_bonus", 0) or 0)
             - int(check.get("check_penalty", 0) or 0)

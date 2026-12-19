@@ -44,6 +44,7 @@ from .settlement_declarations import (  # noqa: E402
     RESERVED_TRIGGERS,
     SETTLEMENT_TRIGGERS,
     SUBJECTS,
+    declared_subjects,
     forms_a_zone,
 )
 
@@ -307,7 +308,7 @@ def zone_settlement_events(
             ledger_key = "*" if per_turn else trigger
             subjects = [
                 actor_id
-                for actor_id in _subjects(zone, candidates, rule)
+                for actor_id in declared_subjects(zone, candidates, rule)
                 if not _settled_before(zone, actor_id, trigger, place, per_turn)
                 and batch.claim(zone_id, actor_id, ledger_key, place.turn)
             ]
@@ -422,32 +423,6 @@ def _within_line_of_effect(
             channel="sight", doors=doors,
         ) is None
     ]
-
-
-def _subjects(
-    zone: dict[str, Any], candidates: list[str], rule: dict[str, Any],
-    chosen: Any = None,
-) -> list[str]:
-    """The candidates the rule's ``subject`` filter keeps."""
-
-    subject = str(rule.get("subject") or "all")
-    if subject == "others":
-        caster = str(zone.get("caster_id") or "")
-        kept = [actor for actor in candidates if actor != caster]
-    elif subject == "chosen":
-        # "of your choice"：客户端报的就是被选中者，与候选者求交——报一个
-        # 区域外的人不会因此被法术影响。
-        picked = {str(item) for item in chosen or []}
-        kept = [actor for actor in candidates if actor in picked]
-    elif subject == "designated":
-        target = str(zone.get("target_id") or "")
-        kept = [actor for actor in candidates if actor == target]
-    else:
-        kept = list(candidates)
-    excluded = {str(item) for item in zone.get("unaffected") or []}
-    if not excluded:
-        return kept
-    return [actor for actor in kept if actor not in excluded]
 
 
 def _settled_before(
@@ -1006,7 +981,7 @@ def settle_area_on_create(
     for rule in rules:
         if str(rule.get("at")) != "on_create":
             continue
-        subjects = _subjects(area, candidates, rule, chosen)
+        subjects = declared_subjects(area, candidates, rule, chosen)
         if zone_id:
             # 落地就结算也进账本：once_per_turn 的区域在施法回合内被移出再移回不得重复结算。
             for actor_id in subjects:
