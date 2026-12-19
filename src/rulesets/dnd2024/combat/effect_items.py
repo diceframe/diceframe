@@ -1033,7 +1033,7 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # S0-SP zone_cells S5（spirit_guardians）：区域内的他人速度减半
     # （`speed_halved`），以及"施放时指定不受影响的生物"（`designates_unaffected`
     # 声明 + 意图的 `unaffected_ids`）。两者都是区域事实，不再是结算载荷。
-    "speed_halved", "designates_unaffected",
+    "speed_halved", "designates_unaffected", "companions", "failed_arrival",  # S0-MV S3 teleport
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，

@@ -139,7 +139,6 @@
     "detect_magic": "narrative",
     "detect_poison_and_disease": "narrative",
     "detect_thoughts": "narrative",
-    "dimension_door": "movement",
     "disguise_self": "narrative",
     "dispel_evil_and_good": "counter",
     "divination": "narrative",

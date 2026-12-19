@@ -295,7 +295,13 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "teleport": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
-        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_count", "target_scope",
+            # S0-MV S3：传送可以带同行者（`companions`：上限、同行距离、落点
+            # 距离）与落点被占时的失败结算（`failed_arrival`：伤害与类型）。
+            # 两者都由 `teleport.teleport_plan` 读取，不按法术名分派。
+            "companions", "failed_arrival",
+        }),
         required=frozenset({"range"}),
     ),
     # 遮蔽区域：半径与遮蔽等级是这个区域事实的全部内容。

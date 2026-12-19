@@ -83,6 +83,7 @@
     "false_life": {"mode": "temp_hp", "range_kind": "self", "range": 5, "target_count": 1, "target_scope": "self", "temp_hp": "2d4+4", "upcast_flat": 5},
     "mind_spike": {"mode": "saving_throw", "save": "wis", "damage": "3d8", "upcast_damage": "1d8", "damage_type": "psychic", "range_kind": "feet", "range": 120, "half_on_success": true, "concentration": true},
     "misty_step": {"mode": "teleport", "range_kind": "self", "range": 30, "target_count": 1, "target_scope": "self"},
+    "dimension_door": {"mode": "teleport", "range_kind": "feet", "range": 500, "target_count": 1, "target_scope": "self", "companions": {"max": 1, "within_ft": 5, "arrival_ft": 5}, "failed_arrival": {"damage": "4d6", "damage_type": "force"}},
     "dissonant_whispers": {"mode": "saving_throw", "save": "wis", "damage": "3d6", "upcast_damage": "1d6", "damage_type": "psychic", "range_kind": "feet", "range": 60, "half_on_success": true},
     "dispel_magic": {"mode": "dispel", "range_kind": "feet", "range": 120, "target_count": 1},
     "revivify": {"mode": "revive", "range_kind": "touch", "range": 5},

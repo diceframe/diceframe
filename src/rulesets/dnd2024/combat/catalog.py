@@ -38,6 +38,7 @@ from .condition_rules import (
     validate_suppression_targets,
 )
 from .spatial import WALL_SIDES
+from .teleport import validate_teleport_declaration
 from .spell_condition_refs import first_undeclared_spell_condition
 from .spell_scaling import spell_scaling_error
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
@@ -309,6 +310,9 @@ class Dnd2024CombatCatalog:
             # 串味的声明（`healing` 带 `damage`）在这里就被拒，不会走到后面
             # 那些"看起来校验过了"的类型检查。
             _check_mode_shape(effect, spell_id)
+            # S0-MV S3：teleport 的同行者与失败落点（`companions` /
+            # `failed_arrival`）是嵌套声明，形状表只能管键名，值在这里校验。
+            validate_teleport_declaration(effect, spell_id)
             # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
             # 不再参与机制判定，缺键不能靠猜默认值补上。
             range_kind = effect.get("range_kind")
