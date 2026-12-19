@@ -26,6 +26,7 @@ import pytest
 
 from src.commands.state_update_applier import StateUpdateApplier
 from src.engine.game_instance import GameInstance, GameState
+from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.character.derivation import (
     derive_armor_class,
     derive_armor_training_state,
@@ -44,6 +45,8 @@ from src.rulesets.dnd2024.items.composition import (
 from src.rulesets.dnd2024.items.worn import worn_effects
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.webui.services.characters import grant_reward_to_sheet
+
+from dnd2024_monk_common import SequenceRng, monk_instance, start_combat
 
 DAMAGE_TYPES = (
     "acid", "cold", "fire", "force", "lightning",
@@ -624,3 +627,71 @@ def test_layer_without_base_is_not_projected_as_worn_armor(runtime) -> None:
     items = game.canonical["equipment"]["items"]
     assert len(items) == 1
     assert "base_item_ref" not in items[0]
+
+
+def test_layer_weapons_on_different_bases_enable_the_light_extra_attack(runtime) -> None:
+    """Light 的"另一把武器"按基座定义判：+1 短剑与 +1 弯刀是两把不同武器。
+
+    两者共享附魔层 ``item:weapon_plus_1``；若按层定义 id 比较会被当成同一
+    把，动作坞不列追加攻击、结算也拒绝。这里走真实链路验证两侧一致。
+    """
+
+    game = _Game(runtime)
+    game.strip()
+    game.grant("Shortsword +1", "item:weapon_plus_1", "item:shortsword")
+    game.grant("Scimitar +1", "item:weapon_plus_1", "item:scimitar")
+    game.equip("Shortsword +1")
+    rows = [
+        row for row in game.sheet.get("inventory") or []
+        if isinstance(row, dict) and row.get("name") == "Scimitar +1"
+    ]
+    assert len(rows) == 1
+    game.apply({"players": {"p1": {"equipment_ops": [{
+        "op": "equip", "name": "Scimitar +1",
+        "instance_id": str(rows[0].get("instance_id") or ""),
+        "slot": "off_hand",
+    }]}}})
+    profiles = {
+        str(attack["id"]): str(attack["weapon_ref"])
+        for attack in game.combat_attacks()
+        if not attack.get("unarmed")
+    }
+    assert set(profiles) == {"shortsword", "scimitar"}
+    shortsword, scimitar = profiles["shortsword"], profiles["scimitar"]
+    assert shortsword != scimitar
+    # Savage Attacker's window would hold a pending decision over the attack.
+    refs = game.canonical.setdefault("features", {}).setdefault("feat_refs", [])
+    if "feat:savage_attacker" in refs:
+        refs.remove("feat:savage_attacker")
+
+    engine, instance = monk_instance(runtime, game.sheet, uid="gm")
+    start_combat(engine, instance)
+    version = ruleset_runtime.state(instance)["version"]
+    first = engine.resolve_intent(instance, {
+        "intent_id": f"layer-light-{version}", "type": "attack",
+        "expected_version": version, "submitted_by": "gm",
+        "actor_id": "player:gm", "target_id": "enemy:goblin-1",
+        "weapon_ref": shortsword,
+    }, SequenceRng([15, 4]))
+    assert first["ok"] is True, first
+    engine.apply_batch(instance, first["event_batch"])
+
+    rows = [
+        action for action in engine.available_intents(instance, instance.gm_uid)
+        if action["type"] == "light_attack"
+    ]
+    offered = {
+        str(weapon["weapon_ref"])
+        for row in rows for weapon in row.get("weapons") or []
+    }
+    assert scimitar in offered, rows
+    assert shortsword not in offered, rows
+
+    version = ruleset_runtime.state(instance)["version"]
+    extra = engine.resolve_intent(instance, {
+        "intent_id": f"layer-light-extra-{version}", "type": "attack",
+        "expected_version": version, "submitted_by": "gm",
+        "actor_id": "player:gm", "target_id": "enemy:goblin-1",
+        "weapon_ref": scimitar, "light_extra_attack": True,
+    }, SequenceRng([15, 4]))
+    assert extra["ok"] is True, extra

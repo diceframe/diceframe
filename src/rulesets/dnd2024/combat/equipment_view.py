@@ -100,6 +100,28 @@ def equipped_base_ref(actor: Mapping[str, Any], ref: str) -> str:
     return fallback
 
 
+def weapon_identity(
+    actor: Mapping[str, Any], bundle: Any, ref: Any,
+) -> str:
+    """Definition id naming the weapon a carried ref is.
+
+    A plain weapon keeps its own definition id.  A generic enchantment layer
+    answers for its base item: ``Weapon +1`` on a shortsword and the same
+    layer on a scimitar are two different weapons even though both refs carry
+    the layer's definition id.  A layer with no usable base keeps its layer id
+    (the profile lookup already rejects it as a weapon).
+    """
+
+    raw = str(ref or "")
+    resolved = resolve_item(bundle, raw, equipped_base_ref(actor, raw))
+    base_ref = str((resolved or {}).get("base_item_ref") or "")
+    if base_ref:
+        base_id = item_definition_id(base_ref)
+        if base_id:
+            return base_id
+    return item_definition_id(raw)
+
+
 def weapon_profile_inputs(
     actor: Mapping[str, Any], bundle: Any, weapons: Mapping[str, Any],
 ) -> list[tuple[str, str, Any, str, Mapping[str, Any], str]]:

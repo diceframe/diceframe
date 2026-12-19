@@ -10,7 +10,7 @@ from ..character.attunement import AttunementError, canonical_item_ref, inventor
 from ..character.item_targets import item_definition_id
 from ..items.composition import resolve_weapon_profile
 from ..features.attack_declarations import light_extra_attack_source
-from .equipment_view import equipped_base_ref
+from .equipment_view import equipped_base_ref, weapon_identity
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, STUNNING_STRIKE,
@@ -360,12 +360,14 @@ class CombatValidationAttackMixin:
             )
         # 参照点是"触发这次追加的那次攻击所用的武器"。同一把武器不能给自己做
         # 参照（无论本回合用它打过几次），非 Light 武器也不是合法参照 —— 两条
-        # 都由这一个过滤表达，不做集合比较、不取末项。比较按定义 id：同款
-        # 两个实例仍是"同一把武器"，不能互相当第二把 Light 武器。
+        # 都由这一个过滤表达，不做集合比较、不取末项。比较按武器定义 id：同款
+        # 两个实例仍是"同一把武器"；通用附魔层按基座定义比（同层的短剑 +1 与
+        # 弯刀 +1 是两把武器，不能都坍缩成附魔层自己的 id）。
         enabling = [
             str(used)
             for used in record.get("weapon_refs") or []
-            if item_definition_id(str(used)) != item_definition_id(ref)
+            if weapon_identity(actor, self.bundle, str(used))
+            != weapon_identity(actor, self.bundle, ref)
             and bool(
                 (self._weapon_profile(actor, str(used)) or {}).get("light")
             )

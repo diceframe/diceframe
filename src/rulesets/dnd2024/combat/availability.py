@@ -5,9 +5,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Mapping
 from src.engine.player_control import is_ai_controlled
-from src.rulesets.dnd2024.character.item_targets import item_definition_id
 from src.rulesets.dnd2024.items.composition import resolve_weapon_profile
-from .equipment_view import equipped_base_ref
+from .equipment_view import equipped_base_ref, weapon_identity
 from src.rulesets.dnd2024.features.attack_declarations import (
     cunning_strike_capacity,
     cunning_strike_options,
@@ -959,7 +958,8 @@ class CombatAvailabilityMixin:
         offhand = [
             w for w in self._available_attacks(actor)
             if w.get("light") and any(
-                item_definition_id(ref) != item_definition_id(w.get("weapon_ref") or "")
+                weapon_identity(actor, self.bundle, ref)
+                != weapon_identity(actor, self.bundle, w.get("weapon_ref") or "")
                 for ref in light_refs)
         ]
         if not offhand:
