@@ -255,7 +255,9 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # + I0-A 的 32 件 deterministic SRD 魔法物品（健康护符、智力头带、
         # 防护戒指、六档巨人力量腰带、四档治疗药水余下三档、十种抗性药水
         # 余下九种、十种抗性戒指余下九种、+2/+3 盾牌）
-        "item": 161,
+        # + IT-9 的 16 个通用附魔层条目（护甲 +1/+2/+3、武器 +1/+2/+3、
+        # 十种抗性护甲——只声明附魔层，实例以 base_item_ref 指向基础物品）
+        "item": 177,
         "tool": 32,
         "quick_character_preset": 6,
     }
