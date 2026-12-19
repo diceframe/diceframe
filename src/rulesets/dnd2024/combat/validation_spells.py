@@ -512,6 +512,16 @@ class CombatValidationSpellsMixin:
                     f"only area spells take a placement ({effect['mode']} does not)"
                 )
         if shape.zone is ZoneKind.SETTLED:
+            for rule in effect.get("settlements") or ():
+                cap = rule.get("max_targets") if isinstance(rule, dict) else None
+                if (
+                    isinstance(cap, int) and not isinstance(cap, bool) and cap > 0
+                    and str(rule.get("subject") or "") == "chosen"
+                    and len(target_ids) > cap
+                ):
+                    raise CombatIntentError(
+                        f"this spell affects at most {cap} chosen targets"
+                    )
             # 区域法术的受影响者由几何决定，所以不再要求 1..N 个目标；但
             # `target_ids` 仍保留：`subject: chosen`（sleep 的 "of your choice"）
             # 要的就是"区域内、且被选中"的那几个人。

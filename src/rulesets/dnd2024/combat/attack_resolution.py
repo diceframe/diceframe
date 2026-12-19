@@ -543,7 +543,7 @@ class CombatAttackResolutionMixin:
                     # 这一 part 是本批次做的第一件事，动作由它买断：即使它立刻
                     # 把人打倒或挂起决策窗口，也已经精确花掉 1 次 Action。
                     events.append(self._attack_cost_event(
-                        combat, actor, attacks_per_action=total,
+                        combat, actor, verb="", attacks_per_action=total,
                     ))
                     action_paid = True
                 part_events = self._multiattack_action_part_events(
@@ -1093,6 +1093,7 @@ class CombatAttackResolutionMixin:
                     if declaration_value(intent, LIGHT_EXTRA_ATTACK) else ""
                 ),
                 nick_extra=nick_here,
+                verb="attack" if from_attack_action else "",
                 free=bool(nick_here or intent.get("cleave_from")),
                 cleave_extra=bool(intent.get("cleave_from")),
                 weapon=weapon,

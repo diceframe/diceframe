@@ -32,8 +32,10 @@ from .stable_wake import stable_wake
 from .check_modifiers import active_modifiers, check_total
 from .check_modes import (
     check_disadvantage_sources,
+    check_mode_sources,
     condition_check_bonus_rolls,
     condition_flags,
+    condition_saving_throw_bonus,
     mode_from_sources,
 )
 
@@ -305,13 +307,19 @@ class CombatSavingThrowsMixin:
                 ))
 
     @staticmethod
-    def _spend_action_resource(combat: dict[str, Any], cost: str = "action") -> str:
+    def _spend_action_resource(
+        combat: dict[str, Any], cost: str = "action", verb: str = "",
+    ) -> str:
         """Which economy pool pays for a non-magical action.
 
         Action Surge grants a separate ``surge_action`` pool precisely so the
         Magic action can never spend it: spell costs only read ``action`` /
         ``bonus_action``.  A non-magical action therefore spends the surge pool
         first, keeping the ordinary action free for a later Magic action.
+
+        S0-MV S2: a state may grant a restricted extra-action pool (Haste).
+        It pays only the verbs its declaration lists, so callers pass the verb
+        they are paying for; an empty verb never draws from it.
 
         S0-MM9A：动作可以声明自己花附赠动作（``cost: "bonus_action"``）。
         那是一个独立的池，没有 surge 的说法——Action Surge 给的是"多一个
@@ -321,6 +329,10 @@ class CombatSavingThrowsMixin:
         if cost == "bonus_action":
             return "bonus_action"
         economy = combat.get("economy", {}) or {}
+        if verb and int(economy.get("extra_action", 0) or 0) > 0 and verb in {
+            str(item) for item in economy.get("extra_action_verbs") or ()
+        }:
+            return "extra_action"
         if int(economy.get("surge_action", 0) or 0) > 0:
             return "surge_action"
         return "action"
@@ -630,15 +642,18 @@ class CombatSavingThrowsMixin:
         traits = actor.get("traits")
         if against_spell and "magic_resistance" in trait_ids(traits):
             save_sources.append({"code": "magic_resistance", "mode": "advantage"})
-        # S0-SP2：条件施加的豁免劣势（Enfeebled 限定 Strength-based D20 Tests，
-        # 所以只有力量的豁免吃它）。
-        for condition_id in check_disadvantage_sources(
-            self.catalog.conditions,
-            actor.get("conditions") or {},
-            surface="saving_throw",
-            ability=ability,
-        ):
-            save_sources.append({"code": condition_id, "mode": "disadvantage"})
+        # S0-SP2/S0-MV S2：条件施加的豁免优劣势（Enfeebled 限定 Strength-based
+        # D20 Tests，Haste 给 Dexterity 豁免优势）。disadvantage 先追加，既有
+        # 事件的来源顺序不变。
+        for mode in ("disadvantage", "advantage"):
+            for condition_id in check_mode_sources(
+                self.catalog.conditions,
+                actor.get("conditions") or {},
+                surface="saving_throw",
+                mode=mode,
+                ability=ability,
+            ):
+                save_sources.append({"code": condition_id, "mode": mode})
         save_mode = mode_from_sources(save_sources)
         first = int(rng.randint(1, 20))
         second = int(rng.randint(1, 20)) if save_mode else None
@@ -652,6 +667,12 @@ class CombatSavingThrowsMixin:
             self.catalog.conditions, actor["conditions"], "saving_throw", rng,
         )
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
+        # S0-MV S2：状态给某次豁免的平坦加值/惩罚（Slow 的敏捷豁免 -2）。
+        # 与骰式加值分开记，事件里能看出这一项从哪条状态来。
+        flat_rows = condition_saving_throw_bonus(
+            self.catalog.conditions, actor.get("conditions") or {}, ability,
+        )
+        flat_bonus = sum(int(row["bonus"]) for row in flat_rows)
         # 光环按本次回合末结算时的位置与失能状态求值，不用施放时快照；
         # 快照里只有 DC 和豁免属性，这两项不随移动变化。
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
@@ -661,7 +682,7 @@ class CombatSavingThrowsMixin:
         # 后 derived 不刷新"成为新 bug。来源追溯走 ``worn`` 投影，不另建列表。
         item_bonus = worn_save_bonus(actor)
         total = (
-            roll + modifier + check_bonus
+            roll + modifier + check_bonus + flat_bonus
             + int(aura["bonus"]) + int(cover["bonus"]) + item_bonus
         )
         total, replacement = self._strength_total_replacement(actor, ability, total)
@@ -691,6 +712,9 @@ class CombatSavingThrowsMixin:
         # 条件性加键：没有穿戴物品的角色，事件形状与引入本片之前一字不变。
         if item_bonus:
             check_event["item_bonus"] = item_bonus
+        if flat_bonus:
+            check_event["saving_throw_bonus"] = flat_bonus
+            check_event["saving_throw_bonus_sources"] = flat_rows
         if save_sources:
             check_event["advantage_mode"] = save_mode
             check_event["advantage_sources"] = save_sources

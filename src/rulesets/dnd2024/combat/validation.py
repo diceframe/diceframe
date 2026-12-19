@@ -92,7 +92,7 @@ from .primitives import (
     size_at_most,
     size_at_most_step,
 )
-from .check_modes import condition_flags, effective_speed, marked_target_id, owned_mark, vision_codes
+from .check_modes import action_pool_available, condition_flags, effective_speed, marked_target_id, owned_mark, vision_codes
 from .hands import apply_swap
 from .check_windows import (
     CHECK_WINDOW_DECISION,
@@ -1075,9 +1075,7 @@ class CombatValidationMixin(
                     )
                 ):
                     required = "bonus_action"
-            has_action = int(economy.get(required, 0) or 0) > 0 or (
-                required == "action" and int(economy.get("surge_action", 0) or 0) > 0
-            )
+            has_action = action_pool_available(economy, required, intent_type)
             if intent_type in {"attack", "multiattack", "save_action"}:
                 # Horde Breaker 的第二击不付动作：它由"本回合已经打过一次"
                 # 这个事实买断，校验里另行证明。

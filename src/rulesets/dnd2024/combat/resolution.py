@@ -61,6 +61,7 @@ from .primitives import (
     attack_damage_parts,
     canonical as _canonical,
     combat_turn_slots,
+    auto_escape_for,
     declared_escape,
     companion_actor as _companion_actor,
     current_turn_slot as _current_turn_slot,
@@ -722,6 +723,24 @@ class CombatResolutionMixin(
         actor_id = str(actor["actor_id"])
         condition_id = str(intent["condition"])
         carried = (actor.get("conditions") or {}).get(condition_id) or {}
+        grant = auto_escape_for(
+            self.catalog.conditions, actor.get("conditions") or {},
+            condition_id, carried,
+        )
+        if grant is not None:
+            # 花移动自动挣脱与起身同一条记账路径：零距离 position.changed
+            # 带 movement_cost，不发动作花费、不掷检定。
+            return [
+                {
+                    "type": "dnd2024.position.changed", "actor_id": actor_id,
+                    "distance": 0, "movement_cost": grant["movement_ft"],
+                    "forced": False, "reason": "auto_escape",
+                },
+                {
+                    "type": "condition.removed", "target_id": actor_id,
+                    "condition": condition_id, "reason": "auto_escape",
+                },
+            ]
         declared = declared_escape(
             self.catalog.conditions, condition_id, carried,
         ) or {}
@@ -1278,9 +1297,10 @@ class CombatResolutionMixin(
     @staticmethod
     def _convert_spend_events(
         combat: dict[str, Any], actor_id: str, declared: dict[str, Any],
+        intent_type: str,
     ) -> list[dict[str, Any]]:
         resource = CombatResolutionMixin._spend_action_resource(
-            combat, str(declared.get("cost") or "action"),
+            combat, str(declared.get("cost") or "action"), verb=intent_type,
         )
         return convert_spend_events(actor_id, resource)
 
@@ -1293,7 +1313,7 @@ class CombatResolutionMixin(
         if spend_action:
             events.append({
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
-                "resource": CombatResolutionMixin._spend_action_resource(combat),
+                "resource": CombatResolutionMixin._spend_action_resource(combat, verb=intent_type),
                 "amount": 1,
             })
         if intent_type == "dash":

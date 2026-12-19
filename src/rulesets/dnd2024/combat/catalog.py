@@ -11,7 +11,7 @@ from typing import Any
 from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
-from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
+from ..character.primitives import DAMAGE_TYPES
 from .effect_items import (
     EFFECT_PAYLOADS,
     SPELL_EFFECT_KEYS,
@@ -25,9 +25,16 @@ from .settlement_declarations import (
 )
 from .catalog_errors import CombatCatalogError
 from .condition_rules import (
+    CHECK_SURFACES,
     SAVE_ABILITIES,
+    validate_condition_attack_limit,
+    validate_condition_auto_escape,
+    validate_condition_check_modes,
+    validate_condition_extra_action,
     validate_condition_release,
+    validate_condition_saving_throw_bonus,
     validate_condition_speed,
+    validate_condition_turn_choice_limit,
     validate_suppression_targets,
 )
 from .spatial import WALL_SIDES
@@ -38,11 +45,6 @@ from .validation_conversion import CONVERTIBLE_ACTIONS
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
-
-#: 条件能施加劣势的三类检定。与 `check_modifiers.surface` 不同——那个
-#: 只有 `skill_check` 有消费者，这里三类各有结算入口（`_ability_check_events`
-#: / `_skill_check_events` / `_saving_throw_check`）。
-CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
 
 #: 类状态效应的到期 tick 触发点。只开"持有者自己的回合结束"：Acid Arrow 的
 #: "at the end of its next turn" 就是这个时刻。施法者回合开始（Phantasmal
@@ -608,6 +610,7 @@ class Dnd2024CombatCatalog:
     #: 塞不进去——那不是绕过黑名单，而是绕过它存在的理由。
     AREA_SETTLEMENT_KEYS = frozenset({
         "at", "subject", "save", "effect_items", "wall_side_reach_ft",
+        "max_targets",
     })
     #: 结算里允许出现的载荷：这三个引擎真的会渲染。收了不渲染的载荷，读起来
     #: 像"支持"，到了桌上什么也不发生——比没有声明更糟。
@@ -685,6 +688,13 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat area trigger is invalid: {spell_id}")
             if str(rule.get("subject") or "all") not in SUBJECTS:
                 raise CombatCatalogError(f"combat area subject is invalid: {spell_id}")
+            cap = rule.get("max_targets")
+            if cap is not None and (
+                isinstance(cap, bool) or not isinstance(cap, int) or cap <= 0
+            ):
+                raise CombatCatalogError(
+                    f"combat area max_targets is invalid: {spell_id}"
+                )
             reach = rule.get("wall_side_reach_ft")
             if reach is not None:
                 # 扩出去的那 10 尺挂在哪一侧，是墙说了算。没有墙就没有"那一侧"，
@@ -879,11 +889,18 @@ class Dnd2024CombatCatalog:
                 # S0-MV S1：条件授予速度类型（飞/泳、定值或等于速度）、免疫困难
                 # 地形，以及携带状态给 AC 的平加值（读实例上的盖章值，不认名字）。
                 "speed_grants", "difficult_terrain_immune", "armor_class_bonus",
+                # S0-MV S1 收尾：速度削减免疫（Freedom of Movement）与
+                # "花移动自动挣脱"声明。
+                "speed_reduction_immune", "auto_escape",
                 "initiative_advantage", "cannot_attack_source", "cannot_approach_source",
                 # S0-SP2：条件对**检定**的劣势与对**伤害骰**的减值。
                 # 与 `check_modifiers`（特性给的加值/替换）不是同一件事：那是
                 # "改数值"，这是"优劣势"，两套并存。
                 "check_modes", "damage_roll_modifier",
+                # S0-MV S2：豁免平加值 / 惩罚、受限额外动作池、每回合只能选
+                # 一个动作槽位、Attack action 攻击次数上限与禁止反应。
+                "saving_throw_bonus", "extra_action", "turn_choice_limit",
+                "attack_action_limit", "cannot_take_reactions",
                 # S0-MM3e：条件自带"怎么解除"，与"怎么施加"分开声明。
                 "escape", "stand_up",
                 # S0-SP5：法术自造状态的三条新词汇。都是**声明**，消费方
@@ -913,39 +930,7 @@ class Dnd2024CombatCatalog:
             # 状态与来源绑定效应共用一个运行时注册表（解释器只按 flag 取值），
             # 但只有 ``condition`` 是规则书里的公共状态、可以由 GM 直接施加；
             # ``effect`` 是法术/特性/物品自己制造的产物，一对一绑在来源上。
-            check_modes = entry.get("check_modes")
-            if check_modes is not None:
-                if not isinstance(check_modes, list):
-                    raise CombatCatalogError(
-                        f"combat condition check_modes must be an array: {condition_id}"
-                    )
-                for row in check_modes:
-                    if not isinstance(row, dict):
-                        raise CombatCatalogError(
-                            f"combat condition check_modes row must be an object: {condition_id}"
-                        )
-                    if set(row) - {"surface", "mode", "abilities"}:
-                        raise CombatCatalogError(
-                            f"combat condition check_modes row has unknown fields: {condition_id}"
-                        )
-                    if str(row.get("surface") or "") not in CHECK_SURFACES:
-                        raise CombatCatalogError(
-                            f"combat condition check_modes surface is invalid: {condition_id}"
-                        )
-                    # 只有 disadvantage 有消费者。写 advantage 会静默无效，
-                    # 与"枚举值存在但引擎丢弃"是同一类问题。
-                    if str(row.get("mode") or "") != "disadvantage":
-                        raise CombatCatalogError(
-                            f"combat condition check_modes mode is invalid: {condition_id}"
-                        )
-                    abilities = row.get("abilities")
-                    if abilities is not None and (
-                        not isinstance(abilities, list)
-                        or any(str(a) not in ABILITY_IDS for a in abilities)
-                    ):
-                        raise CombatCatalogError(
-                            f"combat condition check_modes abilities are invalid: {condition_id}"
-                        )
+            validate_condition_check_modes(entry, str(condition_id))
             modifier = entry.get("damage_roll_modifier")
             if modifier is not None:
                 if not isinstance(modifier, dict) or set(modifier) != {"dice"}:
@@ -1117,6 +1102,7 @@ class Dnd2024CombatCatalog:
                 "implies_incapacitated", "speed_zero", "crit_on_hit_within_5",
                 "initiative_advantage", "cannot_attack_source", "cannot_approach_source",
                 "speed_halved", "speed_doubled", "difficult_terrain_immune",
+                "cannot_take_reactions",
             ):
                 if flag in entry and not isinstance(entry[flag], bool):
                     raise CombatCatalogError(
@@ -1133,6 +1119,11 @@ class Dnd2024CombatCatalog:
                     f"combat condition speed modifier is invalid: {condition_id}"
                 )
             validate_condition_speed(entry, str(condition_id))
+            validate_condition_saving_throw_bonus(entry, str(condition_id))
+            validate_condition_turn_choice_limit(entry, str(condition_id))
+            validate_condition_extra_action(entry, str(condition_id))
+            validate_condition_attack_limit(entry, str(condition_id))
+            validate_condition_auto_escape(entry, str(condition_id))
             auto_fail = entry.get("auto_fail_saves")
             if auto_fail is not None and (
                 not isinstance(auto_fail, list)
@@ -1284,6 +1275,12 @@ class Dnd2024CombatCatalog:
                         # S0-MV S1：速度授予、困难地形免疫与 AC 加值同理。
                         "speed_grants", "difficult_terrain_immune",
                         "armor_class_bonus",
+                        "speed_reduction_immune", "auto_escape",
+                        # S0-MV S2：豁免平加值、受限额外动作、动作槽位上限、
+                        # 攻击次数上限与禁止反应都是完整机制声明。
+                        "saving_throw_bonus", "extra_action",
+                        "turn_choice_limit", "attack_action_limit",
+                        "cannot_take_reactions",
                     )
                 )
             ):

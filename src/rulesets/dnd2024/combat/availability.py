@@ -23,6 +23,7 @@ from .terrain import diagonal_mode
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from .check_modes import (
     HUNTERS_MARK_REF,
+    action_pool_available,
     condition_flags,
     mark_find_sources,
     owned_mark,
@@ -38,6 +39,7 @@ from .primitives import (
     action_available_in_form,
     actor_kind as _actor_kind,
     actor_side as _actor_side,
+    auto_escape_for,
     canonical as _canonical,
     condition_escapes,
     player_actor as _player_actor,
@@ -456,9 +458,8 @@ class CombatAvailabilityMixin:
         if cleave_row:
             actions.append(cleave_row)
         has_action = (
-            int(economy.get("action", 0) or 0) > 0
+            action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
-            or int(economy.get("surge_action", 0) or 0) > 0
         )
         if has_action:
             weapons = self._available_attacks(actor)
@@ -707,7 +708,7 @@ class CombatAvailabilityMixin:
         # 挣脱与起身都是"从状态里长出来的动作"：面板不该自己推断能不能用、
         # 需要多少成本，所以两条入口都由注册表 + 实例现算。
         for escape in condition_escapes(self.catalog.conditions, actor["conditions"]):
-            actions.append({
+            action = {
                 "type": "escape", "label": "Escape", "actor_id": current,
                 "expected_version": version,
                 "condition": escape["condition"],
@@ -715,7 +716,18 @@ class CombatAvailabilityMixin:
                 "checks": escape["checks"],
                 "cost": escape["cost"],
                 "available": int(economy.get(escape["cost"], 0) or 0) > 0,
-            })
+            }
+            grant = auto_escape_for(
+                self.catalog.conditions, actor["conditions"],
+                escape["condition"], actor["conditions"].get(escape["condition"]),
+            )
+            if grant is not None:
+                action.update({
+                    "cost": "movement", "movement_cost": grant["movement_ft"],
+                    "auto_escape": grant["condition"],
+                    "available": int(economy.get("movement", 0) or 0) >= grant["movement_ft"],
+                })
+            actions.append(action)
         stand_up = stand_up_declaration(self.catalog.conditions, actor["conditions"])
         if stand_up is not None:
             effective_speed = economy.get("speed")
@@ -1193,9 +1205,8 @@ class CombatAvailabilityMixin:
         ))
         economy = combat.get("economy") or {}
         can_act = (
-            int(economy.get("action", 0) or 0) > 0
+            action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
-            or int(economy.get("surge_action", 0) or 0) > 0
         )
         if can_act and targets:
             # 同一个落点判定，对敌人与盟友一视同仁：side 决定谁算"友军"，几何
@@ -1317,9 +1328,8 @@ class CombatAvailabilityMixin:
         actor = self._actor_view(instance, combat, actor_id)
         economy = combat.get("economy") or {}
         can_act = (
-            int(economy.get("action", 0) or 0) > 0
+            action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
-            or int(economy.get("surge_action", 0) or 0) > 0
         )
         allies = [
             target for target in self._party_targets(instance, combat)
