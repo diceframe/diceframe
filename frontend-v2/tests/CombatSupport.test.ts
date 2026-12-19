@@ -29,6 +29,43 @@ describe('friendlyCombatError', () => {
     const raw = 'area_origin is 14 ft away; the spell reaches 12 ft'
     expect(friendlyCombatError(new Error(raw), 'en')).toBe(raw)
   })
+
+  it('translates every teleport refusal and refills its parameters (S0-MV S3-FE)', () => {
+    const cases: Array<[string, string[]]> = [
+      ['grid move needs target_cell', ['棋盘', '落点']],
+      ['teleport target is the current cell', ['当前']],
+      ['teleport target is 35 feet away, range is 30', ['35', '30', '射程']],
+      ['another creature occupies that cell', ['格子', '占据']],
+      ['teleport distance must be a non-zero integer', ['非零整数']],
+      ['teleport distance exceeds the spell range', ['射程']],
+      ['teleport passenger must be within 5 feet of the caster', ['5', '施法者']],
+      ['teleport passenger must arrive within range of the destination', ['目的地']],
+      ['this teleport carries at most 1 creature(s)', ['1', '最多']],
+      ['only a willing allied creature can travel with a teleport', ['盟友']],
+      ['a dead creature cannot travel as a passenger', ['死亡']],
+      ['the caster cannot travel as a passenger', ['施法者']],
+      ['teleport passengers must be a list', ['同行者']],
+      ['teleport passenger must be an object', ['同行者']],
+      ['teleport passenger needs an actor_id', ['同行者']],
+      ['a grid teleport passenger needs a target_cell', ['落点']],
+      ['a teleport passenger is listed twice', ['重复']],
+      ['teleport passenger has unknown field', ['字段']],
+      ['a teleport passenger target_cell is grid only', ['棋盘']],
+      ['this teleport does not carry passengers', ['不能携带']],
+      ['teleport passengers is not valid for this spell', ['不能携带']],
+      ['teleport distance is not valid for this spell', ['距离']],
+    ]
+    for (const [raw, keywords] of cases) {
+      const text = friendlyCombatError(new Error(raw), 'zh-CN')
+      expect(text, raw).not.toBe(raw)
+      expect(text.length, raw).toBeGreaterThan(0)
+      for (const word of keywords) expect(text, raw).toContain(word)
+      // 英文 locale 保持原文，行为不变。
+      expect(friendlyCombatError(new Error(raw), 'en')).toBe(raw)
+    }
+    expect(friendlyCombatError(new Error('teleport passenger is weird'), 'zh-CN')).toBe('这次施法的传送参数无效。')
+    expect(friendlyCombatError(new Error('unrelated refusal'), 'zh-CN')).toBe('unrelated refusal')
+  })
 })
 
 
