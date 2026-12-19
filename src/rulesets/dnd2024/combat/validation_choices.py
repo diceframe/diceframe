@@ -192,21 +192,30 @@ class CombatValidationChoicesMixin:
 
         Abjure Foes and Cunning Strike stamp the list on the instance; a spell
         effect (Slow) declares it on its catalog entry, so both are read.
+        Every source narrows the same question ("which choices are still
+        allowed"), so several active limits intersect instead of letting the
+        first condition in iteration order decide the answer.
         """
 
-        candidates: list[Any] = []
+        limits: list[list[str]] = []
         for code, meta in conditions.items():
+            candidates: list[Any] = []
             if isinstance(meta, dict):
                 candidates.append(meta.get("turn_choice_limit"))
             candidates.append(
                 (self.catalog.conditions.get(str(code)) or {}).get("turn_choice_limit")
             )
-        for declared in candidates:
-            if isinstance(declared, list):
-                limit = [str(item) for item in declared if str(item)]
-                if limit:
-                    return limit
-        return []
+            for declared in candidates:
+                if isinstance(declared, list):
+                    limit = [str(item) for item in declared if str(item)]
+                    if limit:
+                        limits.append(limit)
+        if not limits:
+            return []
+        return [
+            name for name in limits[0]
+            if all(name in other for other in limits[1:])
+        ]
 
     def _validate_lucky_spend(
         self, instance: Any, intent: dict[str, Any], actor: dict[str, Any],

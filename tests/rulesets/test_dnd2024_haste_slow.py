@@ -85,6 +85,14 @@ from test_dnd2024_combat import (
     _seed_companion,
     _set_turn,
 )
+from test_dnd2024_multiattack import (
+    _attack as _statblock_attack,
+    _enemy as _statblock_enemy,
+    _instance as _multiattack_instance,
+    _multiattack,
+    _save_action_blob,
+    _start as _start_multiattack,
+)
 
 PLAYER = "player:gm"
 MIRA = "companion:mira"
@@ -423,6 +431,10 @@ def test_cap_attack_budget_clamps_extra_and_slowed_attacks(catalog) -> None:
         registry, {"slowed": {}}, "extra_action", 2, 0,
         {"extra_action_attacks": 1},
     ) == (1, 0)
+    # Slow 只管 Attack action：Multiattack 花的是动作，不是 Attack action。
+    assert cap_attack_budget(
+        registry, {"slowed": {}}, "action", 2, 1, {}, attack_action=False,
+    ) == (2, 1)
 
 
 def test_declared_subjects_caps_chosen_targets() -> None:
@@ -862,3 +874,79 @@ def test_slow_allows_only_one_of_action_or_bonus_action(sheet) -> None:
     assert blocked["ok"] is False
     assert "your turn allows only one action or one Bonus Action" in blocked["error"]
     assert "you already chose to take a Bonus Action" in blocked["error"]
+
+
+def test_turn_choice_limits_intersect_across_sources(sheet) -> None:
+    engine, _instance = _setup(sheet)
+    abjure = {"turn_choice_limit": ["move", "action", "bonus_action"]}
+    slowed = {"turn_choice_limit": ["action", "bonus_action"]}
+
+    # 两个来源的先后顺序（条件施加顺序）不改变结论：更严格的那组留下。
+    assert engine._turn_choice_limit({"frightened": abjure, "slowed": {}}) == [
+        "action", "bonus_action",
+    ]
+    assert engine._turn_choice_limit({"slowed": {}, "frightened": abjure}) == [
+        "action", "bonus_action",
+    ]
+    assert engine._turn_choice_limit({"frightened": abjure}) == [
+        "move", "action", "bonus_action",
+    ]
+    assert engine._turn_choice_limit({}) == []
+
+
+def test_slow_does_not_cap_a_stat_block_multiattack() -> None:
+    engine, instance = _multiattack_instance()
+    _start_multiattack(engine, instance, _statblock_enemy(
+        [_statblock_attack("rend-0", "Rend")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "repeat": {"attack_id": "rend-0", "count": 2}}],
+    ))
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:beast-1",
+        "condition": "slowed",
+    }])
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 15, 2])
+
+    attacks = [
+        row for row in events
+        if row.get("type") == "check.resolved" and row.get("kind") == "attack"
+    ]
+    assert len(attacks) == 2
+    spent = [
+        row for row in events if row.get("type") == "dnd2024.attack.spent"
+    ]
+    assert spent[0]["attacks_per_action"] == 2
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    assert economy["action"] == 0 and economy["attacks_remaining"] == 0
+
+
+def test_slow_does_not_cap_a_multiattack_that_opens_with_a_save_action() -> None:
+    engine, instance = _multiattack_instance()
+    _start_multiattack(engine, instance, _statblock_enemy(
+        [_statblock_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"action_id": "save-0", "count": 1},
+              {"attack_id": "claw-0", "count": 2},
+          ]},
+         _save_action_blob()],
+    ))
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:beast-1",
+        "condition": "slowed",
+    }])
+
+    events = _multiattack(engine, instance, rolls=[1, 1, 1, 15, 2, 15, 2])
+
+    attacks = [
+        row for row in events
+        if row.get("type") == "check.resolved" and row.get("kind") == "attack"
+    ]
+    assert len(attacks) == 2
+    spent = [
+        row for row in events if row.get("type") == "dnd2024.attack.spent"
+    ]
+    assert spent[0]["attacks_per_action"] == 2
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    assert economy["action"] == 0 and economy["attacks_remaining"] == 0

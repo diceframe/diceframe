@@ -192,6 +192,7 @@ def extra_action_can_pay(economy: Mapping[str, Any], verb: str) -> bool:
 def cap_attack_budget(
     registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
     resource: str, total: int, pact_only: int, economy: Mapping[str, Any],
+    *, attack_action: bool = True,
 ) -> tuple[int, int]:
     """Clamp an Attack action's budget by condition caps and the paying pool.
 
@@ -199,9 +200,13 @@ def cap_attack_budget(
     for an Attack that is one attack only even when the class table grants
     more.  When the total shrinks the bonded-only share is clamped so the
     remaining attack is not locked behind the pact weapon.
+
+    ``attack_action`` is False for a stat block's Multiattack: it spends an
+    action but is not the Attack action, so Slow's "only one attack if it
+    takes the Attack action" must not clamp its printed number of attacks.
     """
 
-    limit = attack_action_limit(registry, conditions)
+    limit = attack_action_limit(registry, conditions) if attack_action else 0
     if resource == "extra_action":
         extra = int(economy.get("extra_action_attacks", 0) or 0)
         if extra > 0:

@@ -1243,7 +1243,7 @@ class Dnd2024CombatEngine(
         return capped_attacks(self.catalog.conditions, actor.get("conditions") or {}, class_attacks)
 
     def _attack_cost_event(self, combat: dict[str, Any], actor: dict[str, Any], *, resource: str = "",
-        verb: str = "attack", weapon: dict[str, Any] | None = None,
+        verb: str = "attack", attack_action: bool = True, weapon: dict[str, Any] | None = None,
         attacks_per_action: int = 0, nick_extra: bool = False, free: bool = False,
         cleave_extra: bool = False) -> dict[str, Any]:
         # Thirsting/Devouring：这次动作开多少额度、其中多少只能用契约武器花。
@@ -1252,7 +1252,7 @@ class Dnd2024CombatEngine(
             attacks_per_action or self._attacks_per_action(actor), kind=str(actor["kind"]),
         )
         chosen = resource or self._spend_action_resource(combat, verb=verb)
-        total, pact_only = cap_attack_budget(self.catalog.conditions, actor.get("conditions") or {}, chosen, total, pact_only, combat.get("economy") or {})
+        total, pact_only = cap_attack_budget(self.catalog.conditions, actor.get("conditions") or {}, chosen, total, pact_only, combat.get("economy") or {}, attack_action=attack_action)
         return {
             "type": "dnd2024.attack.spent", "actor_id": actor["actor_id"],
             **({"free": True} if free else {}),
