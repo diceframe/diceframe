@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "manual_of_gainful_exercise",
+  "source_ref": "dmg-2024:treasure:manual-of-gainful-exercise",
+  "srd_scope": "srd-5.2.1:p229:magic-item:119",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false,
+  "permanent_effect": {
+    "mode": "ability_increase",
+    "ability": "str",
+    "bonus": 2,
+    "maximum": 30,
+    "study_hours": 48
+  }
+}

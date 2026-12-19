@@ -44,6 +44,7 @@ from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
     merge_live_character_projection,
 )
+from src.rulesets.dnd2024.character.permanent_modifiers import apply_item_permanent_effect, preserve_permanent_modifiers
 from src.rulesets.dnd2024.narrative_profile import narrative_profile_excerpt
 from src.rulesets.dnd2024.campaign import CAMPAIGN_INTENT_TYPES, Dnd2024CampaignEngine
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
@@ -386,9 +387,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         def level_of(sheet: Any) -> int:
             sheet = sheet if isinstance(sheet, dict) else {}
             raw_canonical = sheet.get("ruleset_character")
-            canonical: dict[str, Any] = (
-                raw_canonical if isinstance(raw_canonical, dict) else {}
-            )
+            canonical: dict[str, Any] = raw_canonical if isinstance(raw_canonical, dict) else {}
             raw_build = canonical.get("build")
             build: dict[str, Any] = raw_build if isinstance(raw_build, dict) else {}
             levels = build.get("class_levels") or sheet.get("class_levels") or []
@@ -901,6 +900,8 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             raise ValueError("professional character level is invalid") from exc
         if level <= 1:
             rebuilt = builder.normalize_submission(character, keep_pool_records=True)["ruleset_character"]
+            # 永久修正是建卡选择之外的事实，须在法术 DC/派生缓存按属性算之前贴回。
+            rebuilt = preserve_permanent_modifiers(bundle, canonical, rebuilt)
             spell_choices = build.get("class_spell_choices") if isinstance(build, dict) else None
             try:
                 rebuilt = self._configure_class_spells(bundle, rebuilt, spell_choices)
@@ -946,11 +947,11 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             try:
                 # 老卡是逐级重放出来的：这一路径允许"本切片之前没有池记录"
                 # 的卡跳过必填槽，否则任何 2 级以上的旧魔契师卡都打不开。
-                rebuilt = engine.apply_next_level(
-                    rebuilt, choices, allow_legacy_pool=True,
-                )
+                rebuilt = engine.apply_next_level(rebuilt, choices, allow_legacy_pool=True)
             except ProgressionCatalogError as exc:
                 raise ValueError(f"professional character advancement is invalid: {exc}") from exc
+        # 升级重放从建卡属性起步；重放后再贴回，ASI 仍按未加成属性校验。
+        rebuilt = preserve_permanent_modifiers(bundle, canonical, rebuilt)
         rebuilt = self._sync_class_resources(bundle, rebuilt)
         preserved_roll = preserve_ability_roll(canonical.get("ability_roll"))
         if preserved_roll is not None:
@@ -977,9 +978,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         del rule
         canonical = character.get("ruleset_character")
         locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
-        return Dnd2024AdvancementEngine(self.load_bundle(locale)).preview_next_level(
-            character, choices
-        )
+        return Dnd2024AdvancementEngine(self.load_bundle(locale)).preview_next_level(character, choices)
 
     def apply_advancement(
         self, rule: Any, character: dict[str, Any], choices: dict[str, Any] | None = None,
@@ -991,6 +990,15 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         advanced = Dnd2024AdvancementEngine(bundle).apply_next_level(character, choices)
         advanced = self._sync_class_resources(bundle, advanced)
         return self._live_projection(character, advanced, bundle)
+
+    def apply_permanent_modifier(self, rule: Any, character: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+        """Apply one held item's permanent effect; returns the live projection."""
+        del rule
+        canonical = character.get("ruleset_character") if isinstance(character, dict) else None
+        locale = str(canonical.get("locale") or "") if isinstance(canonical, dict) else ""
+        bundle = self.load_bundle(locale)
+        updated = apply_item_permanent_effect(character, bundle, request)
+        return self._live_projection(character, updated, bundle)
 
     def missing_advancement_choices(
         self, rule: Any, character: dict[str, Any],
@@ -1534,14 +1542,10 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)
         campaign_engine = self._campaign_engine(instance, locale)
-        campaign = campaign_engine.gameplay_view(
-            instance, viewer_id, viewer_is_gm,
-        )
+        campaign = campaign_engine.gameplay_view(instance, viewer_id, viewer_is_gm)
         access = self._encounter_access(instance, campaign)
         combat_engine = self._combat_engine(instance, access, locale)
-        view = combat_engine.gameplay_view(
-            instance, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
-        )
+        view = combat_engine.gameplay_view(instance, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm)
         state = ruleset_runtime.read_state(instance)
         request = state.get("encounter_request")
         view["scene"] = scene_card(state, instance=instance, bundle=bundle, is_gm=viewer_is_gm)
@@ -2024,9 +2028,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         # refs 一律走 owning module 的唯一读取入口，畸形段降级为空集而不是抛错。
         attunement = attunement_state_for_projection(canonical, capacity)
         pending = derived.get("attunement_pending")
-        attunement["pending"] = (
-            sorted(str(ref) for ref in pending) if isinstance(pending, list) else []
-        )
+        attunement["pending"] = sorted(str(ref) for ref in pending) if isinstance(pending, list) else []
         projected = {
             **Dnd2024CharacterBuilder(bundle).project_legacy(canonical),
             "rule_binding": deepcopy(canonical["rule_binding"]),

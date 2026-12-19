@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "manual_of_quickness_of_action"
+  },
+  "fields": {
+    "name": "迅捷行动手册（敏捷）"
+  }
+}

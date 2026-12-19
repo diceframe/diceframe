@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "tome_of_clear_thought"
+  },
+  "fields": {
+    "name": "明晰思维宝典（智力）"
+  }
+}
