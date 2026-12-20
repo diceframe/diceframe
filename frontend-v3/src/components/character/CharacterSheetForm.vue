@@ -164,8 +164,8 @@ function removeSkill(idx: number) {
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div v-for="attr in attrList" :key="attr.key" class="flex items-center gap-2 text-xs">
-            <span class="w-16 shrink-0 font-medium text-[var(--text-secondary)] truncate">
+          <div v-for="attr in attrList" :key="attr.key" class="grid grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 text-xs min-w-0">
+            <span class="font-medium text-[var(--text-secondary)] truncate" :title="attr.name || localizeAttrKey(attr.key, t)">
               {{ attr.name || localizeAttrKey(attr.key, t) }}
             </span>
             <input
@@ -173,12 +173,12 @@ function removeSkill(idx: number) {
               type="range"
               :min="attr.min ?? 1"
               :max="attr.max ?? 20"
-              class="flex-1 accent-[var(--accent)]"
+              class="min-w-0 w-full accent-[var(--accent)]"
             />
             <input
               v-model.number="draft.attributes[attr.key]"
               type="number"
-              class="h-7 w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-center font-mono text-xs text-[var(--text-primary)] outline-none"
+              class="h-7 w-full min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 text-center font-mono text-xs text-[var(--text-primary)] outline-none"
             />
           </div>
         </div>

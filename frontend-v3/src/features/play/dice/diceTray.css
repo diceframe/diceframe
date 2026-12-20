@@ -1,0 +1,399 @@
+.df-dice-tray {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: start;
+  gap: 14px 22px;
+  isolation: isolate;
+  perspective: 720px;
+  min-height: 142px;
+  padding: 18px 22px 14px;
+  margin: 8px 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 18%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%),
+    radial-gradient(ellipse 100% 90% at 50% 50%, color-mix(in srgb, var(--bg-surface-2) 92%, var(--bg-canvas)), color-mix(in srgb, var(--bg-canvas) 84%, var(--bg-surface-1)));
+  box-shadow:
+    inset 0 10px 24px color-mix(in srgb, var(--bg-canvas) 55%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 10%, transparent),
+    0 2px 8px color-mix(in srgb, var(--bg-canvas) 30%, transparent);
+  overflow: hidden;
+  transition: border-color 0.28s ease, box-shadow 0.28s ease;
+}
+
+.df-dice-tray-critical {
+  border-color: color-mix(in srgb, var(--accent-strong) 68%, var(--border-subtle));
+  box-shadow:
+    inset 0 10px 24px color-mix(in srgb, var(--bg-canvas) 50%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--accent-strong) 18%, transparent),
+    0 0 18px color-mix(in srgb, var(--accent-strong) 24%, transparent);
+}
+
+.df-dice-tray-fumble {
+  border-color: color-mix(in srgb, var(--danger) 62%, var(--border-subtle));
+  box-shadow:
+    inset 0 10px 24px color-mix(in srgb, var(--bg-canvas) 50%, transparent),
+    inset 0 0 26px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.df-dice-tray-felt {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  opacity: 0.22;
+  background-image: radial-gradient(color-mix(in srgb, var(--text-primary) 18%, transparent) 0.75px, transparent 0.75px);
+  background-size: 6px 6px;
+  pointer-events: none;
+}
+
+.df-dice-tray-rim {
+  position: absolute;
+  z-index: -1;
+  inset: 6px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+  border-radius: 9px;
+  pointer-events: none;
+}
+
+.df-dice-sound-toggle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-surface-1) 80%, transparent);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.df-dice-sound-toggle:hover {
+  color: var(--accent-strong);
+  border-color: var(--accent-border);
+  background: var(--bg-surface-2);
+}
+
+.df-tray-die {
+  --die-base: var(--accent);
+  --die-surface: var(--bg-surface-3);
+  --die-highlight: color-mix(in srgb, white 68%, var(--die-base));
+  position: relative;
+  display: grid;
+  grid-template-rows: 78px minmax(18px, auto) 18px;
+  justify-items: center;
+  align-items: center;
+  width: 80px;
+  font-variant-numeric: tabular-nums;
+  transform-style: preserve-3d;
+}
+
+.df-tray-die--critical {
+  --die-base: var(--accent-strong);
+  --die-surface: var(--accent-deep);
+  --die-highlight: #fff4c2;
+}
+
+.df-tray-die--fumble {
+  --die-base: var(--danger);
+  --die-surface: color-mix(in srgb, var(--danger) 45%, var(--bg-canvas));
+  --die-highlight: #ffd0d0;
+}
+
+.df-tray-die-body {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 78px;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.df-tray-die svg {
+  width: 72px;
+  height: 76px;
+  overflow: visible;
+  filter:
+    drop-shadow(0 8px 10px color-mix(in srgb, var(--bg-canvas) 70%, transparent))
+    drop-shadow(0 0 12px color-mix(in srgb, var(--die-base) 24%, transparent));
+}
+
+.df-die-facet { stroke: none; }
+.df-die-facet--top    { fill: color-mix(in srgb, white 42%, var(--die-base)); }
+.df-die-facet--light  { fill: color-mix(in srgb, white 24%, var(--die-base)); }
+.df-die-facet--center { fill: color-mix(in srgb, var(--die-base) 76%, var(--die-surface)); }
+.df-die-facet--mid    { fill: color-mix(in srgb, var(--die-base) 58%, var(--die-surface)); }
+.df-die-facet--dark   { fill: color-mix(in srgb, var(--bg-canvas) 34%, var(--die-base)); }
+.df-die-facet--deep   { fill: color-mix(in srgb, var(--bg-canvas) 54%, var(--die-base)); }
+
+.df-die-sheen { pointer-events: none; }
+
+.df-die-ridges {
+  fill: none;
+  stroke: color-mix(in srgb, var(--die-highlight) 72%, transparent);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  opacity: 0.72;
+}
+
+.df-die-outline {
+  fill: none;
+  stroke: color-mix(in srgb, var(--die-highlight) 62%, var(--die-base));
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.df-tray-die-taken .df-die-outline {
+  stroke: var(--die-highlight);
+  stroke-width: 2;
+}
+
+.df-tray-die-taken svg {
+  filter:
+    drop-shadow(0 9px 12px color-mix(in srgb, var(--bg-canvas) 74%, transparent))
+    drop-shadow(0 0 16px color-mix(in srgb, var(--die-base) 40%, transparent));
+}
+
+.df-dice-tray-has-taken .df-tray-die:not(.df-tray-die-taken) .df-tray-die-body {
+  opacity: 0.44;
+  filter: saturate(0.38) brightness(0.78);
+  transform: scale(0.92);
+}
+
+.df-tray-die-shadow {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  top: 63px;
+  width: 58px;
+  height: 14px;
+  margin-left: -29px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--bg-canvas) 76%, transparent), transparent 72%);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.df-tray-die-impact {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  top: 58px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--die-highlight) 75%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.df-tray-die-aura {
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 38px;
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--die-highlight) 38%, transparent), transparent 70%);
+  animation: df-aura-pulse 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.df-tray-die-number {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font: 800 25px/1 var(--font-display);
+  letter-spacing: -0.02em;
+  color: color-mix(in srgb, white 94%, var(--die-highlight));
+  text-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.72),
+    0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 0 8px color-mix(in srgb, var(--die-base) 45%, transparent);
+  pointer-events: none;
+}
+
+.df-tray-die-d4 .df-tray-die-number {
+  font-size: 21px;
+}
+
+.df-tray-die > small {
+  width: 100%;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.df-tray-die-caption {
+  text-align: center;
+  color: var(--accent-strong);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.df-tray-seal {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+.df-tray-seal-die {
+  --die-base: var(--accent);
+  --die-surface: var(--bg-surface-3);
+  --die-highlight: color-mix(in srgb, white 60%, var(--accent));
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 70px;
+  transform-style: preserve-3d;
+}
+
+.df-tray-seal-die svg {
+  width: 64px;
+  height: 68px;
+  opacity: 0.88;
+  filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--bg-canvas) 65%, transparent));
+}
+
+.df-tray-seal-glyph {
+  position: absolute;
+  font: 800 22px/1 var(--font-display);
+  color: color-mix(in srgb, white 90%, var(--accent));
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.7);
+}
+
+.df-tray-seal small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.df-dice-tray-sealed {
+  min-height: 106px;
+  padding: 16px;
+}
+
+.df-dice-tray-fallback {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.df-tray-extra {
+  color: var(--text-muted);
+  align-self: center;
+}
+
+.df-dice-tray-rolling .df-tray-seal-die {
+  animation: df-sealed-tumble 0.86s ease-in-out infinite;
+}
+
+.df-dice-tray-reveal .df-tray-die-body {
+  animation: df-die-toss-3d 0.72s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both;
+}
+
+.df-dice-tray-reveal .df-tray-die--fumble .df-tray-die-body {
+  animation:
+    df-die-toss-3d 0.72s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both,
+    df-fumble-shake 0.36s ease-in-out calc(var(--die-delay, 0ms) + 680ms) 1;
+}
+
+.df-dice-tray-reveal .df-tray-die-shadow {
+  animation: df-shadow-toss 0.72s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both;
+}
+
+.df-dice-tray-reveal .df-tray-die-impact {
+  animation: df-impact-ring 0.56s ease-out calc(var(--die-delay, 0ms) + 480ms) both;
+}
+
+@keyframes df-sealed-tumble {
+  0%   { transform: rotateX(0deg) rotateY(0deg) rotateZ(-10deg) scale(0.94); }
+  50%  { transform: rotateX(22deg) rotateY(180deg) rotateZ(12deg) scale(1.06); }
+  100% { transform: rotateX(0deg) rotateY(360deg) rotateZ(-10deg) scale(0.94); }
+}
+
+@keyframes df-die-toss-3d {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, -38px, 60px) scale(0.76) rotateX(68deg) rotateY(-140deg) rotateZ(-36deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(-8px, -22px, 32px) scale(1.08) rotateX(34deg) rotateY(-40deg) rotateZ(24deg);
+  }
+  58% {
+    transform: translate3d(2px, 4px, 0) scale(1.04, 0.92) rotateX(-8deg) rotateY(10deg) rotateZ(8deg);
+  }
+  76% {
+    transform: translate3d(0, -9px, 12px) scale(0.98, 1.03) rotateX(6deg) rotateY(-5deg) rotateZ(-4deg);
+  }
+  90% {
+    transform: translate3d(0, 2px, 0) scale(1.01, 0.98) rotateX(0deg) rotateY(0deg) rotateZ(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes df-shadow-toss {
+  0%   { opacity: 0.14; transform: scale(0.45); }
+  58%  { opacity: 0.78; transform: scale(1.12); }
+  76%  { opacity: 0.36; transform: scale(0.78); }
+  90%  { opacity: 0.7;  transform: scale(1.04); }
+  100% { opacity: 0.65; transform: scale(1); }
+}
+
+@keyframes df-impact-ring {
+  0%   { opacity: 0.85; transform: scale(0.45); }
+  100% { opacity: 0; transform: scale(3.5); }
+}
+
+@keyframes df-aura-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.96); }
+  50%      { opacity: 0.95; transform: scale(1.1); }
+}
+
+@keyframes df-fumble-shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-4px) rotate(-3deg); }
+  45%      { transform: translateX(4px) rotate(3deg); }
+  70%      { transform: translateX(-2px) rotate(-1.5deg); }
+}
+
+@media (max-width: 520px) {
+  .df-dice-tray { gap: 10px 12px; min-height: 122px; padding: 14px 12px 10px; }
+  .df-tray-die { width: 66px; grid-template-rows: 66px minmax(18px, auto) 18px; }
+  .df-tray-die-body { height: 66px; }
+  .df-tray-die svg { width: 60px; height: 64px; }
+  .df-tray-die-number { font-size: 21px; }
+  .df-tray-die-shadow { top: 53px; width: 48px; margin-left: -24px; }
+  .df-tray-die-impact { top: 48px; }
+  .df-dice-tray-sealed { min-height: 92px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-dice-tray-rolling .df-tray-seal-die,
+  .df-dice-tray-reveal .df-tray-die-body,
+  .df-dice-tray-reveal .df-tray-die-shadow,
+  .df-dice-tray-reveal .df-tray-die-impact,
+  .df-tray-die-aura {
+    animation: none;
+  }
+}

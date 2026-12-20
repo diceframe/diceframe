@@ -1,6 +1,23 @@
 import { api, apiBlob } from '../client'
 import type { CharacterCard, GameDetail, GameSummary, LogEntry, MemoryEntry, PlayerSeat, PrivateMessage, SceneImageRef } from '../types'
 
+export interface PlayViewerQuery {
+  user?: string
+  share?: string
+  delegate?: boolean
+}
+
+function withViewerQuery(path: string, query?: PlayViewerQuery): string {
+  if (!query) return path
+  const sp = new URLSearchParams()
+  if (query.user) sp.set('user', query.user)
+  if (query.share) sp.set('share', query.share)
+  if (query.delegate) sp.set('delegate', '1')
+  const qs = sp.toString()
+  if (!qs) return path
+  return `${path}${path.includes('?') ? '&' : '?'}${qs}`
+}
+
 export const gamesApi = {
   list: () => api<{ games: GameSummary[] }>('/games'),
   detail: (gameKey: string) => api<GameDetail>(`/games/${encodeURIComponent(gameKey)}`),
@@ -49,8 +66,8 @@ export const gamesApi = {
   reset: (gameKey: string) => api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/reset`, { method: 'POST', body: '{}' }),
   restart: (gameKey: string) => api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/restart`, { method: 'POST', body: '{}' }),
   exportSave: (gameKey: string) => apiBlob(`/games/${encodeURIComponent(gameKey)}/export`),
-  submitAction: (gameKey: string, payload: Record<string, unknown>) =>
-    api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/action`, { method: 'POST', body: JSON.stringify(payload) }),
+  submitAction: (gameKey: string, payload: Record<string, unknown>, viewer?: PlayViewerQuery) =>
+    api<Record<string, unknown>>(withViewerQuery(`/games/${encodeURIComponent(gameKey)}/action`, viewer), { method: 'POST', body: JSON.stringify(payload) }),
   askGm: (gameKey: string, question: string, userId?: string) =>
     api<{ answer?: string; reply?: string; text?: string; negotiation?: Record<string, unknown>; can_negotiate?: boolean }>(`/games/${encodeURIComponent(gameKey)}/kp-question`, {
       method: 'POST',
@@ -117,9 +134,14 @@ export const gamesApi = {
     })
   },
   rollRequests: (gameKey: string) =>
-    api<{ requests?: Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; status?: string }> }>(
+    api<{ requests?: Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; purpose?: string; status?: string; visibility?: string; target?: number | null; target_uids?: string[]; target_names?: Record<string, string>; results?: Record<string, { total: number; target?: number | null; verdict?: string }> }> }>(
       `/games/${encodeURIComponent(gameKey)}/roll-requests`,
     ),
+  createRollRequest: (gameKey: string, payload: Record<string, unknown>) =>
+    api<{ ok?: boolean; request?: Record<string, unknown> }>(`/games/${encodeURIComponent(gameKey)}/roll-requests`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   resolveRoll: (gameKey: string, requestId: string, payload?: { run_id?: string; target_uid?: string }) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/roll-requests/${encodeURIComponent(requestId)}/roll`, {
       method: 'POST',
@@ -203,8 +225,11 @@ export const gamesApi = {
       method: 'POST',
       body: JSON.stringify({ text, backstory: text }),
     }),
-  advance: (gameKey: string) =>
-    api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/advance`, { method: 'POST', body: '{}' }),
+  advance: (gameKey: string, force = false) =>
+    api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/advance`, {
+      method: 'POST',
+      body: JSON.stringify(force ? { force: true } : {}),
+    }),
   rollback: (gameKey: string) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/rollback`, { method: 'POST', body: '{}' }),
   storyRecap: (gameKey: string) =>
@@ -395,6 +420,14 @@ export const gamesApi = {
       method: 'POST',
       body: JSON.stringify({ preferences: patch }),
     }),
+  removePlayer: (gameKey: string, userId: string) =>
+    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    }),
+  playerContext: (gameKey: string, viewer?: PlayViewerQuery) =>
+    api<{ preview?: boolean; delegate?: boolean; user_id?: string }>(withViewerQuery(`/games/${encodeURIComponent(gameKey)}/player-context`, viewer)),
+  gameLorebooks: (gameKey: string) =>
+    api<{ ok?: boolean; error?: string; game_key: string; world_id: string; world_name: string; mode: 'auto' | 'explicit'; max_books: number; books: Array<{ id: string; name: string; enabled: boolean; entry_count: number; selected: boolean; locked?: boolean }> }>(`/games/${encodeURIComponent(gameKey)}/lorebooks`),
   setRoomPassword: (gameKey: string, password: string) =>
     api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/room-password`, {
       method: 'POST',
