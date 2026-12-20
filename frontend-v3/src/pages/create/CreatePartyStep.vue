@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, Plus, Trash2, Upload, User, Users } from 'lucide-vue-next'
+import { AlertTriangle, Edit3, Plus, ShieldCheck, Sparkles, Trash2, Upload, User, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
-import type { CharacterCard } from '@/api/types'
+import PortraitImage from '@/components/PortraitImage.vue'
+import CreateSeatEditorModal from './CreateSeatEditorModal.vue'
+import type { CharacterCard, CharacterPortrait } from '@/api/types'
+import { canonicalHasCompatibleRule } from '@/features/create/createDraftStorage'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
+import { localizeAttrKey } from '@/lib/ruleDisplay'
 
 export interface PartyDraft {
   id: string
@@ -16,6 +20,13 @@ export interface PartyDraft {
   race: string
   class: string
   background: string
+  level?: number
+  hp?: number | string
+  max_hp?: number | string
+  portrait?: CharacterPortrait | null
+  attributes?: Record<string, number>
+  skills?: Array<{ name: string; value: number | string; effect?: string }>
+  ruleset_character?: Record<string, unknown>
   card_id?: string
   preset_id?: string
   control: 'human' | 'ai' | 'unclaimed'
@@ -32,6 +43,7 @@ const props = defineProps<{
   roomPassword: string
   isGalRule: boolean
   activeRuleId: string
+  gameLanguage: string
   importEmbeddedLore: boolean
 }>()
 
@@ -44,6 +56,8 @@ const emit = defineEmits<{
   'remove-seat': [index: number]
   'cycle-control': [index: number]
   'apply-card': [index: number, cardId: string]
+  'update-seat': [index: number, patch: Partial<PartyDraft>]
+  'refresh-cards': []
   'review-seat': [index: number]
   'import-st': [file: File]
 }>()
@@ -51,6 +65,42 @@ const emit = defineEmits<{
 const router = useRouter()
 const { t } = useAppLocale()
 const stInput = ref<HTMLInputElement | null>(null)
+const editorState = ref<{ open: boolean; seatIndex: number; tab: 'sheet' | 'builder' }>({
+  open: false,
+  seatIndex: -1,
+  tab: 'sheet',
+})
+const editingSeat = computed(() => (editorState.value.seatIndex >= 0 ? props.party[editorState.value.seatIndex] || null : null))
+
+function openSeatEditor(idx: number, tab: 'sheet' | 'builder' = 'sheet') {
+  editorState.value = { open: true, seatIndex: idx, tab }
+}
+
+function seatHasCompatibleAuth(seat: PartyDraft): boolean {
+  return canonicalHasCompatibleRule(seat.ruleset_character, props.activeRuleId)
+}
+
+function seatAttrChips(seat: PartyDraft): Array<{ label: string; value: number }> {
+  const raw = seat.attributes && Object.keys(seat.attributes).length
+    ? seat.attributes
+    : ((seat.ruleset_character?.abilities || seat.ruleset_character?.attributes || {}) as Record<string, unknown>)
+  return Object.entries(raw)
+    .map(([k, v]) => ({ label: localizeAttrKey(k, t), value: Number(v) }))
+    .filter(item => Number.isFinite(item.value))
+    .slice(0, 6)
+}
+
+function seatHpLabel(seat: PartyDraft): string {
+  if (seat.hp !== undefined && seat.hp !== '') {
+    const max = seat.max_hp !== undefined && seat.max_hp !== '' ? seat.max_hp : seat.hp
+    return `HP ${seat.hp}/${max}`
+  }
+  const res = (seat.ruleset_character?.resources && typeof seat.ruleset_character.resources === 'object'
+    ? seat.ruleset_character.resources
+    : null) as Record<string, unknown> | null
+  if (res && res.hp !== undefined) return `HP ${res.hp}/${res.max_hp ?? res.hp}`
+  return ''
+}
 
 const passwordWarning = computed(() => {
   if (props.soloMode || props.openRoom || !props.roomPassword) return ''
@@ -67,7 +117,7 @@ function controlLabel(mode: PartyDraft['control']): string {
 }
 
 function seatNeedsReviewBadge(seat: PartyDraft): boolean {
-  if (!props.ruleBuilder.supported || !seat.card_id || seat.conversionDecision) return false
+  if (!props.ruleBuilder.supported || !seat.card_id || seat.conversionDecision || seatHasCompatibleAuth(seat)) return false
   const card = props.cards.find(c => String(c.card_id || c.id) === seat.card_id)
   if (!card) return false
   const hasAuth = Boolean((card as Record<string, unknown>).ruleset_character)
@@ -177,8 +227,28 @@ function onPickSt(e: Event) {
               {{ preset.name }}
             </button>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2.5">
+            <button
+              type="button"
+              class="shrink-0 rounded-full cursor-pointer focus:outline-none ring-2 ring-[var(--border-subtle)] hover:ring-[var(--accent-strong)] transition-all"
+              :title="t('editCharacterSheet')"
+              @click="openSeatEditor(idx, 'sheet')"
+            >
+              <PortraitImage
+                :portrait="seat.portrait"
+                :rule-id="activeRuleId"
+                :seed="seat.character_name || seat.id"
+                :name="seat.character_name"
+                :size="36"
+              />
+            </button>
             <span class="text-xs font-bold text-[var(--accent-strong)]">#{{ idx + 1 }}</span>
+            <span
+              v-if="seatHasCompatibleAuth(seat)"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--success-soft)] text-[11px] font-medium text-[var(--success)]"
+            >
+              <ShieldCheck class="h-3 w-3" /><span>{{ t('createSeatAuthoritativeReady') }}</span>
+            </span>
             <button
               v-if="seatNeedsReviewBadge(seat)"
               type="button"
@@ -188,7 +258,13 @@ function onPickSt(e: Event) {
               <AlertTriangle class="h-3 w-3" /><span>{{ t('cardNeedsRuleConversion') }}</span>
             </button>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <DfButton size="xs" variant="outline" @click="openSeatEditor(idx, 'sheet')">
+              <Edit3 class="h-3.5 w-3.5" /><span>{{ t('editCharacterSheet') }}</span>
+            </DfButton>
+            <DfButton v-if="ruleBuilder.genericChoices" size="xs" variant="accent-soft" @click="openSeatEditor(idx, 'builder')">
+              <Sparkles class="h-3.5 w-3.5" /><span>{{ t('createSeatRuleBuilder') }}</span>
+            </DfButton>
             <button
               type="button"
               class="h-7 px-2.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[11px] font-medium text-[var(--accent-strong)] cursor-pointer"
@@ -205,7 +281,9 @@ function onPickSt(e: Event) {
               @change="emit('apply-card', idx, ($event.target as HTMLSelectElement).value)"
             >
               <option value="">{{ t('sharedCharacterLibrary') }}…</option>
-              <option v-for="c in cards" :key="String(c.card_id || c.id)" :value="String(c.card_id || c.id)">{{ c.character_name }}</option>
+              <option v-for="c in cards" :key="String(c.card_id || c.id)" :value="String(c.card_id || c.id)">
+                {{ c.character_name }}{{ c.class ? ` · ${c.class}` : '' }}
+              </option>
             </select>
             <button
               v-if="party.length > 1"
@@ -216,6 +294,31 @@ function onPickSt(e: Event) {
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
+        </div>
+        <!-- Live Stat & Skill Summary Strip -->
+        <div
+          v-if="seatHpLabel(seat) || seatAttrChips(seat).length || (seat.skills && seat.skills.length)"
+          class="flex flex-wrap items-center gap-1.5 text-[11px]"
+        >
+          <span v-if="seat.level && seat.level > 1" class="px-2 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[var(--accent-strong)]">
+            Lv.{{ seat.level }}
+          </span>
+          <span v-if="seatHpLabel(seat)" class="px-2 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[var(--success)]">
+            {{ seatHpLabel(seat) }}
+          </span>
+          <span
+            v-for="a in seatAttrChips(seat)"
+            :key="a.label"
+            class="px-2 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[var(--text-secondary)]"
+          >
+            {{ a.label }} {{ a.value }}
+          </span>
+          <span
+            v-if="seat.skills && seat.skills.length"
+            class="px-2 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[var(--text-muted)]"
+          >
+            {{ t('skills') }} ×{{ seat.skills.length }}
+          </span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <DfInput v-model="seat.character_name" :placeholder="t('characterNamePlaceholder')" />
@@ -230,5 +333,18 @@ function onPickSt(e: Event) {
         />
       </article>
     </div>
+
+    <CreateSeatEditorModal
+      :open="editorState.open"
+      :seat="editingSeat"
+      :seat-index="editorState.seatIndex"
+      :active-rule-id="activeRuleId"
+      :game-language="gameLanguage"
+      :rule-builder="ruleBuilder"
+      :initial-tab="editorState.tab"
+      @close="editorState.open = false"
+      @save="emit('update-seat', editorState.seatIndex, $event)"
+      @card-saved="emit('refresh-cards')"
+    />
   </div>
 </template>

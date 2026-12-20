@@ -21,6 +21,7 @@ defineProps<{
   selectedRuleId: string
   displayedLorebooks: LorebookCard[]
   selectedLorebookIds: string[]
+  excludedDefaultLorebookIds: string[]
   lorebookPolicy: LorebookPolicy
   activeWorldName: string
   activeWorldDesc: string
@@ -49,6 +50,8 @@ const emit = defineEmits<{
   'update:activeWorldDesc': [val: string]
   'update:lorebookPolicy': [policy: LorebookPolicy]
   'toggle-lorebook': [bookId: string]
+  'exclude-default-lorebook': [bookId: string]
+  'restore-default-lorebooks': []
 }>()
 
 const { t } = useAppLocale()
@@ -143,11 +146,14 @@ const aiAssistOpen = ref(false)
         :worlds="worlds"
         :lorebooks="displayedLorebooks"
         :selected-lorebook-ids="selectedLorebookIds"
+        :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
         :selected-world-id="selectedWorldId"
         :has-world-default-lore="launchMode === 'template' && Boolean(selectedWorldId)"
         :lorebook-policy="lorebookPolicy"
         @update:lorebook-policy="emit('update:lorebookPolicy', $event)"
         @toggle-lorebook="emit('toggle-lorebook', $event)"
+        @exclude-default-lorebook="emit('exclude-default-lorebook', $event)"
+        @restore-default-lorebooks="emit('restore-default-lorebooks')"
       />
     </template>
   </div>

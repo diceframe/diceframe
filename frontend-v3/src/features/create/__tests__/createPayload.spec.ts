@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { buildCreateGamePayload, type BuildCreatePayloadInput } from '../createDraftStorage'
+import {
+  buildCanonicalBookBindings,
+  buildCreateGamePayload,
+  buildSeatPlayerPayload,
+  hydrateSeatFromCard,
+  type BuildCreatePayloadInput,
+} from '../createDraftStorage'
+import type { CharacterCard, LorebookCard } from '@/api/types'
+import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
 
 function baseInput(overrides: Partial<BuildCreatePayloadInput> = {}): BuildCreatePayloadInput {
   return {
@@ -78,5 +86,64 @@ describe('features/create/buildCreateGamePayload', () => {
     }))
     expect(payload.world_id).toBe('gen_world_42')
     expect(payload.custom_world).toBeUndefined()
+  })
+
+  it('emits explicit remaining book_bindings when default world lorebooks are temporarily excluded', () => {
+    const books: LorebookCard[] = [
+      { id: 'world:arkham', name: 'Arkham', primary: true, ref: { source_kind: 'world', source_id: 'arkham', kind: 'lorebook', id: 'world:arkham' } },
+      { id: 'user:extra', name: 'Extra', ref: { source_kind: 'user', source_id: 'user:extra', kind: 'lorebook', id: 'user:extra' } },
+    ]
+    const remainingBindings = buildCanonicalBookBindings(['world:arkham'], books, books)
+    const excluded = buildCreateGamePayload(baseInput({
+      launchMode: 'template',
+      selectedWorldId: 'arkham',
+      lorebookPolicy: 'world_default',
+      hasExcludedDefaultLore: true,
+      bookBindings: remainingBindings,
+    }))
+    expect(excluded.world_id).toBe('arkham')
+    expect(excluded.book_bindings).toHaveLength(1)
+
+    const untouched = buildCreateGamePayload(baseInput({
+      launchMode: 'template',
+      selectedWorldId: 'arkham',
+      lorebookPolicy: 'world_default',
+      hasExcludedDefaultLore: false,
+      bookBindings: [],
+    }))
+    expect(untouched.book_bindings).toBeUndefined()
+  })
+
+  it('hydrates full character sheet fields from shared card and forwards them in player payload', () => {
+    const seat: PartyDraft = { id: 'seat-1', character_name: '', race: '', class: '', background: '', control: 'human' }
+    const card: CharacterCard = {
+      id: 'card-1',
+      card_id: 'card-1',
+      character_name: 'Arthur',
+      race: 'Human',
+      class: 'Investigator',
+      level: 3,
+      hp: 14,
+      max_hp: 16,
+      background: 'Former journalist',
+      portrait: { url: '/api/portraits/arthur.png' },
+      attributes: { STR: 55, INT: 80, POW: 65 },
+      skills: [{ name: 'Spot Hidden', value: 75 }],
+    }
+    hydrateSeatFromCard(seat, card, 'coc7e')
+    expect(seat.character_name).toBe('Arthur')
+    expect(seat.level).toBe(3)
+    expect(seat.hp).toBe(14)
+    expect(seat.max_hp).toBe(16)
+    expect(seat.attributes?.INT).toBe(80)
+    expect(seat.skills?.[0]?.name).toBe('Spot Hidden')
+
+    const player = buildSeatPlayerPayload(seat, card, 'coc7e', 'human', 'Arthur')
+    expect(player.hp).toBe(14)
+    expect(player.max_hp).toBe(16)
+    expect(player.level).toBe(3)
+    expect(player.attributes).toEqual({ STR: 55, INT: 80, POW: 65 })
+    expect(player.skills).toEqual([{ name: 'Spot Hidden', value: 75 }])
+    expect(player.portrait).toEqual({ url: '/api/portraits/arthur.png' })
   })
 })

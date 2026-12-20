@@ -18,7 +18,7 @@ import { fileToBase64 } from '@/api/sceneImages'
 import type { CharacterCard, LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { launchTargetFromQuery, useAdventureSelection } from '@/features/create/adventureSelection'
 import { cardControlAt, cycleCardControl, defaultCardControl, removeCardControl, syncCardControls } from '@/features/create/cardControl'
-import { buildCanonicalBookBindings, buildCreateGamePayload, cardHasCompatibleAuth, clearCreateWizardDraft, loadCreateWizardDraft, saveCreateWizardDraft } from '@/features/create/createDraftStorage'
+import { buildCanonicalBookBindings, buildCreateGamePayload, buildSeatPlayerPayload, canonicalHasCompatibleRule, cardHasCompatibleAuth, clearCreateWizardDraft, hydrateSeatFromCard, loadCreateWizardDraft, saveCreateWizardDraft } from '@/features/create/createDraftStorage'
 import { GAL_RULE_ID, galCreateIsConsistent, galLinkageForActiveRule } from '@/features/create/galMode'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
@@ -62,6 +62,8 @@ const adventureWorldDesc = ref('')
 const selectedRuleId = ref('')
 const lorebookPolicy = ref<LorebookPolicy>('world_default')
 const selectedLorebookIds = ref<string[]>([])
+// Transient per-session exclusions under 'world_default' (not persisted; refreshing restores all defaults)
+const excludedDefaultLorebookIds = ref<string[]>([])
 const aiSeed = ref('')
 const seedCode = ref('')
 const creatingFromSeed = ref(false)
@@ -163,7 +165,14 @@ const canAdvanceStep1 = computed(() => {
   if (launchMode.value === 'adventure') return adventureReady.value && Boolean(activeWorldName.value.trim() || selectedAdventure.value?.name)
   return Boolean(activeWorldName.value.trim())
 })
-const loreSummaryLabel = computed(() => lorebookPolicy.value === 'world_default' ? t('lorePolicyWorldDefault') : lorebookPolicy.value === 'blank' ? t('lorePolicyBlank') : `${t('lorePolicyCustom')} (${selectedLorebookIds.value.length})`)
+const loreSummaryLabel = computed(() => {
+  if (lorebookPolicy.value === 'world_default') {
+    const total = worldLorebooks.value.length
+    const active = worldLorebooks.value.filter(b => !excludedDefaultLorebookIds.value.includes(b.id)).length
+    return excludedDefaultLorebookIds.value.length && total ? `${t('lorePolicyWorldDefault')} (${active}/${total})` : t('lorePolicyWorldDefault')
+  }
+  return lorebookPolicy.value === 'blank' ? t('lorePolicyBlank') : `${t('lorePolicyCustom')} (${selectedLorebookIds.value.length})`
+})
 const reviewSeat = computed(() => (reviewModal.value.seatIndex >= 0 ? party.value[reviewModal.value.seatIndex] || null : null))
 const activeRuleDisplayName = computed(() => (selectedRule.value ? resolveRuleTitle(selectedRule.value as unknown as Record<string, unknown>, locale.value, selectedRuleId.value) : (selectedRuleId.value || '')))
 
@@ -186,7 +195,7 @@ function syncPartyControls() {
 }
 
 function cardNeedsReview(seat: PartyDraft, disc: RuleBuilderDiscovery): boolean {
-  if (!seat.card_id || seat.conversionDecision) return false
+  if (!seat.card_id || seat.conversionDecision || canonicalHasCompatibleRule(seat.ruleset_character, selectedRuleId.value)) return false
   const card = cards.value.find(c => String(c.card_id || c.id) === seat.card_id)
   if (!card) return false
   const mismatch = Boolean(card.rule_id && selectedRuleId.value && String(card.rule_id) !== selectedRuleId.value)
@@ -232,6 +241,7 @@ function selectWorldTemplate(w: WorldSummary) {
   templateWorldDesc.value = String(w.description || '')
   lorebookPolicy.value = 'world_default'
   selectedLorebookIds.value = []
+  excludedDefaultLorebookIds.value = []
   const defRule = String(rec.default_rule || rec.recommended_rule || rec.rule_id || rec.default_rule_id || '')
   if (defRule && rules.value.some(r => r.rule_id === defRule)) selectedRuleId.value = defRule
 }
@@ -246,9 +256,16 @@ async function handleSelectAdventure(key: string) {
 }
 
 function toggleLorebook(id: string) {
-  selectedLorebookIds.value = selectedLorebookIds.value.includes(id)
-    ? selectedLorebookIds.value.filter(x => x !== id)
-    : [...selectedLorebookIds.value, id]
+  selectedLorebookIds.value = selectedLorebookIds.value.includes(id) ? selectedLorebookIds.value.filter(x => x !== id) : [...selectedLorebookIds.value, id]
+}
+function excludeDefaultLorebook(id: string) {
+  if (!excludedDefaultLorebookIds.value.includes(id)) excludedDefaultLorebookIds.value = [...excludedDefaultLorebookIds.value, id]
+}
+function updateSeat(index: number, patch: Partial<PartyDraft>) {
+  if (party.value[index]) Object.assign(party.value[index], patch)
+}
+async function refreshCardsList() {
+  try { cards.value = (await charactersApi.listCards()).cards || [] } catch { /* ignore */ }
 }
 
 async function aiCraftWorld() {
@@ -309,10 +326,7 @@ function applyCardToSeat(index: number, cardId: string) {
   seat.card_id = cardId || undefined
   seat.conversionDecision = undefined
   if (!card) return
-  seat.character_name = card.character_name || seat.character_name
-  seat.race = card.race || ''
-  seat.class = card.class || ''
-  seat.background = card.background || ''
+  hydrateSeatFromCard(seat, card, selectedRuleId.value)
   if (cardNeedsReview(seat, ruleBuilder.value)) openReviewForSeat(index, false)
 }
 
@@ -346,15 +360,9 @@ async function handleImportStCard(file: File) {
     const first = res.cards?.[0]
     if (first) {
       const nextIdx = party.value.length
-      party.value.push({
-        id: `seat-${Date.now().toString(36)}`,
-        character_name: first.character_name || file.name.replace(/\.[^.]+$/, ''),
-        race: first.race || '',
-        class: first.class || '',
-        background: first.background || '',
-        card_id: String(first.card_id || first.id || ''),
-        control: defaultCardControl(nextIdx),
-      })
+      const nextSeat: PartyDraft = { id: `seat-${Date.now().toString(36)}`, character_name: file.name.replace(/\.[^.]+$/, ''), race: '', class: '', background: '', card_id: String(first.card_id || first.id || ''), control: defaultCardControl(nextIdx) }
+      hydrateSeatFromCard(nextSeat, first, selectedRuleId.value)
+      party.value.push(nextSeat)
       syncPartyControls()
       if (cardNeedsReview(party.value[nextIdx]!, ruleBuilder.value)) openReviewForSeat(nextIdx, false)
     }
@@ -385,25 +393,17 @@ async function buildPlayersPayload(disc: RuleBuilderDiscovery): Promise<Array<Re
     const control = cardControlAt(controls, idx)
     const charName = p.character_name.trim() || `${t('player')} ${idx + 1}`
     const matchedCard = p.card_id ? cards.value.find(c => String(c.card_id || c.id) === p.card_id) : null
-    const hasAuth = cardHasCompatibleAuth(matchedCard, selectedRuleId.value)
+    const hasAuth = canonicalHasCompatibleRule(p.ruleset_character, selectedRuleId.value) || cardHasCompatibleAuth(matchedCard, selectedRuleId.value)
     if (p.card_id && !hasAuth && disc.supported && !p.conversionDecision) {
       const partyIdx = party.value.findIndex(item => item.id === p.id)
       if (partyIdx >= 0) { step.value = 2; openReviewForSeat(partyIdx, true); return null }
     }
-    const shouldFinalize = disc.supported && Boolean(p.preset_id) && (!p.card_id || p.conversionDecision === 'preset')
+    const shouldFinalize = disc.supported && Boolean(p.preset_id) && !canonicalHasCompatibleRule(p.ruleset_character, selectedRuleId.value) && (!p.card_id || p.conversionDecision === 'preset')
     if (shouldFinalize && p.preset_id) {
       const finalized = await finalizeAuthoritativeCharacter(selectedRuleId.value, disc, { presetId: p.preset_id, name: charName, background: p.background.trim(), language: gameLanguage.value })
-      if (finalized) { out.push({ ...finalized, character_name: charName, control }); continue }
+      if (finalized) { out.push({ ...finalized, character_name: charName, ...(p.portrait ? { portrait: p.portrait } : {}), control }); continue }
     }
-    out.push({
-      character_name: charName,
-      race: p.race.trim() || undefined,
-      class: p.class.trim() || undefined,
-      background: p.background.trim() || undefined,
-      character_card_id: p.card_id || undefined,
-      ...(matchedCard && hasAuth ? { ruleset_character: (matchedCard as Record<string, unknown>).ruleset_character } : {}),
-      control,
-    })
+    out.push(buildSeatPlayerPayload(p, matchedCard, selectedRuleId.value, control, charName))
   }
   return out
 }
@@ -465,40 +465,22 @@ async function createGame() {
     const selectedMapBackground = mapBackgroundFile.value ? await uploadMapBackground(mapBackgroundFile.value) : mapBackgroundSelection(mapBackgroundChoice.value)
     const nameTrim = activeWorldName.value.trim() || String(selectedAdventure.value?.name || '')
     const descTrim = activeWorldDesc.value.trim()
+    const hasExcludedDefaultLore = lorebookPolicy.value === 'world_default' && excludedDefaultLorebookIds.value.length > 0
+    const effectiveBookIds = hasExcludedDefaultLore
+      ? worldLorebooks.value.filter(b => !excludedDefaultLorebookIds.value.includes(b.id)).map(b => b.id)
+      : selectedLorebookIds.value
     const payload = buildCreateGamePayload({
-      launchMode: launchMode.value,
-      effectivePlayMode,
-      effectiveSolo,
-      nameTrim,
-      descTrim,
-      selectedRuleId: selectedRuleId.value,
-      selectedWorldId: selectedWorldId.value,
-      generatedWorldId: generatedWorldId.value,
-      lorebookPolicy: lorebookPolicy.value,
-      bookBindings: buildCanonicalBookBindings(selectedLorebookIds.value, allLorebooks.value, worldLorebooks.value),
-      adventureBinding: adventureBindingPayload.value,
-      moduleWorldApplies: moduleWorldApplies.value,
-      moduleWorldId: moduleWorldId.value,
-      adventureName: selectedAdventure.value?.name,
-      adventureSummary: selectedAdventure.value?.summary,
-      recommendedWorldInstalled: recommendedWorldInstalled.value,
-      recommendedWorldId: recommendedWorldId.value,
-      gameLanguage: gameLanguage.value,
-      difficulty: difficulty.value,
-      narrativePerspective: narrativePerspective.value,
-      storyMode: storyMode.value,
-      supportsAdvancement: supportsAdvancement.value,
-      advancementMode: advancementMode.value,
-      advancementAuthority: advancementAuthority.value,
-      gmStyleFollowWorld: gmStyleFollowWorld.value,
-      gmTone: gmTone.value,
-      gmVerbosity: gmVerbosity.value,
-      gmPace: gmPace.value,
-      gmCustomInstructions: gmCustomInstructions.value,
-      openRoom: openRoom.value,
-      roomPassword: roomPassword.value,
-      mapBackground: selectedMapBackground,
-      players: playersPayload,
+      launchMode: launchMode.value, effectivePlayMode, effectiveSolo, nameTrim, descTrim,
+      selectedRuleId: selectedRuleId.value, selectedWorldId: selectedWorldId.value, generatedWorldId: generatedWorldId.value,
+      lorebookPolicy: lorebookPolicy.value, hasExcludedDefaultLore,
+      bookBindings: buildCanonicalBookBindings(effectiveBookIds, allLorebooks.value, worldLorebooks.value),
+      adventureBinding: adventureBindingPayload.value, moduleWorldApplies: moduleWorldApplies.value, moduleWorldId: moduleWorldId.value,
+      adventureName: selectedAdventure.value?.name, adventureSummary: selectedAdventure.value?.summary,
+      recommendedWorldInstalled: recommendedWorldInstalled.value, recommendedWorldId: recommendedWorldId.value,
+      gameLanguage: gameLanguage.value, difficulty: difficulty.value, narrativePerspective: narrativePerspective.value, storyMode: storyMode.value,
+      supportsAdvancement: supportsAdvancement.value, advancementMode: advancementMode.value, advancementAuthority: advancementAuthority.value,
+      gmStyleFollowWorld: gmStyleFollowWorld.value, gmTone: gmTone.value, gmVerbosity: gmVerbosity.value, gmPace: gmPace.value, gmCustomInstructions: gmCustomInstructions.value,
+      openRoom: openRoom.value, roomPassword: roomPassword.value, mapBackground: selectedMapBackground, players: playersPayload,
     })
     const res = await gamesApi.create(payload)
     if (res.ok === false || res.error) throw new Error(res.error || t('requestFailed'))
@@ -599,7 +581,7 @@ async function loadOptions() {
   } finally { loading.value = false }
 }
 
-watch(selectedWorldId, (id) => { void loadWorldLorebooks(id) })
+watch(selectedWorldId, (id) => { excludedDefaultLorebookIds.value = []; void loadWorldLorebooks(id) })
 watch(lorebookPolicy, (pol) => { if (pol === 'custom' && !allLorebooks.value.length) void loadAllLorebooks() })
 watch(selectedRuleId, (ruleId) => {
   const linked = galLinkageForActiveRule(ruleId, { playMode: launchMode.value === 'adventure' ? 'adventure' : (isGalRule.value ? 'gal' : 'free'), solo: soloMode.value })
@@ -671,6 +653,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
           :selected-rule-id="selectedRuleId"
           :displayed-lorebooks="displayedLorebooks"
           :selected-lorebook-ids="selectedLorebookIds"
+          :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
           :lorebook-policy="lorebookPolicy"
           :active-world-name="activeWorldName"
           :active-world-desc="activeWorldDesc"
@@ -696,6 +679,8 @@ onBeforeUnmount(() => { revokeCoverPreview() })
           @update:active-world-desc="activeWorldDesc = $event"
           @update:lorebook-policy="lorebookPolicy = $event"
           @toggle-lorebook="toggleLorebook"
+          @exclude-default-lorebook="excludeDefaultLorebook"
+          @restore-default-lorebooks="excludedDefaultLorebookIds = []"
         />
 
         <CreatePartyStep
@@ -708,6 +693,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
           :room-password="roomPassword"
           :is-gal-rule="isGalRule"
           :active-rule-id="selectedRuleId"
+          :game-language="gameLanguage"
           :import-embedded-lore="importEmbeddedLore"
           @update:solo-mode="soloMode = $event"
           @update:open-room="openRoom = $event"
@@ -717,6 +703,8 @@ onBeforeUnmount(() => { revokeCoverPreview() })
           @remove-seat="removeSeat"
           @cycle-control="cycleSeatControl"
           @apply-card="applyCardToSeat"
+          @update-seat="updateSeat"
+          @refresh-cards="refreshCardsList"
           @review-seat="openReviewForSeat($event, false)"
           @import-st="handleImportStCard"
         />

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BookOpen, ChevronDown, ChevronUp, Eye, Globe, Layers, Loader2, Search, Sparkles } from 'lucide-vue-next'
+import { BookOpen, ChevronDown, ChevronUp, Eye, Globe, Layers, Loader2, RotateCcw, Search, Sparkles, X } from 'lucide-vue-next'
 import DfSectionLink from '@/components/ui/DfSectionLink.vue'
 import { lorebookApi } from '@/api/endpoints'
 import type { LoreEntry, LorebookCard, WorldSummary } from '@/api/types'
@@ -13,6 +13,7 @@ const props = defineProps<{
   lorebooks?: LorebookCard[]
   worlds?: WorldSummary[]
   selectedLorebookIds?: string[]
+  excludedDefaultLorebookIds?: string[]
   selectedWorldId?: string
   hasWorldDefaultLore?: boolean
   lorebookPolicy?: LorebookPolicy
@@ -20,6 +21,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'toggle-lorebook': [bookId: string]
+  'exclude-default-lorebook': [bookId: string]
+  'restore-default-lorebooks': []
   'update:lorebookPolicy': [policy: LorebookPolicy]
 }>()
 
@@ -31,6 +34,9 @@ const loadingEntries = ref<Record<string, boolean>>({})
 
 const totalCount = computed(() => (props.lorebooks || []).length)
 const showSearch = computed(() => totalCount.value > 4)
+const excludedDefaultSet = computed(() => new Set(props.excludedDefaultLorebookIds || []))
+const activeDefaultBooks = computed(() => (props.lorebooks || []).filter(b => !excludedDefaultSet.value.has(b.id)))
+const excludedDefaultCount = computed(() => (props.lorebooks || []).filter(b => excludedDefaultSet.value.has(b.id)).length)
 
 const policyOptions = computed<Array<{ value: LorebookPolicy; label: string }>>(() => {
   const opts: Array<{ value: LorebookPolicy; label: string }> = []
@@ -104,12 +110,25 @@ function entryKeywords(entry: LoreEntry): string {
       </button>
     </div>
 
-    <!-- Mode A: World Default Preview -->
+    <!-- Mode A: World Default Preview (with temporary per-game exclusion) -->
     <div v-if="lorebookPolicy === 'world_default'" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 px-3.5 py-2.5 space-y-2 text-xs">
-      <p class="text-[var(--text-secondary)]">{{ t('lorePolicyWorldDefaultHint') }}</p>
-      <div v-if="(lorebooks || []).length" class="space-y-1.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-[var(--text-secondary)]">{{ t('lorePolicyWorldDefaultHint') }}</p>
+        <div v-if="excludedDefaultCount > 0" class="inline-flex items-center gap-2 text-[11px]">
+          <span class="text-[var(--warning)]">{{ t('loreDefaultExcludedHint', { count: excludedDefaultCount }) }}</span>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-medium cursor-pointer hover:opacity-90"
+            @click="emit('restore-default-lorebooks')"
+          >
+            <RotateCcw class="h-3 w-3" />
+            <span>{{ t('loreRestoreDefaultBooks') }}</span>
+          </button>
+        </div>
+      </div>
+      <div v-if="activeDefaultBooks.length" class="space-y-1.5">
         <div
-          v-for="b in lorebooks"
+          v-for="b in activeDefaultBooks"
           :key="b.id"
           class="rounded-lg border border-[var(--accent-border)]/45 bg-[var(--accent-soft)]/30 px-2.5 py-1.5 space-y-1.5"
         >
@@ -121,16 +140,27 @@ function entryKeywords(entry: LoreEntry): string {
                 {{ t('loreBookEntryCount', { count: b.entry_count }) }}
               </span>
             </div>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-strong)] cursor-pointer shrink-0"
-              @click="togglePreview(b.id)"
-            >
-              <Eye class="h-3 w-3" />
-              <span>{{ t('lorePreviewEntries') }}</span>
-              <ChevronUp v-if="expandedBookIds[b.id]" class="h-3 w-3" />
-              <ChevronDown v-else class="h-3 w-3" />
-            </button>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-strong)] cursor-pointer"
+                @click="togglePreview(b.id)"
+              >
+                <Eye class="h-3 w-3" />
+                <span>{{ t('lorePreviewEntries') }}</span>
+                <ChevronUp v-if="expandedBookIds[b.id]" class="h-3 w-3" />
+                <ChevronDown v-else class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                class="h-6 px-1.5 rounded-md border border-transparent text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/35 hover:bg-[var(--danger-soft)]/60 inline-flex items-center gap-0.5 cursor-pointer transition-colors"
+                :title="t('loreExcludeForGameTitle')"
+                @click="emit('exclude-default-lorebook', b.id)"
+              >
+                <X class="h-3 w-3" />
+                <span class="hidden sm:inline">{{ t('loreExcludeForGame') }}</span>
+              </button>
+            </div>
           </div>
           <div v-if="expandedBookIds[b.id]" class="pt-1 border-t border-[var(--border-subtle)]/70">
             <p v-if="loadingEntries[b.id]" class="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
@@ -153,6 +183,9 @@ function entryKeywords(entry: LoreEntry): string {
           </div>
         </div>
       </div>
+      <p v-else-if="excludedDefaultCount > 0" class="text-[11.5px] text-[var(--text-muted)] py-1">
+        {{ t('loreDefaultAllExcludedHint') }}
+      </p>
     </div>
 
     <!-- Mode B: Blank Start -->

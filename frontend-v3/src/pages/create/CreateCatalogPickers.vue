@@ -18,6 +18,7 @@ const props = defineProps<{
   selectedRuleId?: string
   lorebooks?: LorebookCard[]
   selectedLorebookIds?: string[]
+  excludedDefaultLorebookIds?: string[]
   hasWorldDefaultLore?: boolean
   lorebookPolicy?: LorebookPolicy
 }>()
@@ -26,6 +27,8 @@ const emit = defineEmits<{
   'select-world': [world: WorldSummary]
   'select-rule': [ruleId: string]
   'toggle-lorebook': [bookId: string]
+  'exclude-default-lorebook': [bookId: string]
+  'restore-default-lorebooks': []
   'update:lorebookPolicy': [policy: LorebookPolicy]
 }>()
 
@@ -144,10 +147,13 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
     :lorebooks="lorebooks"
     :worlds="worlds"
     :selected-lorebook-ids="selectedLorebookIds"
+    :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
     :selected-world-id="selectedWorldId"
     :has-world-default-lore="hasWorldDefaultLore"
     :lorebook-policy="lorebookPolicy"
     @toggle-lorebook="emit('toggle-lorebook', $event)"
+    @exclude-default-lorebook="emit('exclude-default-lorebook', $event)"
+    @restore-default-lorebooks="emit('restore-default-lorebooks')"
     @update:lorebook-policy="emit('update:lorebookPolicy', $event)"
   />
 </template>

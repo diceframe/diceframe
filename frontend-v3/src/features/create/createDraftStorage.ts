@@ -1,4 +1,4 @@
-import type { CharacterCard, LorebookCard } from '@/api/types'
+import type { CharacterCard, CharacterPortrait, LorebookCard } from '@/api/types'
 import type { LorebookPolicy } from '@/pages/create/CreateCatalogPickers.vue'
 import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
 
@@ -60,10 +60,105 @@ export function clearCreateWizardDraft(): void {
 export function cardHasCompatibleAuth(card: CharacterCard | null | undefined, activeRuleId: string): boolean {
   if (!card) return false
   const canonical = (card as Record<string, unknown>).ruleset_character
+  return canonicalHasCompatibleRule(canonical, activeRuleId)
+}
+
+export function canonicalHasCompatibleRule(canonical: unknown, activeRuleId: string): boolean {
   if (!canonical || typeof canonical !== 'object' || Array.isArray(canonical)) return false
   const binding = (canonical as Record<string, unknown>).rule_binding as Record<string, unknown> | undefined
   if (binding?.rule_id && activeRuleId && String(binding.rule_id) !== activeRuleId) return false
   return true
+}
+
+function normalizeSkillsFromRaw(raw: unknown): Array<{ name: string; value: number | string; effect?: string }> {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => {
+      if (typeof item === 'string') return { name: item, value: 0 }
+      const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
+      return {
+        name: String(obj.name || ''),
+        value: typeof obj.value === 'number' || typeof obj.value === 'string' ? obj.value : 0,
+        ...(obj.effect ? { effect: String(obj.effect) } : {}),
+      }
+    }).filter(s => s.name.trim())
+  }
+  if (raw && typeof raw === 'object') {
+    return Object.entries(raw as Record<string, unknown>).map(([name, val]) => ({
+      name,
+      value: typeof val === 'number' || typeof val === 'string' ? val : 0,
+    }))
+  }
+  return []
+}
+
+function normalizeAttributesFromRaw(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const n = Number(v)
+    if (k.trim() && Number.isFinite(n)) out[k.trim()] = n
+  }
+  return out
+}
+
+export function hydrateSeatFromCard(seat: PartyDraft, card: CharacterCard, activeRuleId: string): void {
+  const rec = card as unknown as Record<string, unknown>
+  const identity = (rec.identity && typeof rec.identity === 'object' ? rec.identity : {}) as Record<string, unknown>
+  seat.character_name = card.character_name || seat.character_name
+  seat.race = String(card.race || identity.race || '')
+  seat.class = String(card.class || identity.class || '')
+  seat.background = String(card.background || '')
+  seat.level = Number(card.level ?? 1) || 1
+  seat.hp = rec.hp !== undefined && rec.hp !== null ? Number(rec.hp) : ''
+  seat.max_hp = rec.max_hp !== undefined && rec.max_hp !== null ? Number(rec.max_hp) : ''
+  seat.portrait = (card.portrait && typeof card.portrait === 'object' ? { ...card.portrait } : null) as CharacterPortrait | null
+  seat.attributes = normalizeAttributesFromRaw(card.attributes)
+  seat.skills = normalizeSkillsFromRaw(card.skills)
+  const canonical = rec.ruleset_character
+  seat.ruleset_character = canonicalHasCompatibleRule(canonical, activeRuleId)
+    ? JSON.parse(JSON.stringify(canonical)) as Record<string, unknown>
+    : undefined
+}
+
+export function buildSeatPlayerPayload(
+  seat: PartyDraft,
+  matchedCard: CharacterCard | null | undefined,
+  activeRuleId: string,
+  control: string,
+  charName: string,
+): Record<string, unknown> {
+  const hasSeatAuth = canonicalHasCompatibleRule(seat.ruleset_character, activeRuleId)
+  const hasCardAuth = cardHasCompatibleAuth(matchedCard, activeRuleId)
+  const rulesetCharacter = hasSeatAuth
+    ? seat.ruleset_character
+    : hasCardAuth
+      ? (matchedCard as Record<string, unknown>).ruleset_character
+      : undefined
+  const cleanedSkills = (seat.skills || [])
+    .filter(s => String(s.name || '').trim())
+    .map(s => ({
+      name: String(s.name).trim(),
+      value: s.value === '' ? 0 : (Number.isFinite(Number(s.value)) ? Number(s.value) : String(s.value)),
+      ...(s.effect?.trim() ? { effect: s.effect.trim() } : {}),
+    }))
+  const hasAttrs = seat.attributes && Object.keys(seat.attributes).length > 0
+  const hpNum = seat.hp !== undefined && seat.hp !== '' ? Number(seat.hp) : NaN
+  const maxHpNum = seat.max_hp !== undefined && seat.max_hp !== '' ? Number(seat.max_hp) : NaN
+  return {
+    character_name: charName,
+    race: seat.race.trim() || undefined,
+    class: seat.class.trim() || undefined,
+    background: seat.background.trim() || undefined,
+    ...(seat.level && seat.level > 1 ? { level: seat.level } : {}),
+    ...(Number.isFinite(hpNum) ? { hp: hpNum } : {}),
+    ...(Number.isFinite(maxHpNum) ? { max_hp: maxHpNum } : {}),
+    ...(seat.portrait ? { portrait: seat.portrait } : {}),
+    ...(hasAttrs ? { attributes: seat.attributes } : {}),
+    ...(cleanedSkills.length ? { skills: cleanedSkills } : {}),
+    character_card_id: seat.card_id || undefined,
+    ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
+    control,
+  }
 }
 
 export function buildCanonicalBookBindings(
@@ -92,6 +187,7 @@ export interface BuildCreatePayloadInput {
   selectedWorldId: string
   generatedWorldId: string
   lorebookPolicy: LorebookPolicy
+  hasExcludedDefaultLore?: boolean
   bookBindings: ReturnType<typeof buildCanonicalBookBindings>
   adventureBinding: { adventure_id: string; adventure_source_kind: string; adventure_source_id: string }
   moduleWorldApplies: boolean
@@ -174,7 +270,9 @@ export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<s
     } else {
       payload.world_id = input.selectedWorldId
       payload.create_lorebook = false
-      if (input.lorebookPolicy === 'custom') payload.book_bindings = input.bookBindings
+      if (input.lorebookPolicy === 'custom' || (input.lorebookPolicy === 'world_default' && input.hasExcludedDefaultLore)) {
+        payload.book_bindings = input.bookBindings
+      }
     }
   } else if (input.launchMode === 'custom' && input.generatedWorldId) {
     payload.world_id = input.generatedWorldId
