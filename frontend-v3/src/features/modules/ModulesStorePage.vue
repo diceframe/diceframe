@@ -13,7 +13,7 @@ import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
-import { errorMessage } from '@/api/client'
+import { errorMessage, invalidateApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -179,7 +179,7 @@ async function installOrUpdate(item: ModuleMarketItem) {
     } else {
       const res = await modulesFeatureApi.installMarket(item.id, false)
       if (res.enabled === false) {
-        const enableNow = await toast.confirm({ title: item.name, content: t('resume') })
+        const enableNow = await toast.confirm({ title: item.name, content: t('modInstallEnablePrompt', { name: item.name }) })
         if (enableNow) await modulesFeatureApi.enable(item.id)
       }
       toast.success(t('installed'))
@@ -237,7 +237,7 @@ async function commitLocalPackage() {
     importFile.value = null
     importPreview.value = null
     if (res.id && res.enabled === false) {
-      const enableNow = await toast.confirm({ title: res.name || res.id, content: t('resume') })
+      const enableNow = await toast.confirm({ title: res.name || res.id, content: t('modInstallEnablePrompt', { name: res.name || res.id }) })
       if (enableNow) await modulesFeatureApi.enable(res.id)
     }
     toast.success(t('importSuccess'))
@@ -271,7 +271,7 @@ onMounted(loadAll)
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
       </DfButton>
-      <DfButton size="sm" :loading="loading" @click="loadAll">
+      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); loadAll()">
         <RefreshCw class="h-4 w-4" />
         <span>{{ t('refresh') }}</span>
       </DfButton>
@@ -341,25 +341,28 @@ onMounted(loadAll)
           <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer" :class="activeTab === 'store' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'store'">
             {{ t('modStoreTab') }} ({{ market.length }})
           </button>
-          <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
-            {{ t('modInstalledTab') }} ({{ installed.length }})
+          <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1.5" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
+            <span>{{ t('modInstalledTab') }} ({{ installed.length }})</span>
+            <span v-if="updatableCount > 0" class="px-1.5 py-0.2 rounded-full bg-[var(--accent-soft)] text-[10px] font-mono text-[var(--accent-strong)]">{{ updatableCount }}</span>
           </button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <div class="relative w-56">
+          <div class="relative w-52 sm:w-56">
             <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input v-model="search" type="search" :placeholder="`${t('search')}…`" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]">
           </div>
           <template v-if="activeTab === 'store'">
-            <DfSelect v-model="sortMode" size="sm" class="w-36">
-              <option value="recommended">{{ t('modSortRecommended') }}</option>
-              <option value="downloads">{{ t('modSortDownloads') }}</option>
-              <option value="likes">{{ t('modSortLikes') }}</option>
-              <option value="rating">{{ t('modSortStars') }}</option>
-              <option value="name">{{ t('sortName') }}</option>
-            </DfSelect>
-            <DfButton size="sm" :variant="showAdvancedFilters || hasActiveFilter ? 'accent-soft' : 'outline'" @click="showAdvancedFilters = !showAdvancedFilters">
+            <div class="w-36 shrink-0">
+              <DfSelect v-model="sortMode" size="sm">
+                <option value="recommended">{{ t('modSortRecommended') }}</option>
+                <option value="downloads">{{ t('modSortDownloads') }}</option>
+                <option value="likes">{{ t('modSortLikes') }}</option>
+                <option value="rating">{{ t('modSortStars') }}</option>
+                <option value="name">{{ t('sortName') }}</option>
+              </DfSelect>
+            </div>
+            <DfButton size="sm" class="shrink-0" :variant="showAdvancedFilters || hasActiveFilter ? 'accent-soft' : 'outline'" @click="showAdvancedFilters = !showAdvancedFilters">
               <SlidersHorizontal class="h-3.5 w-3.5" />
               <span>{{ t('modFilterToggle') }}</span>
             </DfButton>
@@ -401,7 +404,7 @@ onMounted(loadAll)
           </DfSelect>
         </label>
         <label class="space-y-1">
-          <span class="text-[11px] text-[var(--text-muted)]">{{ t('languageAriaLabel') }}</span>
+          <span class="text-[11px] text-[var(--text-muted)]">{{ t('language') }}</span>
           <DfSelect v-model="filterLanguage" size="sm">
             <option value="all">{{ t('all') }}</option>
             <option v-for="lg in languageOptions" :key="lg" :value="lg">{{ lg }}</option>
@@ -486,6 +489,6 @@ onMounted(loadAll)
       </template>
     </DfModal>
 
-    <CompendiumImportDialog v-model:open="compendiumOpen" @imported="loadAll" />
+    <CompendiumImportDialog :open="compendiumOpen" @close="compendiumOpen = false" @imported="loadAll" />
   </DfPageShell>
 </template>

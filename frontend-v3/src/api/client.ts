@@ -83,6 +83,8 @@ export function setBackendUrl(value: string): string {
   const normalized = normalizeBackendUrl(value)
   if (!normalized) throw new Error('invalid-backend-url')
   localStorage.setItem(BACKEND_URL_KEY, normalized)
+  invalidateOwnerAccessCache()
+  invalidateApiCache()
   return normalized
 }
 
@@ -111,12 +113,37 @@ export function hasAccessToken(): boolean {
 
 let ownerCheckCache: { status: 'allowed' | 'login-required' | 'unavailable'; at: number } | null = null
 
+const GET_CACHE_RULES: Array<{ pattern: RegExp; ttlMs: number }> = [
+  { pattern: /^\/(?:modules|plugins)\/marketplace(?:\?|$)/, ttlMs: 90_000 },
+  { pattern: /^\/(?:rules|worlds|world-templates|adventures|gameplays|modules|plugins|character-cards|lorebook\/books)(?:\?|$)/, ttlMs: 30_000 },
+]
+const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>()
+const getInFlight = new Map<string, Promise<unknown>>()
+
+function cacheTtlForPath(path: string): number {
+  for (const rule of GET_CACHE_RULES) {
+    if (rule.pattern.test(path)) return rule.ttlMs
+  }
+  return 0
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    getResponseCache.clear()
+    return
+  }
+  for (const key of Array.from(getResponseCache.keys())) {
+    if (key.includes(prefix)) getResponseCache.delete(key)
+  }
+}
+
 export function invalidateOwnerAccessCache(): void {
   ownerCheckCache = null
 }
 
 export function setAccessToken(token: string): void {
   invalidateOwnerAccessCache()
+  invalidateApiCache()
   try {
     const key = accessTokenStorageKey()
     if (token) localStorage.setItem(key, token)
@@ -327,22 +354,47 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   }
   const url = buildApiUrl(path)
   const isRaw = init.body instanceof FormData || init.body instanceof Blob
-  const method = init.method || 'GET'
-  const res = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
-  })
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}))
-    const err = parseErrorData(res.status, data)
-    const seatHandled = handleRejectedSeatToken(path, res.status, err.code)
-    handleRejectedRoomToken(path, res.status, data)
-    if (res.status === 401 && !seatHandled) handleUnauthorized(url, path, err.code)
-    throw err
+  const method = (init.method || 'GET').toUpperCase()
+  const cacheTtl = method === 'GET' && !init.signal ? cacheTtlForPath(path) : 0
+  const cacheKey = cacheTtl > 0 ? url : ''
+
+  if (method !== 'GET') {
+    invalidateApiCache()
+  } else if (cacheKey) {
+    const hit = getResponseCache.get(cacheKey)
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.value as T
+    }
+    const existing = getInFlight.get(cacheKey)
+    if (existing) return (await existing) as T
   }
-  if (res.status === 204) return {} as T
-  return (await res.json()) as T
+
+  const runFetch = async (): Promise<T> => {
+    const res = await fetch(url, {
+      ...init,
+      credentials: 'include',
+      headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      const err = parseErrorData(res.status, data)
+      const seatHandled = handleRejectedSeatToken(path, res.status, err.code)
+      handleRejectedRoomToken(path, res.status, data)
+      if (res.status === 401 && !seatHandled) handleUnauthorized(url, path, err.code)
+      throw err
+    }
+    if (res.status === 204) return {} as T
+    const json = (await res.json()) as T
+    if (cacheKey) {
+      getResponseCache.set(cacheKey, { value: json, expiresAt: Date.now() + cacheTtl })
+    }
+    return json
+  }
+
+  if (!cacheKey) return runFetch()
+  const promise = runFetch().finally(() => { getInFlight.delete(cacheKey) })
+  getInFlight.set(cacheKey, promise)
+  return promise
 }
 
 export async function apiBlob(path: string, init: RequestInit = {}): Promise<Response> {
@@ -380,7 +432,7 @@ export async function validateAccessToken(password: string): Promise<void> {
 }
 
 export async function checkOwnerAccess(force = false): Promise<'allowed' | 'login-required' | 'unavailable'> {
-  if (!force && ownerCheckCache && ownerCheckCache.status === 'allowed' && Date.now() - ownerCheckCache.at < 8000) {
+  if (!force && ownerCheckCache && ownerCheckCache.status === 'allowed' && Date.now() - ownerCheckCache.at < 60_000) {
     return ownerCheckCache.status
   }
   try {

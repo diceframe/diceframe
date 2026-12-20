@@ -22,7 +22,7 @@ import {
 import { useAppLocale } from '@/lib/i18n'
 
 defineProps<{ open: boolean }>()
-const emit = defineEmits<{ close: []; imported: [] }>()
+const emit = defineEmits<{ close: []; 'update:open': [value: boolean]; imported: [] }>()
 
 const { t } = useAppLocale()
 
@@ -160,6 +160,7 @@ function startOver() {
 
 function close() {
   startOver()
+  emit('update:open', false)
   emit('close')
 }
 </script>

@@ -39,6 +39,19 @@ export const router = createRouter({
   routes,
 })
 
+const prefetchedRouteNames = new Set<string>()
+
+/** Warm lazy route chunks on hover/focus so sidebar navigation switches feel instantaneous. */
+export function prefetchRouteByName(name: string): void {
+  if (!name || prefetchedRouteNames.has(name)) return
+  const matched = routes.find(r => r.name === name)
+  if (!matched || typeof matched.component !== 'function') return
+  prefetchedRouteNames.add(name)
+  void Promise.resolve((matched.component as () => Promise<unknown>)()).catch(() => {
+    prefetchedRouteNames.delete(name)
+  })
+}
+
 export function isGuestPlayRoute(to: Pick<RouteLocationNormalized, 'name' | 'query'>): boolean {
   if (to.name !== 'play') return false
   if (to.query.share || to.query.user) return true

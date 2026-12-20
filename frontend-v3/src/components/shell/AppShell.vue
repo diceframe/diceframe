@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { prefetchRouteByName } from '@/router'
 import {
   Bell,
   BookOpen,
@@ -243,6 +244,8 @@ onBeforeUnmount(() => {
             :to="item.to"
             :title="collapsed ? item.label : undefined"
             class="relative flex items-center gap-3 h-[41px] rounded-xl px-3 text-[14.5px] font-medium transition-colors"
+            @mouseenter="prefetchRouteByName(item.name)"
+            @focus="prefetchRouteByName(item.name)"
             :class="[
               collapsed ? 'justify-center px-0' : '',
               isActive(item.name)

@@ -21,8 +21,10 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import ModuleForkReviewModal from './ModuleForkReviewModal.vue'
 import { modulesFeatureApi, type ModuleDetail } from '@/features/modules/api'
+import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
+import { renderMarkdown } from '@/lib/markdown'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
@@ -35,6 +37,7 @@ const detail = ref<ModuleDetail | null>(null)
 const compatibility = ref<{ blockers: string[]; warnings: string[] } | null>(null)
 const usages = ref<Array<{ adventure_id: string; games: Array<{ game_key: string; run_id: string }> }>>([])
 const resources = ref<Array<Record<string, unknown>>>([])
+const readmeMarkdown = ref('')
 const loading = ref(false)
 const busy = ref(false)
 
@@ -58,11 +61,12 @@ async function load() {
   if (!moduleId.value) return
   loading.value = true
   try {
-    const [d, c, u, r] = await Promise.allSettled([
+    const [d, c, u, r, docRes] = await Promise.allSettled([
       modulesFeatureApi.detail(moduleId.value),
       modulesFeatureApi.compatibility(moduleId.value),
       modulesFeatureApi.usages(moduleId.value),
       modulesFeatureApi.listResources(moduleId.value),
+      pluginsApi.docs(moduleId.value).catch(() => pluginsApi.hubReadme(moduleId.value)),
     ])
     if (d.status === 'fulfilled') detail.value = d.value.module || null
     else toast.error(errorMessage(d.reason))
@@ -71,6 +75,12 @@ async function load() {
     }
     if (u.status === 'fulfilled') usages.value = u.value.usages || []
     if (r.status === 'fulfilled') resources.value = r.value.resources || []
+    if (docRes.status === 'fulfilled') {
+      const rec = docRes.value as Record<string, unknown>
+      readmeMarkdown.value = String(rec.markdown || rec.readme || rec.docs || rec.content || '')
+    } else {
+      readmeMarkdown.value = ''
+    }
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -243,6 +253,14 @@ onMounted(load)
           {{ g.game_key }}
         </button>
       </div>
+    </section>
+
+    <section v-if="readmeMarkdown" class="df-glass-panel rounded-2xl p-5 space-y-2.5">
+      <h2 class="df-display text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2">
+        <BookOpen class="h-4 w-4 text-[var(--accent-strong)]" />
+        <span>README</span>
+      </h2>
+      <div class="df-prose text-[13px] max-h-[360px] overflow-y-auto pr-1" v-html="renderMarkdown(readmeMarkdown)" />
     </section>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">

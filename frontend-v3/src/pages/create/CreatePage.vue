@@ -562,15 +562,18 @@ async function loadOptions() {
     const qSeed = String(route.query.seed || '')
     const qWorld = String(route.query.world || route.query.world_id || '')
     const launchTarget = launchTargetFromQuery(route.query as Record<string, unknown>)
-    if (qSeed) { launchMode.value = 'seed'; seedCode.value = qSeed }
+    if (qSeed) { step.value = 1; launchMode.value = 'seed'; seedCode.value = qSeed }
     else if (launchTarget) {
+      step.value = 1
       launchMode.value = 'adventure'
+      lorebookPolicy.value = 'blank'
       await adventureSelection.initializeLaunch(launchTarget, rules.value)
       if (selectedAdventure.value) {
         adventureWorldName.value = String(selectedAdventure.value.title || selectedAdventure.value.name || selectedAdventure.value.adventure_id)
         adventureWorldDesc.value = String(selectedAdventure.value.opening_prompt || selectedAdventure.value.summary || selectedAdventure.value.description || '')
       }
     } else if (qWorld) {
+      step.value = 1
       const matched = worlds.value.find(item => worldIdOf(item) === qWorld)
       if (matched) { launchMode.value = 'template'; selectWorldTemplate(matched) }
     } else if (launchMode.value === 'template' && !selectedWorldId.value && worlds.value.length) {

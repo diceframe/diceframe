@@ -70,9 +70,14 @@ function shortRuleset(target: string): string {
               <p class="text-[11px] font-mono text-[var(--text-muted)] truncate">v{{ item.latest_version || item.version }} · {{ item.author || item.id }}</p>
             </div>
           </div>
-          <span v-if="item.trust_level === 'official' || item.trust_level === 'verified'" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[10.5px] text-[var(--accent-strong)] shrink-0">
-            <ShieldCheck class="h-3 w-3" />{{ item.trust_level }}
-          </span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span v-if="item.installed && item.update_available" class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[10.5px] font-semibold text-[var(--warning)]">
+              v{{ item.installed_version || item.version }} → v{{ item.latest_version }}
+            </span>
+            <span v-else-if="item.trust_level === 'official' || item.trust_level === 'verified'" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[10.5px] text-[var(--accent-strong)]">
+              <ShieldCheck class="h-3 w-3" />{{ item.trust_level }}
+            </span>
+          </div>
         </div>
         <p class="text-xs text-[var(--text-secondary)] line-clamp-3 leading-relaxed">{{ item.description || t('noDescription') }}</p>
         <div class="flex flex-wrap items-center gap-1.5 text-[10.5px]">

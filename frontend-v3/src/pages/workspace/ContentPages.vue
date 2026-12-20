@@ -11,7 +11,7 @@ import AdventureScriptImportModal from '@/features/adventures/AdventureScriptImp
 import AdventureVisualModal from './AdventureVisualModal.vue'
 import RuleVisualModal from './RuleVisualModal.vue'
 import { catalogApi, lorebookApi } from '@/api/endpoints'
-import { errorMessage } from '@/api/client'
+import { errorMessage, invalidateApiCache } from '@/api/client'
 import { downloadResponse } from '@/lib/browser'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -223,8 +223,18 @@ async function handleImportAdventure(e: Event) {
 }
 
 function launchWithAdventure(adv: Record<string, unknown>) {
-  const id = String(adv.id || adv.adventure_id || '')
-  void router.push(id ? { path: '/create', query: { adventure_id: id } } : { path: '/create' })
+  const id = String(adv.adventure_id || adv.id || '').trim()
+  if (!id) { void router.push({ path: '/create' }); return }
+  const sourceKind = String(adv.source_kind || (adv.custom ? 'user' : 'builtin')).trim()
+  const sourceId = String(adv.source_id || '').trim()
+  void router.push({
+    path: '/create',
+    query: {
+      adventure_id: id,
+      source_kind: sourceKind,
+      ...(sourceId ? { source_id: sourceId } : {}),
+    },
+  })
 }
 
 function launchWithWorld(w: WorldSummary) {
@@ -270,7 +280,7 @@ onMounted(load)
       <template v-else-if="props.mode === 'rules'">
         <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
       </template>
-      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
+      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); load()"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
     <!-- Shared Filter Bar -->
