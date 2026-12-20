@@ -689,6 +689,48 @@ def scan_save_metadata(registry: GameRegistry) -> list[dict[str, Any]]:
     return rows
 
 
+_FINALE_ARCHIVE_EXACT = frozenset({
+    "finale/epilogue.md",
+    "finale/recap.md",
+    "finale/gm-notes.md",
+    "finale/source.json",
+    "finale/receipt.json",
+    "finale/manifest.json",
+})
+_FINALE_CHARACTER_RE = re.compile(r"^finale/characters/[a-f0-9]{64}\.json$")
+_SAVE_PORTRAIT_MEMBER_RE = re.compile(r"^portraits/([a-f0-9]{64})\.webp$")
+_MAX_SAVE_FINALE_MEMBER_BYTES = 2 * 1024 * 1024
+_MAX_SAVE_PORTRAIT_MEMBER_BYTES = 3 * 1024 * 1024
+_MAX_SAVE_PORTRAIT_COUNT = 64
+
+
+def _save_member_limit(filename: str) -> int:
+    if filename == "state.json":
+        return game_instance.MAX_SAVE_STATE_BYTES
+    if filename == "chatlog.jsonl":
+        return game_instance.MAX_SAVE_CHATLOG_BYTES
+    if filename in {"scene-image.asset", "map-background.asset"}:
+        return 8 * 1024 * 1024
+    if filename in _FINALE_ARCHIVE_EXACT or _FINALE_CHARACTER_RE.fullmatch(filename):
+        return _MAX_SAVE_FINALE_MEMBER_BYTES
+    if _SAVE_PORTRAIT_MEMBER_RE.fullmatch(filename):
+        return _MAX_SAVE_PORTRAIT_MEMBER_BYTES
+    return 0
+
+
+def _rewrite_imported_portraits(node: Any, id_map: dict[str, str]) -> None:
+    if isinstance(node, dict):
+        if node.get("kind") == "upload":
+            old_id = str(node.get("asset_id") or "")
+            if old_id in id_map:
+                node["asset_id"] = id_map[old_id]
+        for value in node.values():
+            _rewrite_imported_portraits(value, id_map)
+    elif isinstance(node, list):
+        for item in node:
+            _rewrite_imported_portraits(item, id_map)
+
+
 async def import_save_zip(
     registry: GameRegistry,
     payload: bytes,
@@ -697,14 +739,15 @@ async def import_save_zip(
     account_id: str = "web_bot",
     scene_image_importer: Callable[[bytes], dict[str, Any]] | None = None,
     map_background_importer: Callable[[bytes], dict[str, Any]] | None = None,
+    avatar_importer: Callable[[bytes], dict[str, Any]] | None = None,
 ) -> dict:
-    """导入导出的存档 zip（state.json + 可选历史/头图），作为新对局恢复。
+    """导入导出的存档 zip（state.json + 可选历史/头图/头像/终章归档），作为新对局恢复。
 
     自动生成唯一新 game_key，不覆盖现有对局。关键点：
     - state.json 内的 game_key 改写为新值，否则 load 后 instance.game_key 仍是导出方
       原值，register 会把导入实例串到原始对局的内存槽（本机导出再导入即覆盖原对局）。
     - 写盘后立即 load+register，使新对局在 list_games 中可见，不必等重启 recover_all。
-    安全校验：仅接受 state.json / chatlog.jsonl 顶层文件，防路径穿越。
+    安全校验：仅接受白名单成员路径（含只读 finale/ 与 portraits/），防路径穿越。
     返回 game_key 为 list（由路由层用公开 | 分隔符字符串化）。
     """
     if len(payload) > game_instance.MAX_SAVE_PACKAGE_BYTES:
@@ -721,20 +764,24 @@ async def import_save_zip(
             if "state.json" not in names:
                 return {"ok": False, "error": t("engine.persistence.archive_missing_state")}
             # 先信任 ZIP 中央目录做资源预检，再解压成内存，防止高压缩比存档耗尽内存。
-            limits = {
-                "state.json": game_instance.MAX_SAVE_STATE_BYTES,
-                "chatlog.jsonl": game_instance.MAX_SAVE_CHATLOG_BYTES,
-                "scene-image.asset": 8 * 1024 * 1024,
-                "map-background.asset": 8 * 1024 * 1024,
-            }
             unpacked_size = 0
+            portrait_members: list[tuple[str, str]] = []
             for info in infos:
                 if info.flag_bits & 0x1:
                     return {"ok": False, "error": t("engine.persistence.archive_encrypted")}
-                limit = limits.get(info.filename, 0)
+                if "\\" in info.filename or ".." in info.filename or info.filename.startswith("/"):
+                    return {"ok": False, "error": t("engine.persistence.archive_invalid_files")}
+                limit = _save_member_limit(info.filename)
+                if limit <= 0:
+                    return {"ok": False, "error": t("engine.persistence.archive_invalid_files")}
                 if info.file_size > limit:
                     return {"ok": False, "error": t("engine.persistence.member_too_large", filename=info.filename)}
+                portrait_match = _SAVE_PORTRAIT_MEMBER_RE.fullmatch(info.filename)
+                if portrait_match:
+                    portrait_members.append((portrait_match.group(1), info.filename))
                 unpacked_size += info.file_size
+            if len(portrait_members) > _MAX_SAVE_PORTRAIT_COUNT:
+                return {"ok": False, "error": t("engine.persistence.archive_too_large")}
             if unpacked_size > game_instance.MAX_SAVE_UNPACKED_BYTES:
                 return {"ok": False, "error": t("engine.persistence.archive_too_large")}
             state_data = zf.read("state.json")
@@ -744,18 +791,32 @@ async def import_save_zip(
                 return {"ok": False, "error": t("engine.persistence.state_not_json")}
             if not isinstance(state_json, dict) or "game_key" not in state_json:
                 return {"ok": False, "error": t("engine.persistence.state_missing_game_key")}
-            # 仅接受顶层已知文件，防止解压路径穿越/任意写入
-            allowed = {"state.json", "chatlog.jsonl", "scene-image.asset", "map-background.asset"}
-            if any(name for name in names if name not in allowed or "/" in name or "\\" in name or ".." in name):
-                return {"ok": False, "error": t("engine.persistence.archive_invalid_files")}
             chatlog_data = zf.read("chatlog.jsonl") if "chatlog.jsonl" in names else b""
             scene_image_data = zf.read("scene-image.asset") if "scene-image.asset" in names else b""
             map_background_data = zf.read("map-background.asset") if "map-background.asset" in names else b""
+            portrait_blobs = {
+                old_id: zf.read(member_name)
+                for old_id, member_name in portrait_members
+            }
     except zipfile.BadZipFile:
         return {"ok": False, "error": t("engine.persistence.archive_not_zip")}
     except Exception as exc:
         logger.exception("导入存档解析失败")
         return {"ok": False, "error": t("engine.persistence.archive_parse_failed", exc=exc)}
+
+    if portrait_blobs and avatar_importer is not None:
+        remapped: dict[str, str] = {}
+        for old_id, raw_portrait in portrait_blobs.items():
+            if not raw_portrait:
+                continue
+            imported_portrait = avatar_importer(raw_portrait)
+            portrait_ref = imported_portrait.get("portrait") if isinstance(imported_portrait, dict) else None
+            if imported_portrait.get("ok") and isinstance(portrait_ref, dict):
+                new_id = str(portrait_ref.get("asset_id") or "")
+                if new_id:
+                    remapped[old_id] = new_id
+        if remapped:
+            _rewrite_imported_portraits(state_json, remapped)
 
     try:
         container = media.payload_container(state_json)

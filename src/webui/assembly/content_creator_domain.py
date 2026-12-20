@@ -286,6 +286,8 @@ def assemble_content_creator_domain(
         ),
         lorebook=deps.lorebook,
         rebuild_lorebook_index=rebuild_lorebook_index,
+        resolve_avatar_file=lambda asset_id: avatar_file(asset_id),
+        save_avatar_upload=lambda file_data, file_name="": save_avatar_upload(file_data, file_name),
     )
     card_advancement_deps = ruleset_advancement.CardAdvancementDependencies(
         read_cards=lambda: character_cards._read_cards(get_character_card_dependencies()),

@@ -18,13 +18,13 @@ import {
   type HonorsWallResponse,
 } from '@/features/honors/badgeArtwork'
 import { copyToClipboard } from '@/lib/browser'
+import { useHonorsDisplay } from '@/composables/useHonorsDisplay'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
-const SHOW_HONORS_KEY = 'df_v3_show_honors_in_play'
-
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
+const { showHonorsInPlay: showInPlay, setShowHonorsInPlay, syncHonorsDisplay } = useHonorsDisplay()
 
 const loading = ref(false)
 const busy = ref(false)
@@ -37,8 +37,6 @@ const wallSearch = ref('')
 const wallBadgeFilter = ref('')
 const wallPage = ref(1)
 const WALL_LIMIT = 24
-const showInPlay = ref(true)
-try { showInPlay.value = localStorage.getItem(SHOW_HONORS_KEY) !== '0' } catch { /* ignore */ }
 
 const inspecting = ref<HonorsBadgeDefinition | null>(null)
 const cardTilts = ref<Record<string, { rx: number; ry: number; lx: number; ly: number }>>({})
@@ -110,8 +108,7 @@ function categoryLabel(cat: string): string {
   return map[cat] || cat
 }
 function toggleShowInPlay(val: boolean) {
-  showInPlay.value = val
-  try { localStorage.setItem(SHOW_HONORS_KEY, val ? '1' : '0') } catch { /* ignore */ }
+  setShowHonorsInPlay(val)
 }
 
 function onHeroMove(e: PointerEvent) {
@@ -147,7 +144,10 @@ async function load() {
       systemApi.honorsState(),
       systemApi.honorsWall({ page: wallPage.value, limit: WALL_LIMIT, q: wallSearch.value.trim() || undefined, badge: wallBadgeFilter.value || undefined }),
     ])
-    if (st.status === 'fulfilled') stateData.value = st.value as unknown as HonorsStateResponse
+    if (st.status === 'fulfilled') {
+      stateData.value = st.value as unknown as HonorsStateResponse
+      syncHonorsDisplay({ active: stateData.value?.active, catalog: stateData.value?.catalog })
+    }
     if (wall.status === 'fulfilled') wallData.value = wall.value as unknown as HonorsWallResponse
     if (!active.value) tokenEditorOpen.value = true
   } finally { loading.value = false }
@@ -158,6 +158,7 @@ async function activateToken() {
   busy.value = true
   try {
     stateData.value = await systemApi.honorsActivate(honorToken.value.trim()) as unknown as HonorsStateResponse
+    syncHonorsDisplay({ active: stateData.value?.active, catalog: stateData.value?.catalog })
     honorToken.value = ''
     tokenEditorOpen.value = false
     toast.success(t('honorsActivatedToast', { name: stateData.value?.active?.name || '' }))
@@ -169,6 +170,7 @@ async function setFeatured(badgeId: string) {
   busy.value = true
   try {
     stateData.value = await systemApi.honorsFeatured(badgeId) as unknown as HonorsStateResponse
+    syncHonorsDisplay({ active: stateData.value?.active, catalog: stateData.value?.catalog })
     toast.success(t('settingsSaved'))
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
@@ -179,6 +181,7 @@ async function clearCredential() {
   busy.value = true
   try {
     stateData.value = await systemApi.honorsClear() as unknown as HonorsStateResponse
+    syncHonorsDisplay({ active: stateData.value?.active, catalog: stateData.value?.catalog })
     tokenEditorOpen.value = true
     toast.success(t('deleted'))
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }

@@ -97,6 +97,7 @@ class GameRegistry:
         account_id: str = "web_bot",
         scene_image_importer: Callable[[bytes], dict[str, Any]] | None = None,
         map_background_importer: Callable[[bytes], dict[str, Any]] | None = None,
+        avatar_importer: Callable[[bytes], dict[str, Any]] | None = None,
     ) -> dict:
         return await self._persistence().import_save_zip(
             self,
@@ -105,6 +106,7 @@ class GameRegistry:
             account_id=account_id,
             scene_image_importer=scene_image_importer,
             map_background_importer=map_background_importer,
+            avatar_importer=avatar_importer,
         )
 
     async def save_all_active(self) -> None:

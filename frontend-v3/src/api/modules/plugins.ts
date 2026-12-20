@@ -34,7 +34,8 @@ export const pluginsApi = {
   installLocal: (form: FormData) =>
     api<{ ok?: boolean; error?: string }>('/plugins/install', { method: 'POST', body: form }),
   hubDetail: (id: string) => api<Record<string, unknown>>(`/hub/plugins/${encodeURIComponent(id)}`),
-  hubReadme: (id: string) => api<{ ok?: boolean; readme?: string; content?: string }>(`/hub/plugins/${encodeURIComponent(id)}/readme`),
+  hubReadme: (id: string) =>
+    api<{ ok?: boolean; markdown?: string; html?: string; readme?: string; content?: string }>(`/hub/plugins/${encodeURIComponent(id)}/readme`),
   hubRatings: (id: string) => api<Record<string, unknown>>(`/hub/plugins/${encodeURIComponent(id)}/ratings`),
   ratePlugin: (id: string, stars: number, tags: string[] = []) =>
     api<{ ok?: boolean; rating?: Record<string, unknown>; summary?: Record<string, unknown> }>(`/hub/plugins/${encodeURIComponent(id)}/rating`, { method: 'PUT', body: JSON.stringify({ stars, tags }) }),

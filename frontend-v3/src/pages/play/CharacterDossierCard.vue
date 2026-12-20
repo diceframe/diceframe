@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Coins, Footprints, Heart, Maximize2, Pencil, Shield, Star, Zap } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
+import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAttrLabelPref } from '@/composables/useAttrLabelPref'
 import { useAppLocale } from '@/lib/i18n'
@@ -163,7 +164,10 @@ const FACT_ICONS = {
         </span>
       </div>
       <div class="ident-text">
-        <h3 class="df-display">{{ player.character_name }}</h3>
+        <h3 class="df-display inline-flex items-center justify-center gap-1.5">
+          <span>{{ player.character_name }}</span>
+          <HonorBadgePin :size="20" clickable :instance-id="`dossier-${player.user_id}`" />
+        </h3>
         <p v-if="subtitleParts.length">
           <template v-for="(part, idx) in subtitleParts" :key="idx">
             <i v-if="idx > 0">·</i>{{ part }}

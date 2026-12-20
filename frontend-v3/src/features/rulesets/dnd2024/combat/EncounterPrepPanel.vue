@@ -45,7 +45,8 @@ const { t } = useAppLocale()
 const toast = useToastStore()
 
 const selectedPresetId = ref('')
-const useGridCombat = ref(false)
+const useGridCombat = ref(true)
+const mapPrepBusy = ref(false)
 const activeScene = ref<TacticalSceneProjection | null>(null)
 const aiProposal = ref<JsonRecord | null>(null)
 const aiDraft = ref<DraftEnemy[]>([])
@@ -133,7 +134,6 @@ const gridSceneStatus = computed(() => {
 async function loadActiveScene(): Promise<void> {
   if (!props.isGm || !props.gameKey) {
     activeScene.value = null
-    useGridCombat.value = false
     return
   }
   const seq = ++sceneSeq
@@ -141,11 +141,9 @@ async function loadActiveScene(): Promise<void> {
     const res = await rulesetGameplayApi.fetchActiveTacticalScene(props.gameKey)
     if (seq !== sceneSeq) return
     activeScene.value = res?.scene || null
-    if (!gridSceneStatus.value.ready) useGridCombat.value = false
   } catch {
     if (seq === sceneSeq) {
       activeScene.value = null
-      useGridCombat.value = false
     }
   }
 }
@@ -167,6 +165,16 @@ function buildDraftEnemies(proposal: JsonRecord): DraftEnemy[] {
     speed: Number(e.speed || 30),
     position: Number(e.position || 25),
     initiative_modifier: Number(e.initiative_modifier || 0),
+    ...(e.challenge_rating !== undefined && e.challenge_rating !== null && e.challenge_rating !== ''
+      ? { challenge_rating: e.challenge_rating as string | number }
+      : {}),
+    ...(e.cr !== undefined && e.cr !== null && e.cr !== ''
+      ? { cr: e.cr as string | number }
+      : {}),
+    ...(typeof e.monster_ref === 'string' && e.monster_ref.trim()
+      ? { monster_ref: e.monster_ref.trim() }
+      : {}),
+    raw: { ...e },
     attacks: Array.isArray(e.attacks)
       ? (e.attacks as JsonRecord[]).map((a, ai) => ({
           id: String(a.id || `attack-${ai + 1}`),
@@ -196,7 +204,9 @@ function expandDraftEnemies(draft: DraftEnemy[]): JsonRecord[] {
     if (!enemy.selected) continue
     const qty = Math.max(1, Math.floor(Number(enemy.quantity) || 1))
     for (let i = 0; i < qty; i += 1) {
+      const base = enemy.raw ? { ...enemy.raw } : {}
       expanded.push({
+        ...base,
         id: claimId(enemy.id || `enemy-${expanded.length + 1}`),
         name: enemy.name,
         hp: enemy.hp,
@@ -204,6 +214,9 @@ function expandDraftEnemies(draft: DraftEnemy[]): JsonRecord[] {
         speed: enemy.speed,
         position: enemy.position,
         initiative_modifier: enemy.initiative_modifier,
+        ...(enemy.challenge_rating !== undefined ? { challenge_rating: enemy.challenge_rating } : {}),
+        ...(enemy.cr !== undefined ? { cr: enemy.cr } : {}),
+        ...(enemy.monster_ref ? { monster_ref: enemy.monster_ref } : {}),
         attacks: enemy.attacks.map(a => ({ ...a })),
       })
     }
@@ -241,29 +254,40 @@ async function planAiEncounter(): Promise<void> {
   }
 }
 
-function startPreset(): void {
-  if (!selectedPreset.value) return
+async function resolveGridLaunchOptions(): Promise<{ position_mode?: 'grid'; scene_ref?: string }> {
+  if (!useGridCombat.value) return {}
+  if (gridSceneStatus.value.ready) return { position_mode: 'grid' }
+  if (!props.gameKey) return {}
+  mapPrepBusy.value = true
+  try {
+    const prep = await rulesetGameplayApi.prepareEncounterMap(props.gameKey)
+    if (prep?.scene_id) return { scene_ref: prep.scene_id, position_mode: 'grid' }
+  } catch (err) {
+    toast.warning(errorMessage(err))
+  } finally {
+    mapPrepBusy.value = false
+  }
+  return {}
+}
+
+async function startPreset(): Promise<void> {
+  if (!selectedPreset.value || mapPrepBusy.value) return
   const startAct = action('combat.start')
+  const gridOpts = await resolveGridLaunchOptions()
   const payload: JsonRecord = {
     type: 'combat.start',
     encounter_preset_id: selectedPreset.value.id,
     ...(startAct?.encounter_instance_id ? { encounter_instance_id: startAct.encounter_instance_id } : {}),
     enemies: selectedPreset.value.enemies,
     ...(sandboxFlow.value ? { mode: 'sandbox' } : {}),
-    ...(useGridCombat.value && gridSceneStatus.value.ready ? { position_mode: 'grid' } : {}),
+    ...gridOpts,
   }
   emit('submit', payload)
 }
 
 async function confirmWildernessEncounter(): Promise<void> {
-  if (!encounterRequest.value || !narrativeRoster.value.length) return
-  let sceneRef = ''
-  try {
-    const prep = await rulesetGameplayApi.prepareEncounterMap(props.gameKey)
-    sceneRef = prep.scene_id || ''
-  } catch (err) {
-    toast.warning(errorMessage(err))
-  }
+  if (!encounterRequest.value || !narrativeRoster.value.length || mapPrepBusy.value) return
+  const gridOpts = await resolveGridLaunchOptions()
   const payload: JsonRecord = {
     type: 'combat.start',
     mode: 'sandbox',
@@ -271,25 +295,22 @@ async function confirmWildernessEncounter(): Promise<void> {
     ...(encounterRequest.value.encounter_instance_id
       ? { encounter_instance_id: encounterRequest.value.encounter_instance_id }
       : {}),
-  }
-  if (sceneRef) {
-    payload.scene_ref = sceneRef
-    payload.position_mode = 'grid'
-  } else if (useGridCombat.value && gridSceneStatus.value.ready) {
-    payload.position_mode = 'grid'
+    ...gridOpts,
   }
   emit('submit', payload)
 }
 
-function confirmAiEncounter(): void {
+async function confirmAiEncounter(): Promise<void> {
+  if (mapPrepBusy.value) return
   const enemies = expandDraftEnemies(aiDraft.value)
   if (!enemies.length) return
+  const gridOpts = await resolveGridLaunchOptions()
   emit('submit', {
     type: 'combat.start',
     mode: 'sandbox',
     temporary_encounter: true,
     enemies,
-    ...(useGridCombat.value && gridSceneStatus.value.ready ? { position_mode: 'grid' } : {}),
+    ...gridOpts,
   })
   aiProposal.value = null
   aiDraft.value = []
@@ -367,10 +388,10 @@ function toggleReady(): void {
           <template v-if="gridSceneStatus.ready">
             {{ t('encounterGridReady', { name: gridSceneStatus.name, cols: gridSceneStatus.cols, rows: gridSceneStatus.rows, tokens: gridSceneStatus.boundTokens }) }}
           </template>
-          <template v-else>{{ t('encounterGridMissing') }}</template>
+          <template v-else>{{ t('encounterGridAutoPrepare') }}</template>
         </p>
       </div>
-      <DfSwitch v-model="useGridCombat" :disabled="!gridSceneStatus.ready || busy" />
+      <DfSwitch v-model="useGridCombat" :disabled="busy || mapPrepBusy" />
     </section>
 
     <!-- Preset Encounter Picker -->
@@ -385,7 +406,7 @@ function toggleReady(): void {
             {{ preset.name || preset.id }}{{ preset.difficulty ? ` · ${localizeCombatTerm(preset.difficulty, t)}` : '' }}
           </option>
         </select>
-        <DfButton size="sm" variant="primary" :disabled="busy || !selectedPreset" :loading="busy" @click="startPreset">
+        <DfButton size="sm" variant="primary" :disabled="busy || mapPrepBusy || !selectedPreset" :loading="busy || mapPrepBusy" @click="startPreset">
           <Play class="h-3.5 w-3.5" />
           <span>{{ t('combatStartPreset') }}</span>
         </DfButton>
@@ -418,7 +439,7 @@ function toggleReady(): void {
             <Sparkles class="h-3.5 w-3.5" />
             <span>{{ t('encounterAiRegenerate') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="primary" :disabled="busy || !aiSummary.length" :loading="busy" @click="confirmAiEncounter">
+          <DfButton size="xs" variant="primary" :disabled="busy || mapPrepBusy || !aiSummary.length" :loading="busy || mapPrepBusy" @click="confirmAiEncounter">
             <Swords class="h-3.5 w-3.5" />
             <span>{{ t('combatStartAiEncounter') }}</span>
           </DfButton>

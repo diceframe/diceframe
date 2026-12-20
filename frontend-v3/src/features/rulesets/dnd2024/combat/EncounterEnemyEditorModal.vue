@@ -22,6 +22,10 @@ export interface DraftEnemy {
   speed: number
   position: number
   initiative_modifier: number
+  challenge_rating?: string | number
+  cr?: string | number
+  monster_ref?: string
+  raw?: Record<string, unknown>
   attacks: DraftEnemyAttack[]
   selected: boolean
   quantity: number
@@ -45,6 +49,7 @@ const expandedIds = ref<string[]>([])
 function cloneDraft(source: DraftEnemy[]): DraftEnemy[] {
   return source.map(e => ({
     ...e,
+    ...(e.raw ? { raw: { ...e.raw } } : {}),
     attacks: (e.attacks || []).map(a => ({ ...a })),
   }))
 }

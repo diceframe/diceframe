@@ -232,14 +232,23 @@ async function openHubDetail(item: MarketplaceItem) {
       pluginsApi.hubReadme(item.id),
       pluginsApi.hubRatings(item.id),
     ])
-    const detailData = detail.status === 'fulfilled' ? detail.value : {}
-    const readmeText = readme.status === 'fulfilled' ? (readme.value.readme || readme.value.content || '') : ''
+    const detailData = detail.status === 'fulfilled' ? { ...detail.value } : {}
+    // Hub detail returns `readme` as a metadata object ({ available, status, ... }); never let it overwrite markdown text.
+    if (detailData.readme && typeof detailData.readme !== 'string') delete detailData.readme
+    const readmeVal = readme.status === 'fulfilled' ? readme.value : null
+    const readmeText = typeof readmeVal?.markdown === 'string' && readmeVal.markdown.trim()
+      ? readmeVal.markdown
+      : typeof readmeVal?.readme === 'string' && readmeVal.readme.trim()
+        ? readmeVal.readme
+        : typeof readmeVal?.content === 'string' && readmeVal.content.trim()
+          ? readmeVal.content
+          : ''
     const ratingsData = ratings.status === 'fulfilled' ? ratings.value : {}
     const ownRatingRaw = (ratingsData.own_rating as Record<string, unknown> | undefined)?.stars ?? ratingsData.user_rating ?? detailData.own_rating ?? null
     hubDetailModal.value = {
       ...(item as unknown as HubDetailPayload),
       ...(detailData as Partial<HubDetailPayload>),
-      ...(readmeText ? { readme: readmeText } : {}),
+      readme: readmeText || (typeof item.description === 'string' ? item.description : ''),
       own_rating: ownRatingRaw === null || ownRatingRaw === undefined ? null : Number(ownRatingRaw),
       rating_summary: (ratingsData.summary || ratingsData.rating_summary || detailData.rating_summary) as HubDetailPayload['rating_summary'],
     }

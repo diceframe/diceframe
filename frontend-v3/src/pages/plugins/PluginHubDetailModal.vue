@@ -75,9 +75,15 @@ const repoUrl = computed(() => {
   return /^https?:\/\//i.test(raw) ? raw : ''
 })
 
-const renderedReadme = computed(() =>
-  renderMarkdown(String(props.item?.readme || props.item?.description || t('noDescription'))),
-)
+const renderedReadme = computed(() => {
+  const raw = props.item?.readme
+  const text = typeof raw === 'string' && raw.trim()
+    ? raw
+    : typeof props.item?.description === 'string' && props.item.description.trim()
+      ? props.item.description
+      : t('noDescription')
+  return renderMarkdown(text)
+})
 
 const ratingAvg = computed(() => {
   const val = props.item?.rating_summary?.average ?? props.item?.stats?.rating_average ?? 0

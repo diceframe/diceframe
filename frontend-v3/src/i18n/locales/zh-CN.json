@@ -5765,5 +5765,9 @@
   "createSeatCommitAuthoritative": "生成权威规则角色",
   "pluginThemeV2Incompatible": "该主题仅适配旧版 V2 界面，无法在新版 V3 中启用。",
   "pluginThemeV2OnlyBadge": "仅旧版 V2",
-  "pluginThemeV2IncompatibleHint": "新版 V3 界面已不再加载旧版 V2 插件主题，请等待作者更新至 V3 主题格式（target_ui: \"v3\" 或 schema_version: 4）。"
+  "pluginThemeV2IncompatibleHint": "新版 V3 界面已不再加载旧版 V2 插件主题，请等待作者更新至 V3 主题格式（target_ui: \"v3\" 或 schema_version: 4）。",
+  "encounterGridAutoPrepare": "当前房间暂无激活方格战棋图；开启后将在开战时自动准备 2D 网格战术图。",
+  "seatRotateConfirmTitle": "重新生成接管链接？",
+  "seatRotateConfirmBody": "该席位此前已签发过接管链接。重新生成会使旧链接立即失效，正在使用旧链接的设备需要重新打开新链接。确认继续吗？",
+  "seatRotateConfirmAction": "重新生成并复制"
 }
