@@ -289,19 +289,19 @@ def list_character_cards(
 
 
 def is_shareable_card(card: dict[str, Any]) -> bool:
-    """A card anyone at a table may see: content shipped by an installed plugin.
+    """A card anyone at a table may see: plugin-shipped cards or cards explicitly
+    marked ``owner_scope == "shared"`` by the host.
 
-    The library cannot tell a card the owner curated from a character saved
-    automatically when someone joined some game (neither records a game, a
-    session or an author), so every other card is owner-only.
+    Private owner cards (empty ``owner_scope``) and player-passport cards remain
+    hidden from non-owners unless explicitly shared by the host.
     """
-    return is_plugin_card(card)
+    return is_plugin_card(card) or str(card.get("owner_scope") or "").strip() == "shared"
 
 
 def list_shareable_character_cards(
     dependencies: CharacterCardDependencies,
 ) -> dict[str, Any]:
-    """The library as a non-owner at a table may see it (plugin cards only)."""
+    """The library as a non-owner at a table may see it (plugin & host-shared cards)."""
     listed = list_character_cards(dependencies)
     cards = [card for card in listed["cards"] if is_shareable_card(card)]
     return {"cards": cards, "total": len(cards)}
@@ -503,6 +503,20 @@ def update_character_card(
             dependencies.is_ruleset_card is not None
             and dependencies.is_ruleset_card(old)
         ):
+            # Allow the local host (expected_owner_scope is None) to toggle table
+            # sharing metadata (owner_scope in {"", "shared"}) on professional cards
+            # without bypassing authoritative ruleset validation for mechanical fields.
+            if (
+                expected_owner_scope is None
+                and set(patch.keys()) == {"owner_scope"}
+                and str(patch.get("owner_scope") or "").strip() in {"", "shared"}
+            ):
+                updated = {**old, "owner_scope": str(patch.get("owner_scope") or "").strip()}
+                updated["schema_version"] = 2
+                updated["id"] = card_id
+                cards[idx] = updated
+                _write_cards(dependencies, cards)
+                return {"ok": True, "card": updated}
             return {
                 "ok": False,
                 "error_code": "RULESET_CHARACTER_OPERATION_REQUIRED",

@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
   Sparkles,
   Trash2,
   Upload,
@@ -79,6 +80,28 @@ const gameKey = computed(() => String(route.query.game || getCurrentGameKey() ||
 
 function cardId(c: CharacterCard): string {
   return String(c.card_id || c.id || '')
+}
+
+function isPluginCard(c: CharacterCard): boolean {
+  return Boolean((c as unknown as Record<string, unknown>).source_plugin)
+}
+
+function isCardShared(c: CharacterCard): boolean {
+  const rec = c as unknown as Record<string, unknown>
+  return Boolean(rec.source_plugin || rec.owner_scope === 'shared')
+}
+
+async function toggleCardShared(c: CharacterCard) {
+  const id = cardId(c)
+  if (!id || isPluginCard(c)) return
+  const nextScope = isCardShared(c) ? '' : 'shared'
+  try {
+    await charactersApi.updateCard(id, { owner_scope: nextScope })
+    toast.success(nextScope === 'shared' ? t('cardSharedEnabledToast') : t('cardSharedDisabledToast'))
+    await loadAll()
+  } catch (err) {
+    toast.error(errorMessage(err))
+  }
 }
 
 function cardTopStats(c: CharacterCard): Array<{ label: string; value: number }> {
@@ -408,6 +431,9 @@ onBeforeUnmount(() => {
                   {{ t('cardNsfwBadge') }}
                 </span>
                 <span v-if="c.card_preview?.level || c.level" class="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold">Lv.{{ c.card_preview?.level || c.level }}</span>
+                <span v-if="isCardShared(c)" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--success)]/15 border border-[var(--success)]/40 text-[var(--success)] font-semibold">
+                  {{ t('cardSharedBadge') }}
+                </span>
                 <span v-if="c.rule_id" class="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] truncate max-w-[140px]">
                   {{ resolveRuleTitleById(c.rule_id, rules, locale) }}
                 </span>
@@ -426,7 +452,16 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="!batchMode" class="flex items-center gap-1.5 shrink-0" :class="viewMode === 'grid' ? 'pt-3 border-t border-[var(--border-subtle)] justify-end' : ''">
+          <div v-if="!batchMode" class="flex flex-wrap items-center gap-1.5 shrink-0" :class="viewMode === 'grid' ? 'pt-3 border-t border-[var(--border-subtle)] justify-end' : ''">
+            <DfButton
+              v-if="!isPluginCard(c)"
+              size="xs"
+              :variant="isCardShared(c) ? 'accent-soft' : 'outline'"
+              :title="isCardShared(c) ? t('cardShareToggleOff') : t('cardShareToggleOn')"
+              @click="toggleCardShared(c)"
+            >
+              <Share2 class="h-3 w-3" /><span>{{ isCardShared(c) ? t('cardSharePublic') : t('cardSharePrivate') }}</span>
+            </DfButton>
             <DfButton size="xs" @click="openEdit(c)"><Edit3 class="h-3 w-3" /><span>{{ t('edit') }}</span></DfButton>
             <DfButton size="xs" variant="outline" @click="exportCard(c)"><Download class="h-3 w-3" /><span>{{ t('export') }}</span></DfButton>
             <DfButton size="xs" variant="danger" @click="deleteCard(c)"><Trash2 class="h-3 w-3" /><span>{{ t('delete') }}</span></DfButton>

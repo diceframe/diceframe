@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, BookmarkPlus, KeyRound, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, BookmarkPlus, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -45,7 +46,6 @@ const peerSession = usePeerSessionStore()
 
 const gameKey = ref(String(route.query.game || ''))
 const seatToken = ref(String(route.query.seat || route.query.token || ''))
-const showManualSeatInput = ref(false)
 const roomPassword = ref('')
 const needRoomPassword = ref(false)
 const returningUserId = ref('')
@@ -81,6 +81,9 @@ const isExternalShareGuest = computed(() =>
   && (route.query.share === '1' || route.query.share === 'true' || route.query.share === 'yes' || isPeerJoin.value),
 )
 const allCards = computed<CharacterCard[]>(() => [...localVaultCards.value, ...serverCards.value])
+const returningSeat = computed<PlayerSeat | null>(() =>
+  returningUserId.value ? (party.value.find(p => p.user_id === returningUserId.value) || null) : null,
+)
 const ruleId = computed(() => String(game.value?.rule_id || ''))
 const ruleDisplayName = computed(() => String(game.value?.rule_name || game.value?.rule_id || ''))
 const canJoin = computed(() =>
@@ -225,7 +228,6 @@ async function joinTable() {
       } catch (claimErr) {
         seatToken.value = ''
         storeSeatToken(key, '')
-        showManualSeatInput.value = true
         throw claimErr
       }
     } else {
@@ -254,6 +256,27 @@ async function joinTable() {
     toast.success(t('enterGame'))
     void router.push({ name: 'play', query: playRouteQuery(key, userId || undefined) })
   } catch (err) { errMsg.value = errorMessage(err) } finally { joining.value = false }
+}
+
+function extractSeatTokenInput(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    const queryPart = trimmed.includes('?') ? trimmed.slice(trimmed.indexOf('?') + 1) : ''
+    if (queryPart) {
+      const params = new URLSearchParams(queryPart.split('#')[0])
+      const found = params.get('seat') || params.get('token')
+      if (found && found.trim()) return found.trim()
+    }
+  } catch { /* fallback to raw token */ }
+  return trimmed
+}
+
+async function handleClaimSeatFromSidebar(raw: string) {
+  const extracted = extractSeatTokenInput(raw)
+  if (!extracted) return
+  seatToken.value = extracted
+  await joinTable()
 }
 
 function onRoomTokenRejected(event: Event) {
@@ -360,9 +383,34 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-if="returningUserId && !needRoomPassword" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="font-medium text-[var(--accent-strong)]">{{ t('joinReturningBanner') }}</span>
-              <DfButton size="xs" variant="primary" @click="reenterTable"><span>{{ t('joinReenterNow') }}</span><ArrowRight class="h-3.5 w-3.5" /></DfButton>
+            <div
+              v-if="returningUserId && !needRoomPassword"
+              class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/45 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+              data-testid="join-returning-card"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <PortraitImage
+                  v-if="returningSeat"
+                  :portrait="returningSeat.character_sheet?.portrait"
+                  :rule-id="ruleId"
+                  :seed="returningSeat.user_id"
+                  :name="returningSeat.character_name"
+                  :size="42"
+                  class="shrink-0"
+                />
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-[var(--accent-strong)]">{{ t('joinReturningBanner') }}</div>
+                  <div v-if="returningSeat" class="text-xs text-[var(--text-primary)] truncate mt-0.5">
+                    <strong>{{ returningSeat.character_name }}</strong>
+                    <span class="text-[var(--text-muted)] ml-1.5">
+                      {{ [returningSeat.character_sheet?.race, returningSeat.character_sheet?.class, `Lv.${returningSeat.character_sheet?.level || 1}`].filter(Boolean).join(' · ') }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <DfButton size="sm" variant="primary" @click="reenterTable">
+                <span>{{ t('joinReenterNow') }}</span><ArrowRight class="h-3.5 w-3.5" />
+              </DfButton>
             </div>
 
             <div v-if="needRoomPassword" class="rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)]/70 p-5 space-y-3.5">
@@ -384,17 +432,6 @@ onBeforeUnmount(() => {
                 </select>
               </div>
 
-              <div class="flex flex-wrap items-center gap-2">
-                <DfButton size="xs" variant="outline" @click="saveDraftToVault"><BookmarkPlus class="h-3.5 w-3.5" /><span>{{ t('saveDraftToLocalVault') }}</span></DfButton>
-              </div>
-
-              <details class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-3 text-xs">
-                <summary class="cursor-pointer font-semibold text-[var(--text-secondary)] select-none">{{ t('localCardVaultTitle', { count: localVaultCards.length }) }}</summary>
-                <div class="mt-3">
-                  <LocalCardVaultPanel ref="vaultPanelRef" compact @vault-changed="refreshLocalVaultList" @passport-changed="gameKey.trim() && loadGameCards(gameKey.trim())" />
-                </div>
-              </details>
-
               <div v-if="ruleBuilder.supported && ruleBuilder.quickPresets.length && !selectedCardId" class="rounded-xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/30 p-3.5 space-y-2">
                 <span class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5"><Sparkles class="h-3.5 w-3.5" />{{ t('joinQuickBuildMode') }}</span>
                 <div class="flex flex-wrap gap-1.5">
@@ -406,23 +443,34 @@ onBeforeUnmount(() => {
 
               <CharacterSheetForm v-model="draft" mode="join" :rule-id="ruleId" :rule-attributes="ruleAttributes" :attribute-budget="attributeBudget" />
 
-              <div class="pt-1 space-y-2">
-                <button type="button" class="text-xs text-[var(--text-muted)] hover:text-[var(--accent-strong)] inline-flex items-center gap-1 cursor-pointer" @click="showManualSeatInput = !showManualSeatInput">
-                  <KeyRound class="h-3.5 w-3.5" /><span>{{ t('joinManualSeatToken') }}</span>
-                </button>
-                <DfInput v-if="showManualSeatInput" v-model="seatToken" :placeholder="t('seatTokenLabel')" />
-              </div>
-
               <p v-if="errMsg" class="rounded-lg bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">{{ errMsg }}</p>
 
               <DfButton variant="primary" size="lg" class="w-full" :loading="joining" :disabled="!canJoin" @click="joinTable">
                 <span>{{ t('enterGame') }}</span><ArrowRight class="h-4 w-4" />
               </DfButton>
+
+              <details class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/35 p-3 text-xs">
+                <summary class="cursor-pointer font-medium text-[var(--text-muted)] hover:text-[var(--text-secondary)] select-none">
+                  {{ t('localCardVaultTitle', { count: localVaultCards.length }) }}
+                </summary>
+                <div class="mt-3 space-y-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <DfButton size="xs" variant="outline" @click="saveDraftToVault"><BookmarkPlus class="h-3.5 w-3.5" /><span>{{ t('saveDraftToLocalVault') }}</span></DfButton>
+                  </div>
+                  <LocalCardVaultPanel ref="vaultPanelRef" compact @vault-changed="refreshLocalVaultList" @passport-changed="gameKey.trim() && loadGameCards(gameKey.trim())" />
+                </div>
+              </details>
             </div>
           </template>
         </div>
 
-        <JoinPartySidebar :party="party" :rule-id="ruleId" :rule-display-name="ruleDisplayName" />
+        <JoinPartySidebar
+          :party="party"
+          :rule-id="ruleId"
+          :rule-display-name="ruleDisplayName"
+          :busy="joining"
+          @claim-seat="handleClaimSeatFromSidebar"
+        />
       </div>
     </div>
 
