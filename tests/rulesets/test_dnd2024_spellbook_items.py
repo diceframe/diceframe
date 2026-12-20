@@ -380,8 +380,14 @@ def test_ritual_adept_offers_an_unprepared_ritual_from_the_book() -> None:
         for spell in action.get("spells") or []
     ]
     ritual = [spell for spell in offered if spell.get("ritual")]
-    assert [spell["spell_ref"] for spell in ritual] == ["spell:detect_magic"]
-    assert ritual[0]["available_slot_levels"] == [0]
+    detect = [spell for spell in ritual if spell["spell_ref"] == "spell:detect_magic"]
+    assert len(detect) == 1
+    assert detect[0]["available_slot_levels"] == [0]
+    # 已准备的仪式法术（这里书里同时准备了 find_familiar）也算仪式：
+    # 它能按仪式放（不花槽），也保留正常的法术位路线。
+    familiar = [spell for spell in offered if spell["spell_ref"] == "spell:find_familiar"]
+    assert len(familiar) == 1 and familiar[0]["ritual"] is True
+    assert set(familiar[0]["available_slot_levels"]) >= {0, 1}
 
 
 def test_a_ritual_cast_spends_no_spell_slot() -> None:

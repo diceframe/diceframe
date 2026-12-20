@@ -54,6 +54,18 @@ def minutes_for_narrative(spell: dict[str, Any] | None) -> int | None:
     return rounds_to_minutes_ceil(resolved.total_rounds) if resolved.total_rounds else None
 
 
+def narrative_is_permanent(spell: dict[str, Any] | None) -> bool:
+    """Whether this spell's own duration ends by an event, not by a clock.
+
+    ``Until dispelled`` is a real duration with no deadline: callers stamp no
+    ``expires_at_minute`` instead of treating it as a missing length.
+    """
+
+    if not isinstance(spell, dict):
+        return False
+    return spell_duration.base({}, spell).permanent
+
+
 def needs_deadline(effect: dict[str, Any] | None) -> bool:
     """Whether an effect declaration leaves a state that must end on a clock."""
 
@@ -210,6 +222,7 @@ __all__ = [
     "minutes_for_effect",
     "minutes_for_narrative",
     "minutes_from_code",
+    "narrative_is_permanent",
     "needs_deadline",
     "stamp_field_expiry",
 ]

@@ -28,6 +28,10 @@ _COIN_AMOUNT_RE = re.compile(
     r"|\b\d+\s*(?:copper|silver|electrum|gold|platinum)\s+pieces?\b"
 )
 _SEPARATOR_RE = re.compile(r"[^a-z0-9]+")
+#: The material text says the material is used up.  An explicit verb, not a
+#: flag: upstream ``material_consumed`` marks Identify's 100 GP pearl as
+#: consumed even though the 2024 text only requires it to be at hand.
+_CONSUME_RE = re.compile(r"\bconsum(?:e|es|ed)\b", re.IGNORECASE)
 
 
 def has_material_cost(text: object) -> bool:
@@ -35,6 +39,12 @@ def has_material_cost(text: object) -> bool:
 
     lowered = str(text or "").lower()
     return "worth" in lowered or bool(_COIN_AMOUNT_RE.search(lowered))
+
+
+def consumes_material(text: object) -> bool:
+    """Whether the material text itself says the material is consumed."""
+
+    return bool(_CONSUME_RE.search(str(text or "")))
 
 
 def _row_key(value: object) -> str:
@@ -79,17 +89,25 @@ def main() -> None:
         matched += 1
         # 上游 `material_specified` 是材料描述文本，价格写在文本里
         # （"a diamond worth 300+ GP"）。结构化的 `material_cost` 目前全是 None，
-        # 所以只能从文本里认价格。
-        spell["material_cost_specified"] = has_material_cost(row.get("material_specified"))
-        spell["material_consumed"] = bool(row.get("material_consumed"))
+        # 所以只能从文本里认价格。是否被消耗同样以文本为准：上游布尔把
+        # Identify 的 100 GP 珍珠也标成 consumed，而 2024 原文只是"要有"。
+        text = str(row.get("material_specified") or "").strip()
+        spell["material_cost_specified"] = has_material_cost(text)
+        spell["material_consumed"] = consumes_material(text)
+        if text:
+            spell["material_text"] = text
+        else:
+            spell.pop("material_text", None)
     CATALOG.write_text(
         json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     costly = sum(1 for s in spells if s.get("material_cost_specified"))
     consumed = sum(1 for s in spells if s.get("material_consumed"))
+    with_text = sum(1 for s in spells if s.get("material_text"))
     print(
         f"{len(spells)} spells, {matched} matched upstream, "
-        f"{costly} with a specified material cost, {consumed} consuming it"
+        f"{costly} with a specified material cost, {consumed} consuming it, "
+        f"{with_text} with material text"
     )
 
 

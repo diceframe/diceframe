@@ -54,6 +54,20 @@ class Duration:
             return self.minutes * ROUNDS_PER_MINUTE
         return self.rounds
 
+    @property
+    def permanent(self) -> bool:
+        """Whether an event -- not a clock -- ends this duration.
+
+        ``Until dispelled`` / ``Until dispelled or triggered`` / ``Until
+        destroyed`` are lengths in the rules' eyes: they last until something
+        ends them.  They must never be stored as 24 hours or collapsed into
+        "no length we know of" -- callers that stamp deadlines read this flag
+        and leave the deadline open instead.
+        """
+
+        text = self.raw.strip().lower().replace("_", " ")
+        return text.startswith("until ") or "dispelled" in text
+
     def as_condition_text(self) -> str:
         """How this condition ends -- which is not always how long it lasts.
 

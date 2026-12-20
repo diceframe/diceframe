@@ -69,7 +69,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p121:dancing_lights",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of phosphorus"
     },
     {
       "id": "druidcraft",
@@ -196,7 +197,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p144:light",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a firefly or phosphorescent moss"
     },
     {
       "id": "mage_hand",
@@ -244,7 +246,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p148:mending",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "two lodestones"
     },
     {
       "id": "message",
@@ -267,7 +270,8 @@
       "duration": "1 round",
       "source_ref": "srd-5.2.1:p148:message",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a copper wire"
     },
     {
       "id": "minor_illusion",
@@ -290,7 +294,8 @@
       "duration": "1 minute",
       "source_ref": "srd-5.2.1:p149:minor_illusion",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of fleece"
     },
     {
       "id": "poison_spray",
@@ -439,7 +444,8 @@
       "duration": "1 minute",
       "source_ref": "srd-5.2.1:p162:shillelagh",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "mistletoe"
     },
     {
       "id": "shocking_grasp",
@@ -564,7 +570,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p171:true_strike",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a weapon with which you have proficiency and that is worth 1+ CP"
     },
     {
       "id": "vicious_mockery",
@@ -605,7 +612,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p107:alarm",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bell and silver wire"
     },
     {
       "id": "animal_friendship",
@@ -628,7 +636,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p107:animal_friendship",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a morsel of food"
     },
     {
       "id": "bane",
@@ -651,7 +660,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p112:bane",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of blood"
     },
     {
       "id": "bless",
@@ -673,7 +683,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p113:bless",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a Holy Symbol worth 5+ GP"
     },
     {
       "id": "burning_hands",
@@ -740,7 +751,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p115:chromatic_orb",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a diamond worth 50+ GP"
     },
     {
       "id": "color_spray",
@@ -763,7 +775,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p116:color_spray",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of colorful sand"
     },
     {
       "id": "command",
@@ -808,7 +821,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p117:comprehend_languages",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of soot and salt"
     },
     {
       "id": "create_or_destroy_water",
@@ -830,7 +844,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p121:create_or_destroy_water",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a mix of water and sand"
     },
     {
       "id": "cure_wounds",
@@ -926,7 +941,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p123:detect_poison_and_disease",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a yew leaf"
     },
     {
       "id": "disguise_self",
@@ -1110,7 +1126,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p129:false_life",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of alcohol"
     },
     {
       "id": "feather_fall",
@@ -1132,7 +1149,8 @@
       "duration": "1 minute",
       "source_ref": "srd-5.2.1:p130:feather_fall",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a small feather or piece of down"
     },
     {
       "id": "find_familiar",
@@ -1153,7 +1171,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p130:find_familiar",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "burning incense worth 10+ GP, which the spell consumes"
     },
     {
       "id": "floating_disk",
@@ -1174,7 +1193,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p133:floating_disk",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of mercury"
     },
     {
       "id": "fog_cloud",
@@ -1219,7 +1239,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p137:goodberry",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a sprig of mistletoe"
     },
     {
       "id": "grease",
@@ -1241,7 +1262,8 @@
       "duration": "1 minute",
       "source_ref": "srd-5.2.1:p137:grease",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of pork rind or butter"
     },
     {
       "id": "guiding_bolt",
@@ -1344,7 +1366,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p140:hex",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "the petrified eye of a newt"
     },
     {
       "id": "hideous_laughter",
@@ -1367,7 +1390,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p140:hideous_laughter",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a tart and a feather"
     },
     {
       "id": "hunter_s_mark",
@@ -1408,7 +1432,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p141:ice_knife",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of water or a piece of ice"
     },
     {
       "id": "identify",
@@ -1430,7 +1455,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p142:identify",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a pearl worth 100+ GP"
     },
     {
       "id": "illusory_script",
@@ -1452,7 +1478,8 @@
       "duration": "10 days",
       "source_ref": "srd-5.2.1:p142:illusory_script",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "ink worth 10+ GP, which the spell consumes"
     },
     {
       "id": "inflict_wounds",
@@ -1520,7 +1547,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p145:longstrider",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of dirt"
     },
     {
       "id": "mage_armor",
@@ -1542,7 +1570,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p145:mage_armor",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a piece of cured leather"
     },
     {
       "id": "magic_missile",
@@ -1588,7 +1617,8 @@
       "duration": "Concentration up to 10 minutes",
       "source_ref": "srd-5.2.1:p157:protection_from_evil_and_good",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a flask of Holy Water worth 25+ GP, which the spell consumes"
     },
     {
       "id": "purify_food_and_drink",
@@ -1652,7 +1682,8 @@
       "duration": "1 minute",
       "source_ref": "srd-5.2.1:p159:sanctuary",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a shard of glass from a mirror"
     },
     {
       "id": "searing_smite",
@@ -1714,7 +1745,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p162:shield_of_faith",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a prayer scroll"
     },
     {
       "id": "silent_image",
@@ -1737,7 +1769,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p162:silent_image",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of fleece"
     },
     {
       "id": "sleep",
@@ -1760,7 +1793,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p163:sleep",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of sand or rose petals"
     },
     {
       "id": "speak_with_animals",
@@ -1829,7 +1863,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p171:unseen_servant",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of string and of wood"
     },
     {
       "id": "acid_arrow",
@@ -1850,7 +1885,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p107:acid_arrow",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "powdered rhubarb leaf"
     },
     {
       "id": "aid",
@@ -1875,7 +1911,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p107:aid",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a strip of white cloth"
     },
     {
       "id": "alter_self",
@@ -1919,7 +1956,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p108:animal_messenger",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a morsel of food"
     },
     {
       "id": "arcane_lock",
@@ -1940,7 +1978,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p110:arcane_lock",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "gold dust worth 25+ GP, which the spell consumes"
     },
     {
       "id": "arcanist_s_magic_aura",
@@ -1961,7 +2000,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p110:arcanist_s_magic_aura",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a small square of silk"
     },
     {
       "id": "augury",
@@ -1984,7 +2024,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p111:augury",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "specially marked sticks, bones, cards, or other divinatory tokens worth 25+ GP"
     },
     {
       "id": "barkskin",
@@ -2006,7 +2047,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p112:barkskin",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a handful of bark"
     },
     {
       "id": "blindness_deafness",
@@ -2092,7 +2134,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p119:continual_flame",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "ruby dust worth 50+ GP, which the spell consumes"
     },
     {
       "id": "darkness",
@@ -2114,7 +2157,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p122:darkness",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "bat fur and a piece of coal"
     },
     {
       "id": "darkvision",
@@ -2138,7 +2182,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p122:darkvision",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a dried carrot"
     },
     {
       "id": "detect_thoughts",
@@ -2161,7 +2206,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p123:detect_thoughts",
       "material_cost_specified": true,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "1 Copper Piece"
     },
     {
       "id": "dragon_s_breath",
@@ -2183,7 +2229,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p126:dragon_s_breath",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a hot pepper"
     },
     {
       "id": "enhance_ability",
@@ -2209,7 +2256,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p127:enhance_ability",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "fur or a feather"
     },
     {
       "id": "enlarge_reduce",
@@ -2233,7 +2281,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p127:enlarge_reduce",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of powdered iron"
     },
     {
       "id": "enthrall",
@@ -2318,7 +2367,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p132:flame_blade",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a sumac leaf"
     },
     {
       "id": "flaming_sphere",
@@ -2341,7 +2391,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p132:flaming_sphere",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a ball of wax"
     },
     {
       "id": "gentle_repose",
@@ -2364,7 +2415,8 @@
       "duration": "10 days",
       "source_ref": "srd-5.2.1:p135:gentle_repose",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "2 Copper Pieces, which the spell consumes"
     },
     {
       "id": "gust_of_wind",
@@ -2388,7 +2440,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p138:gust_of_wind",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a legume seed"
     },
     {
       "id": "heat_metal",
@@ -2410,7 +2463,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p139:heat_metal",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a piece of iron and a flame"
     },
     {
       "id": "hold_person",
@@ -2436,7 +2490,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p141:hold_person",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a straight piece of iron"
     },
     {
       "id": "invisibility",
@@ -2460,7 +2515,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p143:invisibility",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "an eyelash in gum arabic"
     },
     {
       "id": "knock",
@@ -2527,7 +2583,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p144:levitate",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a metal spring"
     },
     {
       "id": "locate_animals_or_plants",
@@ -2550,7 +2607,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p144:locate_animals_or_plants",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "fur from a bloodhound"
     },
     {
       "id": "locate_object",
@@ -2576,7 +2634,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p145:locate_object",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a forked twig"
     },
     {
       "id": "magic_mouth",
@@ -2598,7 +2657,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p146:magic_mouth",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "jade dust worth 10+ GP, which the spell consumes"
     },
     {
       "id": "magic_weapon",
@@ -2707,7 +2767,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p150:moonbeam",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a moonseed leaf"
     },
     {
       "id": "pass_without_trace",
@@ -2729,7 +2790,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p151:pass_without_trace",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "ashes from burned mistletoe"
     },
     {
       "id": "phantasmal_force",
@@ -2752,7 +2814,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p151:phantasmal_force",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of fleece"
     },
     {
       "id": "prayer_of_healing",
@@ -2837,7 +2900,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p159:rope_trick",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a segment of rope"
     },
     {
       "id": "scorching_ray",
@@ -2881,7 +2945,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p160:see_invisibility",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of talc"
     },
     {
       "id": "shatter",
@@ -2904,7 +2969,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p161:shatter",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a chip of mica"
     },
     {
       "id": "shining_smite",
@@ -2968,7 +3034,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p164:spider_climb",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of bitumen and a spider"
     },
     {
       "id": "spike_growth",
@@ -2990,7 +3057,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p164:spike_growth",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "seven thorns"
     },
     {
       "id": "spiritual_weapon",
@@ -3033,7 +3101,8 @@
       "duration": "Concentration, up to 8 hours",
       "source_ref": "srd-5.2.1:p166:suggestion",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of honey"
     },
     {
       "id": "warding_bond",
@@ -3055,7 +3124,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p173:warding_bond",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a pair of platinum rings worth 50+ GP each, which you and the target must wear for the duration"
     },
     {
       "id": "web",
@@ -3077,7 +3147,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p174:web",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of spiderweb"
     },
     {
       "id": "zone_of_truth",
@@ -3121,7 +3192,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p108:animate_dead",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of blood, a piece of flesh, and a pinch of bone dust"
     },
     {
       "id": "beacon_of_hope",
@@ -3228,7 +3300,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p115:clairvoyance",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a focus worth 100+ GP, either a jeweled horn for hearing or a glass eye for seeing"
     },
     {
       "id": "conjure_animals",
@@ -3366,7 +3439,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p130:fear",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a white feather"
     },
     {
       "id": "fireball",
@@ -3388,7 +3462,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p131:fireball",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a ball of bat guano and sulfur"
     },
     {
       "id": "fly",
@@ -3411,7 +3486,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p133:fly",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a feather"
     },
     {
       "id": "gaseous_form",
@@ -3434,7 +3510,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p134:gaseous_form",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of gauze"
     },
     {
       "id": "glyph_of_warding",
@@ -3457,7 +3534,8 @@
       "duration": "Until dispelled or triggered",
       "source_ref": "srd-5.2.1:p136:glyph_of_warding",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "powdered diamond worth 200+ GP, which the spell consumes"
     },
     {
       "id": "haste",
@@ -3479,7 +3557,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p139:haste",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a shaving of licorice root"
     },
     {
       "id": "hypnotic_pattern",
@@ -3502,7 +3581,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p141:hypnotic_pattern",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of confetti"
     },
     {
       "id": "lightning_bolt",
@@ -3524,7 +3604,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p144:lightning_bolt",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of fur and a crystal rod"
     },
     {
       "id": "magic_circle",
@@ -3548,7 +3629,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p145:magic_circle",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "salt and powdered silver worth 100+ GP, which the spell consumes"
     },
     {
       "id": "major_image",
@@ -3572,7 +3654,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p147:major_image",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of fleece"
     },
     {
       "id": "mass_healing_word",
@@ -3637,7 +3720,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p151:nondetection",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a pinch of diamond dust worth 25+ GP, which the spell consumes"
     },
     {
       "id": "phantom_steed",
@@ -3750,7 +3834,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p159:revivify",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a diamond worth 300+ GP, which the spell consumes"
     },
     {
       "id": "sending",
@@ -3773,7 +3858,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p161:sending",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a copper wire"
     },
     {
       "id": "sleet_storm",
@@ -3796,7 +3882,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p163:sleet_storm",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a miniature umbrella"
     },
     {
       "id": "slow",
@@ -3819,7 +3906,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p163:slow",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of molasses"
     },
     {
       "id": "speak_with_dead",
@@ -3842,7 +3930,8 @@
       "duration": "10 minutes",
       "source_ref": "srd-5.2.1:p164:speak_with_dead",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "burning incense"
     },
     {
       "id": "speak_with_plants",
@@ -3885,7 +3974,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p164:spirit_guardians",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a prayer scroll"
     },
     {
       "id": "stinking_cloud",
@@ -3908,7 +3998,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p165:stinking_cloud",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a rotten egg"
     },
     {
       "id": "tiny_hut",
@@ -3930,7 +4021,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p169:tiny_hut",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a crystal bead"
     },
     {
       "id": "tongues",
@@ -3954,7 +4046,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p169:tongues",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a miniature ziggurat"
     },
     {
       "id": "vampiric_touch",
@@ -4000,7 +4093,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p173:water_breathing",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a short reed"
     },
     {
       "id": "water_walk",
@@ -4024,7 +4118,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p173:water_walk",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a piece of cork"
     },
     {
       "id": "wind_wall",
@@ -4046,7 +4141,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p174:wind_wall",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a fan and a feather"
     },
     {
       "id": "arcane_eye",
@@ -4067,7 +4163,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p110:arcane_eye",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of bat fur"
     },
     {
       "id": "aura_of_life",
@@ -4112,7 +4209,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p112:banishment",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pentacle"
     },
     {
       "id": "black_tentacles",
@@ -4133,7 +4231,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p113:black_tentacles",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a tentacle"
     },
     {
       "id": "blight",
@@ -4224,7 +4323,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p117:confusion",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "three nut shells"
     },
     {
       "id": "conjure_minor_elementals",
@@ -4289,7 +4389,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p119:control_water",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a mixture of water and dust"
     },
     {
       "id": "death_ward",
@@ -4355,7 +4456,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p125:divination",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "incense worth 25+ GP, which the spell consumes"
     },
     {
       "id": "dominate_beast",
@@ -4418,7 +4520,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p129:faithful_hound",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a silver whistle"
     },
     {
       "id": "fire_shield",
@@ -4441,7 +4544,8 @@
       "duration": "10 minutes",
       "source_ref": "srd-5.2.1:p132:fire_shield",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a bit of phosphorus or a firefly"
     },
     {
       "id": "freedom_of_movement",
@@ -4465,7 +4569,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p134:freedom_of_movement",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a leather strap"
     },
     {
       "id": "giant_insect",
@@ -4550,7 +4655,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p139:hallucinatory_terrain",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a mushroom"
     },
     {
       "id": "ice_storm",
@@ -4573,7 +4679,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p141:ice_storm",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a mitten"
     },
     {
       "id": "locate_creature",
@@ -4599,7 +4706,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p145:locate_creature",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "fur from a bloodhound"
     },
     {
       "id": "phantasmal_killer",
@@ -4644,7 +4752,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p153:polymorph",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a caterpillar cocoon"
     },
     {
       "id": "private_sanctum",
@@ -4665,7 +4774,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p156:private_sanctum",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a thin sheet of lead"
     },
     {
       "id": "resilient_sphere",
@@ -4686,7 +4796,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p158:resilient_sphere",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a glass sphere"
     },
     {
       "id": "secret_chest",
@@ -4707,7 +4818,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p160:secret_chest",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a chest, 3 feet by 2 feet by 2 feet, constructed from rare materials worth 5,000+ GP, and a Tiny replica of the chest made from the same materials worth 50+ GP"
     },
     {
       "id": "stone_shape",
@@ -4730,7 +4842,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p165:stone_shape",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "soft clay"
     },
     {
       "id": "stoneskin",
@@ -4754,7 +4867,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p165:stoneskin",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "diamond dust worth 100+ GP, which the spell consumes"
     },
     {
       "id": "vitriolic_sphere",
@@ -4776,7 +4890,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p172:vitriolic_sphere",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of bile"
     },
     {
       "id": "wall_of_fire",
@@ -4799,7 +4914,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p172:wall_of_fire",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a piece of charcoal"
     },
     {
       "id": "animate_objects",
@@ -4863,7 +4979,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p110:arcane_hand",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "an eggshell and a glove"
     },
     {
       "id": "awaken",
@@ -4885,7 +5002,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p111:awaken",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "an agate worth 1,000+ GP, which the spell consumes"
     },
     {
       "id": "cloudkill",
@@ -4927,7 +5045,8 @@
       "duration": "1 minute",
       "source_ref": "srd-5.2.1:p116:commune",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "incense"
     },
     {
       "id": "commune_with_nature",
@@ -4971,7 +5090,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p117:cone_of_cold",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a small crystal or glass cone"
     },
     {
       "id": "conjure_elemental",
@@ -5055,7 +5175,8 @@
       "duration": "Special",
       "source_ref": "srd-5.2.1:p121:creation",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a paintbrush"
     },
     {
       "id": "dispel_evil_and_good",
@@ -5077,7 +5198,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p124:dispel_evil_and_good",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "powdered silver and iron"
     },
     {
       "id": "dominate_person",
@@ -5122,7 +5244,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p126:dream",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a handful of sand"
     },
     {
       "id": "flame_strike",
@@ -5143,7 +5266,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p132:flame_strike",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of sulfur"
     },
     {
       "id": "geas",
@@ -5191,7 +5315,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p137:greater_restoration",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "diamond dust worth 100+ GP, which the spell consumes"
     },
     {
       "id": "hallow",
@@ -5212,7 +5337,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p138:hallow",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "incense worth 1,000+ GP, which the spell consumes"
     },
     {
       "id": "hold_monster",
@@ -5236,7 +5362,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p140:hold_monster",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a straight piece of iron"
     },
     {
       "id": "insect_plague",
@@ -5259,7 +5386,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p143:insect_plague",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a locust"
     },
     {
       "id": "legend_lore",
@@ -5282,7 +5410,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p144:legend_lore",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "incense worth 250+ GP, which the spell consumes, and four ivory strips worth 50+ GP each"
     },
     {
       "id": "mass_cure_wounds",
@@ -5367,7 +5496,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p151:passwall",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a pinch of sesame seeds"
     },
     {
       "id": "planar_binding",
@@ -5392,7 +5522,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p152:planar_binding",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a jewel worth 1,000+ GP, which the spell consumes"
     },
     {
       "id": "raise_dead",
@@ -5415,7 +5546,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p157:raise_dead",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a diamond worth 500+ GP, which the spell consumes"
     },
     {
       "id": "reincarnate",
@@ -5436,7 +5568,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p158:reincarnate",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "rare oils worth 1,000+ GP, which the spell consumes"
     },
     {
       "id": "scrying",
@@ -5461,7 +5594,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p160:scrying",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a focus worth 1,000+ GP, such as a crystal ball, mirror, or water-filled font"
     },
     {
       "id": "seeming",
@@ -5504,7 +5638,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p166:summon_dragon",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "an object with the image of a dragon engraved on it worth 500+ GP"
     },
     {
       "id": "telekinesis",
@@ -5547,7 +5682,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p168:telepathic_bond",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "two eggs"
     },
     {
       "id": "teleportation_circle",
@@ -5570,7 +5706,8 @@
       "duration": "1 round",
       "source_ref": "srd-5.2.1:p168:teleportation_circle",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "rare inks worth 50+ GP, which the spell consumes"
     },
     {
       "id": "tree_stride",
@@ -5612,7 +5749,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p172:wall_of_force",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a shard of glass"
     },
     {
       "id": "wall_of_stone",
@@ -5635,7 +5773,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p173:wall_of_stone",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a cube of granite"
     },
     {
       "id": "blade_barrier",
@@ -5677,7 +5816,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p114:chain_lightning",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "three silver pins"
     },
     {
       "id": "circle_of_death",
@@ -5700,7 +5840,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p115:circle_of_death",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "the powder of a crushed black pearl worth 500+ GP"
     },
     {
       "id": "conjure_fey",
@@ -5741,7 +5882,8 @@
       "duration": "10 days",
       "source_ref": "srd-5.2.1:p119:contingency",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a gem-encrusted statuette of yourself worth 1,500+ GP"
     },
     {
       "id": "create_undead",
@@ -5764,7 +5906,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p121:create_undead",
       "material_cost_specified": true,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "one 150+ GP black onyx stone for each corpse"
     },
     {
       "id": "disintegrate",
@@ -5786,7 +5929,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p124:disintegrate",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a lodestone and dust"
     },
     {
       "id": "eyebite",
@@ -5832,7 +5976,8 @@
       "duration": "Concentration, up to 1 day",
       "source_ref": "srd-5.2.1:p131:find_the_path",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a set of divination tools—such as cards or runes—worth 100+ GP"
     },
     {
       "id": "flesh_to_stone",
@@ -5855,7 +6000,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p133:flesh_to_stone",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a cockatrice feather"
     },
     {
       "id": "forbiddance",
@@ -5876,7 +6022,8 @@
       "duration": "1 day",
       "source_ref": "srd-5.2.1:p133:forbiddance",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "ruby dust worth 1,000+ GP"
     },
     {
       "id": "freezing_sphere",
@@ -5898,7 +6045,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p134:freezing_sphere",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a miniature crystal sphere"
     },
     {
       "id": "globe_of_invulnerability",
@@ -5920,7 +6068,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p136:globe_of_invulnerability",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a glass bead"
     },
     {
       "id": "guards_and_wards",
@@ -5942,7 +6091,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p137:guards_and_wards",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a silver rod worth 10+ GP"
     },
     {
       "id": "harm",
@@ -6006,7 +6156,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p140:heroes_feast",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a gem-encrusted bowl worth 1,000+ GP, which the spell consumes"
     },
     {
       "id": "instant_summons",
@@ -6027,7 +6178,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p143:instant_summons",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a sapphire worth 1,000+ GP"
     },
     {
       "id": "irresistible_dance",
@@ -6068,7 +6220,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p146:magic_jar",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a gem, crystal, or reliquary worth 500+ GP"
     },
     {
       "id": "mass_suggestion",
@@ -6090,7 +6243,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p148:mass_suggestion",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a snake's tongue"
     },
     {
       "id": "move_earth",
@@ -6113,7 +6267,8 @@
       "duration": "Concentration, up to 2 hours",
       "source_ref": "srd-5.2.1:p151:move_earth",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a miniature shovel"
     },
     {
       "id": "planar_ally",
@@ -6155,7 +6310,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p156:programmed_illusion",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "jade dust worth 25+ GP"
     },
     {
       "id": "sunbeam",
@@ -6179,7 +6335,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p166:sunbeam",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a magnifying glass"
     },
     {
       "id": "transport_via_plants",
@@ -6224,7 +6381,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p171:true_seeing",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "mushroom powder worth 25+ GP, which the spell consumes"
     },
     {
       "id": "wall_of_ice",
@@ -6245,7 +6403,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p172:wall_of_ice",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a piece of quartz"
     },
     {
       "id": "wall_of_thorns",
@@ -6266,7 +6425,8 @@
       "duration": "Concentration, up to 10 minutes",
       "source_ref": "srd-5.2.1:p173:wall_of_thorns",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a handful of thorns"
     },
     {
       "id": "wind_walk",
@@ -6287,7 +6447,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p174:wind_walk",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a candle"
     },
     {
       "id": "word_of_recall",
@@ -6328,7 +6489,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p110:arcane_sword",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a miniature sword worth 250+ GP"
     },
     {
       "id": "conjure_celestial",
@@ -6370,7 +6532,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p122:delayed_blast_fireball",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a ball of bat guano and sulfur"
     },
     {
       "id": "divine_word",
@@ -6480,7 +6643,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p134:forcecage",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "ruby dust worth 1,500+ GP, which the spell consumes"
     },
     {
       "id": "magnificent_mansion",
@@ -6502,7 +6666,8 @@
       "duration": "24 hours",
       "source_ref": "srd-5.2.1:p147:magnificent_mansion",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a miniature door worth 15+ GP"
     },
     {
       "id": "mirage_arcane",
@@ -6549,7 +6714,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p153:plane_shift",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a forked, metal rod worth 250+ GP and attuned to a plane of existence"
     },
     {
       "id": "prismatic_spray",
@@ -6593,7 +6759,8 @@
       "duration": "Concentration, up to 1 day",
       "source_ref": "srd-5.2.1:p156:project_image",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a statuette of yourself worth 5+ GP"
     },
     {
       "id": "regenerate",
@@ -6616,7 +6783,8 @@
       "duration": "1 hour",
       "source_ref": "srd-5.2.1:p158:regenerate",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a prayer wheel"
     },
     {
       "id": "resurrection",
@@ -6638,7 +6806,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p158:resurrection",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a diamond worth 1,000+ GP, which the spell consumes"
     },
     {
       "id": "reverse_gravity",
@@ -6661,7 +6830,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p159:reverse_gravity",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a lodestone and iron filings"
     },
     {
       "id": "sequester",
@@ -6682,7 +6852,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p161:sequester",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "gem dust worth 5,000+ GP, which the spell consumes"
     },
     {
       "id": "simulacrum",
@@ -6703,7 +6874,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p162:simulacrum",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "powdered ruby worth 1,500+ GP, which the spell consumes"
     },
     {
       "id": "symbol",
@@ -6727,7 +6899,8 @@
       "duration": "Until dispelled or triggered",
       "source_ref": "srd-5.2.1:p167:symbol",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "powdered diamond worth 1,000+ GP, which the spell consumes"
     },
     {
       "id": "teleport",
@@ -6790,7 +6963,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p109:antimagic_field",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "iron filings"
     },
     {
       "id": "antipathy_sympathy",
@@ -6813,7 +6987,8 @@
       "duration": "10 days",
       "source_ref": "srd-5.2.1:p109:antipathy_sympathy",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a mix of vinegar and honey"
     },
     {
       "id": "befuddlement",
@@ -6837,7 +7012,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p112:befuddlement",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a key ring with no keys"
     },
     {
       "id": "clone",
@@ -6858,7 +7034,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p115:clone",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "a diamond worth 1,000+ GP, which the spell consumes, and a sealable vessel worth 2,000+ GP that is large enough to hold the creature being cloned"
     },
     {
       "id": "control_weather",
@@ -6881,7 +7058,8 @@
       "duration": "Concentration, up to 8 hours",
       "source_ref": "srd-5.2.1:p120:control_weather",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "burning incense"
     },
     {
       "id": "demiplane",
@@ -6948,7 +7126,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p127:earthquake",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a fractured rock"
     },
     {
       "id": "glibness",
@@ -6989,7 +7168,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p141:holy_aura",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a reliquary worth 1,000+ GP"
     },
     {
       "id": "incendiary_cloud",
@@ -7098,7 +7278,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p167:sunburst",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a piece of sunstone"
     },
     {
       "id": "tsunami",
@@ -7141,7 +7322,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p111:astral_projection",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "for each of the spell's targets, one jacinth worth 1,000+ GP and one silver bar worth 100+ GP, all of which the spell consumes"
     },
     {
       "id": "foresight",
@@ -7165,7 +7347,8 @@
       "duration": "8 hours",
       "source_ref": "srd-5.2.1:p134:foresight",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a hummingbird feather"
     },
     {
       "id": "gate",
@@ -7189,7 +7372,8 @@
       "duration": "Concentration, up to 1 minute",
       "source_ref": "srd-5.2.1:p135:gate",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a diamond worth 5,000+ GP"
     },
     {
       "id": "imprisonment",
@@ -7211,7 +7395,8 @@
       "duration": "Until dispelled",
       "source_ref": "srd-5.2.1:p142:imprisonment",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a statuette of the target worth 5,000+ GP"
     },
     {
       "id": "mass_heal",
@@ -7337,7 +7522,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p161:shapechange",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": false,
+      "material_text": "a jade circlet worth 1,500+ GP"
     },
     {
       "id": "storm_of_vengeance",
@@ -7400,7 +7586,8 @@
       "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p170:true_polymorph",
       "material_cost_specified": false,
-      "material_consumed": false
+      "material_consumed": false,
+      "material_text": "a drop of mercury, a dollop of gum arabic, and a wisp of smoke"
     },
     {
       "id": "true_resurrection",
@@ -7422,7 +7609,8 @@
       "duration": "Instantaneous",
       "source_ref": "srd-5.2.1:p170:true_resurrection",
       "material_cost_specified": true,
-      "material_consumed": true
+      "material_consumed": true,
+      "material_text": "diamonds worth 25,000+ GP, which the spell consumes"
     },
     {
       "id": "weird",

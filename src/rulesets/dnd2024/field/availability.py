@@ -17,8 +17,14 @@ from typing import Any
 from ..combat.capability_projection import project_capability_action
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.casting import free_cast_resource
+from ..spells.ritual import ritual_capable_refs, spellbook_refs
 from .eligibility import field_action_eligible
-from .expiry import minutes_for_effect, minutes_for_narrative, needs_deadline
+from .expiry import (
+    minutes_for_effect,
+    minutes_for_narrative,
+    narrative_is_permanent,
+    needs_deadline,
+)
 from .scope import classify
 
 
@@ -89,18 +95,22 @@ def _spell_slot_levels(
     return sorted(set(levels))
 
 
-def _ritual_refs(engine: Any, canonical: dict[str, Any]) -> set[str]:
-    if not engine.features.has_feature(canonical, "ritual_adept"):
-        return set()
-    block = (canonical.get("spellcasting") or {}).get("class") or {}
-    return {str(ref) for ref in block.get("spellbook_refs") or []}
+def _ritual_refs(
+    engine: Any, actor: dict[str, Any], canonical: dict[str, Any],
+) -> set[str]:
+    return ritual_capable_refs(
+        prepared_refs=actor.get("spell_refs") or (),
+        spellbook_refs=spellbook_refs(canonical),
+        spells=engine.spells,
+        ritual_adept=engine.features.has_feature(canonical, "ritual_adept"),
+    )
 
 
 def _field_spell_rows(
     engine: Any, instance: Any, actor: dict[str, Any], canonical: dict[str, Any],
 ) -> list[dict[str, Any]]:
     capabilities = engine._field_capability_table()
-    ritual = _ritual_refs(engine, canonical)
+    ritual = _ritual_refs(engine, actor, canonical)
     rows: list[dict[str, Any]] = []
     economy = {"action": 1, "bonus_action": 1, "reaction": 1}
     declared_rows = engine._available_spells(instance, actor, economy)
@@ -154,12 +164,23 @@ def _field_spell_rows(
         if not decision.allowed:
             continue
         is_ritual = spell_ref in ritual
-        levels = _spell_slot_levels(actor, spell_ref, spell) if not is_ritual else []
-        if is_ritual and bool(spell.get("ritual")):
-            levels = [0]
+        prepared = set(actor.get("spell_refs") or ())
+        # A prepared ritual spell keeps both routes: its normal slot cast and
+        # the ritual (slot_level 0).  A spellbook-only Ritual Adept spell has
+        # no slot route at all -- it is not prepared.
+        levels = (
+            _spell_slot_levels(actor, spell_ref, spell)
+            if spell_ref in prepared else []
+        )
+        if is_ritual:
+            levels = sorted(set(levels) | {0})
         if not levels:
             continue
-        if bool(spell.get("concentration")) and minutes_for_narrative(spell) is None:
+        if (
+            bool(spell.get("concentration"))
+            and minutes_for_narrative(spell) is None
+            and not narrative_is_permanent(spell)
+        ):
             continue
         rows.append({
             "spell_ref": spell_ref,
@@ -170,7 +191,7 @@ def _field_spell_rows(
             "mode": "narrative",
             "target_side": "ally",
             "target_count": 1,
-            **({"ritual": True, "ritual_only": True} if is_ritual else {}),
+            **({"ritual": True, "ritual_only": levels == [0]} if is_ritual else {}),
         })
     return rows
 

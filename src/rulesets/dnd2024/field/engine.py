@@ -48,6 +48,7 @@ from ..features.attack_declarations import validate_uses
 from ..items.activation import ItemActivationError, validate_activation_declaration
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
+from ..spells.ritual import can_cast_as_ritual, spellbook_refs
 from ..timeunits import (
     SECONDS_PER_ROUND,
     action_clock_advance_minutes,
@@ -59,6 +60,7 @@ from .expiry import (
     field_expiry_events,
     minutes_for_effect,
     minutes_for_narrative,
+    narrative_is_permanent,
     needs_deadline,
     stamp_field_expiry,
 )
@@ -404,16 +406,20 @@ class Dnd2024FieldMixin:
 
     def _validate_field_ritual(
         self, canonical: dict[str, Any], spell_ref: str, spell: dict[str, Any],
-        intent: dict[str, Any],
+        intent: dict[str, Any], *, prepared_refs: Any = (),
     ) -> None:
-        if not self.features.has_feature(canonical, "ritual_adept"):
-            raise CombatIntentError("ritual casting requires Ritual Adept")
         if not bool(spell.get("ritual")):
             raise CombatIntentError("this spell has no Ritual tag")
-        block = (canonical.get("spellcasting") or {}).get("class") or {}
-        book = [str(ref) for ref in block.get("spellbook_refs") or []]
-        if spell_ref not in book:
-            raise CombatIntentError("ritual casting reads from the spellbook")
+        if not can_cast_as_ritual(
+            prepared_refs=prepared_refs,
+            spellbook_refs=spellbook_refs(canonical),
+            spell_ref=spell_ref, spell=spell,
+            ritual_adept=self.features.has_feature(canonical, "ritual_adept"),
+        ):
+            raise CombatIntentError(
+                "ritual casting requires the spell prepared, or Ritual Adept "
+                "with the spell in your spellbook"
+            )
         requested = intent.get("slot_level", 0)
         if isinstance(requested, bool) or not isinstance(requested, int):
             raise CombatIntentError("slot_level must be an integer")
@@ -444,7 +450,10 @@ class Dnd2024FieldMixin:
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
         ritual = _field_ritual_flag(intent)
         if ritual:
-            self._validate_field_ritual(canonical, spell_ref, spell, intent)
+            self._validate_field_ritual(
+                canonical, spell_ref, spell, intent,
+                prepared_refs=actor.get("spell_refs") or (),
+            )
         elif spell_ref not in (actor.get("spell_refs") or []):
             raise CombatIntentError("spell is not prepared or known by the actor")
         if casting_time_to_seconds(str(spell.get("casting_time") or "")) is None:
@@ -698,11 +707,16 @@ class Dnd2024FieldMixin:
                 "spell_ref": spell_ref, "target_ids": target_ids,
             }
             minutes = minutes_for_narrative(spell)
-            if minutes is None:  # pragma: no cover - validation guards this
-                raise CombatIntentError("concentration has no world-clock duration")
-            started["expires_at_minute"] = (
-                self._logical_minutes(instance) + int(clock_offset_minutes) + minutes
-            )
+            if minutes is None:
+                # A permanent duration (Until dispelled) has no deadline to
+                # stamp; a concentration with no parsable length is still a
+                # refusal -- guessing "forever" would make it never end.
+                if not narrative_is_permanent(spell):
+                    raise CombatIntentError("concentration has no world-clock duration")
+            else:
+                started["expires_at_minute"] = (
+                    self._logical_minutes(instance) + int(clock_offset_minutes) + minutes
+                )
             events.append(started)
         cast_event: dict[str, Any] = {
             "type": "dnd2024.spell.cast", "actor_id": actor_id,
