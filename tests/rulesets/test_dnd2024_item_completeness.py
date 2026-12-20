@@ -247,7 +247,8 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     # + IT-9 的 16 个通用附魔层（护甲 +1/+2/+3、抗性护甲 ×10、武器 +1/+2/+3）
     # + IT-10 的 6 本手册/宝典（永久属性修正）+ I0-B 的 97 件 guided 物品
     # + I0-C 的 3 件带 cast_fixed 的 deterministic 物品
-    assert len(scoped) == 168
+    # + IT-12 的 4 件 worn advantage 物品
+    assert len(scoped) == 172
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]
