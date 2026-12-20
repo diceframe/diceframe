@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
     <StartupPrivacyModal @settled="onPrivacySettled" />
     <UpdatePromptModal :enabled="updatePromptEnabled" @settled="onUpdateSettled" />
     <DevicePairingModal :open="pairingModalOpen" @close="pairingModalOpen = false" />
-    <DfAgentShell />
+    <DfAgentShell v-if="route.name !== 'creator-studio'" />
 
     <!-- Announcements Modal (Real Markdown + Stale Badge) -->
     <DfModal :open="announcementsOpen" :title="t('announcementsTitle')" width="max-w-lg" @close="closeAnnouncements">

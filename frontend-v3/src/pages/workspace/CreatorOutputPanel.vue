@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, XCircle } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Sparkles, XCircle } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{
   result: Record<string, unknown> | null
+}>()
+
+const emit = defineEmits<{
+  'ask-ai-fix': [summary: string]
 }>()
 
 const { t } = useAppLocale()
@@ -43,6 +48,14 @@ const issues = computed<Array<{ level: 'error' | 'warning'; text: string }>>(() 
   }
   return out
 })
+
+function requestAiFix() {
+  const lines = issues.value.slice(0, 8).map(i => `- [${i.level}] ${i.text}`)
+  const summary = lines.length
+    ? lines.join('\n')
+    : String(props.result?.message || '')
+  emit('ask-ai-fix', summary)
+}
 </script>
 
 <template>
@@ -50,14 +63,25 @@ const issues = computed<Array<{ level: 'error' | 'warning'; text: string }>>(() 
     <p v-if="!result" class="py-10 text-center text-[var(--text-muted)]">{{ t('noResults') }}</p>
     <template v-else>
       <div
-        class="rounded-xl border px-3.5 py-2.5 flex items-center gap-2 font-semibold"
+        class="rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-semibold"
         :class="isOk
           ? 'border-[var(--success)]/40 bg-[var(--success-soft)] text-[var(--success)]'
           : 'border-[var(--danger)]/45 bg-[var(--danger-soft)] text-[var(--danger)]'"
       >
-        <CheckCircle2 v-if="isOk" class="h-4 w-4 shrink-0" />
-        <XCircle v-else class="h-4 w-4 shrink-0" />
-        <span class="truncate">{{ result.message || (isOk ? t('testSucceeded') : t('testFailed')) }}</span>
+        <span class="inline-flex items-center gap-2 min-w-0">
+          <CheckCircle2 v-if="isOk" class="h-4 w-4 shrink-0" />
+          <XCircle v-else class="h-4 w-4 shrink-0" />
+          <span class="truncate">{{ result.message || (isOk ? t('testSucceeded') : t('testFailed')) }}</span>
+        </span>
+        <DfButton
+          v-if="!isOk || issues.length"
+          size="xs"
+          variant="accent-soft"
+          @click="requestAiFix"
+        >
+          <Sparkles class="h-3 w-3" />
+          <span>{{ t('creatorAiFixIssues') }}</span>
+        </DfButton>
       </div>
 
       <div v-if="issues.length" class="space-y-1.5 max-h-64 overflow-y-auto pr-1">

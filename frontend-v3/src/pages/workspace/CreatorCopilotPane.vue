@@ -1,0 +1,416 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  Check, FileCode2, Paperclip, PanelRightClose, Play, RotateCcw,
+  Send, ShieldCheck, Sparkles, Square, X,
+} from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import AssistantOrbAvatar, { type AssistantAvatarMood } from '@/features/assistant/AssistantOrbAvatar.vue'
+import AgentAuthorizationPanel from '@/features/assistant/AgentAuthorizationPanel.vue'
+import AgentExecutionSummary from '@/features/assistant/AgentExecutionSummary.vue'
+import AgentMessageItem, { type AgentUiMessage } from '@/features/assistant/AgentMessageItem.vue'
+import { toRouterLocation, type SafeAgentNavigation } from '@/features/assistant/agentNavigation'
+import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+import {
+  useCreatorCopilot,
+  type CreatorFileChange,
+  type StudioProjectKind,
+} from './useCreatorCopilot'
+
+const props = withDefaults(defineProps<{
+  projectId: string
+  projectKind: StudioProjectKind
+  activeFilePath: string
+  initialPrompt?: string
+}>(), {
+  initialPrompt: '',
+})
+
+const emit = defineEmits<{
+  'files-changed': [change: CreatorFileChange]
+  collapse: []
+}>()
+
+const router = useRouter()
+const { locale, t } = useAppLocale()
+const toast = useToastStore()
+
+const projectIdRef = computed(() => props.projectId)
+const copilot = useCreatorCopilot({
+  projectId: projectIdRef,
+  locale,
+  onFilesChanged: change => emit('files-changed', change),
+})
+
+const {
+  messages,
+  sending,
+  statusText,
+  authorization,
+  taskState,
+  pendingApproval,
+  approvalInvalid,
+  authBusy,
+  actionBusy,
+  actionError,
+  agentContext,
+} = copilot
+
+const draft = ref('')
+const showAuthPanel = ref(false)
+const attachActiveFile = ref(true)
+const transcriptEl = ref<HTMLElement | null>(null)
+const attachInput = ref<HTMLInputElement | null>(null)
+const consumedInitialPrompt = ref('')
+
+const orbMood = computed<AssistantAvatarMood>(() => {
+  if (pendingApproval.value) return 'attention'
+  if (sending.value || actionBusy.value) return 'thinking'
+  if (taskState.value?.status === 'failed' || taskState.value?.error) return 'sad'
+  if (taskState.value?.status === 'completed') return 'cheer'
+  return 'idle'
+})
+
+const isAuthorized = computed(() =>
+  Boolean(authorization.value && authorization.value.mode !== 'suggest'),
+)
+
+const starterPrompts = computed<Array<{ id: string; text: string }>>(() => {
+  if (props.projectKind === 'rule') {
+    return [
+      { id: 'attrs', text: t('creatorAiPromptRuleAttrs') },
+      { id: 'checks', text: t('creatorAiPromptRuleChecks') },
+      { id: 'combat', text: t('creatorAiPromptRuleCombat') },
+      { id: 'review', text: t('creatorAiPromptValidateFix') },
+    ]
+  }
+  if (props.projectKind === 'toolkit') {
+    return [
+      { id: 'core', text: t('creatorAiPromptToolkitCore') },
+      { id: 'schema', text: t('creatorAiPromptToolkitSchema') },
+      { id: 'docs', text: t('creatorAiPromptToolkitDocs') },
+      { id: 'review', text: t('creatorAiPromptValidateFix') },
+    ]
+  }
+  return [
+    { id: 'outline', text: t('creatorAiPromptAdvOutline') },
+    { id: 'npcs', text: t('creatorAiPromptAdvNpcs') },
+    { id: 'world', text: t('creatorAiPromptAdvWorld') },
+    { id: 'review', text: t('creatorAiPromptValidateFix') },
+  ]
+})
+
+function scrollToBottom() {
+  void nextTick(() => {
+    const el = transcriptEl.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+watch(
+  () => [messages.value.length, messages.value[messages.value.length - 1]?.content.length, pendingApproval.value?.approval_id],
+  scrollToBottom,
+)
+
+function buildContextNote(includeFile: boolean): string {
+  const parts: string[] = []
+  if (props.projectId) parts.push(`project_id=${props.projectId}`)
+  if (includeFile && props.activeFilePath) parts.push(`active_file=${props.activeFilePath}`)
+  return parts.length ? `[Creator Context: ${parts.join(', ')}]` : ''
+}
+
+async function submitPrompt(text: string, includeFile = attachActiveFile.value) {
+  const value = text.trim()
+  if (!value || sending.value || pendingApproval.value) return
+  await copilot.send(value, buildContextNote(includeFile))
+}
+
+async function onSend() {
+  const value = draft.value.trim()
+  if (!value || sending.value || pendingApproval.value) return
+  draft.value = ''
+  await submitPrompt(value, attachActiveFile.value)
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    void onSend()
+  }
+}
+
+async function onAttachFile(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const uploaded = await copilot.uploadAttachment(file)
+  if (uploaded) {
+    const note = uploaded.chars ? `${uploaded.name} (${uploaded.chars})` : uploaded.name
+    draft.value = draft.value ? `${draft.value}\n[${t('creatorAiAttachedLabel')}: ${note}]` : `[${t('creatorAiAttachedLabel')}: ${note}]\n`
+    toast.success(t('done'))
+  }
+}
+
+function handleNavigate(nav: SafeAgentNavigation) {
+  void router.push(toRouterLocation(nav))
+}
+
+async function enableQuickTaskAuth() {
+  if (!props.projectId) return
+  await copilot.grantAuthorization({
+    mode: 'task',
+    scope: { project_id: props.projectId },
+    max_steps: 32,
+  })
+  toast.success(t('creatorAiAuthEnabledToast'))
+}
+
+function ask(prompt: string, opts?: { includeActiveFile?: boolean }) {
+  if (!prompt.trim()) return
+  if (pendingApproval.value || sending.value) {
+    draft.value = prompt
+    return
+  }
+  void submitPrompt(prompt, opts?.includeActiveFile ?? attachActiveFile.value)
+}
+
+watch(
+  () => [props.projectId, props.initialPrompt] as const,
+  ([pid, initial]) => {
+    const trimmed = (initial || '').trim()
+    const key = `${pid}:${trimmed}`
+    if (!pid || !trimmed || consumedInitialPrompt.value === key || messages.value.length > 0) return
+    consumedInitialPrompt.value = key
+    void submitPrompt(trimmed, false)
+  },
+  { immediate: true },
+)
+
+defineExpose({ ask })
+</script>
+
+<template>
+  <aside
+    class="flex flex-col h-full min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden"
+    data-testid="creator-copilot-pane"
+  >
+    <!-- Copilot Header -->
+    <header class="shrink-0 px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 bg-[var(--bg-surface-2)]/50">
+      <div class="flex items-center gap-2 min-w-0">
+        <AssistantOrbAvatar :mood="orbMood" :size="28" class="shrink-0" />
+        <div class="min-w-0">
+          <h3 class="text-xs font-semibold text-[var(--text-primary)] truncate">{{ t('creatorAiTitle') }}</h3>
+          <p class="text-[10.5px] text-[var(--text-muted)] truncate">
+            {{ statusText || (sending ? t('generating') : t('creatorAiSubtitle')) }}
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          class="h-7 px-2 rounded-lg border text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
+          :class="isAuthorized
+            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+          :title="t('creatorAiAuthToggleTitle')"
+          @click="showAuthPanel = !showAuthPanel"
+        >
+          <ShieldCheck class="h-3.5 w-3.5" />
+          <span>{{ isAuthorized ? t('creatorAiAuthActive') : t('creatorAiAuthSuggest') }}</span>
+        </button>
+        <button
+          type="button"
+          class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          :title="t('creatorAiNewChat')"
+          @click="copilot.clearConversation()"
+        >
+          <RotateCcw class="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          :title="t('close')"
+          @click="emit('collapse')"
+        >
+          <PanelRightClose class="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible Task Authorization & Progress Drawer -->
+    <div
+      v-if="showAuthPanel || taskState?.status === 'budget_reached'"
+      class="shrink-0 px-3 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/35 max-h-64 overflow-y-auto"
+    >
+      <AgentAuthorizationPanel
+        :authorization="authorization"
+        :task="taskState"
+        :context="agentContext"
+        :busy="authBusy"
+        @authorize="copilot.grantAuthorization($event)"
+        @continue-task="copilot.send(t('agentContinueTaskPrompt'))"
+      />
+    </div>
+    <div
+      v-else-if="taskState"
+      class="shrink-0 px-3.5 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/35 flex items-center justify-between gap-2 text-[11px]"
+    >
+      <span class="font-medium text-[var(--text-secondary)] truncate">{{ t('agentTaskProgress') }}</span>
+      <span class="font-mono text-[var(--accent-strong)] shrink-0">
+        {{ taskState.completed_steps }} / {{ taskState.total_steps || '—' }}
+      </span>
+    </div>
+
+    <!-- Transcript / Empty Starter Guide -->
+    <div ref="transcriptEl" class="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3">
+      <div v-if="!messages.length" class="space-y-3.5 pt-2">
+        <div class="rounded-xl border border-[var(--accent-border)]/60 bg-[var(--accent-soft)]/35 p-3.5 space-y-2">
+          <div class="flex items-center gap-2 text-xs font-semibold text-[var(--accent-strong)]">
+            <Sparkles class="h-4 w-4 shrink-0" />
+            <span>{{ t('creatorAiWelcomeTitle') }}</span>
+          </div>
+          <p class="text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+            {{ t('creatorAiWelcomeDesc') }}
+          </p>
+          <div v-if="!isAuthorized" class="pt-1">
+            <DfButton size="xs" variant="accent-soft" :loading="authBusy" @click="enableQuickTaskAuth">
+              <ShieldCheck class="h-3.5 w-3.5" />
+              <span>{{ t('creatorAiQuickAuthorize') }}</span>
+            </DfButton>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <p class="text-[11px] font-semibold text-[var(--text-muted)] px-0.5">{{ t('creatorAiTryPrompts') }}</p>
+          <button
+            v-for="item in starterPrompts"
+            :key="item.id"
+            type="button"
+            class="w-full text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 hover:border-[var(--accent-border)] hover:bg-[var(--bg-surface-2)] px-3 py-2.5 text-xs text-[var(--text-primary)] transition-colors cursor-pointer flex items-start gap-2"
+            :disabled="sending"
+            @click="submitPrompt(item.text, false)"
+          >
+            <Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0 mt-0.5" />
+            <span class="leading-snug">{{ item.text }}</span>
+          </button>
+        </div>
+      </div>
+
+      <AgentMessageItem
+        v-for="(msg, idx) in messages"
+        :key="msg.id"
+        :message="msg"
+        :is-last="idx === messages.length - 1"
+        :sending="sending"
+        :speaking="false"
+        @retry="copilot.retryLast()"
+        @navigate="handleNavigate"
+        @toggle-speak="(_m: AgentUiMessage) => {}"
+      />
+
+      <!-- Inline Pending Approval Card -->
+      <div
+        v-if="pendingApproval"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/40 p-3 space-y-2.5 text-xs"
+        data-testid="creator-copilot-approval"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <strong class="text-[var(--accent-strong)] truncate">{{ pendingApproval.label || pendingApproval.tool }}</strong>
+          <span class="text-[10px] font-mono text-[var(--text-muted)]">{{ pendingApproval.tool }}</span>
+        </div>
+        <AgentExecutionSummary v-if="pendingApproval.preview" :result="pendingApproval.preview" />
+        <p v-if="approvalInvalid" class="text-[11px] text-[var(--danger)]">{{ t('agentApprovalInvalid') }}</p>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <DfButton
+            v-if="pendingApproval.resumable && !approvalInvalid"
+            size="xs"
+            variant="primary"
+            :loading="actionBusy"
+            @click="copilot.handleApproval('resume')"
+          >
+            <Play class="h-3 w-3" /><span>{{ t('agentApprovalResume') }}</span>
+          </DfButton>
+          <DfButton
+            v-else-if="!approvalInvalid"
+            size="xs"
+            variant="primary"
+            :loading="actionBusy"
+            @click="copilot.handleApproval('confirm')"
+          >
+            <Check class="h-3 w-3" /><span>{{ t('agentApprovalConfirm') }}</span>
+          </DfButton>
+          <DfButton size="xs" variant="outline" :disabled="actionBusy" @click="copilot.handleApproval('cancel')">
+            <X class="h-3 w-3" /><span>{{ t('agentApprovalReject') }}</span>
+          </DfButton>
+        </div>
+      </div>
+
+      <p v-if="actionError" class="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2.5 py-2 text-[11px] text-[var(--danger)]">
+        {{ actionError }}
+      </p>
+    </div>
+
+    <!-- Composer Footer -->
+    <footer class="shrink-0 p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 space-y-2">
+      <div v-if="activeFilePath" class="flex items-center justify-between gap-2 text-[10.5px]">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors cursor-pointer max-w-full truncate"
+          :class="attachActiveFile
+            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/60 text-[var(--accent-strong)]'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
+          :title="t('creatorAiActiveFileHint')"
+          @click="attachActiveFile = !attachActiveFile"
+        >
+          <FileCode2 class="h-3 w-3 shrink-0" />
+          <span class="truncate font-mono">{{ activeFilePath }}</span>
+        </button>
+        <input ref="attachInput" type="file" class="hidden" @change="onAttachFile" />
+        <button
+          type="button"
+          class="h-6 px-1.5 rounded-md inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+          :title="t('agentAttachServerFile')"
+          @click="attachInput?.click()"
+        >
+          <Paperclip class="h-3 w-3" />
+        </button>
+      </div>
+
+      <div class="flex items-end gap-2">
+        <textarea
+          v-model="draft"
+          rows="2"
+          :disabled="Boolean(pendingApproval)"
+          :placeholder="pendingApproval ? t('creatorAiWaitApproval') : t('creatorAiInputPlaceholder')"
+          class="flex-1 resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent-border)] disabled:opacity-60"
+          @keydown="onKeydown"
+        />
+        <DfButton
+          v-if="sending"
+          size="sm"
+          variant="danger"
+          class="shrink-0"
+          :title="t('agentStopAction')"
+          @click="copilot.stop()"
+        >
+          <Square class="h-3.5 w-3.5" />
+        </DfButton>
+        <DfButton
+          v-else
+          size="sm"
+          variant="primary"
+          class="shrink-0"
+          :disabled="!draft.trim() || Boolean(pendingApproval)"
+          :title="t('send')"
+          @click="onSend"
+        >
+          <Send class="h-3.5 w-3.5" />
+        </DfButton>
+      </div>
+    </footer>
+  </aside>
+</template>

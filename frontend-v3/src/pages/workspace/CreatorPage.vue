@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ArrowRight, CheckCircle2, FileText, Hammer, Package, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
@@ -19,6 +19,7 @@ import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
+const router = useRouter()
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
 
@@ -58,16 +59,22 @@ async function load() {
 }
 
 async function createFromHeroPrompt() {
-  if (!quickPrompt.value.trim()) return
+  const promptText = quickPrompt.value.trim()
+  if (!promptText) return
   saving.value = true
   try {
-    const projectName = quickPrompt.value.trim().slice(0, 48)
-    await catalogApi.createCreatorProject({
+    const projectName = promptText.slice(0, 48)
+    const res = await catalogApi.createCreatorProject({
       name: projectName,
-      source: buildCreatorScaffold(quickKind.value, projectName, quickPrompt.value.trim(), locale.value),
+      source: buildCreatorScaffold(quickKind.value, projectName, promptText, locale.value),
     })
     quickPrompt.value = ''
     toast.success(t('settingsSaved'))
+    const createdId = String(res.project?.id || '')
+    if (createdId) {
+      await router.push({ name: 'creator-studio', params: { projectId: createdId }, query: { prompt: promptText } })
+      return
+    }
     await load()
   } catch (err) {
     toast.error(errorMessage(err))

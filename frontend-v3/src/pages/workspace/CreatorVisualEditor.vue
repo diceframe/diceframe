@@ -53,13 +53,18 @@ watch(() => props.filePath, () => {
   viewMode.value = detectedKind.value === 'raw' ? 'source' : 'visual'
 }, { immediate: true })
 
+let lastCommitted = ''
+
 watch(content, (next) => {
-  if (viewMode.value === 'source') syncDocFromContent(next)
+  if (next === lastCommitted) return
+  syncDocFromContent(next)
 })
 
 function commitDoc(next: Record<string, unknown>) {
   doc.value = next
-  content.value = `${JSON.stringify(next, null, 2)}\n`
+  const serialized = `${JSON.stringify(next, null, 2)}\n`
+  lastCommitted = serialized
+  content.value = serialized
 }
 
 function setField(key: string, value: unknown) {
