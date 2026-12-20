@@ -53,8 +53,8 @@ from src.rulesets.dnd2024.features.attack_declarations import (
     held_hit_declarations,
 )
 from . import invocation_effects
-from . import spatial
 from . import spell_overchannel
+from .teleport import cast_teleport_events
 from .area_settlement import cast_area_events, move_entry_events, zone_created_event
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
@@ -1332,20 +1332,16 @@ class CombatSpellResolutionMixin:
                 succeeded = True
             elif mode == "teleport":
                 # 传送不是移动：事件无 movement_cost，不扣经济、不触发借机攻击。
-                if spatial.is_grid(combat):
-                    events.append({
-                        "type": "dnd2024.position.changed", "actor_id": target_id,
-                        "target_cell": spatial.teleport_target_cell(
-                            combat, target_id, intent, range_ft=int(effect["range"]),
-                            start_actor_id=origin.space_id,
-                        ),
-                        "forced": True,
-                    })
-                else:
-                    events.append({
-                        "type": "dnd2024.position.changed", "actor_id": target_id,
-                        "distance": int(intent["teleport_distance"]), "forced": True,
-                    })
+                events.extend(cast_teleport_events(
+                    self, instance, combat, actor=actor, actor_id=actor_id,
+                    target_id=target_id, effect=effect, payload=intent,
+                    range_ft=int(effect["range"]), origin_space_id=origin.space_id,
+                    roll_damage=lambda formula: roll_damage_node(
+                        spell_formula_node(formula, None, spell, slot_level, actor),
+                        rng,
+                    ),
+                    rng=rng,
+                ))
             elif mode == "dispel":
                 # 逐 condition 判定：≤ 施放环阶自动终止；更高环阶走一次施法属性检定。
                 # 专注来源整道终止（reducer 级联移除全部目标），非专注来源只移除本目标。

@@ -78,7 +78,7 @@ def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     # 84 with cloudkill, 87 with entangle / web / black_tentacles, 88 with
     # spirit_guardians, 89 with S0-MV S1 speed vocabulary (fly), 91 with
     # S0-MV S2 haste / slow, 92 with S0-MV S1 tail (freedom_of_movement).
-    assert len(effects) == 92
+    assert len(effects) == 93
     assert {effect["range_kind"] for effect in effects.values()} <= SPELL_RANGE_KINDS
     touches = frozenset(
         name for name, effect in effects.items()
