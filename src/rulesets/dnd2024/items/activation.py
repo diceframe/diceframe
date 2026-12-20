@@ -54,6 +54,13 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
 _CONDITION_EFFECT_KEYS = frozenset({
     "condition", "duration_minutes", "ends_on", "while_worn",
 })
+#: 每个 mode 允许出现的全部键：先查"有没有写错字段"（报 unknown activation.
+#: effect field），再查"该给的给齐了没有"（报 payload 不匹配）。两步分开，才
+#: 不会把"在 healing 上写了 condition"说成载荷不匹配。
+_EFFECT_MODE_KEYS: dict[str, frozenset[str]] = {
+    "condition": _CONDITION_EFFECT_KEYS,
+    **_EFFECT_PAYLOAD_KEYS,
+}
 #: 提前结束触发词，与法术效果的 ``ends_on`` 同一词表（见 ``combat.catalog``）。
 ACTIVATION_ENDS_ON = frozenset({"attack_roll", "damage_dealt", "spell_cast"})
 
@@ -734,10 +741,15 @@ def validate_activation_declaration(
             "activation.effect.mode must be healing, temp_hp, resistance or condition"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
+    unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])
+    if unknown:
+        allowed = sorted(_EFFECT_MODE_KEYS[mode])
+        raise ItemActivationError(
+            f"unknown activation.effect field: {unknown[0]}; "
+            "activation.effect must declare exactly the payload of its mode "
+            f"{mode}: {allowed}"
+        )
     if mode == "condition":
-        unknown = sorted(payload_keys - _CONDITION_EFFECT_KEYS)
-        if unknown:
-            raise ItemActivationError(f"unknown activation.effect field: {unknown[0]}")
         code = effect.get("condition")
         if not isinstance(code, str) or not code:
             raise ItemActivationError(
