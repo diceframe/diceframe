@@ -6,6 +6,7 @@
     "id": "greatsword"
   },
   "fields": {
-    "name": "巨剑"
+    "name": "巨剑",
+    "description": "巨剑：军用近战武器，伤害 2d6 挥砍；需双手使用，具有重型属性。"
   }
 }

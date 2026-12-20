@@ -6,6 +6,7 @@
     "id": "potion_of_cold_resistance"
   },
   "fields": {
-    "name": "Potion of Cold Resistance"
+    "name": "Potion of Cold Resistance",
+    "description": "Potion of Cold Resistance: drink as a Bonus Action to gain Resistance to cold damage for 1 hour."
   }
 }

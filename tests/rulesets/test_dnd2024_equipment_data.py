@@ -479,8 +479,9 @@ def test_every_new_record_has_a_display_only_locale(locale: str) -> None:
         path = TEMPLATES / "locales" / locale / "items" / f"{item_id}.json"
         payload = json.loads(path.read_text(encoding="utf-8"))
         assert payload["target"] == {"kind": "item", "id": item_id}
-        assert set(payload["fields"]) == {"name"}
+        assert set(payload["fields"]) == {"name", "description"}
         assert payload["fields"]["name"].strip()
+        assert payload["fields"]["description"].strip()
 
 
 # --------------------------------------------------------------------------

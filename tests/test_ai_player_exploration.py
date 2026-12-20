@@ -59,6 +59,7 @@ from src.engine.game_instance import GameInstance, GameState
 
 from src.engine.player_control import get_control, set_control
 from src.engine.world_state import apply_world_ops
+from src.localization.messages import t
 from src.rules.rule_system import RuleSystem
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui.services.turns import TurnDependencies, _advance_progression, submit_action
@@ -915,3 +916,92 @@ async def test_solo_owner_switching_to_ai_hosting_resumes_and_writes_an_action()
     assert len(ai_actions(instance, "h1")) == 1, "控制权变更后 AI 必须真正写入行动"
     assert len(llm.calls) == 1
     assert result["payload"]["resumed"] is True
+
+
+# ---- 10. 失能（0 HP / 昏迷）席位：不调用模型，纯 AI 桌写占位 -----------------
+
+
+def _make_unconscious(instance: GameInstance, uid: str, *, status: str = "active") -> None:
+    """把席位角色卡改成 0 HP 昏迷（形状取自真实存档）。
+
+    ``status`` 故意保留成 ``active``，复现实机里显示层落后于 canonical HP 的情形：
+    canonical ``ruleset_character`` 才是权威。
+    """
+
+    sheet = instance.get_character_sheet(uid)
+    sheet["ruleset_character"] = {
+        "resources": {"hp": 0, "max_hp": 10},
+        "conditions": {
+            "unconscious": {"source": "zero_hp"},
+            "stable": {"duration": "until_healed", "wakes_at": 180, "wake_roll": 3},
+        },
+    }
+    sheet["hp"] = 0
+    sheet["max_hp"] = 10
+    sheet["status"] = status
+
+
+@pytest.mark.asyncio
+async def test_unconscious_ai_seat_never_calls_the_model() -> None:
+    instance = make_instance(humans=(), ai=("a1", "a2"), solo=True)
+    _make_unconscious(instance, "a1")
+    llm = FakePlayerLLM()
+
+    results = await fill_ai_player_actions(instance, llm_client=llm)
+
+    # 只有清醒席位调用了模型；昏迷席位零调用。
+    assert len(llm.calls) == 1
+    assert "AIa2" in llm.prompt(0)
+    outcomes = {record["uid"]: record for record in results}
+    assert outcomes["a1"]["status"] == "fallback"
+    assert outcomes["a1"]["reason"] == "unconscious"
+    assert outcomes["a1"]["tokens"] == 0
+    assert outcomes["a2"]["status"] == "added"
+    placeholder = ai_actions(instance, "a1")[0]
+    assert placeholder["source"] == AI_ACTION_SOURCE
+    assert placeholder["metadata"]["fallback"] is True
+    assert placeholder["metadata"]["fallback_reason"] == "unconscious"
+    assert placeholder["text"] == t("commands.ai_player.unconscious_action", instance.language)
+    # 占位仍然把席位标成 ready，纯 AI 桌不被 0 HP 席位卡住。
+    assert instance.all_alive_ready() is True
+
+
+@pytest.mark.asyncio
+async def test_unconscious_ai_seat_is_skipped_without_placeholder_when_a_human_acts() -> None:
+    instance = make_instance(humans=("h1",), ai=("a1",), solo=True)
+    _make_unconscious(instance, "a1")
+    llm = FakePlayerLLM()
+    dependencies = make_dependencies(instance, llm_client=llm)
+
+    result = await submit_action(dependencies, "game", "h1", "我查看四周。")
+
+    assert result["payload"]["advanced"] is True
+    assert llm.calls == []
+    assert queue_uids(instance) == ["h1"]
+    assert ai_actions(instance, "a1") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sheet", [
+    {"hp": 0, "max_hp": 10, "status": "downed"},
+    {"hp": 0, "max_hp": 10, "status": "stable"},
+    {
+        "hp": 0,
+        "max_hp": 10,
+        "status": "active",
+        "ruleset_character": {
+            "resources": {"hp": 0, "max_hp": 10},
+            "conditions": {"unconscious": {"source": "zero_hp"}},
+        },
+    },
+])
+async def test_any_zero_hp_shape_counts_as_unconscious(sheet: dict[str, Any]) -> None:
+    instance = make_instance(humans=(), ai=("a1",), solo=True)
+    instance.get_character_sheet("a1").update(sheet)
+    llm = FakePlayerLLM()
+
+    results = await fill_ai_player_actions(instance, llm_client=llm)
+
+    assert llm.calls == []
+    assert results[0]["status"] == "fallback"
+    assert results[0]["reason"] == "unconscious"

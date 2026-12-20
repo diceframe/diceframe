@@ -6,6 +6,7 @@
     "id": "boon_of_fate"
   },
   "fields": {
-    "name": "Boon of Fate"
+    "name": "Boon of Fate",
+    "summary": "Increase one ability score by 1, to a maximum of 30. When you or a creature within 60 feet makes a D20 Test, you can roll 2d4 and add or subtract the total (not automated in this build)."
   }
 }

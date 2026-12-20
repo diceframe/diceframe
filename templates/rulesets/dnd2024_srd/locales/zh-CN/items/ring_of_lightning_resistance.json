@@ -6,6 +6,7 @@
     "id": "ring_of_lightning_resistance"
   },
   "fields": {
-    "name": "闪电抗性戒指"
+    "name": "闪电抗性戒指",
+    "description": "闪电抗性戒指：佩戴时获得闪电伤害抗性。"
   }
 }

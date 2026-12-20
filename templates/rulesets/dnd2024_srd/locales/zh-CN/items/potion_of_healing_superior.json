@@ -6,6 +6,7 @@
     "id": "potion_of_healing_superior"
   },
   "fields": {
-    "name": "治疗药水（高等）"
+    "name": "治疗药水（高等）",
+    "description": "治疗药水（高等）：以附赠动作对一名盟友使用，恢复 8d4+8 生命值；一次性消耗。"
   }
 }

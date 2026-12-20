@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dulcimer"
+  },
+  "fields": {
+    "name": "Dulcimer",
+    "description": "Dulcimer: a trapezoidal stringed instrument struck with hammers."
+  }
+}

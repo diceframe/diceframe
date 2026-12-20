@@ -6,6 +6,7 @@
     "id": "arcane_focus_orb"
   },
   "fields": {
-    "name": "Arcane Focus (Orb)"
+    "name": "Arcane Focus (Orb)",
+    "description": "Arcane Focus (Orb): a focus held by arcane casters that serves as a spell's material component."
   }
 }

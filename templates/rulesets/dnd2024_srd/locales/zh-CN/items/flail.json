@@ -6,6 +6,7 @@
     "id": "flail"
   },
   "fields": {
-    "name": "链枷"
+    "name": "链枷",
+    "description": "链枷：军用近战武器，伤害 1d8 钝击。"
   }
 }

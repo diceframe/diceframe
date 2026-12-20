@@ -6,6 +6,7 @@
     "id": "ring_of_psychic_resistance"
   },
   "fields": {
-    "name": "Ring of Psychic Resistance"
+    "name": "Ring of Psychic Resistance",
+    "description": "Ring of Psychic Resistance: while worn, grants Resistance to psychic damage."
   }
 }

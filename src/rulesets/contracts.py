@@ -459,6 +459,15 @@ class PublicTimelineProjectionRuntime(Protocol):
     ) -> dict[str, str]: ...
 
 
+@runtime_checkable
+class CombatNarrativeRuntime(Protocol):
+    """Optional ruleset-owned, deterministic narration facts for battle batches."""
+
+    def combat_narrative_projection(
+        self, instance: Any, batch: dict[str, Any], locale: str,
+    ) -> dict[str, Any] | None: ...
+
+
 # 只描述"哪一类角色事实动过"，不描述动成了什么。Ruleset 收到提示后自行重读
 # 当前权威角色状态，因此 live state 始终是唯一 authority，projection 不会退化
 # 成第二份业务事实。第一版只有 equipment / inventory 会被实际发出。

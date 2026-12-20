@@ -6,6 +6,7 @@
     "id": "splint"
   },
   "fields": {
-    "name": "Splint Armor"
+    "name": "Splint Armor",
+    "description": "Splint Armor: heavy armor with AC 17 and no Dexterity bonus; requires Strength 15 and imposes Disadvantage on Stealth checks."
   }
 }

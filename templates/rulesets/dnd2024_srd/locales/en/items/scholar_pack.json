@@ -6,6 +6,7 @@
     "id": "scholar_pack"
   },
   "fields": {
-    "name": "Scholar's Pack"
+    "name": "Scholar's Pack",
+    "description": "Scholar's Pack: writing and study gear."
   }
 }

@@ -6,6 +6,7 @@
     "id": "gaming_set"
   },
   "fields": {
-    "name": "赌具"
+    "name": "赌具",
+    "description": "赌具：一套用于进行常见桌面赌局的器具。"
   }
 }

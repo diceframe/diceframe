@@ -6,6 +6,7 @@
     "id": "dart"
   },
   "fields": {
-    "name": "Dart"
+    "name": "Dart",
+    "description": "Dart: a simple ranged weapon dealing 1d4 piercing damage; Finesse, and it can be thrown (20/60 feet)."
   }
 }

@@ -6,6 +6,7 @@
     "id": "musket"
   },
   "fields": {
-    "name": "Musket"
+    "name": "Musket",
+    "description": "Musket: a martial ranged weapon with a range of 40/120 feet, dealing 1d12 piercing damage; Two-Handed and Loading."
   }
 }

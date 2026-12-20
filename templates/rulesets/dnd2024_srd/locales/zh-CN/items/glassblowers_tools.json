@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "glassblowers_tools"
+  },
+  "fields": {
+    "name": "玻璃匠工具",
+    "description": "玻璃匠工具：用于吹制、切割与塑形玻璃的器具。"
+  }
+}

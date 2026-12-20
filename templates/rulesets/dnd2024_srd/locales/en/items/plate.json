@@ -6,6 +6,7 @@
     "id": "plate"
   },
   "fields": {
-    "name": "Plate Armor"
+    "name": "Plate Armor",
+    "description": "Plate Armor: heavy armor with AC 18 and no Dexterity bonus; requires Strength 15 and imposes Disadvantage on Stealth checks."
   }
 }

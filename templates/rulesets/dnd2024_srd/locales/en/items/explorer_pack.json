@@ -6,6 +6,7 @@
     "id": "explorer_pack"
   },
   "fields": {
-    "name": "Explorer's Pack"
+    "name": "Explorer's Pack",
+    "description": "Explorer's Pack: standard supplies for exploring wilds and ruins."
   }
 }

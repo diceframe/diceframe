@@ -6,6 +6,7 @@
     "id": "shield_plus_2"
   },
   "fields": {
-    "name": "Shield +2"
+    "name": "Shield +2",
+    "description": "Shield +2: a magic shield granting a +4 bonus to Armor Class while wielded; no attunement required."
   }
 }

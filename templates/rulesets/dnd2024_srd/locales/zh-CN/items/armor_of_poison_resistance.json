@@ -6,6 +6,7 @@
     "id": "armor_of_poison_resistance"
   },
   "fields": {
-    "name": "毒素抗性护甲"
+    "name": "毒素抗性护甲",
+    "description": "毒素抗性护甲：为一件护甲附加抗性层，穿戴者获得毒素伤害抗性；需同调。"
   }
 }

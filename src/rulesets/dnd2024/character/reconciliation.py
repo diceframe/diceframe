@@ -35,6 +35,7 @@ from .pact_weapon import (
     attach_conjured_pact_weapon, clear_pact_weapon, pact_weapon_instance,
     pact_weapon_ref,
 )
+from .permanent_modifiers import permanent_modifier_projection
 from .derivation import (
     derive_armor_class,
     derive_armor_training_state,
@@ -926,6 +927,8 @@ class Dnd2024CharacterStateReconciler:
         # Weapon）。canonical 装备刚变过，用户可见的职业特性/资源投影必须跟着
         # 变，否则界面会继续展示已经不再生效的武艺骰。
         sheet.update(features.projection_fields(canonical))
+        # 永久修正账本投影与 class_features 同源刷新；无记录时不发这个键。
+        sheet.update(permanent_modifier_projection(self.bundle, canonical))
         # §28：legacy / public mirror 必须与 canonical 一致，因为 Combat、UI、
         # LLM view 可能读不同层；但计算 authority 仍然只有上面那一处。
         sheet["armor_class"] = armor_class

@@ -19,6 +19,15 @@ export function characterCenterCopy(zh: boolean) {
     equippedGear: zh ? '当前装备' : 'Equipped gear',
     classFeatures: zh ? '职业能力' : 'Class features',
     classFeaturesHint: zh ? '来自当前职业与等级' : 'From your current class and level',
+    permanentModifiers: zh ? '永久修正' : 'Permanent modifiers',
+    permanentModifiersHint: zh
+      ? '写在角色卡上的永久数值修正及其来源，来自研读手册或宝典'
+      : 'Lasting changes to this sheet and where they came from (studied manuals and tomes)',
+    permanentModifierEffect: (effect: { ability_name: string; bonus: number; maximum: number }) => (
+      zh
+        ? `${effect.ability_name} +${effect.bonus}（上限 ${effect.maximum}）`
+        : `${effect.ability_name} +${effect.bonus} (max ${effect.maximum})`
+    ),
     spellsLockedNote: zh
       ? '法术位会在战斗、休息与升级时由规则引擎更新，不需要手工计算。'
       : 'Spell slots are updated automatically by combat, rest, and advancement rules.',

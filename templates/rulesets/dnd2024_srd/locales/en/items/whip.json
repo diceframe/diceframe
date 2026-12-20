@@ -6,6 +6,7 @@
     "id": "whip"
   },
   "fields": {
-    "name": "Whip"
+    "name": "Whip",
+    "description": "Whip: a martial melee weapon dealing 1d4 slashing damage; Finesse, with a 10-foot reach."
   }
 }

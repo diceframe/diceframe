@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "poisoners_kit"
+  },
+  "fields": {
+    "name": "Poisoner's Kit",
+    "description": "Poisoner's Kit: tools for brewing, detecting, and applying poisons."
+  }
+}

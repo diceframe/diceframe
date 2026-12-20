@@ -6,6 +6,7 @@
     "id": "shortbow"
   },
   "fields": {
-    "name": "Shortbow"
+    "name": "Shortbow",
+    "description": "Shortbow: a simple ranged weapon with a range of 80/320 feet, dealing 1d6 piercing damage; Two-Handed, using arrows."
   }
 }

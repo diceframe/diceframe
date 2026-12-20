@@ -6,6 +6,7 @@
     "id": "scholar_pack"
   },
   "fields": {
-    "name": "学者套组"
+    "name": "学者套组",
+    "description": "学者套组：用于研读、记录与书写的一套装具。"
   }
 }

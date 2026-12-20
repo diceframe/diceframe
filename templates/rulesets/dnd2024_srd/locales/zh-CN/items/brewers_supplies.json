@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "brewers_supplies"
+  },
+  "fields": {
+    "name": "酿酒工具",
+    "description": "酿酒工具：用于酿造、发酵与品评酒类的器具。"
+  }
+}

@@ -6,6 +6,7 @@
     "id": "half_plate"
   },
   "fields": {
-    "name": "半身板甲"
+    "name": "半身板甲",
+    "description": "半身板甲：中型护甲，AC 15 + 敏捷调整值（上限 +2）；隐匿检定具有劣势。"
   }
 }

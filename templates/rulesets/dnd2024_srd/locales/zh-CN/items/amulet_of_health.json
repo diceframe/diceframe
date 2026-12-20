@@ -6,6 +6,7 @@
     "id": "amulet_of_health"
   },
   "fields": {
-    "name": "健康护符"
+    "name": "健康护符",
+    "description": "健康护符：佩戴时体质值变为 19（若原本已不低于 19 则无效）；需同调。"
   }
 }

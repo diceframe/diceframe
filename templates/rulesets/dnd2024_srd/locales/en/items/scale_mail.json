@@ -6,6 +6,7 @@
     "id": "scale_mail"
   },
   "fields": {
-    "name": "Scale Mail"
+    "name": "Scale Mail",
+    "description": "Scale Mail: medium armor with AC 14 plus your Dexterity modifier (maximum +2); imposes Disadvantage on Stealth checks."
   }
 }

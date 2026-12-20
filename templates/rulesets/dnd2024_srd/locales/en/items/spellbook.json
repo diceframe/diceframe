@@ -6,6 +6,7 @@
     "id": "spellbook"
   },
   "fields": {
-    "name": "Spellbook"
+    "name": "Spellbook",
+    "description": "Spellbook: a wizard's book for recording spells."
   }
 }

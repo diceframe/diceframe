@@ -6,6 +6,7 @@
     "id": "periapt_of_proof_against_poison"
   },
   "fields": {
-    "name": "辟毒护符"
+    "name": "辟毒护符",
+    "description": "辟毒护符：免疫毒素伤害与中毒状态；需同调。"
   }
 }

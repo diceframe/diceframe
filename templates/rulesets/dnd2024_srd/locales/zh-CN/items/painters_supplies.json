@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "painters_supplies"
+  },
+  "fields": {
+    "name": "画家工具",
+    "description": "画家工具：画笔、颜料与画布等绘画用具。"
+  }
+}

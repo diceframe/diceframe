@@ -6,6 +6,7 @@
     "id": "artisans_tools"
   },
   "fields": {
-    "name": "工匠工具"
+    "name": "工匠工具",
+    "description": "工匠工具：某一门手艺所需的通用匠人工具套件。"
   }
 }

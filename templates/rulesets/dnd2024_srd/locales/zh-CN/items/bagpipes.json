@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "bagpipes"
+  },
+  "fields": {
+    "name": "风笛",
+    "description": "风笛：靠气囊与笛管发声的民间乐器。"
+  }
+}

@@ -1,6 +1,6 @@
 # 5E 2024 SRD 内容来源映射
 
-本文件记录 `templates/rulesets/dnd2024_srd` 中角色创建与成长内容的来源边界。可执行内容只取自官方发布的 System Reference Document 5.2.1；快速角色预设及推荐文案为 DiceFrame 原创。
+本文件记录 `templates/rulesets/dnd2024_srd` 中角色创建与成长内容的来源边界。可执行内容只取自官方发布的 System Reference Document 5.2.1；快速角色预设及推荐文案、人设建议与中文摘要为 DiceFrame 原创（详见 `legal/ATTRIBUTION.md`）。
 
 官方入口：https://www.dndbeyond.com/srd
 
@@ -17,39 +17,40 @@
 | --- | ---: | --- | --- |
 | 属性 | 6 | p21 | 属性、标准数组、27 点购点与随机生成 |
 | 技能 | 18 | p9 | canonical 技能与对应属性 |
-| 标准语言 | 10 | p20 | 包含通用语；角色创建固定选择三种标准语言 |
+| 标准语言 | 19 个语言实体 | p20 | 包含通用语与怪物/异界语言条目 |
 | 职业 | 12 | p28、31、36、41、47、49、53、57、61、64、70、77 | 一级核心特质、熟练、生命骰、装备和建议属性 |
-| 物种 | 9 | p84–86 | Dragonborn、Dwarf、Elf、Gnome、Goliath、Halfling、Human、Orc、Tiefling |
+| 物种 | 9 | p84–86 | Dragonborn、Dwarf、Elf、Gnome、Goliath、Halfling、Human、Orc、Tiefling；合计 33 条特性行（29 个唯一 id），`locales/{zh-CN,en}/species/<id>.json` 的 `labels`/`descriptions` 覆盖全部特性名称与原创简介 |
 | 背景 | 4 | p83 | Acolyte、Criminal、Sage、Soldier |
-| 起源专长 | 6 个可执行实体 | p87 | Alert、Magic Initiate 三个法术列表变体、Savage Attacker、Skilled |
+| 专长 | 21 | p87–88 | 起源 7、战斗风格 4、通用 3、史诗恩惠 7；每项在 `locales/{zh-CN,en}/feats/<id>.json` 有一句原创摘要（21/21） |
 | Magic Initiate 牧师选项 | 7 戏法、15 个 1 环法术 | p38 | 作为专长的受约束选择表保存 |
 | Magic Initiate 德鲁伊选项 | 11 戏法、18 个 1 环法术 | p44 | 作为专长的受约束选择表保存 |
 | Magic Initiate 法师选项 | 15 戏法、30 个 1 环法术 | p79 | 作为专长的受约束选择表保存 |
-| 武器 | 角色创建子集 | p91 | 起始装备闭环所需条目 |
+| 武器 | 39 | p90–92 | 角色创建与战斗共用的武器档案 |
 | 护甲 | 角色创建子集 | p92 | AC 派生所需条目 |
-| 工具 | 32 | p93–94 | 细分工匠工具、乐器、套装与职业工具选择 |
-| 冒险装备 | 角色创建子集 | p95 起 | 起始装备闭环所需条目 |
+| 工具 | 32 | p93–94 | 细分工匠工具、乐器、套装与职业工具选择；工具表另存于装备文本目录（36 条） |
+| 冒险装备 | 86 条装备文本目录条目（含 7 条无描述项） | p95 起 | 起始装备闭环所需条目；装备包 33 个 |
+| 物品 | 183 | 见各条目 `source_ref` | 115 件凡俗物品 + 68 件魔法物品（含 16 个通用附魔层条目与 6 件永久属性手册/宝典）；`locales/{zh-CN,en}/items/<id>.json` 覆盖 183/183 的名称与原创描述（33 个工具物品名沿用或对齐 2024 术语表） |
 
 ## 成长、法术与休息来源
 
 | 内容 | 数量 | SRD 5.2.1 页码 | 自动化边界 |
 | --- | ---: | --- | --- |
 | 职业成长表 | 12 × 20 级 | p28–79 | 特性获得等级、熟练加值、职业轨道和法术位确定性派生 |
-| SRD 子职 | 12 | 各职业章节 | 每职业唯一开放子职，选择与获得等级确定性验证，具体能力多为 guided |
-| 法术索引 | 339 | p99–319 | 仅机械提取名称键、环位、学派、职业列表、施法时间、距离、成分、仪式、专注、持续时间和来源页；不复制描述正文 |
-| 通用专长 | 2 | p87 | 属性提升与 Grappler 前置条件、能力提升确定性验证 |
-| 战斗风格 | 4 | p87–88 | 结构化目录；游戏内效果留待战斗状态机 |
-| 史诗恩惠 | 7 | p88 | 19 级前置、施法前置和能力提升确定性验证 |
+| SRD 子职 | 12 | 各职业章节 | 每职业唯一开放子职，选择与获得等级确定性验证，具体能力多为 guided；`locales/{zh-CN,en}/subclass_catalogs/srd_subclasses.json` 的 `summaries` 提供 12 条原创简介 |
+| 职业特性目录 | 237 行 / 207 个唯一 id / 24 个 owner（12 职业 + 12 子职） | p28–79 | 每行记录最小 canonical 参数：最低等级、职业资源引用、标量参数、装备前提与 combat capability 声明；每行带英文 `summary`，`locales/{zh-CN,en}` 的 `summaries` 映射以 `owner:feature_id` 为键（237 个）提供本地化展示摘要；行内另有 18 个特性名称的本地化 `labels` 补全 |
+| 法术索引 | 339 | p99–319 | `content/spell_catalogs/srd_spells.json` 只含机械字段：名称键、环位、学派、职业列表、施法时间、距离、成分、仪式、专注、持续时间和来源页；展示名与描述不在索引行内 |
+| 法术描述正文 | 339（其中 103 条带升环段） | p99–319 | `content/spell_catalogs/srd_spell_descriptions.json` 从 dnd5eapi 的 2024 法术端点转录 SRD 5.2.1 法术描述全文（CC-BY-4.0，见 ATTRIBUTION）；`locales/zh-CN` 的 `descriptions` 是 DiceFrame 自译改编（339 键全覆盖），`locales/en` 是英文镜像 |
 | 短休与长休 | 2 | p185、p188 | HP、生命骰、法术位、专注、力竭和职业资源恢复 |
-| 职业特性目录 | 1 套（Monk） | p49–52 | 只记录 feature 的最小 canonical 参数：最低等级、职业资源引用、标量参数、装备前提与 combat capability 声明；获得等级仍以职业成长表为权威，Monk Weapon 定义来自 p90–91 的武器档案（Simple Melee，或带 Light 的 Martial Melee） |
+| 装备文本目录 | 2 套（`srd_adventuring_gear` 86 条、`srd_tools` 36 条） | p93 起、p95 起 | 只读参考目录；`locales` overlay 目前未含该目录的正文翻译 |
 
 ## 战斗来源与原创预设
 
 | 内容 | 数量 | SRD 5.2.1 页码 | 自动化边界 |
 | --- | ---: | --- | --- |
 | 战斗核心 | 1 套状态机 | p24–27 | 先攻、回合、动作经济、移动、距离、攻击、伤害、治疗、条件、专注、反应和濒死的权威结算 |
-| 武器档案 | 15 | p90–92 | 从角色实际装备解析攻击、伤害、距离与类别，不信任客户端数值 |
-| 常用法术效果 | 21 | p107–175 | 只对效果目录内法术做确定性命中/豁免、伤害/治疗、升环、条件和专注结算 |
+| 武器档案 | 39 | p90–92 | 从角色实际装备解析攻击、伤害、距离与类别，不信任客户端数值 |
+| 常用法术效果 | 91 条 `spell_effects` / 30 条 `condition_effects` | p99–319 | 只对效果目录内法术做确定性命中/豁免、伤害/治疗、升环、条件和专注结算；未落地法术记入 `spell_gap` 账本 |
+| 条件 | 16 种 | p24–27、附录 | 状态效果与持续/重复豁免规则 |
 | 训练敌人参考 | 3 | p290、p325、p364 | 只取原创战斗参考与独立冒险所需的 Goblin、Skeleton、Wolf 档案 |
 
 所有来自 SRD 的实体都必须携带非空 `source_ref`。Bundle 加载器会拒绝缺少来源、无法解析的内部引用、未知效果原语和可执行代码字段。
@@ -67,17 +68,29 @@
 
 它们使用 `diceframe-original:` 来源命名空间，服务端测试会逐一执行 validate、derive 与 finalize。
 
+四个背景（Acolyte、Criminal、Sage、Soldier）的人设建议 `persona_suggestions` 为 DiceFrame 原创灵感短句（每槽 3–4 条，中英文各自撰写），由 CWB2 读取者投影为 `original:<background_id>:suggested-characteristics`，不是 SRD 正文。
+
+职业特性目录的 237 条 `summaries` 中，英文镜像取自 canonical 行的英文 `summary`，中文摘要为 DiceFrame 自写的简明展示文本；它们只是展示层文本，不进入机制判定。
+
+专长摘要（21）、子职简介（12）、物种特性的名称与简介（33 行 / 29 个唯一 id）以及物品名称补全与描述（183）同样为 DiceFrame 原创简明文案，不逐字复制 SRD 或第三方译文；它们只进入 locale overlay，不改动 `content/` 的机制字段。
+
 Ruleset Bundle 中两个通用战斗参考 `goblin_patrol`、`crypt_pair` 的编排、难度提示和说明为 DiceFrame 原创；其中引用的怪物数值按上表追溯到 SRD。
 
 三章短冒险 `core:lanterns_of_greymoor`（《灰沼失灯记》）及其专属遭遇 `first_skirmish` 位于独立 `templates/adventures/lanterns_of_greymoor/`。场景、NPC、任务、线索、物品、关系、提示、选择与结局全部为 DiceFrame 原创，使用 `diceframe-original:dnd2024-adventures/lanterns-of-greymoor`，不复制任何第三方冒险文本。
 
 ## 本地化边界
 
-- canonical JSON 不放展示名称或翻译正文。
-- `locales/zh-CN` 的中文说明由 DiceFrame 自行编写和翻译，不复制第三方中文站点。
-- `locales/en` 明确覆盖中文拥有的全部展示字段，避免英文界面回退为中文。
-- locale overlay 只允许 `name`、`summary`、`description`、`hint`、`recommendation_reason`、`tutorial`、`labels`、`text`，不得修改 mechanics 或 canonical identity。
+- canonical JSON 不放展示名称或翻译正文；唯一例外是 `content/spell_catalogs/srd_spell_descriptions.json` 保存的英文 SRD 原始散文（纯展示目录，机制从不读取它）。
+- `locales/zh-CN` 的中文说明由 DiceFrame 自行编写和翻译，不复制第三方中文站点；法术描述为 SRD 5.2.1 的 CC-BY-4.0 翻译改编，署名与修改说明见 `legal/ATTRIBUTION.md`。
+- `locales/en` 显式覆盖中文拥有的全部展示字段，避免英文界面回退为中文（加载顺序为 canonical core → default locale zh-CN → requested locale）。
+- locale overlay 允许的顶层字段共 12 个：`name`、`description`、`descriptions`、`summary`、`summaries`、`hint`、`recommendation_reason`、`tutorial`、`labels`、`text`、`guided_choice`、`persona_suggestions`，不得修改 mechanics 或 canonical identity；映射类字段必须整体覆盖。
+
+## 语言覆盖现状
+
+- 支持语言：`zh-CN`、`en`（`manifest.supported_locales`）；`ja`、`de`、`ru` 缺少规则包 locale 文件时回落英文。
+- 双语的展示内容：法术名与法术描述（339）、职业特性名与摘要（207 个唯一 id / 237 条）、技能、属性、语言、职业名、物种名与摘要及特性文本（33 行 / 29 个唯一 id）、背景名/摘要/人设建议、专长名与摘要（21）、物品名与描述（183）、子职名与简介（12）、装备包名、工具名、规则模板的 `difficulty_instructions`。
+- 尚未双语的内容（另立切片）：装备文本目录正文（冒险装备 86 条 + 工具 36 条）；快速角色预设的重做与扩展另行讨论。
 
 ## 尚未纳入此快照
 
-本快照不复制法术描述正文，也不包含完整怪物图鉴、完整装备图鉴、第三方冒险或全部法术/职业/物种/专长效果自动化。只有已由运行时执行并有测试覆盖的条目标记为 deterministic；其余保持 guided/reference。
+本快照不包含完整怪物图鉴、完整装备图鉴正文翻译、第三方冒险或全部法术/职业/物种/专长效果自动化。只有已由运行时执行并有测试覆盖的条目标记为 deterministic；其余保持 guided/reference。

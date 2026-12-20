@@ -6,6 +6,7 @@
     "id": "armor_plus_3"
   },
   "fields": {
-    "name": "{base} +3"
+    "name": "{base} +3",
+    "description": "Armor +3: an enchantment granting a +3 bonus to Armor Class while worn; no attunement required."
   }
 }

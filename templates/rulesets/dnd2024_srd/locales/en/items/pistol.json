@@ -6,6 +6,7 @@
     "id": "pistol"
   },
   "fields": {
-    "name": "Pistol"
+    "name": "Pistol",
+    "description": "Pistol: a martial ranged weapon with a range of 30/90 feet, dealing 1d10 piercing damage; Loading."
   }
 }

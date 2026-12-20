@@ -274,6 +274,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                 "value": f"subclass:{subclass['id']}",
                 "name": self._subclass_name(str(subclass["id"])),
                 "source_ref": str(subclass.get("source_ref") or ""),
+                "description": self.catalog.subclass_summary(str(subclass["id"])),
             }],
             "reason": (
                 f"level {grant_level} granted a subclass and none was selected"
@@ -548,6 +549,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                     "value": expected_subclass_ref,
                     "name": self._subclass_name(str(subclass["id"])),
                     "source_ref": str(subclass["source_ref"]),
+                    "description": self.catalog.subclass_summary(str(subclass["id"])),
                 }],
             })
             if not selected_subclass_ref:
@@ -1488,6 +1490,16 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             merged_free.update(deepcopy(free_cast))
             next_magic["free_cast_slots"] = merged_free
         spellcasting["class"] = next_magic
+
+    def refresh_derived(self, character: dict[str, Any]) -> None:
+        """Recompute every ability-dependent derived cache in place.
+
+        Public entry for out-of-combat operations that move an ability score
+        without a level-up (a permanent item effect): same formulas as the
+        level-up path, so the two can never drift apart.
+        """
+
+        self._update_derived(character)
 
     def _update_derived(self, character: dict[str, Any]) -> None:
         level = int(character["build"]["level"])

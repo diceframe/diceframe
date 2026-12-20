@@ -7,6 +7,18 @@
   },
   "fields": {
     "name": "Dwarf",
-    "summary": "Tough and resilient, with extra Hit Points and the ability to sense vibrations through stone."
+    "summary": "Tough and resilient, with extra Hit Points and the ability to sense vibrations through stone.",
+    "labels": {
+      "darkvision_120": "Darkvision",
+      "dwarven_resilience": "Dwarven Resilience",
+      "dwarven_toughness": "Dwarven Toughness",
+      "stonecunning": "Stonecunning"
+    },
+    "descriptions": {
+      "darkvision_120": "You have Darkvision out to 120 feet: within that range, Dim Light counts as Bright Light and Darkness as Dim Light, seen in shades of gray.",
+      "dwarven_resilience": "You have Resistance to Poison damage and Advantage on saves to avoid or end the Poisoned condition.",
+      "dwarven_toughness": "Your Hit Point maximum increases by 1, and by 1 more each time you gain a level.",
+      "stonecunning": "As a Bonus Action, you gain Tremorsense out to 60 feet for 10 minutes while on or touching a stone surface (natural or worked). Uses equal your Proficiency Bonus, regained on a Long Rest."
+    }
   }
 }
