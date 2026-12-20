@@ -1,13 +1,15 @@
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { gamesApi } from '@/api/modules/games'
 import { lorebookApi } from '@/api/modules/lorebook'
 import { errorMessage } from '@/api/client'
-import { downloadResponse } from '@/lib/browser'
-import type { LoreEntry, LorebookCard, WorldSummary } from '@/api/types'
+import type { LoreEntry, LorebookCard, PlayerSeat, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { normalizeLoreType } from '@/lib/ruleDisplay'
 import { useGamesStore } from '@/stores/useGamesStore'
 import { useToastStore } from '@/stores/useToastStore'
+import { isDraftDirty, isWorldReadOnly, serializeDraft } from '@/pages/lorebook/lorebookHelpers'
+import { useLorebookActions } from '@/pages/lorebook/useLorebookActions'
 
 export const LORE_CANONICAL_TYPES = ['world', 'npc', 'location', 'faction', 'item', 'event', 'rule', 'concept', 'custom'] as const
 
@@ -25,6 +27,7 @@ export function useLorebookWorkspace() {
   const worlds = ref<WorldSummary[]>([])
   const books = ref<LorebookCard[]>([])
   const entries = ref<LoreEntry[]>([])
+  const characters = ref<PlayerSeat[]>([])
   const contentLang = ref<string>(locale.value.startsWith('zh') ? 'zh' : 'en')
   const selectedWorldId = ref('')
   const selectedBookId = ref('')
@@ -40,32 +43,14 @@ export function useLorebookWorkspace() {
   const loading = ref(false)
   const saving = ref(false)
   const editing = ref<Record<string, unknown> | null>(null)
+  const initialDraftSnapshot = ref('')
   const showAdvanced = ref(false)
-
-  // Modal state
-  const worldModalOpen = ref(false)
-  const worldDraft = ref<{ id?: string; name: string; description: string }>({ name: '', description: '' })
-  const createBookOpen = ref(false)
-  const newBookName = ref('')
-  const bookSettingsOpen = ref(false)
-  const bookSettingsDraft = ref({ name: '', enabled: true, scan_depth: 4, token_budget: 2048, recursive_scanning: false })
-  const bindingsOpen = ref(false)
-  const bindingsScope = ref<'world' | 'game' | 'character' | 'global'>('world')
-  const bindingsTarget = ref('')
-  const aiGenOpen = ref(false)
-  const aiGenPrompt = ref('')
-  const aiGenCount = ref(4)
-  const aiGenBusy = ref(false)
+  const recoveryOpen = ref(false)
+  const batchMoveOpen = ref(false)
+  const batchMoveTarget = ref('')
   const previewOpen = ref(false)
-  const previewPerspective = ref<'gm' | 'party' | 'character'>('gm')
-  const previewSample = ref('')
-  const previewMatches = ref<Array<Record<string, unknown>>>([])
-  const previewTrace = ref<Array<Record<string, unknown>>>([])
-  const importPreviewOpen = ref(false)
-  const importFile = ref<File | null>(null)
-  const importParsedPayload = ref<Record<string, unknown> | null>(null)
-  const importPreviewData = ref<{ name?: string; entries?: LoreEntry[]; plan_digest?: string } | null>(null)
 
+  const activeGameKey = computed(() => String(gamesStore.activeGame?.game_key || gamesStore.games[0]?.game_key || ''))
   const visibleWorlds = computed(() => {
     if (contentLang.value === 'all') return worlds.value
     return worlds.value.filter(w => {
@@ -74,11 +59,13 @@ export function useLorebookWorkspace() {
       return contentLang.value === 'zh' ? lang.startsWith('zh') : lang.startsWith('en')
     })
   })
-
+  const currentWorld = computed(() =>
+    worlds.value.find(w => String(w.id || w.world_id) === selectedWorldId.value) || null,
+  )
+  const currentWorldReadOnly = computed(() => isWorldReadOnly(currentWorld.value))
   const enabledBooksCount = computed(
     () => books.value.filter(b => (b as unknown as Record<string, unknown>).enabled !== false).length,
   )
-
   const typeCounts = computed<Record<string, number>>(() => {
     const counts: Record<string, number> = { all: entries.value.length }
     for (const tp of LORE_CANONICAL_TYPES) counts[tp] = 0
@@ -88,9 +75,10 @@ export function useLorebookWorkspace() {
     }
     return counts
   })
-
   const currentBook = computed(() => books.value.find(b => b.id === selectedBookId.value) || null)
   const selectedEntry = computed(() => entries.value.find(e => e.id === selectedEntryId.value) || null)
+  const entryDirty = computed(() => isDraftDirty(editing.value, initialDraftSnapshot.value))
+  const otherBooks = computed(() => books.value.filter(b => b.id !== selectedBookId.value))
 
   const filteredEntries = computed(() => {
     const q = search.value.trim().toLowerCase()
@@ -109,7 +97,34 @@ export function useLorebookWorkspace() {
     })
   })
 
+  const filteredEntryIds = computed(() => filteredEntries.value.map(e => e.id).filter((id): id is string => Boolean(id)))
+  const allFilteredSelected = computed(() =>
+    filteredEntryIds.value.length > 0 && filteredEntryIds.value.every(id => selectedEntryIds.value.includes(id)),
+  )
+
   let loadSeq = 0
+
+  async function confirmDiscardUnsaved(): Promise<boolean> {
+    if (!entryDirty.value) return true
+    return toast.confirm({
+      title: t('loreUnsavedTitle'),
+      content: t('loreUnsavedConfirm'),
+      danger: true,
+    })
+  }
+
+  async function loadCharacters() {
+    if (!activeGameKey.value) {
+      characters.value = []
+      return
+    }
+    try {
+      const res = await gamesApi.characters(activeGameKey.value)
+      characters.value = res.players || []
+    } catch {
+      characters.value = []
+    }
+  }
 
   async function loadEntries() {
     selectedEntryIds.value = []
@@ -143,7 +158,10 @@ export function useLorebookWorkspace() {
     const seq = ++loadSeq
     loading.value = true
     try {
-      const wRes = await lorebookApi.worlds()
+      if (!gamesStore.games.length) {
+        await gamesStore.load().catch(() => undefined)
+      }
+      const [wRes] = await Promise.all([lorebookApi.worlds(), loadCharacters()])
       if (seq !== loadSeq) return
       worlds.value = wRes.templates || wRes.worlds || []
       const queryWorld = String(route.query.world || gamesStore.activeGame?.world_id || '')
@@ -162,21 +180,63 @@ export function useLorebookWorkspace() {
     }
   }
 
-  function startNew() {
+  const actions = useLorebookActions({
+    selectedWorldId,
+    selectedBookId,
+    currentWorld,
+    currentWorldReadOnly,
+    currentBook,
+    saving,
+    t,
+    toast,
+    loadWorldsAndBooks,
+    loadBooksForWorld,
+    loadEntries,
+    loadCharacters,
+  })
+
+  async function selectEntry(entryId: string) {
+    if (editing.value && !(await confirmDiscardUnsaved())) return
+    editing.value = null
+    initialDraftSnapshot.value = ''
+    selectedEntryId.value = entryId
+  }
+
+  async function selectWorldSafe(nextWorldId: string) {
+    if (nextWorldId === selectedWorldId.value) return
+    if (!(await confirmDiscardUnsaved())) return
+    editing.value = null
+    initialDraftSnapshot.value = ''
+    selectedWorldId.value = nextWorldId
+  }
+
+  async function selectBookSafe(nextBookId: string) {
+    if (nextBookId === selectedBookId.value) return
+    if (!(await confirmDiscardUnsaved())) return
+    editing.value = null
+    initialDraftSnapshot.value = ''
+    selectedBookId.value = nextBookId
+  }
+
+  async function startNew() {
+    if (!(await confirmDiscardUnsaved())) return
     showAdvanced.value = false
-    editing.value = {
+    const draft: Record<string, unknown> = {
       name: '', type: 'world', content: '', keywords: '', enabled: true,
       trigger_mode: 'keyword', visibility: 'public', tier: 'normal',
       order: 100, priority: 10, probability: 100, scan_depth: 0, sticky: 0, cooldown: 0, delay: 0,
       selective: false, secondary_keys: '', use_regex: false, case_sensitive: false,
       connected_to: '', unreliable: false, prompt_slot: 'default',
     }
+    editing.value = draft
+    initialDraftSnapshot.value = serializeDraft(draft)
   }
 
-  function startEdit(e: LoreEntry) {
+  async function startEdit(e: LoreEntry) {
+    if (!(await confirmDiscardUnsaved())) return
     showAdvanced.value = false
     const rec = e as Record<string, unknown>
-    editing.value = {
+    const draft: Record<string, unknown> = {
       ...rec,
       keywords: Array.isArray(e.keywords) ? e.keywords.join(', ') : String(e.keywords || ''),
       secondary_keys: Array.isArray(rec.secondary_keys) ? rec.secondary_keys.join(', ') : String(rec.secondary_keys || ''),
@@ -198,6 +258,14 @@ export function useLorebookWorkspace() {
       unreliable: Boolean(rec.unreliable),
       prompt_slot: String(rec.prompt_slot || 'default'),
     }
+    editing.value = draft
+    initialDraftSnapshot.value = serializeDraft(draft)
+  }
+
+  async function cancelEdit() {
+    if (!(await confirmDiscardUnsaved())) return
+    editing.value = null
+    initialDraftSnapshot.value = ''
   }
 
   async function saveEntry() {
@@ -218,6 +286,7 @@ export function useLorebookWorkspace() {
         await lorebookApi.createEntry(selectedBookId.value, payload as Partial<LoreEntry>)
       }
       editing.value = null
+      initialDraftSnapshot.value = ''
       toast.success(t('settingsSaved'))
       await loadEntries()
     } catch (err) {
@@ -254,6 +323,15 @@ export function useLorebookWorkspace() {
       : [...selectedEntryIds.value, id]
   }
 
+  function toggleSelectAllFiltered() {
+    if (allFilteredSelected.value) {
+      const removeSet = new Set(filteredEntryIds.value)
+      selectedEntryIds.value = selectedEntryIds.value.filter(id => !removeSet.has(id))
+    } else {
+      selectedEntryIds.value = Array.from(new Set([...selectedEntryIds.value, ...filteredEntryIds.value]))
+    }
+  }
+
   async function runBatch(action: 'enable' | 'disable' | 'public' | 'secret' | 'delete') {
     if (!selectedEntryIds.value.length || !selectedBookId.value) return
     if (action === 'delete') {
@@ -279,213 +357,50 @@ export function useLorebookWorkspace() {
     } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
   }
 
-  function openWorldModal(editExisting = false) {
-    const cur = worlds.value.find(w => String(w.id || w.world_id) === selectedWorldId.value)
-    worldDraft.value = editExisting && cur
-      ? { id: String(cur.id || cur.world_id), name: String(cur.name || cur.world_name || ''), description: String(cur.description || '') }
-      : { name: '', description: '' }
-    worldModalOpen.value = true
-  }
-
-  async function saveWorld() {
-    if (!worldDraft.value.name.trim()) return
+  async function runBatchMove() {
+    if (!selectedEntryIds.value.length || !selectedBookId.value || !batchMoveTarget.value) return
+    if (batchMoveTarget.value === selectedBookId.value) return
     saving.value = true
     try {
-      if (worldDraft.value.id) await lorebookApi.updateWorld(worldDraft.value.id, { name: worldDraft.value.name.trim(), description: worldDraft.value.description })
-      else await lorebookApi.createWorld({ name: worldDraft.value.name.trim(), description: worldDraft.value.description })
-      worldModalOpen.value = false
-      toast.success(t('settingsSaved'))
-      await loadWorldsAndBooks()
-    } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
-  }
-
-  async function cloneCurrentWorld() {
-    if (!selectedWorldId.value) return
-    try {
-      await lorebookApi.cloneWorld(selectedWorldId.value)
-      toast.success(t('settingsSaved'))
-      await loadWorldsAndBooks()
-    } catch (err) { toast.error(errorMessage(err)) }
-  }
-
-  async function deleteCurrentWorld() {
-    if (!selectedWorldId.value) return
-    const ok = await toast.confirm({ title: t('delete'), content: selectedWorldId.value, danger: true })
-    if (!ok) return
-    try {
-      await lorebookApi.deleteWorld(selectedWorldId.value)
-      selectedWorldId.value = ''
-      toast.success(t('deleted'))
-      await loadWorldsAndBooks()
-    } catch (err) { toast.error(errorMessage(err)) }
-  }
-
-  function openBookSettings() {
-    const b = currentBook.value as unknown as Record<string, unknown> | null
-    if (!b) return
-    bookSettingsDraft.value = {
-      name: String(b.name || ''),
-      enabled: b.enabled !== false,
-      scan_depth: Number(b.scan_depth ?? 4),
-      token_budget: Number(b.token_budget ?? 2048),
-      recursive_scanning: Boolean(b.recursive_scanning),
-    }
-    bookSettingsOpen.value = true
-  }
-
-  async function saveBookSettings() {
-    if (!selectedBookId.value) return
-    saving.value = true
-    try {
-      await lorebookApi.updateBook(selectedBookId.value, bookSettingsDraft.value)
-      bookSettingsOpen.value = false
-      toast.success(t('settingsSaved'))
-      await loadWorldsAndBooks()
-    } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
-  }
-
-  async function saveBindings() {
-    if (!selectedBookId.value) return
-    saving.value = true
-    try {
-      const scopeId = bindingsScope.value === 'global'
-        ? ''
-        : (bindingsTarget.value.trim() || (bindingsScope.value === 'world' ? selectedWorldId.value : ''))
-      await lorebookApi.addBinding(selectedBookId.value, { scope_kind: bindingsScope.value, scope_id: scopeId })
-      bindingsOpen.value = false
-      toast.success(t('settingsSaved'))
-      await loadWorldsAndBooks()
-    } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
-  }
-
-  async function createBook() {
-    const name = newBookName.value.trim()
-    if (!name) return
-    saving.value = true
-    try {
-      const bookId = `book_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-      await lorebookApi.createBook({ id: bookId, name, enabled: true })
-      if (selectedWorldId.value) {
-        try {
-          await lorebookApi.addBinding(bookId, { scope_kind: 'world', scope_id: selectedWorldId.value })
-        } catch (bindErr) {
-          toast.warning(errorMessage(bindErr))
-        }
+      for (const id of selectedEntryIds.value) {
+        await lorebookApi.moveEntry(selectedBookId.value, id, batchMoveTarget.value)
       }
-      newBookName.value = ''
-      createBookOpen.value = false
-      selectedBookId.value = bookId
-      toast.success(t('settingsSaved'))
-      await loadBooksForWorld()
-    } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
-  }
-
-  async function deleteCurrentBook() {
-    if (!selectedBookId.value) return
-    const b = currentBook.value as unknown as Record<string, unknown> | null
-    if (b?.is_primary || b?.primary) {
-      toast.error(t('primaryLorebookDeleteForbidden'))
-      return
-    }
-    const ok = await toast.confirm({ title: t('deleteLorebook'), content: String(b?.name || selectedBookId.value), danger: true })
-    if (!ok) return
-    try {
-      await lorebookApi.deleteBook(selectedBookId.value)
-      selectedBookId.value = ''
-      toast.success(t('deleted'))
-      await loadBooksForWorld()
-    } catch (err) { toast.error(errorMessage(err)) }
-  }
-
-  async function exportCurrentBook() {
-    if (!selectedBookId.value) return
-    try {
-      const res = await lorebookApi.exportBook(selectedBookId.value)
-      await downloadResponse(res, `${selectedBookId.value}.json`)
-    } catch (err) { toast.error(errorMessage(err)) }
-  }
-
-  async function handleImportBookSelect(e: Event) {
-    const file = (e.target as HTMLInputElement).files?.[0]
-    if (!file) return
-    importFile.value = file
-    try {
-      const raw = JSON.parse(await file.text()) as Record<string, unknown>
-      importParsedPayload.value = raw
-      const binding = selectedWorldId.value ? { scope_kind: 'world', scope_id: selectedWorldId.value } : undefined
-      importPreviewData.value = await lorebookApi.importPreview({ payload: raw, ...(binding ? { binding } : {}) })
-      importPreviewOpen.value = true
-    } catch (err) { toast.error(errorMessage(err)) } finally { ;(e.target as HTMLInputElement).value = '' }
-  }
-
-  async function confirmImportBook() {
-    if (!importParsedPayload.value) return
-    saving.value = true
-    try {
-      const binding = selectedWorldId.value ? { scope_kind: 'world', scope_id: selectedWorldId.value } : undefined
-      await lorebookApi.importBook({
-        payload: importParsedPayload.value,
-        ...(binding ? { binding } : {}),
-        ...(importPreviewData.value?.plan_digest ? { plan_digest: importPreviewData.value.plan_digest } : {}),
-        duplicate_policy: 'update',
-      })
-      importPreviewOpen.value = false
-      importFile.value = null
-      importParsedPayload.value = null
-      toast.success(t('importSuccess'))
-      await loadWorldsAndBooks()
-    } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
-  }
-
-  async function runAiGenerateLore() {
-    if (!selectedWorldId.value || !aiGenPrompt.value.trim()) return
-    aiGenBusy.value = true
-    try {
-      await lorebookApi.generateLore(selectedWorldId.value, aiGenPrompt.value.trim(), aiGenCount.value)
-      aiGenOpen.value = false
-      aiGenPrompt.value = ''
-      toast.success(t('loreAiGenerate'))
+      selectedEntryIds.value = []
+      batchMoveTarget.value = ''
+      batchMoveOpen.value = false
+      toast.success(t('loreBatchMoveDone'))
       await loadEntries()
-    } catch (err) { toast.error(errorMessage(err)) } finally { aiGenBusy.value = false }
+    } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
   }
 
-  async function runActivationPreview() {
-    if (!previewSample.value.trim()) return
-    const targetGameKey = String(gamesStore.activeGame?.game_key || gamesStore.games[0]?.game_key || '')
-    if (!targetGameKey) {
-      toast.error(t('noGameSelected'))
-      return
-    }
-    try {
-      const res = await lorebookApi.activationPreview({
-        book_id: selectedBookId.value || undefined,
-        game_key: targetGameKey,
-        action_text: previewSample.value.trim(),
-        viewer: { is_gm: previewPerspective.value === 'gm' },
-      })
-      previewMatches.value = res.matched || res.entries || []
-      previewTrace.value = res.trace || []
-    } catch (err) { toast.error(errorMessage(err)) }
+  function onBeforeUnload(event: BeforeUnloadEvent) {
+    if (!entryDirty.value) return
+    event.preventDefault()
+    event.returnValue = ''
   }
 
   watch(contentLang, () => { selectedWorldId.value = ''; void loadWorldsAndBooks() })
   watch(selectedWorldId, () => { void loadBooksForWorld() })
-  watch(selectedBookId, () => { editing.value = null; void loadEntries() })
-  onMounted(loadWorldsAndBooks)
+  watch(selectedBookId, () => { editing.value = null; initialDraftSnapshot.value = ''; void loadEntries() })
+  onMounted(() => {
+    window.addEventListener('beforeunload', onBeforeUnload)
+    void loadWorldsAndBooks()
+  })
+  onBeforeUnmount(() => {
+    window.removeEventListener('beforeunload', onBeforeUnload)
+  })
 
   return {
-    worlds, books, entries, contentLang, selectedWorldId, selectedBookId, selectedEntryId,
+    worlds, books, entries, characters, contentLang, selectedWorldId, selectedBookId, selectedEntryId,
     search, typeFilter, statusFilter, visibilityFilter, triggerFilter, selectedEntryIds,
-    loading, saving, editing, showAdvanced,
-    worldModalOpen, worldDraft, createBookOpen, newBookName,
-    bookSettingsOpen, bookSettingsDraft, bindingsOpen, bindingsScope, bindingsTarget,
-    aiGenOpen, aiGenPrompt, aiGenCount, aiGenBusy,
-    previewOpen, previewPerspective, previewSample, previewMatches, previewTrace,
-    importPreviewOpen, importFile, importPreviewData,
-    visibleWorlds, enabledBooksCount, typeCounts, currentBook, selectedEntry, filteredEntries,
-    loadWorldsAndBooks, loadEntries, startNew, startEdit, saveEntry, removeEntry, moveSelectedEntry,
-    toggleEntrySelect, runBatch, openWorldModal, saveWorld, cloneCurrentWorld, deleteCurrentWorld,
-    openBookSettings, saveBookSettings, saveBindings, createBook, deleteCurrentBook,
-    exportCurrentBook, handleImportBookSelect, confirmImportBook, runAiGenerateLore, runActivationPreview,
+    loading, saving, editing, showAdvanced, entryDirty,
+    recoveryOpen, batchMoveOpen, batchMoveTarget, previewOpen,
+    ...actions,
+    activeGameKey, games: computed(() => gamesStore.games),
+    visibleWorlds, currentWorld, currentWorldReadOnly, enabledBooksCount, typeCounts,
+    currentBook, otherBooks, selectedEntry, filteredEntries, allFilteredSelected,
+    confirmDiscardUnsaved, loadWorldsAndBooks, loadEntries, selectEntry, selectWorldSafe, selectBookSafe,
+    startNew, startEdit, cancelEdit, saveEntry, removeEntry, moveSelectedEntry,
+    toggleEntrySelect, toggleSelectAllFiltered, runBatch, runBatchMove,
   }
 }

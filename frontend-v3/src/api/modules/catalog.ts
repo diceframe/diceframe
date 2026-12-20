@@ -157,6 +157,18 @@ export const catalogApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  convertMapBackgroundToTacticalScene: (gameKey: string) =>
+    api<{
+      ok?: boolean
+      created?: boolean
+      scene_id?: string
+      revision?: number
+      active_scene_ref?: string | null
+      scene?: TacticalSceneProjection
+    }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/from-map-background`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true }),
+    }),
   deleteTacticalScene: (gameKey: string, sceneId: string, expectedRevision?: number) =>
     api<{ ok?: boolean; revision?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/${encodeURIComponent(sceneId)}`, {
       method: 'DELETE',
