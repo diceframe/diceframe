@@ -1,0 +1,267 @@
+import type { JsonRecord } from '@/api/modules/rulesetGameplay'
+
+export interface RulesetGridWall {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  blocks_movement?: boolean
+  door?: boolean
+  door_state?: string
+}
+
+export interface RulesetGridTerrain {
+  difficult?: Array<[number, number]>
+  deep_water?: Array<[number, number]>
+  obscured?: {
+    lightly?: Array<[number, number]>
+    heavily?: Array<[number, number]>
+  }
+}
+
+export interface RulesetGridBoard {
+  id?: string
+  width: number
+  height: number
+  cell_size?: number
+  walls?: RulesetGridWall[]
+  terrain?: RulesetGridTerrain
+}
+
+export interface RulesetRangeScope {
+  kind?: string
+  cells?: Array<string | number>
+}
+
+export interface RulesetClassResource {
+  id: string
+  name: string
+  current: number
+  maximum: number
+}
+
+export interface RulesetCombatActor {
+  actor_id: string
+  name: string
+  kind?: string
+  side?: string
+  hp?: number
+  max_hp?: number
+  temp_hp?: number
+  armor_class?: number
+  ac?: number
+  position?: number
+  spatial_position?: {
+    x: number
+    y: number
+    footprint?: { w: number; h: number }
+  } | null
+  conditions?: Record<string, unknown>
+  zones?: string[]
+  concentrating?: string
+  is_dead?: boolean
+  class_resources?: RulesetClassResource[]
+}
+
+export interface RulesetCombatWeapon {
+  id?: string
+  weapon_ref?: string
+  name: string
+  damage?: string
+  damage_two_handed?: string
+  range?: number
+  long_range?: number
+  thrown_range?: number
+  unarmed?: boolean
+  attack_bonus?: number
+}
+
+export interface RulesetCunningStrikeMenu {
+  available?: boolean
+  dice: number
+  count: number
+  effects: string[]
+  costs: Record<string, number>
+  names?: Record<string, string>
+}
+
+export interface CastOriginOption {
+  actor_id: string
+  name: string
+  range_ft?: number
+  available?: boolean
+  blocked_reason?: string
+  senses?: unknown[]
+}
+
+export interface RulesetCombatSpell {
+  spell_ref: string
+  name: string
+  level?: number
+  casting_time?: string
+  mode?: string
+  shape?: string
+  size_ft?: number
+  length_ft?: number
+  width_ft?: number
+  origin_mode?: string
+  area_aim?: 'point' | 'angle'
+  area_anchor?: string
+  chosen_subject?: boolean
+  target_count?: number
+  upcast_target_count?: number
+  repeat_targets?: boolean
+  target_scope?: string
+  target_side?: string
+  available_slot_levels: number[]
+  range_scope?: RulesetRangeScope | null
+  origin_range_scopes?: Record<string, RulesetRangeScope | null>
+  resist_choice?: string[]
+  armor_class_bonus?: number
+  ritual?: boolean
+  ritual_only?: boolean
+  blocked_reason?: string
+}
+
+export interface ItemSpellRow {
+  spell: string
+  name?: string
+  charge_cost: number
+  slot_level?: number
+}
+
+export interface RulesetActivatableItem {
+  item_ref: string
+  item_target?: string
+  name: string
+  cost?: string
+  target?: string
+  charges?: number
+  max_charges?: number
+  spells?: ItemSpellRow[]
+  spells_pending?: number
+}
+
+export interface RulesetTreasureTable {
+  table_ref: string
+  name: string
+}
+
+export interface RulesetCombatReactionFeature {
+  feature_id: string
+  name: string
+  damage_multiplier?: number
+}
+
+export interface RulesetHitTriggerOption {
+  trigger_id: string
+  source?: string
+  name?: string
+  spell_ref?: string
+  feature_id?: string
+  damage_dice?: string
+  damage_types?: string[]
+  available_slot_levels?: number[]
+  default_slot_level?: number
+  heal?: boolean
+  hit_dice_available?: number
+  condition?: { code?: string; optional?: boolean }
+}
+
+export interface RulesetPendingDecision {
+  decision_id?: string
+  id?: string
+  kind: string
+  assigned_to?: string
+  title?: string
+  prompt?: string
+  description?: string
+  options?: Array<string | JsonRecord>
+  triggers?: RulesetHitTriggerOption[]
+  spells?: RulesetCombatSpell[]
+  features?: RulesetCombatReactionFeature[]
+  attacker_id?: string
+  attack_total?: number
+  armor_class?: number
+  critical?: boolean
+  outcome_preview?: {
+    attack_total?: number
+    armor_class?: number
+    critical?: boolean
+    damage_amount?: number
+    spells?: Array<{ spell_ref?: string; new_ac?: number; blocks_hit?: boolean }>
+    features?: Array<{
+      feature_id?: string
+      effect_kind?: string
+      damage_multiplier?: number
+      reduced_damage?: number
+      reduction_dice?: string
+    }>
+  }
+  window_code?: string
+  window_owner_id?: string
+  resource_id?: string
+  check?: JsonRecord
+  damage_event?: JsonRecord
+  die_sides?: number
+  damage_sides?: number
+  [key: string]: unknown
+}
+
+export interface RulesetCombatAction {
+  type: string
+  actor_id?: string
+  cost?: string
+  weapons?: RulesetCombatWeapon[]
+  targets?: RulesetCombatActor[]
+  spells?: RulesetCombatSpell[]
+  unavailable_spells?: Array<{ spell_ref: string; name: string; blocked_reason: string }>
+  origins?: CastOriginOption[]
+  items?: RulesetActivatableItem[]
+  tables?: RulesetTreasureTable[]
+  decisions?: RulesetPendingDecision[]
+  cunning_strike?: RulesetCunningStrikeMenu
+  cleave_from?: string
+  movement_remaining?: number
+  diagonal_mode?: string
+  diagonal_steps?: number
+  capability_id?: string
+  label?: string
+  name?: string
+  requires_target?: boolean
+  requires_active_form?: boolean
+  target_kind?: string
+  origin_limit_ft?: number
+  costs?: Array<{ kind?: string; name: string; amount?: number; current?: number; maximum?: number }>
+  payload?: {
+    field: string
+    kind: string
+    options: unknown[]
+  }
+  encounter_instance_id?: string
+  lucky_available?: boolean
+  overchannel_available?: boolean
+  [key: string]: unknown
+}
+
+export interface RulesetCombatState {
+  status?: string
+  mode?: string
+  round?: number
+  current_actor_id?: string
+  position_mode?: string
+  board?: RulesetGridBoard | null
+  reachable?: { cells: Record<string, number> } | null
+  initiative?: string[]
+  actors?: RulesetCombatActor[]
+  economy?: {
+    action?: boolean
+    bonus_action?: boolean
+    reaction?: boolean
+    movement?: number
+    attacks_remaining?: number
+  }
+  pending_decisions?: RulesetPendingDecision[]
+  condition_catalog?: Array<{ id: string; name: string; summary: string }>
+  [key: string]: unknown
+}
