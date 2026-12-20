@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type WatchStopHandle } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, BookmarkPlus, KeyRound, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, BookmarkPlus, ShieldCheck } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import LocalCardVaultPanel from '@/pages/characters/LocalCardVaultPanel.vue'
 import CreateCardReviewModal from '@/pages/create/CreateCardReviewModal.vue'
+import JoinBuilderLauncher from './JoinBuilderLauncher.vue'
 import JoinPartySidebar from './JoinPartySidebar.vue'
+import JoinReturningCard from './JoinReturningCard.vue'
 import {
   ROOM_TOKEN_REJECTED_EVENT,
   api,
@@ -25,7 +27,7 @@ import {
 import { gamesApi } from '@/api/endpoints'
 import type { CharacterCard, GameDetail, PlayerSeat } from '@/api/types'
 import { cardHasCompatibleAuth } from '@/features/create/createDraftStorage'
-import { buildJoinPlayerPayload, cardKeyOf, normalizeRuleAttributes, seedDefaultAttributes } from '@/features/player/joinHelpers'
+import { buildJoinPlayerPayload, cardKeyOf, extractSeatTokenInput, normalizeRuleAttributes, seedDefaultAttributes } from '@/features/player/joinHelpers'
 import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
@@ -45,7 +47,6 @@ const peerSession = usePeerSessionStore()
 
 const gameKey = ref(String(route.query.game || ''))
 const seatToken = ref(String(route.query.seat || route.query.token || ''))
-const showManualSeatInput = ref(false)
 const roomPassword = ref('')
 const needRoomPassword = ref(false)
 const returningUserId = ref('')
@@ -59,6 +60,8 @@ const attributeBudget = ref(0)
 const ruleBuilder = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 const selectedPresetId = ref('')
 const selectedCardId = ref('')
+const authBuilderOpen = ref(false)
+const builtAuthoritativeChar = ref<Record<string, unknown> | null>(null)
 const cardConversionDecision = ref<'preset' | 'keep' | ''>('')
 const reviewModalOpen = ref(false)
 const reviewSourceRule = ref('')
@@ -81,8 +84,12 @@ const isExternalShareGuest = computed(() =>
   && (route.query.share === '1' || route.query.share === 'true' || route.query.share === 'yes' || isPeerJoin.value),
 )
 const allCards = computed<CharacterCard[]>(() => [...localVaultCards.value, ...serverCards.value])
+const returningSeat = computed<PlayerSeat | null>(() =>
+  returningUserId.value ? (party.value.find(p => p.user_id === returningUserId.value) || null) : null,
+)
 const ruleId = computed(() => String(game.value?.rule_id || ''))
 const ruleDisplayName = computed(() => String(game.value?.rule_name || game.value?.rule_id || ''))
+const hasAuthoritativeBuilder = computed(() => Boolean(ruleId.value && ruleBuilder.value.supported && !ruleBuilder.value.genericChoices))
 const canJoin = computed(() =>
   Boolean(gameKey.value.trim()) && (Boolean(seatToken.value.trim()) || Boolean(draft.value.character_name.trim())),
 )
@@ -208,6 +215,26 @@ function reenterTable() {
   void router.push({ name: 'play', query: playRouteQuery(key, returningUserId.value) })
 }
 
+function onAuthBuilderSubmit(built: Record<string, unknown>) {
+  builtAuthoritativeChar.value = built
+  selectedPresetId.value = ''
+  selectedCardId.value = ''
+  draft.value.character_name = String(built.character_name || draft.value.character_name || '')
+  draft.value.race = String(built.race || draft.value.race || '')
+  draft.value.class = String(built.class || draft.value.class || '')
+  draft.value.level = Number(built.level || 1)
+  if (built.hp !== undefined) draft.value.hp = Number(built.hp)
+  if (built.max_hp !== undefined) draft.value.max_hp = Number(built.max_hp)
+  if (built.portrait && typeof built.portrait === 'object') {
+    draft.value.portrait = built.portrait as CharacterFormDraft['portrait']
+  }
+  if (built.attributes && typeof built.attributes === 'object') {
+    draft.value.attributes = { ...(built.attributes as Record<string, number>) }
+  }
+  authBuilderOpen.value = false
+  toast.success(t('createSeatAuthoritativeReady'))
+}
+
 async function joinTable() {
   const key = gameKey.value.trim()
   if (!key) return
@@ -225,7 +252,6 @@ async function joinTable() {
       } catch (claimErr) {
         seatToken.value = ''
         storeSeatToken(key, '')
-        showManualSeatInput.value = true
         throw claimErr
       }
     } else {
@@ -238,12 +264,21 @@ async function joinTable() {
         return
       }
       let payload = buildJoinPlayerPayload(draft.value, { selectedCardId: selectedCardId.value, matchedCard, hasCompatibleAuth: hasAuth })
-      const shouldFinalize = ruleBuilder.value.supported && ruleId.value && Boolean(selectedPresetId.value) && (!selectedCardId.value || cardConversionDecision.value === 'preset')
-      if (shouldFinalize) {
-        const finalized = await finalizeAuthoritativeCharacter(ruleId.value, ruleBuilder.value, {
-          presetId: selectedPresetId.value, name: draft.value.character_name.trim(), background: draft.value.background.trim(), language: locale.value,
-        })
-        if (finalized) payload = { ...finalized, character_name: draft.value.character_name.trim(), portrait: draft.value.portrait || undefined, join_as_new: true }
+      if (builtAuthoritativeChar.value && !selectedCardId.value) {
+        payload = {
+          ...builtAuthoritativeChar.value,
+          character_name: draft.value.character_name.trim() || String(builtAuthoritativeChar.value.character_name || ''),
+          portrait: draft.value.portrait || builtAuthoritativeChar.value.portrait || undefined,
+          join_as_new: true,
+        }
+      } else {
+        const shouldFinalize = ruleBuilder.value.supported && ruleId.value && Boolean(selectedPresetId.value) && (!selectedCardId.value || cardConversionDecision.value === 'preset')
+        if (shouldFinalize) {
+          const finalized = await finalizeAuthoritativeCharacter(ruleId.value, ruleBuilder.value, {
+            presetId: selectedPresetId.value, name: draft.value.character_name.trim(), background: draft.value.background.trim(), language: locale.value,
+          })
+          if (finalized) payload = { ...finalized, character_name: draft.value.character_name.trim(), portrait: draft.value.portrait || undefined, join_as_new: true }
+        }
       }
       const res = await gamesApi.joinAsPlayer(key, payload)
       userId = String(res.user_id || '')
@@ -254,6 +289,13 @@ async function joinTable() {
     toast.success(t('enterGame'))
     void router.push({ name: 'play', query: playRouteQuery(key, userId || undefined) })
   } catch (err) { errMsg.value = errorMessage(err) } finally { joining.value = false }
+}
+
+async function handleClaimSeatFromSidebar(raw: string) {
+  const extracted = extractSeatTokenInput(raw)
+  if (!extracted) return
+  seatToken.value = extracted
+  await joinTable()
 }
 
 function onRoomTokenRejected(event: Event) {
@@ -360,10 +402,12 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-if="returningUserId && !needRoomPassword" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="font-medium text-[var(--accent-strong)]">{{ t('joinReturningBanner') }}</span>
-              <DfButton size="xs" variant="primary" @click="reenterTable"><span>{{ t('joinReenterNow') }}</span><ArrowRight class="h-3.5 w-3.5" /></DfButton>
-            </div>
+            <JoinReturningCard
+              v-if="returningUserId && !needRoomPassword"
+              :returning-seat="returningSeat"
+              :rule-id="ruleId"
+              @reenter="reenterTable"
+            />
 
             <div v-if="needRoomPassword" class="rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)]/70 p-5 space-y-3.5">
               <div class="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]"><ShieldCheck class="h-4 w-4 text-[var(--accent-strong)]" /><span>{{ t('enterPassword') }}</span></div>
@@ -384,45 +428,52 @@ onBeforeUnmount(() => {
                 </select>
               </div>
 
-              <div class="flex flex-wrap items-center gap-2">
-                <DfButton size="xs" variant="outline" @click="saveDraftToVault"><BookmarkPlus class="h-3.5 w-3.5" /><span>{{ t('saveDraftToLocalVault') }}</span></DfButton>
-              </div>
-
-              <details class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-3 text-xs">
-                <summary class="cursor-pointer font-semibold text-[var(--text-secondary)] select-none">{{ t('localCardVaultTitle', { count: localVaultCards.length }) }}</summary>
-                <div class="mt-3">
-                  <LocalCardVaultPanel ref="vaultPanelRef" compact @vault-changed="refreshLocalVaultList" @passport-changed="gameKey.trim() && loadGameCards(gameKey.trim())" />
-                </div>
-              </details>
-
-              <div v-if="ruleBuilder.supported && ruleBuilder.quickPresets.length && !selectedCardId" class="rounded-xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/30 p-3.5 space-y-2">
-                <span class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5"><Sparkles class="h-3.5 w-3.5" />{{ t('joinQuickBuildMode') }}</span>
-                <div class="flex flex-wrap gap-1.5">
-                  <button v-for="preset in ruleBuilder.quickPresets" :key="preset.id" type="button" class="h-7 px-2.5 rounded-lg border text-xs cursor-pointer transition-colors" :class="selectedPresetId === preset.id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'" @click="selectedPresetId = selectedPresetId === preset.id ? '' : preset.id">
-                    {{ preset.name }}
-                  </button>
-                </div>
-              </div>
+              <JoinBuilderLauncher
+                v-if="ruleBuilder.supported && !selectedCardId"
+                v-model:open="authBuilderOpen"
+                :rule-id="ruleId"
+                :language="locale"
+                :has-authoritative-builder="hasAuthoritativeBuilder"
+                :has-built-char="Boolean(builtAuthoritativeChar)"
+                :quick-presets="ruleBuilder.quickPresets"
+                :selected-preset-id="selectedPresetId"
+                :initial-name="draft.character_name"
+                :initial-background="draft.background"
+                :initial-portrait="draft.portrait"
+                @toggle-preset="selectedPresetId = selectedPresetId === $event ? '' : $event"
+                @submit="onAuthBuilderSubmit"
+              />
 
               <CharacterSheetForm v-model="draft" mode="join" :rule-id="ruleId" :rule-attributes="ruleAttributes" :attribute-budget="attributeBudget" />
-
-              <div class="pt-1 space-y-2">
-                <button type="button" class="text-xs text-[var(--text-muted)] hover:text-[var(--accent-strong)] inline-flex items-center gap-1 cursor-pointer" @click="showManualSeatInput = !showManualSeatInput">
-                  <KeyRound class="h-3.5 w-3.5" /><span>{{ t('joinManualSeatToken') }}</span>
-                </button>
-                <DfInput v-if="showManualSeatInput" v-model="seatToken" :placeholder="t('seatTokenLabel')" />
-              </div>
 
               <p v-if="errMsg" class="rounded-lg bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">{{ errMsg }}</p>
 
               <DfButton variant="primary" size="lg" class="w-full" :loading="joining" :disabled="!canJoin" @click="joinTable">
                 <span>{{ t('enterGame') }}</span><ArrowRight class="h-4 w-4" />
               </DfButton>
+
+              <details class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/35 p-3 text-xs">
+                <summary class="cursor-pointer font-medium text-[var(--text-muted)] hover:text-[var(--text-secondary)] select-none">
+                  {{ t('localCardVaultTitle', { count: localVaultCards.length }) }}
+                </summary>
+                <div class="mt-3 space-y-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <DfButton size="xs" variant="outline" @click="saveDraftToVault"><BookmarkPlus class="h-3.5 w-3.5" /><span>{{ t('saveDraftToLocalVault') }}</span></DfButton>
+                  </div>
+                  <LocalCardVaultPanel ref="vaultPanelRef" compact @vault-changed="refreshLocalVaultList" @passport-changed="gameKey.trim() && loadGameCards(gameKey.trim())" />
+                </div>
+              </details>
             </div>
           </template>
         </div>
 
-        <JoinPartySidebar :party="party" :rule-id="ruleId" :rule-display-name="ruleDisplayName" />
+        <JoinPartySidebar
+          :party="party"
+          :rule-id="ruleId"
+          :rule-display-name="ruleDisplayName"
+          :busy="joining"
+          @claim-seat="handleClaimSeatFromSidebar"
+        />
       </div>
     </div>
 

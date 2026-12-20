@@ -243,7 +243,7 @@ function rollTreasure(): void {
       <GridCombatBoard
         v-if="grid.isGrid && grid.board"
         :game-key="gameKey"
-        :rule-id="ruleId"
+        :rule-id="ruleId" :is-gm="isGm"
         fullscreen
         :board="grid.board"
         :tokens="tokens" :floaters="floaters"
@@ -417,7 +417,7 @@ function rollTreasure(): void {
     <GridCombatBoard
       v-if="grid.isGrid && grid.board"
       :game-key="gameKey"
-      :rule-id="ruleId"
+      :rule-id="ruleId" :is-gm="isGm"
       :board="grid.board"
       :tokens="tokens" :floaters="floaters"
       :movement-remaining="Number(moveAction?.movement_remaining || 0)"

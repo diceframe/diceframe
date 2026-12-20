@@ -235,7 +235,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
   <DfModal
     :open="open && Boolean(seat)"
     :title="`${t('editCharacterSheet')} · #${seatIndex + 1}`"
-    width="max-w-3xl"
+    :width="editorTab === 'builder' && hasAuthoritativeBuilder ? 'max-w-5xl' : 'max-w-3xl'"
     @close="emit('close')"
   >
     <div v-if="seat" class="space-y-4">
@@ -282,6 +282,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
         :language="gameLanguage || locale"
         :initial-name="formDraft.character_name"
         :initial-background="formDraft.background"
+        :initial-portrait="formDraft.portrait"
         @submit="onGenericBuilderSubmit"
         @cancel="editorTab = 'sheet'"
       />

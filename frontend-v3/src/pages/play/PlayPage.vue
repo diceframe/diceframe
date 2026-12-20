@@ -140,7 +140,7 @@ const directorProposal = computed<JsonRecord | null>(() => {
 })
 const showNoticeSceneCard = computed(() => Boolean(openScene.value && !combatActive.value && !(sidebarOpen.value && activeTab.value === 'scene')))
 const roundImages = ref<Record<number, string[]>>({})
-const editingPlayer = ref<PlayerSeat | null>(null)
+const editingPlayer = ref<PlayerSeat | null>(null); const dossierPlayer = ref<PlayerSeat | null>(null)
 let loadEpoch = 0
 const domainSeq = { detail: 0, players: 0, log: 0, private: 0 }
 
@@ -521,6 +521,7 @@ onBeforeUnmount(() => {
             @open-map-page="router.push({ name: 'map', query: { game: gameKey } })"
             @traveled="loadGame()"
             @open-edit-char="mobileDrawerOpen = false; editingPlayer = $event"
+            @open-dossier="mobileDrawerOpen = false; dossierPlayer = $event"
             @toggle-party-split="partySplitOpposite = !partySplitOpposite"
             @toggle-pause="runGmAction(() => game?.state === 'paused' ? gamesApi.resume(gameKey) : gamesApi.pause(gameKey))"
             @advance-round="runGmAction(() => gamesApi.advance(gameKey))"
@@ -761,7 +762,8 @@ onBeforeUnmount(() => {
       v-model:manual-rolls-open="manualRollsOpen"
       v-model:story-portraits-open="storyPortraitsOpen"
       v-model:editing-player="editingPlayer"
-      :game-key="gameKey"
+      v-model:dossier-player="dossierPlayer"
+      :game-key="gameKey" :rule-attrs="ruleAttrs"
       :game="game"
       :log="gameLog"
       :players="players"

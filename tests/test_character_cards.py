@@ -345,3 +345,73 @@ def test_an_explicit_source_still_relabels_the_card(tmp_path):
     assert saved["ok"] is True
     [stored] = json.loads(cards_path.read_text(encoding="utf-8"))
     assert stored["source"] == "新标签"
+
+
+def test_host_shared_cards_visible_in_shareable_library_and_ruleset_toggle(tmp_path):
+    """房主可将普通卡或权威规则卡设为 owner_scope='shared' 供联机玩家选用，私有卡和通行证卡不泄露。"""
+    import json
+    from src.webui.services.character_cards import (
+        list_shareable_character_cards,
+        update_character_card,
+    )
+
+    cards_path = tmp_path / "cards.json"
+    dependencies = CharacterCardDependencies(
+        cards_path=cards_path,
+        is_ruleset_card=lambda c: bool(c.get("ruleset_character")),
+    )
+    cards = [
+        {
+            "id": "priv_1", "schema_version": 2, "character_name": "房主私藏卡",
+            "attributes": {}, "skills": [],
+        },
+        {
+            "id": "pro_1", "schema_version": 2, "character_name": "权威冒险者",
+            "rule_id": "dnd2024_srd", "ruleset_character": {"schema_version": 1},
+            "attributes": {}, "skills": [],
+        },
+        {
+            "id": "passport_1", "schema_version": 2, "character_name": "玩家A私有卡",
+            "owner_scope": "passport:aaa", "attributes": {}, "skills": [],
+        },
+        {
+            "id": "plugin_1", "schema_version": 2, "character_name": "模组预设卡",
+            "source_plugin": "demo_mod", "attributes": {}, "skills": [],
+        },
+    ]
+    cards_path.write_text(json.dumps(cards, ensure_ascii=False), encoding="utf-8")
+
+    # Initially only the plugin card is shareable
+    listed = list_shareable_character_cards(dependencies)
+    assert [c["id"] for c in listed["cards"]] == ["plugin_1"]
+
+    # Owner toggles professional card to shared -> succeeds without bypassing mechanical edit protection
+    res_share_pro = update_character_card(dependencies, "pro_1", {"owner_scope": "shared"})
+    assert res_share_pro["ok"] is True
+    assert res_share_pro["card"]["owner_scope"] == "shared"
+
+    # Attempting to edit mechanical fields on professional card alongside owner_scope is still rejected
+    res_bad_pro = update_character_card(
+        dependencies, "pro_1", {"owner_scope": "shared", "character_name": "篡改名"},
+    )
+    assert res_bad_pro["ok"] is False
+    assert res_bad_pro["error_code"] == "RULESET_CHARACTER_OPERATION_REQUIRED"
+
+    # Passport caller cannot promote their own or host cards to shared
+    res_passport_try = update_character_card(
+        dependencies, "passport_1", {"owner_scope": "shared"},
+        expected_owner_scope="passport:aaa",
+    )
+    assert res_passport_try["ok"] is True
+    assert res_passport_try["card"]["owner_scope"] == "passport:aaa"
+
+    # Shareable list now contains plugin_1 and pro_1, never priv_1 or passport_1
+    listed_after = list_shareable_character_cards(dependencies)
+    assert {c["id"] for c in listed_after["cards"]} == {"plugin_1", "pro_1"}
+
+    # Owner can unshare pro_1 back to private
+    res_unshare = update_character_card(dependencies, "pro_1", {"owner_scope": ""})
+    assert res_unshare["ok"] is True
+    assert res_unshare["card"]["owner_scope"] == ""
+    listed_final = list_shareable_character_cards(dependencies)
+    assert [c["id"] for c in listed_final["cards"]] == ["plugin_1"]
