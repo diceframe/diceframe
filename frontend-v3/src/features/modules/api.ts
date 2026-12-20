@@ -54,6 +54,7 @@ export interface ModuleMarketItem {
   languages?: string[]
   tags?: string[]
   trust_level?: string
+  cover_url?: string
   stars?: number
   author?: string
   stats?: { downloads_total?: number; rating_average?: number; likes?: number }

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  AlertTriangle, ArrowRight, BookOpen, CloudDownload, Hammer, Heart, Play,
+  AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
   RefreshCw, Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -10,9 +10,11 @@ import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.vue'
+import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
+import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { errorMessage, invalidateApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -36,6 +38,7 @@ const sortMode = ref<'recommended' | 'downloads' | 'likes' | 'rating' | 'name'>(
 const showAdvancedFilters = ref(false)
 const detailItem = ref<ModuleMarketItem | null>(null)
 const spotlightIndex = ref(0)
+const coverUrls = ref<Record<string, string>>({})
 
 // Local 2-step .dfplugin import modal
 const importOpen = ref(false)
@@ -139,9 +142,23 @@ const filteredMarket = computed(() => {
   })
 })
 
-const shelfTopDownloads = computed(() =>
-  [...market.value].sort((a, b) => (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)).slice(0, 6),
-)
+const featuredCoverUrl = computed(() => {
+  const fp = featuredPack.value
+  if (!fp) return ''
+  if (coverUrls.value[fp.id]) return coverUrls.value[fp.id]
+  const remote = String(fp.cover_url || '').trim()
+  return /^https?:\/\//i.test(remote) ? remote : ''
+})
+
+function loadInstalledCovers(list: ModuleSummary[]) {
+  for (const mod of list) {
+    if (!mod.cover || coverUrls.value[mod.id]) continue
+    const path = `/modules/${encodeURIComponent(mod.id)}/cover?v=${encodeURIComponent(mod.version || '1')}`
+    void resolveAuthBlobUrl(path)
+      .then((url) => { coverUrls.value = { ...coverUrls.value, [mod.id]: url } })
+      .catch(() => {})
+  }
+}
 
 const filteredInstalled = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -156,8 +173,10 @@ async function loadAll() {
       modulesFeatureApi.list(),
       modulesFeatureApi.marketplace(),
     ])
-    if (ins.status === 'fulfilled') installed.value = ins.value.modules || []
-    else toast.error(errorMessage(ins.reason))
+    if (ins.status === 'fulfilled') {
+      installed.value = ins.value.modules || []
+      loadInstalledCovers(installed.value)
+    } else toast.error(errorMessage(ins.reason))
     if (mkt.status === 'fulfilled') {
       market.value = mkt.value.modules || mkt.value.items || []
       if (spotlightPool.value.length > 1) {
@@ -298,17 +317,29 @@ onMounted(loadAll)
     <!-- Randomized Featured Pack Spotlight -->
     <section
       v-if="activeTab === 'store' && featuredPack"
-      class="df-hero-frame df-corner-ornaments rounded-2xl bg-[var(--bg-surface-1)] p-6 flex flex-wrap items-center justify-between gap-5"
+      class="df-hero-frame df-corner-ornaments relative overflow-hidden rounded-2xl p-6 flex flex-wrap items-center justify-between gap-5"
+      :class="featuredCoverUrl ? 'df-on-media bg-[#0e1118]' : 'bg-[var(--bg-surface-1)]'"
       data-testid="module-spotlight"
     >
-      <div class="space-y-2 max-w-2xl">
+      <template v-if="featuredCoverUrl">
+        <img
+          :src="featuredCoverUrl"
+          :alt="featuredPack.name"
+          class="pointer-events-none absolute inset-0 w-full h-full object-cover"
+        >
+        <div
+          class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0b0e14]/92 via-[#0b0e14]/75 to-[#0b0e14]/55"
+          aria-hidden="true"
+        />
+      </template>
+      <div class="relative z-10 space-y-2 max-w-2xl">
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-strong)] font-semibold">
             <Sparkles class="h-3 w-3" />
             {{ featuredPack.trust_level === 'official' ? t('modFilterOfficial') : t('modSpotlightTag') }}
           </span>
-          <span class="font-mono text-[var(--text-muted)]">v{{ featuredPack.latest_version || featuredPack.version }}</span>
-          <span v-if="featuredPack.stats?.downloads_total" class="inline-flex items-center gap-1 text-[var(--text-secondary)] font-mono">
+          <span class="font-mono" :class="featuredCoverUrl ? 'text-slate-200/80' : 'text-[var(--text-muted)]'">v{{ featuredPack.latest_version || featuredPack.version }}</span>
+          <span v-if="featuredPack.stats?.downloads_total" class="inline-flex items-center gap-1 font-mono" :class="featuredCoverUrl ? 'text-slate-100' : 'text-[var(--text-secondary)]'">
             <CloudDownload class="h-3 w-3" />{{ featuredPack.stats.downloads_total }}
           </span>
           <span v-if="featuredPack.stats?.likes" class="inline-flex items-center gap-1 text-rose-400 font-mono">
@@ -318,10 +349,10 @@ onMounted(loadAll)
             <Star class="h-3 w-3" />{{ featuredPack.stats?.rating_average ? featuredPack.stats.rating_average.toFixed(1) : featuredPack.stars }}
           </span>
         </div>
-        <h2 class="df-display text-2xl font-bold text-[var(--text-primary)]">{{ featuredPack.name }}</h2>
-        <p class="text-sm text-[var(--text-secondary)] leading-relaxed line-clamp-2">{{ featuredPack.description || t('noDescription') }}</p>
+        <h2 class="df-display text-2xl font-bold" :class="featuredCoverUrl ? 'text-white drop-shadow-sm' : 'text-[var(--text-primary)]'">{{ featuredPack.name }}</h2>
+        <p class="text-sm leading-relaxed line-clamp-2" :class="featuredCoverUrl ? 'text-slate-100/90' : 'text-[var(--text-secondary)]'">{{ featuredPack.description || t('noDescription') }}</p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="relative z-10 flex flex-wrap items-center gap-2">
         <DfButton v-if="spotlightPool.length > 1" size="sm" variant="outline" data-testid="module-spotlight-shuffle" @click="shuffleSpotlight">
           <Shuffle class="h-3.5 w-3.5" />
           <span>{{ t('modShuffleSpotlight') }}</span>
@@ -424,8 +455,7 @@ onMounted(loadAll)
     <ModuleStoreCardGrid
       v-if="activeTab === 'store'"
       :items="filteredMarket"
-      :popular-shelf="shelfTopDownloads"
-      :show-popular-shelf="!hasActiveFilter"
+      :cover-urls="coverUrls"
       :loading="loading"
       :busy-id="busyId"
       @detail="detailItem = $event"
@@ -433,36 +463,12 @@ onMounted(loadAll)
     />
 
     <!-- INSTALLED TAB -->
-    <template v-else>
-      <div v-if="!loading && !filteredInstalled.length" class="df-glass-panel rounded-2xl py-14 text-center text-xs text-[var(--text-muted)]">
-        {{ t('noResults') }}
-      </div>
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        <RouterLink
-          v-for="mod in filteredInstalled"
-          :key="mod.id"
-          :to="{ name: 'module-detail', params: { moduleId: mod.id } }"
-          class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors"
-        >
-          <div class="space-y-2">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <h3 class="df-display text-[16px] font-bold text-[var(--text-primary)] truncate">{{ mod.name }}</h3>
-                <p class="text-[11px] font-mono text-[var(--text-muted)]">v{{ mod.version }} · {{ mod.id }}</p>
-              </div>
-              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold" :class="mod.enabled !== false ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'">
-                {{ mod.enabled !== false ? t('ready') : t('paused') }}
-              </span>
-            </div>
-            <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ mod.description || t('noDescription') }}</p>
-          </div>
-          <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--accent-strong)] font-semibold">
-            <span>{{ mod.adventure_count ? `${mod.adventure_count} ${t('adventuresLibrary')}` : t('modInstalledTab') }}</span>
-            <span class="inline-flex items-center gap-1">{{ t('open') }} <ArrowRight class="h-3.5 w-3.5" /></span>
-          </div>
-        </RouterLink>
-      </div>
-    </template>
+    <ModuleInstalledGrid
+      v-else
+      :items="filteredInstalled"
+      :cover-urls="coverUrls"
+      :loading="loading"
+    />
 
     <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && busyId === detailItem.id)" @close="detailItem = null" @install="installOrUpdate" />
 

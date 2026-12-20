@@ -21,6 +21,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import ModuleForkReviewModal from './ModuleForkReviewModal.vue'
 import { modulesFeatureApi, type ModuleDetail } from '@/features/modules/api'
+import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -38,6 +39,7 @@ const compatibility = ref<{ blockers: string[]; warnings: string[] } | null>(nul
 const usages = ref<Array<{ adventure_id: string; games: Array<{ game_key: string; run_id: string }> }>>([])
 const resources = ref<Array<Record<string, unknown>>>([])
 const readmeMarkdown = ref('')
+const coverUrl = ref('')
 const loading = ref(false)
 const busy = ref(false)
 
@@ -68,8 +70,15 @@ async function load() {
       modulesFeatureApi.listResources(moduleId.value),
       pluginsApi.docs(moduleId.value).catch(() => pluginsApi.hubReadme(moduleId.value)),
     ])
-    if (d.status === 'fulfilled') detail.value = d.value.module || null
-    else toast.error(errorMessage(d.reason))
+    if (d.status === 'fulfilled') {
+      detail.value = d.value.module || null
+      if (detail.value?.cover) {
+        const path = `/modules/${encodeURIComponent(detail.value.id)}/cover?v=${encodeURIComponent(detail.value.version || '1')}`
+        void resolveAuthBlobUrl(path).then((url) => { coverUrl.value = url }).catch(() => { coverUrl.value = '' })
+      } else {
+        coverUrl.value = ''
+      }
+    } else toast.error(errorMessage(d.reason))
     if (c.status === 'fulfilled') {
       compatibility.value = { blockers: c.value.blockers || [], warnings: c.value.warnings || [] }
     }
@@ -219,6 +228,19 @@ onMounted(load)
       </DfButton>
       <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
     </template>
+
+    <!-- Module Cover Hero Banner (when pack ships assets/ cover) -->
+    <section
+      v-if="coverUrl && detail"
+      class="df-on-media relative overflow-hidden rounded-2xl border border-white/15 min-h-[180px] p-6 flex items-end shadow-lg"
+    >
+      <img :src="coverUrl" :alt="detail.name" class="pointer-events-none absolute inset-0 w-full h-full object-cover">
+      <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e14]/92 via-[#0b0e14]/55 to-transparent" aria-hidden="true" />
+      <div class="relative z-10 space-y-1 max-w-2xl">
+        <h2 class="df-display text-xl font-bold text-white drop-shadow-sm">{{ detail.name }}</h2>
+        <p v-if="detail.description" class="text-xs text-slate-100/90 leading-relaxed line-clamp-3">{{ detail.description }}</p>
+      </div>
+    </section>
 
     <!-- Compatibility & Bound Saves Guard Banner -->
     <section v-if="compatibility && (compatibility.blockers.length || compatibility.warnings.length)" class="rounded-2xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-4 space-y-2 text-xs">
