@@ -2,6 +2,7 @@
   --banner-fade: var(--bg-surface-2);
   --track: color-mix(in srgb, var(--bg-canvas) 70%, transparent);
   position: relative;
+  container-type: inline-size;
   border-radius: 20px;
   overflow: hidden;
   isolation: isolate;
@@ -181,7 +182,7 @@
   background: color-mix(in srgb, var(--bg-canvas) 45%, transparent);
   overflow: hidden;
 }
-.fact { padding: 7px 5px 6px; text-align: center; position: relative; min-width: 0; }
+.fact { padding: 7px 6px 6px; text-align: center; position: relative; min-width: 0; }
 .fact + .fact::before {
   content: "";
   position: absolute;
@@ -191,7 +192,29 @@
   width: 1px;
   background: var(--border-subtle);
 }
-.fact .k { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-muted); font-weight: 600; max-width: 100%; }
+@container (max-width: 360px) {
+  .facts.multi {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .facts.multi .fact {
+    padding: 8px 10px 7px;
+  }
+  .facts.multi .fact + .fact::before {
+    display: none;
+  }
+  .facts.multi .fact:nth-child(2n) {
+    border-left: 1px solid var(--border-subtle);
+  }
+  .facts.multi .fact:nth-child(n + 3) {
+    border-top: 1px solid var(--border-subtle);
+  }
+  .facts.multi.odd-count .fact:last-child {
+    grid-column: 1 / -1;
+    border-left: none;
+  }
+}
+.fact .k { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 10.5px; color: var(--text-muted); font-weight: 600; max-width: 100%; }
 .fact .k span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fact .v { display: block; margin-top: 2px; font-size: 16px; font-weight: 800; color: var(--text-primary); }
 .fact .v small { font-size: 10.5px; font-weight: 600; color: var(--text-muted); margin-left: 2px; }

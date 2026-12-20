@@ -27,7 +27,7 @@ const emit = defineEmits<{
   expand: [player: PlayerSeat]
 }>()
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const { preferEnglishAttr, togglePreferEnglishAttr } = useAttrLabelPref()
 
 const sheet = computed<Record<string, unknown>>(() => (props.player.character_sheet || {}) as Record<string, unknown>)
@@ -45,6 +45,7 @@ const resources = computed(() => buildDossierResources(props.player, props.game)
 const attrs = computed(() => buildDossierAttrs(props.player, props.game, t, {
   ruleAttrs: props.ruleAttrs,
   preferEnglish: preferEnglishAttr.value,
+  locale: locale.value,
 }))
 const hasDistinctAttrLang = computed(() =>
   attrs.value.some(a => a.localizedLabel !== a.englishLabel),
@@ -173,8 +174,12 @@ const FACT_ICONS = {
 
     <div class="dossier-body">
       <!-- Server-Provided Key Facts Strip -->
-      <div v-if="facts.length" class="facts" :class="{ single: facts.length === 1 }">
-        <div v-for="fact in facts" :key="fact.key" class="fact" :class="{ gold: fact.gold }">
+      <div
+        v-if="facts.length"
+        class="facts"
+        :class="{ single: facts.length === 1, multi: facts.length >= 3, 'odd-count': facts.length === 3 }"
+      >
+        <div v-for="fact in facts" :key="fact.key" class="fact" :class="{ gold: fact.gold }" :title="fact.label">
           <span class="k">
             <component :is="FACT_ICONS[fact.icon]" class="h-3 w-3 shrink-0" />
             <span>{{ fact.label }}</span>

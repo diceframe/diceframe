@@ -144,7 +144,7 @@ const editingPlayer = ref<PlayerSeat | null>(null)
 let loadEpoch = 0
 const domainSeq = { detail: 0, players: 0, log: 0, private: 0 }
 
-const { speakingKey, speak: handleSpeak } = useGameAudio(gameKey)
+const { speakingKey, autoSpeak, toggleAutoSpeak, speak: handleSpeak, stopAudio } = useGameAudio(gameKey, gameLog)
 const {
   scenesList, activeScene, creatingBoard, loadTacticalScene, createQuickBattle,
   selectScene: handleSelectScene, importScene: handleImportScene, deleteScene: handleDeleteScene,
@@ -436,11 +436,15 @@ onBeforeUnmount(() => {
       :is-gm="isGm"
       :access-closed="accessClosed"
       :sse-disconnected="sseDisconnected"
+      :speaking-key="speakingKey"
+      :auto-speak="autoSpeak"
       @back="router.push('/overview')"
       @toggle-board="toggleBoard"
       @toggle-cinema="cinemaMode = !cinemaMode"
       @toggle-dock="dockSide = dockSide === 'left' ? 'right' : 'left'"
       @toggle-theme="toggleThemeMode"
+      @toggle-auto-speak="toggleAutoSpeak"
+      @stop-audio="stopAudio"
       @reconnect="reconnectNow"
       @force-advance="handleForceAdvance"
     />
@@ -656,6 +660,7 @@ onBeforeUnmount(() => {
               :speaking-key="speakingKey"
               :dice-reveal-mode="logDiceRevealMode || String((game as unknown as Record<string, unknown>)?.dice_reveal_mode || '')"
               :check-reveals="checkReveals"
+              :manual-rolls="(game?.manual_rolls || []) as Array<Record<string, unknown>>"
               :live-narration="liveNarration"
               :live-story="liveStory"
               :round-images="roundImages"

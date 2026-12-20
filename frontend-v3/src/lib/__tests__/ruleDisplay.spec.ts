@@ -23,11 +23,20 @@ describe('lib/ruleDisplay', () => {
     expect(resolveRuleDescription(rule, 'en')).toBe('English summary')
   })
 
-  it('prefers server rule attribute labels before i18n fallback', () => {
-    const fakeT = (k: string) => (k === 'attrStr' ? '力量' : k)
-    expect(localizeAttrKey('str', fakeT, [{ key: 'str', name: '体魄', name_en: 'BOD' }])).toBe('体魄')
-    expect(localizeAttrKey('str', fakeT)).toBe('力量')
-    expect(localizeAttrKey('custom_stat', fakeT)).toBe('custom_stat')
+  it('resolves attribute labels per locale without leaking Chinese rule names into non-zh locales', () => {
+    const zhT = (k: string) => (k === 'attrStrength' ? '力量' : k)
+    const deT = (k: string) => (k === 'attrStrength' ? 'Stärke' : k)
+    const serverAttrs = [
+      { key: 'str', name: '力量', name_en: 'STR' },
+      { key: 'wuxia_qi', name: '内力', name_en: 'Inner Qi' },
+    ]
+    // Chinese locale keeps custom server rule names
+    expect(localizeAttrKey('str', zhT, [{ key: 'str', name: '体魄', name_en: 'BOD' }], 'zh-CN')).toBe('体魄')
+    expect(localizeAttrKey('str', zhT, undefined, 'zh-CN')).toBe('力量')
+    // Non-Chinese locale uses i18n first, then name_en for custom attributes (never Chinese)
+    expect(localizeAttrKey('str', deT, serverAttrs, 'de')).toBe('Stärke')
+    expect(localizeAttrKey('wuxia_qi', deT, serverAttrs, 'de')).toBe('Inner Qi')
+    expect(localizeAttrKey('custom_stat', deT, undefined, 'de')).toBe('custom_stat')
 
     expect(englishAttrKey('str', [{ key: 'str', name: '体魄', name_en: 'BOD' }])).toBe('BOD')
     expect(englishAttrKey('str')).toBe('STR')

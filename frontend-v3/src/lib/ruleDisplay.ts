@@ -46,19 +46,21 @@ export function resolveRuleTitleById(
   locale: string,
   fallbackName?: string,
 ): string {
+  if (ruleId) {
+    const found = rules.find(r => r.rule_id === ruleId)
+    if (found) return resolveRuleTitle(found as unknown as Record<string, unknown>, locale, ruleId)
+  }
   if (fallbackName && fallbackName.trim() && fallbackName !== ruleId) return fallbackName
-  if (!ruleId) return ''
-  const found = rules.find(r => r.rule_id === ruleId)
-  return found ? resolveRuleTitle(found as unknown as Record<string, unknown>, locale, ruleId) : ruleId
+  return ruleId || ''
 }
 
 const ATTR_KEY_TO_I18N: Record<string, string> = {
-  str: 'attrStr',
-  dex: 'attrDex',
-  con: 'attrCon',
-  int: 'attrInt',
-  wis: 'attrWis',
-  cha: 'attrCha',
+  str: 'attrStrength',
+  dex: 'attrDexterity',
+  con: 'attrConstitution',
+  int: 'attrIntelligence',
+  wis: 'attrWisdom',
+  cha: 'attrCharisma',
   pow: 'attrPow',
   app: 'attrApp',
   siz: 'attrSiz',
@@ -111,27 +113,61 @@ export function englishAttrKey(
   return key
 }
 
+function findRuleAttrSpec(
+  key: string,
+  ruleAttrs?: Record<string, unknown> | Array<Record<string, unknown>>,
+): Record<string, unknown> | string | null {
+  if (Array.isArray(ruleAttrs)) {
+    const match = ruleAttrs.find(a => String(a.key || a.id || '').toLowerCase() === key.toLowerCase())
+    return match || null
+  }
+  if (ruleAttrs && typeof ruleAttrs === 'object') {
+    const entry = ruleAttrs[key] ?? ruleAttrs[key.toUpperCase()] ?? ruleAttrs[key.toLowerCase()]
+    if (typeof entry === 'string') return entry
+    if (entry && typeof entry === 'object') return entry as Record<string, unknown>
+  }
+  return null
+}
+
 export function localizeAttrKey(
   key: string,
   t: (k: string) => string,
   ruleAttrs?: Record<string, unknown> | Array<Record<string, unknown>>,
+  locale = '',
 ): string {
-  // Prefer authoritative server rule attribute labels if provided
-  if (Array.isArray(ruleAttrs)) {
-    const match = ruleAttrs.find(a => String(a.key || a.id || '').toLowerCase() === key.toLowerCase())
-    if (match && typeof match.name === 'string' && match.name.trim()) return match.name
-  } else if (ruleAttrs && typeof ruleAttrs === 'object') {
-    const entry = ruleAttrs[key] ?? ruleAttrs[key.toUpperCase()] ?? ruleAttrs[key.toLowerCase()]
-    if (typeof entry === 'string' && entry.trim()) return entry
-    if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).name === 'string') {
-      return String((entry as Record<string, unknown>).name)
+  const normLocale = String(locale || '').trim().toLowerCase()
+  const isZh = !normLocale || normLocale.startsWith('zh')
+  const langPrefix = normLocale.split('-')[0] || ''
+  const spec = findRuleAttrSpec(key, ruleAttrs)
+
+  if (isZh) {
+    if (typeof spec === 'string' && spec.trim()) return spec.trim()
+    if (spec && typeof spec === 'object' && typeof spec.name === 'string' && spec.name.trim()) {
+      return spec.name.trim()
+    }
+  } else if (spec && typeof spec === 'object' && langPrefix) {
+    const localizedServerName = spec[`name_${langPrefix}`]
+    if (typeof localizedServerName === 'string' && localizedServerName.trim()) {
+      return localizedServerName.trim()
     }
   }
+
   const i18nKey = ATTR_KEY_TO_I18N[key.toLowerCase()]
   if (i18nKey) {
     const translated = t(i18nKey)
     if (translated && translated !== i18nKey) return translated
   }
+
+  if (spec && typeof spec === 'object') {
+    const enName = typeof spec.name_en === 'string' ? spec.name_en.trim() : ''
+    const rawName = typeof spec.name === 'string' ? spec.name.trim() : ''
+    if (!isZh && enName) return enName
+    if (rawName) return rawName
+    if (enName) return enName
+  } else if (typeof spec === 'string' && spec.trim()) {
+    return spec.trim()
+  }
+
   return key
 }
 

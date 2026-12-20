@@ -1,5 +1,5 @@
 import { computed, ref, watch, type Ref } from 'vue'
-import type { CheckResult, GameDetail, LogEntry, StorySequence } from '@/api/types'
+import type { CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import { useSmoothStream } from '@/composables/useSmoothStream'
 import { stripNarrativeTags } from '@/lib/ruleDisplay'
 
@@ -62,6 +62,62 @@ export function mergePendingRoundActions(
     return list
   }
   return [...list, { ...opt, revision_count: 0 }]
+}
+
+export function normalizeChronicleActions(
+  entry: LogEntry,
+  players: PlayerSeat[] | undefined,
+  fallbackPlayerLabel: string,
+): Array<{ uid: string; speaker: string; text: string }> {
+  const resolveLabel = (rawSpeaker: string): string => {
+    const trimmed = rawSpeaker.trim()
+    if (!trimmed) return fallbackPlayerLabel
+    const matched = (players || []).find(p => p.user_id === trimmed || p.character_name === trimmed || p.name === trimmed)
+    return String(matched?.character_name || matched?.name || trimmed)
+  }
+  const raw = entry.player_actions ?? entry.actions
+  if (!raw) return []
+  if (typeof raw === 'string') return raw.trim() ? [{ uid: '', speaker: fallbackPlayerLabel, text: raw }] : []
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (typeof item === 'string') return { uid: '', speaker: fallbackPlayerLabel, text: item }
+        const obj = item as Record<string, unknown>
+        const uid = String(obj.user_id || obj.speaker || obj.character_name || '')
+        return { uid, speaker: resolveLabel(String(obj.character_name || obj.speaker || obj.user_id || fallbackPlayerLabel)), text: String(obj.text || obj.action || obj.content || '') }
+      })
+      .filter(a => a.text.trim() && !isNoiseSystemAction(a.speaker, a.text))
+  }
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, unknown>)
+      .map(([k, v]) => {
+        if (typeof v === 'string') return { uid: k, speaker: resolveLabel(k), text: v }
+        const obj = (v || {}) as Record<string, unknown>
+        return { uid: String(obj.user_id || k), speaker: resolveLabel(String(obj.character_name || obj.speaker || k)), text: String(obj.text || obj.action || obj.content || '') }
+      })
+      .filter(a => a.text.trim() && !isNoiseSystemAction(a.speaker, a.text))
+  }
+  return []
+}
+
+export function extractGmText(entry: LogEntry): string {
+  const swipes = entry.swipes || []
+  const idx = Number(entry.current_swipe ?? 0)
+  let raw = String(entry.gm_response || '')
+  if (swipes.length && swipes[idx]) {
+    const sw = swipes[idx]
+    if (typeof sw === 'string') raw = sw
+    else if (sw && typeof sw === 'object') raw = String(sw.gm_response || sw.text || entry.gm_response || '')
+  }
+  return stripNarrativeTags(raw)
+}
+
+export function entrySwipeCount(entry: LogEntry): number {
+  return Array.isArray(entry.swipes) ? entry.swipes.length : 0
+}
+
+export function entrySwipeIndex(entry: LogEntry): number {
+  return Number(entry.current_swipe ?? 0)
 }
 
 export function formatEntryTimestamp(entry: LogEntry): string {

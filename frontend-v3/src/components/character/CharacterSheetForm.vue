@@ -12,6 +12,7 @@ import { localizeAttrKey } from '@/lib/ruleDisplay'
 export interface RuleAttrSpec {
   key: string
   name?: string
+  name_en?: string
   min?: number
   max?: number
 }
@@ -44,7 +45,7 @@ const props = defineProps<{
   attributeBudget?: number
 }>()
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const portraitModalOpen = ref(false)
 const openSkillEffects = ref<Record<number, boolean>>({})
 
@@ -165,8 +166,11 @@ function removeSkill(idx: number) {
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5">
           <div v-for="attr in attrList" :key="attr.key" class="grid grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 text-xs min-w-0">
-            <span class="font-medium text-[var(--text-secondary)] truncate" :title="attr.name || localizeAttrKey(attr.key, t)">
-              {{ attr.name || localizeAttrKey(attr.key, t) }}
+            <span
+              class="font-medium text-[var(--text-secondary)] truncate"
+              :title="localizeAttrKey(attr.key, t, [attr as unknown as Record<string, unknown>], locale)"
+            >
+              {{ localizeAttrKey(attr.key, t, [attr as unknown as Record<string, unknown>], locale) }}
             </span>
             <input
               v-model.number="draft.attributes[attr.key]"

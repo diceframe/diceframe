@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ArrowDown, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-vue-next'
+import { ArrowDown, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
 import PlayInlineProposals from './PlayInlineProposals.vue'
+import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
+import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
 import type { CharacterPortrait, CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
 import {
+  entrySwipeCount,
+  entrySwipeIndex,
+  extractGmText,
   formatEntryTimestamp,
-  isNoiseSystemAction,
   mergePendingRoundActions,
+  normalizeChronicleActions,
   resolveActiveRoundChecks,
   resolveNpcGender,
   resolveRevealRecord,
@@ -18,7 +23,6 @@ import {
 import './playChronicle.css'
 import { copyToClipboard } from '@/lib/browser'
 import { renderMarkdown } from '@/lib/markdown'
-import { stripNarrativeTags } from '@/lib/ruleDisplay'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -40,6 +44,7 @@ const props = withDefaults(defineProps<{
   speakingKey?: string
   diceRevealMode?: string
   checkReveals?: Record<string, unknown>
+  manualRolls?: ManualRollTimelineRecord[]
   liveNarration?: string
   liveStory?: StorySequence | null
   roundImages?: Record<number, string[]>
@@ -93,6 +98,15 @@ const guidedPresets = computed(() => [
 const hiddenCount = computed(() => Math.max(0, props.log.length - visibleCount.value))
 const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visibleCount.value) : props.log))
 
+function manualRollsForRound(round: number): ManualRollTimelineRecord[] {
+  return (props.manualRolls || []).filter(item => Number(item.round_number || 0) === round)
+}
+
+const standaloneManualRolls = computed(() => {
+  const renderedRounds = new Set(visibleLog.value.map((e, i) => roundNum(e, i)))
+  return (props.manualRolls || []).filter(item => !renderedRounds.has(Number(item.round_number || 0)))
+})
+
 const activeRoundNumber = computed(() => Number(props.game?.round_number || props.log.length + 1))
 const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game, props.log))
 const {
@@ -107,7 +121,7 @@ const {
   activeRound: activeRoundNumber,
   liveNarration: computed(() => props.liveNarration),
   liveStory: computed(() => props.liveStory),
-  gmTextOf,
+  gmTextOf: extractGmText,
 })
 
 const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGender(props.npcs, speakerName, speakerId)
@@ -134,65 +148,14 @@ function matchPlayer(rawKey: string): PlayerSeat | undefined {
   return (props.players || []).find(p => p.user_id === k || p.character_name === k || p.name === k)
 }
 
-function resolveSpeakerLabel(rawSpeaker: string): string {
-  const trimmed = rawSpeaker.trim()
-  if (!trimmed) return t('player')
-  const matched = matchPlayer(trimmed)
-  return String(matched?.character_name || matched?.name || trimmed)
-}
-
 function portraitOf(rawKey: string): CharacterPortrait | null {
   return matchPlayer(rawKey)?.character_sheet?.portrait || null
 }
 
-function normalizedActions(entry: LogEntry): Array<{ uid: string; speaker: string; text: string }> {
-  const raw = entry.player_actions ?? entry.actions
-  if (!raw) return []
-  if (typeof raw === 'string') return raw.trim() ? [{ uid: '', speaker: t('player'), text: raw }] : []
-  if (Array.isArray(raw)) {
-    return raw
-      .map((item) => {
-        if (typeof item === 'string') return { uid: '', speaker: t('player'), text: item }
-        const obj = item as Record<string, unknown>
-        const uid = String(obj.user_id || obj.speaker || obj.character_name || '')
-        return { uid, speaker: resolveSpeakerLabel(String(obj.character_name || obj.speaker || obj.user_id || t('player'))), text: String(obj.text || obj.action || obj.content || '') }
-      })
-      .filter(a => a.text.trim() && !isNoiseSystemAction(a.speaker, a.text))
-  }
-  if (typeof raw === 'object') {
-    return Object.entries(raw as Record<string, unknown>)
-      .map(([k, v]) => {
-        if (typeof v === 'string') return { uid: k, speaker: resolveSpeakerLabel(k), text: v }
-        const obj = (v || {}) as Record<string, unknown>
-        return { uid: String(obj.user_id || k), speaker: resolveSpeakerLabel(String(obj.character_name || obj.speaker || k)), text: String(obj.text || obj.action || obj.content || '') }
-      })
-      .filter(a => a.text.trim() && !isNoiseSystemAction(a.speaker, a.text))
-  }
-  return []
-}
-
-function rawGmTextOf(entry: LogEntry): string {
-  const swipes = entry.swipes || []
-  const idx = Number(entry.current_swipe ?? 0)
-  if (swipes.length && swipes[idx]) {
-    const sw = swipes[idx]
-    if (typeof sw === 'string') return sw
-    if (sw && typeof sw === 'object') return String(sw.gm_response || sw.text || entry.gm_response || '')
-  }
-  return String(entry.gm_response || '')
-}
-
-function gmTextOf(entry: LogEntry): string {
-  return stripNarrativeTags(rawGmTextOf(entry))
-}
-
-function swipeCount(entry: LogEntry): number {
-  return Array.isArray(entry.swipes) ? entry.swipes.length : 0
-}
-
-function swipeIndex(entry: LogEntry): number {
-  return Number(entry.current_swipe ?? 0)
-}
+const normalizedActions = (entry: LogEntry) => normalizeChronicleActions(entry, props.players, t('player'))
+const gmTextOf = extractGmText
+const swipeCount = entrySwipeCount
+const swipeIndex = entrySwipeIndex
 
 function loadEarlier() {
   const el = scroller.value
@@ -280,7 +243,7 @@ async function autoScrollIfNearBottom(smooth = true) {
 onMounted(() => { void nextTick(() => scrollToBottom(false)) })
 
 watch(
-  () => [props.log.length, pendingRoundActions.value.length, activeRoundChecks.value.length, props.liveStory?.segments?.length || 0, props.busy],
+  () => [props.log.length, pendingRoundActions.value.length, activeRoundChecks.value.length, (props.manualRolls || []).length, props.liveStory?.segments?.length || 0, props.busy],
   () => { void autoScrollIfNearBottom(true) },
 )
 watch(
@@ -308,7 +271,7 @@ watch(
       </div>
 
       <div
-        v-if="!visibleLog.length && !pendingRoundActions.length && !liveNarration && !liveStory"
+        v-if="!visibleLog.length && !pendingRoundActions.length && !standaloneManualRolls.length && !liveNarration && !liveStory"
         class="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-2.5 text-[var(--text-muted)]"
       >
         <p class="df-display text-lg font-bold text-[var(--text-primary)]">{{ t('storyBeginsHere') }}</p>
@@ -339,7 +302,19 @@ watch(
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
               <strong class="text-[var(--accent-strong)] font-semibold truncate">{{ act.speaker }}</strong>
-              <span class="font-mono shrink-0">{{ formatTimestamp(entry) || t('roundLabel', { round: roundNum(entry, idx) }) }}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  class="h-6 w-6 rounded grid place-items-center transition-colors cursor-pointer"
+                  :class="speakingKey === `act-${roundNum(entry, idx)}-${aIdx}` ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)]'"
+                  :title="speakingKey === `act-${roundNum(entry, idx)}-${aIdx}` ? t('stopSpeaking') : t('speakPassage')"
+                  @click="emit('speak', `act-${roundNum(entry, idx)}-${aIdx}`, act.text)"
+                >
+                  <Square v-if="speakingKey === `act-${roundNum(entry, idx)}-${aIdx}`" class="h-2.5 w-2.5 fill-current" />
+                  <Volume2 v-else class="h-3 w-3" />
+                </button>
+                <span class="font-mono">{{ formatTimestamp(entry) || t('roundLabel', { round: roundNum(entry, idx) }) }}</span>
+              </div>
             </div>
             <p class="text-[14px] text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">{{ act.text }}</p>
           </div>
@@ -391,11 +366,12 @@ watch(
             <div class="flex flex-wrap items-center justify-end gap-0.5 opacity-85 group-hover:opacity-100 transition-opacity">
               <button
                 type="button"
-                class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                class="h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer"
+                :class="speakingKey === `r-${roundNum(entry, idx)}` ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)]'"
                 :title="speakingKey === `r-${roundNum(entry, idx)}` ? t('stopSpeaking') : t('speakPassage')"
                 @click="emit('speak', `r-${roundNum(entry, idx)}`, gmTextOf(entry))"
               >
-                <VolumeX v-if="speakingKey === `r-${roundNum(entry, idx)}`" class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+                <Square v-if="speakingKey === `r-${roundNum(entry, idx)}`" class="h-3 w-3 fill-current" />
                 <Volume2 v-else class="h-3.5 w-3.5" />
               </button>
               <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('copy')" @click="copyText(gmTextOf(entry))">
@@ -474,9 +450,15 @@ watch(
               <div class="min-w-0 flex-1 space-y-1">
                 <div v-if="seg.kind === 'dialogue'" class="flex items-center justify-between gap-2">
                   <strong class="text-xs font-bold text-[var(--accent-strong)]">{{ seg.speaker_name || gmTitle }}</strong>
-                  <button type="button" class="h-6 w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="emit('speak', `seg-${seg.id}`, seg.text)">
-                    <VolumeX v-if="speakingKey === `seg-${seg.id}`" class="h-3 w-3 text-[var(--accent-strong)]" />
-                    <Volume2 v-else class="h-3 w-3" />
+                  <button
+                    type="button"
+                    class="h-6 w-6 rounded grid place-items-center transition-colors cursor-pointer"
+                    :class="speakingKey === `seg-${seg.id}` ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)]'"
+                    :title="speakingKey === `seg-${seg.id}` ? t('stopSpeaking') : t('speakPassage')"
+                    @click="emit('speak', `seg-${seg.id}`, seg.text)"
+                  >
+                    <Square v-if="speakingKey === `seg-${seg.id}`" class="h-2.5 w-2.5 fill-current" />
+                    <Volume2 v-else class="h-3.5 w-3.5" />
                   </button>
                 </div>
                 <div class="df-prose" v-html="renderMarkdown(seg.text)" />
@@ -518,6 +500,17 @@ watch(
             </button>
           </div>
         </article>
+
+        <!-- Manual & Free Rolls Attached to This Round (Visible to Party & Teammates) -->
+        <div v-if="manualRollsForRound(roundNum(entry, idx)).length" class="space-y-2">
+          <PlayManualRollCard
+            v-for="roll in manualRollsForRound(roundNum(entry, idx))"
+            :key="roll.id || `${roundNum(entry, idx)}-${roll.created_at}`"
+            :roll="roll"
+            :players="players"
+            :rule-id="ruleId"
+          />
+        </div>
       </section>
 
       <!-- Active Round Player Bubbles (STRICTLY ABOVE GM Thinking & Live Streaming!) -->
@@ -549,48 +542,31 @@ watch(
         />
       </div>
 
-      <!-- Live Streaming Story (Dialogue Mode) & Smooth Typewriter Narration Card (P0-22) -->
-      <article v-if="liveStory?.segments?.length || liveNarration" class="df-chronicle-enter mx-auto w-full rounded-2xl border border-[var(--accent-border)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4 space-y-3 shadow-sm" :class="compact ? 'max-w-full' : 'max-w-[820px]'" @click="flushLiveProse(); flushLiveSeg()">
-        <div class="flex items-center gap-2.5 text-xs text-[var(--accent-strong)] font-semibold">
-          <span class="df-medallion h-7 w-7 rounded-full grid place-items-center text-[10.5px] font-bold shrink-0">{{ gmTitle.slice(0, 2) }}</span>
-          <Sparkles class="h-3.5 w-3.5 animate-pulse" />
-          <span>{{ gmTitle }} · {{ t('sseLiveStreaming') }}</span>
-        </div>
-        <div v-if="liveStory?.segments?.length" class="space-y-2.5">
-          <div
-            v-for="(seg, sIdx) in liveStory.segments"
-            :key="seg.id"
-            class="df-chronicle-enter"
-            :class="seg.kind === 'dialogue' ? 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-4 py-3 flex items-start gap-3' : 'df-prose'"
-          >
-            <PortraitImage v-if="seg.kind === 'dialogue'" :portrait="seg.portrait" :rule-id="ruleId" :seed="seg.speaker_id || seg.speaker_name" :name="seg.speaker_name || gmTitle" :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)" :context-text="liveStory.segments.map(s => s.text).join('\n')" fallback-mode="silhouette" :size="34" class="mt-0.5 shrink-0" />
-            <div class="min-w-0 flex-1 space-y-1">
-              <strong v-if="seg.kind === 'dialogue'" class="block text-xs font-bold text-[var(--accent-strong)]">{{ seg.speaker_name || gmTitle }}</strong>
-              <div class="df-prose">
-                <span v-html="renderMarkdown(sIdx === liveStory.segments.length - 1 ? smoothLiveSegText : seg.text)" />
-                <span v-if="sIdx === liveStory.segments.length - 1 && isLiveSegTyping" class="df-stream-caret" aria-hidden="true" />
-              </div>
-            </div>
-          </div>
-        </div>
-        <div v-else class="df-prose">
-          <span v-html="renderMarkdown(smoothLiveNarration)" />
-          <span v-if="isLiveProseTyping || busy" class="df-stream-caret" aria-hidden="true" />
-        </div>
-      </article>
+      <PlayLiveStreamCard
+        :gm-title="gmTitle"
+        :rule-id="ruleId"
+        :npcs="npcs"
+        :compact="compact"
+        :busy="busy"
+        :live-story="liveStory"
+        :live-narration="liveNarration"
+        :smooth-live-narration="smoothLiveNarration"
+        :is-live-prose-typing="isLiveProseTyping"
+        :smooth-live-seg-text="smoothLiveSegText"
+        :is-live-seg-typing="isLiveSegTyping"
+        @flush="flushLiveProse(); flushLiveSeg()"
+      />
 
-      <!-- GM Thinking Placeholder Card (P1-11) -->
-      <article v-else-if="busy" class="df-chronicle-enter mx-auto w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 py-4 space-y-2.5" :class="compact ? 'max-w-full' : 'max-w-[820px]'" data-testid="gm-thinking-card">
-        <div class="flex items-center gap-2.5 text-xs text-[var(--accent-strong)] font-semibold">
-          <span class="df-medallion h-7 w-7 rounded-full grid place-items-center text-[10.5px] font-bold shrink-0 animate-pulse">{{ gmTitle.slice(0, 2) }}</span>
-          <Sparkles class="h-3.5 w-3.5 animate-pulse" />
-          <span>{{ gmTitle }} · {{ t('gmThinking') }}</span>
-        </div>
-        <div class="space-y-2 animate-pulse">
-          <div class="h-3 w-4/5 rounded bg-[var(--bg-surface-3)]/70" />
-          <div class="h-3 w-3/5 rounded bg-[var(--bg-surface-3)]/55" />
-        </div>
-      </article>
+      <!-- Standalone Active-Round Manual & Free Rolls (Self & Teammates via SSE) -->
+      <div v-if="standaloneManualRolls.length" class="mx-auto w-full space-y-2" :class="compact ? 'max-w-full' : 'max-w-[820px]'">
+        <PlayManualRollCard
+          v-for="roll in standaloneManualRolls"
+          :key="roll.id || `standalone-${roll.created_at}`"
+          :roll="roll"
+          :players="players"
+          :rule-id="ruleId"
+        />
+      </div>
 
       <!-- Inline Economy, Adventure Choice, & Director Proposals (P1-09) -->
       <div v-if="gameKey" class="mx-auto w-full" :class="compact ? 'max-w-full' : 'max-w-[820px]'">

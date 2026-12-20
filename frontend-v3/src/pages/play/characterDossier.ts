@@ -33,6 +33,7 @@ export interface DossierAttr {
 export interface DossierAttrOptions {
   ruleAttrs?: Record<string, unknown> | Array<Record<string, unknown>>
   preferEnglish?: boolean
+  locale?: string
 }
 
 const RESOURCE_PALETTE = ['var(--info)', 'var(--accent)', 'var(--success)', 'var(--warning)']
@@ -203,7 +204,7 @@ export function buildDossierAttrs(
   return entries.map(({ key, value }) => {
     const scale = maxByKey.get(key) || fallbackScale
     const modRaw = serverMods ? readNum(serverMods[key]) : null
-    const localizedLabel = localizeAttrKey(key, t, ruleAttrsMeta)
+    const localizedLabel = localizeAttrKey(key, t, ruleAttrsMeta, options?.locale)
     const englishLabel = englishAttrKey(key, ruleAttrsMeta)
     return {
       key,

@@ -8,14 +8,14 @@ export function normalizeRuleAttributes(raw: unknown): RuleAttrSpec[] {
         if (!item || typeof item !== 'object') return null
         const r = item as Record<string, unknown>
         const key = String(r.key || r.id || '').trim()
-        return key ? { key, name: String(r.name || r.label || ''), min: Number(r.min ?? 1), max: Number(r.max ?? 20) } : null
+        return key ? { key, name: String(r.name || r.label || ''), name_en: String(r.name_en || ''), min: Number(r.min ?? 1), max: Number(r.max ?? 20) } : null
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
   }
   if (raw && typeof raw === 'object') {
     return Object.entries(raw as Record<string, unknown>).map(([k, v]) => {
       const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-      return { key: k, name: String(r.name || r.label || ''), min: Number(r.min ?? 1), max: Number(r.max ?? 20) }
+      return { key: k, name: String(r.name || r.label || ''), name_en: String(r.name_en || ''), min: Number(r.min ?? 1), max: Number(r.max ?? 20) }
     })
   }
   return []

@@ -8,7 +8,10 @@ import {
   Moon,
   PanelLeft,
   PanelRight,
+  Square,
   Sun,
+  Volume2,
+  VolumeX,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
@@ -28,6 +31,8 @@ defineProps<{
   isGm: boolean
   accessClosed: boolean
   sseDisconnected: boolean
+  speakingKey?: string
+  autoSpeak?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -36,6 +41,8 @@ const emit = defineEmits<{
   'toggle-cinema': []
   'toggle-dock': []
   'toggle-theme': []
+  'toggle-auto-speak': []
+  'stop-audio': []
   reconnect: []
   'force-advance': []
 }>()
@@ -74,6 +81,27 @@ const { t } = useAppLocale()
     </div>
 
     <div class="flex items-center gap-1.5">
+      <DfButton
+        v-if="speakingKey"
+        size="xs"
+        variant="outline"
+        class="!border-[var(--accent-border)] !bg-[var(--accent-soft)] !text-[var(--accent-strong)]"
+        :title="t('stopSpeaking')"
+        @click="emit('stop-audio')"
+      >
+        <Square class="h-3 w-3 fill-current" />
+        <span class="hidden sm:inline">{{ t('stopSpeaking') }}</span>
+      </DfButton>
+      <DfButton
+        size="icon"
+        variant="ghost"
+        :title="t('ttsAutoSpeak')"
+        :aria-pressed="Boolean(autoSpeak)"
+        @click="emit('toggle-auto-speak')"
+      >
+        <Volume2 v-if="autoSpeak" class="h-4 w-4 text-[var(--accent-strong)]" />
+        <VolumeX v-else class="h-4 w-4 text-[var(--text-muted)]" />
+      </DfButton>
       <DfButton size="xs" :variant="boardOpen ? 'primary' : 'outline'" @click="emit('toggle-board')">
         <Compass class="h-3.5 w-3.5" />
         <span class="hidden sm:inline">{{ t('tacticalBoard') }}</span>
