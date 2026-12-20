@@ -27,37 +27,6 @@ from typing import Any
 from src.engine import module_hooks
 from src.engine.character_utils import apply_hp_delta
 
-_STATE_MUTATIONS_MODULE = "state_mutations"
-_ROUND_ATTR = "_round_state_mutations"
-
-
-def _clear_round_mutations(instance: Any) -> None:
-    try:
-        setattr(instance, _ROUND_ATTR, [])
-    except AttributeError:
-        pass
-
-
-def _record_round_mutations(instance: Any, kind: str, items: Any) -> None:
-    if kind != module_hooks.STATE_MUTATIONS:
-        return
-    try:
-        setattr(instance, _ROUND_ATTR, list(items) if isinstance(items, list) else [])
-    except AttributeError:
-        pass
-
-
-def _read_round_mutations(instance: Any, kind: str) -> list[dict[str, Any]] | None:
-    if kind != module_hooks.STATE_MUTATIONS:
-        return None
-    raw = getattr(instance, _ROUND_ATTR, None)
-    return list(raw) if isinstance(raw, list) else []
-
-
-module_hooks.register(module_hooks.ROUND_RESET, _STATE_MUTATIONS_MODULE, _clear_round_mutations)
-module_hooks.register(module_hooks.STATE_RECORD, _STATE_MUTATIONS_MODULE, _record_round_mutations)
-module_hooks.register(module_hooks.STATE_READ, _STATE_MUTATIONS_MODULE, _read_round_mutations)
-
 MAX_STATE_MUTATIONS = 8
 MAX_MUTATION_QTY = 20
 MAX_RESOURCE_DELTA = 200

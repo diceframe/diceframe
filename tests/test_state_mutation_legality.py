@@ -6,6 +6,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from src.engine import module_hooks
+import src.engine.modules.world_reports  # noqa: F401 - register STATE_MUTATIONS hook
 from src.engine.state_mutation_legality import (
     apply_planned_state_mutations,
     format_state_mutations_block,

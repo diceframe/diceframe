@@ -66,18 +66,34 @@ _REPORTS = {
 }
 
 
+_STATE_MUTATIONS_ATTR = "_round_state_mutations"
+
+
 def clear_round(instance: Any) -> None:
     for key in _REPORTS.values():
         get_module_state(instance, MODULE_NAME)[key].clear()
+    try:
+        setattr(instance, _STATE_MUTATIONS_ATTR, [])
+    except AttributeError:
+        pass
 
 
 def record_state(instance: Any, kind: str, items: Any) -> None:
+    if kind == module_hooks.STATE_MUTATIONS:
+        try:
+            setattr(instance, _STATE_MUTATIONS_ATTR, list(items) if isinstance(items, list) else [])
+        except AttributeError:
+            pass
+        return
     key = _REPORTS.get(kind)
     if key is not None:
         get_module_state(instance, MODULE_NAME)[key] = list(items) if isinstance(items, list) else []
 
 
 def read_state(instance: Any, kind: str) -> list | None:
+    if kind == module_hooks.STATE_MUTATIONS:
+        raw = getattr(instance, _STATE_MUTATIONS_ATTR, None)
+        return list(raw) if isinstance(raw, list) else []
     key = _REPORTS.get(kind)
     return None if key is None else get_module_state(instance, MODULE_NAME)[key]
 
