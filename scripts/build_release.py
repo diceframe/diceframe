@@ -81,6 +81,19 @@ FRONTEND_DIRS = [
     "src",
 ]
 
+FRONTEND_V3_FILES = [
+    "index.html",
+    "package-lock.json",
+    "package.json",
+    "tsconfig.json",
+    "vite.config.ts",
+    "vitest.config.ts",
+]
+
+FRONTEND_V3_DIRS = [
+    "src",
+]
+
 EXCLUDED_DIR_NAMES = {
     ".git",
     ".github",
@@ -263,6 +276,13 @@ def prepare_package_tree(package_dir: Path, *, include_cloudflared: bool = False
     for rel in FRONTEND_DIRS:
         copy_tree(ROOT / "frontend-v2" / rel, frontend_dir / rel)
 
+    frontend_v3_dir = package_dir / "frontend-v3"
+    frontend_v3_dir.mkdir(parents=True, exist_ok=True)
+    for rel in FRONTEND_V3_FILES:
+        copy_file(ROOT / "frontend-v3" / rel, frontend_v3_dir / rel)
+    for rel in FRONTEND_V3_DIRS:
+        copy_tree(ROOT / "frontend-v3" / rel, frontend_v3_dir / rel)
+
     build_assistant_knowledge.build(package_dir / "src" / "webui" / "assistant_knowledge_index.json")
 
     if include_cloudflared:
@@ -284,6 +304,12 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
         copy_file(ROOT / "frontend-v2" / rel, frontend_dir / rel)
     for rel in FRONTEND_DIRS:
         copy_tree(ROOT / "frontend-v2" / rel, frontend_dir / rel)
+    frontend_v3_dir = app_dir / "frontend-v3"
+    frontend_v3_dir.mkdir(parents=True, exist_ok=True)
+    for rel in FRONTEND_V3_FILES:
+        copy_file(ROOT / "frontend-v3" / rel, frontend_v3_dir / rel)
+    for rel in FRONTEND_V3_DIRS:
+        copy_tree(ROOT / "frontend-v3" / rel, frontend_v3_dir / rel)
     build_assistant_knowledge.build(
         app_dir / "src" / "webui" / "assistant_knowledge_index.json"
     )
@@ -291,14 +317,23 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
 
 def build_frontend(package_dir: Path) -> None:
     frontend_dir = package_dir / "frontend-v2"
+    frontend_v3_dir = package_dir / "frontend-v3"
     npm = shutil.which("npm.cmd") or shutil.which("npm")
     if not npm:
         raise RuntimeError("npm not found. Install Node.js 20.19+ or 22.12+ before building a release.")
+    # Build frozen V2 snapshot (/legacy/ fallback + shared public assets)
     run([npm, "ci"], frontend_dir)
     run([npm, "run", "build"], frontend_dir)
     shutil.rmtree(frontend_dir / "node_modules", ignore_errors=True)
     for tsbuild in frontend_dir.glob("*.tsbuildinfo"):
         tsbuild.unlink(missing_ok=True)
+    # Build primary default V3 UI (served at / and hot-updatable via ADR-0018)
+    if (frontend_v3_dir / "package.json").is_file():
+        run([npm, "ci", "--legacy-peer-deps"], frontend_v3_dir)
+        run([npm, "run", "build"], frontend_v3_dir)
+        shutil.rmtree(frontend_v3_dir / "node_modules", ignore_errors=True)
+        for tsbuild in frontend_v3_dir.glob("*.tsbuildinfo"):
+            tsbuild.unlink(missing_ok=True)
 
 
 def make_zip(package_dir: Path, output_zip: Path) -> None:
@@ -334,6 +369,10 @@ def validate_zip(output_zip: Path) -> None:
         raise RuntimeError("Release zip is missing static-v2/index.html")
     if not any("/static-v2/assets/" in name and name.endswith(".js") for name in names):
         raise RuntimeError("Release zip is missing built frontend assets")
+    if not any(name.endswith("/static-v3/index.html") for name in names):
+        raise RuntimeError("Release zip is missing static-v3/index.html")
+    if not any("/static-v3/assets/" in name and name.endswith(".js") for name in names):
+        raise RuntimeError("Release zip is missing built frontend-v3 assets")
     for relative in REQUIRED_RUNTIME_SOURCE_FILES:
         if not any(name.endswith("/" + relative) for name in names):
             raise RuntimeError(f"Release zip is missing {relative}")

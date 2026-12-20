@@ -5152,6 +5152,8 @@
   "tunnelTitle": "Public Tunnel",
   "type": "タイプ",
   "uiBundleCleanStatus": "Active UI matches official checksums and is safe to hot-update",
+  "uiLegacyFallbackAction": "旧版 UI (V2) に一時切替",
+  "uiLegacyFallbackDesc": "旧版 UI（V2）は更新を停止した凍結スナップショットです。今後のバージョンで削除予定です。",
   "uiBundleConflictBody": "Proceeding will snapshot your customized UI into a backup bundle (switchable back anytime) before activating the new bundle. Continue?",
   "uiBundleConflictTitle": "Local Customizations Detected",
   "uiBundleDirtyBanner": "Local or AI modifications detected in active UI bundle",

@@ -5152,6 +5152,8 @@
   "tunnelTitle": "Public Tunnel",
   "type": "Тип",
   "uiBundleCleanStatus": "Active UI matches official checksums and is safe to hot-update",
+  "uiLegacyFallbackAction": "Временно вернуться к V2",
+  "uiLegacyFallbackDesc": "Старый интерфейс (V2) заморожен, больше не обновляется и будет удалён в ближайших версиях.",
   "uiBundleConflictBody": "Proceeding will snapshot your customized UI into a backup bundle (switchable back anytime) before activating the new bundle. Continue?",
   "uiBundleConflictTitle": "Local Customizations Detected",
   "uiBundleDirtyBanner": "Local or AI modifications detected in active UI bundle",

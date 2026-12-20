@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertTriangle, CheckCircle2, CloudDownload, Package, RefreshCw, RotateCcw, Upload } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, CloudDownload, History, Package, RefreshCw, RotateCcw, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { systemApi } from '@/api/endpoints'
 import { ApiError, errorMessage } from '@/api/client'
@@ -351,6 +351,18 @@ watch(() => route.query.focus, () => {
           {{ t('apply') }}
         </DfButton>
       </div>
+    </div>
+
+    <!-- Discreet Frozen Legacy V2 Fallback Entry (Stage 2 Transition) -->
+    <div class="pt-3 border-t border-[var(--border-subtle)]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+      <span class="leading-relaxed">{{ t('uiLegacyFallbackDesc') }}</span>
+      <a
+        href="/legacy/"
+        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-default)] transition-colors shrink-0"
+      >
+        <History class="h-3.5 w-3.5" />
+        <span>{{ t('uiLegacyFallbackAction') }}</span>
+      </a>
     </div>
   </section>
 </template>

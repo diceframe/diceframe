@@ -1,0 +1,4 @@
+# src/webui/routes/pages.py 返回给浏览器的页面提示。
+"zh-CN":
+  legacy_sunset_notice: "当前为已冻结停止维护的旧版界面（V2），新功能与热更新仅在 V3 提供，旧版将在后续版本移除。"
+  legacy_sunset_cta: "切回新版 V3"

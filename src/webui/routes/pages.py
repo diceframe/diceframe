@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import mimetypes
 from pathlib import Path
 
 from aiohttp import web
+
+from src.localization.messages import t
 
 
 NOINDEX_HEADER_VALUE = "noindex, nofollow, noarchive"
@@ -22,7 +25,34 @@ async def add_response_security_headers(
     response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
 
 
-async def index(request: web.Request) -> web.FileResponse:
+def _legacy_sunset_banner_html(accept_language: str) -> str:
+    lang = "zh-CN" if "zh" in (accept_language or "").lower() else "en"
+    notice = html_lib.escape(t("webui.routes.pages.legacy_sunset_notice", lang))
+    cta = html_lib.escape(t("webui.routes.pages.legacy_sunset_cta", lang))
+    return (
+        '<style>'
+        '#df-legacy-sunset-bar{'
+        'position:sticky;top:0;z-index:2147483000;display:flex;flex-wrap:wrap;'
+        'align-items:center;justify-content:center;gap:10px;padding:7px 14px;'
+        'background:linear-gradient(90deg,#2a1d11,#1f1610);color:#f3dfc1;'
+        'border-bottom:1px solid rgba(212,163,92,.45);'
+        'font:500 12.5px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;'
+        '}'
+        '#df-legacy-sunset-bar a{'
+        'display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;'
+        'background:#d4a35c;color:#14100b;font-weight:700;text-decoration:none;'
+        'font-size:12px;white-space:nowrap;'
+        '}'
+        '#df-legacy-sunset-bar a:hover{filter:brightness(1.1);}'
+        '</style>'
+        f'<div id="df-legacy-sunset-bar" role="status">'
+        f'<span>{notice}</span>'
+        f'<a href="/">{cta}</a>'
+        f'</div>'
+    )
+
+
+def _v2_index_response(request: web.Request) -> web.FileResponse:
     return web.FileResponse(
         request.app["static_v2_dir"] / "index.html",
         headers={
@@ -36,11 +66,51 @@ async def index(request: web.Request) -> web.FileResponse:
     )
 
 
-async def player_page(request: web.Request) -> web.FileResponse:
+async def index(request: web.Request) -> web.StreamResponse:
+    """Serve V3 by default when built; fall back to frozen V2 if static-v3 is absent."""
+    v3_index_path = _resolve_v3_dir(request) / "index.html"
+    if v3_index_path.is_file():
+        return web.FileResponse(
+            v3_index_path,
+            headers={
+                "Content-Type": "text/html; charset=utf-8",
+                "Cache-Control": "no-cache",
+            },
+        )
+    return _v2_index_response(request)
+
+
+async def legacy_v2_redirect(_request: web.Request) -> web.Response:
+    raise web.HTTPFound("/legacy/")
+
+
+async def legacy_v2_index(request: web.Request) -> web.StreamResponse:
+    """Serve frozen V2 snapshot at /legacy/ with a non-dismissible sunset banner."""
+    index_path: Path = request.app["static_v2_dir"] / "index.html"
+    if not index_path.is_file():
+        raise web.HTTPNotFound(text="Legacy V2 UI is not bundled in this build")
+    html = index_path.read_text(encoding="utf-8")
+    banner = _legacy_sunset_banner_html(request.headers.get("Accept-Language", ""))
+    if "<body>" in html:
+        html = html.replace("<body>", f"<body>{banner}", 1)
+    else:
+        html = f"{banner}{html}"
+    return web.Response(
+        text=html,
+        content_type="text/html",
+        charset="utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "Vary": "Accept-Language",
+        },
+    )
+
+
+async def player_page(request: web.Request) -> web.StreamResponse:
     return await index(request)
 
 
-async def login_page(request: web.Request) -> web.FileResponse:
+async def login_page(request: web.Request) -> web.StreamResponse:
     return await index(request)
 
 
@@ -145,11 +215,14 @@ async def v3_static_asset(request: web.Request) -> web.FileResponse:
 def register_pages(app: web.Application) -> None:
     app.router.add_get("/robots.txt", robots_txt)
     app.router.add_get("/", index)
+    app.router.add_get("/assets/{file:.*}", v3_static_asset)
     app.router.add_get("/player", player_page)
     app.router.add_get("/player.html", player_page)
-    app.router.add_get("/v2-preview/", index)
+    app.router.add_get("/login", login_page)
+    app.router.add_get("/legacy", legacy_v2_redirect)
+    app.router.add_get("/legacy/", legacy_v2_index)
+    app.router.add_get("/v2-preview/", legacy_v2_index)
     app.router.add_get("/v3-preview", v3_preview_redirect)
     app.router.add_get("/v3-preview/", v3_index)
     app.router.add_get("/v3-preview/assets/{file:.*}", v3_static_asset)
-    app.router.add_get("/login", login_page)
     app.router.add_get("/v2-assets/{file:.*}", v2_static_file)

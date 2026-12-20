@@ -30,7 +30,12 @@ DiceFrame serves its WebUI as static build artifacts hosted by the Python `aioht
      - `force`: activates the new bundle directly without creating a backup snapshot.
    - Set `TRPG_UI_AUTO_UPDATE=0` to disable background silent polling in offline or local development environments.
 
-4. **Security & Authority**:
+4. **Default Serving & Frozen Legacy V2 Sunset**:
+   - Primary routes (`/`, `/player`, `/login`, and `/assets/*`) serve the active V3 bundle by default whenever `static-v3/index.html` is built, falling back to `static-v2` only if `static-v3` is absent (such as legacy V2-only test harnesses).
+   - Legacy V2 is frozen (no new features or UI fixes) and served exclusively as a temporary fallback at `/legacy/` with a non-dismissible sunset banner and a one-click link back to `/`. `/v3-preview/` remains mounted for bookmark compatibility.
+   - Theme plugins migrate directly to V3 CSS tokens without adding V2 variable compatibility shims to `frontend-v3`.
+
+5. **Security & Authority**:
    - All mutating endpoints (`install`, `activate`, `rollback`) require owner authentication (`require_content_owner`) and the explicit confirmation header (`X-TRPG-Confirm: true`).
 
 ## Consequences

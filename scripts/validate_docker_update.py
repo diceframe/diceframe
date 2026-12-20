@@ -24,7 +24,7 @@ from src.docker_launcher.contracts import (  # noqa: E402
 
 FORBIDDEN_PARTS = {
     ".git", ".codex", ".claude", "data", "tests", "node_modules",
-    "frontend-v2", "test-results", "playwright-report",
+    "frontend-v2", "frontend-v3", "test-results", "playwright-report",
 }
 
 
