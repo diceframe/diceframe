@@ -5271,5 +5271,17 @@
   "combatSideEnemies": "敌方单位",
   "combatActiveTurnTag": "当前回合",
   "combatGmConditionBtn": "状态裁决",
-  "combatDockAwaitingWindow": "请先完成上方待决窗口或等待当前回合行动者操作"
+  "combatDockAwaitingWindow": "请先完成上方待决窗口或等待当前回合行动者操作",
+  "combatEvtTurnAdvanced": "推进至下一行动回合",
+  "combatEvtPositionChanged": "调整站位",
+  "combatEvtConditionApplied": "附加状态",
+  "combatEvtConditionRemoved": "移除状态",
+  "combatEvtResourceChanged": "资源变更",
+  "combatEvtCheckResolved": "完成检定结算",
+  "combatEvtAttackResolved": "完成攻击结算",
+  "combatEvtDamageApplied": "受到伤害",
+  "combatEvtHealingApplied": "恢复生命",
+  "combatEvtSpellCast": "施放法术",
+  "combatEvtStarted": "战斗开始",
+  "combatEvtEnded": "战斗结束"
 }

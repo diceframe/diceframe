@@ -775,6 +775,7 @@ onBeforeUnmount(() => {
       :is-gm="isGm"
       :run-id="game?.run_id || ''"
       @gameplay-updated="applyGameplayPayload"
+      @open-fullscreen="boardOpen = false; openCombatFullscreen()"
       @refresh="loadGame()"
     />
 

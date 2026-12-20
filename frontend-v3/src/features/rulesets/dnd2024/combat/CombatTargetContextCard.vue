@@ -7,7 +7,7 @@ import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import ConditionAdjudicator, { type AdjudicableCondition } from './ConditionAdjudicator.vue'
-import { localizeCombatTerm } from './combatSupport'
+import { actorConditionKeys, localizeCombatTerm } from './combatSupport'
 import type { RulesetCombatActor, RulesetTreasureTable } from './types'
 
 const props = withDefaults(defineProps<{
@@ -131,13 +131,13 @@ const hpPct = computed(() => {
     </div>
 
     <!-- Conditions Strip -->
-    <div v-if="target.conditions?.length" class="flex flex-wrap gap-1">
+    <div v-if="actorConditionKeys(target.conditions).length" class="flex flex-wrap gap-1">
       <span
-        v-for="cond in target.conditions"
-        :key="String(cond)"
+        v-for="cond in actorConditionKeys(target.conditions)"
+        :key="cond"
         class="px-1.5 py-0.5 rounded-md bg-[var(--danger-soft)] border border-[var(--danger)]/35 text-[10.5px] text-[var(--danger)]"
       >
-        {{ localizeCombatTerm(String(cond), t) }}
+        {{ localizeCombatTerm(cond, t) }}
       </span>
     </div>
   </div>

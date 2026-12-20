@@ -188,6 +188,71 @@ export function localizeCombatTerm(
   return i18nKey ? t(i18nKey) : raw.replaceAll('_', ' ')
 }
 
+export function actorConditionKeys(raw: unknown): string[] {
+  if (!raw) return []
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (typeof item === 'string') return item.trim()
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>
+          return String(rec.label || rec.name || rec.condition || rec.id || '').trim()
+        }
+        return ''
+      })
+      .filter(Boolean)
+  }
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, unknown>)
+      .filter(([, val]) => val !== false && val !== null && val !== undefined)
+      .map(([key, val]) => {
+        if (val && typeof val === 'object') {
+          const rec = val as Record<string, unknown>
+          const label = String(rec.label || rec.name || '').trim()
+          if (label) return label
+        }
+        return key.trim()
+      })
+      .filter(Boolean)
+  }
+  return []
+}
+
+const EVENT_TYPE_KEYS: Record<string, string> = {
+  'turn.advanced': 'combatEvtTurnAdvanced',
+  'position.changed': 'combatEvtPositionChanged',
+  'condition.applied': 'combatEvtConditionApplied',
+  'condition.removed': 'combatEvtConditionRemoved',
+  'resource.changed': 'combatEvtResourceChanged',
+  'check.resolved': 'combatEvtCheckResolved',
+  'attack.resolved': 'combatEvtAttackResolved',
+  'damage.applied': 'combatEvtDamageApplied',
+  'healing.applied': 'combatEvtHealingApplied',
+  'spell.cast': 'combatEvtSpellCast',
+  'combat.started': 'combatEvtStarted',
+  'combat.ended': 'combatEvtEnded',
+}
+
+export function formatCombatEventSummary(
+  ev: JsonRecord,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const direct = String(ev.summary || ev.message || '').trim()
+  if (direct) return direct
+  const rawType = String(ev.type || '').trim()
+  const normalized = rawType.replace(/^[a-z0-9_]+\.(?=[a-z_]+\.[a-z_]+$)/i, '')
+  const key = EVENT_TYPE_KEYS[normalized] || EVENT_TYPE_KEYS[rawType]
+  const base = key ? t(key) : rawType.replace(/^dnd2024\./i, '').replaceAll(/[._]/g, ' ')
+  const details: string[] = []
+  if (ev.condition) details.push(localizeCombatTerm(ev.condition, t))
+  if (ev.to_position !== undefined) details.push(`${ev.to_position} ${t('combatFeetUnit')}`)
+  else if (ev.position !== undefined) details.push(`${ev.position} ${t('combatFeetUnit')}`)
+  if (ev.damage !== undefined && typeof ev.damage !== 'object') details.push(`-${ev.damage} HP`)
+  else if (ev.amount !== undefined && normalized.includes('damage')) details.push(`-${ev.amount} HP`)
+  if (ev.total !== undefined && normalized === 'check.resolved') details.push(String(ev.total))
+  return details.length ? `${base} · ${details.join(' · ')}` : base
+}
+
 export function formatCombatError(
   cause: unknown,
   t: (key: string, params?: Record<string, unknown>) => string,

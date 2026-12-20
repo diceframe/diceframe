@@ -5271,5 +5271,17 @@
   "combatSideEnemies": "敵ユニット",
   "combatActiveTurnTag": "行動中",
   "combatGmConditionBtn": "状態裁定",
-  "combatDockAwaitingWindow": "上の保留ウィンドウを処理するか、現在の手番をお待ちください"
+  "combatDockAwaitingWindow": "上の保留ウィンドウを処理するか、現在の手番をお待ちください",
+  "combatEvtTurnAdvanced": "次の手番へ移行",
+  "combatEvtPositionChanged": "位置を移動",
+  "combatEvtConditionApplied": "状態を付与",
+  "combatEvtConditionRemoved": "状態を解除",
+  "combatEvtResourceChanged": "リソース更新",
+  "combatEvtCheckResolved": "判定解決",
+  "combatEvtAttackResolved": "攻撃解決",
+  "combatEvtDamageApplied": "ダメージ適用",
+  "combatEvtHealingApplied": "HP回復",
+  "combatEvtSpellCast": "呪文を発動",
+  "combatEvtStarted": "戦闘開始",
+  "combatEvtEnded": "戦闘終了"
 }

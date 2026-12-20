@@ -15,6 +15,7 @@ import {
   buildBattleTokens,
   UNTURNED_AREA_SHAPES,
 } from './battleView'
+import { formatCombatEventSummary } from './combatSupport'
 import { castRangeScope } from './spellPayload'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
 import type {
@@ -308,8 +309,8 @@ function rollTreasure(): void {
           v-if="eventsExpanded"
           class="mt-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-2.5 space-y-1 max-h-44 overflow-y-auto"
         >
-          <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-[11px] text-[var(--text-secondary)] font-mono">
-            {{ ev.actor_name ? `${ev.actor_name}: ` : '' }}{{ ev.summary || ev.message || ev.type }}
+          <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-[11px] text-[var(--text-secondary)]">
+            {{ ev.actor_name ? `${ev.actor_name} · ` : '' }}{{ formatCombatEventSummary(ev, t) }}
           </div>
         </div>
       </div>
@@ -444,8 +445,8 @@ function rollTreasure(): void {
       <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
         {{ t('combatRecentEvents') }}
       </div>
-      <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-xs text-[var(--text-secondary)] font-mono truncate">
-        {{ ev.actor_name ? `${ev.actor_name}: ` : '' }}{{ ev.summary || ev.message || ev.type }}
+      <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-xs text-[var(--text-secondary)] truncate">
+        {{ ev.actor_name ? `${ev.actor_name} · ` : '' }}{{ formatCombatEventSummary(ev, t) }}
       </div>
     </div>
   </div>

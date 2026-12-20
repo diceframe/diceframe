@@ -5271,5 +5271,17 @@
   "combatSideEnemies": "Противники",
   "combatActiveTurnTag": "Текущий ход",
   "combatGmConditionBtn": "Состояния",
-  "combatDockAwaitingWindow": "Завершите окно решения выше или дождитесь хода активного бойца"
+  "combatDockAwaitingWindow": "Завершите окно решения выше или дождитесь хода активного бойца",
+  "combatEvtTurnAdvanced": "Переход хода",
+  "combatEvtPositionChanged": "Смена позиции",
+  "combatEvtConditionApplied": "Наложено состояние",
+  "combatEvtConditionRemoved": "Снято состояние",
+  "combatEvtResourceChanged": "Изменение ресурса",
+  "combatEvtCheckResolved": "Проверка завершена",
+  "combatEvtAttackResolved": "Атака завершена",
+  "combatEvtDamageApplied": "Получен урон",
+  "combatEvtHealingApplied": "Восстановление ОЗ",
+  "combatEvtSpellCast": "Сотворено заклинание",
+  "combatEvtStarted": "Бой начался",
+  "combatEvtEnded": "Бой завершён"
 }

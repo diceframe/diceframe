@@ -45,6 +45,7 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   refresh: []
   'gameplay-updated': [gameplay: JsonRecord | null]
+  'open-fullscreen': []
 }>()
 
 const { t } = useAppLocale()
@@ -238,6 +239,8 @@ watch(() => props.open, (isOpen) => {
           :is-gm="effectiveIsGm"
           :gameplay-res="gameplayRes"
           :busy="busy"
+          can-fullscreen
+          @toggle-fullscreen="emit('update:open', false); emit('open-fullscreen')"
           @submit="submitEnvelope"
           @decide="resolveCombatDecision"
         />

@@ -5271,5 +5271,17 @@
   "combatSideEnemies": "Enemies",
   "combatActiveTurnTag": "Active Turn",
   "combatGmConditionBtn": "Conditions",
-  "combatDockAwaitingWindow": "Resolve the pending prompt above or wait for the active turn"
+  "combatDockAwaitingWindow": "Resolve the pending prompt above or wait for the active turn",
+  "combatEvtTurnAdvanced": "Turn advanced",
+  "combatEvtPositionChanged": "Position changed",
+  "combatEvtConditionApplied": "Condition applied",
+  "combatEvtConditionRemoved": "Condition removed",
+  "combatEvtResourceChanged": "Resource updated",
+  "combatEvtCheckResolved": "Check resolved",
+  "combatEvtAttackResolved": "Attack resolved",
+  "combatEvtDamageApplied": "Damage taken",
+  "combatEvtHealingApplied": "Healing applied",
+  "combatEvtSpellCast": "Spell cast",
+  "combatEvtStarted": "Combat started",
+  "combatEvtEnded": "Combat ended"
 }

@@ -5271,5 +5271,17 @@
   "combatSideEnemies": "Gegner",
   "combatActiveTurnTag": "Am Zug",
   "combatGmConditionBtn": "Zustände",
-  "combatDockAwaitingWindow": "Offene Entscheidung oben klären oder auf den aktiven Zug warten"
+  "combatDockAwaitingWindow": "Offene Entscheidung oben klären oder auf den aktiven Zug warten",
+  "combatEvtTurnAdvanced": "Zug fortgesetzt",
+  "combatEvtPositionChanged": "Position geändert",
+  "combatEvtConditionApplied": "Zustand angewendet",
+  "combatEvtConditionRemoved": "Zustand entfernt",
+  "combatEvtResourceChanged": "Ressource geändert",
+  "combatEvtCheckResolved": "Probe ausgewertet",
+  "combatEvtAttackResolved": "Angriff ausgewertet",
+  "combatEvtDamageApplied": "Schaden erlitten",
+  "combatEvtHealingApplied": "Heilung erhalten",
+  "combatEvtSpellCast": "Zauber gewirkt",
+  "combatEvtStarted": "Kampf begonnen",
+  "combatEvtEnded": "Kampf beendet"
 }

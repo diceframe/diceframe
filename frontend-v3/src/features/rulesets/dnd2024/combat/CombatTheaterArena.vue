@@ -4,7 +4,7 @@ import { Crosshair, Footprints, Shield, Skull, Swords } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { defaultBattlemapForRule } from './battlemapAssets'
-import { localizeCombatTerm } from './combatSupport'
+import { actorConditionKeys, localizeCombatTerm } from './combatSupport'
 import type { RulesetCombatActor } from './types'
 
 const props = withDefaults(defineProps<{
@@ -109,16 +109,16 @@ function hpPercent(unit: RulesetCombatActor): number {
                     {{ unit.hp ?? '?' }}/{{ unit.max_hp ?? '?' }}
                   </span>
                 </div>
-                <div v-if="unit.position !== undefined || unit.conditions?.length" class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                <div v-if="unit.position !== undefined || actorConditionKeys(unit.conditions).length" class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
                   <span v-if="unit.position !== undefined" class="inline-flex items-center gap-1 text-slate-300 font-mono">
                     <Footprints class="h-3 w-3 opacity-75" />{{ unit.position }} {{ t('combatFeetUnit') }}
                   </span>
                   <span
-                    v-for="cond in (unit.conditions || [])"
-                    :key="String(cond)"
+                    v-for="cond in actorConditionKeys(unit.conditions)"
+                    :key="cond"
                     class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/35 text-amber-200"
                   >
-                    {{ localizeCombatTerm(String(cond), t) }}
+                    {{ localizeCombatTerm(cond, t) }}
                   </span>
                 </div>
               </div>
@@ -181,16 +181,16 @@ function hpPercent(unit: RulesetCombatActor): number {
                     {{ unit.hp ?? '?' }}/{{ unit.max_hp ?? '?' }}
                   </span>
                 </div>
-                <div v-if="unit.position !== undefined || unit.conditions?.length" class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                <div v-if="unit.position !== undefined || actorConditionKeys(unit.conditions).length" class="flex flex-wrap items-center gap-1.5 text-[10.5px]">
                   <span v-if="unit.position !== undefined" class="inline-flex items-center gap-1 text-slate-300 font-mono">
                     <Footprints class="h-3 w-3 opacity-75" />{{ unit.position }} {{ t('combatFeetUnit') }}
                   </span>
                   <span
-                    v-for="cond in (unit.conditions || [])"
-                    :key="String(cond)"
+                    v-for="cond in actorConditionKeys(unit.conditions)"
+                    :key="cond"
                     class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/35 text-rose-200"
                   >
-                    {{ localizeCombatTerm(String(cond), t) }}
+                    {{ localizeCombatTerm(cond, t) }}
                   </span>
                 </div>
               </div>
