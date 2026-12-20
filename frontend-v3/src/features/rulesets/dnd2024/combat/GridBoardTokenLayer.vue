@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { resolveBuiltinPortrait } from '@/utils/portraits'
 import { hpBarColor, type BattleToken } from './battleView'
+import type { Floater } from './feedback'
 
 export interface TokenRenderItem {
   token: BattleToken
@@ -10,6 +11,8 @@ export interface TokenRenderItem {
   initials: string
   shortName: string
   portraitUrl?: string
+  /** Floating combat results for this unit (damage, conditions, …). */
+  floaters?: Floater[]
 }
 
 export interface GhostRenderItem {
@@ -133,6 +136,17 @@ function onImgError(tokenId: string): void {
       <rect :x="-Math.max(18, item.shortName.length * 3.6 + 6)" y="-5.2" :width="Math.max(36, item.shortName.length * 7.2 + 12)" height="10.4" rx="4" fill="rgba(6,10,18,0.88)" stroke="rgba(255,255,255,0.14)" stroke-width="0.6" />
       <text text-anchor="middle" dominant-baseline="central" font-size="7.5" font-weight="600" fill="#f3f6fb">{{ item.shortName }}</text>
     </g>
+
+    <!-- Animated combat floaters -->
+    <text
+      v-for="floater in item.floaters || []"
+      :key="floater.key"
+      class="grid-floater"
+      :class="`kind-${floater.kind}`"
+      :x="item.box.cx"
+      :y="item.box.cy - item.box.r - 5 - floater.slot * 12"
+      pointer-events="none"
+    >{{ floater.text }}</text>
   </g>
 </template>
 
@@ -153,4 +167,25 @@ function onImgError(tokenId: string): void {
 .grid-ghost circle { fill: hsl(var(--ghost-hue) 50% 42%); stroke: #f5d896; stroke-width: 1.5; stroke-dasharray: 4 3; }
 .grid-ghost.invalid circle { stroke: #ef5350; }
 .grid-ghost text { fill: #fff; font-size: 10px; font-weight: 700; }
+.grid-floater {
+  font-size: 11px;
+  font-weight: 800;
+  text-anchor: middle;
+  fill: #ffd2cc;
+  paint-order: stroke;
+  stroke: rgba(8, 12, 18, 0.9);
+  stroke-width: 2.5px;
+  pointer-events: none;
+  animation: gridFloaterRise 0.95s ease-out forwards;
+}
+.grid-floater.kind-heal { fill: #8ceea0; }
+.grid-floater.kind-miss { fill: #a9bece; }
+@keyframes gridFloaterRise {
+  0% { opacity: 0; transform: translateY(4px); }
+  18% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0.95; transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .grid-floater { animation: none; }
+}
 </style>

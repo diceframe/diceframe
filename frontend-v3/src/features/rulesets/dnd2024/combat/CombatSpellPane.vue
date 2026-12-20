@@ -8,7 +8,7 @@ import CastOriginSelect from './CastOriginSelect.vue'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
 import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
-import { formatCombatError, localizeCombatTerm } from './combatSupport'
+import { formatCombatError, formatSpellBlockedReason, localizeCombatTerm } from './combatSupport'
 import { aimDegrees } from './spellAim'
 import { buildCastPayload, fallbackAnchorName } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
@@ -294,7 +294,7 @@ function stageSpell(): void {
       <div class="text-[11px] font-semibold text-[var(--text-muted)]">{{ t('combatUnavailableSpells') }}</div>
       <div v-for="s in unavailableSpells" :key="s.spell_ref" class="text-[11px] flex flex-wrap justify-between gap-1 text-[var(--text-secondary)]">
         <strong>{{ s.name }}</strong>
-        <span class="text-[var(--text-muted)]">{{ s.blocked_reason }}</span>
+        <span class="text-[var(--text-muted)]">{{ formatSpellBlockedReason(s.blocked_reason, t) }}</span>
       </div>
     </div>
   </div>

@@ -13,11 +13,11 @@ import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
 import {
   battleDistance,
-  buildBattleTokens,
   UNTURNED_AREA_SHAPES,
 } from './battleView'
 import { formatCombatEventSummary } from './combatSupport'
 import { castRangeScope } from './spellPayload'
+import { useCombatHud } from './useCombatHud'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
 import { useTeleportCast } from './useTeleportCast'
 import type {
@@ -105,7 +105,10 @@ const initiativeActors = computed<RulesetCombatActor[]>(() => {
   return order.map(id => map.get(String(id))).filter((x): x is RulesetCombatActor => Boolean(x))
 })
 
-const tokens = computed(() => buildBattleTokens(actors.value, currentActorId.value, props.actorId))
+const { tokens, floaters, portraitForActor } = useCombatHud({
+  gameKey: () => props.gameKey, actors: () => actors.value, currentActorId: () => currentActorId.value,
+  ownActorId: props.actorId, gameplayRes: () => props.gameplayRes, t,
+})
 const currentToken = computed(() => tokens.value.find(tok => tok.isCurrent) || null)
 const originToken = computed(() => (
   castOriginId.value ? tokens.value.find(tok => tok.id === castOriginId.value) || null : null
@@ -243,7 +246,7 @@ function rollTreasure(): void {
         :rule-id="ruleId"
         fullscreen
         :board="grid.board"
-        :tokens="tokens"
+        :tokens="tokens" :floaters="floaters"
         :movement-remaining="Number(moveAction?.movement_remaining || 0)"
         :target-id="selectedTargetId"
         :selectable-ids="actors.map(a => a.actor_id)"
@@ -265,7 +268,7 @@ function rollTreasure(): void {
         :actors="initiativeActors"
         :current-actor-id="currentActorId"
         :selected-target-id="selectedTargetId"
-        :rule-id="ruleId"
+        :rule-id="ruleId" :floaters="floaters" :portrait-for="portraitForActor"
         fullscreen
         @select="selectedTargetId = $event"
       />
@@ -416,7 +419,7 @@ function rollTreasure(): void {
       :game-key="gameKey"
       :rule-id="ruleId"
       :board="grid.board"
-      :tokens="tokens"
+      :tokens="tokens" :floaters="floaters"
       :movement-remaining="Number(moveAction?.movement_remaining || 0)"
       :target-id="selectedTargetId"
       :selectable-ids="actors.map(a => a.actor_id)"
@@ -438,7 +441,7 @@ function rollTreasure(): void {
       :actors="initiativeActors"
       :current-actor-id="currentActorId"
       :selected-target-id="selectedTargetId"
-      :rule-id="ruleId"
+      :rule-id="ruleId" :floaters="floaters" :portrait-for="portraitForActor"
       @select="selectedTargetId = $event"
     />
 

@@ -20,6 +20,8 @@ import {
   type PlacementState,
 } from './battleView'
 import { localizeCombatTerm } from './combatSupport'
+import type { Floater } from './feedback'
+import { useTokenPortraitUrls } from './useTokenPortraitUrls'
 import type { RulesetGridBoard } from './types'
 
 const props = defineProps<{
@@ -28,6 +30,7 @@ const props = defineProps<{
   fullscreen?: boolean
   board: RulesetGridBoard
   tokens: BattleToken[]
+  floaters?: Floater[]
   movementRemaining: number
   targetId: string
   selectableIds: string[]
@@ -157,12 +160,16 @@ function shortName(name: string): string {
   return trimmed.length > 10 ? `${trimmed.slice(0, 9)}…` : trimmed
 }
 
+const { urlFor } = useTokenPortraitUrls(() => props.tokens)
+const floatersFor = (id: string): Floater[] => (props.floaters || []).filter(item => item.targetId === id)
 const tokenItems = computed(() => props.tokens.map(token => ({
   token,
   box: tokenBox(token),
   hue: tokenHue(token),
   initials: tokenInitials(token.name),
   shortName: shortName(token.name),
+  portraitUrl: urlFor(token.id),
+  floaters: floatersFor(token.id),
 })))
 
 const hoveredCell = ref<GridCell | null>(null)

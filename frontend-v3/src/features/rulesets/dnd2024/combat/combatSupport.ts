@@ -188,6 +188,30 @@ export function localizeCombatTerm(
   return i18nKey ? t(i18nKey) : raw.replaceAll('_', ' ')
 }
 
+const SPELL_BLOCKED_REASON_KEYS: Record<string, string> = {
+  not_your_turn: 'combatSpellBlockedNotYourTurn',
+  not_automated: 'combatSpellBlockedNotAutomated',
+  requires_melee_hit: 'combatSpellBlockedRequiresMeleeHit',
+  finish_melee_hit: 'combatSpellBlockedFinishMeleeHit',
+  action_spent: 'combatSpellBlockedActionSpent',
+  slot_already_spent: 'combatSpellBlockedSlotAlreadySpent',
+  no_spell_slot: 'combatSpellBlockedNoSpellSlot',
+  requires_being_hit: 'combatSpellBlockedRequiresBeingHit',
+  raging: 'combatSpellBlockedRaging',
+  requires_dim_light: 'combatSpellBlockedRequiresDimLight',
+  light_unknown: 'combatSpellBlockedLightUnknown',
+}
+
+/** Localizes the server's unavailable-spell reason key, leaving unknown text as sent. */
+export function formatSpellBlockedReason(
+  reason: unknown,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const raw = String(reason || '')
+  const key = SPELL_BLOCKED_REASON_KEYS[raw]
+  return key ? t(key) : raw
+}
+
 export function actorConditionKeys(raw: unknown): string[] {
   if (!raw) return []
   if (Array.isArray(raw)) {

@@ -4,6 +4,7 @@ import {
   cleaveIntent,
   explorationItemPayload,
   formatCombatError,
+  formatSpellBlockedReason,
   itemActivationPayload,
   itemReadyToStage,
   itemSpellKey,
@@ -139,4 +140,43 @@ describe('formatCombatError teleport refusals (S0-MV S3-FE)', () => {
     expect(formatCombatError(new Error('teleport passenger is weird'), t)).toBe('这次施法的传送参数无效。')
     expect(formatCombatError(new Error('unrelated refusal'), t)).toBe('unrelated refusal')
   })
+})
+
+const SPELL_BLOCKED_REASONS: Array<[string, string]> = [
+  ['not_your_turn', 'combatSpellBlockedNotYourTurn'],
+  ['not_automated', 'combatSpellBlockedNotAutomated'],
+  ['requires_melee_hit', 'combatSpellBlockedRequiresMeleeHit'],
+  ['finish_melee_hit', 'combatSpellBlockedFinishMeleeHit'],
+  ['action_spent', 'combatSpellBlockedActionSpent'],
+  ['slot_already_spent', 'combatSpellBlockedSlotAlreadySpent'],
+  ['no_spell_slot', 'combatSpellBlockedNoSpellSlot'],
+  ['requires_being_hit', 'combatSpellBlockedRequiresBeingHit'],
+  ['raging', 'combatSpellBlockedRaging'],
+  ['requires_dim_light', 'combatSpellBlockedRequiresDimLight'],
+  ['light_unknown', 'combatSpellBlockedLightUnknown'],
+]
+
+describe('formatSpellBlockedReason', () => {
+  it('localizes every known blocked reason and leaves unknown text as sent', () => {
+    i18n.global.locale.value = 'zh-CN'
+    for (const [reason, key] of SPELL_BLOCKED_REASONS) {
+      const text = formatSpellBlockedReason(reason, t)
+      expect(text, reason).toBe(String(i18n.global.t(key)))
+      expect(text, reason).not.toBe(reason)
+    }
+    expect(formatSpellBlockedReason('requires_melee_hit', t)).toBe('近战武器或徒手攻击命中后可用')
+    expect(formatSpellBlockedReason('some new server reason', t)).toBe('some new server reason')
+    expect(formatSpellBlockedReason('', t)).toBe('')
+    expect(formatSpellBlockedReason(undefined, t)).toBe('')
+  })
+
+  it.each(['zh-CN', 'en', 'ja', 'de', 'ru'] as const)(
+    'gives every blocked reason non-empty copy in %s',
+    (locale) => {
+      for (const [, key] of SPELL_BLOCKED_REASONS) {
+        expect(i18n.global.te(key, locale), `${locale}:${key}`).toBe(true)
+        expect(String(i18n.global.t(key, {}, { locale })).trim().length, `${locale}:${key}`).toBeGreaterThan(0)
+      }
+    },
+  )
 })
