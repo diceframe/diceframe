@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Copy, ExternalLink } from 'lucide-vue-next'
+import { CheckCircle2, Copy, Cpu, ExternalLink, Package, ShieldCheck, XCircle } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import type { SuitePackagePlan } from '@/features/creator/blueprintNav'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
-import { contentPackSubmissionUrl, parseGithubRepository } from './creatorTemplates'
+import { CONTENT_PACK_ID_PATTERN, contentPackSubmissionUrl, parseGithubRepository } from './creatorTemplates'
 
 const props = defineProps<{
   pluginId: string
+  pluginName?: string
+  description?: string
   version: string
   fileName: string
+  suite?: SuitePackagePlan
 }>()
 
 const { t } = useAppLocale()
@@ -46,6 +50,12 @@ const releaseUrl = computed(() =>
 )
 const submitUrl = computed(() => contentPackSubmissionUrl(props.pluginId, repoUrl.value))
 const isDfplugin = computed(() => props.fileName.toLowerCase().endsWith('.dfplugin'))
+
+const preflightChecks = computed(() => [
+  { id: 'id', ok: CONTENT_PACK_ID_PATTERN.test(props.pluginId.trim()), label: t('submitPreflightId') },
+  { id: 'version', ok: /^\d+\.\d+\.\d+/.test(props.version.trim()), label: t('submitPreflightVersion') },
+  { id: 'desc', ok: Boolean((props.description || '').trim().length >= 6), label: t('submitPreflightDesc') },
+])
 
 const steps = computed(() => [
   {
@@ -96,7 +106,55 @@ async function copyNewRepoUrl() {
 </script>
 
 <template>
-  <div class="space-y-3 text-xs">
+  <div class="space-y-4 text-xs">
+    <!-- Live Store Preview Card + Suite Packaging Notice -->
+    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-3.5 space-y-2.5">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0 space-y-1">
+          <div class="flex items-center gap-2">
+            <Package class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />
+            <strong class="text-sm text-[var(--text-primary)] truncate">{{ pluginName || pluginId }}</strong>
+            <span class="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[10px] font-mono text-[var(--accent-strong)]">v{{ version }}</span>
+          </div>
+          <p class="text-[11px] text-[var(--text-secondary)] line-clamp-2">{{ description || t('creatorOverviewNoDescHint') }}</p>
+        </div>
+        <span class="font-mono text-[10.5px] text-[var(--text-muted)] shrink-0">{{ pluginId }}</span>
+      </div>
+
+      <!-- Pre-flight Checks -->
+      <div class="flex flex-wrap gap-2 pt-2 border-t border-[var(--border-subtle)]">
+        <span
+          v-for="chk in preflightChecks"
+          :key="chk.id"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px]"
+          :class="chk.ok ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'"
+        >
+          <CheckCircle2 v-if="chk.ok" class="h-3 w-3" />
+          <XCircle v-else class="h-3 w-3" />
+          <span>{{ chk.label }}</span>
+        </span>
+      </div>
+
+      <!-- Suite Packaging Advice -->
+      <div
+        v-if="suite"
+        class="rounded-xl border px-3 py-2 flex items-start gap-2 text-[11px]"
+        :class="suite.mode === 'composite_suite'
+          ? 'border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)]/50 text-[var(--text-primary)]'
+          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
+      >
+        <Cpu v-if="suite.mode === 'composite_suite'" class="h-4 w-4 text-[var(--warning)] shrink-0 mt-0.5" />
+        <ShieldCheck v-else class="h-4 w-4 text-[var(--success)] shrink-0 mt-0.5" />
+        <p class="leading-relaxed">
+          {{ suite.mode === 'composite_suite'
+            ? t('creatorSuiteCompositeDesc')
+            : suite.mode === 'single_runtime_plugin'
+              ? t('creatorSuiteRuntimeDesc')
+              : t('creatorSuiteSinglePackDesc') }}
+        </p>
+      </div>
+    </section>
+
     <p class="text-[var(--text-secondary)] leading-relaxed">{{ t('submitWizardIntro') }}</p>
 
     <div class="space-y-1">

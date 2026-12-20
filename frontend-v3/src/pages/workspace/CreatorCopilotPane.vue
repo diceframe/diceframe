@@ -23,13 +23,19 @@ const props = withDefaults(defineProps<{
   projectId: string
   projectKind: StudioProjectKind
   activeFilePath: string
+  activeView?: string
+  lastChange?: CreatorFileChange | null
   initialPrompt?: string
 }>(), {
+  activeView: 'overview',
+  lastChange: null,
   initialPrompt: '',
 })
 
 const emit = defineEmits<{
   'files-changed': [change: CreatorFileChange]
+  'jump-file': [path: string]
+  'undo-ai': []
   collapse: []
 }>()
 
@@ -61,6 +67,7 @@ const {
 const draft = ref('')
 const showAuthPanel = ref(false)
 const attachActiveFile = ref(true)
+const planFirst = ref(true)
 const transcriptEl = ref<HTMLElement | null>(null)
 const attachInput = ref<HTMLInputElement | null>(null)
 const consumedInitialPrompt = ref('')
@@ -78,7 +85,14 @@ const isAuthorized = computed(() =>
 )
 
 const starterPrompts = computed<Array<{ id: string; text: string }>>(() => {
-  if (props.projectKind === 'rule') {
+  if (props.activeView === 'scenes') {
+    return [
+      { id: 'branch', text: t('creatorSceneAiExpandPrompt', { name: props.activeFilePath }) },
+      { id: 'npcs', text: t('creatorAiPromptAdvNpcs') },
+      { id: 'review', text: t('creatorAiPromptValidateFix') },
+    ]
+  }
+  if (props.activeView === 'rule' || props.projectKind === 'rule') {
     return [
       { id: 'attrs', text: t('creatorAiPromptRuleAttrs') },
       { id: 'checks', text: t('creatorAiPromptRuleChecks') },
@@ -86,7 +100,7 @@ const starterPrompts = computed<Array<{ id: string; text: string }>>(() => {
       { id: 'review', text: t('creatorAiPromptValidateFix') },
     ]
   }
-  if (props.projectKind === 'toolkit') {
+  if (props.activeView === 'toolkit' || props.projectKind === 'toolkit') {
     return [
       { id: 'core', text: t('creatorAiPromptToolkitCore') },
       { id: 'schema', text: t('creatorAiPromptToolkitSchema') },
@@ -117,7 +131,9 @@ watch(
 function buildContextNote(includeFile: boolean): string {
   const parts: string[] = []
   if (props.projectId) parts.push(`project_id=${props.projectId}`)
+  if (props.activeView) parts.push(`view=${props.activeView}`)
   if (includeFile && props.activeFilePath) parts.push(`active_file=${props.activeFilePath}`)
+  if (planFirst.value) parts.push('mode=plan_first_concise_before_writing')
   return parts.length ? `[Creator Context: ${parts.join(', ')}]` : ''
 }
 
@@ -349,6 +365,37 @@ defineExpose({ ask })
         </div>
       </div>
 
+      <!-- Latest AI File Change Summary Card with Jump & Undo -->
+      <div
+        v-if="lastChange && lastChange.paths.length"
+        class="rounded-xl border border-[color-mix(in_srgb,var(--success)_40%,transparent)] bg-[var(--success-soft)]/35 p-2.5 space-y-1.5 text-[11px]"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-[var(--success)]">
+            {{ t('creatorAiUpdatedSummary', { count: lastChange.paths.length }) }}
+          </span>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            @click="emit('undo-ai')"
+          >
+            <RotateCcw class="h-3 w-3" />
+            <span>{{ t('creatorUndoAiChange') }}</span>
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-1">
+          <button
+            v-for="p in lastChange.paths"
+            :key="p"
+            type="button"
+            class="px-2 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[10px] text-[var(--text-primary)] hover:border-[var(--accent-border)] cursor-pointer truncate max-w-[200px]"
+            @click="emit('jump-file', p)"
+          >
+            {{ p }}
+          </button>
+        </div>
+      </div>
+
       <p v-if="actionError" class="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2.5 py-2 text-[11px] text-[var(--danger)]">
         {{ actionError }}
       </p>
@@ -356,19 +403,33 @@ defineExpose({ ask })
 
     <!-- Composer Footer -->
     <footer class="shrink-0 p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 space-y-2">
-      <div v-if="activeFilePath" class="flex items-center justify-between gap-2 text-[10.5px]">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors cursor-pointer max-w-full truncate"
-          :class="attachActiveFile
-            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/60 text-[var(--accent-strong)]'
-            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
-          :title="t('creatorAiActiveFileHint')"
-          @click="attachActiveFile = !attachActiveFile"
-        >
-          <FileCode2 class="h-3 w-3 shrink-0" />
-          <span class="truncate font-mono">{{ activeFilePath }}</span>
-        </button>
+      <div class="flex items-center justify-between gap-1.5 text-[10.5px]">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <button
+            v-if="activeFilePath"
+            type="button"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors cursor-pointer max-w-[140px] truncate"
+            :class="attachActiveFile
+              ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/60 text-[var(--accent-strong)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
+            :title="t('creatorAiActiveFileHint')"
+            @click="attachActiveFile = !attachActiveFile"
+          >
+            <FileCode2 class="h-3 w-3 shrink-0" />
+            <span class="truncate font-mono">{{ activeFilePath }}</span>
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors cursor-pointer shrink-0"
+            :class="planFirst
+              ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/60 text-[var(--accent-strong)] font-medium'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-muted)]'"
+            :title="t('creatorAiPlanFirstHint')"
+            @click="planFirst = !planFirst"
+          >
+            <span>{{ t('creatorAiPlanFirstLabel') }}</span>
+          </button>
+        </div>
         <input ref="attachInput" type="file" class="hidden" @change="onAttachFile" />
         <button
           type="button"
