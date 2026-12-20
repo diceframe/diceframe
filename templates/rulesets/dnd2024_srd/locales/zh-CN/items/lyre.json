@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "lyre"
+  },
+  "fields": {
+    "name": "里拉琴",
+    "description": "里拉琴：靠手指拨弦发声的竖式弦乐器。"
+  }
+}

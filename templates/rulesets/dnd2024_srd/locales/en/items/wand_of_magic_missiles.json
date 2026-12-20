@@ -6,6 +6,7 @@
     "id": "wand_of_magic_missiles"
   },
   "fields": {
-    "name": "Wand of Magic Missiles"
+    "name": "Wand of Magic Missiles",
+    "description": "Wand of Magic Missiles: has 7 charges (regains 1d6+1 at dawn); as an action, spend 1 charge to cast Magic Missile."
   }
 }

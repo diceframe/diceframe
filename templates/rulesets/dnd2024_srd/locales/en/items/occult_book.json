@@ -6,6 +6,7 @@
     "id": "occult_book"
   },
   "fields": {
-    "name": "Book of Occult Lore"
+    "name": "Book of Occult Lore",
+    "description": "Book of Occult Lore: a tome of forbidden knowledge and rites."
   }
 }

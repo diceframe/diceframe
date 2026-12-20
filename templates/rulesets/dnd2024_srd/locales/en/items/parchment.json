@@ -6,6 +6,7 @@
     "id": "parchment"
   },
   "fields": {
-    "name": "Parchment"
+    "name": "Parchment",
+    "description": "Parchment: sheets for writing and record-keeping."
   }
 }

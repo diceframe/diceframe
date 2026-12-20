@@ -6,6 +6,7 @@
     "id": "burglar_pack"
   },
   "fields": {
-    "name": "Burglar's Pack"
+    "name": "Burglar's Pack",
+    "description": "Burglar's Pack: a kit of gear for sneaking and breaking in."
   }
 }

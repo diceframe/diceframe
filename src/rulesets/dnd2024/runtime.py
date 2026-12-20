@@ -2072,66 +2072,39 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             if isinstance(canonical, dict):
                 reconciler.reconcile_canonical(canonical)
 
-    def reconcile_character_state(
-        self,
-        instance: Any,
-        user_id: str,
-        changed_domains: frozenset[str],
-    ) -> dict[str, Any] | None:
-        """Re-derive canonical mechanics after generic live state changed.
-
-        Thin delegate on purpose: the equipment projection, the armor class
-        re-derivation and the revision/log bookkeeping all live in
-        :mod:`~src.rulesets.dnd2024.character.reconciliation`.
-        """
-
+    def _professional_sheet_bundle(self, instance: Any, user_id: str) -> tuple[dict[str, Any], Any] | None:
         sheet = instance.get_character_sheet(user_id)
         if not isinstance(sheet, dict) or not isinstance(sheet.get("ruleset_character"), dict):
-            # 不是专业角色卡（legacy 导入 / 尚未建卡）：没有可投影的 canonical state。
             return None
-        locale = str(
-            sheet["ruleset_character"].get("locale")
-            or getattr(instance, "language", "")
-            or ""
-        )
-        bundle = self.load_bundle(locale)
+        locale = str(sheet["ruleset_character"].get("locale") or getattr(instance, "language", "") or "")
+        return sheet, self.load_bundle(locale)
+
+    def reconcile_character_state(
+        self, instance: Any, user_id: str, changed_domains: frozenset[str],
+    ) -> dict[str, Any] | None:
+        """Re-derive canonical mechanics after generic live state changed."""
+
+        loaded = self._professional_sheet_bundle(instance, user_id)
+        if loaded is None:
+            return None
+        sheet, bundle = loaded
         result = self._reconciler(bundle).reconcile(sheet, changed_domains)
         if result is not None:
             instance.set_character_sheet(user_id, sheet)
         return result
 
-    def prepare_owned_items(
-        self,
-        instance: Any,
-        user_id: str,
-        item_names: frozenset[str],
-    ) -> None:
-        """Canonicalize owned rows before the generic layer equips them.
+    def prepare_owned_items(self, instance: Any, user_id: str, item_names: frozenset[str]) -> None:
+        """Canonicalize owned rows before the generic layer equips them."""
 
-        The generic equip derives a target slot from the row it is handed, so an
-        old save whose shield row carries no ruleset metadata would be placed at
-        ``body`` and evict the armor actually worn.  Doing this first keeps that
-        knowledge in the ruleset: the generic layer only asks "prepare these
-        owned item names", and never learns what a shield is.
-        """
-
-        sheet = instance.get_character_sheet(user_id)
-        if not isinstance(sheet, dict) or not isinstance(sheet.get("ruleset_character"), dict):
+        loaded = self._professional_sheet_bundle(instance, user_id)
+        if loaded is None:
             return
-        locale = str(
-            sheet["ruleset_character"].get("locale")
-            or getattr(instance, "language", "")
-            or ""
-        )
-        bundle = self.load_bundle(locale)
-        prepared = Dnd2024CharacterStateReconciler(
+        sheet, bundle = loaded
+        reconciler = Dnd2024CharacterStateReconciler(
             bundle,
-            locale_bundles=[
-                self.load_bundle(supported)
-                for supported in bundle.manifest.supported_locales
-            ],
-        ).prepare_owned_rows(sheet, item_names)
-        if prepared:
+            locale_bundles=[self.load_bundle(loc) for loc in bundle.manifest.supported_locales],
+        )
+        if reconciler.prepare_owned_rows(sheet, item_names):
             instance.set_character_sheet(user_id, sheet)
 
     def project_legacy_character(self, character: dict[str, Any]) -> dict[str, Any]:

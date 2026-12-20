@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Staff of Healing",
-    "guided_choice": "player: at cast time, resolve lesser restoration and mass cure wounds by hand"
+    "guided_choice": "player: at cast time, resolve lesser restoration and mass cure wounds by hand",
+    "description": "Staff of Healing: requires attunement and has 10 charges (regains 1d6+4 at dawn); as an action, spend charges to cast Cure Wounds at levels 1–4, Lesser Restoration, or Mass Cure Wounds, with the latter two resolved by hand. If you expend the last charge, roll 1d20: on a 1 the staff is destroyed."
   }
 }

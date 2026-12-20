@@ -6,6 +6,7 @@
     "id": "armor_of_acid_resistance"
   },
   "fields": {
-    "name": "强酸抗性护甲"
+    "name": "强酸抗性护甲",
+    "description": "强酸抗性护甲：为一件护甲附加抗性层，穿戴者获得强酸伤害抗性；需同调。"
   }
 }

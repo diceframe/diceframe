@@ -6,6 +6,7 @@
     "id": "herbalism_kit"
   },
   "fields": {
-    "name": "Herbalism Kit"
+    "name": "Herbalism Kit",
+    "description": "Herbalism Kit: tools for identifying and preparing herbs and remedies."
   }
 }

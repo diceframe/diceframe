@@ -1,7 +1,10 @@
 {
   "locale_schema_version": 1,
   "locale": "en",
-  "target": {"kind": "subclass_catalog", "id": "srd_subclasses"},
+  "target": {
+    "kind": "subclass_catalog",
+    "id": "srd_subclasses"
+  },
   "fields": {
     "name": "SRD Subclasses",
     "labels": {
@@ -17,6 +20,20 @@
       "draconic_sorcery": "Draconic Sorcery",
       "fiend_patron": "Fiend Patron",
       "evoker": "Evoker"
+    },
+    "summaries": {
+      "path_of_the_berserker": "Turns rage and reckless offense into raw damage, with immunity to charm and fear, punishing retaliation, and an intimidating presence.",
+      "college_of_lore": "A scholarly support bard who cuts enemy rolls with words, learns spells from other lists, and spends Bardic Inspiration to rescue key checks.",
+      "life_domain": "A healing-focused cleric whose spells restore extra Hit Points, whose Channel Divinity heals allies in bulk, and who can maximize healing dice.",
+      "circle_of_the_land": "A terrain-shifting druid who prepares spells by land type and gains matching resistances, faster recovery, and a movable sanctuary.",
+      "champion": "The straightforward weapon master: wider critical ranges, remarkable athleticism, a second fighting style, and relentless survival.",
+      "warrior_of_the_open_hand": "A battlefield-control monk whose Flurry of Blows can unbalance, push, or topple foes, backed by self-healing and a devastating Quivering Palm.",
+      "oath_of_devotion": "A holy champion who empowers a melee weapon, shields allies from charm, and ends fights with a radiant nimbus and protective smites.",
+      "hunter": "A focused monster hunter who reads a quarry's defenses, swaps prey and defensive tactics on rests, and spreads Hunter's Mark damage to nearby foes.",
+      "thief": "A nimble specialist in fast hands, second-story work, and magic devices, who opens every fight with two turns in the first round.",
+      "draconic_sorcery": "A draconic-blooded sorcerer with innate resilience, elemental affinity for one damage type, dragon wings, and a summoned dragon companion.",
+      "fiend_patron": "A warlock bound to a fiend: temporary Hit Points for downing foes, luck to shift checks, damage resistance, and a hellish strike.",
+      "evoker": "An evocation specialist whose cantrips still chip on a miss, whose sculpted spells spare allies, and who can empower or maximize damage."
     }
   }
 }

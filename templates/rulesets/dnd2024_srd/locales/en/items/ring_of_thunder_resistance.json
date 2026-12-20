@@ -6,6 +6,7 @@
     "id": "ring_of_thunder_resistance"
   },
   "fields": {
-    "name": "Ring of Thunder Resistance"
+    "name": "Ring of Thunder Resistance",
+    "description": "Ring of Thunder Resistance: while worn, grants Resistance to thunder damage."
   }
 }

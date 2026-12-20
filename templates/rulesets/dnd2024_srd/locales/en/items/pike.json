@@ -6,6 +6,7 @@
     "id": "pike"
   },
   "fields": {
-    "name": "Pike"
+    "name": "Pike",
+    "description": "Pike: a martial melee weapon dealing 1d10 piercing damage; Two-Handed and Heavy, with a 10-foot reach."
   }
 }

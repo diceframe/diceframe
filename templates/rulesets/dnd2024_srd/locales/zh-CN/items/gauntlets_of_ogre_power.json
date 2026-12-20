@@ -6,6 +6,7 @@
     "id": "gauntlets_of_ogre_power"
   },
   "fields": {
-    "name": "食人魔力量护手"
+    "name": "食人魔力量护手",
+    "description": "食人魔力量护手：佩戴时力量值变为 19（若原本已不低于 19 则无效）；需同调。"
   }
 }

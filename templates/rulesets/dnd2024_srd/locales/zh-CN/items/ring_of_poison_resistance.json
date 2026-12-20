@@ -6,6 +6,7 @@
     "id": "ring_of_poison_resistance"
   },
   "fields": {
-    "name": "毒素抗性戒指"
+    "name": "毒素抗性戒指",
+    "description": "毒素抗性戒指：佩戴时获得毒素伤害抗性。"
   }
 }

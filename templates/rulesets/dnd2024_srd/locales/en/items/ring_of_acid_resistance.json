@@ -6,6 +6,7 @@
     "id": "ring_of_acid_resistance"
   },
   "fields": {
-    "name": "Ring of Acid Resistance"
+    "name": "Ring of Acid Resistance",
+    "description": "Ring of Acid Resistance: while worn, grants Resistance to acid damage."
   }
 }

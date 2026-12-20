@@ -6,6 +6,7 @@
     "id": "crowbar"
   },
   "fields": {
-    "name": "Crowbar"
+    "name": "Crowbar",
+    "description": "Crowbar: an iron lever for prying open lids, doors, and slabs."
   }
 }

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "jewelers_tools"
+  },
+  "fields": {
+    "name": "珠宝匠工具",
+    "description": "珠宝匠工具：用于切割、镶嵌与修整宝石和首饰的器具。"
+  }
+}

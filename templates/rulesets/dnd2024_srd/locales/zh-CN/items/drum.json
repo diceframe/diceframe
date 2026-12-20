@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "drum"
+  },
+  "fields": {
+    "name": "鼓",
+    "description": "鼓：靠敲击鼓面发声的打击乐器。"
+  }
+}

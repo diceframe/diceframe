@@ -274,6 +274,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                 "value": f"subclass:{subclass['id']}",
                 "name": self._subclass_name(str(subclass["id"])),
                 "source_ref": str(subclass.get("source_ref") or ""),
+                "description": self.catalog.subclass_summary(str(subclass["id"])),
             }],
             "reason": (
                 f"level {grant_level} granted a subclass and none was selected"
@@ -548,6 +549,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                     "value": expected_subclass_ref,
                     "name": self._subclass_name(str(subclass["id"])),
                     "source_ref": str(subclass["source_ref"]),
+                    "description": self.catalog.subclass_summary(str(subclass["id"])),
                 }],
             })
             if not selected_subclass_ref:

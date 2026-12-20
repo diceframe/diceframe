@@ -6,6 +6,7 @@
     "id": "crossbow_light"
   },
   "fields": {
-    "name": "Light Crossbow"
+    "name": "Light Crossbow",
+    "description": "Light Crossbow: a simple ranged weapon with a range of 80/320 feet, dealing 1d8 piercing damage; Two-Handed and Loading, using bolts."
   }
 }

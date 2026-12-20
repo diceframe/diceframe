@@ -6,6 +6,7 @@
     "id": "belt_of_giant_strength_hill"
   },
   "fields": {
-    "name": "巨人力量腰带（丘陵巨人）"
+    "name": "巨人力量腰带（丘陵巨人）",
+    "description": "巨人力量腰带（丘陵巨人）：佩戴时力量值变为 21（若原本已不低于 21 则无效）；需同调。"
   }
 }

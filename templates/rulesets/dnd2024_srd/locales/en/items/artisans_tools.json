@@ -6,6 +6,7 @@
     "id": "artisans_tools"
   },
   "fields": {
-    "name": "Artisan's Tools"
+    "name": "Artisan's Tools",
+    "description": "Artisan's Tools: a general set of tools for a chosen craft."
   }
 }

@@ -6,6 +6,7 @@
     "id": "light_hammer"
   },
   "fields": {
-    "name": "轻锤"
+    "name": "轻锤",
+    "description": "轻锤：简单近战武器，伤害 1d4 钝击；具有轻型属性，可投掷（20/60 尺）。"
   }
 }

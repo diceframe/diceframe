@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Wand of the War Mage, +1",
-    "guided_choice": "player: at attack time, apply ignoring half cover by hand"
+    "guided_choice": "player: at attack time, apply ignoring half cover by hand",
+    "description": "Wand of the War Mage, +1: requires attunement; grants a +1 bonus to spell attack rolls; ignoring Half Cover is handled by hand."
   }
 }

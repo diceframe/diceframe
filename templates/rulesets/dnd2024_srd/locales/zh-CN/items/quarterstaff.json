@@ -6,6 +6,7 @@
     "id": "quarterstaff"
   },
   "fields": {
-    "name": "长棍"
+    "name": "长棍",
+    "description": "长棍：简单近战武器，伤害 1d6 钝击；可双手握持，此时伤害 1d8。"
   }
 }

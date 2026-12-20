@@ -6,6 +6,7 @@
     "id": "ring_of_force_resistance"
   },
   "fields": {
-    "name": "力场抗性戒指"
+    "name": "力场抗性戒指",
+    "description": "力场抗性戒指：佩戴时获得力场伤害抗性。"
   }
 }

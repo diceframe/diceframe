@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "masons_tools"
+  },
+  "fields": {
+    "name": "Mason's Tools",
+    "description": "Mason's Tools: hammers and chisels for cutting and dressing stone."
+  }
+}

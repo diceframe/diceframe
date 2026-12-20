@@ -6,6 +6,7 @@
     "id": "calligraphers_supplies"
   },
   "fields": {
-    "name": "书法工具"
+    "name": "书法工具",
+    "description": "书法工具：笔、墨与纸张等用于书写与抄录的用具。"
   }
 }

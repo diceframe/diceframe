@@ -6,6 +6,7 @@
     "id": "potion_of_cold_resistance"
   },
   "fields": {
-    "name": "寒冷抗性药水"
+    "name": "寒冷抗性药水",
+    "description": "寒冷抗性药水：以附赠动作饮用，获得寒冷伤害抗性，持续 1 小时。"
   }
 }

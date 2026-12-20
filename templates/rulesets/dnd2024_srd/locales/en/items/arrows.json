@@ -6,6 +6,7 @@
     "id": "arrows"
   },
   "fields": {
-    "name": "Arrows"
+    "name": "Arrows",
+    "description": "Arrows: ammunition for bows."
   }
 }

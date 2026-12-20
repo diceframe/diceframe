@@ -6,6 +6,7 @@
     "id": "ring_of_fire_resistance"
   },
   "fields": {
-    "name": "火焰抗性戒指"
+    "name": "火焰抗性戒指",
+    "description": "火焰抗性戒指：佩戴时获得火焰伤害抗性。"
   }
 }

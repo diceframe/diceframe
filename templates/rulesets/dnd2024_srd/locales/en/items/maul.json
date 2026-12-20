@@ -6,6 +6,7 @@
     "id": "maul"
   },
   "fields": {
-    "name": "Maul"
+    "name": "Maul",
+    "description": "Maul: a martial melee weapon dealing 2d6 bludgeoning damage; Two-Handed and Heavy."
   }
 }

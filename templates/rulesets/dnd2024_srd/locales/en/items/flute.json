@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "flute"
+  },
+  "fields": {
+    "name": "Flute",
+    "description": "Flute: a slender wind instrument played by blowing across the embouchure."
+  }
+}

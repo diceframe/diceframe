@@ -6,6 +6,7 @@
     "id": "ring_of_thunder_resistance"
   },
   "fields": {
-    "name": "雷鸣抗性戒指"
+    "name": "雷鸣抗性戒指",
+    "description": "雷鸣抗性戒指：佩戴时获得雷鸣伤害抗性。"
   }
 }
