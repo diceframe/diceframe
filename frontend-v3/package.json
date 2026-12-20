@@ -11,6 +11,8 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "python ../scripts/run_v3_e2e.py",
+    "test:e2e:update": "python ../scripts/run_v3_e2e.py --update-snapshots",
     "locales:check": "python ../scripts/audit_v3_locales.py",
     "audit:ui": "python ../scripts/audit_v3_design_system.py",
     "check": "npm run typecheck && npm run lint && npm run test && npm run locales:check && npm run audit:ui",
@@ -35,6 +37,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.61.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.0.0",
     "@types/three": "^0.187.0",
