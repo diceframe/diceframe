@@ -6,6 +6,7 @@
     "id": "armor_of_lightning_resistance"
   },
   "fields": {
-    "name": "闪电抗性护甲"
+    "name": "闪电抗性护甲",
+    "description": "闪电抗性护甲：为一件护甲附加抗性层，穿戴者获得闪电伤害抗性；需同调。"
   }
 }

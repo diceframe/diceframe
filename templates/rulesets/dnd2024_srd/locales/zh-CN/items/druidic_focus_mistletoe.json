@@ -6,6 +6,7 @@
     "id": "druidic_focus_mistletoe"
   },
   "fields": {
-    "name": "德鲁伊法器（槲寄生）"
+    "name": "德鲁伊法器（槲寄生）",
+    "description": "德鲁伊法器（槲寄生）：德鲁伊持用的法器，可用于满足法术的材料成分需求。"
   }
 }

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "bagpipes"
+  },
+  "fields": {
+    "name": "Bagpipes",
+    "description": "Bagpipes: a wind instrument with a bag and pipes."
+  }
+}

@@ -6,6 +6,7 @@
     "id": "potion_of_fire_resistance"
   },
   "fields": {
-    "name": "Potion of Fire Resistance"
+    "name": "Potion of Fire Resistance",
+    "description": "Potion of Fire Resistance: drink as a Bonus Action to gain Resistance to fire damage for 1 hour."
   }
 }

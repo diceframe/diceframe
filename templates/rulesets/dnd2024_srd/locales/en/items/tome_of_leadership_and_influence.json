@@ -6,6 +6,7 @@
     "id": "tome_of_leadership_and_influence"
   },
   "fields": {
-    "name": "Tome of Leadership and Influence"
+    "name": "Tome of Leadership and Influence",
+    "description": "Tome of Leadership and Influence: if you spend 48 hours over 6 days or fewer studying the book's contents and practicing its guidelines, your Charisma increases by 2, to a maximum of 30; the tome then loses its magic for a century."
   }
 }

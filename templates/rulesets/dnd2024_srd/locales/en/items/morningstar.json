@@ -6,6 +6,7 @@
     "id": "morningstar"
   },
   "fields": {
-    "name": "Morningstar"
+    "name": "Morningstar",
+    "description": "Morningstar: a martial melee weapon dealing 1d8 piercing damage."
   }
 }

@@ -6,6 +6,7 @@
     "id": "potion_of_healing_superior"
   },
   "fields": {
-    "name": "Potion of Healing (Superior)"
+    "name": "Potion of Healing (Superior)",
+    "description": "Potion of Healing (Superior): use as a Bonus Action on an ally to restore 8d4+8 Hit Points; consumed on use."
   }
 }

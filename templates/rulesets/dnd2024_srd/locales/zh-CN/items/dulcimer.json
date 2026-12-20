@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dulcimer"
+  },
+  "fields": {
+    "name": "扬琴",
+    "description": "扬琴：以琴槌击弦发声的梯形弦乐器。"
+  }
+}

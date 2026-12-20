@@ -6,6 +6,7 @@
     "id": "burglar_pack"
   },
   "fields": {
-    "name": "窃贼套组"
+    "name": "窃贼套组",
+    "description": "窃贼套组：一套便于潜入与行窃的随身装备。"
   }
 }

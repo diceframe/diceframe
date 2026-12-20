@@ -6,6 +6,7 @@
     "id": "ring_of_cold_resistance"
   },
   "fields": {
-    "name": "寒冷抗性戒指"
+    "name": "寒冷抗性戒指",
+    "description": "寒冷抗性戒指：佩戴时获得寒冷伤害抗性。"
   }
 }

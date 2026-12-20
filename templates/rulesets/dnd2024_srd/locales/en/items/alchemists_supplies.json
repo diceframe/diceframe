@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "alchemists_supplies"
+  },
+  "fields": {
+    "name": "Alchemist's Supplies",
+    "description": "Alchemist's Supplies: tools for identifying and crafting alchemical substances."
+  }
+}

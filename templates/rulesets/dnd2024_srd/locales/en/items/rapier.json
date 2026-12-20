@@ -6,6 +6,7 @@
     "id": "rapier"
   },
   "fields": {
-    "name": "Rapier"
+    "name": "Rapier",
+    "description": "Rapier: a martial melee weapon dealing 1d8 piercing damage; Finesse."
   }
 }

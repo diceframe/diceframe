@@ -7,6 +7,20 @@
   },
   "fields": {
     "name": "Elf",
-    "summary": "Choose Drow, High Elf, or Wood Elf lineage and gain keen senses and Fey Ancestry."
+    "summary": "Choose Drow, High Elf, or Wood Elf lineage and gain keen senses and Fey Ancestry.",
+    "labels": {
+      "darkvision_60": "Darkvision",
+      "elven_lineage": "Elven Lineage",
+      "fey_ancestry": "Fey Ancestry",
+      "keen_senses": "Keen Senses",
+      "trance": "Trance"
+    },
+    "descriptions": {
+      "darkvision_60": "You have Darkvision out to 60 feet: within that range, Dim Light counts as Bright Light and Darkness as Dim Light, seen in shades of gray.",
+      "elven_lineage": "Choose Drow, High Elf, or Wood Elf: you gain a level 1 benefit and cantrip, plus one spell each at levels 3 and 5 that you always have prepared and can cast once without a slot (back on a Long Rest). Intelligence, Wisdom, or Charisma is your casting ability.",
+      "fey_ancestry": "You have Advantage on saves to avoid or end the Charmed condition.",
+      "keen_senses": "You gain proficiency in one of Insight, Perception, or Survival.",
+      "trance": "You don't need to sleep and magic can't put you to sleep; a 4-hour trance finishes a Long Rest while you stay conscious."
+    }
   }
 }

@@ -6,6 +6,7 @@
     "id": "gaming_set"
   },
   "fields": {
-    "name": "Gaming Set"
+    "name": "Gaming Set",
+    "description": "Gaming Set: a set of pieces for a popular tabletop game of chance."
   }
 }

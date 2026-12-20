@@ -6,6 +6,7 @@
     "id": "prayer_book"
   },
   "fields": {
-    "name": "祷文书"
+    "name": "祷文书",
+    "description": "祷文书：收录祷词与礼拜文句的书册。"
   }
 }

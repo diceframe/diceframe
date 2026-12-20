@@ -34,7 +34,7 @@ CC-BY-4.0 terms as the SRD. Regenerate with
 
 ## Chinese content
 
-The bundled `locales/zh-CN/` overlay carries three kinds of Chinese text in
+The bundled `locales/zh-CN/` overlay carries several kinds of Chinese text in
 addition to terminology:
 
 - **Spell descriptions** (`locales/zh-CN/spell_catalogs/srd_spell_descriptions.json`):
@@ -55,6 +55,15 @@ addition to terminology:
   `persona_suggestions`): DiceFrame original inspiration prompts for the four
   persona slots; they are not SRD prose and are surfaced with the source
   reference `original:<background_id>:suggested-characteristics`.
+- **Feat summaries, subclass introductions, species trait texts and item
+  descriptions** (`locales/{zh-CN,en}/feats/*.json` `summary`;
+  `locales/{zh-CN,en}/subclass_catalogs/srd_subclasses.json` `summaries`;
+  `locales/{zh-CN,en}/species/*.json` `labels` and `descriptions`;
+  `locales/{zh-CN,en}/items/*.json` `name` and `description`): DiceFrame's own
+  concise wording written from SRD 5.2.1 facts and the mechanisms this project
+  actually implements. They are summaries and presentation copy, not verbatim
+  SRD text; the Chinese and English overlays are written separately for each
+  locale.
 
 ## Chinese terminology
 
@@ -68,8 +77,8 @@ reference, not its older 2014 pages.
 This is a terminology alignment and nothing more. No prose from that project is
 copied into this repository: every rule description under `locales/zh-CN/` is
 written or translated by DiceFrame from SRD 5.2.1 and from the mechanism this
-project actually implements. For scale, the whole zh-CN overlay is about 344 KB
-across 312 files, and its longest single string is the roughly 1,000-character
+project actually implements. For scale, the whole zh-CN overlay is about 380 KB
+across 345 files, and its longest single string is the roughly 1,000-character
 Chinese text of the Wish spell description (the translated spell prose described
 above, not text taken from that project).
 

@@ -6,6 +6,7 @@
     "id": "longsword"
   },
   "fields": {
-    "name": "Longsword"
+    "name": "Longsword",
+    "description": "Longsword: a martial melee weapon dealing 1d8 slashing damage, or 1d10 when wielded with two hands."
   }
 }

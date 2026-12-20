@@ -6,6 +6,7 @@
     "id": "ring_of_psychic_resistance"
   },
   "fields": {
-    "name": "心灵抗性戒指"
+    "name": "心灵抗性戒指",
+    "description": "心灵抗性戒指：佩戴时获得心灵伤害抗性。"
   }
 }

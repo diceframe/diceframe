@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cartographers_tools"
+  },
+  "fields": {
+    "name": "制图工具",
+    "description": "制图工具：用于绘制与校订地图的测量和绘图器具。"
+  }
+}

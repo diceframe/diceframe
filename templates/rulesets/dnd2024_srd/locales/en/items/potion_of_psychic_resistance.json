@@ -6,6 +6,7 @@
     "id": "potion_of_psychic_resistance"
   },
   "fields": {
-    "name": "Potion of Psychic Resistance"
+    "name": "Potion of Psychic Resistance",
+    "description": "Potion of Psychic Resistance: drink as a Bonus Action to gain Resistance to psychic damage for 1 hour."
   }
 }

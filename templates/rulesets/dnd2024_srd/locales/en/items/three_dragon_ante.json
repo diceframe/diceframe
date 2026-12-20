@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "three_dragon_ante"
+  },
+  "fields": {
+    "name": "Three-Dragon Ante",
+    "description": "Three-Dragon Ante: a card game of luck and bluff played with dragon cards."
+  }
+}

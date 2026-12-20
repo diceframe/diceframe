@@ -6,6 +6,7 @@
     "id": "ring_of_radiant_resistance"
   },
   "fields": {
-    "name": "光耀抗性戒指"
+    "name": "光耀抗性戒指",
+    "description": "光耀抗性戒指：佩戴时获得光耀伤害抗性。"
   }
 }

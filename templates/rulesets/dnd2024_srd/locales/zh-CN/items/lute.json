@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "lute"
+  },
+  "fields": {
+    "name": "鲁特琴",
+    "description": "鲁特琴：带琴颈与共鸣箱的拨弦乐器。"
+  }
+}

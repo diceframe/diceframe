@@ -6,6 +6,7 @@
     "id": "boon_of_irresistible_offense"
   },
   "fields": {
-    "name": "Boon of Irresistible Offense"
+    "name": "Boon of Irresistible Offense",
+    "summary": "Increase Strength or Dexterity by 1, to a maximum of 30. Your Bludgeoning, Piercing, and Slashing damage ignores Resistance, and a 20 on an attack roll can deal extra damage (not automated in this build)."
   }
 }

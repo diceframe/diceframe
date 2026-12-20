@@ -6,6 +6,7 @@
     "id": "calligraphers_supplies"
   },
   "fields": {
-    "name": "Calligrapher's Supplies"
+    "name": "Calligrapher's Supplies",
+    "description": "Calligrapher's Supplies: pens, ink, and paper for fine writing."
   }
 }

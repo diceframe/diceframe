@@ -6,6 +6,7 @@
     "id": "greatsword"
   },
   "fields": {
-    "name": "Greatsword"
+    "name": "Greatsword",
+    "description": "Greatsword: a martial melee weapon dealing 2d6 slashing damage; Two-Handed and Heavy."
   }
 }

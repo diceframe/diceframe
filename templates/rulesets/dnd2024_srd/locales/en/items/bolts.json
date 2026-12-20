@@ -6,6 +6,7 @@
     "id": "bolts"
   },
   "fields": {
-    "name": "Bolts"
+    "name": "Bolts",
+    "description": "Bolts: ammunition for crossbows."
   }
 }

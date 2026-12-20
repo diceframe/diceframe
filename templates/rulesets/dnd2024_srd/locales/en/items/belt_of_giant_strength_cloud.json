@@ -6,6 +6,7 @@
     "id": "belt_of_giant_strength_cloud"
   },
   "fields": {
-    "name": "Belt of Giant Strength (Cloud)"
+    "name": "Belt of Giant Strength (Cloud)",
+    "description": "Belt of Giant Strength (Cloud): while worn, your Strength score is 27 (no effect if already 27 or higher); requires attunement."
   }
 }

@@ -6,6 +6,7 @@
     "id": "druidic_focus_mistletoe"
   },
   "fields": {
-    "name": "Druidic Focus (Mistletoe)"
+    "name": "Druidic Focus (Mistletoe)",
+    "description": "Druidic Focus (Mistletoe): a focus held by druids that serves as a spell's material component."
   }
 }

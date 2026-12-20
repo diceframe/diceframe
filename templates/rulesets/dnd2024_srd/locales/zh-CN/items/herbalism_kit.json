@@ -6,6 +6,7 @@
     "id": "herbalism_kit"
   },
   "fields": {
-    "name": "草药工具"
+    "name": "草药工具",
+    "description": "草药工具：用于辨识、采集与调制草药及药剂的器具。"
   }
 }

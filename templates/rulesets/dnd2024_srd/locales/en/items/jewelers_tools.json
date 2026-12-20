@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "jewelers_tools"
+  },
+  "fields": {
+    "name": "Jeweler's Tools",
+    "description": "Jeweler's Tools: tools for cutting, setting, and polishing gems and jewelry."
+  }
+}

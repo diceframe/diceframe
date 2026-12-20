@@ -6,6 +6,7 @@
     "id": "travelers_clothes"
   },
   "fields": {
-    "name": "Traveler's Clothes"
+    "name": "Traveler's Clothes",
+    "description": "Traveler's Clothes: sturdy everyday clothing made for travel."
   }
 }

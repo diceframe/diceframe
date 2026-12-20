@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dice"
+  },
+  "fields": {
+    "name": "骰子",
+    "description": "骰子：用于掷骰游戏或赌局的成组骰子。"
+  }
+}

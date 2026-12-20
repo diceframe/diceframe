@@ -6,6 +6,7 @@
     "id": "sickle"
   },
   "fields": {
-    "name": "镰刀"
+    "name": "镰刀",
+    "description": "镰刀：简单近战武器，伤害 1d4 挥砍；具有轻型属性。"
   }
 }

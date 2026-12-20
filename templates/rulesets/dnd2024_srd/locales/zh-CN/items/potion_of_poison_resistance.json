@@ -6,6 +6,7 @@
     "id": "potion_of_poison_resistance"
   },
   "fields": {
-    "name": "毒素抗性药水"
+    "name": "毒素抗性药水",
+    "description": "毒素抗性药水：以附赠动作饮用，获得毒素伤害抗性，持续 1 小时。"
   }
 }

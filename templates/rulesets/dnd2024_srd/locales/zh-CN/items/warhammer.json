@@ -6,6 +6,7 @@
     "id": "warhammer"
   },
   "fields": {
-    "name": "战锤"
+    "name": "战锤",
+    "description": "战锤：军用近战武器，伤害 1d8 钝击；可双手握持，此时伤害 1d10。"
   }
 }

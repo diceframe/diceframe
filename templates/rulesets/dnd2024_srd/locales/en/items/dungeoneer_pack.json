@@ -6,6 +6,7 @@
     "id": "dungeoneer_pack"
   },
   "fields": {
-    "name": "Dungeoneer's Pack"
+    "name": "Dungeoneer's Pack",
+    "description": "Dungeoneer's Pack: supplies and tools for delving into dungeons."
   }
 }

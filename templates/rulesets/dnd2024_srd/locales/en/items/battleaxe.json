@@ -6,6 +6,7 @@
     "id": "battleaxe"
   },
   "fields": {
-    "name": "Battleaxe"
+    "name": "Battleaxe",
+    "description": "Battleaxe: a martial melee weapon dealing 1d8 slashing damage, or 1d10 when wielded with two hands."
   }
 }

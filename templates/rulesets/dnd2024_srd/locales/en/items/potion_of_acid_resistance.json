@@ -6,6 +6,7 @@
     "id": "potion_of_acid_resistance"
   },
   "fields": {
-    "name": "Potion of Acid Resistance"
+    "name": "Potion of Acid Resistance",
+    "description": "Potion of Acid Resistance: drink as a Bonus Action to gain Resistance to acid damage for 1 hour."
   }
 }
