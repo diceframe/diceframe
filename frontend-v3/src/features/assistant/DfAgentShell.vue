@@ -527,7 +527,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <button
       type="button"
-      class="fixed z-40 h-14 w-14 bg-transparent border-0 p-0 grid place-items-center transition-transform hover:scale-105 cursor-grab active:cursor-grabbing"
+      class="fixed z-40 h-14 w-14 bg-transparent border-0 p-0 grid place-items-center transition-transform hover:scale-105 cursor-grab active:cursor-grabbing touch-none select-none"
       :class="geo.launcherDragging.value ? 'scale-105' : ''"
       :style="geo.launcherStyle.value"
       :title="t('aiAssistantTitle')"
@@ -536,6 +536,7 @@ onBeforeUnmount(() => {
       @pointerdown="geo.onLauncherDown"
       @pointermove="geo.onLauncherMove"
       @pointerup="onLauncherPointerUp"
+      @pointercancel="geo.onLauncherCancel"
       @click="onLauncherClick"
     >
       <AssistantOrbAvatar :mood="orbMood" :size="54" :has-badge="Boolean(pendingApproval)" hands />

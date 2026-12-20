@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookOpen, CloudDownload, ExternalLink, Globe, Package, Palette, Play, Puzzle, RefreshCw, Search, Settings2, Shield, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
@@ -638,7 +639,7 @@ onMounted(loadAll)
     <!-- Local Plugin Package Installer Modal -->
     <DfModal :open="localInstallOpen" :title="t('pluginInstallLocal')" width="max-w-md" @close="localInstallOpen = false">
       <div class="space-y-3 text-xs">
-        <input type="file" accept=".dfplugin,.zip" @change="localFile = ($event.target as HTMLInputElement).files?.[0] || null" />
+        <DfFilePicker v-model:file="localFile" accept=".dfplugin,.zip" />
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input v-model="localOverwrite" type="checkbox" class="accent-[var(--accent)]" />
           <span>{{ t('pluginOverwriteExisting') }}</span>

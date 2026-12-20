@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Compass,
   Maximize2,
+  MessageSquare,
   Minimize2,
   Moon,
   PanelLeft,
@@ -33,6 +34,7 @@ defineProps<{
   sseDisconnected: boolean
   speakingKey?: string
   autoSpeak?: boolean
+  unreadTableTalk?: number
 }>()
 
 const emit = defineEmits<{
@@ -43,6 +45,7 @@ const emit = defineEmits<{
   'toggle-theme': []
   'toggle-auto-speak': []
   'stop-audio': []
+  'open-table-talk': []
   reconnect: []
   'force-advance': []
 }>()
@@ -101,6 +104,22 @@ const { t } = useAppLocale()
       >
         <Volume2 v-if="autoSpeak" class="h-4 w-4 text-[var(--accent-strong)]" />
         <VolumeX v-else class="h-4 w-4 text-[var(--text-muted)]" />
+      </DfButton>
+      <DfButton
+        size="xs"
+        :variant="unreadTableTalk ? 'accent-soft' : 'outline'"
+        class="relative"
+        :title="t('tabTableTalk')"
+        @click="emit('open-table-talk')"
+      >
+        <MessageSquare class="h-3.5 w-3.5" />
+        <span class="hidden sm:inline">{{ t('tabTableTalk') }}</span>
+        <span
+          v-if="unreadTableTalk && unreadTableTalk > 0"
+          class="ml-0.5 px-1.5 py-0.2 rounded-full bg-[var(--danger)] text-white text-[10px] font-bold leading-tight"
+        >
+          {{ unreadTableTalk > 9 ? '9+' : unreadTableTalk }}
+        </span>
       </DfButton>
       <DfButton size="xs" :variant="boardOpen ? 'primary' : 'outline'" @click="emit('toggle-board')">
         <Compass class="h-3.5 w-3.5" />

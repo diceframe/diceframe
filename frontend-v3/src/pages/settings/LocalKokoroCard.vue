@@ -34,6 +34,7 @@ type LocalModelInfo = {
 const modelInfo = ref<LocalModelInfo | null>(null)
 const busy = ref<'load' | 'test' | 'runtime' | 'model' | 'archive' | 'uninstall' | ''>('')
 const errorText = ref('')
+const zipInput = ref<HTMLInputElement | null>(null)
 
 const statusBadge = computed(() => {
   if (!modelInfo.value) return { label: '—', tone: 'muted' as const }
@@ -193,7 +194,7 @@ onMounted(() => { void refresh() })
 
     <p v-if="errorText" class="text-xs text-[var(--danger)]">{{ errorText }}</p>
 
-    <div class="flex flex-wrap gap-1.5">
+    <div class="flex flex-wrap items-center gap-2">
       <DfButton size="xs" variant="outline" :loading="busy === 'test'" :disabled="Boolean(busy)" @click="testTts">
         <Volume2 class="h-3.5 w-3.5" />
         <span>{{ t('settingsTtsTest') }}</span>
@@ -201,11 +202,11 @@ onMounted(() => { void refresh() })
       <DfButton size="xs" variant="primary" :loading="busy === 'model'" :disabled="Boolean(busy)" @click="runOp('model')">
         {{ modelInfo?.installed ? t('ttsLocalReinstall') : t('ttsLocalDownloadInstall') }}
       </DfButton>
-      <label class="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface-2)] text-[11.5px] font-medium cursor-pointer hover:border-[var(--accent-border)]">
-        <Upload class="h-3 w-3" />
+      <input ref="zipInput" type="file" accept=".zip,application/zip" class="hidden" @change="uploadArchive" />
+      <DfButton size="xs" variant="outline" :loading="busy === 'archive'" :disabled="Boolean(busy)" @click="zipInput?.click()">
+        <Upload class="h-3.5 w-3.5" />
         <span>{{ t('ttsLocalInstallArchive') }}</span>
-        <input type="file" accept=".zip,application/zip" class="hidden" @change="uploadArchive" />
-      </label>
+      </DfButton>
       <DfButton v-if="modelInfo?.installed" size="xs" variant="danger" :loading="busy === 'uninstall'" :disabled="Boolean(busy)" @click="runOp('uninstall')">
         {{ t('ttsLocalUninstall') }}
       </DfButton>

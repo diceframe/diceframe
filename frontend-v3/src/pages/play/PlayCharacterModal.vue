@@ -67,7 +67,7 @@ function syncFromPlayer() {
     hp: Number(sheet.hp ?? 10),
     max_hp: Number(sheet.max_hp ?? 10),
     background: String(sheet.background || ''),
-    portrait: (sheet.portrait || null) as CharacterFormDraft['portrait'],
+    portrait: ((p as unknown as Record<string, unknown>).portrait || sheet.portrait || null) as CharacterFormDraft['portrait'],
     attributes: sheet.attributes && typeof sheet.attributes === 'object' ? { ...(sheet.attributes as Record<string, number>) } : {},
     skills: rawSkills.map(s =>
       typeof s === 'string'
@@ -159,6 +159,7 @@ watch(() => props.open, (v) => {
         v-model="draft"
         :mode="isAuthoritative ? 'play-authoritative' : 'play-free'"
         :rule-id="ruleId"
+        :seed="player?.user_id || draft.character_name"
         :rule-attributes="ruleAttrSpecs"
       />
 

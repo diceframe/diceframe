@@ -6,6 +6,7 @@ import {
   RefreshCw, Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -227,8 +228,7 @@ async function updateAll() {
   }
 }
 
-async function onPickPackage(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0] || null
+async function onPickPackage(file: File | null) {
   importFile.value = file
   importPreview.value = null
   if (!file) return
@@ -476,7 +476,7 @@ onMounted(loadAll)
     <DfModal :open="importOpen" :title="t('import')" width="max-w-md" @close="importOpen = false">
       <div class="space-y-3 text-xs">
         <p class="text-[var(--text-secondary)]">{{ t('modLocalImportHint') }}</p>
-        <input type="file" accept=".dfplugin,.zip,application/zip" class="w-full text-xs" @change="onPickPackage">
+        <DfFilePicker :file="importFile" accept=".dfplugin,.zip,application/zip" @change="onPickPackage" />
         <div v-if="importPreview" class="space-y-2">
           <div v-if="importPreview.blockers.length" class="rounded-xl border border-[var(--danger)]/45 bg-[var(--danger-soft)] p-3 text-[var(--danger)] space-y-1">
             <strong>{{ t('modImportBlockers') }}</strong>

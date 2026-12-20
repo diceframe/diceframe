@@ -281,12 +281,17 @@ function discard() {
 
 defineExpose({ isDirty, saving: busy, save, discard })
 
-async function toggleTunnel(publish: boolean) {
+async function refreshTunnelStatus() {
   busy.value = true
   try {
-    tunnelInfo.value = publish ? await systemApi.tunnelPublish() : await systemApi.tunnelRelease()
-    toast.success(publish ? t('tunnelPublish') : t('tunnelRelease'))
+    tunnelInfo.value = await systemApi.tunnelStatus()
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+}
+
+async function copyTunnelUrl() {
+  const url = String(tunnelInfo.value?.public_url || tunnelInfo.value?.url || '').trim()
+  if (!url) return
+  if (await copyToClipboard(url)) toast.success(t('copied'))
 }
 
 async function clearLogs() {
@@ -433,16 +438,33 @@ onMounted(loadSubData)
     </section>
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-sm font-semibold inline-flex items-center gap-2"><Globe class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('tunnelTitle') }}</h3>
-        <div class="flex gap-2">
-          <DfButton size="xs" variant="primary" :loading="busy" @click="toggleTunnel(true)">{{ t('tunnelPublish') }}</DfButton>
-          <DfButton size="xs" variant="outline" :loading="busy" @click="toggleTunnel(false)">{{ t('tunnelRelease') }}</DfButton>
+        <div class="flex items-center gap-2">
+          <span
+            class="px-2 py-0.5 rounded-full text-[11px] font-medium"
+            :class="tunnelInfo?.public_url || tunnelInfo?.url
+              ? 'bg-[var(--success-soft)] text-[var(--success)]'
+              : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
+          >
+            {{ tunnelInfo?.public_url || tunnelInfo?.url ? t('tunnelStatusActive') : t('tunnelStatusIdle') }}
+          </span>
+          <DfButton size="xs" variant="outline" :loading="busy" @click="refreshTunnelStatus">
+            <RefreshCw class="h-3.5 w-3.5" />
+            <span>{{ t('refresh') }}</span>
+          </DfButton>
         </div>
       </div>
-      <p v-if="tunnelInfo?.public_url || tunnelInfo?.url" class="text-xs font-mono text-[var(--accent-strong)]">
-        {{ tunnelInfo.public_url || tunnelInfo.url }}
-      </p>
+      <p class="text-xs text-[var(--text-muted)] leading-relaxed">{{ t('tunnelPluginManagedHint') }}</p>
+      <div v-if="tunnelInfo?.public_url || tunnelInfo?.url" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-3 py-2">
+        <span class="text-xs font-mono text-[var(--accent-strong)] truncate">
+          {{ tunnelInfo.public_url || tunnelInfo.url }}
+        </span>
+        <DfButton size="xs" variant="outline" @click="copyTunnelUrl">
+          <Copy class="h-3 w-3" />
+          <span>{{ t('copy') }}</span>
+        </DfButton>
+      </div>
     </section>
   </div>
 

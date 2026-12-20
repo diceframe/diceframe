@@ -431,9 +431,29 @@ onMounted(load)
       </div>
       <div v-else class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <p v-if="!gameplays.length" class="col-span-full df-glass-panel rounded-2xl py-14 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
-        <article v-for="(gp, i) in gameplays" :key="i" class="df-glass-panel rounded-2xl p-5 space-y-2">
-          <strong class="df-display text-base font-bold text-[var(--text-primary)]">{{ gp.name || gp.title || gp.id }}</strong>
-          <p class="text-xs text-[var(--text-secondary)]">{{ gp.description || t('noDescription') }}</p>
+        <article v-for="(gp, i) in gameplays" :key="String(gp.mode_id || gp.id || i)" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <strong class="df-display text-base font-bold text-[var(--text-primary)]">
+                {{ gp.name || gp.title || (gp.mode_id === 'free' ? t('gameplayModeFreeTitle') : gp.mode_id === 'adventure' ? t('gameplayModeAdventureTitle') : gp.mode_id === 'gal' ? t('gameplayModeGalTitle') : String(gp.mode_id || gp.id || '')) }}
+              </strong>
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-medium" :class="gp.status === 'unavailable' ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--success-soft)] text-[var(--success)]'">
+                {{ gp.source === 'builtin' ? t('gameplaySourceBuiltin') : String(gp.source || t('ready')) }}
+              </span>
+            </div>
+            <p class="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {{ gp.description || (gp.mode_id === 'free' ? t('gameplayModeFreeDesc') : gp.mode_id === 'adventure' ? t('gameplayModeAdventureDesc') : gp.mode_id === 'gal' ? t('gameplayModeGalDesc') : t('noDescription')) }}
+            </p>
+            <div class="flex flex-wrap gap-1.5 text-[10.5px] font-mono text-[var(--text-muted)]">
+              <span v-if="gp.mode_id" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)]">{{ gp.mode_id }}</span>
+              <span v-if="gp.progression_mode" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)]">{{ gp.progression_mode }}</span>
+            </div>
+          </div>
+          <div class="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
+            <DfButton size="xs" variant="accent-soft" @click="router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : {} })">
+              <span>{{ t('startAdventure') }}</span>
+            </DfButton>
+          </div>
         </article>
       </div>
     </template>

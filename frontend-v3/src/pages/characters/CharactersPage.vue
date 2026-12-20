@@ -16,6 +16,7 @@ import {
   Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -465,7 +466,7 @@ onBeforeUnmount(() => {
     <!-- SillyTavern / Card Import Modal with NPC Target World Picker -->
     <DfModal :open="importModalOpen" :title="t('import')" width="max-w-md" @close="importModalOpen = false">
       <div class="space-y-3 text-xs">
-        <input type="file" accept=".json,.png,application/json,image/png" class="w-full text-xs" @change="importFile = ($event.target as HTMLInputElement).files?.[0] || null" />
+        <DfFilePicker v-model:file="importFile" accept=".json,.png,application/json,image/png" />
         <div class="flex gap-2">
           <button type="button" class="flex-1 h-8 rounded-lg border cursor-pointer" :class="importTarget === 'shared' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="importTarget = 'shared'">{{ t('sharedCharacterLibrary') }}</button>
           <button type="button" class="flex-1 h-8 rounded-lg border cursor-pointer" :class="importTarget === 'npc' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="importTarget = 'npc'">NPC</button>
