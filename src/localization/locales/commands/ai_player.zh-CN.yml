@@ -1,0 +1,3 @@
+# src/commands/ai_player.py 的失能席位占位行动文案。
+"zh-CN":
+  unconscious_action: "（昏迷不醒，无法行动。）"

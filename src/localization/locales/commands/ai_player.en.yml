@@ -1,0 +1,3 @@
+# Placeholder action text for an unconscious AI-hosted seat (src/commands/ai_player.py).
+"en":
+  unconscious_action: "(Unconscious and unable to act.)"

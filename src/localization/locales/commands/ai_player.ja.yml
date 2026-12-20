@@ -1,0 +1,3 @@
+# 意識を失った AI 操作席の代替行動文言（src/commands/ai_player.py）。
+"ja":
+  unconscious_action: "（意識を失っており、行動できない。）"
