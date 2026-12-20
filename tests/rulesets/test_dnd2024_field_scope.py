@@ -64,6 +64,7 @@ EXPECTED_SPELL_MODES: dict[str, str] = {
     "dispel": UNSUPPORTED,
     "revive": FIELD,
     "reaction_defense": UNSUPPORTED,
+    "form": UNSUPPORTED,
 }
 
 #: Handlers that are neither field-safe nor hostile by themselves.

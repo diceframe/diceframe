@@ -411,7 +411,10 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "half_on_miss": "damage",
         "healing": "heal", "add_spell_ability": "heal",
         "temp_hp": "temp_hp",
-        "condition": "condition", "condition_duration": "condition",
+        "condition": "condition",
+        # S0-MV S4：变形法术没有 `condition` 项，`condition_duration` 落进
+        # 每个 item 的 `lifetime.duration`；两种归宿都算它被接住。
+        "condition_duration": ("condition", "lifetime"),
         # 成功豁免分支由施放层在成功之后单独渲染成同一个 condition 载荷。
         "condition_on_success": "condition",
         "ends_on": "condition",
@@ -460,6 +463,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # S0-MV S3：传送的同行者与失败落点由 teleport 项位置接住（v2 只画
         # 传送距离，两条声明由结算层的 `teleport.teleport_plan` 读）。
         "companions": "teleport", "failed_arrival": "teleport",
+        # S0-MV S4：形态类型与临时 HP 退出归 form 项位置（结算由
+        # `polymorph.form_cast_events` 读）。
+        "form_creature_type": "form", "form_ends_on_temp_hp": "form",
         # 自愈由伤害派生：它随一次伤害发生，所以归宿是 damage 项的位置。
         "heal_self_fraction": "damage",
         "duration_rounds": "lifetime",
@@ -564,6 +570,31 @@ def test_a_demanding_spell_keeps_its_meaning() -> None:
     # 传送不是"没有效应"：`misty_step` 的位移距离就是射程。
     _, items = normalize_spell_effect(EFFECTS["misty_step"])
     assert items == [{"teleport": {"feet": 30}, "scope": "self"}]
+
+    # 变形也不是"没有效应"：整块 stat block 替换收成一个 `form` 载荷，
+    # 声明值原样带过去（`form_cast_events` 在结算时读目录原文）。
+    _, items = normalize_spell_effect(EFFECTS["polymorph"])
+    assert items == [{
+        "form": {"creature_type": "beast", "ends_on_temp_hp": True},
+        "gate": {"save": {"ability": "wis"}},
+        "lifetime": {"duration": "concentration"},
+        "upkeep": {"concentration": True},
+    }]
+
+
+def test_a_form_payload_needs_a_creature_type_and_a_boolean_flag() -> None:
+    for bad in (
+        {"creature_type": "", "ends_on_temp_hp": True},
+        {"ends_on_temp_hp": True},
+        {"creature_type": "beast", "ends_on_temp_hp": "yes"},
+        {"creature_type": "beast", "ends_on_temp_hp": 1},
+        {"creature_type": "beast", "extra": True},
+    ):
+        with pytest.raises(CombatIntentError):
+            validate_effect_item({"form": bad}, "spell test")
+    validate_effect_item(
+        {"form": {"creature_type": "beast", "ends_on_temp_hp": False}}, "spell test",
+    )
 
 
 def test_every_produced_spell_item_is_a_legal_v2_item() -> None:
@@ -685,6 +716,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
         "grant", "zone", "dispel", "revive", "area", "end_concentration",
+        "form",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 

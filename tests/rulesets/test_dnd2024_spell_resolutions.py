@@ -41,7 +41,7 @@ RUNTIME = Dnd2024Runtime()
 #: 但"哪些 mode 落哪一格"必须与旧写法逐字相同，否则这不是收口而是改语义。
 LEGACY_SPLIT = {
     Resolution.ATTACK: {"spell_attack"},
-    Resolution.SAVE: {"saving_throw"},
+    Resolution.SAVE: {"saving_throw", "form"},
     Resolution.AUTOMATIC: {
         "automatic_damage", "healing", "temp_hp", "buff", "debuff",
         "triggered_damage", "reaction_defense", "dispel", "revive",
@@ -114,7 +114,7 @@ def test_the_target_side_split_replaces_the_two_copies_of_the_beneficial_set() -
         if shape.side is Side.ANY
     }
     assert ally == LEGACY_BENEFICIAL
-    assert anyone == {"dispel"}
+    assert anyone == {"dispel", "form"}
     # 其余全是敌方：表里没有第四种说法，也就不存在"忘了归类"的中间态。
     assert ally | anyone | {
         mode for mode, shape in SPELL_MODE_SHAPES.items()

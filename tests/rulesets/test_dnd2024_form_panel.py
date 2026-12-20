@@ -127,16 +127,18 @@ def test_attacks_come_from_the_form(wolf_panel) -> None:
 # 4–5. Polymorph 是同一函数的另一张表
 # ---------------------------------------------------------------------------
 
-def test_polymorph_replaces_everything_including_hp_and_mental_scores(
+def test_polymorph_keeps_hp_hit_dice_and_creature_type(
     wolf_panel,
 ) -> None:
     merged = compose(panel_from_view(_druid_view()), wolf_panel, POLYMORPH_POLICY)
-    assert merged.hp == 11                       # 变成狼的 HP
-    assert merged.hit_dice == wolf_panel.hit_dice
+    # 2024 原文保留 HP / HP 骰 / 生物类型（形态另给等于形态 HP 的临时 HP）。
+    assert merged.hp == 17
+    assert merged.hit_dice == "2d8"
+    assert merged.creature_type == "humanoid"
+    assert merged.sources["hp"] == "character"
     assert merged.abilities["wis"] == 12         # 狼的 WIS，不是德鲁伊的 16
     assert merged.abilities["int"] == 3
     assert merged.skills == wolf_panel.skills    # 不取高，直接换
-    assert merged.sources["hp"] == "form"
 
 
 def test_the_two_effects_share_one_code_path(wolf_panel) -> None:
@@ -145,8 +147,8 @@ def test_the_two_effects_share_one_code_path(wolf_panel) -> None:
     base = panel_from_view(_druid_view())
     wild = compose(base, wolf_panel, WILD_SHAPE_POLICY)
     poly = compose(base, wolf_panel, POLYMORPH_POLICY)
-    assert wild.hp != poly.hp
     assert wild.abilities["wis"] != poly.abilities["wis"]
+    assert wild.armor_class != poly.armor_class
     # 两者都产出同一种结构
     assert isinstance(wild, StatPanel) and isinstance(poly, StatPanel)
 
