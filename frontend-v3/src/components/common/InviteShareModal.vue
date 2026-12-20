@@ -27,6 +27,7 @@ const props = withDefaults(defineProps<{
   seatToken?: string
   hasRoomPassword?: boolean
   showRoomPasswordControls?: boolean
+  soloMode?: boolean
 }>(), {
   title: '',
   hint: '',
@@ -34,12 +35,14 @@ const props = withDefaults(defineProps<{
   seatToken: '',
   hasRoomPassword: false,
   showRoomPasswordControls: true,
+  soloMode: false,
 })
 
 const emit = defineEmits<{
   close: []
   'update:open': [value: boolean]
   'password-changed': [hasPassword: boolean]
+  'mode-changed': [solo: boolean]
   'seat-token-issued': [payload: { uid: string; token: string }]
 }>()
 
@@ -65,6 +68,8 @@ const seatStaleNotice = ref(false)
 
 // Room password state (NEVER trim room passwords!)
 const localHasPassword = ref(props.hasRoomPassword)
+const localSoloMode = ref(props.soloMode)
+const modeSwitching = ref(false)
 const roomPasswordInput = ref('')
 const passwordBusy = ref(false)
 const passwordError = ref('')
@@ -193,8 +198,29 @@ async function requestSeatToken(rotate = false) {
   }
 }
 
+async function switchToMultiplayer(silent = false): Promise<boolean> {
+  if (!props.gameKey || !localSoloMode.value || modeSwitching.value) return true
+  modeSwitching.value = true
+  try {
+    const res = await gamesApi.setMode(props.gameKey, false)
+    if (res?.ok === false) throw new Error(res.error || t('requestFailed'))
+    localSoloMode.value = false
+    emit('mode-changed', false)
+    if (!silent) toast.success(t('inviteSwitchedToMultiplayer'))
+    return true
+  } catch (err) {
+    toast.error(errorMessage(err))
+    return false
+  } finally {
+    modeSwitching.value = false
+  }
+}
+
 async function copyLink() {
   if (!canShareLink.value || !link.value) return
+  if (localSoloMode.value && props.showRoomPasswordControls) {
+    await switchToMultiplayer(false)
+  }
   if (await copyToClipboard(link.value)) {
     toast.success(t('inviteCopied'))
   }
@@ -241,6 +267,10 @@ watch(
   () => props.hasRoomPassword,
   (val) => { localHasPassword.value = Boolean(val) },
 )
+watch(
+  () => props.soloMode,
+  (val) => { localSoloMode.value = Boolean(val) },
+)
 
 watch(
   () => [props.open, props.gameKey, props.seatUid, props.seatToken] as const,
@@ -254,6 +284,7 @@ watch(
     passwordError.value = ''
     roomPasswordInput.value = ''
     localHasPassword.value = Boolean(props.hasRoomPassword)
+    localSoloMode.value = Boolean(props.soloMode)
 
     if (!settings.loaded && !settings.loading) {
       await settings.load().catch(() => undefined)
@@ -270,6 +301,18 @@ watch(
 <template>
   <DfModal :open="open" :title="modalTitle" :subtitle="modalHint" size="md" @close="handleClose" @update:open="emit('update:open', $event)">
     <div class="space-y-4">
+      <!-- Solo -> Multiplayer Auto-Switch Notice -->
+      <div
+        v-if="localSoloMode && showRoomPasswordControls"
+        class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/55 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+        data-testid="invite-solo-banner"
+      >
+        <span class="text-[var(--text-primary)]">{{ t('inviteSoloModeNotice') }}</span>
+        <DfButton size="xs" variant="primary" :loading="modeSwitching" @click="switchToMultiplayer(false)">
+          {{ t('inviteSwitchMultiplayerBtn') }}
+        </DfButton>
+      </div>
+
       <!-- SEAT_TOKEN_EXISTS Rotation Confirmation -->
       <div
         v-if="needsRotateConfirm"

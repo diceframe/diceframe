@@ -2569,6 +2569,13 @@ class WebAPI:
             self._ruleset_character_dependencies, game_key, user_id, patch,
         )
 
+    async def gm_adjust_ruleset_character(
+        self, game_key: str, user_id: str, patch: dict[str, Any], *, gm_authority: bool,
+    ) -> dict[str, Any]:
+        return await ruleset_characters.gm_adjust_live_character(
+            self._ruleset_character_dependencies, game_key, user_id, patch, gm_authority=gm_authority,
+        )
+
     async def adopt_ruleset_character_card(
         self, game_key: str, user_id: str, card_id: str, *, gm_authority: bool,
     ) -> dict[str, Any]:

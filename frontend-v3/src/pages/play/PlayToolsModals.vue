@@ -23,12 +23,13 @@ const props = withDefaults(defineProps<{
   activeUserId?: string
   isGm?: boolean
   hasRoomPassword?: boolean
+  soloMode?: boolean
   rollOpen: boolean
   askGmOpen: boolean
   directorOpen: boolean
   recapOpen: boolean
   inviteOpen: boolean
-}>(), { isGm: false, hasRoomPassword: false })
+}>(), { isGm: false, hasRoomPassword: false, soloMode: false })
 
 const emit = defineEmits<{
   'update:rollOpen': [v: boolean]
@@ -529,7 +530,9 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
     :game-key="gameKey"
     :has-room-password="hasRoomPassword"
     :show-room-password-controls="isGm"
+    :solo-mode="soloMode"
     @update:open="emit('update:inviteOpen', $event)"
     @password-changed="emit('refresh')"
+    @mode-changed="emit('refresh')"
   />
 </template>

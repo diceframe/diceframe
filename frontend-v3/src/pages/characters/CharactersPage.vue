@@ -19,6 +19,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
 import CharacterCardEditorModal from './CharacterCardEditorModal.vue'
 import CurrentGameRosterTab from './CurrentGameRosterTab.vue'
 import LocalCardVaultPanel from './LocalCardVaultPanel.vue'
@@ -385,11 +386,16 @@ onBeforeUnmount(() => {
             <button
               type="button"
               :title="t('portraitPicker')"
-              class="df-medallion group relative h-11 w-11 rounded-xl overflow-hidden grid place-items-center df-display text-base font-bold text-[var(--accent-strong)] shrink-0 cursor-pointer hover:ring-2 hover:ring-[var(--accent-strong)] transition-all"
+              class="group relative h-11 w-11 rounded-full overflow-hidden shrink-0 cursor-pointer hover:ring-2 hover:ring-[var(--accent-strong)] transition-all"
               @click.stop="openQuickPortrait(c)"
             >
-              <img v-if="c.portrait?.url" :src="c.portrait.url" :alt="c.character_name" class="h-full w-full object-cover" />
-              <span v-else>{{ (c.character_name || '?').slice(0, 1).toUpperCase() }}</span>
+              <PortraitImage
+                :portrait="c.portrait"
+                :rule-id="c.rule_id"
+                :seed="cardId(c) || c.character_name"
+                :name="c.character_name"
+                :size="44"
+              />
               <span class="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity grid place-items-center">
                 <ImagePlus class="h-4 w-4 text-white" />
               </span>

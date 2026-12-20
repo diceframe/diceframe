@@ -7,6 +7,7 @@ import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
 import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
+import GmAuthoritativeAdjustPanel from './GmAuthoritativeAdjustPanel.vue'
 import { gamesApi } from '@/api/endpoints'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { errorMessage } from '@/api/client'
@@ -19,6 +20,7 @@ const props = defineProps<{
   gameKey: string
   player: PlayerSeat | null
   ruleId?: string
+  isGm?: boolean
 }>()
 
 const emit = defineEmits<{ close: []; refresh: [] }>()
@@ -158,6 +160,14 @@ watch(() => props.open, (v) => {
         :mode="isAuthoritative ? 'play-authoritative' : 'play-free'"
         :rule-id="ruleId"
         :rule-attributes="ruleAttrSpecs"
+      />
+
+      <!-- GM-Only Audited Mechanical Adjustment for Authoritative Characters -->
+      <GmAuthoritativeAdjustPanel
+        v-if="isAuthoritative && isGm && player"
+        :game-key="gameKey"
+        :player="player"
+        @applied="emit('refresh')"
       />
 
       <!-- Voice & Roleplay Profile (P1-13) -->

@@ -7,6 +7,8 @@ import DfCard from '@/components/ui/DfCard.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import CreatorOutputPanel from './CreatorOutputPanel.vue'
+import CreatorVisualEditor from './CreatorVisualEditor.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -267,17 +269,12 @@ onMounted(() => void load(false))
           <h3 class="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">{{ selectedFileKey }}<span v-if="isDirty" class="text-[var(--accent-strong)]"> *</span></h3>
           <DfButton size="xs" variant="primary" :disabled="Boolean(runningAction)" :loading="runningAction === 'save'" @click="saveCurrentFile">{{ t('saveAction') }}</DfButton>
         </div>
-        <textarea
-          v-model="editorContent"
-          rows="18"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-        />
+        <CreatorVisualEditor v-model="editorContent" :file-path="selectedFileKey" />
       </DfCard>
 
       <DfCard>
         <h3 class="text-xs font-semibold text-[var(--text-secondary)] mb-2.5">{{ t('runtimeLogs') }}</h3>
-        <p v-if="!lastResult" class="py-10 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
-        <pre v-else class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-3.5 text-[11.5px] font-mono text-[var(--text-secondary)] overflow-auto max-h-[420px]">{{ JSON.stringify(lastResult, null, 2) }}</pre>
+        <CreatorOutputPanel :result="lastResult" />
       </DfCard>
     </div>
 

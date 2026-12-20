@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
@@ -30,13 +30,29 @@ const rawJson = ref('{}')
 const rawMode = ref(false)
 const saving = ref(false)
 
+const effectiveFields = computed(() => {
+  const cfg = props.config
+  if (!cfg) return []
+  if (cfg.schemaFields.length) return cfg.schemaFields
+  return Object.entries(localValues.value)
+    .filter(([, val]) => val === null || typeof val !== 'object')
+    .map(([key, val]) => ({
+      key,
+      label: key,
+      type: typeof val === 'boolean' ? 'boolean' : typeof val === 'number' ? 'number' : 'string',
+      options: undefined as string[] | undefined,
+      sensitive: /key|token|secret|password/i.test(key),
+    }))
+})
+
 watch(
   () => props.config,
   (cfg) => {
     if (!cfg) return
     localValues.value = { ...cfg.values }
     rawJson.value = cfg.rawJson
-    rawMode.value = cfg.rawMode
+    const hasPrimitiveValues = Object.values(cfg.values || {}).some(v => v === null || typeof v !== 'object')
+    rawMode.value = cfg.schemaFields.length === 0 && !hasPrimitiveValues
   },
   { immediate: true },
 )
@@ -67,7 +83,7 @@ async function save() {
       payload = JSON.parse(rawJson.value || '{}') as Record<string, unknown>
     } else {
       payload = { ...localValues.value }
-      for (const f of props.config.schemaFields) {
+      for (const f of effectiveFields.value) {
         const v = payload[f.key]
         if ((f.type === 'number' || f.type === 'integer') && typeof v === 'string' && v.trim() !== '') {
           const n = Number(v)
@@ -97,8 +113,8 @@ async function save() {
           {{ rawMode ? t('pluginFormView') : t('pluginJsonView') }}
         </button>
       </div>
-      <template v-if="!rawMode && config.schemaFields.length">
-        <div v-for="f in config.schemaFields" :key="f.key" class="space-y-1">
+      <template v-if="!rawMode && effectiveFields.length">
+        <div v-for="f in effectiveFields" :key="f.key" class="space-y-1">
           <div v-if="f.type === 'boolean'" class="flex items-center justify-between">
             <label>{{ f.label }}</label>
             <DfSwitch :model-value="Boolean(localValues[f.key])" @update:model-value="localValues[f.key] = $event" />

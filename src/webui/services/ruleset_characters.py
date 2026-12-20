@@ -588,4 +588,200 @@ def update_character_card_profile(
         cards[index] = updated
         dependencies.write_cards(cards)
         return {"ok": True, "card": deepcopy(updated)}
+
+
+GM_ADJUST_FIELDS = frozenset({"hp", "max_hp", "temp_hp", "gold", "abilities", "full_heal"})
+GM_ABILITY_KEYS = frozenset({"str", "dex", "con", "int", "wis", "cha"})
+
+
+def _parse_int_bound(raw: Any, field: str, lo: int, hi: int) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"{field} must be a number")
+    val = int(raw)
+    if val < lo or val > hi:
+        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"{field} out of range ({lo}..{hi})")
+    return val
+
+
+def _apply_gm_adjustment(
+    runtime: Any,
+    current: dict[str, Any],
+    patch: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not isinstance(patch, dict) or not patch:
+        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", "Adjustment payload is empty")
+    unknown = sorted(set(patch) - GM_ADJUST_FIELDS)
+    if unknown:
+        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"Unsupported adjustment fields: {', '.join(unknown)}")
+    canonical = current.get("ruleset_character")
+    if not isinstance(canonical, dict):
+        raise RulesetCharacterOperationError(
+            "PROFESSIONAL_CHARACTER_BLUEPRINT_REQUIRED",
+            t("webui.services.ruleset_characters.character_missing_authoritative_data"),
+        )
+    canonical = deepcopy(canonical)
+    binding = canonical.get("rule_binding")
+    if not isinstance(binding, dict) or str(binding.get("runtime_id") or "") != runtime.runtime_id:
+        raise RulesetCharacterOperationError(
+            "INCOMPATIBLE_RULESET_CHARACTER",
+            t("webui.services.ruleset_characters.rule_version_incompatible"),
+        )
+
+    resources = canonical.setdefault("resources", {})
+    if not isinstance(resources, dict):
+        resources = {}
+        canonical["resources"] = resources
+
+    summary: dict[str, Any] = {}
+    if "max_hp" in patch:
+        new_max = _parse_int_bound(patch["max_hp"], "max_hp", 1, 9999)
+        resources["max_hp"] = new_max
+        if int(resources.get("hp", new_max) or 0) > new_max:
+            resources["hp"] = new_max
+        summary["max_hp"] = new_max
+
+    max_hp = max(1, int(resources.get("max_hp", current.get("max_hp", 1)) or 1))
+    if patch.get("full_heal") is True:
+        resources["hp"] = max_hp
+        summary["hp"] = max_hp
+    elif "hp" in patch:
+        new_hp = _parse_int_bound(patch["hp"], "hp", 0, max_hp)
+        resources["hp"] = new_hp
+        summary["hp"] = new_hp
+
+    if "temp_hp" in patch:
+        new_temp = _parse_int_bound(patch["temp_hp"], "temp_hp", 0, 9999)
+        resources["temp_hp"] = new_temp
+        summary["temp_hp"] = new_temp
+
+    if "gold" in patch:
+        new_gold = _parse_int_bound(patch["gold"], "gold", 0, 99_999_999)
+        equipment = canonical.setdefault("equipment", {})
+        if isinstance(equipment, dict):
+            equipment["coins_gp"] = new_gold
+        summary["gold"] = new_gold
+
+    if "abilities" in patch:
+        raw_ab = patch["abilities"]
+        if not isinstance(raw_ab, dict):
+            raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", "abilities must be an object")
+        abilities = canonical.setdefault("abilities", {})
+        if not isinstance(abilities, dict):
+            abilities = {}
+            canonical["abilities"] = abilities
+        old_mods: dict[str, int] = {
+            k: (int(abilities.get(k, 10) or 10) - 10) // 2 for k in GM_ABILITY_KEYS
+        }
+        changed_abilities: dict[str, int] = {}
+        for raw_k, raw_v in raw_ab.items():
+            key = str(raw_k).strip().lower()
+            if key not in GM_ABILITY_KEYS:
+                raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"Unsupported ability: {raw_k}")
+            score = _parse_int_bound(raw_v, f"abilities.{key}", 1, 30)
+            abilities[key] = score
+            changed_abilities[key] = score
+        if changed_abilities:
+            new_mods = {k: (int(abilities.get(k, 10) or 10) - 10) // 2 for k in GM_ABILITY_KEYS}
+            if isinstance(canonical.get("ability_modifiers"), dict):
+                canonical["ability_modifiers"].update(new_mods)
+            derived = canonical.get("derived")
+            if isinstance(derived, dict):
+                dex_delta = new_mods["dex"] - old_mods["dex"]
+                wis_delta = new_mods["wis"] - old_mods["wis"]
+                if "initiative" in derived and isinstance(derived["initiative"], int):
+                    derived["initiative"] = int(derived["initiative"]) + dex_delta
+                if "passive_perception" in derived and isinstance(derived["passive_perception"], int):
+                    derived["passive_perception"] = int(derived["passive_perception"]) + wis_delta
+            profs = canonical.get("proficiencies")
+            if isinstance(profs, dict) and isinstance(profs.get("saving_throws"), dict):
+                for ab_k, delta_v in ((k, new_mods[k] - old_mods[k]) for k in GM_ABILITY_KEYS):
+                    if ab_k in profs["saving_throws"] and isinstance(profs["saving_throws"][ab_k], int):
+                        profs["saving_throws"][ab_k] = int(profs["saving_throws"][ab_k]) + delta_v
+            summary["abilities"] = changed_abilities
+
+    try:
+        projected = runtime.project_legacy_character(canonical)
+    except (TypeError, ValueError) as exc:
+        raise RulesetCharacterOperationError(
+            "INVALID_RULESET_CHARACTER",
+            t("webui.services.ruleset_characters.projection_failed", exc=exc),
+        ) from exc
+
+    updated = deepcopy(current)
+    updated.update(projected)
+    updated["rule_binding"] = deepcopy(binding)
+    updated["ruleset_character"] = canonical
+    if "temp_hp" in resources:
+        updated["temp_hp"] = int(resources["temp_hp"] or 0)
+    return updated, summary
+
+
+def _sync_active_combat_actor(instance: Any, user_id: str, updated_sheet: dict[str, Any]) -> None:
+    """Keep active combat actor HP mirror aligned when GM adjusts a live character."""
+    try:
+        rt = ruleset_runtime.state(instance)
+    except Exception:
+        return
+    combat = rt.get("combat") if isinstance(rt, dict) else None
+    if not isinstance(combat, dict) or combat.get("status") != "active":
+        return
+    actors = combat.get("actors")
+    if not isinstance(actors, list):
+        return
+    target_ids = {f"player:{user_id}", str(user_id)}
+    for actor in actors:
+        if not isinstance(actor, dict):
+            continue
+        if str(actor.get("actor_id") or "") in target_ids:
+            if "hp" in updated_sheet:
+                actor["hp"] = int(updated_sheet["hp"])
+            if "max_hp" in updated_sheet:
+                actor["max_hp"] = int(updated_sheet["max_hp"])
+            if "temp_hp" in updated_sheet:
+                actor["temp_hp"] = int(updated_sheet["temp_hp"])
+
+
+async def gm_adjust_live_character(
+    dependencies: RulesetCharacterDependencies,
+    game_key: str,
+    user_id: str,
+    patch: dict[str, Any],
+    *,
+    gm_authority: bool,
+) -> dict[str, Any]:
+    """Allow the table GM to apply audited mechanical adjustments to a ruleset-authoritative character."""
+    if not gm_authority:
+        return _failure("GM_AUTHORITY_REQUIRED", t("webui.routes.game_character_routes.forbidden_edit_character"))
+    instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
+    if instance is None or user_id not in instance.players:
+        return _failure("CHARACTER_NOT_FOUND", t("webui.services.ruleset_characters.card_missing", card_id=user_id))
+    async with instance.authoritative_write() as write_entered:
+        if not write_entered:
+            return _failure("REWRITE_IN_PROGRESS", t("webui.services.ruleset_characters.rewriting_wait_and_retry"))
+        rule = dependencies.load_rule_for_game(instance)
+        if rule is None:
+            return _failure("RULESET_NOT_FOUND", t("webui.services.ruleset_characters.game_rule_missing"))
+        try:
+            runtime = dependencies.ruleset_registry.resolve(rule.template)
+        except (AttributeError, TypeError, ValueError) as exc:
+            return _failure("RULESET_RUNTIME_UNAVAILABLE", str(exc))
+        if not _is_rules_aware(runtime):
+            return _failure("RULESET_CHARACTER_NOT_SUPPORTED", t("webui.services.ruleset_characters.rule_not_professional_profile"))
+
+        before_player = deepcopy(instance.players[user_id])
+        try:
+            updated, summary = _apply_gm_adjustment(
+                runtime, instance.get_character_sheet(user_id), patch,
+            )
+        except RulesetCharacterOperationError as exc:
+            return _failure(exc.code, str(exc))
+
+        instance.set_character_sheet(user_id, updated)
+        _sync_active_combat_actor(instance, user_id, updated)
+        try:
+            await dependencies.save_instance(instance)
+        except Exception:
+            instance.put_player(user_id, before_player)
+            raise
+        return {"ok": True, "character": deepcopy(updated), "adjusted": summary}
     return _failure("CHARACTER_NOT_FOUND", t("webui.services.ruleset_characters.card_missing", card_id=card_id))

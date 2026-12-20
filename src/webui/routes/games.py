@@ -84,6 +84,7 @@ from src.webui.routes.game_gameplay_routes import (
 from src.webui.routes.game_character_routes import (
     api_char_update,
     api_ruleset_character_profile_update,
+    api_ruleset_character_gm_adjust,
     api_ruleset_character_adopt_card,
     _api_live_character_advancement,
     api_live_character_advancement_preview,
@@ -306,6 +307,10 @@ def register_games(app: web.Application) -> None:
     app.router.add_patch(
         "/api/games/{game_key}/character/{user_id}/profile",
         api_ruleset_character_profile_update,
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/character/{user_id}/gm-adjust",
+        api_ruleset_character_gm_adjust,
     )
     app.router.add_post(
         "/api/games/{game_key}/character/{user_id}/adopt-card",

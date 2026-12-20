@@ -286,6 +286,14 @@ export const gamesApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  gmAdjustCharacter: (gameKey: string, userId: string, payload: Record<string, unknown>) =>
+    api<{ ok?: boolean; character?: Record<string, unknown>; adjusted?: Record<string, unknown>; error?: string }>(
+      `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/gm-adjust`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
   deleteCharacter: (gameKey: string, userId: string) =>
     api<{ ok?: boolean; error?: string; error_code?: string }>(
       `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}`,

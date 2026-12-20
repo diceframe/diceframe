@@ -2,26 +2,16 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
-  AlertTriangle,
-  ArrowRight,
-  BookOpen,
-  CloudDownload,
-  ExternalLink,
-  Package,
-  Play,
-  RefreshCw,
-  ScrollText,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Star,
-  Upload,
+  AlertTriangle, ArrowRight, BookOpen, CloudDownload, Hammer, Heart, Play,
+  RefreshCw, Search, Shuffle, SlidersHorizontal, Sparkles, Star, Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.vue'
+import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
+import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -38,46 +28,120 @@ const market = ref<ModuleMarketItem[]>([])
 const loading = ref(false)
 const busyId = ref('')
 const search = ref('')
-const filterKind = ref<'all' | 'adventure' | 'pack' | 'official'>('all')
-const sortMode = ref<'recommended' | 'downloads' | 'stars' | 'name'>('recommended')
+const filterKind = ref<'all' | 'adventure' | 'rules' | 'pack' | 'official'>('all')
+const filterRuleset = ref('all')
+const filterLanguage = ref('all')
+const filterTag = ref('all')
+const sortMode = ref<'recommended' | 'downloads' | 'likes' | 'rating' | 'name'>('recommended')
+const showAdvancedFilters = ref(false)
+const detailItem = ref<ModuleMarketItem | null>(null)
+const spotlightIndex = ref(0)
 
 // Local 2-step .dfplugin import modal
 const importOpen = ref(false)
 const importFile = ref<File | null>(null)
 const importPreview = ref<{ blockers: string[]; warnings: string[] } | null>(null)
 const importBusy = ref(false)
-
-// Foundry Compendium Sync Importer modal
 const compendiumOpen = ref(false)
 
 const recoveryGame = computed(() => String(route.query.game || ''))
 const recoveryAdventure = computed(() => String(route.query.adventure || ''))
-
 const updatableCount = computed(() => market.value.filter(m => m.installed && m.update_available).length)
 
-const featuredPack = computed(() => {
-  const candidates = market.value.filter(m => m.trust_level === 'official' || m.trust_level === 'verified')
-  return candidates[0] || market.value[0] || null
+function shortRuleset(target: string): string {
+  const s = String(target || '').trim()
+  return s.includes(':') ? s.split(':').slice(1).join(':') : s
+}
+
+const rulesetOptions = computed(() => {
+  const set = new Set<string>()
+  for (const item of market.value) {
+    for (const rt of item.ruleset_targets || []) set.add(shortRuleset(rt))
+  }
+  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
 })
+
+const languageOptions = computed(() => {
+  const set = new Set<string>()
+  for (const item of market.value) {
+    for (const lang of item.languages || []) set.add(lang)
+  }
+  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
+})
+
+const tagOptions = computed(() => {
+  const set = new Set<string>()
+  for (const item of market.value) {
+    for (const tag of item.tags || []) set.add(tag)
+  }
+  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b))
+})
+
+// Randomized spotlight candidates (official/verified preferred, falls back to all market packs)
+const spotlightPool = computed(() => {
+  const quality = market.value.filter(m => m.trust_level === 'official' || m.trust_level === 'verified' || (m.stats?.downloads_total || 0) > 0)
+  return quality.length >= 2 ? quality : market.value
+})
+
+const featuredPack = computed(() => {
+  const pool = spotlightPool.value
+  if (!pool.length) return null
+  return pool[spotlightIndex.value % pool.length] || pool[0] || null
+})
+
+function shuffleSpotlight() {
+  const len = spotlightPool.value.length
+  if (len <= 1) return
+  let next = Math.floor(Math.random() * len)
+  if (next === spotlightIndex.value % len) next = (next + 1) % len
+  spotlightIndex.value = next
+}
+
+const hasActiveFilter = computed(() => Boolean(
+  search.value.trim()
+  || filterKind.value !== 'all'
+  || filterRuleset.value !== 'all'
+  || filterLanguage.value !== 'all'
+  || filterTag.value !== 'all',
+))
+
+function resetFilters() {
+  search.value = ''
+  filterKind.value = 'all'
+  filterRuleset.value = 'all'
+  filterLanguage.value = 'all'
+  filterTag.value = 'all'
+  sortMode.value = 'recommended'
+}
 
 const filteredMarket = computed(() => {
   const q = search.value.trim().toLowerCase()
-  const list = market.value.filter(m => {
-    if (filterKind.value === 'adventure' && m.content_profile !== 'adventure-module' && !(m.adventure_count && m.adventure_count > 0)) return false
-    if (filterKind.value === 'pack' && m.content_profile === 'adventure-module') return false
+  const list = market.value.filter((m) => {
+    const caps = m.capabilities || []
+    if (filterKind.value === 'adventure' && !caps.includes('adventure') && m.content_profile !== 'adventure-module' && !(m.adventure_count && m.adventure_count > 0)) return false
+    if (filterKind.value === 'rules' && !caps.includes('rules')) return false
+    if (filterKind.value === 'pack' && (m.content_profile === 'adventure-module' || caps.includes('rules'))) return false
     if (filterKind.value === 'official' && m.trust_level !== 'official' && m.trust_level !== 'verified') return false
+    if (filterRuleset.value !== 'all' && !(m.ruleset_targets || []).some(rt => shortRuleset(rt) === filterRuleset.value)) return false
+    if (filterLanguage.value !== 'all' && !(m.languages || []).includes(filterLanguage.value)) return false
+    if (filterTag.value !== 'all' && !(m.tags || []).includes(filterTag.value)) return false
     if (!q) return true
-    return `${m.name} ${m.id} ${m.description} ${(m.tags || []).join(' ')}`.toLowerCase().includes(q)
+    return `${m.name} ${m.id} ${m.description} ${m.author || ''} ${(m.tags || []).join(' ')}`.toLowerCase().includes(q)
   })
   return [...list].sort((a, b) => {
     if (sortMode.value === 'downloads') return (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)
-    if (sortMode.value === 'stars') return (b.stars || 0) - (a.stars || 0)
+    if (sortMode.value === 'likes') return (b.stats?.likes || 0) - (a.stats?.likes || 0)
+    if (sortMode.value === 'rating') return (b.stats?.rating_average || b.stars || 0) - (a.stats?.rating_average || a.stars || 0)
     if (sortMode.value === 'name') return a.name.localeCompare(b.name)
     const ta = a.trust_level === 'official' ? 2 : a.trust_level === 'verified' ? 1 : 0
     const tb = b.trust_level === 'official' ? 2 : b.trust_level === 'verified' ? 1 : 0
-    return tb - ta || (b.stars || 0) - (a.stars || 0)
+    return tb - ta || (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)
   })
 })
+
+const shelfTopDownloads = computed(() =>
+  [...market.value].sort((a, b) => (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)).slice(0, 6),
+)
 
 const filteredInstalled = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -94,8 +158,12 @@ async function loadAll() {
     ])
     if (ins.status === 'fulfilled') installed.value = ins.value.modules || []
     else toast.error(errorMessage(ins.reason))
-    if (mkt.status === 'fulfilled') market.value = mkt.value.modules || mkt.value.items || []
-    else toast.error(errorMessage(mkt.reason))
+    if (mkt.status === 'fulfilled') {
+      market.value = mkt.value.modules || mkt.value.items || []
+      if (spotlightPool.value.length > 1) {
+        spotlightIndex.value = Math.floor(Math.random() * spotlightPool.value.length)
+      }
+    } else toast.error(errorMessage(mkt.reason))
     if (!market.value.length && installed.value.length) activeTab.value = 'installed'
   } finally {
     loading.value = false
@@ -116,6 +184,7 @@ async function installOrUpdate(item: ModuleMarketItem) {
       }
       toast.success(t('installed'))
     }
+    detailItem.value = null
     await loadAll()
   } catch (err) {
     toast.error(errorMessage(err))
@@ -190,6 +259,10 @@ onMounted(loadAll)
         <CloudDownload class="h-4 w-4" />
         <span>{{ t('modUpdateAll') }} ({{ updatableCount }})</span>
       </DfButton>
+      <DfButton size="sm" variant="outline" @click="router.push('/creator')">
+        <Hammer class="h-4 w-4" />
+        <span>{{ t('creatorStudio') }}</span>
+      </DfButton>
       <DfButton size="sm" variant="outline" @click="compendiumOpen = true">
         <BookOpen class="h-4 w-4" />
         <span>{{ t('modCompendiumImport') }}</span>
@@ -222,183 +295,197 @@ onMounted(loadAll)
       </DfButton>
     </section>
 
-    <!-- Featured Pack Spotlight -->
+    <!-- Randomized Featured Pack Spotlight -->
     <section
       v-if="activeTab === 'store' && featuredPack"
       class="df-hero-frame df-corner-ornaments rounded-2xl bg-[var(--bg-surface-1)] p-6 flex flex-wrap items-center justify-between gap-5"
+      data-testid="module-spotlight"
     >
       <div class="space-y-2 max-w-2xl">
-        <div class="flex items-center gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
           <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-strong)] font-semibold">
             <Sparkles class="h-3 w-3" />
-            {{ featuredPack.trust_level === 'official' ? t('modFilterOfficial') : t('modulesLibrary') }}
+            {{ featuredPack.trust_level === 'official' ? t('modFilterOfficial') : t('modSpotlightTag') }}
           </span>
           <span class="font-mono text-[var(--text-muted)]">v{{ featuredPack.latest_version || featuredPack.version }}</span>
-          <span v-if="featuredPack.stars" class="inline-flex items-center gap-1 text-[var(--accent-strong)]"><Star class="h-3 w-3" />{{ featuredPack.stars }}</span>
+          <span v-if="featuredPack.stats?.downloads_total" class="inline-flex items-center gap-1 text-[var(--text-secondary)] font-mono">
+            <CloudDownload class="h-3 w-3" />{{ featuredPack.stats.downloads_total }}
+          </span>
+          <span v-if="featuredPack.stats?.likes" class="inline-flex items-center gap-1 text-rose-400 font-mono">
+            <Heart class="h-3 w-3" />{{ featuredPack.stats.likes }}
+          </span>
+          <span v-if="featuredPack.stats?.rating_average || featuredPack.stars" class="inline-flex items-center gap-1 text-[var(--accent-strong)]">
+            <Star class="h-3 w-3" />{{ featuredPack.stats?.rating_average ? featuredPack.stats.rating_average.toFixed(1) : featuredPack.stars }}
+          </span>
         </div>
         <h2 class="df-display text-2xl font-bold text-[var(--text-primary)]">{{ featuredPack.name }}</h2>
         <p class="text-sm text-[var(--text-secondary)] leading-relaxed line-clamp-2">{{ featuredPack.description || t('noDescription') }}</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <DfButton v-if="spotlightPool.length > 1" size="sm" variant="outline" data-testid="module-spotlight-shuffle" @click="shuffleSpotlight">
+          <Shuffle class="h-3.5 w-3.5" />
+          <span>{{ t('modShuffleSpotlight') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" @click="detailItem = featuredPack">{{ t('details') }}</DfButton>
         <DfButton size="md" variant="primary" :loading="busyId === featuredPack.id" @click="installOrUpdate(featuredPack)">
           <CloudDownload class="h-4 w-4" />
           <span>{{ featuredPack.installed ? (featuredPack.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
         </DfButton>
-        <RouterLink v-if="featuredPack.installed" :to="{ name: 'module-detail', params: { moduleId: featuredPack.id } }">
-          <DfButton size="md" variant="outline"><span>{{ t('open') }}</span><ArrowRight class="h-4 w-4" /></DfButton>
-        </RouterLink>
       </div>
     </section>
 
-    <!-- Tabs + Filter Toolbar -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1 text-xs">
-        <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer" :class="activeTab === 'store' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'store'">
-          {{ t('modStoreTab') }} ({{ market.length }})
+    <!-- Tabs + Search + Category Chips + Multi-Facet Filter Bar -->
+    <div class="space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1 text-xs">
+          <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer" :class="activeTab === 'store' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'store'">
+            {{ t('modStoreTab') }} ({{ market.length }})
+          </button>
+          <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
+            {{ t('modInstalledTab') }} ({{ installed.length }})
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative w-56">
+            <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input v-model="search" type="search" :placeholder="`${t('search')}…`" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]">
+          </div>
+          <template v-if="activeTab === 'store'">
+            <DfSelect v-model="sortMode" size="sm" class="w-36">
+              <option value="recommended">{{ t('modSortRecommended') }}</option>
+              <option value="downloads">{{ t('modSortDownloads') }}</option>
+              <option value="likes">{{ t('modSortLikes') }}</option>
+              <option value="rating">{{ t('modSortStars') }}</option>
+              <option value="name">{{ t('sortName') }}</option>
+            </DfSelect>
+            <DfButton size="sm" :variant="showAdvancedFilters || hasActiveFilter ? 'accent-soft' : 'outline'" @click="showAdvancedFilters = !showAdvancedFilters">
+              <SlidersHorizontal class="h-3.5 w-3.5" />
+              <span>{{ t('modFilterToggle') }}</span>
+            </DfButton>
+          </template>
+        </div>
+      </div>
+
+      <!-- Category Chips + Advanced Facets -->
+      <div v-if="activeTab === 'store'" class="flex flex-wrap items-center gap-1.5 text-xs">
+        <button
+          v-for="chip in ([
+            { id: 'all' as const, label: t('all') },
+            { id: 'adventure' as const, label: t('modFilterAdventure') },
+            { id: 'rules' as const, label: t('ruleSystem') },
+            { id: 'pack' as const, label: t('modFilterPack') },
+            { id: 'official' as const, label: t('modFilterOfficial') },
+          ])"
+          :key="chip.id"
+          type="button"
+          class="h-7 px-3 rounded-full border transition-colors cursor-pointer"
+          :class="filterKind === chip.id
+            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)]'"
+          @click="filterKind = chip.id"
+        >
+          {{ chip.label }}
         </button>
-        <button type="button" class="h-8 px-3.5 rounded-lg font-semibold cursor-pointer" :class="activeTab === 'installed' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="activeTab = 'installed'">
-          {{ t('modInstalledTab') }} ({{ installed.length }})
+        <button v-if="hasActiveFilter" type="button" class="ml-auto text-[11.5px] text-[var(--accent-strong)] hover:underline cursor-pointer" @click="resetFilters">
+          {{ t('clearSearch') }}
         </button>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative w-56">
-          <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input v-model="search" type="search" :placeholder="t('search')" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]" />
-        </div>
-        <div v-if="activeTab === 'store'" class="w-36">
-          <DfSelect v-model="sortMode" size="sm">
-            <option value="recommended">{{ t('modSortRecommended') }}</option>
-            <option value="downloads">{{ t('modSortDownloads') }}</option>
-            <option value="stars">{{ t('modSortStars') }}</option>
-            <option value="name">{{ t('modSortName') }}</option>
+      <div v-if="activeTab === 'store' && showAdvancedFilters" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+        <label class="space-y-1">
+          <span class="text-[11px] text-[var(--text-muted)]">{{ t('ruleSystem') }}</span>
+          <DfSelect v-model="filterRuleset" size="sm">
+            <option value="all">{{ t('all') }}</option>
+            <option v-for="rt in rulesetOptions" :key="rt" :value="rt">{{ rt }}</option>
           </DfSelect>
-        </div>
+        </label>
+        <label class="space-y-1">
+          <span class="text-[11px] text-[var(--text-muted)]">{{ t('languageAriaLabel') }}</span>
+          <DfSelect v-model="filterLanguage" size="sm">
+            <option value="all">{{ t('all') }}</option>
+            <option v-for="lg in languageOptions" :key="lg" :value="lg">{{ lg }}</option>
+          </DfSelect>
+        </label>
+        <label class="space-y-1">
+          <span class="text-[11px] text-[var(--text-muted)]">{{ t('loreTags') }}</span>
+          <DfSelect v-model="filterTag" size="sm">
+            <option value="all">{{ t('all') }}</option>
+            <option v-for="tg in tagOptions" :key="tg" :value="tg">#{{ tg }}</option>
+          </DfSelect>
+        </label>
       </div>
     </div>
 
-    <!-- Category Filter Pills (Store Tab) -->
-    <div v-if="activeTab === 'store'" class="flex flex-wrap items-center gap-1.5">
-      <button
-        v-for="f in ([
-          { id: 'all', label: t('modFilterAll') },
-          { id: 'adventure', label: t('modFilterAdventure') },
-          { id: 'pack', label: t('modFilterPack') },
-          { id: 'official', label: t('modFilterOfficial') },
-        ] as const)"
-        :key="f.id"
-        type="button"
-        class="h-7 px-3 rounded-lg border text-xs cursor-pointer"
-        :class="filterKind === f.id
-          ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
-          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
-        @click="filterKind = f.id"
-      >
-        {{ f.label }}
-      </button>
-    </div>
+    <!-- STORE TAB -->
+    <ModuleStoreCardGrid
+      v-if="activeTab === 'store'"
+      :items="filteredMarket"
+      :popular-shelf="shelfTopDownloads"
+      :show-popular-shelf="!hasActiveFilter"
+      :loading="loading"
+      :busy-id="busyId"
+      @detail="detailItem = $event"
+      @install="installOrUpdate"
+    />
 
-    <!-- STORE GRID -->
-    <div v-if="activeTab === 'store'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      <p v-if="!loading && !filteredMarket.length" class="col-span-full df-glass-panel rounded-2xl py-14 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
-      <article v-for="item in filteredMarket" :key="item.id" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors">
-        <div class="space-y-2">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <h3 class="df-display text-base font-bold text-[var(--text-primary)] truncate">{{ item.name || item.id }}</h3>
-              <p class="text-[11px] font-mono text-[var(--text-muted)] truncate">{{ item.author || item.id }} · v{{ item.latest_version || item.version }}</p>
+    <!-- INSTALLED TAB -->
+    <template v-else>
+      <div v-if="!loading && !filteredInstalled.length" class="df-glass-panel rounded-2xl py-14 text-center text-xs text-[var(--text-muted)]">
+        {{ t('noResults') }}
+      </div>
+      <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <RouterLink
+          v-for="mod in filteredInstalled"
+          :key="mod.id"
+          :to="{ name: 'module-detail', params: { moduleId: mod.id } }"
+          class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors"
+        >
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h3 class="df-display text-[16px] font-bold text-[var(--text-primary)] truncate">{{ mod.name }}</h3>
+                <p class="text-[11px] font-mono text-[var(--text-muted)]">v{{ mod.version }} · {{ mod.id }}</p>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold" :class="mod.enabled !== false ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'">
+                {{ mod.enabled !== false ? t('ready') : t('paused') }}
+              </span>
             </div>
-            <span v-if="item.trust_level === 'official' || item.trust_level === 'verified'" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-[10.5px] shrink-0">
-              <ShieldCheck class="h-3 w-3" />
-              {{ t('modFilterOfficial') }}
-            </span>
+            <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ mod.description || t('noDescription') }}</p>
           </div>
-          <p class="text-xs text-[var(--text-secondary)] line-clamp-3 leading-relaxed">{{ item.description || t('noDescription') }}</p>
-          <div class="flex flex-wrap gap-1.5 text-[10.5px]">
-            <span v-if="item.adventure_count" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-secondary)]">
-              <ScrollText class="h-3 w-3 text-[var(--accent-strong)]" />{{ item.adventure_count }}
-            </span>
-            <span v-if="item.stars" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--accent-strong)]">
-              <Star class="h-3 w-3" />{{ item.stars }}
-            </span>
-            <span v-for="tag in (item.tags || []).slice(0, 3)" :key="tag" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">{{ tag }}</span>
+          <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--accent-strong)] font-semibold">
+            <span>{{ mod.adventure_count ? `${mod.adventure_count} ${t('adventuresLibrary')}` : t('modInstalledTab') }}</span>
+            <span class="inline-flex items-center gap-1">{{ t('open') }} <ArrowRight class="h-3.5 w-3.5" /></span>
           </div>
-        </div>
+        </RouterLink>
+      </div>
+    </template>
 
-        <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
-          <DfButton
-            size="xs"
-            :variant="item.installed && !item.update_available ? 'outline' : 'primary'"
-            :disabled="Boolean(item.installed && !item.update_available)"
-            :loading="busyId === item.id"
-            class="flex-1"
-            @click="installOrUpdate(item)"
-          >
-            <CloudDownload class="h-3.5 w-3.5" />
-            <span>{{ item.installed ? (item.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
-          </DfButton>
-          <RouterLink v-if="item.installed" :to="{ name: 'module-detail', params: { moduleId: item.id } }">
-            <DfButton size="xs" variant="outline">{{ t('open') }}</DfButton>
-          </RouterLink>
-        </div>
-      </article>
-    </div>
+    <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && busyId === detailItem.id)" @close="detailItem = null" @install="installOrUpdate" />
 
-    <!-- INSTALLED PACKS GRID -->
-    <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      <p v-if="!loading && !filteredInstalled.length" class="col-span-full df-glass-panel rounded-2xl py-14 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
-      <RouterLink
-        v-for="mod in filteredInstalled"
-        :key="mod.id"
-        :to="{ name: 'module-detail', params: { moduleId: mod.id } }"
-        class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[var(--accent-border)] transition-colors"
-      >
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="df-display text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2 truncate">
-              <Package class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />
-              <span class="truncate">{{ mod.name || mod.id }}</span>
-            </h3>
-            <span class="text-[11px] font-mono text-[var(--accent-strong)] shrink-0">v{{ mod.version }}</span>
-          </div>
-          <p class="text-xs text-[var(--text-secondary)] line-clamp-2">{{ mod.description || mod.id }}</p>
-        </div>
-        <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-          <div class="flex items-center gap-3">
-            <span v-if="mod.adventure_count">{{ t('adventuresLibrary') }} {{ mod.adventure_count }}</span>
-            <span v-if="mod.lorebook_count">{{ t('lorebook') }} {{ mod.lorebook_count }}</span>
-          </div>
-          <span class="inline-flex items-center gap-1 font-semibold text-[var(--accent-strong)]">
-            {{ t('open') }} <ExternalLink class="h-3 w-3" />
-          </span>
-        </div>
-      </RouterLink>
-    </div>
-
-    <!-- Local 2-Step Package Import Modal -->
-    <DfModal :open="importOpen" :title="t('modImportPreviewTitle')" width="max-w-md" @close="importOpen = false">
+    <!-- Local 2-Step .dfplugin Import Modal -->
+    <DfModal :open="importOpen" :title="t('import')" width="max-w-md" @close="importOpen = false">
       <div class="space-y-3 text-xs">
-        <input type="file" accept=".dfplugin" @change="onPickPackage" />
-        <div v-if="importPreview?.blockers?.length" class="rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-3 space-y-1 text-[var(--danger)]">
-          <strong>{{ t('modBlockersTitle') }}</strong>
-          <ul class="list-disc pl-4 space-y-0.5"><li v-for="(b, i) in importPreview.blockers" :key="i">{{ b }}</li></ul>
-        </div>
-        <div v-if="importPreview?.warnings?.length" class="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3 space-y-1 text-[var(--warning)]">
-          <strong>{{ t('modWarningsTitle') }}</strong>
-          <ul class="list-disc pl-4 space-y-0.5"><li v-for="(w, i) in importPreview.warnings" :key="i">{{ w }}</li></ul>
+        <p class="text-[var(--text-secondary)]">{{ t('modLocalImportHint') }}</p>
+        <input type="file" accept=".dfplugin,.zip,application/zip" class="w-full text-xs" @change="onPickPackage">
+        <div v-if="importPreview" class="space-y-2">
+          <div v-if="importPreview.blockers.length" class="rounded-xl border border-[var(--danger)]/45 bg-[var(--danger-soft)] p-3 text-[var(--danger)] space-y-1">
+            <strong>{{ t('modImportBlockers') }}</strong>
+            <div v-for="(b, idx) in importPreview.blockers" :key="idx">• {{ b }}</div>
+          </div>
+          <div v-if="importPreview.warnings.length" class="rounded-xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-3 text-[var(--warning)] space-y-1">
+            <div v-for="(w, idx) in importPreview.warnings" :key="idx">• {{ w }}</div>
+          </div>
         </div>
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="importOpen = false">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="importBusy" :disabled="!importFile || Boolean(importPreview?.blockers?.length)" @click="commitLocalPackage">{{ t('import') }}</DfButton>
+        <DfButton variant="primary" :loading="importBusy" :disabled="!importFile || Boolean(importPreview?.blockers.length)" @click="commitLocalPackage">
+          {{ t('import') }}
+        </DfButton>
       </template>
     </DfModal>
 
-    <!-- Foundry Compendium Sync Importer (/content/import/preview -> conflict resolution -> /content/import/commit) -->
-    <CompendiumImportDialog
-      :open="compendiumOpen"
-      @close="compendiumOpen = false"
-      @imported="loadAll"
-    />
+    <CompendiumImportDialog v-model:open="compendiumOpen" @imported="loadAll" />
   </DfPageShell>
 </template>

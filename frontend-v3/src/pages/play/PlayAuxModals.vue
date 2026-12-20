@@ -84,6 +84,7 @@ const editingPlayer = defineModel<PlayerSeat | null>('editingPlayer', { required
     :game-key="gameKey"
     :rule-id="String(game?.rule_id || '')"
     :player="editingPlayer"
+    :is-gm="isGm"
     @close="editingPlayer = null"
     @refresh="emit('refresh')"
   />

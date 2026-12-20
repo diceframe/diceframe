@@ -30,9 +30,11 @@ import { catalogApi } from '@/api/modules/catalog'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { TacticalSceneProjection } from '@/api/types'
 import CreateSceneDialog from '@/features/tactical-scene/CreateSceneDialog.vue'
+import TacticalAiBackdropButton from '@/features/tactical-scene/TacticalAiBackdropButton.vue'
 import TacticalImportModal from '@/features/tactical-scene/TacticalImportModal.vue'
 import TacticalPlaceableInspector, { type SelectedPlaceableKind } from '@/features/tactical-scene/TacticalPlaceableInspector.vue'
 import TokenBindDialog from '@/features/tactical-scene/TokenBindDialog.vue'
+import { defaultBattlemapForRule } from '@/features/rulesets/dnd2024/combat/battlemapAssets'
 import {
   WALL_BLOCKS_RESTRICTION,
   mergeLightPatch,
@@ -46,6 +48,8 @@ const props = withDefaults(defineProps<{
   scene: TacticalSceneProjection | null
   scenes?: TacticalSceneProjection[]
   gameKey?: string
+  ruleId?: string
+  sceneName?: string
   revision?: number
   loading?: boolean
   creating?: boolean
@@ -333,6 +337,9 @@ watch(
         resolvedBgUrl.value = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/tactical-scenes/assets/${encodeURIComponent(bg.asset_id)}`)
         return
       } catch { /* fallback below */ }
+    }
+    if (bg.source_path?.startsWith('/api/')) {
+      try { resolvedBgUrl.value = await resolveAuthBlobUrl(bg.source_path.slice(4)); return } catch { /* fallback */ }
     }
     resolvedBgUrl.value = bg.source_path || ''
   },
@@ -661,6 +668,7 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
         <button v-if="managedByParent" type="button" :disabled="!canRedo" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" :title="t('tacticalRedo')" @click="emit('redo')"><Redo2 class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalCreateSceneTitle')" @click="createSceneOpen = true"><FolderPlus class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" :disabled="convertingMap" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalConvertFromMap')" @click="handleConvertMap"><MapIcon class="h-3.5 w-3.5" /></button>
+        <TacticalAiBackdropButton v-if="scene" :scene-title="sceneName || scene.display_name" :rule-id="ruleId" @applied="emit('update-scene', $event)" />
         <button v-if="scene" type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addToken')" @click="addTokenOpen = true"><UserPlus class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addToken') }}</span></button>
         <button type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addEncounter')" @click="encounterOpen = true"><Swords class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addEncounter') }}</span></button>
         <button type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('importScene')" @click="importModalOpen = true"><Upload class="h-3.5 w-3.5" /><span class="hidden 2xl:inline">{{ t('importScene') }}</span></button>
@@ -715,7 +723,7 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
         </defs>
 
         <rect :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="url(#v3-mat-glow)" stroke="rgba(223,160,72,0.45)" stroke-width="2" vector-effect="non-scaling-stroke" />
-        <image v-if="resolvedBgUrl" :href="resolvedBgUrl" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" preserveAspectRatio="none" />
+        <image :href="resolvedBgUrl || defaultBattlemapForRule(ruleId)" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" :preserveAspectRatio="resolvedBgUrl ? 'none' : 'xMidYMid slice'" />
         <rect v-if="darknessOpacity > 0" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="#03060c" :fill-opacity="darknessOpacity" pointer-events="none" />
 
         <g v-if="showGrid && scene.grid?.type !== 'gridless'" pointer-events="none">

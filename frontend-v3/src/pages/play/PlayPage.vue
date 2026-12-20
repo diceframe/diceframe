@@ -599,6 +599,8 @@ onBeforeUnmount(() => {
               :scene="activeScene"
               :scenes="scenesList"
               :game-key="gameKey"
+              :rule-id="String(game?.rule_id || '')"
+              :scene-name="String(game?.scene || game?.world_name || '')"
               :creating="creatingBoard"
               @quick-battle="createQuickBattle"
               @select-scene="handleSelectScene"
@@ -743,6 +745,7 @@ onBeforeUnmount(() => {
       :active-user-id="activeUserId"
       :is-gm="isGm"
       :has-room-password="Boolean(game?.has_room_password)"
+      :solo-mode="Boolean(game?.solo_mode)"
       @refresh="loadGame()"
     />
 
