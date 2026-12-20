@@ -22,6 +22,10 @@ from src.rulesets.builtin import build_default_ruleset_registry
 from src.rulesets.contracts import CurrentSceneRuntime
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui import rule_loading
+from src.webui.assembly.ai_exploration import (
+    ai_exploration_options,
+    submit_ai_exploration_intent,
+)
 from src.webui.services import (
     adventure_runtime,
     adventures,
@@ -760,6 +764,16 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         prepare_round_checks_ai=getattr(handler, "prepare_round_checks_ai", None),
         prepare_round_checks=getattr(handler, "prepare_round_checks", None),
         fill_ai_player_actions=getattr(handler, "fill_ai_player_actions", None),
+        exploration_intent_options=lambda instance, uid: (
+            ai_exploration_options(
+                get_ruleset_gameplay_dependencies(), instance, uid,
+            )
+        ),
+        submit_exploration_intent=lambda game_key, uid, intent: (
+            submit_ai_exploration_intent(
+                get_ruleset_gameplay_dependencies(), game_key, uid, intent,
+            )
+        ),
         resume_authoritative_combat=lambda game_key, seat_uid: (
             ruleset_gameplay.resume_authoritative_combat(
                 get_ruleset_gameplay_dependencies(), game_key, seat_uid,

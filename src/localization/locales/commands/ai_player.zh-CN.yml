@@ -1,3 +1,8 @@
 # src/commands/ai_player.py 的失能席位占位行动文案。
+# AI 托管席位探索施法的系统提示与落库行动文案（src/commands/ai_player.py）。
 "zh-CN":
   unconscious_action: "（昏迷不醒，无法行动。）"
+  exploration_choices_heading: "【可选的结构化施法（服务端已校验）】"
+  exploration_choices_rules: |-
+    如果你想让这个角色本轮施展下列某一个法术，只输出形如 {"choice_id":"e0"} 的 JSON 对象，不要附加别的文字；法术的消耗与结算由服务端完成。若不想施法，忽略本节，按上面的约束只输出行动文本。
+  exploration_cast_action: "我对%{target}施放了%{spell}。"
