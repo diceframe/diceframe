@@ -76,6 +76,7 @@ from src.rulesets.dnd2024.director.temporary_encounter import plan_temporary_enc
 from src.rulesets.dnd2024.director.turn import plan_director_fallback, request_enemies
 from src.rulesets.dnd2024.play import (
     EncounterAccess,
+    combat_narrative_projection,
     is_public_story_milestone,
     public_timeline_projection,
     resolve_story_encounter_access,
@@ -594,10 +595,11 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def is_public_story_milestone(self, batch: dict[str, Any]) -> bool:
         return is_public_story_milestone(batch)
 
-    def public_timeline_projection(
-        self, batch: dict[str, Any], locale: str,
-    ) -> dict[str, str]:
+    def public_timeline_projection(self, batch: dict[str, Any], locale: str) -> dict[str, str]:
         return public_timeline_projection(batch, locale)
+
+    def combat_narrative_projection(self, instance: Any, batch: dict[str, Any], locale: str) -> dict[str, Any] | None:
+        return combat_narrative_projection(self, instance, batch, locale)
 
     def _campaign_engine(
         self, instance: Any, locale: str = "",

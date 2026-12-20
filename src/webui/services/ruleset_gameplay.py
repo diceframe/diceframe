@@ -35,11 +35,8 @@ from src.engine.action_gate import (
     GateRequest, ROUND_PROCESSING, SOURCE_INTENT, STRUCTURED_INTENT_POLICY,
     check_not_judging, check_seat_exists, evaluate,
 )
-from src.rulesets.automation import (
-    advance_automatic_intents,
-    append_public_timeline_entry,
-    is_public_story_milestone,
-)
+from src.rulesets.automation import advance_automatic_intents
+from src.rulesets.combat_narration import project_applied_batch
 from src.rulesets.contracts import (
     AdventureBindingMigrationRuntime,
     AuthoritativeIntentHooks,
@@ -181,8 +178,8 @@ def current_hosted_seat(dependencies: RulesetGameplayDependencies, instance: Any
 def _project_public_batch(
     runtime: Any, instance: Any, batch: dict[str, Any], applied: dict[str, Any],
 ) -> None:
-    if applied.get("applied") and is_public_story_milestone(runtime, batch):
-        append_public_timeline_entry(runtime, instance, batch)
+    if applied.get("applied"):
+        project_applied_batch(runtime, instance, batch)
 
 
 def _automatic_segment(
