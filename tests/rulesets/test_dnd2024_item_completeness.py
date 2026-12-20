@@ -248,7 +248,8 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     # + IT-10 的 6 本手册/宝典（永久属性修正）+ I0-B 的 97 件 guided 物品
     # + I0-C 的 3 件带 cast_fixed 的 deterministic 物品
     # + IT-12 的 4 件 worn advantage 物品
-    assert len(scoped) == 172
+    # + IT-13 的 4 件限时状态物品
+    assert len(scoped) == 176
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

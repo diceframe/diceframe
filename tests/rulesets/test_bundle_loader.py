@@ -266,7 +266,8 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # 三档升环、束缚魔杖 DC 17 两法术；首批使用 activation.cast_fixed）
         # + IT-12 的 4 件 worn advantage 物品（精灵靴、鹰之眼、法术抗性披风、
         # 哨兵盾牌；首批使用 worn.advantage）
-        "item": 287,
+        # + IT-13 的 4 件限时状态物品（隐形斗篷、隐形药水、无敌药水、隐形戒指）
+        "item": 291,
         "tool": 32,
         "quick_character_preset": 6,
     }
