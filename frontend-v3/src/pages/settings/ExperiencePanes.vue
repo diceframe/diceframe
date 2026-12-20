@@ -27,9 +27,30 @@ const {
 const store = useSettingsStore()
 const toast = useToastStore()
 
+interface VoiceChoiceOption {
+  id: string
+  name: string
+  engine: string
+  description: string
+}
+
 const autoSpeak = ref(false)
 const ttsRate = ref(1.0)
-const voiceChoices = ref<string[]>([])
+const voiceChoices = ref<VoiceChoiceOption[]>([])
+const filteredVoiceChoices = computed(() => {
+  const provider = String(store.config.tts_provider || 'browser')
+  const matched = voiceChoices.value.filter(v => !v.engine || v.engine === provider)
+  return matched.length ? matched : voiceChoices.value
+})
+const voiceRoleFields = computed(() => [
+  { key: 'tts_default_voice' as const, label: t('ttsDefaultVoice'), emptyLabel: t('voicePickPreset'), allowClear: false, placeholder: '' },
+  { key: 'tts_gm_voice' as const, label: t('ttsGmVoice'), emptyLabel: t('ttsFollowDefault'), allowClear: true, placeholder: t('ttsFollowDefault') },
+  { key: 'tts_player_voice' as const, label: t('ttsPlayerVoice'), emptyLabel: t('ttsFollowDefault'), allowClear: true, placeholder: t('ttsFollowDefault') },
+])
+function onVoicePresetChange(key: 'tts_default_voice' | 'tts_gm_voice' | 'tts_player_voice', allowClear: boolean, val: unknown) {
+  const next = String(val || '')
+  if (allowClear || next) store.config[key] = next
+}
 const activeObjectUrls = new Set<string>()
 try {
   autoSpeak.value = localStorage.getItem('trpg_auto_speak_gm') === '1'
@@ -242,7 +263,16 @@ async function onBgPick(slot: BackgroundSlot, e: Event) {
 async function loadSectionData() {
   if (props.section === 'general') {
     if (!voiceChoices.value.length) {
-      configApi.ttsVoices().then(res => { voiceChoices.value = (res.voices || []).map(v => String(v.id || v.name || '')).filter(Boolean) }).catch(() => {})
+      configApi.ttsVoices().then((res) => {
+        voiceChoices.value = (res.voices || [])
+          .map(v => ({
+            id: String(v.id || v.voice_id || v.name || '').trim(),
+            name: String(v.name || v.label || v.id || '').trim(),
+            engine: String(v.engine || '').trim(),
+            description: String(v.description || '').trim(),
+          }))
+          .filter(v => Boolean(v.id))
+      }).catch(() => {})
     }
   } else if (props.section === 'appearance') {
     void pluginsApi.themes().then(r => {
@@ -341,7 +371,7 @@ onBeforeUnmount(() => {
   <!-- VOICE, TTS RATE & REAL MIC RECORD ASR TEST -->
   <div v-else-if="section === 'general'" class="space-y-4">
     <datalist id="df-v3-tts-voices">
-      <option v-for="v in voiceChoices" :key="v" :value="v" />
+      <option v-for="v in filteredVoiceChoices" :key="v.id" :value="v.id" :label="v.name && v.name !== v.id ? `${v.name} (${v.id})` : v.id" />
     </datalist>
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
@@ -360,17 +390,30 @@ onBeforeUnmount(() => {
         <strong class="text-[13px] font-medium">{{ t('ttsSpeedLabel') }} ({{ ttsRate.toFixed(1) }}×)</strong>
         <input type="range" min="0.5" max="2.5" step="0.1" :value="ttsRate" class="w-40 accent-[var(--accent)]" @input="updateTtsRate(Number(($event.target as HTMLInputElement).value))" />
       </div>
-      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <strong class="text-[13px] font-medium">{{ t('ttsDefaultVoice') }}</strong>
-        <input v-model="store.config.tts_default_voice" list="df-v3-tts-voices" class="h-10 w-full sm:w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-sm text-[var(--text-primary)] outline-none" />
-      </div>
-      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <strong class="text-[13px] font-medium">{{ t('ttsGmVoice') }}</strong>
-        <input v-model="store.config.tts_gm_voice" list="df-v3-tts-voices" :placeholder="t('ttsFollowDefault')" class="h-10 w-full sm:w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-sm text-[var(--text-primary)] outline-none" />
-      </div>
-      <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <strong class="text-[13px] font-medium">{{ t('ttsPlayerVoice') }}</strong>
-        <input v-model="store.config.tts_player_voice" list="df-v3-tts-voices" :placeholder="t('ttsFollowDefault')" class="h-10 w-full sm:w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-sm text-[var(--text-primary)] outline-none" />
+      <div
+        v-for="field in voiceRoleFields"
+        :key="field.key"
+        class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <strong class="text-[13px] font-medium shrink-0">{{ field.label }}</strong>
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto sm:max-w-[440px]">
+          <DfSelect
+            v-if="filteredVoiceChoices.length"
+            :model-value="filteredVoiceChoices.some(v => v.id === store.config[field.key]) ? String(store.config[field.key] || '') : ''"
+            size="sm"
+            class="sm:w-56"
+            @update:model-value="onVoicePresetChange(field.key, field.allowClear, $event)"
+          >
+            <option value="">{{ field.emptyLabel }}</option>
+            <option v-for="v in filteredVoiceChoices" :key="v.id" :value="v.id">{{ v.name && v.name !== v.id ? `${v.name} (${v.id})` : v.id }}</option>
+          </DfSelect>
+          <input
+            v-model="store.config[field.key]"
+            list="df-v3-tts-voices"
+            :placeholder="field.placeholder"
+            class="h-9 w-full sm:w-44 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-xs font-mono text-[var(--text-primary)] outline-none"
+          />
+        </div>
       </div>
       <footer class="px-4 py-3 bg-[var(--bg-canvas)]/35 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">

@@ -5303,6 +5303,7 @@
   "voiceInputStart": "Voice input",
   "voiceInputStop": "Stop recording",
   "voiceListening": "Listening…",
+  "voicePickPreset": "Choose preset voice...",
   "voicePreviewFailed": "Voice preview failed",
   "voiceProviderSpecificToggle": "Engine-specific voices ({count})",
   "voiceRandomPick": "Random voice",

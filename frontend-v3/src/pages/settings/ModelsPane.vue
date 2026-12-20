@@ -7,6 +7,7 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import GenerationBudgetsSection from './GenerationBudgetsSection.vue'
 import ImagePromptsSection from './ImagePromptsSection.vue'
+import LocalKokoroCard from './LocalKokoroCard.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -121,6 +122,21 @@ watch(() => store.config.llm_provider_ref, (next) => {
   if (next && list.length && store.config.model && !list.includes(store.config.model)) store.config.model = list[0]!
 })
 
+function onTtsProviderChange(nextProvider: string) {
+  store.config.tts_provider = nextProvider
+  if (nextProvider === 'browser' || nextProvider === 'edge-tts' || nextProvider === 'local-kokoro') {
+    store.config.tts_provider_ref = ''
+  }
+  const voice = String(store.config.tts_default_voice || '')
+  if (nextProvider === 'edge-tts' && !voice.endsWith('Neural') && !voice.startsWith('archetype:')) {
+    store.config.tts_default_voice = 'zh-CN-XiaoxiaoNeural'
+  } else if (nextProvider === 'local-kokoro' && !voice.startsWith('kokoro:') && !voice.startsWith('archetype:')) {
+    store.config.tts_default_voice = 'kokoro:57'
+  } else if (nextProvider === 'openai-compatible' && (voice.endsWith('Neural') || voice.startsWith('kokoro:'))) {
+    store.config.tts_default_voice = 'alloy'
+  }
+}
+
 const isDirty = computed(() => store.loaded && isModelsSectionDirty(store.config, store.savedConfig))
 
 async function save(): Promise<boolean> {
@@ -167,6 +183,7 @@ async function save(): Promise<boolean> {
       tts_provider: c.tts_provider || 'browser',
       tts_provider_ref: c.tts_provider_ref || '',
       tts_model: c.tts_model || '',
+      tts_default_voice: c.tts_default_voice || '',
       asr_provider: c.asr_provider || 'disabled',
       asr_provider_ref: c.asr_provider_ref || '',
       asr_model: c.asr_model || '',
@@ -374,13 +391,17 @@ defineExpose({ isDirty, saving, save, discard })
           <span>{{ t('modelRoleTts') }}</span>
         </header>
         <div class="p-4 space-y-2.5">
-          <DfSelect v-model="store.config.tts_provider" size="sm">
+          <DfSelect :model-value="store.config.tts_provider || 'browser'" size="sm" @update:model-value="onTtsProviderChange(String($event || 'browser'))">
             <option value="browser">{{ t('ttsProviderBrowser') }}</option>
             <option value="edge-tts">{{ t('ttsProviderEdge') }}</option>
             <option value="local-kokoro">{{ t('ttsProviderLocalKokoro') }}</option>
             <option value="openai-compatible">{{ t('ttsProviderOpenAI') }}</option>
             <option value="gpt-sovits">GPT-SoVITS</option>
           </DfSelect>
+          <LocalKokoroCard
+            v-if="store.config.tts_provider === 'local-kokoro'"
+            :default-voice="String(store.config.tts_default_voice || '')"
+          />
           <template v-if="store.config.tts_provider === 'openai-compatible' || store.config.tts_provider === 'gpt-sovits'">
             <DfSelect v-model="store.config.tts_provider_ref" size="sm">
               <option value="">{{ t('modelRoutingChooseProvider') }}</option>

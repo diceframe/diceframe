@@ -5303,6 +5303,7 @@
   "voiceInputStart": "语音输入",
   "voiceInputStop": "停止录音",
   "voiceListening": "正在聆听…",
+  "voicePickPreset": "选择预置音色...",
   "voicePreviewFailed": "试听音色失败",
   "voiceProviderSpecificToggle": "展开当前引擎具体音色（{count}）",
   "voiceRandomPick": "随机选声",

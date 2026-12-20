@@ -5303,6 +5303,7 @@
   "voiceInputStart": "Voice input",
   "voiceInputStop": "Stop recording",
   "voiceListening": "聞き取り中…",
+  "voicePickPreset": "プリセット音声を選択...",
   "voicePreviewFailed": "音声の試聴に失敗しました",
   "voiceProviderSpecificToggle": "現在のエンジン固有ボイスを表示（{count}）",
   "voiceRandomPick": "ランダム選択",
