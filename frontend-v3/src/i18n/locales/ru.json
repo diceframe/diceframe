@@ -5254,5 +5254,15 @@
   "setupChecklistDismiss": "Скрыть",
   "quickAiSavedReady": "ИИ-модель сохранена по умолчанию. Можно начинать новое приключение!",
   "llmCallsLabel": "Вызовы LLM",
-  "tokensLabel": "Токены"
+  "tokensLabel": "Токены",
+  "loreGroupCurrentWorld": "Текущий мир · {world}",
+  "loreGroupWorld": "Мир · {world}",
+  "loreGroupGlobal": "Глобальные книги мира",
+  "loreGroupSession": "Для сессии / персонажа",
+  "loreGroupUnbound": "Независимые книги",
+  "loreBookEntryCount": "{count} зап.",
+  "lorePreviewEntries": "Обзор",
+  "loreNoEntriesInBook": "В этой книге пока нет записей.",
+  "lorePrimaryBadge": "Основная",
+  "searchLorebooksByWorldPlaceholder": "Поиск по названию книги, мира или описанию..."
 }

@@ -5254,5 +5254,15 @@
   "setupChecklistDismiss": "非表示",
   "quickAiSavedReady": "AIモデルを保存してデフォルトに設定しました。新しい冒険を始めましょう！",
   "llmCallsLabel": "LLM呼出",
-  "tokensLabel": "トークン"
+  "tokensLabel": "トークン",
+  "loreGroupCurrentWorld": "現在の世界 · {world}",
+  "loreGroupWorld": "世界 · {world}",
+  "loreGroupGlobal": "グローバル設定集",
+  "loreGroupSession": "卓 / キャラクター専用",
+  "loreGroupUnbound": "独立・未紐付け設定集",
+  "loreBookEntryCount": "{count} 件",
+  "lorePreviewEntries": "項目を表示",
+  "loreNoEntriesInBook": "この設定集にはまだ項目がありません。",
+  "lorePrimaryBadge": "メイン",
+  "searchLorebooksByWorldPlaceholder": "書名・世界名・説明で絞り込み..."
 }

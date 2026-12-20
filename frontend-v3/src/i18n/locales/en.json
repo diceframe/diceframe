@@ -5254,5 +5254,15 @@
   "setupChecklistDismiss": "Hide",
   "quickAiSavedReady": "AI model saved and set as default. You are ready to start a new adventure!",
   "llmCallsLabel": "LLM Calls",
-  "tokensLabel": "Tokens"
+  "tokensLabel": "Tokens",
+  "loreGroupCurrentWorld": "Current World · {world}",
+  "loreGroupWorld": "World · {world}",
+  "loreGroupGlobal": "Global Lorebooks",
+  "loreGroupSession": "Session / Character Specific",
+  "loreGroupUnbound": "Standalone / Unbound Books",
+  "loreBookEntryCount": "{count} entries",
+  "lorePreviewEntries": "Preview",
+  "loreNoEntriesInBook": "No entries in this lorebook yet.",
+  "lorePrimaryBadge": "Primary",
+  "searchLorebooksByWorldPlaceholder": "Filter by book title, world name, or description..."
 }

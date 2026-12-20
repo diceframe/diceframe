@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
 
 const uploadUrl = ref('')
 const uploadFailed = ref(false)
+const builtinFailed = ref(false)
 let ownsUploadUrl = false
 let loadVersion = 0
 
@@ -37,12 +38,18 @@ const isUpload = computed(() => props.portrait?.kind === 'upload' && !!props.por
 const isGenerated = computed(() => props.portrait?.kind === 'generated' && !!props.portrait.asset_id && !uploadFailed.value)
 const isPlugin = computed(() => props.portrait?.kind === 'plugin' && !!props.portrait.plugin_id && !!props.portrait.path && !uploadFailed.value)
 const hasImage = computed(() => isUpload.value || isGenerated.value || isPlugin.value)
+const showBuiltinImg = computed(() => !hasImage.value && (hasValidBuiltin.value || Boolean(builtin.value.image)) && !builtinFailed.value)
 const boxStyle = computed(() => ({ width: `${props.size}px`, height: `${props.size}px` }))
-const builtinStyle = computed(() => ({
-  backgroundImage: `url("${builtin.value.image}")`,
-  backgroundPosition: builtin.value.position,
-  backgroundSize: 'cover',
+const initialFontStyle = computed(() => ({
+  fontSize: `${Math.max(11, Math.round(props.size * 0.36))}px`,
 }))
+const builtinImgStyle = computed(() => ({
+  objectPosition: builtin.value.position,
+}))
+
+watch(() => builtin.value.image, () => {
+  builtinFailed.value = false
+})
 
 watch(
   () => {
@@ -93,14 +100,34 @@ onBeforeUnmount(() => {
 
 <template>
   <span
-    class="inline-flex items-center justify-center rounded-full overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] shrink-0 select-none"
+    class="relative inline-flex items-center justify-center rounded-full overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[var(--bg-surface-3)] to-[var(--bg-surface-2)] shrink-0 select-none"
     :style="boxStyle"
     :title="name"
     role="img"
     :aria-label="name || 'avatar'"
   >
-    <img v-if="hasImage && uploadUrl" :src="uploadUrl" alt="" class="w-full h-full object-cover" @error="uploadFailed = true">
-    <span v-else-if="hasValidBuiltin || builtin.image" class="w-full h-full block" :style="builtinStyle" />
-    <span v-else class="text-xs font-bold text-[var(--accent-strong)]">{{ initials(name) }}</span>
+    <!-- Always-present initials badge underneath so loading or broken images never show an empty black ring -->
+    <span
+      class="df-display font-bold leading-none text-[var(--accent-strong)]"
+      :style="initialFontStyle"
+      data-testid="portrait-initials"
+    >
+      {{ initials(name) }}
+    </span>
+    <img
+      v-if="hasImage && uploadUrl"
+      :src="uploadUrl"
+      alt=""
+      class="absolute inset-0 w-full h-full object-cover"
+      @error="uploadFailed = true"
+    >
+    <img
+      v-else-if="showBuiltinImg"
+      :src="builtin.image"
+      alt=""
+      class="absolute inset-0 w-full h-full object-cover"
+      :style="builtinImgStyle"
+      @error="builtinFailed = true"
+    >
   </span>
 </template>

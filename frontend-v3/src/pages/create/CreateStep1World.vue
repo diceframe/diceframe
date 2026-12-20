@@ -140,6 +140,7 @@ const aiAssistOpen = ref(false)
 
       <CreateCatalogPickers
         section="lorebooks"
+        :worlds="worlds"
         :lorebooks="displayedLorebooks"
         :selected-lorebook-ids="selectedLorebookIds"
         :selected-world-id="selectedWorldId"

@@ -5254,5 +5254,15 @@
   "setupChecklistDismiss": "暂不显示",
   "quickAiSavedReady": "AI 模型配置已保存并设为默认，立即开启你的第一场冒险吧！",
   "llmCallsLabel": "模型调用",
-  "tokensLabel": "Token 消耗"
+  "tokensLabel": "Token 消耗",
+  "loreGroupCurrentWorld": "当前世界 · {world}",
+  "loreGroupWorld": "世界 · {world}",
+  "loreGroupGlobal": "全局通用世界书",
+  "loreGroupSession": "对局 / 角色专属",
+  "loreGroupUnbound": "独立未绑定世界书",
+  "loreBookEntryCount": "{count} 条词条",
+  "lorePreviewEntries": "预览词条",
+  "loreNoEntriesInBook": "这本书里暂时还没有词条。",
+  "lorePrimaryBadge": "主书",
+  "searchLorebooksByWorldPlaceholder": "按书名、所属世界或简介筛选..."
 }

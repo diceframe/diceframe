@@ -5254,5 +5254,15 @@
   "setupChecklistDismiss": "Ausblenden",
   "quickAiSavedReady": "KI-Modell gespeichert und als Standard gesetzt. Du kannst sofort ein neues Abenteuer starten!",
   "llmCallsLabel": "LLM-Aufrufe",
-  "tokensLabel": "Tokens"
+  "tokensLabel": "Tokens",
+  "loreGroupCurrentWorld": "Aktuelle Welt · {world}",
+  "loreGroupWorld": "Welt · {world}",
+  "loreGroupGlobal": "Globale Weltbücher",
+  "loreGroupSession": "Sitzungs- / Charakterspezifisch",
+  "loreGroupUnbound": "Eigenständige Bücher",
+  "loreBookEntryCount": "{count} Einträge",
+  "lorePreviewEntries": "Vorschau",
+  "loreNoEntriesInBook": "Noch keine Einträge in diesem Buch.",
+  "lorePrimaryBadge": "Primär",
+  "searchLorebooksByWorldPlaceholder": "Nach Buchtitel, Welt oder Beschreibung filtern..."
 }
