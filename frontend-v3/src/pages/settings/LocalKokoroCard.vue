@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RefreshCw, Upload, Volume2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfInput from '@/components/ui/DfInput.vue'
+import CustomMirrorDisclosure from './CustomMirrorDisclosure.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -178,19 +178,7 @@ onMounted(() => { void refresh() })
       </DfButton>
     </div>
 
-    <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-2.5 space-y-1.5">
-      <label class="block space-y-1 text-xs">
-        <span class="font-medium text-[var(--text-secondary)]">{{ t('customModelMirrorLabel') }}</span>
-        <DfInput
-          v-model="settingsStore.config.kokoro_custom_mirror_url"
-          type="url"
-          :placeholder="t('customModelMirrorPlaceholder')"
-        />
-      </label>
-      <p class="text-[11px] leading-relaxed text-[var(--warning)]">
-        {{ t('customModelMirrorWarning') }}
-      </p>
-    </div>
+    <CustomMirrorDisclosure v-model="settingsStore.config.kokoro_custom_mirror_url" />
 
     <div v-if="modelInfo && !modelInfo.runtime_available" class="rounded-lg border border-[var(--warning)]/35 bg-[var(--warning-soft)]/50 p-3 space-y-2 text-xs">
       <p class="text-[var(--text-secondary)]">

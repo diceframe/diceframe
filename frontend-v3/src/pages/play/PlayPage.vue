@@ -424,11 +424,8 @@ onBeforeUnmount(() => {
     </div>
 
     <PlayHeaderBar
-      :game="game"
-      :game-key="gameKey"
-      :players="players"
-      :rule-display-name="ruleDisplayName"
-      :scene-backdrop-url="sceneBackdropUrl"
+      :game="game" :game-key="gameKey" :players="players"
+      :rule-display-name="ruleDisplayName" :scene-backdrop-url="sceneBackdropUrl"
       :mode="mode"
       :board-open="boardOpen"
       :cinema-mode="cinemaMode"
