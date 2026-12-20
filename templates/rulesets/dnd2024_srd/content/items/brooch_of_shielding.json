@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "brooch_of_shielding",
+  "source_ref": "dmg-2024:treasure:brooch-of-shielding",
+  "srd_scope": "srd-5.2.1:p214:magic-item:32",
+  "automation_level": "guided",
+  "guided_choice": "player: apply immunity to Magic Missile damage by hand",
+  "item_type": "wondrous",
+  "worn": [
+    {
+      "mode": "resistance",
+      "damage_type": "force"
+    }
+  ],
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

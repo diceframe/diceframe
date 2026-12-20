@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cape_of_the_mountebank"
+  },
+  "fields": {
+    "name": "骗徒斗篷",
+    "guided_choice": "玩家：手工结算任意门"
+  }
+}

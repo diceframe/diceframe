@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_three_wishes"
+  },
+  "fields": {
+    "name": "Ring of Three Wishes",
+    "guided_choice": "player: resolve Wish by hand (ring becomes nonmagical after the last charge)"
+  }
+}

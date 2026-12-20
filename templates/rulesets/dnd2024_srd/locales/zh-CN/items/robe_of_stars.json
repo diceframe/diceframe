@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_stars"
+  },
+  "fields": {
+    "name": "星辰长袍",
+    "guided_choice": "玩家：手工记录六颗星辰（5 环魔法飞弹）、黄昏恢复与星界穿梭"
+  }
+}

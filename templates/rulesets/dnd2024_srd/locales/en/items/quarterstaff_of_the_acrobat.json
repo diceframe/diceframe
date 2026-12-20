@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "quarterstaff_of_the_acrobat"
+  },
+  "fields": {
+    "name": "Quarterstaff of the Acrobat",
+    "guided_choice": "player: track the light, form changes, Acrobatics Advantage, +5 AC Reaction, and Thrown return by hand"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_animal_influence"
+  },
+  "fields": {
+    "name": "动物影响戒指",
+    "guided_choice": "玩家：手工结算动物友谊术、恐惧术（仅野兽）与动物交谈（豁免 DC 13），并在黎明恢复 1d3 点充能"
+  }
+}

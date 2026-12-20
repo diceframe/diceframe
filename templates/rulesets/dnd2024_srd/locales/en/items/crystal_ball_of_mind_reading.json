@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_mind_reading"
+  },
+  "fields": {
+    "name": "Crystal Ball of Mind Reading",
+    "guided_choice": "player: resolve Scrying and Detect Thoughts by hand"
+  }
+}

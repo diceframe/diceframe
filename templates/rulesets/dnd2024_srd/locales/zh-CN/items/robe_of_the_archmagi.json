@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_the_archmagi"
+  },
+  "fields": {
+    "name": "大法师长袍",
+    "guided_choice": "玩家：手工处理无甲时 15 + 敏捷调整值的护甲等级，以及对法术豁免的优势"
+  }
+}

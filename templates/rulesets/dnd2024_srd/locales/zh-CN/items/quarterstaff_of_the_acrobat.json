@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "quarterstaff_of_the_acrobat"
+  },
+  "fields": {
+    "name": "杂技师长棍",
+    "guided_choice": "玩家：手工记录发光、形态变化、体操优势、+5 AC 反应与投掷返回"
+  }
+}

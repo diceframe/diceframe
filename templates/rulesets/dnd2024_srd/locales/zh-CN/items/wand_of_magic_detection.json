@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_magic_detection"
+  },
+  "fields": {
+    "name": "魔法侦测魔杖",
+    "guided_choice": "玩家：手工结算侦测魔法，并在黎明恢复 1d3 点充能"
+  }
+}

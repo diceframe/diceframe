@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_striking"
+  },
+  "fields": {
+    "name": "Staff of Striking",
+    "guided_choice": "player: track the 10 charges and the expend-up-to-3-charges extra 1d6 Force damage by hand"
+  }
+}

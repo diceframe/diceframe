@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_gaseous_form"
+  },
+  "fields": {
+    "name": "气化形体药水",
+    "guided_choice": "玩家：手工结算持续 1 小时的气化形体"
+  }
+}

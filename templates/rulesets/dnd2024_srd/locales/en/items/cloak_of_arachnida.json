@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_arachnida"
+  },
+  "fields": {
+    "name": "Cloak of Arachnida",
+    "guided_choice": "player: track Climb Speed, spider climb, web immunity, and spellcasting by hand"
+  }
+}

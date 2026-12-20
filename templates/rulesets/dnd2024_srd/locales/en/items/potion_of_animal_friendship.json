@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_animal_friendship"
+  },
+  "fields": {
+    "name": "Potion of Animal Friendship",
+    "guided_choice": "player: resolve Animal Friendship (level 3, save DC 13) by hand"
+  }
+}

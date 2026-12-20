@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dragon_slayer"
+  },
+  "fields": {
+    "name": "屠龙者",
+    "guided_choice": "玩家：手工处理对龙类的额外 3d6 伤害"
+  }
+}

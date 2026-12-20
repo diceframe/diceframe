@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "brooch_of_shielding"
+  },
+  "fields": {
+    "name": "护盾胸针",
+    "guided_choice": "玩家：手工处理对魔法飞弹伤害的免疫"
+  }
+}

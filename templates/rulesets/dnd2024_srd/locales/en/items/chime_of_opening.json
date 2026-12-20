@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "chime_of_opening"
+  },
+  "fields": {
+    "name": "Chime of Opening",
+    "guided_choice": "player: resolve Knock by hand"
+  }
+}

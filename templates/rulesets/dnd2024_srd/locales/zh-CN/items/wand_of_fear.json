@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_fear"
+  },
+  "fields": {
+    "name": "恐惧魔杖",
+    "guided_choice": "玩家：手工结算命令术（仅逃跑/匍匐）与恐惧术（60 尺锥形，豁免 DC 15）"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_lightning_bolts"
+  },
+  "fields": {
+    "name": "闪电束魔杖",
+    "guided_choice": "玩家：手工结算所选环数的闪电束（豁免 DC 15）"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_speed"
+  },
+  "fields": {
+    "name": "迅捷药水",
+    "guided_choice": "玩家：手工结算持续 1 分钟的加速术"
+  }
+}

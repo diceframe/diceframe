@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cubic_gate"
+  },
+  "fields": {
+    "name": "立方门",
+    "guided_choice": "玩家：手工结算异界之门与位面转移（位面由面决定），并在黎明恢复 1d3 点充能"
+  }
+}

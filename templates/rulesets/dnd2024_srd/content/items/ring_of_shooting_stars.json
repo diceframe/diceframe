@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_shooting_stars",
+  "source_ref": "dmg-2024:treasure:ring-of-shooting-stars",
+  "srd_scope": "srd-5.2.1:p238:magic-item:176",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Dancing Lights, Light, Faerie Fire, Lightning Spheres, and Shooting Stars by hand",
+  "item_type": "ring",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "dancing_lights",
+        "charge_cost": 0
+      },
+      {
+        "spell": "light",
+        "charge_cost": 0
+      },
+      {
+        "spell": "faerie_fire",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 6
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6"
+  },
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

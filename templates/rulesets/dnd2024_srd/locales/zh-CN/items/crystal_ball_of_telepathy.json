@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_telepathy"
+  },
+  "fields": {
+    "name": "心灵感应水晶球",
+    "guided_choice": "玩家：手工结算探知术、心灵感应与暗示术"
+  }
+}

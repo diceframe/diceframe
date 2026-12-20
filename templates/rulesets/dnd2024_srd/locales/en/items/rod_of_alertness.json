@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_alertness"
+  },
+  "fields": {
+    "name": "Rod of Alertness",
+    "guided_choice": "player: track Advantage on Perception/Initiative and the 10-minute protective aura, and resolve the detection spells by hand"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_lordly_might"
+  },
+  "fields": {
+    "name": "领主之力权杖",
+    "guided_choice": "玩家：手工记录六种按钮变形、吸取生命、麻痹与恐惧"
+  }
+}

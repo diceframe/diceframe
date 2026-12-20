@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_animal_friendship"
+  },
+  "fields": {
+    "name": "动物友谊药水",
+    "guided_choice": "玩家：手工结算动物友谊术（3 环，豁免 DC 13）"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "oil_of_slipperiness",
+  "source_ref": "dmg-2024:treasure:oil-of-slipperiness",
+  "srd_scope": "srd-5.2.1:p233:magic-item:134",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Freedom of Movement for 8 hours (or the ground-slick alternative) by hand",
+  "item_type": "potion",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "freedom_of_movement",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "consumable": true,
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

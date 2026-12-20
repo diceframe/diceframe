@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "helm_of_comprehending_languages"
+  },
+  "fields": {
+    "name": "通晓语言头盔",
+    "guided_choice": "玩家：手工结算通晓语言"
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_charming",
+  "source_ref": "dmg-2024:treasure:staff-of-charming",
+  "srd_scope": "srd-5.2.1:p245:magic-item:211",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Command and Comprehend Languages, and track Reflect Enchantment and Resist Enchantment, by hand",
+  "item_type": "staff",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "charm_person",
+        "charge_cost": 1
+      },
+      {
+        "spell": "command",
+        "charge_cost": 1
+      },
+      {
+        "spell": "comprehend_languages",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 10
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d8+2"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "class",
+        "id": "bard"
+      },
+      {
+        "kind": "class",
+        "id": "cleric"
+      },
+      {
+        "kind": "class",
+        "id": "druid"
+      },
+      {
+        "kind": "class",
+        "id": "sorcerer"
+      },
+      {
+        "kind": "class",
+        "id": "warlock"
+      },
+      {
+        "kind": "class",
+        "id": "wizard"
+      }
+    ]
+  }
+}

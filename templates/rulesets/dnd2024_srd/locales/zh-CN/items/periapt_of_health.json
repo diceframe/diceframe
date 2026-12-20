@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "periapt_of_health"
+  },
+  "fields": {
+    "name": "健康护身符",
+    "guided_choice": "玩家：手工处理避免或结束中毒状态豁免的优势"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "chime_of_opening"
+  },
+  "fields": {
+    "name": "开锁铃",
+    "guided_choice": "玩家：手工结算敲击术"
+  }
+}

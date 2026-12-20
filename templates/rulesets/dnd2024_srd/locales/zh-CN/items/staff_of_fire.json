@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_fire"
+  },
+  "fields": {
+    "name": "火焰法杖",
+    "guided_choice": "玩家：手工结算燃烧之手、火球术（3 充能）与火墙术（4 充能）"
+  }
+}

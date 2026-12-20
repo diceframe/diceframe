@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "hammer_of_thunderbolts"
+  },
+  "fields": {
+    "name": "Hammer of Thunderbolts",
+    "guided_choice": "player: track the 5-charge thrown thunderclap and the Belt/Gauntlets Giant’s Bane benefits by hand"
+  }
+}

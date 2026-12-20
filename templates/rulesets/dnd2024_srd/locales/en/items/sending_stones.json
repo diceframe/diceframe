@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sending_stones"
+  },
+  "fields": {
+    "name": "Sending Stones",
+    "guided_choice": "player: resolve Sending to the bearer of the paired stone once per dawn by hand"
+  }
+}

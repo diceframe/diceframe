@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wind_fan",
+  "source_ref": "dmg-2024:treasure:wind-fan",
+  "srd_scope": "srd-5.2.1:p253:magic-item:256",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Gust of Wind (save DC 13) and track the cumulative 20% failure chance by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "gust_of_wind",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

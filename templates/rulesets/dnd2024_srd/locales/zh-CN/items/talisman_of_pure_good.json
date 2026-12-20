@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "talisman_of_pure_good"
+  },
+  "fields": {
+    "name": "至善护符",
+    "guided_choice": "玩家：手工记录圣徽使用、8d6 光耀触碰伤害与纯净斥责"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_animal_influence",
+  "source_ref": "dmg-2024:treasure:ring-of-animal-influence",
+  "srd_scope": "srd-5.2.1:p237:magic-item:164",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Animal Friendship, Fear (Beasts only), and Speak with Animals (save DC 13) and recharge 1d3 charges at dawn by hand",
+  "item_type": "ring",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "animal_friendship",
+        "charge_cost": 1
+      },
+      {
+        "spell": "fear",
+        "charge_cost": 1
+      },
+      {
+        "spell": "speak_with_animals",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 3
+  },
+  "rarity": "rare",
+  "requires_attunement": false
+}

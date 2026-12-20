@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "plate_armor_of_etherealness"
+  },
+  "fields": {
+    "name": "Plate Armor of Etherealness",
+    "guided_choice": "player: resolve Etherealness by hand"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "sending_stones",
+  "source_ref": "dmg-2024:treasure:sending-stones",
+  "srd_scope": "srd-5.2.1:p243:magic-item:201",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Sending to the bearer of the paired stone once per dawn by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "sending",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 1
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": 1
+  },
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

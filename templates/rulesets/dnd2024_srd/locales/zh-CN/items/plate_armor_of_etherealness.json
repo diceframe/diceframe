@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "plate_armor_of_etherealness"
+  },
+  "fields": {
+    "name": "以太板甲",
+    "guided_choice": "玩家：手工结算以太化"
+  }
+}

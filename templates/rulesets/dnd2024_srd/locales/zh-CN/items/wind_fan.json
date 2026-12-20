@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wind_fan"
+  },
+  "fields": {
+    "name": "风之扇",
+    "guided_choice": "玩家：手工结算造风术（豁免 DC 13）并记录累计 20% 的失败率"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_the_archmagi"
+  },
+  "fields": {
+    "name": "Robe of the Archmagi",
+    "guided_choice": "player: apply the 15 + Dexterity Armor Class when unarmored and Advantage on saves against spells by hand"
+  }
+}

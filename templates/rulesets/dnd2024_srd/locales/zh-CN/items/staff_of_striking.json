@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_striking"
+  },
+  "fields": {
+    "name": "打击法杖",
+    "guided_choice": "玩家：手工记录 10 点充能，以及最多消耗 3 充能造成额外 1d6 力场伤害"
+  }
+}

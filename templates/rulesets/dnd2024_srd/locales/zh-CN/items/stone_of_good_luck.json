@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "stone_of_good_luck"
+  },
+  "fields": {
+    "name": "幸运石",
+    "guided_choice": "玩家：手工为属性检定加 +1"
+  }
+}

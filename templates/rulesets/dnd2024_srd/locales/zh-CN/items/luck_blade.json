@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "luck_blade"
+  },
+  "fields": {
+    "name": "幸运之刃",
+    "guided_choice": "玩家：手工记录每黎明一次的好运重骰，以及随机 1d3 充能的祈愿术"
+  }
+}

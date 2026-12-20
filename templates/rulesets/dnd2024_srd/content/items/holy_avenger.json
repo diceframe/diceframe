@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "holy_avenger",
+  "source_ref": "dmg-2024:treasure:holy-avenger",
+  "srd_scope": "srd-5.2.1:p226:magic-item:101",
+  "automation_level": "guided",
+  "guided_choice": "player: apply the extra 2d10 Radiant damage and the 10/30-foot aura by hand",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    }
+  ],
+  "rarity": "legendary",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "class",
+        "id": "paladin"
+      }
+    ]
+  }
+}

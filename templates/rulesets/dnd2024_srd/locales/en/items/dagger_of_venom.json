@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dagger_of_venom"
+  },
+  "fields": {
+    "name": "Dagger of Venom",
+    "guided_choice": "player: track the once-per-dawn poison coating and its DC 15 save by hand"
+  }
+}

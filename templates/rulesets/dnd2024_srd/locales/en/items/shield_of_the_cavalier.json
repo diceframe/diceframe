@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "shield_of_the_cavalier"
+  },
+  "fields": {
+    "name": "Shield of the Cavalier",
+    "guided_choice": "player: track Forceful Bash and the Protective Field Emanation by hand"
+  }
+}

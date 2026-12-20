@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "boots_of_the_winterlands"
+  },
+  "fields": {
+    "name": "Boots of the Winterlands",
+    "guided_choice": "player: ignore Difficult Terrain from ice or snow and tolerate extreme cold by hand"
+  }
+}

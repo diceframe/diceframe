@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dagger_of_venom"
+  },
+  "fields": {
+    "name": "毒液匕首",
+    "guided_choice": "玩家：手工记录每黎明一次的涂毒及其 DC 15 豁免"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "periapt_of_health"
+  },
+  "fields": {
+    "name": "Periapt of Health",
+    "guided_choice": "player: apply Advantage on saves to avoid or end the Poisoned condition by hand"
+  }
+}

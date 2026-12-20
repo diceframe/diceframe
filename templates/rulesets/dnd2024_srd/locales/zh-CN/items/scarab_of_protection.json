@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "scarab_of_protection"
+  },
+  "fields": {
+    "name": "防护圣甲虫",
+    "guided_choice": "玩家：手工记录 12 充能的豁免转化，以及对法术豁免的优势"
+  }
+}

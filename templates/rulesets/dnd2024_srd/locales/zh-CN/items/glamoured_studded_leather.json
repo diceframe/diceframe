@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "glamoured_studded_leather"
+  },
+  "fields": {
+    "name": "幻化镶钉皮甲",
+    "guided_choice": "玩家：手工记录幻象外观变化"
+  }
+}

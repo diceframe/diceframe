@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "vorpal_sword",
+  "source_ref": "dmg-2024:treasure:vorpal-sword",
+  "srd_scope": "srd-5.2.1:p250:magic-item:239",
+  "automation_level": "guided",
+  "guided_choice": "player: apply the Slashing Resistance bypass, decapitation/extra 30 damage on a 20, and Legendary Resistance escape by hand",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 3,
+      "applies_to": "this_weapon"
+    }
+  ],
+  "rarity": "legendary",
+  "requires_attunement": true
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_the_woodlands"
+  },
+  "fields": {
+    "name": "Staff of the Woodlands",
+    "guided_choice": "player: resolve the spell list and Tree Form by hand"
+  }
+}

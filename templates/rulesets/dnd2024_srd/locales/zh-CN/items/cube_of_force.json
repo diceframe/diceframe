@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cube_of_force"
+  },
+  "fields": {
+    "name": "力场魔方",
+    "guided_choice": "玩家：手工结算小屋术、私密圣所、弹力法球、力场墙与豁免 DC 17"
+  }
+}

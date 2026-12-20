@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "hammer_of_thunderbolts"
+  },
+  "fields": {
+    "name": "雷霆之锤",
+    "guided_choice": "玩家：手工记录消耗 5 充能的投掷雷霆震击，以及腰带/护手带来的巨人克星增益"
+  }
+}

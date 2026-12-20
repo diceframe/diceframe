@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "thunderous_greatclub"
+  },
+  "fields": {
+    "name": "Thunderous Greatclub",
+    "guided_choice": "player: apply the extra Thunder damage, Clap of Thunder, and Earthquake by hand"
+  }
+}

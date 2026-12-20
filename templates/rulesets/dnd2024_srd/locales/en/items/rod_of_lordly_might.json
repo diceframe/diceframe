@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_lordly_might"
+  },
+  "fields": {
+    "name": "Rod of Lordly Might",
+    "guided_choice": "player: track the six button transformations, Drain Life, Paralyze, and Terrify by hand"
+  }
+}

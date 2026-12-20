@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_frost"
+  },
+  "fields": {
+    "name": "Staff of Frost",
+    "guided_choice": "player: resolve Cone of Cold, Ice Storm, Fog Cloud, and Wall of Ice by hand"
+  }
+}

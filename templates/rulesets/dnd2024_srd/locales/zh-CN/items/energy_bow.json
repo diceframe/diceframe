@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "energy_bow"
+  },
+  "fields": {
+    "name": "能量弓",
+    "guided_choice": "玩家：手工处理力场伤害、束缚箭与传送箭"
+  }
+}

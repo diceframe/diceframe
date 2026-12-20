@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_web",
+  "source_ref": "dmg-2024:treasure:wand-of-web",
+  "srd_scope": "srd-5.2.1:p251:magic-item:251",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Web (save DC 13) by hand",
+  "item_type": "wand",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "web",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 7
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+1"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "uncommon",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "spellcaster"
+      }
+    ]
+  }
+}

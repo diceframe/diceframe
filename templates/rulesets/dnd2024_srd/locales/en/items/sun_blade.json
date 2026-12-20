@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sun_blade"
+  },
+  "fields": {
+    "name": "Sun Blade",
+    "guided_choice": "player: track the blade form, Radiant damage, extra 1d8 vs Undead, and sunlight by hand"
+  }
+}

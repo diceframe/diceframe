@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "oil_of_etherealness"
+  },
+  "fields": {
+    "name": "Oil of Etherealness",
+    "guided_choice": "player: apply the oil (10 minutes) and resolve Etherealness by hand"
+  }
+}

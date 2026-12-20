@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "helm_of_comprehending_languages"
+  },
+  "fields": {
+    "name": "Helm of Comprehending Languages",
+    "guided_choice": "player: resolve Comprehend Languages by hand"
+  }
+}

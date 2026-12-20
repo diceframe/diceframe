@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sun_blade"
+  },
+  "fields": {
+    "name": "阳炎剑",
+    "guided_choice": "玩家：手工记录光刃形态、光耀伤害、对亡灵额外 1d8 与阳光"
+  }
+}

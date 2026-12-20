@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "mace_of_smiting"
+  },
+  "fields": {
+    "name": "Mace of Smiting",
+    "guided_choice": "player: use +3 attack/damage against Constructs, the 20 extra 7/14 Bludgeoning damage, and the destroy check by hand"
+  }
+}

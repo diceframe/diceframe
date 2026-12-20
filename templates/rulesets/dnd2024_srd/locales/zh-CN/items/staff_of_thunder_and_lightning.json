@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_thunder_and_lightning"
+  },
+  "fields": {
+    "name": "雷霆闪电法杖",
+    "guided_choice": "玩家：手工记录五种每黎明一次的特性及其 DC 17 豁免"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "holy_avenger"
+  },
+  "fields": {
+    "name": "神圣复仇者",
+    "guided_choice": "玩家：手工处理额外 2d10 光耀伤害以及 10/30 尺光环"
+  }
+}

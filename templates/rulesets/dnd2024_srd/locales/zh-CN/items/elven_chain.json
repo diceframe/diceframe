@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "elven_chain"
+  },
+  "fields": {
+    "name": "精灵链甲",
+    "guided_choice": "玩家：手工视自己为受训于该护甲"
+  }
+}

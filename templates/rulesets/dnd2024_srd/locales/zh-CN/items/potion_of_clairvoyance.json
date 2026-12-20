@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_clairvoyance"
+  },
+  "fields": {
+    "name": "千里眼药水",
+    "guided_choice": "玩家：手工结算千里眼术"
+  }
+}
