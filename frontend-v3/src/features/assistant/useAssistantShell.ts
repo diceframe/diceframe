@@ -217,6 +217,15 @@ export function useAssistantGeometry(elevatedBottom?: Ref<boolean>) {
     return !lpMoved
   }
 
+  function onLauncherCancel(e: PointerEvent) {
+    if (lpId !== e.pointerId) return
+    const el = e.currentTarget as HTMLElement
+    lpId = null
+    launcherDragging.value = false
+    lpMoved = false
+    if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId)
+  }
+
   function consumeLauncherClick(e: MouseEvent): boolean {
     return e.detail !== 0 && lpSuppressClick
   }
@@ -262,6 +271,7 @@ export function useAssistantGeometry(elevatedBottom?: Ref<boolean>) {
     onLauncherDown,
     onLauncherMove,
     onLauncherUp,
+    onLauncherCancel,
     consumeLauncherClick,
   }
 }

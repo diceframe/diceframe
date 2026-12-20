@@ -262,7 +262,7 @@ function onPickSt(e: Event) {
             <DfButton size="xs" variant="outline" @click="openSeatEditor(idx, 'sheet')">
               <Edit3 class="h-3.5 w-3.5" /><span>{{ t('editCharacterSheet') }}</span>
             </DfButton>
-            <DfButton v-if="ruleBuilder.genericChoices" size="xs" variant="accent-soft" @click="openSeatEditor(idx, 'builder')">
+            <DfButton v-if="ruleBuilder.supported" size="xs" variant="accent-soft" @click="openSeatEditor(idx, 'builder')">
               <Sparkles class="h-3.5 w-3.5" /><span>{{ t('createSeatRuleBuilder') }}</span>
             </DfButton>
             <button

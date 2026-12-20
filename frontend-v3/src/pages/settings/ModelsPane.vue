@@ -5,6 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import CustomMirrorDisclosure from './CustomMirrorDisclosure.vue'
 import GenerationBudgetsSection from './GenerationBudgetsSection.vue'
 import ImagePromptsSection from './ImagePromptsSection.vue'
 import LocalKokoroCard from './LocalKokoroCard.vue'
@@ -485,19 +486,7 @@ defineExpose({ isDirty, saving, save, discard })
           />
         </div>
 
-        <div v-if="store.config.embedding_source === 'local'" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3 space-y-2">
-          <label class="block space-y-1 text-xs">
-            <span class="font-medium text-[var(--text-secondary)]">{{ t('customModelMirrorLabel') }}</span>
-            <DfInput
-              v-model="store.config.embedding_custom_mirror_url"
-              type="url"
-              :placeholder="t('customModelMirrorPlaceholder')"
-            />
-          </label>
-          <p class="text-[11px] leading-relaxed text-[var(--warning)]">
-            {{ t('customModelMirrorWarning') }}
-          </p>
-        </div>
+        <CustomMirrorDisclosure v-if="store.config.embedding_source === 'local'" v-model="store.config.embedding_custom_mirror_url" />
 
         <div v-if="embeddingModels.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div v-for="m in embeddingModels" :key="String(m.id || m.model_id)" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/75 p-3 flex items-center justify-between gap-2">

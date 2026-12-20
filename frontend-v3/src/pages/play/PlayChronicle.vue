@@ -149,7 +149,11 @@ function matchPlayer(rawKey: string): PlayerSeat | undefined {
 }
 
 function portraitOf(rawKey: string): CharacterPortrait | null {
-  return matchPlayer(rawKey)?.character_sheet?.portrait || null
+  const matched = matchPlayer(rawKey)
+  if (!matched) return null
+  return ((matched as unknown as Record<string, unknown>).portrait as CharacterPortrait | undefined)
+    || matched.character_sheet?.portrait
+    || null
 }
 
 const normalizedActions = (entry: LogEntry) => normalizeChronicleActions(entry, props.players, t('player'))
@@ -281,7 +285,7 @@ watch(
       <!-- Round-by-Round Real Backend Log Projection -->
       <section
         v-for="(entry, idx) in visibleLog"
-        :key="roundNum(entry, idx)"
+        :key="`${hiddenCount + idx}-${roundNum(entry, idx)}`"
         :data-round="roundNum(entry, idx)"
         class="mx-auto w-full space-y-3.5"
         :class="compact ? 'max-w-full' : 'max-w-[820px]'"

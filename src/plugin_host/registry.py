@@ -92,8 +92,17 @@ def _validate_theme_declaration(
     plugin_dir: Path,
     theme_path: Path,
 ) -> None:
-    """v3 themes may ship full stylesheets, but only with an explicit permission."""
-    if data.get("schema_version") != 3:
+    """v3/v4 themes may ship full stylesheets, but only with an explicit permission."""
+    raw_target_ui = data.get("target_ui")
+    if raw_target_ui is not None:
+        normalized_target = str(raw_target_ui).strip().lower() if isinstance(raw_target_ui, str) else ""
+        if normalized_target not in {"v2", "v3"}:
+            raise ValueError(t(
+                "plugin_host.registry.theme_extension_invalid",
+                path=theme_path.relative_to(plugin_dir),
+                detail="target_ui must be 'v2' or 'v3'",
+            ))
+    if data.get("schema_version") not in {3, 4}:
         return
     if "theme.style" not in effective_plugin_permissions(dict(manifest)):
         raise ValueError(t(
@@ -154,7 +163,7 @@ def _validate_theme_assets_declared(
             data = json.loads(item.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if not isinstance(data, dict) or data.get("schema_version") != 3:
+        if not isinstance(data, dict) or data.get("schema_version") not in {3, 4}:
             continue
         styles = data.get("styles")
         if not isinstance(styles, list):

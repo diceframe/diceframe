@@ -7,6 +7,7 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import LocalKokoroCard from './LocalKokoroCard.vue'
 import VoiceProfilesCard from './VoiceProfilesCard.vue'
+import PluginThemesPicker from '@/components/common/PluginThemesPicker.vue'
 import { configApi, pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -21,8 +22,8 @@ const props = defineProps<{
 
 const { locale, t, options: localeOptions } = useAppLocale()
 const {
-  mode, skin, iconStyle, ornaments, effects, pluginThemeId, pluginThemes, pluginThemeError, skins, previews, customFlags, backgroundOptions,
-  setThemeMode, setSkin, setIconStyle, setOrnaments, setEffects, setPluginThemesCatalog, applyPluginTheme, clearPluginTheme, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
+  mode, skin, iconStyle, ornaments, effects, pluginThemes, skins, previews, customFlags, backgroundOptions,
+  setThemeMode, setSkin, setIconStyle, setOrnaments, setEffects, setPluginThemesCatalog, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
 } = useThemeState()
 const store = useSettingsStore()
 const toast = useToastStore()
@@ -540,26 +541,8 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Installed Plugin Themes -->
-      <div v-if="pluginThemes.length" class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('pluginThemes') }}</h3>
-          <DfButton v-if="pluginThemeId" size="xs" variant="ghost" @click="clearPluginTheme">{{ t('reset') }}</DfButton>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="pt in pluginThemes"
-            :key="pt.id"
-            type="button"
-            class="px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors"
-            :class="pluginThemeId === pt.id
-              ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'"
-            @click="applyPluginTheme(pluginThemeId === pt.id ? null : pt.id)"
-          >
-            {{ pt.name || pt.title || pt.id }}
-          </button>
-        </div>
-        <p v-if="pluginThemeError" class="text-xs text-[var(--danger)]">{{ t(pluginThemeError) }}</p>
+      <div v-if="pluginThemes.length" class="pt-2 border-t border-[var(--border-subtle)]">
+        <PluginThemesPicker :themes="pluginThemes" variant="pills" show-heading />
       </div>
     </section>
 

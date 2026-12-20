@@ -1,37 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  AlertTriangle,
-  BookMarked,
-  BookOpen,
-  Brain,
   ChevronDown,
-  Dices,
   Eye,
-  FastForward,
   Image,
   ImagePlus,
-  KeyRound,
-  Layers,
   Map,
   Pin,
   Plus,
-  RotateCcw,
-  ScrollText,
-  Settings2,
-  Share2,
-  Sparkles,
   SplitSquareHorizontal,
   Trash2,
-  UserCircle2,
   Users,
-  Wrench,
 } from 'lucide-vue-next'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
 import SceneCard, { type RulesetGameplayScene } from '@/features/rulesets/SceneCard.vue'
 import MapGraphPanel from './MapGraphPanel.vue'
 import CharacterDossierCard from './CharacterDossierCard.vue'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import PlayGmWorkbenchTab from './PlayGmWorkbenchTab.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
 import { gamesApi } from '@/api/endpoints'
@@ -530,83 +516,28 @@ watch(
       <DfImageLightbox :src="lightboxSrc" :alt="lightboxAlt" @close="lightboxSrc = ''" />
     </template>
 
-    <!-- GM WORKBENCH TAB (P0-10 + P0-11 + P0-12 + P1-10) -->
+    <!-- GM WORKBENCH TAB -->
     <template v-else-if="isGm">
-      <div class="space-y-2">
-        <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-strong)] pb-2 border-b border-[var(--border-subtle)]">
-          <Wrench class="h-3.5 w-3.5" />
-          <span>{{ t('gmWorkbench') }}</span>
-        </div>
-
-        <button v-if="game.state === 'active_judgment'" type="button" :disabled="busy" class="w-full h-9 px-3 rounded-xl border border-[var(--warning)]/60 bg-[var(--warning-soft)] text-xs font-semibold text-[var(--warning)] flex items-center gap-2 hover:brightness-110 cursor-pointer" @click="emit('force-advance')">
-          <AlertTriangle class="h-3.5 w-3.5" />
-          <span>{{ t('forceAdvance') }}</span>
-        </button>
-
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] flex items-center gap-2 hover:brightness-110 cursor-pointer" @click="emit('open-workbench')">
-          <Layers class="h-3.5 w-3.5" />
-          <span>{{ t('playDeepWorkbench') }}</span>
-        </button>
-        <button type="button" :disabled="busy" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('toggle-pause')">
-          <Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ game.state === 'paused' ? t('resume') : t('pause') }}</span>
-        </button>
-        <button type="button" :disabled="busy" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('advance-round')">
-          <FastForward class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('advanceRound') }}</span>
-        </button>
-        <button type="button" :disabled="busy" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('rollback-round')">
-          <RotateCcw class="h-3.5 w-3.5 text-[var(--warning)]" />
-          <span>{{ t('rollbackRound') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-manual-rolls')">
-          <Dices class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('manualRollsTitle') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-recap')">
-          <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('storyRecap') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-storyboard')">
-          <Image class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('generateRoundIllustration') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-story-portraits')">
-          <UserCircle2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('storyPortraits') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-lorebook-select')">
-          <BookOpen class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('lorebookSelectTitle') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-invite')">
-          <Share2 class="h-3.5 w-3.5 text-[var(--info)]" />
-          <span>{{ t('multiplayerInvite') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-room-password')">
-          <KeyRound class="h-3.5 w-3.5 text-[var(--info)]" />
-          <span>{{ t('roomPassword') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-preferences')">
-          <Settings2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('tabSessionPrefs') }}</span>
-        </button>
-
-        <div class="my-2 df-ornate-divider" />
-
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-memory')">
-          <Brain class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('memoryVault') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-lorebook')">
-          <BookMarked class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('lorebook') }}</span>
-        </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-characters')">
-          <Users class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('navCharacters') }}</span>
-        </button>
-      </div>
+      <PlayGmWorkbenchTab
+        :game="game"
+        :busy="busy"
+        @force-advance="emit('force-advance')"
+        @open-workbench="emit('open-workbench')"
+        @toggle-pause="emit('toggle-pause')"
+        @advance-round="emit('advance-round')"
+        @rollback-round="emit('rollback-round')"
+        @open-manual-rolls="emit('open-manual-rolls')"
+        @open-recap="emit('open-recap')"
+        @open-storyboard="emit('open-storyboard')"
+        @open-story-portraits="emit('open-story-portraits')"
+        @open-lorebook-select="emit('open-lorebook-select')"
+        @open-invite="emit('open-invite')"
+        @open-room-password="emit('open-room-password')"
+        @open-preferences="emit('open-preferences')"
+        @open-memory="emit('open-memory')"
+        @open-lorebook="emit('open-lorebook')"
+        @open-characters="emit('open-characters')"
+      />
     </template>
   </div>
 </template>

@@ -41,6 +41,7 @@ const draft = defineModel<CharacterFormDraft>({ required: true })
 const props = defineProps<{
   mode: 'join' | 'play-free' | 'play-authoritative'
   ruleId?: string
+  seed?: string
   ruleAttributes?: RuleAttrSpec[]
   attributeBudget?: number
 }>()
@@ -103,7 +104,7 @@ function removeSkill(idx: number) {
         <PortraitImage
           :portrait="draft.portrait"
           :rule-id="ruleId"
-          :seed="draft.character_name || 'hero'"
+          :seed="seed || draft.character_name || 'hero'"
           :name="draft.character_name"
           :size="68"
           class="ring-2 ring-[var(--accent-border)] group-hover:ring-[var(--accent-strong)] transition-all"

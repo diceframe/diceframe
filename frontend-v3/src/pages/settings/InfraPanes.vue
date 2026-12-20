@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Copy, Download, Eye, Globe, Heart, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
+import { Copy, Download, Eye, Heart, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import DevicePairingPanel from '@/components/common/DevicePairingPanel.vue'
+import TunnelStatusCard from '@/components/common/TunnelStatusCard.vue'
 import AppUpdateCard from './AppUpdateCard.vue'
 import HonorsPane from './HonorsPane.vue'
 import HubPrivacyCard from './HubPrivacyCard.vue'
@@ -281,11 +282,10 @@ function discard() {
 
 defineExpose({ isDirty, saving: busy, save, discard })
 
-async function toggleTunnel(publish: boolean) {
+async function refreshTunnelStatus() {
   busy.value = true
   try {
-    tunnelInfo.value = publish ? await systemApi.tunnelPublish() : await systemApi.tunnelRelease()
-    toast.success(publish ? t('tunnelPublish') : t('tunnelRelease'))
+    tunnelInfo.value = await systemApi.tunnelStatus()
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
@@ -432,18 +432,7 @@ onMounted(loadSubData)
       </div>
     </section>
 
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold inline-flex items-center gap-2"><Globe class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('tunnelTitle') }}</h3>
-        <div class="flex gap-2">
-          <DfButton size="xs" variant="primary" :loading="busy" @click="toggleTunnel(true)">{{ t('tunnelPublish') }}</DfButton>
-          <DfButton size="xs" variant="outline" :loading="busy" @click="toggleTunnel(false)">{{ t('tunnelRelease') }}</DfButton>
-        </div>
-      </div>
-      <p v-if="tunnelInfo?.public_url || tunnelInfo?.url" class="text-xs font-mono text-[var(--accent-strong)]">
-        {{ tunnelInfo.public_url || tunnelInfo.url }}
-      </p>
-    </section>
+    <TunnelStatusCard :tunnel-info="tunnelInfo" :loading="busy" @refresh="refreshTunnelStatus" />
   </div>
 
   <!-- SECURITY, SINGLE DEVICE PAIRING CARD & PAGINATED LOGIN HISTORY -->

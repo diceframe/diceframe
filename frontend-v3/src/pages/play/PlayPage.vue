@@ -81,7 +81,7 @@ const viewerQuery = computed(() => ({
   share: route.query.share ? String(route.query.share) : undefined,
   delegate: delegate.value || undefined,
 }))
-const tableTalkVersion = ref(0)
+const tableTalkVersion = ref(0); const unreadTableTalk = ref(0)
 const isGm = computed(() => {
   if (!game.value || isPreview.value) return false
   const qUser = String(route.query.user || '')
@@ -211,7 +211,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
   }
   const full = !scope || scope.length === 0
   const want = (s: GameRefreshScope) => full || scope.includes(s)
-  if (want('tableTalk')) tableTalkVersion.value += 1
+  if (want('tableTalk')) { tableTalkVersion.value += 1; if (!full && !(activeTab.value === 'party' && (sidebarOpen.value || mobileDrawerOpen.value))) unreadTableTalk.value += 1 }
   const epoch = full ? ++loadEpoch : loadEpoch
   const dSeq = want('detail') ? ++domainSeq.detail : 0
   const pSeq = want('players') ? ++domainSeq.players : 0
@@ -424,11 +424,8 @@ onBeforeUnmount(() => {
     </div>
 
     <PlayHeaderBar
-      :game="game"
-      :game-key="gameKey"
-      :players="players"
-      :rule-display-name="ruleDisplayName"
-      :scene-backdrop-url="sceneBackdropUrl"
+      :game="game" :game-key="gameKey" :players="players"
+      :rule-display-name="ruleDisplayName" :scene-backdrop-url="sceneBackdropUrl"
       :mode="mode"
       :board-open="boardOpen"
       :cinema-mode="cinemaMode"
@@ -438,15 +435,14 @@ onBeforeUnmount(() => {
       :sse-disconnected="sseDisconnected"
       :speaking-key="speakingKey"
       :auto-speak="autoSpeak"
+      :unread-table-talk="unreadTableTalk"
       @back="router.push('/overview')"
       @toggle-board="toggleBoard"
       @toggle-cinema="cinemaMode = !cinemaMode"
       @toggle-dock="dockSide = dockSide === 'left' ? 'right' : 'left'"
-      @toggle-theme="toggleThemeMode"
-      @toggle-auto-speak="toggleAutoSpeak"
-      @stop-audio="stopAudio"
-      @reconnect="reconnectNow"
-      @force-advance="handleForceAdvance"
+      @toggle-theme="toggleThemeMode" @toggle-auto-speak="toggleAutoSpeak" @stop-audio="stopAudio"
+      @open-table-talk="cinemaMode = false; activeTab = 'party'; sidebarOpen = true; mobileDrawerOpen = true; unreadTableTalk = 0"
+      @reconnect="reconnectNow" @force-advance="handleForceAdvance"
     />
 
     <!-- Empty / Error Recovery State -->
@@ -468,12 +464,13 @@ onBeforeUnmount(() => {
             :key="tab.id"
             type="button"
             :title="tab.label"
-            class="w-12 py-1.5 px-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer border"
+            class="relative w-12 py-1.5 px-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer border"
             :class="sidebarOpen && activeTab === tab.id
               ? 'bg-[var(--bg-active)] border-[var(--accent-border)] text-[var(--accent-strong)]'
               : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'"
-            @click="if (sidebarOpen && activeTab === tab.id) { sidebarOpen = false; mobileDrawerOpen = false } else { activeTab = tab.id; sidebarOpen = true; mobileDrawerOpen = true }"
+            @click="if (sidebarOpen && activeTab === tab.id) { sidebarOpen = false; mobileDrawerOpen = false } else { activeTab = tab.id; sidebarOpen = true; mobileDrawerOpen = true; if (tab.id === 'party') unreadTableTalk = 0 }"
           >
+            <span v-if="tab.id === 'party' && unreadTableTalk > 0" class="absolute top-1 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
             <component :is="tab.icon" class="h-[17px] w-[17px]" />
             <span class="text-[9.5px] leading-none truncate max-w-[44px]">{{ tab.label }}</span>
           </button>

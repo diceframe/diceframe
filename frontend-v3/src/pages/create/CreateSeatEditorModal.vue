@@ -4,6 +4,7 @@ import { BookmarkPlus, Dices, ShieldCheck, SlidersHorizontal, Sparkles } from 'l
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
+import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { canonicalHasCompatibleRule } from '@/features/create/createDraftStorage'
@@ -55,6 +56,8 @@ const formDraft = ref<CharacterFormDraft>({
 })
 
 const hasGenericBuilder = computed(() => Boolean(props.activeRuleId && props.ruleBuilder.genericChoices))
+const hasAuthoritativeBuilder = computed(() => Boolean(props.activeRuleId && props.ruleBuilder.supported && !hasGenericBuilder.value))
+const hasAnyBuilder = computed(() => hasGenericBuilder.value || hasAuthoritativeBuilder.value)
 const seatHasAuth = computed(() => canonicalHasCompatibleRule(props.seat?.ruleset_character, props.activeRuleId))
 
 const authSummary = computed(() => {
@@ -120,7 +123,7 @@ watch(
     if (!isOpen || !seat) return
     syncLibraryAfterSave.value = false
     hydrateDraftFromSeat(seat)
-    editorTab.value = props.initialTab === 'builder' && hasGenericBuilder.value ? 'builder' : 'sheet'
+    editorTab.value = props.initialTab === 'builder' && hasAnyBuilder.value ? 'builder' : 'sheet'
     void loadRuleSchema()
   },
   { immediate: true },
@@ -236,8 +239,8 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
     @close="emit('close')"
   >
     <div v-if="seat" class="space-y-4">
-      <!-- Mode switcher when ruleset supports GenericCharacterBuilder -->
-      <div v-if="hasGenericBuilder" class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+      <!-- Mode switcher when ruleset supports Generic or Authoritative Character Builder -->
+      <div v-if="hasAnyBuilder" class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
         <div class="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 gap-1 text-xs">
           <button
             type="button"
@@ -265,11 +268,20 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
         </label>
       </div>
 
-      <!-- Tab A: Ruleset Authoritative Character Builder -->
+      <!-- Tab A: Ruleset Authoritative / Generic Character Builder -->
       <GenericCharacterBuilder
         v-if="editorTab === 'builder' && hasGenericBuilder"
         :rule-id="activeRuleId"
         :language="gameLanguage || locale"
+        @submit="onGenericBuilderSubmit"
+        @cancel="editorTab = 'sheet'"
+      />
+      <AuthoritativeCharacterBuilder
+        v-else-if="editorTab === 'builder' && hasAuthoritativeBuilder"
+        :rule-id="activeRuleId"
+        :language="gameLanguage || locale"
+        :initial-name="formDraft.character_name"
+        :initial-background="formDraft.background"
         @submit="onGenericBuilderSubmit"
         @cancel="editorTab = 'sheet'"
       />
@@ -290,7 +302,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
               </span>
               <span v-if="authSummary.ac !== undefined" class="font-mono text-[var(--text-secondary)]">AC {{ authSummary.ac }}</span>
             </span>
-            <DfButton v-if="hasGenericBuilder" size="xs" variant="outline" @click="editorTab = 'builder'">
+            <DfButton v-if="hasAnyBuilder" size="xs" variant="outline" @click="editorTab = 'builder'">
               <Sparkles class="h-3 w-3" />
               <span>{{ t('createSeatRebuildWithRule') }}</span>
             </DfButton>
