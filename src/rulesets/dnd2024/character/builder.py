@@ -13,6 +13,7 @@ from src.rulesets.dnd2024.features import (
     FeatureChoice,
 )
 from src.rulesets.dnd2024.features.feat_models import FeatDefinition, load_feat_definitions
+from src.rulesets.dnd2024.features.feature_summaries import feature_summary
 
 
 from src.rulesets.dnd2024.features import option_pool
@@ -704,7 +705,9 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                     "name": str(
                         features.catalog.labels.get(option_id) or _humanize_id(option_id)
                     ),
-                    "summary": option.summary,
+                    "summary": feature_summary(
+                        self.bundle, option.owner, option.id, option.summary,
+                    ),
                     "source_ref": option.source_ref,
                     "available": True,
                     "unavailable_reasons": [],
