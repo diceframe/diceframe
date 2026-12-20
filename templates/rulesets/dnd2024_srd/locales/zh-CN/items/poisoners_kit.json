@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "poisoners_kit"
+  },
+  "fields": {
+    "name": "毒药工具",
+    "description": "毒药工具：用于调配、检测与施用毒物的器具。"
+  }
+}

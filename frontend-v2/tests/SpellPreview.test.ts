@@ -177,6 +177,18 @@ describe('spell preview', () => {
     vi.useRealTimers()
   })
 
+  it('routes a refused preview message through describeError', async () => {
+    vi.useFakeTimers()
+    const { preview } = setup({
+      send: async () => ({ ok: false, error: 'another creature occupies that cell' }),
+    })
+    await settle()
+    expect(preview.affected).toEqual([])
+    // 服务端用 ok:false 带回来的拒绝原因与抛出的请求错误走同一条本地化路径。
+    expect(preview.error).toBe('落点距离 200 尺，这个法术最远 150 尺。请把落点挪近些。')
+    vi.useRealTimers()
+  })
+
   it('asks nothing while there is no cast to preview', async () => {
     vi.useFakeTimers()
     const { payload, send, preview } = setup()

@@ -6,6 +6,7 @@
     "id": "light_hammer"
   },
   "fields": {
-    "name": "Light Hammer"
+    "name": "Light Hammer",
+    "description": "Light Hammer: a simple melee weapon dealing 1d4 bludgeoning damage; Light, and it can be thrown (20/60 feet)."
   }
 }

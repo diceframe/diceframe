@@ -300,7 +300,8 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
     A first-party bundle must declare ``rarity`` on every item, and every magic
     item (``rarity != "none"``) must also declare how it works: a non-empty
     ``worn`` list, an ``activation`` block, the legacy top-level ``ac_bonus``
-    channel, or ``automation_level: "reference"``.  ``guided`` items must say
+    channel, a ``permanent_effect`` block (the study-gated manuals/tomes), or
+    ``automation_level: "reference"``.  ``guided`` items must say
     who handles the remainder in ``guided_choice``; the field is refused on any
     other tier because a stale note lies about what the engine does.
 
@@ -330,11 +331,13 @@ def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None
             bool(item.get("worn"))
             or item.get("activation") is not None
             or "ac_bonus" in item
+            or item.get("permanent_effect") is not None
             or automation == "reference"
         )
         if not has_channel:
             problems.append(
-                "magic item declares no worn, activation, ac_bonus, or reference"
+                "magic item declares no worn, activation, ac_bonus, "
+                "permanent_effect, or reference"
             )
     if automation == "guided":
         if "guided_choice" not in item:
@@ -365,6 +368,7 @@ def validate_item_declarations(bundle: Any) -> None:
 
     from .charges import ChargesError, recharge_upper_bound, validate_charges_declaration
     from .charges import validate_destroy_declaration, validate_recharge_declaration
+    from .permanent import validate_permanent_effect_declaration
 
     # 条件白名单来自内容包自己的战斗目录：包声明了哪些状态，就以哪些为准。
     # 读不到（没写 conditions 段、或替身 bundle 不实现该 kind）就是 ``None``，
@@ -411,6 +415,7 @@ def validate_item_declarations(bundle: Any) -> None:
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
         validate_enchantment_layer_declaration(item)
+        validate_permanent_effect_declaration(item)
         validate_srd_scope_declaration(item)
         validate_item_completeness(item, strict=strict)
         maximum = validate_charges_declaration(item)

@@ -6,6 +6,7 @@
     "id": "ring_of_radiant_resistance"
   },
   "fields": {
-    "name": "Ring of Radiant Resistance"
+    "name": "Ring of Radiant Resistance",
+    "description": "Ring of Radiant Resistance: while worn, grants Resistance to radiant damage."
   }
 }

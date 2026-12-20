@@ -312,10 +312,17 @@ class RoundProcessor:
         except Exception:
             logger.exception("Ruleset narrative check policy failed; keeping normal checks")
             return set()
-        return {
+        indexes = {
             index for index in range(len(instance.action_queue))
             if f"action:{index}" in action_ids
         }
+        # 已由权威意图结算的行动（例如 AI 席位的探索施法）不再进入叙事检定：
+        # 机制结果已确定，再为同一条文本补一次属性检定就是第二套结算。
+        for index, action in enumerate(instance.action_queue):
+            metadata = action.get("metadata") if isinstance(action, dict) else None
+            if isinstance(metadata, dict) and metadata.get("resolved_intent_type"):
+                indexes.add(index)
+        return indexes
 
     def _narrative_check_resolver(self, instance: GameInstance, rule: Any) -> Any | None:
         """Free-text checks only need a runtime when the core cannot roll them.

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "glassblowers_tools"
+  },
+  "fields": {
+    "name": "Glassblower's Tools",
+    "description": "Glassblower's Tools: tools for blowing and shaping glass."
+  }
+}

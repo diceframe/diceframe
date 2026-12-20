@@ -6,6 +6,7 @@
     "id": "warhammer"
   },
   "fields": {
-    "name": "Warhammer"
+    "name": "Warhammer",
+    "description": "Warhammer: a martial melee weapon dealing 1d8 bludgeoning damage, or 1d10 when wielded with two hands."
   }
 }

@@ -6,6 +6,7 @@
     "id": "priest_pack"
   },
   "fields": {
-    "name": "祭司套组"
+    "name": "祭司套组",
+    "description": "祭司套组：供神职者出行与仪礼使用的装备。"
   }
 }

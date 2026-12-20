@@ -6,6 +6,7 @@
     "id": "two_weapon_fighting"
   },
   "fields": {
-    "name": "Two-Weapon Fighting"
+    "name": "Two-Weapon Fighting",
+    "summary": "When you make the extra attack with a weapon that has the Light property, you can add your ability modifier to that attack's damage if you aren't already adding it."
   }
 }

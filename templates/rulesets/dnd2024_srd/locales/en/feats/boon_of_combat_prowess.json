@@ -6,6 +6,7 @@
     "id": "boon_of_combat_prowess"
   },
   "fields": {
-    "name": "Boon of Combat Prowess"
+    "name": "Boon of Combat Prowess",
+    "summary": "Increase one ability score by 1, to a maximum of 30. When an attack roll misses, you can turn it into a hit; usable again from the start of your next turn (not automated in this build)."
   }
 }

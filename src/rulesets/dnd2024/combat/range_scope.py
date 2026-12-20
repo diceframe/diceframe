@@ -31,7 +31,7 @@ from .apex import (
 from .environment import wall_cover_row
 from .spatial import (
     DEFAULT_CELL_SIZE_FT, SpatialError, anchor_point, distance_between,
-    distance_ft, is_grid, position_of,
+    distance_ft, is_grid, position_of, teleport_target_cell,
 )
 from .spell_shapes import ZoneKind, shape_of
 
@@ -201,6 +201,37 @@ def _turned_area_cells(
     return [f"{x},{y}" for x, y in sorted(keys)]
 
 
+def _teleport_cells(
+    combat: Mapping[str, Any], actor_id: str, base_ft: int, *, space_id: str = "",
+) -> list[str]:
+    """Every board cell the teleport may land on, by the validation predicate.
+
+    Each cell is judged by ``spatial.teleport_target_cell`` itself (occupied
+    cells allowed: a declaration may settle a blocked landing), so the preview
+    cannot disagree with the cast about range, the caster's own cell, or the
+    board.  Occupancy conflicts are the server's call at cast time.
+    """
+
+    if not is_grid(combat):
+        return []
+    board = combat.get("board") or {}
+    if not isinstance(board, Mapping) or "width" not in board or "height" not in board:
+        return []
+    cells: list[str] = []
+    for x in range(int(board["width"])):
+        for y in range(int(board["height"])):
+            try:
+                teleport_target_cell(
+                    combat, actor_id, {"target_cell": {"x": x, "y": y}},
+                    range_ft=base_ft, start_actor_id=space_id or None,
+                    allow_occupied=True,
+                )
+            except SpatialError:
+                continue
+            cells.append(f"{x},{y}")
+    return cells
+
+
 def _spell_target_scope(
     combat: Mapping[str, Any], actor_id: str, action: Mapping[str, Any],
     *, space_id: str = "",
@@ -322,10 +353,14 @@ def action_range_scope(
             raise ValueError("cast_spell action has no mode")
         try:
             # Same classification ``view`` projects from (settled zone = area).
-            settled = shape_of(action).zone is ZoneKind.SETTLED
+            shape = shape_of(action)
         except KeyError as error:
             raise ValueError("cast_spell action has an unknown mode") from error
-        if settled:
+        if shape.cell_target:
+            base = _area_base_range(action)
+            cells = _teleport_cells(combat, actor_id, base, space_id=space_id)
+            return _cell_result(cells, base)
+        if shape.zone is ZoneKind.SETTLED:
             base = _area_base_range(action)
             anchor = space_id or actor_id
             cells = (

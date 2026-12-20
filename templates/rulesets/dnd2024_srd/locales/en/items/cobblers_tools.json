@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cobblers_tools"
+  },
+  "fields": {
+    "name": "Cobbler's Tools",
+    "description": "Cobbler's Tools: tools for making and mending footwear."
+  }
+}

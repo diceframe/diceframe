@@ -305,4 +305,33 @@ describe('GridBoard', () => {
     expect(wrapper.emitted('pickCell')).toEqual([[{ x: 9, y: 9 }, false]])
     wrapper.unmount()
   })
+
+  it('draws the teleport picker and only the chosen teleport marks when asked', async () => {
+    const wrapper = mountBoard({
+      teleportCells: {
+        caster: { x: 6, y: 5 },
+        companions: [
+          { actorId: 'player:ally', cell: { x: 7, y: 5 } },
+          { actorId: 'player:bard', cell: null },
+        ],
+      },
+    })
+
+    expect(wrapper.find('.grid-cell-layer-teleport').exists()).toBe(true)
+    expect(wrapper.findAll('[data-teleport-pick-cell]')).toHaveLength(100)
+    await wrapper.get('[data-teleport-pick-cell="3,2"]').trigger('click')
+    expect(wrapper.emitted('pickCell')).toEqual([[{ x: 3, y: 2 }, false]])
+
+    expect(wrapper.get('[data-teleport-cell="caster"]').attributes('x')).toBe(String(6 * 40 + 3))
+    expect(wrapper.get('[data-teleport-cell="player:ally"]').attributes('x')).toBe(String(7 * 40 + 3))
+    // A companion without a chosen cell gets no mark yet.
+    expect(wrapper.find('[data-teleport-cell="player:bard"]').exists()).toBe(false)
+    expect(wrapper.get('.grid-teleport-marks').attributes('pointer-events')).toBe('none')
+    wrapper.unmount()
+
+    const plain = mountBoard()
+    expect(plain.find('[data-teleport-pick-cell]').exists()).toBe(false)
+    expect(plain.find('[data-teleport-cell]').exists()).toBe(false)
+    plain.unmount()
+  })
 })

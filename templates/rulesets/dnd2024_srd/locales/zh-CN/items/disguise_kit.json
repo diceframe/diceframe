@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "disguise_kit"
+  },
+  "fields": {
+    "name": "易容工具",
+    "description": "易容工具：用于伪装外貌、化妆与制作简单伪装的用具。"
+  }
+}

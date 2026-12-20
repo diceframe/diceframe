@@ -6,6 +6,7 @@
     "id": "weapon_plus_1"
   },
   "fields": {
-    "name": "{base} +1"
+    "name": "{base} +1",
+    "description": "武器附魔 +1：为一件武器附加 +1 攻击检定与伤害检定加值（仅对该武器生效）；无需同调。"
   }
 }

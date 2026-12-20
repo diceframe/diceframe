@@ -7,6 +7,29 @@
   },
   "fields": {
     "name": "Soldier",
-    "summary": "Military training taught you Athletics, Intimidation, and how to hold your ground."
+    "summary": "Military training taught you Athletics, Intimidation, and how to hold your ground.",
+    "persona_suggestions": {
+      "personality": [
+        "Drifts toward a wall when standing in a room.",
+        "Easy to feed and hard to ruffle.",
+        "Speaks plainly and keeps their word.",
+        "Steps in front of others without thinking."
+      ],
+      "ideals": [
+        "You do not leave the people beside you behind.",
+        "Discipline saved lives, and left scars.",
+        "You fight so your family will not have to."
+      ],
+      "bonds": [
+        "My old captain still writes a short letter now and then.",
+        "I promised a fallen comrade I would see their hometown.",
+        "I still carry the patched-up old banner."
+      ],
+      "flaws": [
+        "Startles badly at sudden noises.",
+        "Hates asking for help and insists on carrying everything.",
+        "Short on patience for people who have never served."
+      ]
+    }
   }
 }

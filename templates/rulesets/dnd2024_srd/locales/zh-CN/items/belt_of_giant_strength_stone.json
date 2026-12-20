@@ -6,6 +6,7 @@
     "id": "belt_of_giant_strength_stone"
   },
   "fields": {
-    "name": "巨人力量腰带（石巨人）"
+    "name": "巨人力量腰带（石巨人）",
+    "description": "巨人力量腰带（石巨人）：佩戴时力量值变为 23（若原本已不低于 23 则无效）；需同调。"
   }
 }

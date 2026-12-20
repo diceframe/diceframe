@@ -6,6 +6,7 @@
     "id": "halberd"
   },
   "fields": {
-    "name": "Halberd"
+    "name": "Halberd",
+    "description": "Halberd: a martial melee weapon dealing 1d10 slashing damage; Two-Handed and Heavy, with a 10-foot reach."
   }
 }

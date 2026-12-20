@@ -6,6 +6,7 @@
     "id": "morningstar"
   },
   "fields": {
-    "name": "晨星锤"
+    "name": "晨星锤",
+    "description": "晨星锤：军用近战武器，伤害 1d8 穿刺。"
   }
 }

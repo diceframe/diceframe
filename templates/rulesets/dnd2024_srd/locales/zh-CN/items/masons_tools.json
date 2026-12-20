@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "masons_tools"
+  },
+  "fields": {
+    "name": "石匠工具",
+    "description": "石匠工具：用于切割与修整石料的锤、凿等器具。"
+  }
+}

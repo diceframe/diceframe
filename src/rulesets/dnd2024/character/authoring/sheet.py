@@ -9,6 +9,7 @@ from typing import Any
 from src.localization.messages import t
 from src.rulesets.bundle import LOCALE_FIELDS, LoadedRulesetBundle
 
+from ..item_descriptions import item_description
 from ..primitives import ABILITY_IDS, humanize_id, ref_id
 from ...features.resolver import Dnd2024ClassFeatureResolver
 from ...narrative_profile import FIELD_LIMITS
@@ -116,6 +117,18 @@ def _subclass_label(bundle: LoadedRulesetBundle, subclass_ref: Any) -> str:
     return humanize_id(subclass_id)
 
 
+def _subclass_summary(bundle: LoadedRulesetBundle, subclass_ref: Any) -> str | None:
+    raw = str(subclass_ref or "")
+    catalog = bundle.get("subclass_catalog", "srd_subclasses") or {}
+    raw_summaries = catalog.get("summaries") if isinstance(catalog, dict) else None
+    summaries: dict[str, Any] = raw_summaries if isinstance(raw_summaries, dict) else {}
+    subclass_id = ref_id(raw, "subclass") or raw.split(":", 1)[-1]
+    summary = summaries.get(subclass_id)
+    if isinstance(summary, str) and summary.strip():
+        return summary.strip()
+    return None
+
+
 def _identity_section(
     canonical: dict[str, Any], bundle: LoadedRulesetBundle, locale: str,
 ) -> SheetSection:
@@ -168,6 +181,7 @@ def _identity_section(
             label=_text("entry.subclass", locale),
             value=_subclass_label(bundle, subclass_ref),
             source_ref=subclass_ref,
+            detail=_subclass_summary(bundle, subclass_ref),
         ))
     return _section(SheetSectionKind.IDENTITY, entries, [], locale)
 
@@ -342,6 +356,7 @@ def _equipment_section(
             label=_entity_name(bundle, "item", f"item:{item_id}"),
             value=str(quantities[item_id]),
             source_ref=f"item:{item_id}",
+            detail=item_description(bundle, f"item:{item_id}"),
         ))
     return _section(SheetSectionKind.EQUIPMENT, entries, [], locale)
 

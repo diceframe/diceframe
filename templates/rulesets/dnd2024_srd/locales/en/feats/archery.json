@@ -6,6 +6,7 @@
     "id": "archery"
   },
   "fields": {
-    "name": "Archery"
+    "name": "Archery",
+    "summary": "You gain a +2 bonus to attack rolls you make with Ranged weapons."
   }
 }

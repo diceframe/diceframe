@@ -372,11 +372,43 @@ def record_death_save_failures(
     return "recorded"
 
 
+def _character_hp(character_sheet: dict) -> int | float | None:
+    """Canonical HP first, then the legacy display copy; None when absent."""
+    canonical = character_sheet.get("ruleset_character")
+    if isinstance(canonical, dict):
+        resources = canonical.get("resources")
+        if isinstance(resources, dict) and "hp" in resources:
+            hp = resources.get("hp")
+            if isinstance(hp, dict):
+                hp = hp.get("current")
+            if isinstance(hp, (int, float)) and not isinstance(hp, bool):
+                return hp
+    resources = character_sheet.get("resources")
+    if isinstance(resources, dict):
+        hp = resources.get("hp")
+        if isinstance(hp, dict):
+            hp = hp.get("current")
+        if isinstance(hp, (int, float)) and not isinstance(hp, bool):
+            return hp
+    hp = character_sheet.get("hp")
+    if isinstance(hp, (int, float)) and not isinstance(hp, bool):
+        return hp
+    return None
+
+
 def is_conscious(character_sheet: dict) -> bool:
-    """角色是否能行动：未死亡且未昏迷（稳定者仍昏迷，不能行动）。"""
-    return not character_sheet.get("deceased") and str(
-        character_sheet.get("status") or ""
-    ) not in {"downed", "stable"}
+    """角色是否能行动：未死亡、未昏迷（稳定者仍昏迷），且 HP 大于 0。
+
+    显示层的 ``deceased`` / ``status`` 与 HP（优先 canonical
+    ``ruleset_character.resources.hp``，其次旧显示副本）任一表明失能即视为
+    不能行动：旧存档或写回顺序曾让 ``status`` 停在 ``active`` 而 HP 已是 0。
+    """
+    if character_sheet.get("deceased"):
+        return False
+    if str(character_sheet.get("status") or "") in {"downed", "stable"}:
+        return False
+    hp = _character_hp(character_sheet)
+    return hp is None or hp > 0
 
 
 def apply_death_save(character_sheet: dict, roll_value: int, round_number: int | None = None) -> str:

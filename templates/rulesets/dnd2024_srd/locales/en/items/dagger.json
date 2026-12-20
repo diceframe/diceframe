@@ -6,6 +6,7 @@
     "id": "dagger"
   },
   "fields": {
-    "name": "Dagger"
+    "name": "Dagger",
+    "description": "Dagger: a simple melee weapon dealing 1d4 piercing damage; Finesse and Light, and it can be thrown (20/60 feet)."
   }
 }

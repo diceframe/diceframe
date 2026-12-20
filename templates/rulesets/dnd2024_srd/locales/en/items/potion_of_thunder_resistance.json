@@ -6,6 +6,7 @@
     "id": "potion_of_thunder_resistance"
   },
   "fields": {
-    "name": "Potion of Thunder Resistance"
+    "name": "Potion of Thunder Resistance",
+    "description": "Potion of Thunder Resistance: drink as a Bonus Action to gain Resistance to thunder damage for 1 hour."
   }
 }

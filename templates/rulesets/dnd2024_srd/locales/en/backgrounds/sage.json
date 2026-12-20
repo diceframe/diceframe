@@ -7,6 +7,29 @@
   },
   "fields": {
     "name": "Sage",
-    "summary": "Years spent studying books and mysteries trained you in Arcana and History."
+    "summary": "Years spent studying books and mysteries trained you in Arcana and History.",
+    "persona_suggestions": {
+      "personality": [
+        "Keeps a question close until it is answered.",
+        "Reaches for a citation before realizing no one else read it.",
+        "Quiet and curious, until a favored topic comes up.",
+        "Carries a half-spent pen and loose pages everywhere."
+      ],
+      "ideals": [
+        "Knowledge should be shared, not shelved.",
+        "Truth is worth paying for.",
+        "I only really learned a thing once I taught it."
+      ],
+      "bonds": [
+        "My old master's manuscript is still missing its last pages.",
+        "The library that took me in was the only place I fit.",
+        "I once corrected a scholar who is still looking for me."
+      ],
+      "flaws": [
+        "Sometimes sounds like they have done what they only read about.",
+        "Has little patience for flatly illogical claims.",
+        "Too ready to trust whatever is written down."
+      ]
+    }
   }
 }

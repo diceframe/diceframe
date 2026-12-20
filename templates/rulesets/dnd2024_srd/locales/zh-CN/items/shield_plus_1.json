@@ -6,6 +6,7 @@
     "id": "shield_plus_1"
   },
   "fields": {
-    "name": "盾牌 +1"
+    "name": "盾牌 +1",
+    "description": "盾牌 +1：魔法盾牌，持用时 AC +3；无需同调。"
   }
 }

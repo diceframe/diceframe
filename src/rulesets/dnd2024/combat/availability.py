@@ -40,6 +40,7 @@ from .primitives import (
     action_available_in_form,
     actor_kind as _actor_kind,
     actor_side as _actor_side,
+    auto_escape_for,
     canonical as _canonical,
     condition_escapes,
     player_actor as _player_actor,
@@ -48,15 +49,17 @@ from .primitives import (
 from .validation_move_grant import move_grant_distance
 from .targeting import (
     AreaCandidate,
-    area_candidates,
+    area_placements_for_effect,
     area_sides,
     placement_fields,
     ranked_area_candidates,
+    safe_area_candidates,
     spell_slot_for,
     takes_chosen_targets,
 )
 from .area_settlement import anchored_on_target
 from .range_scope import attach_range_scopes
+from .teleport_projection import attach_teleport_rows
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
@@ -708,15 +711,27 @@ class CombatAvailabilityMixin:
         # 挣脱与起身都是"从状态里长出来的动作"：面板不该自己推断能不能用、
         # 需要多少成本，所以两条入口都由注册表 + 实例现算。
         for escape in condition_escapes(self.catalog.conditions, actor["conditions"]):
-            actions.append({
+            action = {
                 "type": "escape", "label": "Escape", "actor_id": current,
                 "expected_version": version,
                 "condition": escape["condition"],
-                "escape_dc": escape["escape_dc"],
                 "checks": escape["checks"],
                 "cost": escape["cost"],
                 "available": int(economy.get(escape["cost"], 0) or 0) > 0,
-            })
+            }
+            if escape["escape_dc"] is not None:
+                action["escape_dc"] = escape["escape_dc"]
+            grant = auto_escape_for(
+                self.catalog.conditions, actor["conditions"],
+                escape["condition"], actor["conditions"].get(escape["condition"]),
+            )
+            if grant is not None:
+                action.update({
+                    "cost": "movement", "movement_cost": grant["movement_ft"],
+                    "auto_escape": grant["condition"],
+                    "available": int(economy.get("movement", 0) or 0) >= grant["movement_ft"],
+                })
+            actions.append(action)
         stand_up = stand_up_declaration(self.catalog.conditions, actor["conditions"])
         if stand_up is not None:
             effective_speed = economy.get("speed")
@@ -747,7 +762,15 @@ class CombatAvailabilityMixin:
             actions.append({
                 "type": "combat.end", "label": "End combat", "expected_version": version,
             })
-        return [*communication, *attach_range_scopes(combat, actor, actions, self.catalog.spell_effects)]
+        scoped = attach_range_scopes(combat, actor, actions, self.catalog.spell_effects)
+        return [
+            *communication,
+            *attach_teleport_rows(
+                combat, actor, scoped, self.catalog.spell_effects,
+                roster=[str(t["actor_id"]) for t in self._all_targets(instance, combat)],
+                view_of=lambda target_id: self._actor_view(instance, combat, target_id),
+            ),
+        ]
 
     def _hunters_mark_state(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -1284,8 +1307,8 @@ class CombatAvailabilityMixin:
 
         与 companion 共用同一条 ``_allied_automatic_intent`` 阶梯；唯一真实差异是
         0 HP 的处理：companion 不做死亡豁免，玩家角色必须做，否则战斗会卡在这个
-        席位上。候选意图先过一次真实校验，不合法就退回合法的 ``end_turn``，保证
-        托管席位的回合一定会结束。
+        席位上。阶梯逐档过真实校验，某档不合法就继续下一档，保证托管席位的回合
+        一定会结束，而不是一档失败就整回合挂机。
         """
         actor = self._actor_view(instance, combat, base["actor_id"])
         conditions = actor["conditions"]
@@ -1297,26 +1320,29 @@ class CombatAvailabilityMixin:
                 "intent_id": f"{base['intent_id']}:death_save",
                 "type": "death_save",
             }
-        candidate = self._allied_automatic_intent(instance, combat, base)
-        if candidate.get("type") == "end_turn":
-            return candidate
-        try:
-            self._validate(instance, candidate)
-        except CombatIntentError:
-            # 阶梯给出的候选在当前状态下不合法（例如只剩 bonus action 才能治疗）：
-            # 不抛出、不空转，退回合法 end_turn，让回合继续推进。
-            return {**base, "intent_id": f"{base['intent_id']}:end", "type": "end_turn"}
-        return candidate
+        return self._allied_automatic_intent(instance, combat, base, validated=True)
 
     def _allied_automatic_intent(
         self, instance: Any, combat: dict[str, Any], base: dict[str, Any],
+        *, validated: bool = False,
     ) -> dict[str, Any]:
         """AI 己方角色（companion 与 AI 托管 PC）第一阶段确定性自动行动。
 
-        优先级：治疗濒危己方 → 安全的区域施法（`_automatic_area_spell`）→ 攻击最近
-        敌对目标 → 向目标移动 → Dodge → End Turn。只看这个 actor 自己的角色卡
-        （装备/法术/HP/速度），intent 仍走 validate/resolve/apply 同一权威链。
+        优先级：治疗濒危己方 → 安全的区域施法（`_automatic_area_spell`）→ 普通
+        射程内的武器攻击 → 单体攻击法术 → 远射程武器攻击 → 向目标移动 → Dodge
+        → End Turn。只看这个 actor 自己的角色卡（装备/法术/HP/速度），intent 仍走
+        validate/resolve/apply 同一权威链。``validated`` 时逐档过真校验，失败换
+        下一档；companion 保持原调用方式。
         """
+        def usable(candidate: dict[str, Any]) -> dict[str, Any] | None:
+            if not validated:
+                return candidate
+            try:
+                self._validate(instance, candidate)
+            except CombatIntentError:
+                return None
+            return candidate
+
         actor_id = base["actor_id"]
         actor = self._actor_view(instance, combat, actor_id)
         economy = combat.get("economy") or {}
@@ -1335,17 +1361,26 @@ class CombatAvailabilityMixin:
                 if int(target.get("max_hp", 0) or 0) > 0
                 and 0 < int(target.get("hp", 0) or 0) / int(target["max_hp"]) <= 0.4
             ]
-            candidates = downed or wounded
-            healing = sorted(self._companion_healing_options(actor))
-            if candidates and healing:
-                spell_ref, slot_level = healing[0]
-                return {
-                    **base,
-                    "intent_id": f"{base['intent_id']}:cast",
-                    "type": "cast_spell", "spell_ref": spell_ref,
-                    "slot_level": slot_level,
-                    "target_ids": [str(candidates[0]["actor_id"])],
-                }
+            candidates = sorted(
+                downed or wounded,
+                key=lambda target: (
+                    self._distance(combat, actor_id, str(target["actor_id"])),
+                    str(target["actor_id"]),
+                ),
+            )
+            for spell_ref, slot_level in sorted(self._companion_healing_options(actor)):
+                effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+                reach = int((effect or {}).get("range") or 0)
+                for target in candidates:
+                    if self._distance(combat, actor_id, str(target["actor_id"])) > reach:
+                        continue
+                    if (chosen := usable({
+                        **base, "intent_id": f"{base['intent_id']}:cast",
+                        "type": "cast_spell", "spell_ref": spell_ref,
+                        "slot_level": slot_level,
+                        "target_ids": [str(target["actor_id"])],
+                    })) is not None:
+                        return chosen
             # 治疗之后、武器之前：一次安全的区域施法通常比一次武器攻击值得。
             area_cast = self._automatic_area_spell(instance, combat, base, actor)
             if area_cast is not None:
@@ -1373,14 +1408,23 @@ class CombatAvailabilityMixin:
                     not weapon.get("pact_weapon"),
                     str(weapon.get("weapon_ref") or weapon.get("id") or ""),
                 ))
-                if weapons:
-                    return {
-                        **base,
-                        "intent_id": f"{base['intent_id']}:attack",
-                        "type": "attack",
+                if weapons and distance <= int(weapons[0].get("range", 5) or 5):
+                    if (chosen := usable({
+                        **base, "intent_id": f"{base['intent_id']}:attack", "type": "attack",
                         "target_id": str(target["actor_id"]),
                         "weapon_ref": str(weapons[0].get("weapon_ref") or ""),
-                    }
+                    })) is not None:
+                        return chosen
+                attack_cast = self._automatic_attack_spell(instance, combat, base, actor, targets)
+                if attack_cast is not None:
+                    return attack_cast
+                if weapons:
+                    if (chosen := usable({
+                        **base, "intent_id": f"{base['intent_id']}:attack", "type": "attack",
+                        "target_id": str(target["actor_id"]),
+                        "weapon_ref": str(weapons[0].get("weapon_ref") or ""),
+                    })) is not None:
+                        return chosen
                 movement = int(economy.get("movement", 0) or 0)
                 if movement > 0:
                     target_id = str(target["actor_id"])
@@ -1401,12 +1445,11 @@ class CombatAvailabilityMixin:
                             diagonal_taken=int(economy.get("diagonal_steps", 0) or 0),
                         )
                         if cell is not None:
-                            return {
-                                **base,
-                                "intent_id": f"{base['intent_id']}:move",
-                                "type": "move",
-                                "target_cell": cell,
-                            }
+                            if (chosen := usable({
+                                **base, "intent_id": f"{base['intent_id']}:move",
+                                "type": "move", "target_cell": cell,
+                            })) is not None:
+                                return chosen
                     else:
                         actor_position = self._position(combat, actor_id)
                         target_position = self._position(combat, target_id)
@@ -1417,13 +1460,51 @@ class CombatAvailabilityMixin:
                                 distance_to_move
                                 if target_position > actor_position else -distance_to_move
                             )
-                            return {
-                                **base,
-                                "intent_id": f"{base['intent_id']}:move",
+                            if (chosen := usable({
+                                **base, "intent_id": f"{base['intent_id']}:move",
                                 "type": "move", "distance": signed,
-                            }
-            return {**base, "intent_id": f"{base['intent_id']}:dodge", "type": "dodge"}
+                            })) is not None:
+                                return chosen
+            if (chosen := usable({**base, "intent_id": f"{base['intent_id']}:dodge", "type": "dodge"})) is not None:
+                return chosen
         return {**base, "intent_id": f"{base['intent_id']}:end", "type": "end_turn"}
+
+    def _automatic_attack_spell(
+        self, instance: Any, combat: dict[str, Any], base: dict[str, Any],
+        actor: dict[str, Any], targets: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """一发单体攻击法术/戏法：武器够不着正常射程时的替代档。
+
+        候选、射程改写、可用槽位与动作经济全部复用 `_available_spells` 投影，
+        这里只挑敌对目标并按真实校验试到第一个合法组合，不另写伤害评分。
+        """
+        actor_id = str(base["actor_id"])
+        economy = combat.get("economy") or {}
+        rows = [row for row in self._available_spells(instance, actor, economy)
+                if str(row.get("mode") or "") in {"spell_attack", "saving_throw", "automatic_damage"}]
+        rows.sort(key=lambda row: (int(row.get("level") or 0), str(row.get("spell_ref") or "")))
+        for row in rows:
+            reach = int(row.get("range") or 0)
+            pool = [target for target in targets
+                    if self._distance(combat, actor_id, str(target["actor_id"])) <= reach]
+            slots = sorted(int(level) for level in row.get("available_slot_levels") or [])
+            if not pool or not slots:
+                continue
+            count = max(1, int(row.get("target_count") or 1))
+            cast = {
+                **base,
+                "intent_id": f"{base['intent_id']}:cast",
+                "type": "cast_spell",
+                "spell_ref": str(row["spell_ref"]),
+                "slot_level": slots[0],
+                "target_ids": [str(target["actor_id"]) for target in pool[:count]],
+            }
+            try:
+                self._validate(instance, cast)
+            except CombatIntentError:
+                continue
+            return cast
+        return None
 
     def _companion_healing_options(self, actor: dict[str, Any]) -> list[tuple[str, int]]:
         """companion 当前可用的确定性治疗法术（spell_ref, slot_level）。"""
@@ -1526,71 +1607,24 @@ class CombatAvailabilityMixin:
         self, combat: dict[str, Any], actor_id: str, effect: Mapping[str, Any],
         hostiles: list[str], allies: list[str],
     ) -> list[AreaCandidate]:
-        area = {
-            "shape": str(effect.get("shape") or "sphere"),
-            "size_ft": int(effect.get("size_ft") or 0),
-            "length_ft": int(effect.get("length_ft") or 0),
-            "width_ft": int(effect.get("width_ft") or 0),
-            "origin_mode": str(effect.get("origin_mode") or "center"),
-            # 结算规则得跟着走：会转的形状能不能把施法者从"友军"里去掉，问的
-            # 正是它们（`spares_caster`）。只传几何的话，答案永远是"不能"。
-            "settlements": effect.get("settlements") or (),
-        }
-        try:
-            candidates = area_candidates(
-                combat, area, hostiles=hostiles, allies=allies, caster_id=actor_id,
-            )
-        except spatial.SpatialError:
-            # 战斗里有人没有格位（换图、刚入场、数据缺口）：这是"这局没法判"，
-            # 不是"可以照放"。返回空 = 这一档跳过，绝不让它冒成异常——那个异常
-            # 会从 `next_automatic_intent` 一路穿出去，把整轮自动化打断。
-            logger.warning("area candidates skipped: no usable grid position", exc_info=True)
-            return []
-        return [candidate for candidate in candidates if candidate.safe]
+        return safe_area_candidates(combat, actor_id, effect, hostiles, allies)
 
     def area_placements(
         self, instance: Any, actor_id: str, spell_ref: str,
     ) -> list[dict[str, Any]] | None:
-        """这个施法者为这个法术可以安全落下的点；`None` 表示它不走落点这条。
-
-        三种返回值的语义必须分清，调用方靠它决定"还能不能退回按目标施法"：
-
-        - `None`：这个法术没有落点自由度（非区域、`subject: chosen`、`origin_mode:
-          self` 的球，或不是棋盘）。调用方照旧按目标枚举。
-        - `[]`：需要落点或朝向，但当前**没有**可以用的安全选项——可能因为圈里有
-          友军，也可能因为敌对不足 `hostiles ≥ 2` 而这一档根本不值得（§8.3）。两种
-          都不能退回按目标施法：目标会回落到锚点，圈照样罩住友军，等于绕过这里的
-          安全判定。
-        - 非空：只在这些选项里挑，与确定性阶梯共用 `_safe_area_candidates`。谁也罩
-          不住的点不在里面——那是一次合法但没有意义的施放，摆进选项只会占名额。
-          不转的形状给 `area_origin`；锥与线给 `direction_deg` 加 `area_origin`
-          （顶点是它们真正的自由度，S0-GEO6）；贴面立方只给 `direction_deg`，
-          因为它的顶点是"从哪个面张开"，写一个落点会被校验层拒绝。
-        """
+        """Safe grid placements for an area spell; ``None`` if non-placeable."""
 
         combat = self.read_state(instance)["combat"]
         effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
-        if (
-            not isinstance(effect, Mapping)
-            or str(effect.get("mode") or "") != "area"
-            or takes_chosen_targets(effect)
-            or not (anchored_on_target(effect) or apex.needs_direction(effect))
-            or not spatial.is_grid(combat)
-        ):
+        if not isinstance(effect, Mapping) or str(effect.get("mode") or "") != "area":
             return None
-        hostiles, allies = area_sides(
+        return area_placements_for_effect(
+            combat,
+            actor_id,
+            effect,
             self._all_targets(instance, combat),
-            _actor_side(str(_actor_kind(actor_id)[0])), actor_id,
+            _actor_side(str(_actor_kind(actor_id)[0])),
         )
-        if len(hostiles) < 2:
-            return []
-        return [
-            placement_fields(candidate, effect)
-            for candidate in self._safe_area_candidates(
-                combat, actor_id, effect, hostiles, allies,
-            )
-            if candidate.hostile_hits
-        ]
 
     def _land_feature_actions(
         self, instance: Any, combat: dict[str, Any], actor_id: str,

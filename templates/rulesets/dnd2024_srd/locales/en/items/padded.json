@@ -6,6 +6,7 @@
     "id": "padded"
   },
   "fields": {
-    "name": "Padded Armor"
+    "name": "Padded Armor",
+    "description": "Padded Armor: light armor with AC 11 plus your Dexterity modifier; imposes Disadvantage on Stealth checks."
   }
 }

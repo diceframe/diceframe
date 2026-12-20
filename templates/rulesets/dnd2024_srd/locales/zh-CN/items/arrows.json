@@ -6,6 +6,7 @@
     "id": "arrows"
   },
   "fields": {
-    "name": "箭矢"
+    "name": "箭矢",
+    "description": "箭矢：供弓类远程武器使用的弹药。"
   }
 }

@@ -125,6 +125,33 @@ export interface CharacterSheet {
   class_features?: CharacterClassFeature[]
   /** Ruleset-projected class resources (current / maximum), server authority. */
   class_resources?: CharacterClassResource[]
+  /**
+   * Ruleset-projected permanent corrections (studied manuals/tomes): each row
+   * keeps the item it came from and the before/after it produced. The ability
+   * numbers themselves live in the canonical sheet, not here.
+   */
+  permanent_modifiers?: CharacterPermanentModifier[]
+  [key: string]: unknown
+}
+
+export interface CharacterPermanentModifierEffect {
+  op: string
+  ability: string
+  ability_name: string
+  bonus: number
+  maximum: number
+  before?: number
+  after?: number
+  [key: string]: unknown
+}
+
+export interface CharacterPermanentModifier {
+  id: string
+  kind: string
+  source_ref: string
+  name: string
+  effects: CharacterPermanentModifierEffect[]
+  applied_revision?: number
   [key: string]: unknown
 }
 
@@ -1764,6 +1791,12 @@ export interface RulesetCombatSpell extends JsonObject {
   lucky_advantage_available?: boolean
   /** The server exposes this only when Overchannel can legally maximize this casting. */
   overchannel_available?: boolean
+  /** S0-MV S3 teleport declaration: passengers this cast may carry and how far they land. */
+  companions?: { max: number; within_ft: number; arrival_ft: number }
+  /** S0-MV S3 teleport declaration: what happens to every traveller on a blocked landing. */
+  failed_arrival?: { damage: string; damage_type: string }
+  /** Server-projected ids that may ride along right now (same predicates as validation). */
+  teleport_companions?: string[]
 }
 
 export interface RulesetCombatReactionFeature extends JsonObject {

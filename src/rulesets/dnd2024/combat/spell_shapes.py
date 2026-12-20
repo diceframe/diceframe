@@ -125,6 +125,10 @@ class ModeShape:
     side: Side = Side.ENEMY
     #: 区域事实是哪一种。只有 ``resolution is ZONE`` 的条目会有值。
     zone: ZoneKind | None = None
+    #: 这个 mode 的落点落在棋盘格上（与 ``zone`` 并列的第二种"格目标"）。
+    #: 不是 effect 键：不进 ``keys``/``required``、不进 normalized payload；
+    #: 消费者读它分派落点几何，不比较 mode 字符串。只有 ``teleport`` 为真。
+    cell_target: bool = False
 
 
 #: 15 个 mode 各能携带的键。
@@ -295,7 +299,14 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
     "teleport": ModeShape(
         resolution=Resolution.AUTOMATIC,
         side=Side.ALLY,
-        keys=frozenset({"mode", "range", "range_kind", "target_count", "target_scope"}),
+        cell_target=True,
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_count", "target_scope",
+            # S0-MV S3：传送可以带同行者（`companions`：上限、同行距离、落点
+            # 距离）与落点被占时的失败结算（`failed_arrival`：伤害与类型）。
+            # 两者都由 `teleport.teleport_plan` 读取，不按法术名分派。
+            "companions", "failed_arrival",
+        }),
         required=frozenset({"range"}),
     ),
     # 遮蔽区域：半径与遮蔽等级是这个区域事实的全部内容。

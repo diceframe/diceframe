@@ -6,6 +6,7 @@
     "id": "hide"
   },
   "fields": {
-    "name": "Hide Armor"
+    "name": "Hide Armor",
+    "description": "Hide Armor: medium armor with AC 12 plus your Dexterity modifier (maximum +2)."
   }
 }

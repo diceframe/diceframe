@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "woodcarvers_tools"
+  },
+  "fields": {
+    "name": "Woodcarver's Tools",
+    "description": "Woodcarver's Tools: knives and gouges for carving wood."
+  }
+}

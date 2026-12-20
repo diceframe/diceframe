@@ -6,6 +6,7 @@
     "id": "chain_shirt"
   },
   "fields": {
-    "name": "链甲衫"
+    "name": "链甲衫",
+    "description": "链甲衫：中型护甲，AC 13 + 敏捷调整值（上限 +2）。"
   }
 }

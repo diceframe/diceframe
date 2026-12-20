@@ -6,6 +6,7 @@
     "id": "boon_of_truesight"
   },
   "fields": {
-    "name": "Boon of Truesight"
+    "name": "Boon of Truesight",
+    "summary": "Increase one ability score by 1, to a maximum of 30. You gain Truesight with a range of 60 feet (not automated in this build)."
   }
 }

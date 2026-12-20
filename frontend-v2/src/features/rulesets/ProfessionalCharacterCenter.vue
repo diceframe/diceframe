@@ -5,6 +5,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import type {
   CharacterClassFeature,
   CharacterClassResource,
+  CharacterPermanentModifier,
   CharacterPortrait,
   CharacterSheet,
   JsonObject,
@@ -457,6 +458,10 @@ const classFeatures = computed<CharacterClassFeature[]>(() => (
 const classResourceRows = computed(() => (
   (Array.isArray(props.character.class_resources) ? props.character.class_resources : [])
     .filter(row => Number(row.maximum) > 0)
+))
+// 永久修正（研读手册/宝典）也是服务端投影：这里只渲染来源名与效果，不重算属性。
+const permanentModifiers = computed<CharacterPermanentModifier[]>(() => (
+  Array.isArray(props.character.permanent_modifiers) ? props.character.permanent_modifiers : []
 ))
 function featureValueText(feature: CharacterClassFeature): string {
   const values = (feature.values || {}) as Record<string, unknown>
@@ -973,6 +978,7 @@ async function completeRest(): Promise<void> {
         :skills="skillRows"
         :equipment-items="equipmentItems"
         :class-features="classFeatures"
+        :permanent-modifiers="permanentModifiers"
         :feature-value-text="featureValueText"
         :zh="zh"
       />

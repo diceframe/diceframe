@@ -457,6 +457,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "save_repeat_at": "upkeep",
         # S0-SP7：法术活着时还能再用一次的动作。归宿是 upkeep，与专注同层。
         "repeat": "upkeep",
+        # S0-MV S3：传送的同行者与失败落点由 teleport 项位置接住（v2 只画
+        # 传送距离，两条声明由结算层的 `teleport.teleport_plan` 读）。
+        "companions": "teleport", "failed_arrival": "teleport",
         # 自愈由伤害派生：它随一次伤害发生，所以归宿是 damage 项的位置。
         "heal_self_fraction": "damage",
         "duration_rounds": "lifetime",

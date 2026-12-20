@@ -641,6 +641,36 @@ def test_ai_hosted_pc_heals_a_downed_ally_with_its_own_spell() -> None:
     assert _sheet(instance, "gm")["resources"]["hp"] > 0
 
 
+def test_ai_hosted_pc_does_not_stall_when_heal_target_is_out_of_range() -> None:
+    _runtime, engine, instance = _setup(gm_preset="stalwart_guardian", ai_preset="kindly_bulwark")
+    gm_sheet = _sheet(instance, "gm")
+    gm_sheet["resources"]["hp"] = 0
+    gm_sheet.setdefault("conditions", {})["unconscious"] = {"source": "zero_hp"}
+    _start(engine, instance, rolls=[20, 1, 3])
+    ruleset_runtime.state(instance)["combat"]["positions"]["player:gm"] = 100
+    _set_turn(engine, instance, "player:ai1")
+
+    intent = engine.next_automatic_intent(instance)
+
+    assert intent is not None and intent["type"] != "end_turn"
+    assert engine.validate_intent(instance, intent) == {"ok": True}
+    assert not (intent["type"] == "cast_spell" and "player:gm" in intent.get("target_ids", []))
+
+
+def test_ai_hosted_pc_casts_attack_spell_instead_of_out_of_range_weapon() -> None:
+    _runtime, engine, instance = _setup(gm_preset="stalwart_guardian", ai_preset="curious_arcanist")
+    _start(engine, instance, rolls=[20, 1, 3], enemy_position=30)
+    _set_turn(engine, instance, "player:ai1")
+
+    intent = engine.next_automatic_intent(instance)
+
+    assert intent is not None and intent["type"] == "cast_spell"
+    assert intent["spell_ref"] == "spell:ray_of_frost"
+    assert intent["slot_level"] == 0
+    assert intent["target_ids"] == ["enemy:goblin-1"]
+    assert engine.validate_intent(instance, intent) == {"ok": True}
+
+
 # ---- 11. 决定是确定性的（无 LLM、无副作用）----------------------------------
 
 

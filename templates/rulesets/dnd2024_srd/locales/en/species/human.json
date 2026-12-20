@@ -7,6 +7,16 @@
   },
   "fields": {
     "name": "Human",
-    "summary": "Versatile and resourceful: gain Heroic Inspiration after a Long Rest, one skill, and one Origin feat."
+    "summary": "Versatile and resourceful: gain Heroic Inspiration after a Long Rest, one skill, and one Origin feat.",
+    "labels": {
+      "resourceful": "Resourceful",
+      "skillful": "Skillful",
+      "versatile": "Versatile"
+    },
+    "descriptions": {
+      "resourceful": "You gain Heroic Inspiration whenever you finish a Long Rest.",
+      "skillful": "You gain proficiency in one skill of your choice.",
+      "versatile": "You gain an Origin feat of your choice; Skilled is recommended."
+    }
   }
 }

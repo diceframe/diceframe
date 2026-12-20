@@ -8,6 +8,7 @@ from .contracts import (
     v2_encounter_instance_id,
 )
 from .timeline import is_public_story_milestone, public_timeline_projection
+from .combat_narration import combat_narrative_projection
 
 __all__ = [
     "EncounterAccess",
@@ -17,4 +18,5 @@ __all__ = [
     "v2_encounter_instance_id",
     "is_public_story_milestone",
     "public_timeline_projection",
+    "combat_narrative_projection",
 ]

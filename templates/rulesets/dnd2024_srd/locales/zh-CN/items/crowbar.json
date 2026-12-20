@@ -6,6 +6,7 @@
     "id": "crowbar"
   },
   "fields": {
-    "name": "撬棍"
+    "name": "撬棍",
+    "description": "撬棍：用于撬开箱盖、门扉或石板的铁制杠杆。"
   }
 }

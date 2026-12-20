@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "lyre"
+  },
+  "fields": {
+    "name": "Lyre",
+    "description": "Lyre: a small harp-like instrument played with the fingers."
+  }
+}

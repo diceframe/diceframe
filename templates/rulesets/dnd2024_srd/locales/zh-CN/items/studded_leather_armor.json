@@ -6,6 +6,7 @@
     "id": "studded_leather_armor"
   },
   "fields": {
-    "name": "镶钉皮甲"
+    "name": "镶钉皮甲",
+    "description": "镶钉皮甲：轻型护甲，AC 12 + 敏捷调整值。"
   }
 }
