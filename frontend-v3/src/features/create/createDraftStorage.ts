@@ -10,6 +10,7 @@ export interface CreateDraftData {
   step?: 1 | 2 | 3
   launchMode?: 'template' | 'custom' | 'adventure' | 'seed'
   selectedWorldId?: string
+  adventureWorldId?: string
   templateWorldName?: string
   templateWorldDesc?: string
   customWorldName?: string
@@ -288,10 +289,22 @@ export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<s
       payload.custom_world = true
       payload.world_name = input.adventureName || input.nameTrim
       if (!input.descTrim && input.adventureSummary) payload.description = input.adventureSummary
+      if (input.lorebookPolicy === 'custom' && input.bookBindings.length) payload.book_bindings = input.bookBindings
+      else if (input.lorebookPolicy === 'blank') payload.blank_lorebook = true
     } else {
       payload.world_id = input.recommendedWorldInstalled ? input.recommendedWorldId : input.selectedWorldId
-      payload.create_lorebook = false
-      if (input.lorebookPolicy === 'custom' && input.bookBindings.length) payload.book_bindings = input.bookBindings
+      if (input.lorebookPolicy === 'blank') {
+        payload.create_lorebook = true
+        payload.blank_lorebook = true
+      } else {
+        payload.create_lorebook = false
+        if (
+          (input.lorebookPolicy === 'custom' && input.bookBindings.length)
+          || (input.lorebookPolicy === 'world_default' && input.hasExcludedDefaultLore)
+        ) {
+          payload.book_bindings = input.bookBindings
+        }
+      }
     }
   } else if (input.launchMode === 'template' && input.selectedWorldId) {
     if (input.lorebookPolicy === 'blank') {
@@ -312,8 +325,18 @@ export function buildCreateGamePayload(input: BuildCreatePayloadInput): Record<s
     }
   } else if (input.launchMode === 'custom' && input.generatedWorldId) {
     payload.world_id = input.generatedWorldId
-    payload.create_lorebook = false
-    if (input.lorebookPolicy === 'custom' && input.bookBindings.length) payload.book_bindings = input.bookBindings
+    if (input.lorebookPolicy === 'blank') {
+      payload.create_lorebook = true
+      payload.blank_lorebook = true
+    } else {
+      payload.create_lorebook = false
+      if (
+        (input.lorebookPolicy === 'custom' && input.bookBindings.length)
+        || (input.lorebookPolicy === 'world_default' && input.hasExcludedDefaultLore)
+      ) {
+        payload.book_bindings = input.bookBindings
+      }
+    }
   } else {
     payload.world_id = `custom_${Date.now()}`
     payload.custom_world = true

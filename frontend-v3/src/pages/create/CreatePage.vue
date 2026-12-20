@@ -18,10 +18,11 @@ import { fileToBase64 } from '@/api/sceneImages'
 import type { CharacterCard, LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { launchTargetFromQuery, useAdventureSelection } from '@/features/create/adventureSelection'
 import { cardControlAt, cycleCardControl, defaultCardControl, removeCardControl, syncCardControls } from '@/features/create/cardControl'
-import { buildCanonicalBookBindings, buildCreateGamePayload, buildSeatPlayerPayload, canonicalHasCompatibleRule, cardHasCompatibleAuth, clearCreateWizardDraft, extractGeneratedWorldResult, hydrateSeatFromCard, loadCreateWizardDraft, saveCreateWizardDraft } from '@/features/create/createDraftStorage'
+import { buildCanonicalBookBindings, buildCreateGamePayload, buildSeatPlayerPayload, canonicalHasCompatibleRule, cardHasCompatibleAuth, clearCreateWizardDraft, extractGeneratedWorldResult, hydrateSeatFromCard } from '@/features/create/createDraftStorage'
 import { GAL_RULE_ID, galCreateIsConsistent, galLinkageForActiveRule } from '@/features/create/galMode'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
-import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
+import { applyGameDefaultsConfig, restoreCreateWizardDraftToRefs, useCreatePersistence } from '@/features/create/useCreatePersistence'
+import { finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleTitle } from '@/lib/ruleDisplay'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -51,6 +52,7 @@ const craftingWorld = ref(false)
 const craftingRule = ref(false)
 
 const selectedWorldId = ref('')
+const adventureWorldId = ref('')
 const templateWorldName = ref('')
 const templateWorldDesc = ref('')
 const customWorldName = ref('')
@@ -113,7 +115,7 @@ const adventureActive = computed(() => launchMode.value === 'adventure')
 
 const adventureSelection = useAdventureSelection({
   rule: selectedRuleId,
-  world: selectedWorldId,
+  world: adventureWorldId,
   language: gameLanguage,
   active: adventureActive,
   supported: supportsAdventurePackages,
@@ -158,8 +160,14 @@ const activeWorldDesc = computed({
   },
 })
 
+const activeWorldId = computed(() => {
+  if (launchMode.value === 'adventure') return adventureWorldId.value || (recommendedWorldInstalled.value ? recommendedWorldId.value : '')
+  if (launchMode.value === 'custom') return generatedWorldId.value
+  return selectedWorldId.value
+})
+const hasWorldDefaultLore = computed(() => Boolean(activeWorldId.value) && launchMode.value !== 'seed')
 const aiConfigured = computed(() => settingsStore.hasConfiguredProvider)
-const displayedLorebooks = computed(() => (launchMode.value === 'template' && lorebookPolicy.value === 'world_default' ? worldLorebooks.value : (allLorebooks.value.length ? allLorebooks.value : worldLorebooks.value)))
+const displayedLorebooks = computed(() => (hasWorldDefaultLore.value && lorebookPolicy.value === 'world_default' ? worldLorebooks.value : (allLorebooks.value.length ? allLorebooks.value : worldLorebooks.value)))
 const canAdvanceStep1 = computed(() => {
   if (launchMode.value === 'seed') return Boolean(seedCode.value.trim())
   if (!selectedRuleId.value) return false
@@ -203,9 +211,11 @@ function cardNeedsReview(seat: PartyDraft, disc: RuleBuilderDiscovery): boolean 
   return mismatch || (disc.supported && !cardHasCompatibleAuth(card, selectedRuleId.value))
 }
 
+const { discoverRuleBuilderCached, loadWorldLorebooksCached, invalidateWorldLorebooks, scheduleDraftSave } = useCreatePersistence()
+
 async function syncRuleBuilder() {
   if (!selectedRuleId.value) { ruleBuilder.value = { supported: false, quickPresets: [], genericChoices: null }; return }
-  ruleBuilder.value = await discoverRuleBuilder(selectedRuleId.value, gameLanguage.value)
+  ruleBuilder.value = await discoverRuleBuilderCached(selectedRuleId.value, gameLanguage.value)
   const validPresetIds = new Set(ruleBuilder.value.quickPresets.map(p => p.id))
   for (const seat of party.value) {
     if (seat.preset_id && !validPresetIds.has(seat.preset_id)) seat.preset_id = undefined
@@ -215,7 +225,12 @@ async function syncRuleBuilder() {
 
 async function loadWorldLorebooks(worldId: string) {
   if (!worldId) { worldLorebooks.value = []; return }
-  try { const res = await lorebookApi.books(worldId, false); worldLorebooks.value = res.books || res.lorebooks || [] } catch { worldLorebooks.value = [] }
+  try {
+    const list = await loadWorldLorebooksCached(worldId)
+    if (activeWorldId.value === worldId) worldLorebooks.value = list
+  } catch {
+    if (activeWorldId.value === worldId) worldLorebooks.value = []
+  }
 }
 
 async function loadAllLorebooks() {
@@ -225,13 +240,15 @@ async function loadAllLorebooks() {
 function switchLaunchMode(next: LaunchMode) {
   launchMode.value = next
   if (next === 'seed') { step.value = 1; return }
-  if (next === 'template') {
-    lorebookPolicy.value = selectedWorldId.value ? 'world_default' : 'blank'
-    if (selectedWorldId.value) void loadWorldLorebooks(selectedWorldId.value)
-  } else {
-    if (lorebookPolicy.value === 'world_default') lorebookPolicy.value = 'blank'
-    if (!allLorebooks.value.length) void loadAllLorebooks()
-  }
+  const targetWorldId = next === 'adventure'
+    ? (adventureWorldId.value || (recommendedWorldInstalled.value ? recommendedWorldId.value : ''))
+    : next === 'custom'
+      ? generatedWorldId.value
+      : selectedWorldId.value
+  lorebookPolicy.value = targetWorldId ? 'world_default' : 'blank'
+  excludedDefaultLorebookIds.value = []
+  if (targetWorldId) void loadWorldLorebooks(targetWorldId)
+  else if (!allLorebooks.value.length) void loadAllLorebooks()
 }
 
 function selectWorldTemplate(w: WorldSummary) {
@@ -248,11 +265,21 @@ function selectWorldTemplate(w: WorldSummary) {
 }
 
 async function handleSelectAdventure(key: string) {
+  adventureWorldId.value = ''
   await adventureSelection.selectAdventure(key, rules.value)
   const adv = selectedAdventure.value
   if (adv) {
     adventureWorldName.value = String(adv.title || adv.name || adv.adventure_id)
     adventureWorldDesc.value = String(adv.opening_prompt || adv.summary || adv.description || '')
+    const boundWorld = adventureWorldId.value || (recommendedWorldInstalled.value ? recommendedWorldId.value : '')
+    excludedDefaultLorebookIds.value = []
+    if (boundWorld) {
+      lorebookPolicy.value = 'world_default'
+      void loadWorldLorebooks(boundWorld)
+    } else {
+      lorebookPolicy.value = 'blank'
+      worldLorebooks.value = []
+    }
   }
 }
 
@@ -281,6 +308,11 @@ async function aiCraftWorld() {
     if (parsed.worldName) customWorldName.value = parsed.worldName
     if (parsed.combinedDesc) customWorldDesc.value = parsed.combinedDesc
     generatedWorldPreview.value = parsed.preview
+    invalidateWorldLorebooks(parsed.worldId)
+    if (parsed.worldId) {
+      lorebookPolicy.value = 'world_default'
+      void loadWorldLorebooks(parsed.worldId)
+    }
     void loadAllLorebooks()
     toast.success(t('aiGenerateWorld'))
   } catch (err) { toast.error(errorMessage(err)) } finally { craftingWorld.value = false }
@@ -432,7 +464,7 @@ async function createFromSeed() {
   if (!seedCode.value.trim()) return
   creatingFromSeed.value = true
   try {
-    const disc = selectedRuleId.value ? await discoverRuleBuilder(selectedRuleId.value, gameLanguage.value) : ruleBuilder.value
+    const disc = selectedRuleId.value ? await discoverRuleBuilderCached(selectedRuleId.value, gameLanguage.value) : ruleBuilder.value
     const playersPayload = await buildPlayersPayload(disc)
     if (!playersPayload) return
     const res = await gamesApi.createFromSeed({
@@ -464,7 +496,7 @@ async function createGame() {
       const pwProblem = roomPasswordProblem(roomPassword.value)
       if (pwProblem) { const [key, params] = roomPasswordProblemMessage(pwProblem); throw new Error(t(key, params)) }
     }
-    const disc = await discoverRuleBuilder(selectedRuleId.value, gameLanguage.value)
+    const disc = await discoverRuleBuilderCached(selectedRuleId.value, gameLanguage.value)
     const playersPayload = await buildPlayersPayload(disc)
     if (!playersPayload) return
     const selectedMapBackground = mapBackgroundFile.value ? await uploadMapBackground(mapBackgroundFile.value) : mapBackgroundSelection(mapBackgroundChoice.value)
@@ -476,7 +508,7 @@ async function createGame() {
       : selectedLorebookIds.value
     const payload = buildCreateGamePayload({
       launchMode: launchMode.value, effectivePlayMode, effectiveSolo, nameTrim, descTrim,
-      selectedRuleId: selectedRuleId.value, selectedWorldId: selectedWorldId.value, generatedWorldId: generatedWorldId.value,
+      selectedRuleId: selectedRuleId.value, selectedWorldId: activeWorldId.value, generatedWorldId: generatedWorldId.value,
       lorebookPolicy: lorebookPolicy.value, hasExcludedDefaultLore,
       bookBindings: buildCanonicalBookBindings(effectiveBookIds, allLorebooks.value, worldLorebooks.value),
       adventureBinding: adventureBindingPayload.value, moduleWorldApplies: moduleWorldApplies.value, moduleWorldId: moduleWorldId.value,
@@ -505,54 +537,20 @@ function goNextStep() {
 }
 
 function applyGameDefaultsFromSettings() {
-  const d = settingsStore.config.game_defaults
-  if (!d || typeof d !== 'object') return
-  if (d.narrative_perspective === 'auto' || d.narrative_perspective === 'immersive' || d.narrative_perspective === 'third_person') narrativePerspective.value = d.narrative_perspective
-  if (d.story_mode === 'prose' || d.story_mode === 'dialogue') storyMode.value = d.story_mode
-  if (d.gm_style_override && typeof d.gm_style_override === 'object') {
-    const ov = d.gm_style_override as Record<string, unknown>
-    gmStyleFollowWorld.value = false
-    if (typeof ov.tone === 'string') gmTone.value = ov.tone
-    if (typeof ov.verbosity === 'string' && ov.verbosity) gmVerbosity.value = ov.verbosity
-    if (typeof ov.pace === 'string' && ov.pace) gmPace.value = ov.pace
-    if (typeof ov.custom_instructions === 'string') gmCustomInstructions.value = ov.custom_instructions
-  } else if (d.gm_style_override === null) {
-    gmStyleFollowWorld.value = true
-  }
-  if (d.advancement_mode === 'milestone' || d.advancement_mode === 'xp') advancementMode.value = d.advancement_mode
-  if (d.advancement_authority === 'ai_gm' || d.advancement_authority === 'gm') advancementAuthority.value = d.advancement_authority
+  applyGameDefaultsConfig(settingsStore.config.game_defaults as Record<string, unknown> | undefined, {
+    narrativePerspective, storyMode, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace, gmCustomInstructions, advancementMode, advancementAuthority,
+  })
 }
 
 function restoreDraft() {
-  const d = loadCreateWizardDraft()
-  if (!d) return
-  hasSavedDraft.value = true
-  if (d.launchMode) launchMode.value = d.launchMode
-  if (typeof d.selectedWorldId === 'string') selectedWorldId.value = d.selectedWorldId
-  if (typeof d.templateWorldName === 'string') templateWorldName.value = d.templateWorldName
-  if (typeof d.templateWorldDesc === 'string') templateWorldDesc.value = d.templateWorldDesc
-  if (typeof d.customWorldName === 'string') customWorldName.value = d.customWorldName
-  if (typeof d.customWorldDesc === 'string') customWorldDesc.value = d.customWorldDesc
-  if (typeof d.generatedWorldId === 'string') generatedWorldId.value = d.generatedWorldId
-  if (typeof d.adventureSelectedKey === 'string' && d.adventureSelectedKey) adventureSelection.restoreSelection(d.adventureSelectedKey)
-  if (typeof d.adventureWorldName === 'string') adventureWorldName.value = d.adventureWorldName
-  if (typeof d.adventureWorldDesc === 'string') adventureWorldDesc.value = d.adventureWorldDesc
-  if (typeof d.selectedRuleId === 'string' && d.selectedRuleId) selectedRuleId.value = d.selectedRuleId
-  if (d.lorebookPolicy) lorebookPolicy.value = d.lorebookPolicy
-  if (Array.isArray(d.selectedLorebookIds)) selectedLorebookIds.value = d.selectedLorebookIds.map(String)
-  if (typeof d.gameLanguage === 'string' && d.gameLanguage) gameLanguage.value = d.gameLanguage
-  if (d.difficulty) difficulty.value = d.difficulty
-  if (d.narrativePerspective) narrativePerspective.value = d.narrativePerspective
-  if (d.storyMode) storyMode.value = d.storyMode
-  if (typeof d.gmStyleFollowWorld === 'boolean') gmStyleFollowWorld.value = d.gmStyleFollowWorld
-  if (typeof d.gmTone === 'string') gmTone.value = d.gmTone
-  if (typeof d.gmVerbosity === 'string' && d.gmVerbosity) gmVerbosity.value = d.gmVerbosity
-  if (typeof d.gmPace === 'string' && d.gmPace) gmPace.value = d.gmPace
-  if (typeof d.gmCustomInstructions === 'string') gmCustomInstructions.value = d.gmCustomInstructions
-  if (typeof d.soloMode === 'boolean') soloMode.value = d.soloMode
-  if (typeof d.openRoom === 'boolean') openRoom.value = d.openRoom
-  if (typeof d.mapBackgroundChoice === 'string' && d.mapBackgroundChoice) mapBackgroundChoice.value = d.mapBackgroundChoice
-  if (Array.isArray(d.party) && d.party.length) { party.value = d.party; syncPartyControls() }
+  hasSavedDraft.value = restoreCreateWizardDraftToRefs({
+    launchMode, selectedWorldId, adventureWorldId, templateWorldName, templateWorldDesc, customWorldName, customWorldDesc,
+    generatedWorldId, adventureWorldName, adventureWorldDesc, selectedRuleId, lorebookPolicy, selectedLorebookIds,
+    gameLanguage, difficulty, narrativePerspective, storyMode, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace,
+    gmCustomInstructions, soloMode, openRoom, mapBackgroundChoice, party, advancementMode, advancementAuthority,
+    restoreAdventureKey: key => adventureSelection.restoreSelection(key),
+    syncPartyControls,
+  })
 }
 
 async function loadOptions() {
@@ -571,12 +569,13 @@ async function loadOptions() {
     else if (launchTarget) {
       step.value = 1
       launchMode.value = 'adventure'
-      lorebookPolicy.value = 'blank'
+      adventureWorldId.value = ''
       await adventureSelection.initializeLaunch(launchTarget, rules.value)
       if (selectedAdventure.value) {
         adventureWorldName.value = String(selectedAdventure.value.title || selectedAdventure.value.name || selectedAdventure.value.adventure_id)
         adventureWorldDesc.value = String(selectedAdventure.value.opening_prompt || selectedAdventure.value.summary || selectedAdventure.value.description || '')
       }
+      lorebookPolicy.value = activeWorldId.value ? 'world_default' : 'blank'
     } else if (qWorld) {
       step.value = 1
       const matched = worlds.value.find(item => worldIdOf(item) === qWorld)
@@ -584,12 +583,12 @@ async function loadOptions() {
     } else if (launchMode.value === 'template' && !selectedWorldId.value && worlds.value.length) {
       selectWorldTemplate(worlds.value[0]!)
     }
-    await Promise.allSettled([loadWorldLorebooks(selectedWorldId.value), loadAllLorebooks()])
+    await Promise.allSettled([loadWorldLorebooks(activeWorldId.value), loadAllLorebooks()])
     catalogueReady.value = true
   } finally { loading.value = false }
 }
 
-watch(selectedWorldId, (id) => { excludedDefaultLorebookIds.value = []; void loadWorldLorebooks(id) })
+watch(activeWorldId, (id) => { excludedDefaultLorebookIds.value = []; void loadWorldLorebooks(id) })
 watch(lorebookPolicy, (pol) => { if (pol === 'custom' && !allLorebooks.value.length) void loadAllLorebooks() })
 watch(selectedRuleId, (ruleId) => {
   const linked = galLinkageForActiveRule(ruleId, { playMode: launchMode.value === 'adventure' ? 'adventure' : (isGalRule.value ? 'gal' : 'free'), solo: soloMode.value })
@@ -606,9 +605,9 @@ watch(gameLanguage, async (lang, prev) => {
   } catch { /* keep last usable catalog */ }
 })
 watch(
-  [step, launchMode, selectedWorldId, templateWorldName, templateWorldDesc, customWorldName, customWorldDesc, generatedWorldId, adventureSelectedKey, adventureWorldName, adventureWorldDesc, selectedRuleId, lorebookPolicy, selectedLorebookIds, gameLanguage, difficulty, narrativePerspective, storyMode, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace, gmCustomInstructions, soloMode, openRoom, mapBackgroundChoice, party],
-  () => saveCreateWizardDraft({
-    step: step.value, launchMode: launchMode.value, selectedWorldId: selectedWorldId.value, templateWorldName: templateWorldName.value, templateWorldDesc: templateWorldDesc.value,
+  [step, launchMode, selectedWorldId, adventureWorldId, templateWorldName, templateWorldDesc, customWorldName, customWorldDesc, generatedWorldId, adventureSelectedKey, adventureWorldName, adventureWorldDesc, selectedRuleId, lorebookPolicy, selectedLorebookIds, gameLanguage, difficulty, narrativePerspective, storyMode, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace, gmCustomInstructions, soloMode, openRoom, mapBackgroundChoice, party],
+  () => scheduleDraftSave({
+    step: step.value, launchMode: launchMode.value, selectedWorldId: selectedWorldId.value, adventureWorldId: adventureWorldId.value, templateWorldName: templateWorldName.value, templateWorldDesc: templateWorldDesc.value,
     customWorldName: customWorldName.value, customWorldDesc: customWorldDesc.value, generatedWorldId: generatedWorldId.value, adventureSelectedKey: adventureSelectedKey.value,
     adventureWorldName: adventureWorldName.value, adventureWorldDesc: adventureWorldDesc.value, selectedRuleId: selectedRuleId.value, lorebookPolicy: lorebookPolicy.value,
     selectedLorebookIds: selectedLorebookIds.value, gameLanguage: gameLanguage.value, difficulty: difficulty.value, narrativePerspective: narrativePerspective.value,
@@ -656,7 +655,8 @@ onBeforeUnmount(() => { revokeCoverPreview() })
           :seed-code="seedCode"
           :creating-from-seed="creatingFromSeed"
           :worlds="worlds"
-          :selected-world-id="selectedWorldId"
+          :selected-world-id="activeWorldId"
+          :has-world-default-lore="hasWorldDefaultLore"
           :rules="rules"
           :selected-rule-id="selectedRuleId"
           :displayed-lorebooks="displayedLorebooks"
@@ -683,7 +683,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
           @ai-craft-rule="aiCraftRule"
           @select-adventure="handleSelectAdventure"
           @select-rule="selectedRuleId = $event"
-          @apply-recommended-world="selectedWorldId = $event"
+          @apply-recommended-world="adventureWorldId = $event; lorebookPolicy = $event ? 'world_default' : 'blank'"
           @update:active-world-name="activeWorldName = $event"
           @update:active-world-desc="activeWorldDesc = $event"
           @update:lorebook-policy="lorebookPolicy = $event"
