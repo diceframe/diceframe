@@ -73,7 +73,15 @@ watch(
         if (/^https?:\/\//i.test(rawUrl)) repoUrl.value = rawUrl
       }
       if (readmeRes.status === 'fulfilled') {
-        readmeText.value = String(readmeRes.value.readme || readmeRes.value.content || '')
+        const rv = readmeRes.value
+        const md = typeof rv.markdown === 'string' && rv.markdown.trim()
+          ? rv.markdown
+          : typeof rv.readme === 'string' && rv.readme.trim()
+            ? rv.readme
+            : typeof rv.content === 'string' && rv.content.trim()
+              ? rv.content
+              : ''
+        readmeText.value = md
       }
       if (ratingsRes.status === 'fulfilled') {
         const r = ratingsRes.value as Record<string, unknown>

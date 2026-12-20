@@ -5765,5 +5765,9 @@
   "createSeatCommitAuthoritative": "Создать по правилам",
   "pluginThemeV2Incompatible": "Эта тема предназначена только для старого интерфейса V2 и не может быть применена в V3.",
   "pluginThemeV2OnlyBadge": "Только V2",
-  "pluginThemeV2IncompatibleHint": "Интерфейс V3 больше не загружает старые темы V2. Обновите пакет темы до формата V3 (target_ui: \"v3\" или schema_version: 4)."
+  "pluginThemeV2IncompatibleHint": "Интерфейс V3 больше не загружает старые темы V2. Обновите пакет темы до формата V3 (target_ui: \"v3\" или schema_version: 4).",
+  "encounterGridAutoPrepare": "Активной карты с сеткой пока нет; при включении 2D-карта будет создана автоматически при начале боя.",
+  "seatRotateConfirmTitle": "Перевыпустить ссылку передачи?",
+  "seatRotateConfirmBody": "Для этого места уже выдана ссылка. Перевыпуск немедленно сделает старую ссылку недействительной. Продолжить?",
+  "seatRotateConfirmAction": "Перевыпустить и скопировать"
 }

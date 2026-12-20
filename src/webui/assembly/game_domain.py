@@ -96,6 +96,7 @@ class GameDomainDependencies:
     llm_configuration_error: Callable[[str], dict[str, Any] | None] | None = None
     get_game_instance: Callable[[str], Any] | None = None
     avatar_file: Callable[[str], Any] | None = None
+    save_avatar_upload: Callable[[str, str], dict[str, Any]] | None = None
     generated_image_file: Callable[[str], Any] | None = None
     standing_portrait_file: Callable[[str], Any] | None = None
     map_background_file: Callable[[str], Any] | None = None
@@ -563,6 +564,8 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             resolve_map_background_file=deps.resolve_map_background_file or (lambda _ref: None),
             save_scene_image_upload=deps.save_scene_image_upload or (lambda *_a, **_kw: {"ok": False}),
             save_map_background_upload=deps.save_map_background_upload or (lambda *_a, **_kw: {"ok": False}),
+            resolve_avatar_file=avatar_file,
+            save_avatar_upload=deps.save_avatar_upload,
         )
     )
     game_controls_service = game_controls.GameControlService(

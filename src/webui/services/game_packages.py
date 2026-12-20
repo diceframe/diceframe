@@ -38,7 +38,24 @@ class SaveZipImporter(Protocol):
         *,
         scene_image_importer: AssetImporter,
         map_background_importer: AssetImporter,
+        avatar_importer: AssetImporter | None = None,
     ) -> Awaitable[dict[str, Any]]: ...
+
+
+_UPLOAD_ASSET_ID_RE = re.compile(r"^[a-f0-9]{64}$")
+
+
+def _collect_uploaded_portrait_ids(node: Any, found: set[str]) -> None:
+    if isinstance(node, dict):
+        if node.get("kind") == "upload":
+            asset_id = str(node.get("asset_id") or "")
+            if _UPLOAD_ASSET_ID_RE.fullmatch(asset_id):
+                found.add(asset_id)
+        for value in node.values():
+            _collect_uploaded_portrait_ids(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_uploaded_portrait_ids(item, found)
 
 
 @dataclass(frozen=True)
@@ -51,6 +68,8 @@ class GamePackageDependencies:
     resolve_map_background_file: Callable[[Any], Path | None]
     save_scene_image_upload: Callable[[str], dict[str, Any]]
     save_map_background_upload: Callable[[str], dict[str, Any]]
+    resolve_avatar_file: Callable[[str], Path | None] | None = None
+    save_avatar_upload: Callable[[str, str], dict[str, Any]] | None = None
 
 
 class GamePackageService:
@@ -113,6 +132,13 @@ class GamePackageService:
                     archive.writestr("map-background.asset", map_image_path.read_bytes())
                     container["map_background"] = {"kind": "save_asset", "path": "map-background.asset"}
                 archive.writestr("state.json", json.dumps(state_data, ensure_ascii=False, indent=2))
+                if self._dependencies.resolve_avatar_file is not None:
+                    portrait_ids: set[str] = set()
+                    _collect_uploaded_portrait_ids(state_data, portrait_ids)
+                    for asset_id in sorted(portrait_ids)[:64]:
+                        avatar_path = self._dependencies.resolve_avatar_file(asset_id)
+                        if avatar_path is not None and avatar_path.is_file():
+                            archive.writestr(f"portraits/{asset_id}.webp", avatar_path.read_bytes())
                 for name, content in run_finale.package_files(state_data).items():
                     archive.writestr(name, content)
                 run_id = str(state_data.get("run_id") or "")
@@ -145,15 +171,21 @@ class GamePackageService:
         }
 
     async def import_game_package(self, payload: bytes) -> dict[str, Any]:
-        result = await self._dependencies.import_save_zip(
-            payload,
-            scene_image_importer=lambda raw: self._dependencies.save_scene_image_upload(
+        kwargs: dict[str, Any] = {
+            "scene_image_importer": lambda raw: self._dependencies.save_scene_image_upload(
                 base64.b64encode(raw).decode("ascii"),
             ),
-            map_background_importer=lambda raw: self._dependencies.save_map_background_upload(
+            "map_background_importer": lambda raw: self._dependencies.save_map_background_upload(
                 base64.b64encode(raw).decode("ascii"),
             ),
-        )
+        }
+        if self._dependencies.save_avatar_upload is not None:
+            save_avatar = self._dependencies.save_avatar_upload
+            kwargs["avatar_importer"] = lambda raw: save_avatar(
+                base64.b64encode(raw).decode("ascii"),
+                "portrait.webp",
+            )
+        result = await self._dependencies.import_save_zip(payload, **kwargs)
         if result.get("ok") and result.get("game_key"):
             result["game_key"] = "|".join(str(part) for part in result["game_key"])
         return result

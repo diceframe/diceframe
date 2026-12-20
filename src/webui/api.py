@@ -369,6 +369,7 @@ class WebAPI:
                 llm_configuration_error=self._llm_configuration_error,
                 get_game_instance=self.get_game_instance,
                 avatar_file=lambda asset_id: self.avatar_file(asset_id),
+                save_avatar_upload=self.save_avatar_upload,
                 generated_image_file=lambda asset_id: self.generated_image_file(asset_id),
                 standing_portrait_file=lambda asset_id: self.standing_portrait_file(asset_id),
                 map_background_file=self.map_background_file,

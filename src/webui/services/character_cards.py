@@ -73,6 +73,8 @@ class CharacterCardDependencies:
     is_ruleset_card: Callable[[dict[str, Any]], bool] | None = None
     lorebook: Any | None = None
     rebuild_lorebook_index: Callable[[str], None] | None = None
+    resolve_avatar_file: Callable[[str], Path | None] | None = None
+    save_avatar_upload: Callable[[str, str], dict[str, Any]] | None = None
 
 
 _LIBRARY_LOCKS: dict[str, threading.RLock] = {}
@@ -783,6 +785,126 @@ def _is_diceframe_card(data: dict) -> bool:
     return any(key in data for key in ("attributes", "skills", "rule_id", "mechanics", "equipment", "inventory"))
 
 
+_MAX_CARD_ZIP_ENTRIES = 200
+_MAX_CARD_ZIP_UNPACKED_BYTES = 20 * 1024 * 1024
+_MAX_CARD_PORTRAIT_BYTES = 3 * 1024 * 1024
+
+
+def _attach_portable_portrait(dependencies: CharacterCardDependencies, card: dict[str, Any]) -> None:
+    if dependencies.resolve_avatar_file is None:
+        return
+    portrait = card.get("portrait")
+    if not isinstance(portrait, dict) or portrait.get("kind") != "upload":
+        return
+    asset_id = str(portrait.get("asset_id") or "")
+    if len(asset_id) != 64:
+        return
+    path = dependencies.resolve_avatar_file(asset_id)
+    if path is None or not path.is_file():
+        return
+    raw = path.read_bytes()
+    if 0 < len(raw) <= _MAX_CARD_PORTRAIT_BYTES:
+        card["portrait_bundle"] = {
+            "format": "webp",
+            "data": base64.b64encode(raw).decode("ascii"),
+        }
+
+
+def _restore_portable_portrait(dependencies: CharacterCardDependencies, card: dict[str, Any]) -> None:
+    bundle = card.pop("portrait_bundle", None)
+    if not isinstance(bundle, dict) or dependencies.save_avatar_upload is None:
+        return
+    b64 = bundle.get("data")
+    if not isinstance(b64, str) or not b64.strip():
+        return
+    imported = dependencies.save_avatar_upload(b64.strip(), "portrait.webp")
+    portrait = imported.get("portrait") if isinstance(imported, dict) else None
+    if imported.get("ok") and isinstance(portrait, dict):
+        card["portrait"] = portrait
+
+
+def _import_diceframe_card_dict(
+    dependencies: CharacterCardDependencies,
+    raw_card: dict[str, Any],
+    *,
+    safe_name: str,
+    target: str,
+) -> dict[str, Any]:
+    if target == "npc":
+        return error_payload("webui.services.character_cards.diceframe_card_not_npc")
+    card = dict(raw_card)
+    _restore_portable_portrait(dependencies, card)
+    card.setdefault("character_name", card.get("character_name") or card.get("name") or "Unnamed")
+    saved = save_character_card(dependencies, card)
+    if not saved.get("ok"):
+        return saved
+    return {
+        "ok": True,
+        "card": saved["card"],
+        "imported_as": "character_card",
+        "format": "diceframe",
+        "content_draft": character_content_draft(saved["card"], source_id=safe_name).to_portable_dict(),
+    }
+
+
+def _import_diceframe_cards_zip(
+    dependencies: CharacterCardDependencies,
+    raw_bytes: bytes,
+    *,
+    target: str,
+) -> dict[str, Any]:
+    if target == "npc":
+        return error_payload("webui.services.character_cards.diceframe_card_not_npc")
+    imported_cards: list[dict[str, Any]] = []
+    errors: list[str] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            infos = [
+                info for info in zf.infolist()
+                if not info.is_dir() and info.filename.lower().endswith(".json")
+            ]
+            if not infos or len(infos) > _MAX_CARD_ZIP_ENTRIES:
+                return {"ok": False, "error": "Invalid character archive", "error_code": "character_zip_invalid"}
+            unpacked = 0
+            for info in infos:
+                if info.flag_bits & 0x1:
+                    return {"ok": False, "error": "Encrypted archive unsupported", "error_code": "character_zip_invalid"}
+                if ".." in info.filename or "\\" in info.filename or info.filename.startswith("/"):
+                    return {"ok": False, "error": "Unsafe archive entry", "error_code": "character_zip_invalid"}
+                unpacked += info.file_size
+                if unpacked > _MAX_CARD_ZIP_UNPACKED_BYTES:
+                    return {"ok": False, "error": "Character archive too large", "error_code": "character_zip_invalid"}
+            for info in infos:
+                try:
+                    parsed = json.loads(zf.read(info.filename).decode("utf-8-sig"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    errors.append(info.filename)
+                    continue
+                if not _is_diceframe_card(parsed):
+                    errors.append(info.filename)
+                    continue
+                res = _import_diceframe_card_dict(
+                    dependencies, parsed, safe_name=Path(info.filename).name, target=target,
+                )
+                if res.get("ok") and isinstance(res.get("card"), dict):
+                    imported_cards.append(res["card"])
+                else:
+                    errors.append(info.filename)
+    except zipfile.BadZipFile:
+        return {"ok": False, "error": "Invalid zip archive", "error_code": "character_zip_invalid"}
+    if not imported_cards:
+        return {"ok": False, "error": "No valid DiceFrame character cards in archive", "error_code": "character_zip_empty"}
+    return {
+        "ok": True,
+        "imported": len(imported_cards),
+        "cards": imported_cards,
+        "card": imported_cards[0],
+        "imported_as": "character_card",
+        "format": "diceframe_zip",
+        **({"skipped": errors} if errors else {}),
+    }
+
+
 async def import_character_card(
     dependencies: CharacterCardDependencies,
     file_data: str = "",
@@ -798,26 +920,18 @@ async def import_character_card(
     raw_bytes = base64.b64decode(file_data)
     safe_name = Path(file_name).name or "card.json"
 
+    # DiceFrame 批量导出的 ZIP 角色卡包
+    if raw_bytes[:4] == b"PK\x03\x04" or safe_name.lower().endswith(".zip"):
+        if zipfile.is_zipfile(io.BytesIO(raw_bytes)):
+            return _import_diceframe_cards_zip(dependencies, raw_bytes, target=target)
+
     # DiceFrame 自家卡格式：原样存入卡库（无损），不转酒馆字段
     try:
         as_json = json.loads(raw_bytes.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         as_json = None
     if as_json is not None and _is_diceframe_card(as_json):
-        if target == "npc":
-            return error_payload("webui.services.character_cards.diceframe_card_not_npc")
-        card = dict(as_json)
-        card.setdefault("character_name", card.get("character_name") or card.get("name") or "未命名")
-        saved = save_character_card(dependencies, card)
-        if not saved.get("ok"):
-            return saved
-        return {
-            "ok": True,
-            "card": saved["card"],
-            "imported_as": "character_card",
-            "format": "diceframe",
-            "content_draft": character_content_draft(saved["card"], source_id=safe_name).to_portable_dict(),
-        }
+        return _import_diceframe_card_dict(dependencies, as_json, safe_name=safe_name, target=target)
 
     tmp_path = Path(tempfile.gettempdir()) / f"trpg_card_import_{int(time.time_ns())}_{safe_name}"
     tmp_path.write_bytes(raw_bytes)
@@ -911,6 +1025,7 @@ def export_character_cards(
     used_names: dict[str, int] = {}
     for card in selected:
         clean = {k: v for k, v in card.items() if k not in skip}
+        _attach_portable_portrait(dependencies, clean)
         name = str(clean.get("character_name") or clean.get("name") or "角色卡")
         safe = "".join(ch for ch in name if ch.isalnum() or ch in "-_ ").strip() or "character"
         # 批量导出时同名卡用 card_id 短缀区分，避免 zip 内同名条目互相覆盖

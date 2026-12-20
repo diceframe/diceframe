@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowDown, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
+import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
 import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
 import PlayInlineProposals from './PlayInlineProposals.vue'
 import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
@@ -305,7 +306,10 @@ watch(
           <PortraitImage :portrait="portraitOf(act.uid || act.speaker)" :rule-id="ruleId" :seed="act.uid || act.speaker" :name="act.speaker" :size="40" class="mt-0.5 ring-1 ring-[var(--accent-border)]/60" />
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
-              <strong class="text-[var(--accent-strong)] font-semibold truncate">{{ act.speaker }}</strong>
+              <strong class="text-[var(--accent-strong)] font-semibold truncate inline-flex items-center gap-1.5">
+                <span class="truncate">{{ act.speaker }}</span>
+                <HonorBadgePin v-if="act.uid && act.uid === actorId" :size="15" :instance-id="`act-${roundNum(entry, idx)}-${aIdx}`" />
+              </strong>
               <div class="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"

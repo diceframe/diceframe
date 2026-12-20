@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
     <!-- SillyTavern / Card Import Modal with NPC Target World Picker -->
     <DfModal :open="importModalOpen" :title="t('import')" width="max-w-md" @close="importModalOpen = false">
       <div class="space-y-3 text-xs">
-        <DfFilePicker v-model:file="importFile" accept=".json,.png,application/json,image/png" />
+        <DfFilePicker v-model:file="importFile" accept=".json,.png,.zip,application/json,image/png,application/zip" />
         <div class="flex gap-2">
           <button type="button" class="flex-1 h-8 rounded-lg border cursor-pointer" :class="importTarget === 'shared' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="importTarget = 'shared'">{{ t('sharedCharacterLibrary') }}</button>
           <button type="button" class="flex-1 h-8 rounded-lg border cursor-pointer" :class="importTarget === 'npc' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="importTarget = 'npc'">NPC</button>

@@ -86,7 +86,8 @@ async function load() {
     if (r.status === 'fulfilled') resources.value = r.value.resources || []
     if (docRes.status === 'fulfilled') {
       const rec = docRes.value as Record<string, unknown>
-      readmeMarkdown.value = String(rec.markdown || rec.readme || rec.docs || rec.content || '')
+      const pick = [rec.markdown, rec.docs, rec.readme, rec.content].find(v => typeof v === 'string' && v.trim())
+      readmeMarkdown.value = typeof pick === 'string' ? pick : ''
     } else {
       readmeMarkdown.value = ''
     }

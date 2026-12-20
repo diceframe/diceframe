@@ -5765,5 +5765,9 @@
   "createSeatCommitAuthoritative": "Finalize Authoritative Character",
   "pluginThemeV2Incompatible": "This theme targets legacy V2 UI and cannot be applied in V3.",
   "pluginThemeV2OnlyBadge": "Legacy V2 Only",
-  "pluginThemeV2IncompatibleHint": "V3 UI no longer loads legacy V2 plugin themes. Update the theme package to V3 format (target_ui: \"v3\" or schema_version: 4)."
+  "pluginThemeV2IncompatibleHint": "V3 UI no longer loads legacy V2 plugin themes. Update the theme package to V3 format (target_ui: \"v3\" or schema_version: 4).",
+  "encounterGridAutoPrepare": "No active square grid scene yet; enabling this will auto-prepare a 2D tactical map when combat starts.",
+  "seatRotateConfirmTitle": "Regenerate takeover link?",
+  "seatRotateConfirmBody": "This seat already has an active takeover link. Regenerating will immediately invalidate the previous link. Continue?",
+  "seatRotateConfirmAction": "Regenerate & Copy"
 }
