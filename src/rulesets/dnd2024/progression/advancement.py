@@ -1489,6 +1489,16 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             next_magic["free_cast_slots"] = merged_free
         spellcasting["class"] = next_magic
 
+    def refresh_derived(self, character: dict[str, Any]) -> None:
+        """Recompute every ability-dependent derived cache in place.
+
+        Public entry for out-of-combat operations that move an ability score
+        without a level-up (a permanent item effect): same formulas as the
+        level-up path, so the two can never drift apart.
+        """
+
+        self._update_derived(character)
+
     def _update_derived(self, character: dict[str, Any]) -> None:
         level = int(character["build"]["level"])
         proficiency = 2 + (level - 1) // 4

@@ -17,6 +17,7 @@ from src.rulesets.dnd2024.features.feat_models import FeatDefinition, load_feat_
 
 from src.rulesets.dnd2024.features import option_pool
 from .derivation import CharacterDerivationMixin, plan_feature_choices
+from .permanent_modifiers import permanent_modifier_projection
 from .primitives import (
     ABILITY_IDS,
     POINT_BUY_COSTS,
@@ -1049,6 +1050,9 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             # ruleset_character.resources.class 为唯一权威，这里只做展示。
             # 投影形状由 feature boundary 定义一次，live equipment reconcile 复用同一份。
             **resolver.projection_fields(character),
+            # 永久修正的来源账本（手册/宝典研读等）；数值仍在 canonical.abilities，
+            # 这里只投影给角色卡展示「这条加成从哪来」。无记录时不发这个键。
+            **permanent_modifier_projection(self.bundle, character),
         }
 
     def _validate_choice_refs(

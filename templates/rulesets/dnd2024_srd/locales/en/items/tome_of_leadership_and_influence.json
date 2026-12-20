@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "tome_of_leadership_and_influence"
+  },
+  "fields": {
+    "name": "Tome of Leadership and Influence"
+  }
+}

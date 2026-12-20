@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "manual_of_gainful_exercise"
+  },
+  "fields": {
+    "name": "Manual of Gainful Exercise"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "manual_of_quickness_of_action",
+  "source_ref": "dmg-2024:treasure:manual-of-quickness-of-action",
+  "srd_scope": "srd-5.2.1:p230:magic-item:121",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false,
+  "permanent_effect": {
+    "mode": "ability_increase",
+    "ability": "dex",
+    "bonus": 2,
+    "maximum": 30,
+    "study_hours": 48
+  }
+}

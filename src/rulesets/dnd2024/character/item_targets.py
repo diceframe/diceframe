@@ -386,6 +386,10 @@ def instance_scoped_item(bundle: Any, item_ref: str) -> bool:
         return True
     if "charges" in item:
         return True
+    # 手册/宝典类永久效果按实例记账（``item_state[instance_id]`` 标记失魔）：
+    # 叠放的两本必须拆成两个实例，否则一次研读会把整叠标成已失魔。
+    if item.get("permanent_effect") is not None:
+        return True
     return bool(item.get("requires_attunement"))
 
 

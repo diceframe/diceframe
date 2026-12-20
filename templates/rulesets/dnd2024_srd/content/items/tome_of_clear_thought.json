@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "tome_of_clear_thought",
+  "source_ref": "dmg-2024:treasure:tome-of-clear-thought",
+  "srd_scope": "srd-5.2.1:p249:magic-item:233",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "very_rare",
+  "requires_attunement": false,
+  "permanent_effect": {
+    "mode": "ability_increase",
+    "ability": "int",
+    "bonus": 2,
+    "maximum": 30,
+    "study_hours": 48
+  }
+}

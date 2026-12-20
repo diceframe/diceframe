@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { CharacterClassFeature } from '@/api/types'
+import type { CharacterClassFeature, CharacterPermanentModifier } from '@/api/types'
 import { characterCenterCopy } from './copy'
 
 export interface SaveRow {
@@ -31,11 +31,18 @@ const props = defineProps<{
   skills: SkillRow[]
   equipmentItems: string[]
   classFeatures: CharacterClassFeature[]
+  permanentModifiers: CharacterPermanentModifier[]
   featureValueText: (feature: CharacterClassFeature) => string
   zh: boolean
 }>()
 
 const copy = computed(() => characterCenterCopy(props.zh))
+
+function modifierEffectText(modifier: CharacterPermanentModifier): string {
+  return (modifier.effects || [])
+    .map(effect => copy.value.permanentModifierEffect(effect))
+    .join(' · ')
+}
 </script>
 
 <template>
@@ -105,6 +112,16 @@ const copy = computed(() => characterCenterCopy(props.zh))
       <article v-for="feature in classFeatures" :key="feature.id" class="class-feature-card">
         <header><strong>{{ feature.name }}</strong><small v-if="featureValueText(feature)">{{ featureValueText(feature) }}</small></header>
         <p v-if="feature.summary">{{ feature.summary }}</p>
+      </article>
+    </section>
+
+    <section v-if="permanentModifiers.length" class="class-feature-section" data-testid="char-permanent-modifiers">
+      <div class="section-heading">
+        <h3>{{ copy.permanentModifiers }}</h3>
+        <span>{{ copy.permanentModifiersHint }}</span>
+      </div>
+      <article v-for="modifier in permanentModifiers" :key="modifier.id" class="class-feature-card">
+        <header><strong>{{ modifier.name }}</strong><small>{{ modifierEffectText(modifier) }}</small></header>
       </article>
     </section>
   </div>

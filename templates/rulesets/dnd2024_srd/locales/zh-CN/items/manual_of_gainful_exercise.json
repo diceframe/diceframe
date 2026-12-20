@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "manual_of_gainful_exercise"
+  },
+  "fields": {
+    "name": "健身手册（力量）"
+  }
+}

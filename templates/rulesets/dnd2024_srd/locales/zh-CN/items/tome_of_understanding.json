@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "tome_of_understanding"
+  },
+  "fields": {
+    "name": "洞察宝典（感知）"
+  }
+}

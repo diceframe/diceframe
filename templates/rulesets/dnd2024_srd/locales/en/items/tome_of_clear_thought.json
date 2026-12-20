@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "tome_of_clear_thought"
+  },
+  "fields": {
+    "name": "Tome of Clear Thought"
+  }
+}

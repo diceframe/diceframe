@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "tome_of_leadership_and_influence"
+  },
+  "fields": {
+    "name": "统御与影响力宝典（魅力）"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "manual_of_bodily_health"
+  },
+  "fields": {
+    "name": "Manual of Bodily Health"
+  }
+}
