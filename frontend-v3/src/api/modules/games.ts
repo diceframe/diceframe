@@ -1,11 +1,13 @@
 import { api, apiBlob } from '../client'
-import type { GameDetail, GameSummary, LogEntry, MemoryEntry, PlayerSeat, PrivateMessage, SceneImageRef } from '../types'
+import type { CharacterCard, GameDetail, GameSummary, LogEntry, MemoryEntry, PlayerSeat, PrivateMessage, SceneImageRef } from '../types'
 
 export const gamesApi = {
   list: () => api<{ games: GameSummary[] }>('/games'),
   detail: (gameKey: string) => api<GameDetail>(`/games/${encodeURIComponent(gameKey)}`),
   characters: (gameKey: string) =>
     api<{ players?: PlayerSeat[]; npcs?: Array<Record<string, unknown>> }>(`/games/${encodeURIComponent(gameKey)}/characters`),
+  characterCards: (gameKey: string) =>
+    api<{ ok?: boolean; cards: CharacterCard[]; owner_scope?: string }>(`/games/${encodeURIComponent(gameKey)}/character-cards`),
   log: (gameKey: string, page?: number, perPage?: number) => {
     const q = new URLSearchParams()
     if (page !== undefined) q.set('page', String(page))
@@ -26,9 +28,12 @@ export const gamesApi = {
       body: JSON.stringify(payload),
     }),
   create: (payload: Record<string, unknown>) =>
-    api<{ ok?: boolean; game_key?: string; error?: string }>('/games/create', { method: 'POST', body: JSON.stringify(payload) }),
-  createFromSeed: (seedCode: string) =>
-    api<{ ok?: boolean; game_key?: string; error?: string }>('/games/create-from-seed', { method: 'POST', body: JSON.stringify({ seed_code: seedCode }) }),
+    api<{ ok?: boolean; game_key?: string; world_name?: string; generated_password?: string; error?: string; error_code?: string }>('/games/create', { method: 'POST', body: JSON.stringify(payload) }),
+  createFromSeed: (payload: string | Record<string, unknown>) =>
+    api<{ ok?: boolean; game_key?: string; world_name?: string; error?: string; error_code?: string }>('/games/create-from-seed', {
+      method: 'POST',
+      body: JSON.stringify(typeof payload === 'string' ? { seed_code: payload } : payload),
+    }),
   importSave: (form: FormData) =>
     api<{ ok?: boolean; game_key?: string; player_access_closed?: boolean; error?: string }>('/games/import', { method: 'POST', body: form }),
   remove: (gameKey: string) => api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}`, { method: 'DELETE' }),
@@ -67,7 +72,7 @@ export const gamesApi = {
       body: '{}',
     }),
   setMode: (gameKey: string, solo: boolean) =>
-    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/mode`, {
+    api<{ ok?: boolean; solo_mode?: boolean; error?: string }>(`/games/${encodeURIComponent(gameKey)}/mode`, {
       method: 'POST',
       body: JSON.stringify({ solo }),
     }),
@@ -235,10 +240,16 @@ export const gamesApi = {
       method: 'POST',
       body: JSON.stringify({ away }),
     }),
-  createSeatToken: (gameKey: string, userId: string) =>
-    api<{ token?: string; seat_token?: string; url?: string }>(
+  createSeatToken: (gameKey: string, userId: string, options?: { rotate?: boolean; check?: string }) =>
+    api<{ ok?: boolean; user_id?: string; token?: string; seat_token?: string; reused?: boolean; url?: string; error?: string; error_code?: string }>(
       `/games/${encodeURIComponent(gameKey)}/players/${encodeURIComponent(userId)}/seat-token`,
-      { method: 'POST', body: '{}' },
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(options?.rotate !== undefined ? { rotate: options.rotate } : {}),
+          ...(options?.check ? { check: options.check } : {}),
+        }),
+      },
     ),
   updateCharacter: (gameKey: string, userId: string, payload: Record<string, unknown>) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}`, {

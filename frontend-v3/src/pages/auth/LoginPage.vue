@@ -7,6 +7,7 @@ import AccessPasswordHelp from './AccessPasswordHelp.vue'
 import { loginDoorCopy, type LoginDoorScene } from './loginDoorCopy'
 import {
   api,
+  backendUrlFromShareLink,
   currentBackendUrl,
   errorMessage,
   isStandaloneFrontend,
@@ -105,14 +106,21 @@ const serverNeedsPassword = ref(true)
 const serverBusy = ref(false)
 const serverError = ref('')
 
+function resolveRedirectPath(raw: unknown): string {
+  if (typeof raw !== 'string') return '/overview'
+  let target = raw.trim()
+  if (!target) return '/overview'
+  // Support `#/foo` and `/#/foo` hash redirect paths produced by standalone/v2 links
+  if (target.startsWith('/#/')) target = target.slice(2)
+  else if (target.startsWith('#/')) target = target.slice(1)
+  // Reject external / protocol-relative URLs (open-redirect defense)
+  if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/login')) return '/overview'
+  return target
+}
+
 async function navigateAfterLogin() {
   await settingsStore.load().catch(() => {})
-  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-  if (redirect && redirect.startsWith('/')) {
-    await router.replace(redirect)
-  } else {
-    await router.replace('/overview')
-  }
+  await router.replace(resolveRedirectPath(route.query.redirect))
 }
 
 async function connectServer() {
@@ -190,7 +198,15 @@ async function claimPairingFromQuery() {
 }
 
 onMounted(async () => {
-  if (standalone && serverUrl.value) await connectServer()
+  if (standalone) {
+    const queryServer = typeof route.query.server === 'string' ? normalizeBackendUrl(route.query.server) : ''
+    const linkServer = queryServer || backendUrlFromShareLink()
+    if (linkServer) {
+      setBackendUrl(linkServer)
+      serverUrl.value = linkServer
+    }
+    if (serverUrl.value) await connectServer()
+  }
   await claimPairingFromQuery()
 })
 </script>

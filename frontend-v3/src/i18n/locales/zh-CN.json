@@ -4725,5 +4725,13 @@
   "invalidBaseUrl": "请填写有效的 http:// 或 https:// 接口地址。",
   "modelRequiredBeforeTest": "请先填写或选择一个模型，再测试连接。",
   "pairingCopyCode": "复制配对码",
-  "pairingAddressRefresh": "刷新可用地址"
+  "pairingAddressRefresh": "刷新可用地址",
+  "adventureApplyCompatibleRule": "使用兼容规则",
+  "adventureApplyRecommendedWorld": "使用推荐世界",
+  "cardConversionNoSilentOverwriteHint": "为避免静默覆盖你的原始角色卡与数值，请明确选择是否使用当前规则预设重建，或保留原卡进入对局。",
+  "cardConversionPickPreset": "选择规则预设（保留角色名与背景）",
+  "cardConversionKeepAsIs": "保留原卡不覆盖",
+  "cardConversionUsePreset": "使用所选预设转换",
+  "galSoloLockedHint": "当前规则仅支持单人模式，已自动锁定为单人游玩。",
+  "createStep1Required": "请先填写冒险名称并选择规则后再继续。"
 }

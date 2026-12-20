@@ -4725,5 +4725,13 @@
   "invalidBaseUrl": "Bitte gib eine gültige http://- oder https://-Basis-URL ein.",
   "modelRequiredBeforeTest": "Bitte gib vor dem Verbindungstest ein Modell ein oder wähle eines aus.",
   "pairingCopyCode": "Code kopieren",
-  "pairingAddressRefresh": "Adressen aktualisieren"
+  "pairingAddressRefresh": "Adressen aktualisieren",
+  "adventureApplyCompatibleRule": "Kompatible Regeln verwenden",
+  "adventureApplyRecommendedWorld": "Empfohlene Welt verwenden",
+  "cardConversionNoSilentOverwriteHint": "Um deine gewählte Charakterkarte und Werte nicht stillschweigend zu überschreiben, wähle bitte, ob du sie mit einer Regelvorlage neu erstellen oder unverändert behalten möchtest.",
+  "cardConversionPickPreset": "Regelvorlage wählen (Name und Hintergrund bleiben erhalten)",
+  "cardConversionKeepAsIs": "Karte unverändert behalten",
+  "cardConversionUsePreset": "Mit gewählter Vorlage umwandeln",
+  "galSoloLockedHint": "Dieses Regelwerk erfordert den Solomodus; der Mehrspielermodus ist gesperrt.",
+  "createStep1Required": "Bitte gib zuerst einen Abenteuernamen ein und wähle ein Regelwerk aus."
 }

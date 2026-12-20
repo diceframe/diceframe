@@ -4725,5 +4725,13 @@
   "invalidBaseUrl": "有効な http:// または https:// のベース URL を入力してください。",
   "modelRequiredBeforeTest": "接続テストの前にモデルを入力または選択してください。",
   "pairingCopyCode": "コードをコピー",
-  "pairingAddressRefresh": "アドレスを更新"
+  "pairingAddressRefresh": "アドレスを更新",
+  "adventureApplyCompatibleRule": "互換ルールを使用",
+  "adventureApplyRecommendedWorld": "推奨ワールドを使用",
+  "cardConversionNoSilentOverwriteHint": "選択したキャラクターカードや能力値を自動で上書きしないよう、ルールプリセットで再構築するか元のカードのまま使うかを選択してください。",
+  "cardConversionPickPreset": "ルールプリセットを選択（名前と背景を保持）",
+  "cardConversionKeepAsIs": "元のカードのまま使う",
+  "cardConversionUsePreset": "選択したプリセットで変換",
+  "galSoloLockedHint": "現在のルールはソロプレイ専用のため、自動的にソロモードに固定されています。",
+  "createStep1Required": "続行する前に冒険名を入力し、ルールを選択してください。"
 }

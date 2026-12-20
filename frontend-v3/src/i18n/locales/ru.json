@@ -4725,5 +4725,13 @@
   "invalidBaseUrl": "Введите корректный базовый URL с http:// или https://.",
   "modelRequiredBeforeTest": "Перед проверкой подключения введите или выберите модель.",
   "pairingCopyCode": "Копировать код",
-  "pairingAddressRefresh": "Обновить адреса"
+  "pairingAddressRefresh": "Обновить адреса",
+  "adventureApplyCompatibleRule": "Использовать совместимые правила",
+  "adventureApplyRecommendedWorld": "Использовать рекомендуемый мир",
+  "cardConversionNoSilentOverwriteHint": "Чтобы не перезаписывать выбранную карточку персонажа и характеристики незаметно, выберите: пересобрать её по шаблону правил или оставить исходную карточку без изменений.",
+  "cardConversionPickPreset": "Выберите шаблон правил (имя и предыстория сохранятся)",
+  "cardConversionKeepAsIs": "Оставить карточку как есть",
+  "cardConversionUsePreset": "Преобразовать по шаблону",
+  "galSoloLockedHint": "Этот набор правил поддерживает только одиночный режим; мультиплеер заблокирован.",
+  "createStep1Required": "Пожалуйста, введите название приключения и выберите набор правил перед продолжением."
 }

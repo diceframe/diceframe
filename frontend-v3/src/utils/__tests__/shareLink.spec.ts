@@ -37,12 +37,13 @@ describe('shareLink', () => {
     expect(withHost('https://localhost:8443', 'fe80::1')).toBe('https://[fe80::1]:8443')
   })
 
-  it('builds share join links with hash parameters', () => {
-    const link = buildJoinLink('game-1', 'https://trpg.example.com', 'seat-xyz', 'https://api.example.com/')
-    expect(link).toContain('https://trpg.example.com/#/join?')
-    expect(link).toContain('game=game-1')
-    expect(link).toContain('share=1')
-    expect(link).toContain('seat=seat-xyz')
-    expect(link).toContain('server=https%3A%2F%2Fapi.example.com')
+  it('builds share join links with share=1, optional seat token, and optional server', () => {
+    const url = buildJoinLink('demo_1', 'https://play.example.com', 'seat_tok_abc', 'https://api.example.com/')
+    expect(url).toContain('https://play.example.com/#/join?')
+    const hashParams = new URLSearchParams(url.split('#/join?')[1] || '')
+    expect(hashParams.get('game')).toBe('demo_1')
+    expect(hashParams.get('share')).toBe('1')
+    expect(hashParams.get('seat')).toBe('seat_tok_abc')
+    expect(hashParams.get('server')).toBe('https://api.example.com')
   })
 })

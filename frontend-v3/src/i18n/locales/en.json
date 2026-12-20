@@ -4725,5 +4725,13 @@
   "invalidBaseUrl": "Please enter a valid http:// or https:// base URL.",
   "modelRequiredBeforeTest": "Please enter or select a model before testing the connection.",
   "pairingCopyCode": "Copy code",
-  "pairingAddressRefresh": "Refresh addresses"
+  "pairingAddressRefresh": "Refresh addresses",
+  "adventureApplyCompatibleRule": "Use compatible rules",
+  "adventureApplyRecommendedWorld": "Use recommended world",
+  "cardConversionNoSilentOverwriteHint": "To avoid silently overwriting your selected character card and stats, choose whether to rebuild with a ruleset preset or keep your original card as-is.",
+  "cardConversionPickPreset": "Choose a ruleset preset (keeps name and background)",
+  "cardConversionKeepAsIs": "Keep card as-is",
+  "cardConversionUsePreset": "Convert with selected preset",
+  "galSoloLockedHint": "This ruleset requires solo play; multiplayer is locked while it is selected.",
+  "createStep1Required": "Please enter an adventure name and select a ruleset before continuing."
 }

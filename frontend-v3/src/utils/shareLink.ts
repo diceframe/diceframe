@@ -40,6 +40,11 @@ export function normalizePublicBaseUrl(value?: string): string {
   }
 }
 
+/**
+ * Build a player join link. Always includes `share=1`.
+ * Takeover links carry the per-seat credential in the hash route (`seat`),
+ * never the public uid.
+ */
 export function buildJoinLink(
   gameKey: string,
   publicBaseUrl?: string,
