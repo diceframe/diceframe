@@ -24,10 +24,40 @@ class ManualRollDependencies:
     resolve_check: Callable[[Any, str, dict], Any] | None = None
 
 
-def _validated_check(value: object) -> dict[str, Any]:
-    """One table-facing check: an ability or a skill, plus the DC the GM set."""
+_CHECK_KEYS = frozenset({
+    "ability", "skill", "dc",
+    "advantage_sources", "disadvantage_sources", "passive",
+})
+_MAX_CHECK_SOURCES = 8
+_MAX_SOURCE_LENGTH = 200
 
-    if not isinstance(value, dict) or set(value) - {"ability", "skill", "dc"}:
+
+def _validated_sources(raw: object) -> list[str]:
+    if isinstance(raw, (str, bytes)) or not isinstance(raw, (list, tuple)):
+        raise ValueError("check_invalid")
+    if len(raw) > _MAX_CHECK_SOURCES:
+        raise ValueError("check_invalid")
+    labels: list[str] = []
+    for item in raw:
+        if (
+            not isinstance(item, str)
+            or not item.strip()
+            or len(item.strip()) > _MAX_SOURCE_LENGTH
+        ):
+            raise ValueError("check_invalid")
+        labels.append(item.strip())
+    return labels
+
+
+def _validated_check(value: object) -> dict[str, Any]:
+    """One table-facing check: an ability or a skill, plus the DC the GM set.
+
+    ``advantage_sources`` / ``disadvantage_sources`` are labels (why the roll
+    has Advantage or Disadvantage), not numbers; settlement cancels the two
+    lists.  ``passive`` asks for 10 + modifier instead of a roll.
+    """
+
+    if not isinstance(value, dict) or set(value) - _CHECK_KEYS:
         raise ValueError("check_invalid")
     ability = str(value.get("ability") or "").strip()
     skill = str(value.get("skill") or "").strip()
@@ -38,7 +68,15 @@ def _validated_check(value: object) -> dict[str, Any]:
     dc = value.get("dc")
     if isinstance(dc, bool) or not isinstance(dc, int) or not 1 <= dc <= 100:
         raise ValueError("check_invalid")
-    return {"ability": ability, "skill": skill, "dc": int(dc)}
+    check: dict[str, Any] = {"ability": ability, "skill": skill, "dc": int(dc)}
+    for key in ("advantage_sources", "disadvantage_sources"):
+        if key in value and value[key] is not None:
+            check[key] = _validated_sources(value[key])
+    if "passive" in value:
+        if not isinstance(value["passive"], bool):
+            raise ValueError("check_invalid")
+        check["passive"] = value["passive"]
+    return check
 
 def _now() -> str: return datetime.now(timezone.utc).isoformat()
 
@@ -119,8 +157,34 @@ class ManualRollService:
         session_stats.require_writable(inst)
         checks.require_writable(inst)
         req={"check":check,"id":f"mr_{uuid4().hex}","operation_id":op,"run_id":inst.run_id,"round_number":progression_state.round_value(inst),"created_by":uid,"created_at":_now(),"label":str(body.get("label") or "")[:200],"formula":formula,"purpose":purpose,"target":target,"comparison":comparison,"include_in_ai_context":self._include_in_ai_context(purpose,body.get("include_in_ai_context")),"visibility":"private" if body.get("visibility")=="private" else "party","target_uids":targets,"target_names":{u:inst.players[u].get("character_name") or u for u in targets},"status":"pending","results":{}}
+        if check is not None and check.get("passive") is True:
+            # A passive check rolls nothing: 10 + modifier is compared with the
+            # DC right here, so the request is already settled when created.
+            results, err = await self._settle_passive(inst, check, targets, uid, comparison)
+            if err is not None:
+                return err
+            req["results"] = results
+            req["status"] = "resolved"
         checks.add_manual_roll_request(inst, req); session_stats.touch(inst); await self.d.save_instance(inst)
         return {"ok":True,"request":req}
+
+    async def _settle_passive(self, inst, check, targets, uid, comparison):
+        resolve_check = self.d.resolve_check
+        if resolve_check is None:
+            return None, error_payload("webui.services.manual_rolls.checks_unsupported", code="manual_roll_checks_unsupported")
+        results = {}
+        for target_uid in targets:
+            resolved = resolve_check(inst, target_uid, check)
+            resolved = await resolved if inspect.isawaitable(resolved) else resolved
+            if not isinstance(resolved, dict) or "total" not in resolved:
+                return None, error_payload("webui.services.manual_rolls.result_invalid", code="manual_roll_result_invalid")
+            value = {**resolved, "rolled_by": uid, "rolled_at": _now()}
+            value["target"] = int(check["dc"])
+            value["comparison"] = str(comparison or "at_least")
+            value["verdict"] = "success" if value.get("success") else "failure"
+            value.setdefault("formula", "d20")
+            results[target_uid] = value
+        return results, None
     async def resolve(self,key,uid,rid,body):
         inst=self._inst(key)
         if not inst: return error_payload("webui.services.manual_rolls.game_not_found", code="game_not_found")

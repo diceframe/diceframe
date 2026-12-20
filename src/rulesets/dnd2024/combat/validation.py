@@ -832,6 +832,7 @@ class CombatValidationMixin(
             self._validate_player_positions(instance, intent.get("player_positions"))
             self._validate_mounted_players(instance, intent.get("mounted_player_ids"))
             self._validate_initiative_choices(instance, intent)
+            self._validate_surprise(instance, intent)
             if spatial.has_start_input(intent):
                 try:
                     spatial.validate_start_input(intent)

@@ -16,6 +16,8 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, feature_usage_count
 from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
+from .initiative import roll_initiative
+from ..surprise import surprise_actor_ids, surprise_event, surprise_sources
 from .activation_effects import activation_effect_events
 from .item_cast import item_cast_events
 from ..forms import wild_shape_state
@@ -79,7 +81,6 @@ from .check_modes import (
     condition_check_bonus_rolls,
     condition_flags,
     effective_speed,
-    mode_from_sources,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
     BRUTAL_STRIKE,
@@ -272,6 +273,7 @@ class CombatResolutionMixin(
         positions: dict[str, int] = {}
         companions = self._active_companions(instance)
         dead_actor_ids: set[str] = set()
+        surprised = surprise_actor_ids(intent)
         for uid in sorted(instance.players):
             canonical = _canonical(instance.get_character_sheet(uid))
             actor_id = _player_actor(uid)
@@ -283,7 +285,9 @@ class CombatResolutionMixin(
             )
             initiatives.append({
                 "actor_id": actor_id, "modifier": modifier, "kind": "player",
-                **self._initiative_roll(canonical, modifier, rng),
+                **self._initiative_roll(
+                    canonical, modifier, rng, surprise_sources(actor_id, surprised),
+                ),
             })
             positions[actor_id] = int(intent.get("player_positions", {}).get(uid, 0) or 0)
         for companion_id in sorted(companions):
@@ -294,15 +298,19 @@ class CombatResolutionMixin(
             modifier = int(canonical.get("derived", {}).get("initiative", 0) or 0)
             initiatives.append({
                 "actor_id": actor_id, "modifier": modifier, "kind": "companion",
-                **self._initiative_roll(canonical, modifier, rng),
+                **self._initiative_roll(
+                    canonical, modifier, rng, surprise_sources(actor_id, surprised),
+                ),
             })
             # Companion 缺省与队伍同一起始位置，不引入复杂布阵。
             positions[actor_id] = int(intent.get("player_positions", {}).get(companion_id, 0) or 0)
         for raw in intent["enemies"]:
             enemy_id = str(raw["id"])
             actor_id = _enemy_actor(enemy_id)
-            initiative_roll = int(rng.randint(1, 20))
             initiative_modifier = statblock.initiative_modifier(raw)
+            initiative = roll_initiative(
+                initiative_modifier, surprise_sources(actor_id, surprised), rng,
+            )
             speeds = statblock.with_climb_speed(
                 deepcopy(
                     raw.get("speeds") or {"walk": int(raw.get("speed", 30) or 30)}
@@ -360,9 +368,8 @@ class CombatResolutionMixin(
             }
             enemies[enemy_id] = enemy
             initiatives.append({
-                "actor_id": actor_id, "roll": initiative_roll,
-                "modifier": initiative_modifier, "total": initiative_roll + initiative_modifier,
-                "kind": "enemy",
+                "actor_id": actor_id, "kind": "enemy",
+                "modifier": initiative_modifier, **initiative,
             })
             positions[actor_id] = int(raw.get("position", 30) or 30)
         initiatives.sort(key=lambda row: (-int(row["total"]), row["kind"] != "player", row["actor_id"]))
@@ -417,6 +424,9 @@ class CombatResolutionMixin(
                 if str(uid)
             },
         }]
+        surprise = surprise_event(intent)
+        if surprise is not None:
+            started[0]["surprise"] = surprise
         grid_input = spatial.start_input(intent)
         if grid_input is not None:
             board, grid_positions = grid_input
@@ -633,19 +643,16 @@ class CombatResolutionMixin(
 
     def _initiative_roll(
         self, character: dict[str, Any], modifier: int, rng: Any,
+        extra_sources: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """One Initiative roll, with every declared Advantage source recorded.
-
-        Initiative is a Dexterity ability check, so Advantage applies exactly as
-        it does to any other d20 test: two dice and keep the higher.  Multiple
-        sources never add dice -- ``mode_from_sources`` collapses them into one
-        mode and the event lists every source, so "Remarkable Athlete and
-        Invisible" is still two d20s, not three.
+        """One Initiative roll, with every declared source recorded.
 
         Advantage on Initiative is read from two places, and both are
-        declarations rather than code: a class feature's
-        ``initiative_advantage`` flag, and a condition's ``initiative_advantage``
-        entry in the combat catalog (the Invisible condition grants it).
+        declarations rather than code: a class feature's ``initiative_advantage``
+        flag, and a condition's ``initiative_advantage`` entry in the combat
+        catalog (the Invisible condition grants it).  ``extra_sources`` carries
+        the encounter's own sources (Surprise = Disadvantage); the merge,
+        cancellation and dice live in ``initiative.roll_initiative``.
         """
 
         sources: list[dict[str, Any]] = [
@@ -659,23 +666,8 @@ class CombatResolutionMixin(
                 continue
             if entry.get("initiative_advantage") is True:
                 sources.append({"code": condition_id, "mode": "advantage"})
-        mode = mode_from_sources(sources)
-        rolls = [int(rng.randint(1, 20))]
-        if mode:
-            rolls.append(int(rng.randint(1, 20)))
-        natural = rolls[0]
-        if mode == "advantage":
-            natural = max(rolls)
-        elif mode == "disadvantage":
-            natural = min(rolls)
-        payload: dict[str, Any] = {
-            "roll": natural, "total": natural + int(modifier),
-        }
-        if mode:
-            payload["rolls"] = rolls
-            payload["advantage_mode"] = mode
-            payload["advantage_sources"] = sources
-        return payload
+        sources.extend(dict(row) for row in (extra_sources or ()))
+        return roll_initiative(modifier, sources, rng)
 
     def _natures_ward_source(self, target: dict[str, Any], damage_type: str) -> str:
         """Nature's Ward, on the owner or shared inside their Sanctuary.

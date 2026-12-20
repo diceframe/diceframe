@@ -39,7 +39,8 @@ from src.rulesets.dnd2024.character.attunement import attunement_state_for_proje
 from src.rulesets.dnd2024.character.builder import Dnd2024CharacterBuilder
 from src.rulesets.dnd2024.character.authoring.runtime_mixin import CharacterWorkbenchRuntimeMixin
 from src.rulesets.dnd2024.character.health_display import sync_health_display
-from src.rulesets.dnd2024.character.primitives import ABILITY_IDS, ability_modifier
+from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
+from src.rulesets.dnd2024.checks import settle_ability_check
 from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
     merge_live_character_projection,
@@ -1231,36 +1232,18 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     ) -> dict[str, Any]:
         """Settle one ability or skill check the table asked for (G4).
 
-        修正取自角色卡已派生的 ``proficiencies.skill_values``——它已经含属性、
-        熟练与专精，所以这里不重算熟练；只做“掷一颗 d20 + 该值，对 DC 判成败”。
-        没有技能时退回属性修正。未知技能 / 非法属性一律拒绝，不猜。
+        The settlement itself lives in ``dnd2024.checks``: derived modifier,
+        Advantage/Disadvantage from the GM's source labels (cancelled before
+        any die is rolled), and the passive value.
         """
 
         sheet = instance.get_character_sheet(uid)
         canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
         if not isinstance(canonical, dict):
             raise ValueError("character is missing ruleset_character")
-        skill = str(check.get("skill") or "")
-        ability = str(check.get("ability") or "")
-        if skill:
-            values = (canonical.get("proficiencies") or {}).get("skill_values") or {}
-            if skill not in values:
-                raise ValueError(f"unknown skill: {skill}")
-            modifier = int(values[skill])
-        else:
-            if ability not in ABILITY_IDS:
-                raise ValueError("ability must be one of " + ", ".join(ABILITY_IDS))
-            modifier = ability_modifier(
-                int((canonical.get("abilities") or {}).get(ability, 10) or 10)
-            )
-        die = int((rng if rng is not None else server_rng()).randint(1, 20))
-        dc = int(check["dc"])
-        total = die + modifier
-        return {
-            "rolls": [die], "natural": die, "modifier": modifier,
-            "ability": ability, "skill": skill, "total": total, "dc": dc,
-            "success": total >= dc,
-        }
+        return settle_ability_check(
+            canonical, check, rng if rng is not None else server_rng(),
+        )
 
     def ability_check_options(self, instance: Any, uid: str) -> dict[str, list[str]]:
         """GM 可以点名的检定类型（G4）。

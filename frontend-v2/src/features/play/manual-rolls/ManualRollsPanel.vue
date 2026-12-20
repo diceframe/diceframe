@@ -23,6 +23,10 @@ const composerOpen = ref(false), historyOpen = ref(false), formula = ref('d20'),
 const includeInAi = ref(false)
 // G4：GM 可以指定"用哪个技能/属性"来检定；留空则退回旧的裸公式检定。
 const checkAbility = ref(''), checkSkill = ref('')
+const checkAdvantage = ref(''), checkDisadvantage = ref(''), checkPassive = ref(false)
+function splitSources(text: string): string[] {
+  return text.split(/[,，\n]/).map(item => item.trim()).filter(Boolean).slice(0, 8)
+}
 const checkOptions = computed(() => zh.value
   ? { abilities: ABILITY_OPTIONS.map(item => ({ id: item.id, label: item.zh })), skills: SKILL_OPTIONS.map(item => ({ id: item.id, label: item.zh })) }
   : { abilities: ABILITY_OPTIONS.map(item => ({ id: item.id, label: item.en })), skills: SKILL_OPTIONS.map(item => ({ id: item.id, label: item.en })) })
@@ -40,7 +44,7 @@ function openPending() {
 }
 function reopen(request: ManualRollRequest) { historyOpen.value = false; rolls.reopen(request.id) }
 
-function resetComposer() { formula.value = 'd20'; checkAbility.value = ''; checkSkill.value = ''; label.value = ''; purpose.value = 'free'; target.value = null; comparison.value = 'auto'; visibility.value = 'party'; targetUids.value = props.players.map(player => player.user_id); includeInAi.value = false; submitError.value = ''; draftOperationId.value = '' }
+function resetComposer() { formula.value = 'd20'; checkAbility.value = ''; checkSkill.value = ''; checkAdvantage.value = ''; checkDisadvantage.value = ''; checkPassive.value = false; label.value = ''; purpose.value = 'free'; target.value = null; comparison.value = 'auto'; visibility.value = 'party'; targetUids.value = props.players.map(player => player.user_id); includeInAi.value = false; submitError.value = ''; draftOperationId.value = '' }
 function openComposer() { resetComposer(); composerOpen.value = true }
 function toggleTarget(uid: string) { targetUids.value = targetUids.value.includes(uid) ? targetUids.value.filter(item => item !== uid) : [...targetUids.value, uid] }
 async function create() {
@@ -50,7 +54,13 @@ async function create() {
   busy.value = true
   // 检定/对抗由服务端强制收录，前端不发送该开关；自由投掷按勾选发送严格布尔。
   const includeInAiContext = purpose.value === 'free' ? includeInAi.value : undefined
-  const check = usesCheck.value ? { ability: checkAbility.value, skill: checkSkill.value, dc: Number(target.value) } : undefined
+  const advantage = splitSources(checkAdvantage.value), disadvantage = splitSources(checkDisadvantage.value)
+  const check = usesCheck.value ? {
+    ability: checkAbility.value, skill: checkSkill.value, dc: Number(target.value),
+    ...(advantage.length ? { advantage_sources: advantage } : {}),
+    ...(disadvantage.length ? { disadvantage_sources: disadvantage } : {}),
+    ...(checkPassive.value ? { passive: true } : {}),
+  } : undefined
   try { draftOperationId.value = await rolls.create({ formula: formula.value, label: label.value, purpose: purpose.value, target: target.value, comparison: comparison.value, include_in_ai_context: includeInAiContext, target_uids: targetUids.value, visibility: visibility.value, operation_id: draftOperationId.value || undefined, check }); composerOpen.value = false; draftOperationId.value = '' }
   catch (error: unknown) { submitError.value = error instanceof Error ? error.message : String(error) }
   finally { busy.value = false }
@@ -60,7 +70,30 @@ async function cancel(request: ManualRollRequest) { busy.value = true; try { awa
 function verdictText(value?: string) {
   return manualVerdictText(locale.value, value)
 }
-function resultText(request: ManualRollRequest) { return Object.entries(request.results).map(([uid, result]) => `${request.target_names[uid] || uid}: ${result.total}${result.target == null ? '' : ` / ${result.target}`}${verdictText(result.verdict) ? ` · ${verdictText(result.verdict)}` : ''}`).join(' · ') }
+function resultTags(result: ManualRollRequest['results'][string]): string[] {
+  const tags: string[] = []
+  if (result.passive) tags.push(copy.value.passiveTag)
+  if (result.advantage_sources?.length) tags.push(`${copy.value.advTag}: ${result.advantage_sources.join(', ')}`)
+  if (result.disadvantage_sources?.length) tags.push(`${copy.value.disTag}: ${result.disadvantage_sources.join(', ')}`)
+  if (result.cancelled) tags.push(copy.value.cancelledTag)
+  return tags
+}
+function resultText(request: ManualRollRequest) {
+  return Object.entries(request.results).map(([uid, result]) => {
+    const base = `${request.target_names[uid] || uid}: ${result.total}${result.target == null ? '' : ` / ${result.target}`}${verdictText(result.verdict) ? ` · ${verdictText(result.verdict)}` : ''}`
+    const tags = resultTags(result)
+    return tags.length ? `${base} (${tags.join(' · ')})` : base
+  }).join(' · ')
+}
+function activeCheckNote(request: ManualRollRequest): string {
+  const check = request.check
+  if (!check) return ''
+  const parts: string[] = []
+  if (check.advantage_sources?.length) parts.push(`${copy.value.advTag}: ${check.advantage_sources.join(', ')}`)
+  if (check.disadvantage_sources?.length) parts.push(`${copy.value.disTag}: ${check.disadvantage_sources.join(', ')}`)
+  if (check.passive) parts.push(copy.value.passive)
+  return parts.join(' · ')
+}
 function statusText(status: ManualRollRequest['status']) { return copy.value[status] }
 function purposeText(value?: ManualRollPurpose) { return value === 'check' ? copy.value.check : value === 'contest' ? copy.value.contest : copy.value.free }
 </script>
@@ -82,6 +115,10 @@ function purposeText(value?: ManualRollPurpose) { return value === 'check' ? cop
       <label>{{ copy.skill }} <select v-model="checkSkill"><option value="">{{ copy.anySkill }}</option><option v-for="item in checkOptions.skills" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
       <label>{{ copy.target }} <input v-model.number="target" type="number" min="1" max="100" :placeholder="copy.targetPlaceholder" /></label>
       <label>{{ copy.comparison }} <select v-model="comparison"><option value="auto">{{ copy.auto }}</option><option value="at_least">{{ copy.atLeast }}</option><option value="at_most">{{ copy.atMost }}</option></select></label>
+      <label>{{ copy.advSources }} <input v-model="checkAdvantage" data-testid="manual-roll-advantage-sources" /></label>
+      <label>{{ copy.disSources }} <input v-model="checkDisadvantage" data-testid="manual-roll-disadvantage-sources" /></label>
+      <label><input v-model="checkPassive" type="checkbox" data-testid="manual-roll-passive" /> {{ copy.passive }}</label>
+      <small v-if="checkPassive" class="manual-roll-field-hint">{{ copy.passiveHint }}</small>
       <small class="manual-roll-field-hint">{{ copy.checkHint }}</small>
     </template>
     <label>{{ copy.visibility }} <select v-model="visibility"><option value="party">{{ copy.party }}</option><option value="private">{{ copy.private }}</option></select></label>
@@ -111,6 +148,7 @@ function purposeText(value?: ManualRollPurpose) { return value === 'check' ? cop
   <Modal v-if="activeRequest && !historyOpen && !composerOpen" :title="activeRequest.label || copy.title" @close="rolls.dismiss(activeRequest.id)">
     <p class="manual-roll-notice" role="status" aria-live="assertive">{{ copy.requestNotice }}</p>
     <p>{{ copy.roll }} {{ activeRequest.formula }}</p>
+    <p v-if="activeCheckNote(activeRequest)" class="manual-roll-field-hint">{{ activeCheckNote(activeRequest) }}</p>
     <p v-if="submitError" class="muted">{{ submitError }}</p>
     <template #actions><button @click="rolls.dismiss(activeRequest.id)">{{ copy.later }}</button><button class="primary" :disabled="busy || !canAct" @click="resolve(activeRequest)">{{ busy ? copy.rolling : copy.roll }}</button></template>
   </Modal>

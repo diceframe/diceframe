@@ -13,6 +13,9 @@ const zh = {
   send: '发送请求', sending: '发送中…', roll: '投掷', rolling: '投掷中…',
   chooseTarget: '请至少选择一名投掷角色。',
   tellAi: '将结果告知 AI', aiAlwaysIncluded: '规则检定与对抗比较的结果始终会告知 AI。',
+  advSources: '优势来源（逗号分隔）', disSources: '劣势来源（逗号分隔）',
+  passive: '被动检定', passiveHint: '被动检定不掷骰：用 10 + 该检定的修正直接与 DC 比较。',
+  advTag: '优势', disTag: '劣势', passiveTag: '被动', cancelledTag: '优劣势抵消',
 }
 const en = {
   title: 'Manual rolls', request: 'Request roll', retry: 'Retry', empty: 'Manual roll', history: 'Roll history',
@@ -27,6 +30,9 @@ const en = {
   later: 'Later', send: 'Send request', sending: 'Sending…', roll: 'Roll',
   rolling: 'Rolling…', chooseTarget: 'Select at least one target.',
   tellAi: 'Tell the AI', aiAlwaysIncluded: 'Rule check and contest results are always shared with the AI.',
+  advSources: 'Advantage sources (comma separated)', disSources: 'Disadvantage sources (comma separated)',
+  passive: 'Passive check', passiveHint: 'A passive check rolls nothing: 10 + the check modifier is compared with the DC.',
+  advTag: 'Advantage', disTag: 'Disadvantage', passiveTag: 'Passive', cancelledTag: 'Advantage and Disadvantage cancel',
 }
 export function manualRollsCopy(locale: Locale) { return locale === 'zh-CN' ? zh : en }
 
