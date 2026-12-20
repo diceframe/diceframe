@@ -6,6 +6,7 @@
     "id": "manual_of_gainful_exercise"
   },
   "fields": {
-    "name": "Manual of Gainful Exercise"
+    "name": "Manual of Gainful Exercise",
+    "description": "Manual of Gainful Exercise: if you spend 48 hours over 6 days or fewer studying the book's contents and practicing its guidelines, your Strength increases by 2, to a maximum of 30; the manual then loses its magic for a century."
   }
 }

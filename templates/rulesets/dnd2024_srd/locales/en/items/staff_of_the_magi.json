@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Staff of the Magi",
-    "guided_choice": "player: at cast time, resolve the spells without an effect by hand"
+    "guided_choice": "player: at cast time, resolve the spells without an effect by hand",
+    "description": "Staff of the Magi: requires attunement and has 50 charges (regains 4d6+2 at dawn); as an action, spend charges to cast its many spells (0 to 7 charges, including free spells), with unautomated spells resolved by hand."
   }
 }

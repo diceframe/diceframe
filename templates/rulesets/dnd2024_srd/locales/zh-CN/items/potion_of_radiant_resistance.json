@@ -6,6 +6,7 @@
     "id": "potion_of_radiant_resistance"
   },
   "fields": {
-    "name": "光耀抗性药水"
+    "name": "光耀抗性药水",
+    "description": "光耀抗性药水：以附赠动作饮用，获得光耀伤害抗性，持续 1 小时。"
   }
 }

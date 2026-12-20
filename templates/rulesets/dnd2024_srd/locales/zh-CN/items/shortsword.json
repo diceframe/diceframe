@@ -6,6 +6,7 @@
     "id": "shortsword"
   },
   "fields": {
-    "name": "短剑"
+    "name": "短剑",
+    "description": "短剑：军用近战武器，伤害 1d6 穿刺；具有灵巧与轻型属性。"
   }
 }

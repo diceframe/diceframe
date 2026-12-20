@@ -6,6 +6,7 @@
     "id": "shield"
   },
   "fields": {
-    "name": "盾牌"
+    "name": "盾牌",
+    "description": "盾牌：持用时 AC +2。"
   }
 }

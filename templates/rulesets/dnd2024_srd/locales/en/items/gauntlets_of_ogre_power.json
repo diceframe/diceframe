@@ -6,6 +6,7 @@
     "id": "gauntlets_of_ogre_power"
   },
   "fields": {
-    "name": "Gauntlets of Ogre Power"
+    "name": "Gauntlets of Ogre Power",
+    "description": "Gauntlets of Ogre Power: while worn, your Strength score is 19 (no effect if already 19 or higher); requires attunement."
   }
 }

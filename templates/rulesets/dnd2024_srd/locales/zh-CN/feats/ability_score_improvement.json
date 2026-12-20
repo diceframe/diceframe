@@ -6,6 +6,7 @@
     "id": "ability_score_improvement"
   },
   "fields": {
-    "name": "属性值提升"
+    "name": "属性值提升",
+    "summary": "将一项属性值提升 2 点，或将两项属性各提升 1 点，上限 20。可重复获得。"
   }
 }

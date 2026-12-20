@@ -6,6 +6,7 @@
     "id": "prayer_book"
   },
   "fields": {
-    "name": "Book of Prayers"
+    "name": "Book of Prayers",
+    "description": "Book of Prayers: a book of prayers and litanies."
   }
 }

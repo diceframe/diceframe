@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "weavers_tools"
+  },
+  "fields": {
+    "name": "织布工具",
+    "description": "织布工具：用于纺线、编织与修补布料的器具。"
+  }
+}

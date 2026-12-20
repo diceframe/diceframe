@@ -6,6 +6,7 @@
     "id": "shortsword"
   },
   "fields": {
-    "name": "Shortsword"
+    "name": "Shortsword",
+    "description": "Shortsword: a martial melee weapon dealing 1d6 piercing damage; Finesse and Light."
   }
 }

@@ -6,6 +6,7 @@
     "id": "scimitar"
   },
   "fields": {
-    "name": "Scimitar"
+    "name": "Scimitar",
+    "description": "Scimitar: a martial melee weapon dealing 1d6 slashing damage; Finesse and Light."
   }
 }

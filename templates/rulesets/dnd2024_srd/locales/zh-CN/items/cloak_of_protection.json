@@ -6,6 +6,7 @@
     "id": "cloak_of_protection"
   },
   "fields": {
-    "name": "防护斗篷"
+    "name": "防护斗篷",
+    "description": "防护斗篷：AC 与豁免检定获得 +1 加值；需同调。"
   }
 }

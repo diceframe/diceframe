@@ -6,6 +6,7 @@
     "id": "great_weapon_fighting"
   },
   "fields": {
-    "name": "巨武器战斗"
+    "name": "巨武器战斗",
+    "summary": "双手持用近战武器（需具备双手或两用属性）掷伤害时，伤害骰上的 1 或 2 按 3 计算。"
   }
 }

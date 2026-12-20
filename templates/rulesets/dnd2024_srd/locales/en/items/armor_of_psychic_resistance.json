@@ -6,6 +6,7 @@
     "id": "armor_of_psychic_resistance"
   },
   "fields": {
-    "name": "Armor of Psychic Resistance"
+    "name": "Armor of Psychic Resistance",
+    "description": "Armor of Psychic Resistance: an armor enchantment whose wearer has Resistance to psychic damage; requires attunement."
   }
 }

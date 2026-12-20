@@ -6,6 +6,7 @@
     "id": "scimitar"
   },
   "fields": {
-    "name": "弯刀"
+    "name": "弯刀",
+    "description": "弯刀：军用近战武器，伤害 1d6 挥砍；具有灵巧与轻型属性。"
   }
 }

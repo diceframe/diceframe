@@ -6,6 +6,7 @@
     "id": "ring_mail"
   },
   "fields": {
-    "name": "环甲"
+    "name": "环甲",
+    "description": "环甲：重型护甲，AC 14，不叠加敏捷调整值；隐匿检定具有劣势。"
   }
 }

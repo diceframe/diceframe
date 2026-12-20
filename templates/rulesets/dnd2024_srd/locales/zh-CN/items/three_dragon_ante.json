@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "three_dragon_ante"
+  },
+  "fields": {
+    "name": "三龙牌",
+    "description": "三龙牌：一种以龙为主题、兼具运气与心机的牌类赌局游戏。"
+  }
+}

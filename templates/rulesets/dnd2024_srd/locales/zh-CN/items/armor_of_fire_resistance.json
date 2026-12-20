@@ -6,6 +6,7 @@
     "id": "armor_of_fire_resistance"
   },
   "fields": {
-    "name": "火焰抗性护甲"
+    "name": "火焰抗性护甲",
+    "description": "火焰抗性护甲：为一件护甲附加抗性层，穿戴者获得火焰伤害抗性；需同调。"
   }
 }

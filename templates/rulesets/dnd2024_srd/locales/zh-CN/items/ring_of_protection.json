@@ -6,6 +6,7 @@
     "id": "ring_of_protection"
   },
   "fields": {
-    "name": "防护戒指"
+    "name": "防护戒指",
+    "description": "防护戒指：AC 与豁免检定获得 +1 加值；需同调。"
   }
 }

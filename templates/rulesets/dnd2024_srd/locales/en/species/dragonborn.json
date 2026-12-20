@@ -7,6 +7,20 @@
   },
   "fields": {
     "name": "Dragonborn",
-    "summary": "Choose a draconic ancestry for a breath weapon and damage resistance; at level 5, gain brief flight."
+    "summary": "Choose a draconic ancestry for a breath weapon and damage resistance; at level 5, gain brief flight.",
+    "labels": {
+      "draconic_ancestry": "Draconic Ancestry",
+      "breath_weapon": "Breath Weapon",
+      "damage_resistance": "Damage Resistance",
+      "darkvision_60": "Darkvision",
+      "draconic_flight": "Draconic Flight"
+    },
+    "descriptions": {
+      "draconic_ancestry": "Choose a dragon progenitor (black, blue, brass, bronze, copper, gold, green, red, silver, or white); it sets the damage type and shape of your Breath Weapon and the type of your Damage Resistance.",
+      "breath_weapon": "When you take the Attack action, you can replace one attack with a magical exhalation in a 15-foot Cone or a 30-foot Line; creatures in the area make a Dexterity save, taking 1d10 damage of your ancestry's type on a failure (2d10 at level 5, 3d10 at 11, 4d10 at 17) and half on a success. Uses equal your Proficiency Bonus, regained on a Long Rest.",
+      "damage_resistance": "You have Resistance to the damage type tied to your Draconic Ancestry: acid, lightning, fire, poison, or cold.",
+      "darkvision_60": "You have Darkvision out to 60 feet: within that range, Dim Light counts as Bright Light and Darkness as Dim Light, seen in shades of gray.",
+      "draconic_flight": "Starting at level 5, you can sprout spectral wings as a Bonus Action for 10 minutes, gaining a Fly Speed equal to your Speed. Once used, this trait returns after a Long Rest."
+    }
   }
 }

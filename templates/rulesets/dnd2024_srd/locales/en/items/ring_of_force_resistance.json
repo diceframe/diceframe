@@ -6,6 +6,7 @@
     "id": "ring_of_force_resistance"
   },
   "fields": {
-    "name": "Ring of Force Resistance"
+    "name": "Ring of Force Resistance",
+    "description": "Ring of Force Resistance: while worn, grants Resistance to force damage."
   }
 }

@@ -6,6 +6,7 @@
     "id": "ring_of_fire_resistance"
   },
   "fields": {
-    "name": "Ring of Fire Resistance"
+    "name": "Ring of Fire Resistance",
+    "description": "Ring of Fire Resistance: while worn, grants Resistance to fire damage."
   }
 }

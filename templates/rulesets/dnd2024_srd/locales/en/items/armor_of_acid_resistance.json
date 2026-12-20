@@ -6,6 +6,7 @@
     "id": "armor_of_acid_resistance"
   },
   "fields": {
-    "name": "Armor of Acid Resistance"
+    "name": "Armor of Acid Resistance",
+    "description": "Armor of Acid Resistance: an armor enchantment whose wearer has Resistance to acid damage; requires attunement."
   }
 }

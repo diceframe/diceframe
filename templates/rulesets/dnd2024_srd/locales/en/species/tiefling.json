@@ -7,6 +7,16 @@
   },
   "fields": {
     "name": "Tiefling",
-    "summary": "Choose an Abyssal, Chthonic, or Infernal legacy to gain matching resistance and spells."
+    "summary": "Choose an Abyssal, Chthonic, or Infernal legacy to gain matching resistance and spells.",
+    "labels": {
+      "darkvision_60": "Darkvision",
+      "fiendish_legacy": "Fiendish Legacy",
+      "otherworldly_presence": "Otherworldly Presence"
+    },
+    "descriptions": {
+      "darkvision_60": "You have Darkvision out to 60 feet: within that range, Dim Light counts as Bright Light and Darkness as Dim Light, seen in shades of gray.",
+      "fiendish_legacy": "Choose Abyssal (Poison Resistance, Poison Spray), Chthonic (Necrotic Resistance, Chill Touch), or Infernal (Fire Resistance, Fire Bolt); you learn one spell at level 3 and one at level 5, each castable once without a slot (back on a Long Rest). Intelligence, Wisdom, or Charisma is your casting ability.",
+      "otherworldly_presence": "You know the Thaumaturgy cantrip; casting it with this trait uses the same spellcasting ability as your Fiendish Legacy."
+    }
   }
 }

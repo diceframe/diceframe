@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "leatherworkers_tools"
+  },
+  "fields": {
+    "name": "Leatherworker's Tools",
+    "description": "Leatherworker's Tools: tools for cutting, stitching, and curing leather."
+  }
+}

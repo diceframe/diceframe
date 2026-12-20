@@ -6,6 +6,7 @@
     "id": "handaxe"
   },
   "fields": {
-    "name": "Handaxe"
+    "name": "Handaxe",
+    "description": "Handaxe: a simple melee weapon dealing 1d6 slashing damage; Light, and it can be thrown (20/60 feet)."
   }
 }

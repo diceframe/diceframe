@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "tinkers_tools"
+  },
+  "fields": {
+    "name": "Tinker's Tools",
+    "description": "Tinker's Tools: tools for mending small items and building simple devices."
+  }
+}

@@ -6,6 +6,7 @@
     "id": "potion_of_thunder_resistance"
   },
   "fields": {
-    "name": "雷鸣抗性药水"
+    "name": "雷鸣抗性药水",
+    "description": "雷鸣抗性药水：以附赠动作饮用，获得雷鸣伤害抗性，持续 1 小时。"
   }
 }

@@ -6,6 +6,7 @@
     "id": "sickle"
   },
   "fields": {
-    "name": "Sickle"
+    "name": "Sickle",
+    "description": "Sickle: a simple melee weapon dealing 1d4 slashing damage; Light."
   }
 }

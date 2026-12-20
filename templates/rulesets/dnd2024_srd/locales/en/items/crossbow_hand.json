@@ -6,6 +6,7 @@
     "id": "crossbow_hand"
   },
   "fields": {
-    "name": "Hand Crossbow"
+    "name": "Hand Crossbow",
+    "description": "Hand Crossbow: a martial ranged weapon with a range of 30/120 feet, dealing 1d6 piercing damage; Light and Loading, using bolts."
   }
 }

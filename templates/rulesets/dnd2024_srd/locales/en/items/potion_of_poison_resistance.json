@@ -6,6 +6,7 @@
     "id": "potion_of_poison_resistance"
   },
   "fields": {
-    "name": "Potion of Poison Resistance"
+    "name": "Potion of Poison Resistance",
+    "description": "Potion of Poison Resistance: drink as a Bonus Action to gain Resistance to poison damage for 1 hour."
   }
 }

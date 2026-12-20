@@ -6,6 +6,7 @@
     "id": "ring_of_necrotic_resistance"
   },
   "fields": {
-    "name": "Ring of Necrotic Resistance"
+    "name": "Ring of Necrotic Resistance",
+    "description": "Ring of Necrotic Resistance: while worn, grants Resistance to necrotic damage."
   }
 }

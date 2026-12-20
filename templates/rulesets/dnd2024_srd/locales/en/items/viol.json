@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "viol"
+  },
+  "fields": {
+    "name": "Viol",
+    "description": "Viol: a bowed string instrument held between the knees."
+  }
+}

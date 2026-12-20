@@ -6,6 +6,7 @@
     "id": "history_book"
   },
   "fields": {
-    "name": "Book of History"
+    "name": "Book of History",
+    "description": "Book of History: a volume of histories and legends for reference or roleplay."
   }
 }

@@ -6,6 +6,7 @@
     "id": "mace"
   },
   "fields": {
-    "name": "Mace"
+    "name": "Mace",
+    "description": "Mace: a simple melee weapon dealing 1d6 bludgeoning damage."
   }
 }

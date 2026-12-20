@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "playing_cards"
+  },
+  "fields": {
+    "name": "纸牌",
+    "description": "纸牌：用于牌类游戏与赌局的成套卡牌。"
+  }
+}

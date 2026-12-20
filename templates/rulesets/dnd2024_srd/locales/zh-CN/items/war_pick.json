@@ -6,6 +6,7 @@
     "id": "war_pick"
   },
   "fields": {
-    "name": "战镐"
+    "name": "战镐",
+    "description": "战镐：军用近战武器，伤害 1d8 穿刺；可双手握持，此时伤害 1d10。"
   }
 }

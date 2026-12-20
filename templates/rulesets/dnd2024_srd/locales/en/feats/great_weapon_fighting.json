@@ -6,6 +6,7 @@
     "id": "great_weapon_fighting"
   },
   "fields": {
-    "name": "Great Weapon Fighting"
+    "name": "Great Weapon Fighting",
+    "summary": "When you roll damage for a melee weapon held in two hands, you can treat any 1 or 2 on a damage die as a 3. The weapon needs the Two-Handed or Versatile property."
   }
 }

@@ -6,6 +6,7 @@
     "id": "scale_mail"
   },
   "fields": {
-    "name": "鳞甲"
+    "name": "鳞甲",
+    "description": "鳞甲：中型护甲，AC 14 + 敏捷调整值（上限 +2）；隐匿检定具有劣势。"
   }
 }

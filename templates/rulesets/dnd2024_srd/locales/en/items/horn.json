@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "horn"
+  },
+  "fields": {
+    "name": "Horn",
+    "description": "Horn: a wind instrument used for signals or music."
+  }
+}

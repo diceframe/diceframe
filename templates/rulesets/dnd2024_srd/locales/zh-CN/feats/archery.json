@@ -6,6 +6,7 @@
     "id": "archery"
   },
   "fields": {
-    "name": "箭术"
+    "name": "箭术",
+    "summary": "使用远程武器进行攻击检定时获得 +2 加值。"
   }
 }

@@ -6,6 +6,7 @@
     "id": "crossbow_heavy"
   },
   "fields": {
-    "name": "Heavy Crossbow"
+    "name": "Heavy Crossbow",
+    "description": "Heavy Crossbow: a martial ranged weapon with a range of 100/400 feet, dealing 1d10 piercing damage; Two-Handed, Heavy, and Loading, using bolts."
   }
 }

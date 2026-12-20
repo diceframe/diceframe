@@ -6,6 +6,7 @@
     "id": "occult_book"
   },
   "fields": {
-    "name": "神秘学典籍"
+    "name": "神秘学典籍",
+    "description": "神秘学典籍：收录禁忌知识与仪式的书册。"
   }
 }

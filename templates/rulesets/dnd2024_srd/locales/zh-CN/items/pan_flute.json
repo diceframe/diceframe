@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "pan_flute"
+  },
+  "fields": {
+    "name": "排箫",
+    "description": "排箫：由多根长短不一的管子并排系成的吹奏乐器。"
+  }
+}

@@ -6,6 +6,7 @@
     "id": "defense"
   },
   "fields": {
-    "name": "Defense"
+    "name": "Defense",
+    "summary": "While you wear Light, Medium, or Heavy armor, you gain a +1 bonus to Armor Class."
   }
 }

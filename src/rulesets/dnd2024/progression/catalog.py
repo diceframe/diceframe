@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
 from src.rulesets.bundle import LoadedRulesetBundle
+
+
 class ProgressionCatalogError(ValueError):
     """Raised when bundled progression data cannot safely drive the runtime."""
 
@@ -36,6 +39,9 @@ class Dnd2024ProgressionCatalog:
     slot_profiles: dict[str, list[list[int]]]
     classes: dict[str, dict[str, Any]]
     subclasses: dict[str, dict[str, Any]]
+    #: Subclass id -> display summary from the locale overlay.  Optional so
+    #: synthetic catalogs without prose still load; unknown keys are errors.
+    subclass_summaries: dict[str, str]
 
     @classmethod
     def from_bundle(cls, bundle: LoadedRulesetBundle) -> Dnd2024ProgressionCatalog:
@@ -149,12 +155,32 @@ class Dnd2024ProgressionCatalog:
                     )
             parsed_subclasses[class_id] = deepcopy(subclass)
 
+        raw_summaries = raw_subclasses.get("summaries")
+        subclass_summaries: dict[str, str] = {}
+        if raw_summaries is not None:
+            if not isinstance(raw_summaries, Mapping):
+                raise ProgressionCatalogError(
+                    "subclass catalog summaries must be an object"
+                )
+            declared_ids = {str(row["id"]) for row in parsed_subclasses.values()}
+            for subclass_id, summary in raw_summaries.items():
+                if str(subclass_id) not in declared_ids:
+                    raise ProgressionCatalogError(
+                        f"subclass catalog summary references unknown subclass: {subclass_id}"
+                    )
+                if not isinstance(summary, str) or not summary.strip():
+                    raise ProgressionCatalogError(
+                        f"subclass catalog summary for {subclass_id} must be a non-empty string"
+                    )
+                subclass_summaries[str(subclass_id)] = summary.strip()
+
         return cls(
             content_version=bundle.manifest.content_version,
             source_ref=str(raw["source_ref"]),
             slot_profiles=slot_profiles,
             classes=classes,
             subclasses=parsed_subclasses,
+            subclass_summaries=subclass_summaries,
         )
 
     def snapshot(self, class_ref: str, level: int) -> dict[str, Any]:
@@ -215,6 +241,11 @@ class Dnd2024ProgressionCatalog:
         if subclass is None:
             raise ProgressionCatalogError(f"unknown class progression: {class_ref}")
         return deepcopy(subclass)
+
+    def subclass_summary(self, subclass_id: str, default: str = "") -> str:
+        """Display summary for one subclass id; ``default`` when none is declared."""
+
+        return self.subclass_summaries.get(str(subclass_id), default)
 
     def range(self, class_ref: str, start_level: int = 1, end_level: int = 20) -> list[dict[str, Any]]:
         if start_level > end_level:

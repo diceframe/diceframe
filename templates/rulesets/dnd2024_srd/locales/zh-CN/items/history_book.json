@@ -6,6 +6,7 @@
     "id": "history_book"
   },
   "fields": {
-    "name": "历史书"
+    "name": "历史书",
+    "description": "历史书：记载历史与传说的典籍，可供查阅资料或作为学识话题的道具。"
   }
 }
