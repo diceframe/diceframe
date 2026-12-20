@@ -287,3 +287,146 @@ async def test_remote_ui_check_download_and_conflict_staging(tmp_path: Path, mon
         assert "Remote 3.2.0" in await (await client.get("/v3-preview/")).text()
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_silent_auto_sync_applies_clean_and_pauses_on_dirty_signature(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin</title>", encoding="utf-8")
+
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    zip_320 = _make_bundle_zip("ui-3.2.0", "3.2.0", index_html="<title>Silent 3.2.0</title>")
+    zip_330 = _make_bundle_zip("ui-3.3.0", "3.3.0", index_html="<title>Silent 3.3.0</title>")
+    current_payload = {"tag": "ui-v3.2.0", "zip": zip_320}
+    download_calls = 0
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": current_payload["tag"],
+                "name": current_payload["tag"],
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases",
+                "published_at": "2026-12-20T00:00:00Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "name": f"DiceFrame-{current_payload['tag']}.zip",
+                        "browser_download_url": f"https://example.invalid/DiceFrame-{current_payload['tag']}.zip",
+                        "size": len(current_payload["zip"]),
+                    }
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            nonlocal download_calls
+            download_calls += 1
+            Path(dest).write_bytes(current_payload["zip"])
+            if on_progress:
+                on_progress(len(current_payload["zip"]), len(current_payload["zip"]))
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        mirrors=lambda: FakeMirrors(),
+    )
+
+    # 1. Clean active bundle -> silently downloaded & force-applied immediately
+    outcome = await remote.auto_sync_once()
+    assert outcome == "applied"
+    assert manager.status()["active_id"] == "ui-3.2.0"
+    assert remote.download_status()["auto_applied"] is True
+    assert "Silent 3.2.0" in (manager.resolve_active_dir() / "index.html").read_text(encoding="utf-8")
+
+    # 2. User edits local file -> signature mismatch -> pauses & stages without overwriting
+    (manager.resolve_active_dir() / "index.html").write_text("<title>User Custom</title>", encoding="utf-8")
+    current_payload["tag"] = "ui-v3.3.0"
+    current_payload["zip"] = zip_330
+
+    outcome2 = await remote.auto_sync_once()
+    assert outcome2 == "conflict"
+    assert manager.status()["active_id"] == "ui-3.2.0"
+    assert "User Custom" in (manager.resolve_active_dir() / "index.html").read_text(encoding="utf-8")
+    dl_status = remote.download_status()
+    assert dl_status["needs_conflict_confirm"] is True
+    assert "index.html" in (dl_status["modification_report"] or {}).get("modified_files", [])
+
+    # 3. Repeated sync for same dirty release does NOT redownload staged archive
+    calls_before = download_calls
+    assert await remote.auto_sync_once() == "conflict"
+    assert download_calls == calls_before
+
+
+@pytest.mark.asyncio
+async def test_silent_auto_sync_network_failure_and_incompatible_contract(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin</title>", encoding="utf-8")
+
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    zip_future = _make_bundle_zip("ui-9.0.0", "9.0.0", api_contract_version=UI_API_CONTRACT_VERSION + 3)
+    mode = {"fail_download": True}
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v9.0.0",
+                "name": "UI v9.0.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases",
+                "published_at": "2026-12-20T00:00:00Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "name": "DiceFrame-ui-v9.0.0.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v9.0.0.zip",
+                        "size": len(zip_future),
+                    }
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            if mode["fail_download"]:
+                return SimpleNamespace(ok=False, mirror_name="TestMirror", error="network timeout")
+            Path(dest).write_bytes(zip_future)
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        mirrors=lambda: FakeMirrors(),
+    )
+
+    # Network failure during silent sync returns retryable_error and stays quiet (state=idle)
+    assert await remote.auto_sync_once() == "retryable_error"
+    st = remote.download_status()
+    assert st["state"] == "idle"
+    assert st["error"] == ""
+    assert "network timeout" in st["last_auto_error"]
+
+    # Incompatible API contract returns incompatible and is remembered so future polls skip it
+    mode["fail_download"] = False
+    assert await remote.auto_sync_once() == "incompatible"
+    assert await remote.auto_sync_once() == "incompatible"

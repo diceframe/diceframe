@@ -94,7 +94,11 @@ export const systemApi = {
     }),
   uiBundleStatus: () => api<Record<string, unknown>>('/system/ui-bundle/status'),
   uiBundleCheck: () => api<Record<string, unknown>>('/system/ui-bundle/check'),
-  uiBundleDownload: (onConflict: 'prompt' | 'backup_and_replace' = 'prompt') => api<Record<string, unknown>>('/system/ui-bundle/download', { method: 'POST', body: JSON.stringify({ on_conflict: onConflict }) }),
+  uiBundleDownload: (onConflict: 'prompt' | 'backup_and_replace' = 'prompt', silent = false) =>
+    api<Record<string, unknown>>('/system/ui-bundle/download', {
+      method: 'POST',
+      body: JSON.stringify({ on_conflict: onConflict, silent }),
+    }),
   uiBundleApplyStaged: (onConflict: 'backup_and_replace' | 'force' = 'backup_and_replace') => api<Record<string, unknown>>('/system/ui-bundle/apply-staged', { method: 'POST', body: JSON.stringify({ on_conflict: onConflict }) }),
   uiBundleInstall: (form: FormData) => api<Record<string, unknown>>('/system/ui-bundle/install', { method: 'POST', body: form }),
   uiBundleActivate: (bundleId: string, onConflict: 'prompt' | 'backup_and_replace' | 'force' = 'prompt') => api<Record<string, unknown>>('/system/ui-bundle/activate', { method: 'POST', body: JSON.stringify({ bundle_id: bundleId, on_conflict: onConflict }) }),

@@ -57,9 +57,12 @@ export interface UiRemoteDownloadState {
   mirror_used?: string
   installed_id?: string
   backup_id?: string | null
+  auto_applied?: boolean
   needs_conflict_confirm?: boolean
   modification_report?: { modified_files?: string[]; added_files?: string[]; removed_files?: string[] } | null
+  error_code?: string | null
   error?: string
+  last_auto_error?: string
 }
 
 const NOTIFIED_KEY = 'df_v3_update_notified_fingerprint'
@@ -76,6 +79,8 @@ export const useUpdateStore = defineStore('update', () => {
   const checkingUi = ref(false)
   const initialChecked = ref(false)
   const promptDismissed = ref(false)
+  const bootActiveBundleId = ref<string | null>(null)
+  let silentUiTriggerTag = ''
 
   let appPollTimer: ReturnType<typeof setTimeout> | null = null
   let uiPollTimer: ReturnType<typeof setTimeout> | null = null
@@ -99,6 +104,17 @@ export const useUpdateStore = defineStore('update', () => {
     return (raw && typeof raw === 'object' ? raw : { state: 'idle' }) as UiRemoteDownloadState
   })
 
+  const currentActiveBundleId = computed(() => String(uiStatus.value?.active_id || ''))
+  const currentActiveBundleVersion = computed(() => String(uiStatus.value?.active_version || uiRemoteDownload.value.version || ''))
+  const uiHasLocalConflict = computed(() => Boolean(
+    uiRemoteDownload.value.state === 'conflict' || uiCheck.value?.has_local_modifications,
+  ))
+  const uiAppliedNeedsReload = computed(() => Boolean(
+    bootActiveBundleId.value
+    && currentActiveBundleId.value
+    && currentActiveBundleId.value !== bootActiveBundleId.value,
+  ))
+
   const isAppBusy = computed(() => ACTIVE_APP_STATES.has(String(appStatus.value?.state || 'idle')))
   const isUiBusy = computed(() => ACTIVE_UI_STATES.has(String(uiRemoteDownload.value.state || 'idle')))
 
@@ -117,7 +133,12 @@ export const useUpdateStore = defineStore('update', () => {
   const availableFingerprint = computed(() => {
     const parts: string[] = []
     if (hasAppUpdate.value && appLatestVersion.value) parts.push(`app:${appLatestVersion.value}`)
-    if (hasUiUpdate.value && uiCheck.value?.latest_version) parts.push(`ui:${uiCheck.value.latest_version}`)
+    // Clean UI updates are silently downloaded & force-applied without prompting;
+    // only prompt when local files fail signature check or a remote download hit conflict.
+    if (uiHasLocalConflict.value && (hasUiUpdate.value || uiRemoteDownload.value.state === 'conflict')) {
+      const ver = uiCheck.value?.latest_version || uiRemoteDownload.value.version || 'dirty'
+      parts.push(`ui-conflict:${ver}`)
+    }
     return parts.join('|')
   })
 
@@ -169,6 +190,10 @@ export const useUpdateStore = defineStore('update', () => {
     const wasBusy = isUiBusy.value
     try {
       uiStatus.value = await systemApi.uiBundleStatus()
+      const activeId = String(uiStatus.value?.active_id || '')
+      if (bootActiveBundleId.value === null && activeId) {
+        bootActiveBundleId.value = activeId
+      }
       uiPollErrors = 0
       if (wasBusy && !isUiBusy.value && uiRemoteDownload.value.state === 'done') {
         void checkUiUpdate()
@@ -196,13 +221,31 @@ export const useUpdateStore = defineStore('update', () => {
     return req
   }
 
-  async function checkUiUpdate() {
+  async function checkUiUpdate(options?: { autoApplyIfClean?: boolean }) {
     if (uiCheckInFlight) return uiCheckInFlight
+    const autoApplyIfClean = options?.autoApplyIfClean !== false
     checkingUi.value = true
     const req = (async () => {
       try {
         uiCheck.value = await systemApi.uiBundleCheck() as UiRemoteCheckInfo
         await refreshUiStatus()
+        const tag = String(uiCheck.value?.tag_name || uiCheck.value?.latest_version || '')
+        if (
+          autoApplyIfClean
+          && hasUiUpdate.value
+          && !uiCheck.value?.has_local_modifications
+          && !isUiBusy.value
+          && uiRemoteDownload.value.state !== 'conflict'
+          && tag
+          && silentUiTriggerTag !== tag
+        ) {
+          silentUiTriggerTag = tag
+          try {
+            await startUiDownload('prompt', true)
+          } catch {
+            // Keep silent background UI hot-update resilient to transient network errors
+          }
+        }
         return uiCheck.value
       } finally {
         checkingUi.value = false
@@ -232,9 +275,9 @@ export const useUpdateStore = defineStore('update', () => {
     return res
   }
 
-  async function startUiDownload(onConflict: 'prompt' | 'backup_and_replace' = 'prompt') {
+  async function startUiDownload(onConflict: 'prompt' | 'backup_and_replace' = 'prompt', silent = false) {
     if (isUiBusy.value) return { ok: true, already_running: true }
-    const res = await systemApi.uiBundleDownload(onConflict)
+    const res = await systemApi.uiBundleDownload(onConflict, silent)
     await refreshUiStatus()
     return res
   }
@@ -258,6 +301,10 @@ export const useUpdateStore = defineStore('update', () => {
     hasUiUpdate,
     hasAnyUpdate,
     uiRemoteDownload,
+    currentActiveBundleId,
+    currentActiveBundleVersion,
+    uiHasLocalConflict,
+    uiAppliedNeedsReload,
     isAppBusy,
     isUiBusy,
     appDownloadPercent,

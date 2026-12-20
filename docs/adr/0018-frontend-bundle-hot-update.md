@@ -19,13 +19,16 @@ DiceFrame serves its WebUI as static build artifacts hosted by the Python `aioht
    - Installation refuses any bundle whose `api_contract_version` exceeds the host backend's `UI_API_CONTRACT_VERSION`, preventing incompatible frontend-backend skew.
    - All ZIP entries are validated against path traversal, absolute paths, and size limits (`<= 64 MiB`).
 
-3. **Local / AI Modification Detection & Backup-Before-Overwrite**:
+3. **Silent Mandatory Auto-Update & Local-Edit Conflict Protection**:
+   - On backend startup (`WebUIBootstrap.start_background`), `UiBundleRemoteUpdater.background_sync_loop()` checks for newer `ui-v*` releases using the exact same mirror pool (`MirrorManager`) and proxy configuration as application updates, with exponential backoff (`120s -> 600s -> 1800s`) and silent error suppression on network outages.
+   - Published `.sha256` digests (when present) are strictly verified via mirrors with direct proxy fallback before extraction; archive checksums (`sha256sums.json`) and `api_contract_version` are always enforced.
    - Upon installation, a canonical `sha256sums.json` manifest is verified (if shipped) or generated for every file in the bundle directory.
    - Before activating a new bundle, `UiBundleManager.inspect_modifications()` recomputes SHA-256 digests of the currently active directory and detects `modified_files`, `added_files`, and `removed_files`.
-   - If the active bundle is dirty (`dirty == true`) and the caller did not specify an explicit resolution policy (`on_conflict`), installation fails closed with HTTP `409` (`LOCAL_MODIFICATIONS_DETECTED`) and returns the exact changed file list.
-   - Supported conflict policies:
+   - **Clean active bundle (`dirty == false`)**: downloaded updates are silently and automatically installed and activated without prompting. Active browser tabs reload once safely on non-editing routes (or defer until navigation away from active gameplay/editor views).
+   - **Modified active bundle (`dirty == true`)**: silent activation pauses (`state = "conflict"`, HTTP `409` `LOCAL_MODIFICATIONS_DETECTED`), staging the verified archive without overwriting user/AI modifications and returning the exact changed file list so the user can choose:
      - `backup_and_replace`: snapshots the modified active directory into `ui_bundles/custom-backup-<timestamp>/` (switchable back at any time), then atomically activates the new bundle.
      - `force`: activates the new bundle directly without creating a backup snapshot.
+   - Set `TRPG_UI_AUTO_UPDATE=0` to disable background silent polling in offline or local development environments.
 
 4. **Security & Authority**:
    - All mutating endpoints (`install`, `activate`, `rollback`) require owner authentication (`require_content_owner`) and the explicit confirmation header (`X-TRPG-Confirm: true`).

@@ -226,7 +226,7 @@ watch(() => route.query.focus, () => {
       </div>
     </div>
 
-    <p class="text-xs text-[var(--text-muted)] leading-relaxed">{{ t('uiBundleSubtitle') }}</p>
+    <p class="text-xs text-[var(--text-muted)] leading-relaxed">{{ t('uiBundleSubtitle') }} {{ t('uiSilentPolicyHint') }}</p>
 
     <!-- Remote UI Bundle Update Available Banner -->
     <div
@@ -278,6 +278,18 @@ watch(() => route.query.focus, () => {
           <span>{{ t('uiBundleConflictTitle') }}</span>
         </strong>
         <p class="text-[var(--text-secondary)]">{{ t('uiBundleConflictBody') }}</p>
+        <div
+          v-if="remoteDl.modification_report && ((remoteDl.modification_report.modified_files?.length || 0) + (remoteDl.modification_report.added_files?.length || 0) + (remoteDl.modification_report.removed_files?.length || 0)) > 0"
+          class="flex flex-wrap gap-1 pt-1 font-mono text-[10.5px] text-[var(--text-secondary)]"
+        >
+          <span
+            v-for="f in [...(remoteDl.modification_report.modified_files || []), ...(remoteDl.modification_report.added_files || []), ...(remoteDl.modification_report.removed_files || [])].slice(0, 6)"
+            :key="f"
+            class="px-1.5 py-0.5 rounded bg-[var(--bg-surface-1)]/80"
+          >
+            {{ f }}
+          </span>
+        </div>
       </div>
       <DfButton size="xs" variant="primary" :loading="busy" @click="confirmStagedBackupApply">
         {{ t('applyBackupAndUpdate') }}
