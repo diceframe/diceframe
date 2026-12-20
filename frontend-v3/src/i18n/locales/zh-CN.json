@@ -5436,5 +5436,8 @@
   "abilityMethodPointBuy": "购点法",
   "abilityMethodRolled": "掷骰生成",
   "applyRecommendedAbilities": "一键推荐分配",
-  "createSeatCommitAuthoritative": "生成权威规则角色"
+  "createSeatCommitAuthoritative": "生成权威规则角色",
+  "pluginThemeV2Incompatible": "该主题仅适配旧版 V2 界面，无法在新版 V3 中启用。",
+  "pluginThemeV2OnlyBadge": "仅旧版 V2",
+  "pluginThemeV2IncompatibleHint": "新版 V3 界面已不再加载旧版 V2 插件主题，请等待作者更新至 V3 主题格式（target_ui: \"v3\" 或 schema_version: 4）。"
 }

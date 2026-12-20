@@ -5436,5 +5436,8 @@
   "abilityMethodPointBuy": "ポイント購入",
   "abilityMethodRolled": "ダイスロール",
   "applyRecommendedAbilities": "推奨値を適用",
-  "createSeatCommitAuthoritative": "ルール準拠キャラを確定"
+  "createSeatCommitAuthoritative": "ルール準拠キャラを確定",
+  "pluginThemeV2Incompatible": "このテーマは旧 V2 UI 向けのため、V3 では適用できません。",
+  "pluginThemeV2OnlyBadge": "旧 V2 専用",
+  "pluginThemeV2IncompatibleHint": "V3 UI では旧 V2 プラグインテーマは読み込まれません。V3 形式（target_ui: \"v3\" または schema_version: 4）に更新してください。"
 }

@@ -2006,6 +2006,69 @@ def test_v3_theme_allows_ordering_core_regions(tmp_path):
     registry.register_static_plugin(manifest, plugin_dir)
 
 
+@pytest.mark.asyncio
+async def test_theme_target_ui_defaults_to_v2_and_accepts_v3_or_schema_v4(tmp_path):
+    plugins = tmp_path / "plugins"
+    # 1) Legacy schema_version 3 without target_ui -> target_ui == "v2"
+    write_plugin(
+        plugins,
+        "legacy-v2-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json"},
+        },
+    )
+    legacy_dir = plugins / "legacy-v2-theme" / "theme"
+    legacy_dir.mkdir(parents=True)
+    (legacy_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "legacy-v2-theme",
+        "name": "Legacy V2",
+    }), encoding="utf-8")
+
+    # 2) Schema v4 theme -> target_ui defaults to "v3"
+    write_plugin(
+        plugins,
+        "modern-v3-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json", "theme_assets": ["theme/v3.css"]},
+        },
+    )
+    v3_dir = plugins / "modern-v3-theme" / "theme"
+    v3_dir.mkdir(parents=True)
+    (v3_dir / "v3.css").write_text(":root { --accent: #dfa048; }", encoding="utf-8")
+    (v3_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 4,
+        "id": "modern-v3-theme",
+        "name": "Modern V3",
+        "styles": ["theme/v3.css"],
+    }), encoding="utf-8")
+
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    await host.update_config("legacy-v2-theme", {"enabled": True})
+    await host.update_config("modern-v3-theme", {"enabled": True})
+
+    themes = {row["id"]: row for row in host.list_themes()}
+    assert themes["legacy-v2-theme"]["target_ui"] == "v2"
+    assert themes["modern-v3-theme"]["target_ui"] == "v3"
+    assert themes["modern-v3-theme"]["styles"] == ["/plugins/assets/modern-v3-theme/theme/v3.css"]
+
+
+def test_theme_rejects_invalid_target_ui(tmp_path):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        theme_extra={"target_ui": "v99"},
+    )
+    with pytest.raises(ValueError, match="target_ui"):
+        registry.register_static_plugin(manifest, plugin_dir)
+
+
 @pytest.mark.parametrize("css", [
     'body{background:url("https://evil.example/x.png")}',
     'body{background:url("//evil.example/x.png")}',

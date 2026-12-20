@@ -5436,5 +5436,8 @@
   "abilityMethodPointBuy": "Покупка очков",
   "abilityMethodRolled": "Бросок (4d6)",
   "applyRecommendedAbilities": "Рекомендуемые",
-  "createSeatCommitAuthoritative": "Создать по правилам"
+  "createSeatCommitAuthoritative": "Создать по правилам",
+  "pluginThemeV2Incompatible": "Эта тема предназначена только для старого интерфейса V2 и не может быть применена в V3.",
+  "pluginThemeV2OnlyBadge": "Только V2",
+  "pluginThemeV2IncompatibleHint": "Интерфейс V3 больше не загружает старые темы V2. Обновите пакет темы до формата V3 (target_ui: \"v3\" или schema_version: 4)."
 }

@@ -5436,5 +5436,8 @@
   "abilityMethodPointBuy": "Punktekauf",
   "abilityMethodRolled": "Gewürfelt (4W6)",
   "applyRecommendedAbilities": "Empfohlen",
-  "createSeatCommitAuthoritative": "Charakter finalisieren"
+  "createSeatCommitAuthoritative": "Charakter finalisieren",
+  "pluginThemeV2Incompatible": "Dieses Theme ist nur für die alte V2-Oberfläche und kann in V3 nicht aktiviert werden.",
+  "pluginThemeV2OnlyBadge": "Nur V2",
+  "pluginThemeV2IncompatibleHint": "Die V3-Oberfläche lädt keine alten V2-Plugin-Themes mehr. Aktualisiere das Theme-Paket auf das V3-Format (target_ui: \"v3\" oder schema_version: 4)."
 }

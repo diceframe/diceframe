@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Copy, Download, Eye, Globe, Heart, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
+import { Copy, Download, Eye, Heart, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import DevicePairingPanel from '@/components/common/DevicePairingPanel.vue'
+import TunnelStatusCard from '@/components/common/TunnelStatusCard.vue'
 import AppUpdateCard from './AppUpdateCard.vue'
 import HonorsPane from './HonorsPane.vue'
 import HubPrivacyCard from './HubPrivacyCard.vue'
@@ -288,12 +289,6 @@ async function refreshTunnelStatus() {
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
-async function copyTunnelUrl() {
-  const url = String(tunnelInfo.value?.public_url || tunnelInfo.value?.url || '').trim()
-  if (!url) return
-  if (await copyToClipboard(url)) toast.success(t('copied'))
-}
-
 async function clearLogs() {
   const ok = await toast.confirm({ title: t('runtimeLogsClearTitle'), content: t('runtimeLogsClearConfirm'), danger: true })
   if (!ok) return
@@ -437,35 +432,7 @@ onMounted(loadSubData)
       </div>
     </section>
 
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold inline-flex items-center gap-2"><Globe class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('tunnelTitle') }}</h3>
-        <div class="flex items-center gap-2">
-          <span
-            class="px-2 py-0.5 rounded-full text-[11px] font-medium"
-            :class="tunnelInfo?.public_url || tunnelInfo?.url
-              ? 'bg-[var(--success-soft)] text-[var(--success)]'
-              : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
-          >
-            {{ tunnelInfo?.public_url || tunnelInfo?.url ? t('tunnelStatusActive') : t('tunnelStatusIdle') }}
-          </span>
-          <DfButton size="xs" variant="outline" :loading="busy" @click="refreshTunnelStatus">
-            <RefreshCw class="h-3.5 w-3.5" />
-            <span>{{ t('refresh') }}</span>
-          </DfButton>
-        </div>
-      </div>
-      <p class="text-xs text-[var(--text-muted)] leading-relaxed">{{ t('tunnelPluginManagedHint') }}</p>
-      <div v-if="tunnelInfo?.public_url || tunnelInfo?.url" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-3 py-2">
-        <span class="text-xs font-mono text-[var(--accent-strong)] truncate">
-          {{ tunnelInfo.public_url || tunnelInfo.url }}
-        </span>
-        <DfButton size="xs" variant="outline" @click="copyTunnelUrl">
-          <Copy class="h-3 w-3" />
-          <span>{{ t('copy') }}</span>
-        </DfButton>
-      </div>
-    </section>
+    <TunnelStatusCard :tunnel-info="tunnelInfo" :loading="busy" @refresh="refreshTunnelStatus" />
   </div>
 
   <!-- SECURITY, SINGLE DEVICE PAIRING CARD & PAGINATED LOGIN HISTORY -->

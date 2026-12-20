@@ -5436,5 +5436,8 @@
   "abilityMethodPointBuy": "Point Buy",
   "abilityMethodRolled": "Rolled (4d6)",
   "applyRecommendedAbilities": "Use Recommended",
-  "createSeatCommitAuthoritative": "Finalize Authoritative Character"
+  "createSeatCommitAuthoritative": "Finalize Authoritative Character",
+  "pluginThemeV2Incompatible": "This theme targets legacy V2 UI and cannot be applied in V3.",
+  "pluginThemeV2OnlyBadge": "Legacy V2 Only",
+  "pluginThemeV2IncompatibleHint": "V3 UI no longer loads legacy V2 plugin themes. Update the theme package to V3 format (target_ui: \"v3\" or schema_version: 4)."
 }

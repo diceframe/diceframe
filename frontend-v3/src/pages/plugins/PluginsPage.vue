@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpen, CloudDownload, ExternalLink, Globe, Package, Palette, Play, Puzzle, RefreshCw, Search, Settings2, Shield, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
+import { BookOpen, CloudDownload, ExternalLink, Package, Palette, Play, Puzzle, RefreshCw, Search, Settings2, Shield, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -11,6 +11,8 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import PluginConfigModal, { type PluginConfigModalState } from './PluginConfigModal.vue'
 import PluginHubDetailModal, { type HubDetailPayload } from './PluginHubDetailModal.vue'
+import PluginThemesPicker from '@/components/common/PluginThemesPicker.vue'
+import TunnelStatusCard from '@/components/common/TunnelStatusCard.vue'
 import { extractSecretMeta, type PluginPermissionDetail } from './pluginConfigSchema'
 import { configApi, lorebookApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -22,7 +24,7 @@ import { useToastStore } from '@/stores/useToastStore'
 
 const { t, locale } = useAppLocale()
 const toast = useToastStore()
-const { skin, pluginThemeId, setSkin, setPluginThemesCatalog, applyPluginTheme, clearPluginTheme } = useThemeState()
+const { skin, pluginThemeId, setSkin, setPluginThemesCatalog, clearPluginTheme } = useThemeState()
 
 const activeTab = ref<'installed' | 'marketplace' | 'content' | 'themes' | 'tools' | 'ui'>('installed')
 const installed = ref<PluginInfo[]>([])
@@ -30,7 +32,7 @@ const market = ref<MarketplaceItem[]>([])
 const contentItems = ref<Array<Record<string, unknown>>>([])
 const lorebooks = ref<LorebookCard[]>([])
 const targetBookId = ref('')
-const pluginThemes = ref<Array<Record<string, unknown>>>([])
+const pluginThemes = ref<PluginThemeEntry[]>([])
 const tools = ref<Array<Record<string, unknown>>>([])
 const uiExtensions = ref<Array<Record<string, unknown>>>([])
 const uiDiagnostics = ref<Array<Record<string, unknown>>>([])
@@ -117,8 +119,8 @@ async function loadAll() {
     if (mkt.status === 'fulfilled') market.value = mkt.value.items || mkt.value.plugins || []
     if (cnt.status === 'fulfilled') contentItems.value = cnt.value.items || []
     if (thm.status === 'fulfilled') {
-      pluginThemes.value = thm.value.themes || []
-      setPluginThemesCatalog(pluginThemes.value as unknown as PluginThemeEntry[])
+      pluginThemes.value = (thm.value.themes || []) as unknown as PluginThemeEntry[]
+      setPluginThemesCatalog(pluginThemes.value)
     }
     if (tls.status === 'fulfilled') tools.value = tls.value.tools || []
     if (tun.status === 'fulfilled') tunnelInfo.value = tun.value
@@ -313,11 +315,10 @@ async function runPluginTool(tool: Record<string, unknown>) {
   } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
-async function toggleTunnel(publish: boolean) {
+async function refreshTunnelStatus() {
   busyId.value = 'tunnel'
   try {
-    tunnelInfo.value = publish ? await systemApi.tunnelPublish() : await systemApi.tunnelRelease()
-    toast.success(publish ? t('tunnelPublish') : t('tunnelRelease'))
+    tunnelInfo.value = await systemApi.tunnelStatus()
   } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
@@ -532,33 +533,12 @@ onMounted(loadAll)
           <p class="text-xs text-[var(--text-muted)]">{{ t(s.descKey) }}</p>
         </button>
       </div>
-      <div v-if="pluginThemes.length" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          v-for="(th, idx) in pluginThemes"
-          :key="String(th.id || idx)"
-          type="button"
-          class="rounded-xl border p-3.5 text-left text-xs transition-colors cursor-pointer"
-          :class="pluginThemeId === String(th.id || '') ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)]/45 ring-2 ring-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--accent-border)]'"
-          @click="pluginThemeId === String(th.id || '') ? clearPluginTheme() : applyPluginTheme(String(th.id || ''))"
-        >
-          <strong class="block text-[var(--text-primary)]">{{ th.name || th.id }}</strong>
-          <span class="text-[var(--text-muted)]">{{ th.description || th.plugin_id }}</span>
-        </button>
-      </div>
+      <PluginThemesPicker :themes="pluginThemes" variant="cards" />
     </div>
 
-    <!-- TAB 5: Plugin Tools + Tunnel Card -->
+    <!-- TAB 5: Plugin Tools + Tunnel Status Card -->
     <div v-else-if="activeTab === 'tools'" class="space-y-4">
-      <section class="df-glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="space-y-0.5">
-          <strong class="text-sm font-semibold inline-flex items-center gap-2"><Globe class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('tunnelTitle') }}</strong>
-          <p class="text-xs font-mono text-[var(--accent-strong)]">{{ tunnelInfo?.public_url || tunnelInfo?.url || t('pluginOffline') }}</p>
-        </div>
-        <div class="flex gap-2">
-          <DfButton size="xs" variant="primary" :loading="busyId === 'tunnel'" @click="toggleTunnel(true)">{{ t('tunnelPublish') }}</DfButton>
-          <DfButton size="xs" variant="outline" :loading="busyId === 'tunnel'" @click="toggleTunnel(false)">{{ t('tunnelRelease') }}</DfButton>
-        </div>
-      </section>
+      <TunnelStatusCard :tunnel-info="tunnelInfo" :loading="busyId === 'tunnel'" surface="glass" @refresh="refreshTunnelStatus" />
 
       <p v-if="!tools.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('pluginNoToolsHint') }}</p>
       <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3.5">

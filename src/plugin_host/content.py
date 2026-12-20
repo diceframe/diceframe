@@ -24,8 +24,8 @@ from .theme_contract import sanitize_theme_copy, sanitize_theme_layout
 from src.localization.messages import t
 
 
-LATEST_THEME_SCHEMA_VERSION = 3
-SUPPORTED_THEME_SCHEMA_VERSIONS = frozenset({2, LATEST_THEME_SCHEMA_VERSION})
+LATEST_THEME_SCHEMA_VERSION = 4
+SUPPORTED_THEME_SCHEMA_VERSIONS = frozenset({2, 3, LATEST_THEME_SCHEMA_VERSION})
 MAX_THEME_STYLES = 8
 MAX_THEME_ASSETS = 64
 THEME_V3_TOKEN_NAME_PATTERN = re.compile(r"^--[a-zA-Z0-9][\w-]*$")
@@ -216,11 +216,19 @@ class PluginContentCatalog:
                     self.logger.warning("Ignoring duplicate plugin theme id: %s (%s)", theme_id, item.path)
                     continue
                 seen_ids.add(theme_id)
+                raw_target_ui = str(data.get("target_ui") or "").strip().lower()
+                if raw_target_ui in {"v2", "v3"}:
+                    target_ui = raw_target_ui
+                elif schema_version >= 4:
+                    target_ui = "v3"
+                else:
+                    target_ui = "v2"
                 theme = {
                     "id": theme_id,
                     "name": str(data.get("name") or item.title or theme_id),
                     "description": str(data.get("description") or item.description or ""),
                     "schema_version": schema_version,
+                    "target_ui": target_ui,
                     "plugin_id": item.plugin_id,
                     "plugin_name": item.plugin_name,
                     "tokens": self._sanitize_theme_tokens(data, schema_version),

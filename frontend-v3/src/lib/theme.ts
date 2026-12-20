@@ -77,7 +77,8 @@ const BUILTIN_SCENE_URLS: Record<string, string> = {
 const DB_NAME = 'diceframe-local-appearance-v1'
 const STORE_NAME = 'backgrounds'
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
-const PLUGIN_THEME_KEY = 'diceframe_plugin_theme'
+const PLUGIN_THEME_KEY = 'diceframe_plugin_theme_v3'
+const LEGACY_PLUGIN_THEME_KEY = 'diceframe_plugin_theme'
 const SAFE_TOKEN_NAME_RE = /^--[a-zA-Z0-9_-]+$/
 const UNSAFE_TOKEN_VALUE_RE = /url\(|image-set\(|@import|expression\(|javascript:|\\/i
 
@@ -88,14 +89,32 @@ export interface PluginThemeEntry {
   description?: string
   plugin_id?: string
   schema_version?: number
+  target_ui?: string
   tokens?: {
     base?: Record<string, string>
     dark?: Record<string, string>
     light?: Record<string, string>
   }
   css?: string
+  styles?: string[]
   stylesheets?: string[]
   [key: string]: unknown
+}
+
+export function isV3CompatibleTheme(theme: PluginThemeEntry | null | undefined): boolean {
+  if (!theme) return false
+  const target = String(theme.target_ui || '').trim().toLowerCase()
+  if (target === 'v3') return true
+  if (target === 'v2') return false
+  return Number(theme.schema_version) >= 4
+}
+
+function normalizeThemeStylesheetUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const href = raw.trim()
+  if (href.startsWith('/api/plugins/assets/')) return href
+  if (href.startsWith('/plugins/assets/')) return `/api${href}`
+  return null
 }
 
 const mode = ref<ThemeMode>('dark')
@@ -171,6 +190,10 @@ export async function applyPluginThemeEntry(theme: PluginThemeEntry | undefined)
   pluginThemeError.value = ''
   clearPluginThemeStyles()
   if (!theme || typeof document === 'undefined') return
+  if (!isV3CompatibleTheme(theme)) {
+    pluginThemeError.value = 'pluginThemeV2Incompatible'
+    return
+  }
   const generation = ++pluginStyleGeneration
   const rootStyle = document.documentElement.style
   if (theme.tokens) {
@@ -193,9 +216,15 @@ export async function applyPluginThemeEntry(theme: PluginThemeEntry | undefined)
       style.textContent = theme.css
       styleNodes.push(style)
     }
-    const sheets = Array.isArray(theme.stylesheets) ? theme.stylesheets : []
-    for (const href of sheets) {
-      if (typeof href !== 'string' || !href.startsWith('/api/plugins/assets/')) continue
+    const rawSheets = [
+      ...(Array.isArray(theme.styles) ? theme.styles : []),
+      ...(Array.isArray(theme.stylesheets) ? theme.stylesheets : []),
+    ]
+    const seenUrls = new Set<string>()
+    for (const rawHref of rawSheets) {
+      const href = normalizeThemeStylesheetUrl(rawHref)
+      if (!href || seenUrls.has(href)) continue
+      seenUrls.add(href)
       const res = await fetch(href)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const css = await res.text()
@@ -221,25 +250,36 @@ export function setPluginThemesCatalog(themes: PluginThemeEntry[]) {
   pluginThemes.value = themes
   if (!pluginThemeId.value) return
   const selected = themes.find(t => t.id === pluginThemeId.value)
-  if (selected) void applyPluginThemeEntry(selected)
+  if (selected && isV3CompatibleTheme(selected)) void applyPluginThemeEntry(selected)
   else clearPluginTheme()
 }
 
 export function applyPluginTheme(id: string | null) {
   const next = String(id || '').trim()
+  if (!next) {
+    clearPluginTheme()
+    return
+  }
+  const selected = pluginThemes.value.find(t => t.id === next)
+  if (!selected || !isV3CompatibleTheme(selected)) {
+    clearPluginTheme()
+    if (selected) pluginThemeError.value = 'pluginThemeV2Incompatible'
+    return
+  }
   pluginThemeId.value = next
   try {
-    if (next) localStorage.setItem(PLUGIN_THEME_KEY, next)
-    else localStorage.removeItem(PLUGIN_THEME_KEY)
+    localStorage.setItem(PLUGIN_THEME_KEY, next)
   } catch { /* ignore */ }
-  const selected = pluginThemes.value.find(t => t.id === next)
   void applyPluginThemeEntry(selected)
 }
 
 export function clearPluginTheme() {
   pluginThemeId.value = ''
   pluginThemeError.value = ''
-  try { localStorage.removeItem(PLUGIN_THEME_KEY) } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(PLUGIN_THEME_KEY)
+    localStorage.removeItem(LEGACY_PLUGIN_THEME_KEY)
+  } catch { /* ignore */ }
   clearPluginThemeStyles()
 }
 
@@ -302,7 +342,8 @@ export function setThemeMode(next: ThemeMode) {
   }
   if (pluginThemeId.value) {
     const selected = pluginThemes.value.find(t => t.id === pluginThemeId.value)
-    if (selected) void applyPluginThemeEntry(selected)
+    if (selected && isV3CompatibleTheme(selected)) void applyPluginThemeEntry(selected)
+    else clearPluginTheme()
   }
 }
 
@@ -436,6 +477,7 @@ export function useThemeState() {
     setOrnaments,
     setEffects,
     setPluginThemesCatalog,
+    isV3CompatibleTheme,
     applyPluginTheme,
     clearPluginTheme,
     setBackgroundImage,
