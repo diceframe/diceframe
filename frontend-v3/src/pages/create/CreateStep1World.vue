@@ -34,6 +34,7 @@ defineProps<{
   displayedLorebooks: LorebookCard[]
   selectedLorebookIds: string[]
   excludedDefaultLorebookIds: string[]
+  hasWorldDefaultLore?: boolean
   lorebookPolicy: LorebookPolicy
   activeWorldName: string
   activeWorldDesc: string
@@ -205,7 +206,7 @@ const aiAssistOpen = ref(true)
         :selected-lorebook-ids="selectedLorebookIds"
         :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
         :selected-world-id="selectedWorldId"
-        :has-world-default-lore="launchMode === 'template' && Boolean(selectedWorldId)"
+        :has-world-default-lore="Boolean(hasWorldDefaultLore)"
         :lorebook-policy="lorebookPolicy"
         @update:lorebook-policy="emit('update:lorebookPolicy', $event)"
         @toggle-lorebook="emit('toggle-lorebook', $event)"

@@ -131,7 +131,7 @@ class PluginRulesetRuntimeSource:
         if removed:
             logger.info("外部规则 runtime 已撤销注册: %s", ", ".join(removed))
         if registered:
-            logger.info("外部规则 runtime 已注册: %s", ", ".join(registered))
+            logger.info("External ruleset runtime registered: %s", ", ".join(registered))
         if failed:
             logger.warning("外部规则 runtime 同步失败项: %s", failed)
         return {"registered": registered, "removed": removed, "failed": failed}

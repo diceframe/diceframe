@@ -201,7 +201,7 @@ class WebUIBootstrap:
         runtime_sync_report = app["api"].attach_plugin_ruleset_runtime_source(plugin_host)
         if runtime_sync_report.get("registered"):
             self.logger.info(
-                "外部规则 runtime 已注册: %s", ", ".join(runtime_sync_report["registered"])
+                "External ruleset runtime registered: %s", ", ".join(runtime_sync_report["registered"])
             )
         if runtime_sync_report.get("failed"):
             self.logger.warning(

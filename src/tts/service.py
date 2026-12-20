@@ -197,11 +197,11 @@ class SpeechService:
             worker_generation=self.local_kokoro_service.runtime_generation(),
         )
 
-    async def install_local_tts(self) -> dict[str, Any]:
+    async def install_local_tts(self, *, custom_source_url: str = "") -> dict[str, Any]:
         # 重装替换前先停掉本地 worker，避免 Windows 上占用 model.int8.onnx 导致 rename PermissionError。
         self.local_kokoro_service.stop_sync()
         try:
-            return await self.local_kokoro_manager.install()
+            return await self.local_kokoro_manager.install(custom_source_url=custom_source_url)
         except LocalTtsModelError as exc:
             raise SpeechServiceError(str(exc)) from exc
 

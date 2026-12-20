@@ -261,14 +261,18 @@ export function useAdventureSelection(options: {
     }
   }
 
+  const lastDiscoveredLang = ref('')
+
   async function discover() {
     const current = ++discoverySequence
+    const lang = options.language.value || ''
     try {
       const result = await request<AdventuresResponse>(
-        `/adventures?language=${encodeURIComponent(options.language.value || '')}`,
+        `/adventures?language=${encodeURIComponent(lang)}`,
       )
       if (current === discoverySequence) {
         catalogue.value = result.ok === false ? [] : (result.adventures || [])
+        if (result.ok !== false) lastDiscoveredLang.value = lang
       }
     } catch {
       if (current === discoverySequence) catalogue.value = []
@@ -328,11 +332,18 @@ export function useAdventureSelection(options: {
       : String(target.module_id || '').trim()
     if (contextModule !== moduleId.value) moduleId.value = contextModule
     try {
-      const catalog = await request<AdventuresResponse>(`/adventures?language=${encodeURIComponent(language)}`)
-      if (!isCurrent()) return
-      if (catalog.ok === false) throw new Error('catalogue unavailable')
-      const items = catalog.adventures || []
-      catalogue.value = items
+      let items = catalogue.value
+      const cachedMatch = lastDiscoveredLang.value === (language || '') && items.length > 0
+        ? resolveLaunchTarget(items, target)
+        : []
+      if (cachedMatch.length !== 1) {
+        const catalog = await request<AdventuresResponse>(`/adventures?language=${encodeURIComponent(language)}`)
+        if (!isCurrent()) return
+        if (catalog.ok === false) throw new Error('catalogue unavailable')
+        items = catalog.adventures || []
+        catalogue.value = items
+        lastDiscoveredLang.value = language || ''
+      }
       const matches = resolveLaunchTarget(items, target)
       if (matches.length !== 1) {
         selectedKey.value = ''

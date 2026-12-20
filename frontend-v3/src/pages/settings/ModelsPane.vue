@@ -81,7 +81,8 @@ async function installOrActivateEmb(m: Record<string, unknown>) {
   const id = String(m.id || m.model_id || ''); if (!id) return
   embBusy.value = true
   try {
-    if (m.installed) await configApi.activateEmbedding(id); else await configApi.installEmbedding(id)
+    if (m.installed) await configApi.activateEmbedding(id)
+    else await configApi.installEmbedding(id, String(store.config.embedding_custom_mirror_url || ''))
     await loadEmbeddingModels(); toast.success(t('settingsSaved'))
   } catch (err) { toast.error(errorMessage(err)) } finally { embBusy.value = false }
 }
@@ -163,6 +164,7 @@ async function save(): Promise<boolean> {
       embedding_source: c.embedding_source || 'external',
       embedding_provider_ref: c.embedding_provider_ref || '',
       embedding_model: c.embedding_model || '',
+      embedding_custom_mirror_url: String(c.embedding_custom_mirror_url || '').trim(),
       embedding_max_input: optNum(c.embedding_max_input),
       imagegen_enabled: Boolean(c.imagegen_enabled),
       imagegen_provider_ref: c.imagegen_provider_ref || '',
@@ -184,6 +186,7 @@ async function save(): Promise<boolean> {
       tts_provider_ref: c.tts_provider_ref || '',
       tts_model: c.tts_model || '',
       tts_default_voice: c.tts_default_voice || '',
+      kokoro_custom_mirror_url: String(c.kokoro_custom_mirror_url || '').trim(),
       asr_provider: c.asr_provider || 'disabled',
       asr_provider_ref: c.asr_provider_ref || '',
       asr_model: c.asr_model || '',
@@ -480,6 +483,20 @@ defineExpose({ isDirty, saving, save, discard })
             :model-value="Number(store.config.embedding_max_input || 0)"
             @update:model-value="store.config.embedding_max_input = Number($event) || 0"
           />
+        </div>
+
+        <div v-if="store.config.embedding_source === 'local'" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3 space-y-2">
+          <label class="block space-y-1 text-xs">
+            <span class="font-medium text-[var(--text-secondary)]">{{ t('customModelMirrorLabel') }}</span>
+            <DfInput
+              v-model="store.config.embedding_custom_mirror_url"
+              type="url"
+              :placeholder="t('customModelMirrorPlaceholder')"
+            />
+          </label>
+          <p class="text-[11px] leading-relaxed text-[var(--warning)]">
+            {{ t('customModelMirrorWarning') }}
+          </p>
         </div>
 
         <div v-if="embeddingModels.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

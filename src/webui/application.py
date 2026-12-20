@@ -24,6 +24,7 @@ from src.webui.cors import cors_middleware, cors_response_prepare
 from src.webui.errors import error_code_middleware
 from src.webui.request_language import request_language_middleware
 from src.webui.device_tokens import DEVICE_TOKENS_KEY, DeviceTokenStore
+from src.webui.first_run_setup import FIRST_RUN_SETUP_KEY, FirstRunSetupService
 from src.webui.login_audit import LOGIN_AUDIT_KEY, LoginAuditStore
 from src.webui.pairing import PairingService
 from src.webui.server_identity import SERVER_IDENTITY_KEY, ServerIdentityStore
@@ -149,6 +150,11 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     application[LAUNCHER_DATA_DIR_KEY] = Path(host_data)
     application["web_transport"] = dependencies.transport
     application["config_state"] = dependencies.config_state
+    application[FIRST_RUN_SETUP_KEY] = FirstRunSetupService(
+        config_state=dependencies.config_state,
+        save_config=dependencies.save_config,
+        data_dir=Path(host_data),
+    )
     application["security_transport"] = SecurityTransportService(
         dependencies.config_state,
         dependencies.save_config,

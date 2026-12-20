@@ -77,6 +77,45 @@ describe('features/create/buildCreateGamePayload', () => {
     expect(payload.adventure_source_id).toBe('mod_pack')
     expect(payload.world_id).toBe('sword_coast')
     expect(payload.custom_world).toBeUndefined()
+    expect(payload.book_bindings).toBeUndefined()
+  })
+
+  it('honors blank and partially excluded world_default lorebooks in adventure mode', () => {
+    const blank = buildCreateGamePayload(baseInput({
+      launchMode: 'adventure',
+      effectivePlayMode: 'adventure',
+      lorebookPolicy: 'blank',
+      adventureBinding: {
+        adventure_id: 'lost_mine',
+        adventure_source_kind: 'plugin',
+        adventure_source_id: 'mod_pack',
+      },
+      recommendedWorldInstalled: true,
+      recommendedWorldId: 'sword_coast',
+    }))
+    expect(blank.world_id).toBe('sword_coast')
+    expect(blank.blank_lorebook).toBe(true)
+    expect(blank.create_lorebook).toBe(true)
+
+    const books: LorebookCard[] = [
+      { id: 'world:sc', name: 'Sword Coast', primary: true, ref: { source_kind: 'world', source_id: 'sword_coast', kind: 'lorebook', id: 'world:sc' } },
+    ]
+    const remaining = buildCanonicalBookBindings(['world:sc'], books, books)
+    const partial = buildCreateGamePayload(baseInput({
+      launchMode: 'adventure',
+      effectivePlayMode: 'adventure',
+      lorebookPolicy: 'world_default',
+      hasExcludedDefaultLore: true,
+      bookBindings: remaining,
+      adventureBinding: {
+        adventure_id: 'lost_mine',
+        adventure_source_kind: 'plugin',
+        adventure_source_id: 'mod_pack',
+      },
+      recommendedWorldInstalled: true,
+      recommendedWorldId: 'sword_coast',
+    }))
+    expect(partial.book_bindings).toHaveLength(1)
   })
 
   it('preserves world_id returned from /generate-world in custom mode', () => {

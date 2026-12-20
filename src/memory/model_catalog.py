@@ -89,12 +89,14 @@ class LocalModelManager:
     """Download only catalog-approved files into the controlled model directory."""
 
     def __init__(self, models_dir: Path, *, catalog_path: Path | None = None,
-                 proxy_url: str = "", mirror_manager: Any | None = None):
+                 proxy_url: str = "", mirror_manager: Any | None = None,
+                 custom_mirror_url: str = ""):
         self.models_dir = Path(models_dir)
         self.catalog_path = catalog_path or self.models_dir / "catalog.json"
         self.default_catalog_path = Path(__file__).with_name("default_model_catalog.json")
         self.proxy_url = str(proxy_url or "").strip() or None
         self.mirror_manager = mirror_manager
+        self.custom_mirror_url = str(custom_mirror_url or "").strip()
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _catalog_entries(self) -> list[dict[str, Any]]:
@@ -277,7 +279,52 @@ class LocalModelManager:
         shutil.rmtree(root)
         return {"ok": True, "model_id": model_id}
 
-    async def install(self, model_id: str) -> dict[str, Any]:
+    def _expand_github_mirrors(self, url: str) -> list[tuple[str, bool]]:
+        """Expand a GitHub/raw URL across enabled GitHub mirrors when available."""
+        host = str(urlsplit(url).hostname or "").lower()
+        mirror_mgr = self.mirror_manager
+        if mirror_mgr is None or host not in {"github.com", "raw.githubusercontent.com"}:
+            return [(url, False)]
+        expanded: list[tuple[str, bool]] = []
+        seen: set[str] = set()
+        for m in mirror_mgr.enabled():
+            try:
+                rewritten = str(mirror_mgr.mirror_github_url(url, m) or "").strip()
+            except Exception:
+                continue
+            if rewritten and rewritten not in seen:
+                seen.add(rewritten)
+                expanded.append((rewritten, True))
+        if url not in seen:
+            expanded.append((url, False))
+        return expanded
+
+    def _candidate_sources(self, item: dict[str, Any], custom_base: str) -> list[tuple[str, bool]]:
+        """Return ``(url, allow_custom_host)`` candidates in priority order."""
+        candidates: list[tuple[str, bool]] = []
+        seen: set[str] = set()
+
+        def _push(u: str, allow_custom: bool) -> None:
+            if u and u not in seen:
+                seen.add(u)
+                candidates.append((u, allow_custom))
+
+        if custom_base:
+            parsed_item = urlsplit(str(item.get("url") or ""))
+            base = custom_base.rstrip("/")
+            if parsed_item.path:
+                for u, _ in self._expand_github_mirrors(f"{base}{parsed_item.path}"):
+                    _push(u, True)
+            filename = Path(str(item.get("path") or "")).name
+            if filename:
+                for u, _ in self._expand_github_mirrors(f"{base}/{filename}"):
+                    _push(u, True)
+        for src in [item["url"], *item.get("mirrors", [])]:
+            for u, is_mirrored in self._expand_github_mirrors(str(src)):
+                _push(u, is_mirrored)
+        return candidates
+
+    async def install(self, model_id: str, *, custom_source_url: str = "") -> dict[str, Any]:
         entries = {entry["id"]: entry for entry in self._catalog_entries()}
         model_id = _safe_id(model_id)
         entry = entries.get(model_id)
@@ -285,6 +332,8 @@ class LocalModelManager:
             raise ModelCatalogError("model is not present in the trusted catalog")
         if str(entry.get("status") or "released") == "candidate":
             raise ModelCatalogError("model is a candidate; not installable until benchmarks pass")
+        raw_custom = str(custom_source_url or self.custom_mirror_url or "").strip()
+        custom_base = _validate_custom_mirror_url(raw_custom) if raw_custom else ""
         lock = self._locks.setdefault(model_id, asyncio.Lock())
         async with lock:
             version = str(entry.get("version") or "")
@@ -304,18 +353,21 @@ class LocalModelManager:
                     digest = sha256()
                     count = 0
                     try:
-                        sources = [item["url"], *item.get("mirrors", [])]
+                        sources = self._candidate_sources(item, custom_base)
                         last_error = "model download failed"
-                        for source in sources:
+                        for source, allow_custom_host in sources:
                             try:
                                 async with session.get(
                                     source, allow_redirects=True,
                                     proxy=self.proxy_url,
                                     timeout=aiohttp.ClientTimeout(total=900),
                                 ) as response:
-                                    final_host = str(urlsplit(str(response.url)).hostname or "").lower()
-                                    if not _trusted_download_host(final_host):
+                                    final_parsed = urlsplit(str(response.url))
+                                    final_host = str(final_parsed.hostname or "").lower()
+                                    if not allow_custom_host and not _trusted_download_host(final_host):
                                         raise ModelCatalogError("model download redirected to an untrusted host")
+                                    if final_parsed.scheme not in {"https", "http"} or not final_host:
+                                        raise ModelCatalogError("model download redirected to an invalid URL")
                                     if response.status != 200:
                                         raise ModelCatalogError(f"model download failed: HTTP {response.status}")
                                     with part.open("wb") as handle:
@@ -349,10 +401,29 @@ class LocalModelManager:
             return next(item for item in verified if item["id"] == model_id)
 
 
+def _validate_custom_mirror_url(raw: str) -> str:
+    url = str(raw or "").strip().rstrip("/")
+    parsed = urlsplit(url)
+    host = str(parsed.hostname or "").lower()
+    if parsed.scheme not in {"https", "http"} or not host:
+        raise ModelCatalogError("custom mirror url must be http(s) with a valid host")
+    if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1", "::1"} and not host.startswith(("10.", "192.168.", "172.")):
+        raise ModelCatalogError("custom mirror url must use https unless targeting a local/LAN host")
+    return url
+
+
 def _trusted_download_host(hostname: str) -> bool:
     return (
-        hostname in {"huggingface.co", "hf-mirror.com"}
+        hostname in {
+            "huggingface.co",
+            "hf-mirror.com",
+            "github.com",
+            "raw.githubusercontent.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+        }
         or hostname.endswith(".huggingface.co")
         or hostname.endswith(".hf-mirror.com")
         or hostname.endswith(".hf.co")
+        or hostname.endswith(".githubusercontent.com")
     )

@@ -278,8 +278,20 @@ async def api_local_tts_install(request: web.Request) -> web.Response:
         denied = _require_confirmed_request(request)
     if denied is not None:
         return denied
+    body: dict[str, object] = {}
+    if request.can_read_body:
+        try:
+            parsed = await request.json()
+            if isinstance(parsed, dict):
+                body = parsed
+        except Exception:
+            body = {}
+    state = request.app.get("config_state") or {}
+    custom_source_url = str(
+        body.get("custom_source_url") or state.get("kokoro_custom_mirror_url") or ""
+    ).strip()
     try:
-        result = await _get_api(request).install_local_tts()
+        result = await _get_api(request).install_local_tts(custom_source_url=custom_source_url)
     except (SpeechServiceError, ValueError) as exc:
         return web.json_response({"ok": False, "error": str(exc), "error_code": "local_tts_install_failed"}, status=422)
     return web.json_response(result)

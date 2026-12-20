@@ -193,7 +193,7 @@ class LorebookStore(LorebookOperationsMixin):
             raise sqlite3.IntegrityError("lorebook foreign key check failed")
         self._conn.commit()
         _models_database.attach(self._conn)
-        logger.info("Lorebook 数据库已打开: %s", self.db_path)
+        logger.info("Lorebook database opened: %s", self.db_path)
 
     def close(self) -> None:
         if self._conn:

@@ -36,6 +36,7 @@ def _manager(request: web.Request) -> LocalModelManager:
             bool(state.get("proxy_enabled")), state.get("proxy_url", ""),
         ),
         mirror_manager=getattr(plugin_host, "mirrors", None),
+        custom_mirror_url=str(state.get("embedding_custom_mirror_url") or ""),
     )
 
 
@@ -90,8 +91,19 @@ async def api_embedding_model_install(request: web.Request) -> web.Response:
             },
             status=422,
         )
+    custom_source_url = ""
+    if request.can_read_body:
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                custom_source_url = str(body.get("custom_source_url") or "").strip()
+        except Exception:
+            custom_source_url = ""
     try:
-        result = await _manager(request).install(request.match_info["model_id"])
+        result = await _manager(request).install(
+            request.match_info["model_id"],
+            custom_source_url=custom_source_url,
+        )
     except ModelCatalogError as exc:
         return _failure(
             "webui.routes.embedding_models.invalid_embedding_model", exc,

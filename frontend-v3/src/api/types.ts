@@ -53,6 +53,7 @@ export interface AppConfig {
   embedding_source?: 'external' | 'local' | string
   embedding_provider_ref?: string
   embedding_model?: string
+  embedding_custom_mirror_url?: string
   embedding_local_model_id?: string
   embedding_max_input?: number
   embedding_model_catalog?: Array<Record<string, unknown>>
@@ -72,9 +73,7 @@ export interface AppConfig {
   tts_model?: string
   tts_audio_format?: string
   tts_cache_mb?: number
-  tts_default_voice?: string
-  tts_gm_voice?: string
-  tts_player_voice?: string
+  tts_default_voice?: string; tts_gm_voice?: string; tts_player_voice?: string; kokoro_custom_mirror_url?: string
   asr_provider?: string
   asr_provider_ref?: string
   asr_model?: string

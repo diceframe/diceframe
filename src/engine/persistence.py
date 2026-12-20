@@ -447,7 +447,7 @@ async def load(registry: GameRegistry, game_key: tuple) -> GameInstance | None:
     )
     registry.register(instance)
     # Loading opaque future module data must not require runtime interpretation.
-    logger.info("存档已加载: %s", game_key)
+    logger.info("Save loaded: %s", game_key)
     return instance
 
 
