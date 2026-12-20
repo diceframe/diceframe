@@ -71,3 +71,17 @@ export function buildJoinPlayerPayload(
     join_as_new: true,
   }
 }
+
+export function extractSeatTokenInput(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    const queryPart = trimmed.includes('?') ? trimmed.slice(trimmed.indexOf('?') + 1) : ''
+    if (queryPart) {
+      const params = new URLSearchParams(queryPart.split('#')[0])
+      const found = params.get('seat') || params.get('token')
+      if (found && found.trim()) return found.trim()
+    }
+  } catch { /* fallback to raw token */ }
+  return trimmed
+}

@@ -5,9 +5,11 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import CharacterItemsEditor from './CharacterItemsEditor.vue'
+import CardAuthoritativeSummaryBar from './CardAuthoritativeSummaryBar.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
+import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
 import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
@@ -25,7 +27,7 @@ import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDi
 import { errorMessage } from '@/api/client'
 import type { CharacterCard, CharacterPortrait, RuleSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
-import { localizeAttrKey, resolveRuleTitle } from '@/lib/ruleDisplay'
+import { resolveRuleTitle } from '@/lib/ruleDisplay'
 import { useToastStore } from '@/stores/useToastStore'
 
 const props = defineProps<{
@@ -44,6 +46,7 @@ const toast = useToastStore()
 const draft = ref<CharacterCard | null>(null)
 const editStep = ref<1 | 2 | 3 | 4>(1)
 const useGenericBuilder = ref(false)
+const useAuthoritativeBuilder = ref(false)
 const saving = ref(false)
 const rollingAbilities = ref(false)
 const rolledScores = ref<number[]>([])
@@ -75,6 +78,9 @@ const editingIsAuthoritative = computed(() =>
 const canUseGenericBuilder = computed(() =>
   Boolean(!isEditingExisting.value && builderDiscovery.value.genericChoices && draft.value?.rule_id),
 )
+const canUseAuthoritativeBuilder = computed(() =>
+  Boolean(!isEditingExisting.value && builderDiscovery.value.supported && !builderDiscovery.value.genericChoices && draft.value?.rule_id),
+)
 
 const budgetStatus = computed(() =>
   validateCharacterSchemaBudget({
@@ -87,20 +93,6 @@ const budgetStatus = computed(() =>
     skillPointsBudget: Number(ruleMeta.value.skill_points || ruleMeta.value.skill_point_budget || 0) || null,
   }),
 )
-
-const authoritativeSummary = computed(() => {
-  if (!editingIsAuthoritative.value || !draft.value) return null
-  const rc = (draft.value as unknown as Record<string, unknown>).ruleset_character as Record<string, unknown>
-  const res = (rc.resources && typeof rc.resources === 'object' ? rc.resources : {}) as Record<string, unknown>
-  const attrs = (rc.abilities && typeof rc.abilities === 'object' ? rc.abilities : rc.attributes || {}) as Record<string, unknown>
-  return {
-    level: Number(rc.level ?? draft.value.level ?? 1),
-    hp: res.hp,
-    maxHp: res.max_hp,
-    ac: res.armor_class ?? res.ac,
-    attrs: Object.entries(attrs).map(([k, v]) => ({ key: localizeAttrKey(k, t), val: Number(v) })).filter(x => Number.isFinite(x.val)),
-  }
-})
 
 async function loadRuleSchemaAndBuilder(ruleId: string, isNew: boolean) {
   if (!ruleId) return
@@ -125,9 +117,11 @@ async function loadRuleSchemaAndBuilder(ruleId: string, isNew: boolean) {
       selectedPresetId.value = ''
     }
     useGenericBuilder.value = Boolean(builderDiscovery.value.genericChoices && !builderDiscovery.value.quickPresets.length)
+    useAuthoritativeBuilder.value = Boolean(builderDiscovery.value.supported && !builderDiscovery.value.genericChoices)
   } else {
     builderDiscovery.value = { supported: false, quickPresets: [], genericChoices: null }
     useGenericBuilder.value = false
+    useAuthoritativeBuilder.value = false
   }
 }
 
@@ -287,7 +281,12 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
 </script>
 
 <template>
-  <DfModal :open="Boolean(draft)" :title="isEditingExisting ? t('editCharacterCard') : t('newCharacterCard')" width="max-w-2xl" @close="emit('close')">
+  <DfModal
+    :open="Boolean(draft)"
+    :title="isEditingExisting ? t('editCharacterCard') : t('newCharacterCard')"
+    :width="canUseAuthoritativeBuilder && useAuthoritativeBuilder ? 'max-w-5xl' : 'max-w-2xl'"
+    @close="emit('close')"
+  >
     <div v-if="draft" class="space-y-4">
       <!-- Rule selector & Generic Builder switch when creating -->
       <div v-if="!isEditingExisting" class="flex flex-wrap items-end gap-2.5">
@@ -297,7 +296,15 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <option v-for="r in rules" :key="r.rule_id" :value="r.rule_id">{{ resolveRuleTitle(r as unknown as Record<string, unknown>, locale, r.rule_id) }}</option>
           </select>
         </div>
-        <div v-if="canUseGenericBuilder" class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 text-[11px]">
+        <div v-if="canUseAuthoritativeBuilder" class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 text-[11px]">
+          <button type="button" class="h-7 px-2.5 rounded-md cursor-pointer" :class="useAuthoritativeBuilder ? 'bg-[var(--bg-surface-1)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="useAuthoritativeBuilder = true">
+            {{ t('createSeatRuleBuilder') }}
+          </button>
+          <button type="button" class="h-7 px-2.5 rounded-md cursor-pointer" :class="!useAuthoritativeBuilder ? 'bg-[var(--bg-surface-1)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="useAuthoritativeBuilder = false">
+            {{ t('standardWizardMode') }}
+          </button>
+        </div>
+        <div v-else-if="canUseGenericBuilder" class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 text-[11px]">
           <button type="button" class="h-7 px-2.5 rounded-md cursor-pointer" :class="useGenericBuilder ? 'bg-[var(--bg-surface-1)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="useGenericBuilder = true">
             {{ t('genericBuilderMode') }}
           </button>
@@ -307,9 +314,22 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
         </div>
       </div>
 
+      <!-- Authoritative Ruleset Character Builder (e.g. 5e 2024) -->
+      <AuthoritativeCharacterBuilder
+        v-if="canUseAuthoritativeBuilder && useAuthoritativeBuilder && draft.rule_id"
+        :rule-id="draft.rule_id"
+        :language="locale"
+        :initial-name="draft.character_name"
+        :initial-background="draft.background"
+        :initial-portrait="editingPortrait"
+        show-target-level
+        @submit="handleGenericBuilderSubmit"
+        @cancel="emit('close')"
+      />
+
       <!-- Ruleset-Driven Generic Character Builder -->
       <GenericCharacterBuilder
-        v-if="canUseGenericBuilder && useGenericBuilder && draft.rule_id"
+        v-else-if="canUseGenericBuilder && useGenericBuilder && draft.rule_id"
         :rule-id="draft.rule_id"
         :language="locale"
         @submit="handleGenericBuilderSubmit"
@@ -318,23 +338,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
 
       <template v-else>
         <!-- Authoritative Card Summary & Advancement -->
-        <div v-if="editingIsAuthoritative && authoritativeSummary" class="rounded-xl border border-[var(--accent-border)]/50 bg-[var(--accent-soft)]/30 p-3.5 space-y-2.5 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <strong class="text-[var(--accent-strong)]">Lv.{{ authoritativeSummary.level }}</strong>
-              <span v-if="authoritativeSummary.maxHp" class="font-mono text-[var(--text-primary)]">HP {{ authoritativeSummary.hp ?? authoritativeSummary.maxHp }}/{{ authoritativeSummary.maxHp }}</span>
-              <span v-if="authoritativeSummary.ac !== undefined" class="font-mono text-[var(--text-secondary)]">AC {{ authoritativeSummary.ac }}</span>
-            </div>
-            <div class="flex gap-1.5">
-              <DfButton size="xs" variant="outline" @click="cardAdvOpen = true">{{ t('levelUpAction') }}</DfButton>
-            </div>
-          </div>
-          <div v-if="authoritativeSummary.attrs.length" class="flex flex-wrap gap-1.5">
-            <span v-for="a in authoritativeSummary.attrs" :key="a.key" class="px-2 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[11px]">
-              {{ a.key }} <strong class="text-[var(--accent-strong)]">{{ a.val }}</strong>
-            </span>
-          </div>
-        </div>
+        <CardAuthoritativeSummaryBar v-if="editingIsAuthoritative && draft" :card="draft" @level-up="cardAdvOpen = true" />
 
         <div v-if="!editingIsAuthoritative" class="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 text-[11px]">
           <button v-for="n in ([1, 2, 3, 4] as const)" :key="n" type="button" class="h-7 rounded-lg font-medium cursor-pointer" :class="editStep === n ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="editStep = n">
@@ -459,7 +463,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       </template>
     </div>
 
-    <template v-if="!(canUseGenericBuilder && useGenericBuilder)" #footer>
+    <template v-if="!(canUseGenericBuilder && useGenericBuilder) && !(canUseAuthoritativeBuilder && useAuthoritativeBuilder)" #footer>
       <DfButton variant="ghost" @click="emit('close')">{{ t('cancel') }}</DfButton>
       <DfButton variant="primary" :loading="saving" :disabled="!editingIsAuthoritative && !budgetStatus.valid" @click="saveCard">
         {{ t('saveAction') }}
