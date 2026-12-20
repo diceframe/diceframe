@@ -1,15 +1,15 @@
 import { api } from '../client'
 
 export const generationApi = {
-  generateWorld: (prompt: string, language = 'zh-CN') =>
-    api<{ ok?: boolean; world_name?: string; world_description?: string; opening_prompt?: string; world?: Record<string, unknown> }>(
+  generateWorld: (prompt: string, language = 'zh-CN', ruleId = '') =>
+    api<{ ok?: boolean; world_id?: string; world_name?: string; world_description?: string; opening_prompt?: string; world?: Record<string, unknown>; error?: string }>(
       '/generate-world',
-      { method: 'POST', body: JSON.stringify({ prompt, language }) },
+      { method: 'POST', body: JSON.stringify({ prompt, language, ...(ruleId ? { rule_id: ruleId } : {}) }) },
     ),
-  generateRule: (prompt: string, language = 'zh-CN') =>
-    api<{ ok?: boolean; rule?: Record<string, unknown>; rule_id?: string }>('/generate-rule', {
+  generateRule: (prompt: string, language = 'zh-CN', sourceRuleId = '') =>
+    api<{ ok?: boolean; rule?: Record<string, unknown>; rule_id?: string; rule_name?: string; error?: string }>('/generate-rule', {
       method: 'POST',
-      body: JSON.stringify({ prompt, language }),
+      body: JSON.stringify({ prompt, language, ...(sourceRuleId ? { source_rule_id: sourceRuleId } : {}) }),
     }),
   generateCharacter: (prompt: string, ruleId = '') =>
     api<{ ok?: boolean; character?: Record<string, unknown>; character_name?: string }>('/generate-character', {

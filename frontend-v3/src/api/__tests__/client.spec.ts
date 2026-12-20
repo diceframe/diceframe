@@ -1,19 +1,38 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
+  PASSPORT_HEADER,
+  ROOM_TOKEN_HEADER,
+  ROOM_TOKEN_REJECTED_EVENT,
+  SEAT_TOKEN_HEADER,
+  api,
+  authHeaders,
   buildApiUrl,
   clearAccessToken,
+  clearRoomToken,
+  clearSeatToken,
+  currentBackendUrl,
   errorMessage,
   getAccessToken,
   getRoomToken,
+  getSeatToken,
   normalizeBackendUrl,
   setAccessToken,
   storeRoomToken,
+  storeSeatToken,
 } from '../client'
+import { setStoredPlayerPassport } from '@/utils/localCardVault'
 
-describe('api/client utilities', () => {
+describe('api/client utilities & auth boundaries', () => {
   beforeEach(() => {
     localStorage.clear()
+    location.hash = '#/overview'
+    delete (globalThis as Record<string, unknown>).__DF_STANDALONE__
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    delete (globalThis as Record<string, unknown>).__DF_STANDALONE__
   })
 
   it('normalizes valid backend URLs and rejects invalid ones', () => {
@@ -24,25 +43,136 @@ describe('api/client utilities', () => {
     expect(normalizeBackendUrl('')).toBe('')
   })
 
+  it('parses ?server= in standalone mode and scopes token storage per backend', () => {
+    ;(globalThis as Record<string, unknown>).__DF_STANDALONE__ = true
+    location.hash = '#/join?game=g1&share=1&server=https%3A%2F%2Fhost-a.example.com'
+    expect(currentBackendUrl()).toBe('https://host-a.example.com')
+    expect(buildApiUrl('/games/g1')).toBe('https://host-a.example.com/api/games/g1')
+
+    storeSeatToken('g1', 'seat-a')
+    expect(getSeatToken('g1')).toBe('seat-a')
+
+    location.hash = '#/join?game=g1&share=1&server=https%3A%2F%2Fhost-b.example.com'
+    expect(currentBackendUrl()).toBe('https://host-b.example.com')
+    expect(getSeatToken('g1')).toBe('')
+  })
+
   it('builds /api-prefixed paths cleanly', () => {
     expect(buildApiUrl('/games')).toBe('/api/games')
     expect(buildApiUrl('games/demo')).toBe('/api/games/demo')
     expect(buildApiUrl('/api/config')).toBe('/api/config')
   })
 
-  it('stores and clears access & room tokens', () => {
-    setAccessToken('secret-tok')
-    expect(getAccessToken()).toBe('secret-tok')
-    clearAccessToken()
-    expect(getAccessToken()).toBe('')
+  it('only attaches X-Seat-Token on player share locations and never on owner or delegate requests', () => {
+    setAccessToken('owner-secret')
+    storeSeatToken('g1', 'seat-secret')
+    storeRoomToken('g1', 'room-secret')
 
-    storeRoomToken('g1', 'room-tok')
-    expect(getRoomToken('g1')).toBe('room-tok')
-    storeRoomToken('g1', '')
-    expect(getRoomToken('g1')).toBe('')
+    // Owner page: Authorization + X-Room-Token, NEVER X-Seat-Token
+    location.hash = '#/play?game=g1'
+    const ownerHeaders = authHeaders(undefined, false, 'GET', '/games/g1')
+    expect(ownerHeaders.get('Authorization')).toBe('Bearer owner-secret')
+    expect(ownerHeaders.get(ROOM_TOKEN_HEADER)).toBe('room-secret')
+    expect(ownerHeaders.get(SEAT_TOKEN_HEADER)).toBeNull()
+
+    // Player share page: X-Seat-Token IS attached
+    location.hash = '#/play?game=g1&share=1'
+    const shareHeaders = authHeaders(undefined, false, 'GET', '/games/g1')
+    expect(shareHeaders.get(SEAT_TOKEN_HEADER)).toBe('seat-secret')
+
+    // Delegate path: X-Seat-Token is NEVER attached
+    const delegateHeaders = authHeaders(undefined, false, 'POST', '/games/g1/action?delegate=1')
+    expect(delegateHeaders.get(SEAT_TOKEN_HEADER)).toBeNull()
   })
 
-  it('extracts friendly errorMessage from ApiError, Error, and unknown', () => {
+  it('attaches X-Player-Passport only when no owner access token is set', () => {
+    setStoredPlayerPassport({ token: 'dfp_1234567890abcdef1234', scope: 'passport:abc', passport_id: 'abc', label: 'P1' })
+
+    const guestHeaders = authHeaders(undefined, false, 'GET', '/games/g1/character-cards')
+    expect(guestHeaders.get(PASSPORT_HEADER)).toBe('dfp_1234567890abcdef1234')
+    expect(guestHeaders.get('Authorization')).toBeNull()
+
+    setAccessToken('owner-secret')
+    const ownerHeaders = authHeaders(undefined, false, 'GET', '/character-cards')
+    expect(ownerHeaders.get('Authorization')).toBe('Bearer owner-secret')
+    expect(ownerHeaders.get(PASSPORT_HEADER)).toBeNull()
+  })
+
+  it('handles 401 SEAT_TOKEN_INVALID by clearing seat token without wiping owner token', async () => {
+    setAccessToken('owner-secret')
+    storeSeatToken('g1', 'stale-seat')
+    location.hash = '#/play?game=g1&share=1'
+
+    const expiredListener = vi.fn()
+    window.addEventListener('df:auth-expired', expiredListener)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Invalid seat token', error_code: 'SEAT_TOKEN_INVALID' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(api('/games/g1')).rejects.toMatchObject({ status: 401, code: 'SEAT_TOKEN_INVALID' })
+    expect(getSeatToken('g1')).toBe('')
+    expect(getAccessToken()).toBe('owner-secret')
+    expect(expiredListener).not.toHaveBeenCalled()
+    window.removeEventListener('df:auth-expired', expiredListener)
+  })
+
+  it('handles 403 needs_room_password by clearing room token and dispatching event without wiping owner token', async () => {
+    clearAccessToken()
+    storeRoomToken('g1', 'expired-room')
+    location.hash = '#/join?game=g1&share=1'
+
+    const rejectedEvents: string[] = []
+    const onRejected = (event: Event) => {
+      const gk = (event as CustomEvent<{ gameKey?: string }>).detail?.gameKey
+      if (gk) rejectedEvents.push(gk)
+    }
+    window.addEventListener(ROOM_TOKEN_REJECTED_EVENT, onRejected)
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Password required', needs_room_password: true }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(api('/games/g1/characters')).rejects.toMatchObject({ status: 403 })
+    expect(getRoomToken('g1')).toBe('')
+    expect(rejectedEvents).toEqual(['g1'])
+    window.removeEventListener(ROOM_TOKEN_REJECTED_EVENT, onRejected)
+  })
+
+  it('exempts /player-passports/me 401 from wiping owner token', async () => {
+    setAccessToken('owner-secret')
+    const expiredListener = vi.fn()
+    window.addEventListener('df:auth-expired', expiredListener)
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: 'Invalid passport', error_code: 'invalid_passport' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(api('/player-passports/me', { headers: { [PASSPORT_HEADER]: 'dfp_bad' } })).rejects.toMatchObject({
+      status: 401,
+      code: 'invalid_passport',
+    })
+    expect(getAccessToken()).toBe('owner-secret')
+    expect(expiredListener).not.toHaveBeenCalled()
+    window.removeEventListener('df:auth-expired', expiredListener)
+  })
+
+  it('clears tokens and extracts friendly errorMessage', () => {
+    storeRoomToken('g1', 'room-tok')
+    clearRoomToken('g1')
+    expect(getRoomToken('g1')).toBe('')
+    storeSeatToken('g1', 'seat-tok')
+    clearSeatToken('g1')
+    expect(getSeatToken('g1')).toBe('')
+
     expect(errorMessage(new ApiError('Bad Request', 400))).toBe('Bad Request')
     expect(errorMessage(new Error('Boom'))).toBe('Boom')
     expect(errorMessage('raw string')).toBe('raw string')

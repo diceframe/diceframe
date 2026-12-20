@@ -4721,5 +4721,13 @@
   "worldsVerbosityDetailed": "详尽",
   "worldsVerbosityNormal": "默认",
   "writeFormToJson": "表单写入 JSON",
-  "you": "你"
+  "you": "你",
+  "adventureApplyCompatibleRule": "使用兼容规则",
+  "adventureApplyRecommendedWorld": "使用推荐世界",
+  "cardConversionNoSilentOverwriteHint": "为避免静默覆盖你的原始角色卡与数值，请明确选择是否使用当前规则预设重建，或保留原卡进入对局。",
+  "cardConversionPickPreset": "选择规则预设（保留角色名与背景）",
+  "cardConversionKeepAsIs": "保留原卡不覆盖",
+  "cardConversionUsePreset": "使用所选预设转换",
+  "galSoloLockedHint": "当前规则仅支持单人模式，已自动锁定为单人游玩。",
+  "createStep1Required": "请先填写冒险名称并选择规则后再继续。"
 }

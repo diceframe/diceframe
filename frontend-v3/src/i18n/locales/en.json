@@ -4721,5 +4721,13 @@
   "worldsVerbosityDetailed": "Detailed",
   "worldsVerbosityNormal": "Default",
   "writeFormToJson": "Write Form to JSON",
-  "you": "You"
+  "you": "You",
+  "adventureApplyCompatibleRule": "Use compatible rules",
+  "adventureApplyRecommendedWorld": "Use recommended world",
+  "cardConversionNoSilentOverwriteHint": "To avoid silently overwriting your selected character card and stats, choose whether to rebuild with a ruleset preset or keep your original card as-is.",
+  "cardConversionPickPreset": "Choose a ruleset preset (keeps name and background)",
+  "cardConversionKeepAsIs": "Keep card as-is",
+  "cardConversionUsePreset": "Convert with selected preset",
+  "galSoloLockedHint": "This ruleset requires solo play; multiplayer is locked while it is selected.",
+  "createStep1Required": "Please enter an adventure name and select a ruleset before continuing."
 }

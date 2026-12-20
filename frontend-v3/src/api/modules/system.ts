@@ -27,7 +27,7 @@ export const systemApi = {
   regenerateSelfSigned: () =>
     api<Record<string, unknown>>('/system/security/certificates/self-signed/regenerate', { method: 'POST', body: '{}' }),
   networkAddresses: () =>
-    api<{ addresses?: Array<{ url: string; label?: string; kind?: string }> }>('/system/network'),
+    api<{ ok?: boolean; scheme?: string; port?: number; addresses?: Array<{ host?: string; url: string; label?: string; kind?: string }> }>('/system/network'),
   createPairing: () => api<{ code?: string; url?: string; expires_at?: string; expires_in?: number }>('/pairing', { method: 'POST', body: '{}' }),
   devices: () => api<{ devices?: Array<Record<string, unknown>> }>('/devices'),
   revokeDevice: (deviceId: string) => api<{ ok?: boolean }>(`/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }),
