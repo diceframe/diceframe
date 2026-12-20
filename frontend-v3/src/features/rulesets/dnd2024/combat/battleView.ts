@@ -89,8 +89,8 @@ export function buildBattleTokens(
 
 /** Distance in feet between two coordinates (Chebyshev on grid, 1D in theater). */
 export function battleDistance(from: BattleCoord, to: BattleCoord, cellSize = 5): number {
-  if (from.y !== undefined && to.y !== undefined) {
-    return Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) * cellSize
+  if (from.y !== undefined || to.y !== undefined) {
+    return Math.max(Math.abs(from.x - to.x), Math.abs((from.y ?? 0) - (to.y ?? 0))) * cellSize
   }
   return Math.abs(from.x - to.x)
 }

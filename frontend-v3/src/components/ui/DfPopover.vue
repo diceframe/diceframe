@@ -8,11 +8,13 @@ withDefaults(defineProps<{
   side?: 'top' | 'right' | 'bottom' | 'left'
   align?: 'start' | 'center' | 'end'
   sideOffset?: number
+  width?: string
   contentClass?: string
 }>(), {
   side: 'bottom',
   align: 'end',
   sideOffset: 6,
+  width: '',
   contentClass: '',
 })
 </script>
@@ -28,7 +30,8 @@ withDefaults(defineProps<{
         :align="align"
         :side-offset="sideOffset"
         :class="cn(
-          'z-50 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-1)] p-1.5 shadow-2xl outline-none',
+          'z-[90] rounded-xl border border-[var(--border-default)] bg-[var(--bg-popover,var(--bg-surface-1))] backdrop-blur-2xl p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.52)] outline-none',
+          width,
           contentClass,
         )"
       >

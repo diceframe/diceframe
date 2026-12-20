@@ -326,7 +326,7 @@ function onKeydown(e: KeyboardEvent) {
 
         <div class="flex items-center gap-1.5">
           <button
-            v-if="showCombatBtn"
+            v-if="showCombatBtn && !combatActive"
             type="button"
             class="h-8 px-3 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer"
             @click="emit('open-ruleset')"

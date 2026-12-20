@@ -34,6 +34,7 @@
   color-scheme: dark;
   --bg-canvas: #070a12;
   --bg-surface-1: #0f1523;
+  --bg-popover: #111827;
   --bg-surface-2: #161f33;
   --bg-surface-3: #202c46;
   --bg-elevated: #141c2e;
@@ -91,6 +92,7 @@ html.light {
   color-scheme: light;
   --bg-canvas: #f4f1ea;
   --bg-surface-1: #fcfbf7;
+  --bg-popover: #ffffff;
   --bg-surface-2: #f2eee4;
   --bg-surface-3: #e6dfd1;
   --bg-elevated: #ffffff;

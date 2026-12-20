@@ -5264,5 +5264,12 @@
   "lorePreviewEntries": "预览词条",
   "loreNoEntriesInBook": "这本书里暂时还没有词条。",
   "lorePrimaryBadge": "主书",
-  "searchLorebooksByWorldPlaceholder": "按书名、所属世界或简介筛选..."
+  "searchLorebooksByWorldPlaceholder": "按书名、所属世界或简介筛选...",
+  "combatEnterFullscreen": "全屏战场",
+  "combatExitFullscreen": "退出全屏",
+  "combatSideAllies": "我方小队",
+  "combatSideEnemies": "敌方单位",
+  "combatActiveTurnTag": "当前回合",
+  "combatGmConditionBtn": "状态裁决",
+  "combatDockAwaitingWindow": "请先完成上方待决窗口或等待当前回合行动者操作"
 }

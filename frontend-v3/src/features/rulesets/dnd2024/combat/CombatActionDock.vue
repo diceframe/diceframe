@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Backpack, Footprints, Shield, Sparkles, Swords, Wand2 } from 'lucide-vue-next'
+import { Backpack, Diamond, Footprints, Play, Shield, Sparkles, Square, Swords, Triangle, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CombatAttackPane from './CombatAttackPane.vue'
@@ -26,14 +27,17 @@ import type { RulesetCombatAction, RulesetCombatActor } from './types'
 
 const props = defineProps<{
   gameKey: string
+  ruleId?: string
   stateVersion: number
   actions: RulesetCombatAction[]
   currentActor: RulesetCombatActor | null
+  economy?: { action?: boolean; bonus_action?: boolean; reaction?: boolean; movement?: number }
   tokens: BattleToken[]
   grid: GridCombat
   targetId: string
   distanceToTarget: number
   busy?: boolean
+  fullscreen?: boolean
 }>()
 
 const activeTab = defineModel<'attack' | 'spell' | 'move' | 'item' | 'feature'>('tab', { required: true })
@@ -55,6 +59,8 @@ const spellAction = computed(() => findAction('cast_spell'))
 const moveAction = computed(() => findAction('move'))
 const itemAction = computed(() => findAction('activate_item'))
 const cleaveAction = computed(() => findAction('cleave'))
+const endTurnAction = computed(() => findAction('end_turn'))
+const endCombatAction = computed(() => findAction('combat.end'))
 const lightActions = computed(() => props.actions.filter(r => r.type === 'light_attack'))
 const actionLightRows = computed(() => [
   ...lightRowsForTab(lightActions.value, 'action'),
@@ -175,21 +181,97 @@ watch(tabs, visible => {
     activeTab.value = visible[0]!.id
   }
 }, { immediate: true })
+const hasAnyControl = computed(() => Boolean(tabs.value.length || simpleActions.value.length))
+const activeTabVisible = computed(() => tabs.value.some(tab => tab.id === activeTab.value))
+const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction.value || endCombatAction.value || props.economy))
 </script>
 
 <template>
-  <div class="space-y-3" data-testid="combat-action-dock">
-    <!-- Tab Bar + Quick Simple Actions -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex flex-wrap gap-1.5">
+  <div
+    class="rounded-2xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-3 space-y-2.5 shadow-[0_16px_42px_rgba(0,0,0,0.42)]"
+    :class="fullscreen ? 'max-h-[42vh] overflow-y-auto' : ''"
+    data-testid="combat-action-dock"
+  >
+    <!-- Unified Game HUD Actor + Action Economy + Turn Controls Strip -->
+    <div v-if="showHeaderBar" class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+      <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+        <div v-if="currentActor" class="flex items-center gap-2 min-w-0">
+          <PortraitImage
+            :rule-id="ruleId"
+            :seed="currentActor.actor_id || currentActor.name"
+            :name="currentActor.name"
+            :size="30"
+            class="ring-1 ring-[var(--accent-strong)] shrink-0"
+          />
+          <div class="min-w-0 leading-tight">
+            <div class="text-xs font-bold text-[var(--text-primary)] truncate max-w-[140px]">{{ currentActor.name }}</div>
+            <div class="text-[10.5px] font-mono text-[var(--text-muted)]">
+              HP {{ currentActor.hp ?? '?' }}/{{ currentActor.max_hp ?? '?' }}
+            </div>
+          </div>
+        </div>
+
+        <div v-if="economy" class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+          <span
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border"
+            :class="economy.action
+              ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] opacity-60'"
+          >
+            <Diamond class="h-3 w-3 fill-current" />
+            <span>{{ t('combatActionEcon') }} {{ economy.action ? '1' : '0' }}</span>
+          </span>
+          <span
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border"
+            :class="economy.bonus_action
+              ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] opacity-60'"
+          >
+            <Triangle class="h-3 w-3 fill-current" />
+            <span>{{ t('combatBonusEcon') }} {{ economy.bonus_action ? '1' : '0' }}</span>
+          </span>
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]">
+            <Footprints class="h-3 w-3" />
+            <span>{{ Number(economy.movement ?? 0) }} {{ t('combatFeetUnit') }}</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <DfButton
+          v-if="endTurnAction"
+          size="xs"
+          variant="primary"
+          :loading="busy"
+          @click="emit('stage', { type: 'end_turn', actor_id: endTurnAction.actor_id })"
+        >
+          <Play class="h-3.5 w-3.5" />
+          <span>{{ t('combatEndTurn') }}</span>
+        </DfButton>
+        <DfButton
+          v-if="endCombatAction"
+          size="xs"
+          variant="danger"
+          :loading="busy"
+          @click="emit('stage', { type: 'combat.end' })"
+        >
+          <Square class="h-3 w-3" />
+          <span>{{ t('combatEndBattle') }}</span>
+        </DfButton>
+      </div>
+    </div>
+
+    <!-- Tab Bar + Quick Simple Actions (hidden completely when no actions are currently available) -->
+    <div v-if="hasAnyControl" class="flex flex-wrap items-center justify-between gap-2">
+      <div v-if="tabs.length" class="flex flex-wrap gap-1.5">
         <button
           v-for="tab in tabs"
           :key="tab.id"
           type="button"
-          class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+          class="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-xs font-semibold cursor-pointer transition-all"
           :class="activeTab === tab.id
-            ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border border-[var(--accent-border)]'
-            : 'border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]'"
+            ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border border-[var(--accent-border)] shadow-sm'
+            : 'border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/90 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]'"
           @click="activeTab = tab.id"
         >
           <component :is="tab.icon" class="h-3.5 w-3.5" />
@@ -212,9 +294,17 @@ watch(tabs, visible => {
       </div>
     </div>
 
+    <div
+      v-else
+      class="py-1.5 px-2 text-xs text-[var(--text-muted)] text-center"
+      data-testid="combat-dock-waiting"
+    >
+      {{ t('combatDockAwaitingWindow') }}
+    </div>
+
     <!-- Active Dock Pane -->
     <CombatAttackPane
-      v-if="activeTab === 'attack'"
+      v-if="activeTabVisible && activeTab === 'attack'"
       :attack-action="attackAction"
       :light-actions="actionLightRows"
       :cleave-action="cleaveAction"

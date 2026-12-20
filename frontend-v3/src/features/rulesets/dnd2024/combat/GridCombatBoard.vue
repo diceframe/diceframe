@@ -5,8 +5,10 @@ import { useAppLocale } from '@/lib/i18n'
 import BoardCellLayer from './BoardCellLayer.vue'
 import GridBoardTokenLayer from './GridBoardTokenLayer.vue'
 import GridTerrainLayer from './GridTerrainLayer.vue'
+import { defaultBattlemapForRule } from './battlemapAssets'
 import { useGridBoardCamera, useGridBoardLighting } from './useGridBoardView'
 import {
+  battleDistance,
   columnLabel,
   gridCellKey,
   movePriceFt,
@@ -21,6 +23,8 @@ import type { RulesetGridBoard } from './types'
 
 const props = defineProps<{
   gameKey?: string
+  ruleId?: string
+  fullscreen?: boolean
   board: RulesetGridBoard
   tokens: BattleToken[]
   movementRemaining: number
@@ -50,13 +54,20 @@ const CELL = 40
 const width = computed(() => props.board.width * CELL)
 const height = computed(() => props.board.height * CELL)
 
-const { mappedLights, darknessOpacity, disposeLighting } = useGridBoardLighting(
+const { mappedLights, darknessOpacity, sceneBackdropUrl, disposeLighting } = useGridBoardLighting(
   () => props.gameKey || '',
   () => props.board.id || '',
   width,
   height,
   uid,
 )
+const backdropFailed = ref(false)
+watch(sceneBackdropUrl, () => { backdropFailed.value = false })
+const effectiveBackdropUrl = computed(() => (
+  sceneBackdropUrl.value && !backdropFailed.value
+    ? sceneBackdropUrl.value
+    : defaultBattlemapForRule(props.ruleId)
+))
 const { zoom, panX, panY, clampCamera, resetCamera, zoomBy, currentViewBox, viewBox, zoomPercent, onWheel } = useGridBoardCamera(
   width,
   height,
@@ -84,7 +95,9 @@ function centerOnCurrent(): void {
   clampCamera(targetZoom, box.cx - width.value / targetZoom / 2, box.cy - height.value / targetZoom / 2)
 }
 
-const frameStyle = computed(() => ({ aspectRatio: `${width.value} / ${height.value}` }))
+const frameStyle = computed(() => (
+  props.fullscreen ? {} : { aspectRatio: `${width.value} / ${height.value}` }
+))
 watch(() => `${props.board.id}:${props.board.width}x${props.board.height}`, () => resetCamera())
 
 const minorGridPath = computed(() => {
@@ -273,11 +286,29 @@ const movePreview = computed(() => {
   const dist = movePriceFt(currentToken.value.coord, dest, props.board.cell_size || 5, props.diagonal || {})
   return { x1: from.cx, y1: from.cy, x2: to.cx, y2: to.cy, mx: (from.cx + to.cx) / 2, my: (from.cy + to.cy) / 2, label: `${dist} ${t('combatFeetUnit')}` }
 })
+const targetLine = computed(() => {
+  const fromTok = currentToken.value
+  const toTok = props.tokens.find(tok => tok.id === props.targetId && tok.id !== fromTok?.id)
+  if (!fromTok || !toTok) return null
+  const from = tokenBox(fromTok)
+  const to = tokenBox(toTok)
+  if (Math.hypot(to.cx - from.cx, to.cy - from.cy) < 4) return null
+  const dist = battleDistance(fromTok.coord, toTok.coord, props.board.cell_size || 5)
+  return {
+    x1: from.cx,
+    y1: from.cy,
+    x2: to.cx,
+    y2: to.cy,
+    mx: (from.cx + to.cx) / 2,
+    my: (from.cy + to.cy) / 2,
+    label: `${dist} ${t('combatFeetUnit')}`,
+  }
+})
 </script>
 
 <template>
-  <div class="grid-board" data-testid="grid-board">
-    <div class="grid-board-frame" :style="frameStyle">
+  <div class="grid-board" :class="{ 'is-fullscreen': fullscreen }" data-testid="grid-board">
+    <div class="grid-board-frame" :class="{ 'is-fullscreen': fullscreen }" :style="frameStyle">
       <svg
         ref="svgEl"
         :viewBox="viewBox"
@@ -285,7 +316,7 @@ const movePreview = computed(() => {
         :class="{ 'is-pannable': zoom > 1 }"
         role="img"
         :aria-label="t('combatGridBoardLabel')"
-        preserveAspectRatio="xMidYMid meet"
+        :preserveAspectRatio="fullscreen ? 'xMidYMid slice' : 'xMidYMid meet'"
         data-testid="grid-board-svg"
         @pointerdown="onBoardPointerDown"
         @pointermove="onPointerMove"
@@ -293,9 +324,9 @@ const movePreview = computed(() => {
         @pointercancel="onPointerUp"
       >
         <defs>
-          <radialGradient :id="`gb-vig-${uid}`" cx="50%" cy="48%" r="68%">
-            <stop offset="56%" stop-color="#000000" stop-opacity="0" />
-            <stop offset="100%" stop-color="#000000" stop-opacity="0.46" />
+          <radialGradient :id="`gb-vig-${uid}`" cx="50%" cy="48%" r="72%">
+            <stop offset="52%" stop-color="#000000" stop-opacity="0" />
+            <stop offset="100%" stop-color="#04070d" stop-opacity="0.56" />
           </radialGradient>
           <radialGradient :id="`gb-dim-${uid}`" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
@@ -316,6 +347,17 @@ const movePreview = computed(() => {
         </defs>
 
         <rect class="grid-bg" :width="width" :height="height" />
+        <image
+          v-if="effectiveBackdropUrl"
+          :href="effectiveBackdropUrl"
+          x="0"
+          y="0"
+          :width="width"
+          :height="height"
+          preserveAspectRatio="xMidYMid slice"
+          data-testid="grid-board-backdrop"
+          @error="backdropFailed = true"
+        />
 
         <rect v-if="darknessOpacity > 0" :width="width" :height="height" fill="#050810" :opacity="darknessOpacity" :mask="`url(#gb-dark-m-${uid})`" pointer-events="none" />
         <g v-if="mappedLights.length" pointer-events="none">
@@ -350,12 +392,22 @@ const movePreview = computed(() => {
           </g>
         </g>
 
+        <g v-if="targetLine && !movePreview" pointer-events="none" data-testid="grid-target-line">
+          <line :x1="targetLine.x1" :y1="targetLine.y1" :x2="targetLine.x2" :y2="targetLine.y2" class="grid-target-line" />
+          <g :transform="`translate(${targetLine.mx}, ${targetLine.my})`">
+            <rect x="-21" y="-8" width="42" height="16" rx="8" class="grid-target-badge-bg" />
+            <text text-anchor="middle" dominant-baseline="central" class="grid-target-badge-text">{{ targetLine.label }}</text>
+          </g>
+        </g>
+
         <GridBoardTokenLayer
           :token-items="tokenItems"
           :ghost="ghost"
           :target-id="targetId"
           :selectable-ids="selectableIds"
           :preview-ids="previewIds"
+          :rule-id="ruleId"
+          :uid="uid"
           @token-pointer-down="onTokenPointerDown"
           @hover-token="hoveredTokenId = $event"
           @select-token="emit('selectToken', $event)"
@@ -395,20 +447,27 @@ const movePreview = computed(() => {
 
 <style scoped>
 .grid-board { position: relative; border-radius: 14px; border: 1px solid var(--border-subtle); overflow: hidden; background: radial-gradient(circle at 50% 35%, #162230, #0a1017 78%); }
+.grid-board.is-fullscreen { border-radius: 0; border: 0; width: 100%; height: 100%; }
 .grid-board-frame { position: relative; width: 100%; max-height: 62vh; overflow: hidden; }
+.grid-board-frame.is-fullscreen { max-height: none; height: 100%; }
 .grid-board-svg { display: block; width: 100%; height: 100%; user-select: none; touch-action: none; }
 .grid-board-svg.is-pannable { cursor: grab; }
 .grid-bg { fill: #101924; }
-.grid-lines { stroke: rgb(168 188 210 / 16%); stroke-width: 1; fill: none; }
-.grid-lines-major { stroke: rgb(224 192 128 / 28%); stroke-width: 1.25; fill: none; }
-.grid-coords text { fill: rgb(196 210 224 / 52%); font-size: 7.5px; font-family: monospace; }
+.grid-lines { stroke: rgb(255 255 255 / 12%); stroke-width: 1; fill: none; }
+.grid-lines-major { stroke: rgb(240 202 128 / 22%); stroke-width: 1.2; fill: none; }
+.grid-coords text { fill: rgb(232 240 250 / 58%); font-size: 7.5px; font-family: monospace; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
 .grid-wall-casing { stroke: #070b10; stroke-width: 6; stroke-linecap: round; }
 .grid-wall { stroke: #d7c09a; stroke-width: 2.8; stroke-linecap: round; }
 .grid-move-line { stroke: #f5d896; stroke-width: 2; stroke-dasharray: 5 4; }
 .grid-move-badge-bg { fill: rgb(12 20 30 / 92%); stroke: #e4b75e; stroke-width: 1; }
 .grid-move-badge-text { fill: #ffe6aa; font-size: 8.5px; font-weight: 700; font-family: monospace; }
-.grid-board-cam { position: absolute; right: 10px; top: 10px; display: inline-flex; align-items: center; gap: 3px; padding: 4px 6px; border-radius: 10px; background: rgb(10 16 24 / 82%); border: 1px solid rgb(224 192 128 / 28%); color: #eef3f8; backdrop-filter: blur(8px); }
+.grid-target-line { stroke: rgb(248 113 113 / 78%); stroke-width: 1.8; stroke-dasharray: 5 4; }
+.grid-target-badge-bg { fill: rgb(28 10 14 / 88%); stroke: rgb(248 113 113 / 75%); stroke-width: 1; }
+.grid-target-badge-text { fill: #fecaca; font-size: 8px; font-weight: 700; font-family: monospace; }
+.grid-board-cam { position: absolute; right: 12px; top: 12px; display: inline-flex; align-items: center; gap: 3px; padding: 4px 6px; border-radius: 10px; background: rgb(10 16 24 / 82%); border: 1px solid rgb(224 192 128 / 28%); color: #eef3f8; backdrop-filter: blur(8px); }
+.grid-board.is-fullscreen .grid-board-cam { top: 82px; right: 16px; }
 .grid-board-cam button { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .grid-board-cam button:hover { background: rgb(255 255 255 / 12%); }
 .grid-hover-card { position: absolute; left: 10px; bottom: 10px; max-width: 220px; padding: 8px 10px; border-radius: 10px; background: rgb(10 16 24 / 88%); border: 1px solid rgb(224 192 128 / 32%); color: #f0f5fa; backdrop-filter: blur(8px); pointer-events: none; display: grid; gap: 3px; }
+.grid-board.is-fullscreen .grid-hover-card { left: 16px; bottom: 142px; }
 </style>

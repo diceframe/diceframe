@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Flame, Shield, SplitSquareHorizontal, Swords } from 'lucide-vue-next'
+import { Flame, Maximize2, Shield, SplitSquareHorizontal, Swords } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { JsonRecord } from './api'
@@ -13,7 +13,7 @@ const props = withDefaults(defineProps<{
   splitActive: false,
 })
 
-const emit = defineEmits<{ openCombat: []; toggleSplit: [] }>()
+const emit = defineEmits<{ openCombat: []; toggleSplit: []; openFullscreen: [] }>()
 const { t } = useAppLocale()
 
 const combat = computed<JsonRecord | null>(() => {
@@ -71,7 +71,7 @@ const headline = computed(() => {
               :class="String(a.actor_id) === currentActorId ? 'text-[var(--accent-strong)] font-semibold' : ''"
             >
               <Shield v-if="a.kind === 'player'" class="h-3 w-3 opacity-75" />
-              <span class="truncate max-w-[84px]">{{ a.name || a.actor_id }}</span>
+              <span class="truncate max-w-[140px]">{{ a.name || a.actor_id }}</span>
               <span v-if="a.hp !== undefined">{{ a.hp }}/{{ a.max_hp ?? '?' }}</span>
             </span>
           </div>
@@ -79,6 +79,16 @@ const headline = computed(() => {
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
+        <DfButton
+          v-if="status === 'active'"
+          size="xs"
+          variant="outline"
+          data-testid="combat-live-fullscreen"
+          @click="emit('openFullscreen')"
+        >
+          <Maximize2 class="h-3.5 w-3.5" />
+          <span class="hidden sm:inline">{{ t('combatEnterFullscreen') }}</span>
+        </DfButton>
         <DfButton
           v-if="status === 'active'"
           size="xs"

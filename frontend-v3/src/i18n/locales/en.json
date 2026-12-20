@@ -5264,5 +5264,12 @@
   "lorePreviewEntries": "Preview",
   "loreNoEntriesInBook": "No entries in this lorebook yet.",
   "lorePrimaryBadge": "Primary",
-  "searchLorebooksByWorldPlaceholder": "Filter by book title, world name, or description..."
+  "searchLorebooksByWorldPlaceholder": "Filter by book title, world name, or description...",
+  "combatEnterFullscreen": "Fullscreen Stage",
+  "combatExitFullscreen": "Exit Fullscreen",
+  "combatSideAllies": "Allies",
+  "combatSideEnemies": "Enemies",
+  "combatActiveTurnTag": "Active Turn",
+  "combatGmConditionBtn": "Conditions",
+  "combatDockAwaitingWindow": "Resolve the pending prompt above or wait for the active turn"
 }

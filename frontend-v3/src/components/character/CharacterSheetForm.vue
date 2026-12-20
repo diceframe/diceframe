@@ -163,7 +163,7 @@ function removeSkill(idx: number) {
             </DfButton>
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5">
           <div v-for="attr in attrList" :key="attr.key" class="grid grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 text-xs min-w-0">
             <span class="font-medium text-[var(--text-secondary)] truncate" :title="attr.name || localizeAttrKey(attr.key, t)">
               {{ attr.name || localizeAttrKey(attr.key, t) }}

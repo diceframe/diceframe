@@ -42,6 +42,7 @@ export function usePlayRulesetGameplay(
   const toast = useToastStore()
   const gameplayRes = ref<GameplayResponse | null>(null)
   const combatSplitActive = ref(false)
+  const combatFullscreen = ref(false)
   const rulesetBusy = ref(false)
   let epoch = 0
 
@@ -70,14 +71,35 @@ export function usePlayRulesetGameplay(
   ))
 
   watch(combatActive, (active) => {
-    if (!active) combatSplitActive.value = false
+    if (!active) {
+      combatSplitActive.value = false
+      combatFullscreen.value = false
+    }
   })
 
   watch(gameKey, () => {
     epoch += 1
     gameplayRes.value = null
     combatSplitActive.value = false
+    combatFullscreen.value = false
   })
+
+  function openCombatFullscreen(): void {
+    if (!combatActive.value) return
+    combatSplitActive.value = true
+    combatFullscreen.value = true
+  }
+
+  function toggleCombatFullscreen(): void {
+    if (!combatActive.value) return
+    combatFullscreen.value = !combatFullscreen.value
+    if (combatFullscreen.value) combatSplitActive.value = true
+  }
+
+  function closeCombatStage(): void {
+    combatFullscreen.value = false
+    combatSplitActive.value = false
+  }
 
   async function loadGameplay(explicitKey?: string): Promise<void> {
     const target = explicitKey || gameKey.value
@@ -162,6 +184,10 @@ export function usePlayRulesetGameplay(
     gameplayRes,
     rulesetGameplay,
     combatSplitActive,
+    combatFullscreen,
+    openCombatFullscreen,
+    toggleCombatFullscreen,
+    closeCombatStage,
     rulesetBusy,
     hasAuthoritativeCombat,
     combatActive,

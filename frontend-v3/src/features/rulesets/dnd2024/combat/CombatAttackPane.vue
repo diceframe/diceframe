@@ -115,6 +115,21 @@ function stageLight(row: RulesetCombatAction): void {
   if (payload) emit('stage', payload)
 }
 
+function formatDamageLabel(raw: unknown): string {
+  if (!raw) return ''
+  if (typeof raw === 'string' || typeof raw === 'number') return String(raw)
+  if (Array.isArray(raw)) {
+    return raw.map(formatDamageLabel).filter(Boolean).join(' + ')
+  }
+  if (typeof raw === 'object') {
+    const rec = raw as Record<string, unknown>
+    const dice = String(rec.dice || rec.formula || rec.expr || rec.expression || rec.amount || '').trim()
+    const dtype = String(rec.damage_type || rec.type || '').trim()
+    return [dice, dtype].filter(Boolean).join(' ')
+  }
+  return ''
+}
+
 function stageCleave(): void {
   const payload = props.cleaveAction && cleaveIntent(props.cleaveAction, props.targetId)
   if (payload) emit('stage', payload)
@@ -132,7 +147,7 @@ function stageCleave(): void {
             class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
           >
             <option v-for="w in weapons" :key="String(w.weapon_ref || w.id)" :value="String(w.weapon_ref || w.id)">
-              {{ w.name }}{{ w.damage ? ` · ${w.damage}` : '' }}
+              {{ w.name }}{{ formatDamageLabel(w.damage) ? ` · ${formatDamageLabel(w.damage)}` : '' }}
             </option>
           </select>
         </label>
@@ -162,7 +177,7 @@ function stageCleave(): void {
       <div class="flex flex-wrap gap-3 text-xs text-[var(--text-secondary)]">
         <label v-if="selectedWeapon?.damage_two_handed" class="inline-flex items-center gap-1.5 cursor-pointer">
           <input v-model="declareTwoHanded" type="checkbox">
-          <span>{{ t('combatTwoHanded') }} ({{ selectedWeapon.damage_two_handed }})</span>
+          <span>{{ t('combatTwoHanded') }} ({{ formatDamageLabel(selectedWeapon.damage_two_handed) }})</span>
         </label>
         <label v-if="attackAction.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
           <input v-model="declareLuck" type="checkbox">

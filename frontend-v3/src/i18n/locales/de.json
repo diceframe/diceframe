@@ -867,7 +867,7 @@
   "chooseImage": "Bild ändern",
   "chooseSave": "Spielstand wählen",
   "chooseSavePrompt": "Choose or create an adventure save to start playing",
-  "chooseTemplate": "Choose Template",
+  "chooseTemplate": "Vorlage wählen",
   "chooseWorldEllipsis": "Welt wählen...",
   "chronicleAddFact": "Zu Fakten hinzufügen",
   "chronicleBondTierDevoted": "Ergeben",
@@ -5264,5 +5264,12 @@
   "lorePreviewEntries": "Vorschau",
   "loreNoEntriesInBook": "Noch keine Einträge in diesem Buch.",
   "lorePrimaryBadge": "Primär",
-  "searchLorebooksByWorldPlaceholder": "Nach Buchtitel, Welt oder Beschreibung filtern..."
+  "searchLorebooksByWorldPlaceholder": "Nach Buchtitel, Welt oder Beschreibung filtern...",
+  "combatEnterFullscreen": "Vollbild-Arena",
+  "combatExitFullscreen": "Vollbild verlassen",
+  "combatSideAllies": "Verbündete",
+  "combatSideEnemies": "Gegner",
+  "combatActiveTurnTag": "Am Zug",
+  "combatGmConditionBtn": "Zustände",
+  "combatDockAwaitingWindow": "Offene Entscheidung oben klären oder auf den aktiven Zug warten"
 }

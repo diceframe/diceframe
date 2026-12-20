@@ -867,7 +867,7 @@
   "chooseImage": "Заменить изображение",
   "chooseSave": "Выбрать сохранение",
   "chooseSavePrompt": "Choose or create an adventure save to start playing",
-  "chooseTemplate": "Choose Template",
+  "chooseTemplate": "Выбрать шаблон",
   "chooseWorldEllipsis": "Выберите мир...",
   "chronicleAddFact": "Добавить в факты",
   "chronicleBondTierDevoted": "Преданность",
@@ -5264,5 +5264,12 @@
   "lorePreviewEntries": "Обзор",
   "loreNoEntriesInBook": "В этой книге пока нет записей.",
   "lorePrimaryBadge": "Основная",
-  "searchLorebooksByWorldPlaceholder": "Поиск по названию книги, мира или описанию..."
+  "searchLorebooksByWorldPlaceholder": "Поиск по названию книги, мира или описанию...",
+  "combatEnterFullscreen": "Полноэкранная арена",
+  "combatExitFullscreen": "Выйти из полного экрана",
+  "combatSideAllies": "Союзники",
+  "combatSideEnemies": "Противники",
+  "combatActiveTurnTag": "Текущий ход",
+  "combatGmConditionBtn": "Состояния",
+  "combatDockAwaitingWindow": "Завершите окно решения выше или дождитесь хода активного бойца"
 }

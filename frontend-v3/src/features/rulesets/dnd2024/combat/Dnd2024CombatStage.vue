@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Play, Swords } from 'lucide-vue-next'
-import DfButton from '@/components/ui/DfButton.vue'
+import { ScrollText } from 'lucide-vue-next'
 import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CombatActionDock from './CombatActionDock.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
-import CombatTreasurePanel from './CombatTreasurePanel.vue'
-import ConditionAdjudicator, { type AdjudicableCondition } from './ConditionAdjudicator.vue'
+import CombatInitiativeStrip from './CombatInitiativeStrip.vue'
+import CombatTargetContextCard from './CombatTargetContextCard.vue'
+import CombatTheaterArena from './CombatTheaterArena.vue'
+import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
 import {
   battleDistance,
@@ -25,20 +26,30 @@ import type {
 
 const props = withDefaults(defineProps<{
   gameKey: string
+  ruleId?: string
   actorId: string
   isGm?: boolean
   gameplayRes: GameplayResponse | null
   busy?: boolean
   splitLayout?: boolean
+  fullscreen?: boolean
+  canFullscreen?: boolean
+  showClose?: boolean
 }>(), {
+  ruleId: '',
   isGm: false,
   busy: false,
   splitLayout: false,
+  fullscreen: false,
+  canFullscreen: false,
+  showClose: false,
 })
 
 const emit = defineEmits<{
   submit: [payload: JsonRecord]
   decide: [decision: RulesetPendingDecision, option: string, extra?: JsonRecord]
+  'toggle-fullscreen': []
+  close: []
 }>()
 
 const { t } = useAppLocale()
@@ -49,6 +60,7 @@ const castOriginId = ref('')
 const previewAffected = ref<string[]>([])
 const treasureTableRef = ref('')
 const treasureResult = ref('')
+const eventsExpanded = ref(false)
 
 const gameplay = computed<JsonRecord>(() => {
   const res = props.gameplayRes
@@ -70,8 +82,6 @@ const actions = computed<RulesetCombatAction[]>(() => {
 const findAction = (type: string) => actions.value.find(r => r.type === type) || null
 const moveAction = computed(() => findAction('move'))
 const spellAction = computed(() => findAction('cast_spell'))
-const endTurnAction = computed(() => findAction('end_turn'))
-const endCombatAction = computed(() => findAction('combat.end'))
 const treasureAction = computed(() => findAction('exploration.roll_treasure'))
 const treasureTables = computed(() => treasureAction.value?.tables || [])
 
@@ -80,6 +90,7 @@ const actors = computed<RulesetCombatActor[]>(() => (
 ))
 const currentActorId = computed(() => String(combat.value?.current_actor_id || ''))
 const currentActor = computed(() => actors.value.find(a => a.actor_id === currentActorId.value) || null)
+const selectedTarget = computed(() => actors.value.find(a => a.actor_id === selectedTargetId.value) || null)
 
 const initiativeActors = computed<RulesetCombatActor[]>(() => {
   const order = Array.isArray(combat.value?.initiative) ? combat.value.initiative : []
@@ -187,8 +198,167 @@ function rollTreasure(): void {
 </script>
 
 <template>
-  <div class="space-y-3" data-testid="dnd2024-combat-stage">
-    <!-- Sticky Pending Decision Banners (hit_trigger / hit_reaction_spell / windows) -->
+  <!-- EDGE-TO-EDGE FULLSCREEN IMMERSIVE GAME HUD -->
+  <div
+    v-if="fullscreen"
+    class="fixed inset-0 z-40 bg-[#070b13] overflow-hidden select-none"
+    data-testid="dnd2024-combat-stage"
+    data-fullscreen="true"
+  >
+    <!-- Full-Viewport Battle Canvas (Grid or Theater) -->
+    <div class="absolute inset-0">
+      <GridCombatBoard
+        v-if="grid.isGrid && grid.board"
+        :game-key="gameKey"
+        :rule-id="ruleId"
+        fullscreen
+        :board="grid.board"
+        :tokens="tokens"
+        :movement-remaining="Number(moveAction?.movement_remaining || 0)"
+        :target-id="selectedTargetId"
+        :selectable-ids="actors.map(a => a.actor_id)"
+        :selected-cell="grid.selectedCell"
+        :reachable="grid.reachable"
+        :can-move="grid.canMove"
+        :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
+        :preview-affected="previewAffected"
+        :range-cells="grid.rangeCells"
+        :range-gates="grid.rangeGates"
+        :diagonal="grid.diagonalRule"
+        @select-token="selectedTargetId = $event"
+        @choose-cell="grid.chooseCell($event)"
+        @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
+      />
+      <CombatTheaterArena
+        v-else
+        :actors="initiativeActors"
+        :current-actor-id="currentActorId"
+        :selected-target-id="selectedTargetId"
+        :rule-id="ruleId"
+        fullscreen
+        @select="selectedTargetId = $event"
+      />
+    </div>
+
+    <!-- Top Centered Floating Initiative Strip -->
+    <div class="pointer-events-none absolute top-3 inset-x-4 z-20 flex justify-center">
+      <div class="pointer-events-auto w-full max-w-5xl">
+        <CombatInitiativeStrip
+          :round="Number(combat?.round || 1)"
+          :actors="initiativeActors"
+          :current-actor-id="currentActorId"
+          :selected-target-id="selectedTargetId"
+          :rule-id="ruleId"
+          fullscreen
+          can-fullscreen
+          show-close
+          @select="selectedTargetId = $event"
+          @toggle-fullscreen="emit('toggle-fullscreen')"
+          @close="emit('close')"
+        />
+      </div>
+    </div>
+
+    <!-- Floating Pending Decisions (only rendered when active) -->
+    <div
+      v-if="pendingDecisions.length"
+      class="pointer-events-none absolute top-[76px] inset-x-4 z-30 flex justify-center"
+    >
+      <div class="pointer-events-auto w-full max-w-2xl space-y-2">
+        <CombatDecisionBanner
+          v-for="(dec, idx) in pendingDecisions"
+          :key="String(dec.decision_id || dec.id || idx)"
+          :decision="dec"
+          :actors="actors"
+          :busy="busy"
+          sticky
+          @decide="(opt, extra) => emit('decide', dec, opt, extra)"
+        />
+      </div>
+    </div>
+
+    <!-- Floating Left Target Context & On-Demand GM Tools -->
+    <div class="pointer-events-none absolute left-4 top-[82px] z-20 w-[300px] max-w-[85vw] space-y-2">
+      <div class="pointer-events-auto">
+        <CombatTargetContextCard
+          v-model:treasure-ref="treasureTableRef"
+          :target="selectedTarget"
+          :distance-ft="distanceToTarget"
+          :rule-id="ruleId"
+          :is-gm="isGm"
+          :condition-catalog="conditionCatalog"
+          :adjudication-targets="adjudicationTargets"
+          :treasure-tables="treasureTables"
+          :treasure-result="treasureResult"
+          :busy="busy"
+          @adjudicate-condition="emit('submit', $event)"
+          @roll-treasure="rollTreasure"
+        />
+      </div>
+      <div v-if="recentEvents.length" class="pointer-events-auto">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          @click="eventsExpanded = !eventsExpanded"
+        >
+          <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('combatRecentEvents') }} ({{ recentEvents.length }})</span>
+        </button>
+        <div
+          v-if="eventsExpanded"
+          class="mt-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-2.5 space-y-1 max-h-44 overflow-y-auto"
+        >
+          <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-[11px] text-[var(--text-secondary)] font-mono">
+            {{ ev.actor_name ? `${ev.actor_name}: ` : '' }}{{ ev.summary || ev.message || ev.type }}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Centered Floating Game Action Dock -->
+    <div class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
+      <div class="pointer-events-auto w-full max-w-4xl">
+        <CombatActionDock
+          v-model:tab="dockTab"
+          v-model:spell-ref="selectedSpellRef"
+          v-model:cast-origin-id="castOriginId"
+          :game-key="gameKey"
+          :rule-id="ruleId"
+          :state-version="stateVersion"
+          :actions="actions"
+          :current-actor="currentActor"
+          :economy="economy"
+          :tokens="tokens"
+          :grid="grid"
+          :target-id="selectedTargetId"
+          :distance-to-target="distanceToTarget"
+          :busy="busy"
+          fullscreen
+          @stage="emit('submit', $event)"
+          @update:target-id="selectedTargetId = $event"
+          @preview-affected="previewAffected = $event"
+        />
+      </div>
+    </div>
+  </div>
+
+  <!-- SPLIT-SCREEN OR DRAWER GAME HUD -->
+  <div v-else class="space-y-3" data-testid="dnd2024-combat-stage">
+    <!-- Top Initiative Strip with Fullscreen Trigger -->
+    <CombatInitiativeStrip
+      :round="Number(combat?.round || 1)"
+      :actors="initiativeActors"
+      :current-actor-id="currentActorId"
+      :selected-target-id="selectedTargetId"
+      :rule-id="ruleId"
+      :can-fullscreen="canFullscreen"
+      :show-close="showClose"
+      @select="selectedTargetId = $event"
+      @toggle-fullscreen="emit('toggle-fullscreen')"
+      @close="emit('close')"
+    />
+
+    <!-- Pending Decision Banners -->
     <div v-if="pendingDecisions.length" class="space-y-2">
       <CombatDecisionBanner
         v-for="(dec, idx) in pendingDecisions"
@@ -201,143 +371,82 @@ function rollTreasure(): void {
       />
     </div>
 
-    <!-- Round & Economy Bar -->
-    <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <Swords class="h-4 w-4 text-[var(--accent-strong)]" />
-        <strong class="text-[var(--text-primary)]">{{ t('roundLabel', { round: Number(combat?.round || 1) }) }}</strong>
-        <span class="px-2 py-0.5 rounded-full text-[11px] font-mono" :class="economy.action ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'">
-          {{ t('combatActionEcon') }} {{ economy.action ? '1' : '0' }}
-        </span>
-        <span class="px-2 py-0.5 rounded-full text-[11px] font-mono" :class="economy.bonus_action ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'">
-          {{ t('combatBonusEcon') }} {{ economy.bonus_action ? '1' : '0' }}
-        </span>
-        <span class="px-2 py-0.5 rounded-full bg-[var(--bg-surface-1)] text-[11px] font-mono text-[var(--accent-strong)]">
-          {{ t('combatMoveEcon') }} {{ Number(economy.movement ?? 0) }} {{ t('combatFeetUnit') }}
-        </span>
+    <!-- Main Visual Battlefield (2D Grid OR Atmospheric Theater Arena) -->
+    <GridCombatBoard
+      v-if="grid.isGrid && grid.board"
+      :game-key="gameKey"
+      :rule-id="ruleId"
+      :board="grid.board"
+      :tokens="tokens"
+      :movement-remaining="Number(moveAction?.movement_remaining || 0)"
+      :target-id="selectedTargetId"
+      :selectable-ids="actors.map(a => a.actor_id)"
+      :selected-cell="grid.selectedCell"
+      :reachable="grid.reachable"
+      :can-move="grid.canMove"
+      :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
+      :preview-affected="previewAffected"
+      :range-cells="grid.rangeCells"
+      :range-gates="grid.rangeGates"
+      :diagonal="grid.diagonalRule"
+      @select-token="selectedTargetId = $event"
+      @choose-cell="grid.chooseCell($event)"
+      @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
+    />
+    <CombatTheaterArena
+      v-else
+      :actors="initiativeActors"
+      :current-actor-id="currentActorId"
+      :selected-target-id="selectedTargetId"
+      :rule-id="ruleId"
+      @select="selectedTargetId = $event"
+    />
+
+    <!-- Compact Target Context Card + On-Demand GM Adjudicator -->
+    <CombatTargetContextCard
+      v-model:treasure-ref="treasureTableRef"
+      :target="selectedTarget"
+      :distance-ft="distanceToTarget"
+      :rule-id="ruleId"
+      :is-gm="isGm"
+      :condition-catalog="conditionCatalog"
+      :adjudication-targets="adjudicationTargets"
+      :treasure-tables="treasureTables"
+      :treasure-result="treasureResult"
+      :busy="busy"
+      @adjudicate-condition="emit('submit', $event)"
+      @roll-treasure="rollTreasure"
+    />
+
+    <!-- Unified Bottom Action Dock -->
+    <CombatActionDock
+      v-model:tab="dockTab"
+      v-model:spell-ref="selectedSpellRef"
+      v-model:cast-origin-id="castOriginId"
+      :game-key="gameKey"
+      :rule-id="ruleId"
+      :state-version="stateVersion"
+      :actions="actions"
+      :current-actor="currentActor"
+      :economy="economy"
+      :tokens="tokens"
+      :grid="grid"
+      :target-id="selectedTargetId"
+      :distance-to-target="distanceToTarget"
+      :busy="busy"
+      @stage="emit('submit', $event)"
+      @update:target-id="selectedTargetId = $event"
+      @preview-affected="previewAffected = $event"
+    />
+
+    <!-- Compact Recent Combat Events -->
+    <div v-if="recentEvents.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3 space-y-1">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        {{ t('combatRecentEvents') }}
       </div>
-      <div class="flex items-center gap-1.5">
-        <DfButton v-if="endTurnAction" size="xs" variant="primary" :loading="busy" @click="emit('submit', { type: 'end_turn', actor_id: endTurnAction.actor_id })">
-          <Play class="h-3.5 w-3.5" />
-          <span>{{ t('combatEndTurn') }}</span>
-        </DfButton>
-        <DfButton v-if="endCombatAction" size="xs" variant="danger" :loading="busy" @click="emit('submit', { type: 'combat.end' })">
-          {{ t('combatEndBattle') }}
-        </DfButton>
-      </div>
-    </div>
-
-    <!-- Main Stage: Board + Controls (responsive split-screen when splitLayout=true) -->
-    <div :class="splitLayout ? 'grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start' : 'space-y-3.5'">
-      <div :class="splitLayout ? 'lg:col-span-7 space-y-3' : 'space-y-3'">
-        <!-- 2D Authoritative Grid Board -->
-        <GridCombatBoard
-          v-if="grid.isGrid && grid.board"
-          :game-key="gameKey"
-          :board="grid.board"
-          :tokens="tokens"
-          :movement-remaining="Number(moveAction?.movement_remaining || 0)"
-          :target-id="selectedTargetId"
-          :selectable-ids="actors.map(a => a.actor_id)"
-          :selected-cell="grid.selectedCell"
-          :reachable="grid.reachable"
-          :can-move="grid.canMove"
-          :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
-          :preview-affected="previewAffected"
-          :range-cells="grid.rangeCells"
-          :range-gates="grid.rangeGates"
-          :diagonal="grid.diagonalRule"
-          @select-token="selectedTargetId = $event"
-          @choose-cell="grid.chooseCell($event)"
-          @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
-        />
-
-        <!-- Initiative / Combatant Roster Strip -->
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          <button
-            v-for="unit in initiativeActors"
-            :key="unit.actor_id"
-            type="button"
-            class="rounded-xl border p-2.5 text-left text-xs transition-all cursor-pointer space-y-1"
-            :class="unit.actor_id === currentActorId
-              ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)]'
-              : unit.actor_id === selectedTargetId
-                ? 'border-[var(--info)] bg-[var(--bg-surface-1)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--accent-border)]'"
-            @click="selectedTargetId = unit.actor_id"
-          >
-            <div class="flex items-center justify-between gap-1.5">
-              <strong class="truncate text-[var(--text-primary)]">{{ unit.name }}</strong>
-              <span v-if="(unit.armor_class ?? unit.ac) !== undefined" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">
-                AC {{ unit.armor_class ?? unit.ac }}
-              </span>
-            </div>
-            <div class="flex items-center justify-between text-[11px] font-mono text-[var(--text-secondary)]">
-              <span>HP {{ unit.hp ?? '?' }}/{{ unit.max_hp ?? '?' }}</span>
-              <span v-if="!grid.isGrid && unit.position !== undefined">{{ unit.position }} {{ t('combatFeetUnit') }}</span>
-            </div>
-            <div v-if="unit.max_hp" class="h-1.5 rounded-full bg-[var(--bg-surface-3)] overflow-hidden">
-              <div
-                class="h-full rounded-full transition-all"
-                :class="unit.kind === 'enemy' ? 'bg-[var(--danger)]' : 'bg-[var(--success)]'"
-                :style="{ width: `${Math.max(0, Math.min(100, (Number(unit.hp || 0) / Math.max(1, Number(unit.max_hp))) * 100))}%` }"
-              />
-            </div>
-          </button>
-        </div>
-      </div>
-
-      <div :class="splitLayout ? 'lg:col-span-5 space-y-3' : 'space-y-3'">
-        <CombatActionDock
-          v-model:tab="dockTab"
-          v-model:spell-ref="selectedSpellRef"
-          v-model:cast-origin-id="castOriginId"
-          :game-key="gameKey"
-          :state-version="stateVersion"
-          :actions="actions"
-          :current-actor="currentActor"
-          :tokens="tokens"
-          :grid="grid"
-          :target-id="selectedTargetId"
-          :distance-to-target="distanceToTarget"
-          :busy="busy"
-          @stage="emit('submit', $event)"
-          @update:target-id="selectedTargetId = $event"
-          @preview-affected="previewAffected = $event"
-        />
-
-        <!-- GM Condition Adjudicator -->
-        <ConditionAdjudicator
-          v-if="isGm && conditionCatalog.length"
-          :conditions="conditionCatalog"
-          :targets="adjudicationTargets"
-          :busy="busy"
-          @submit="emit('submit', { type: 'gm_condition', ...$event })"
-        />
-
-        <!-- GM Treasure Roller -->
-        <CombatTreasurePanel
-          v-if="isGm && treasureTables.length"
-          v-model="treasureTableRef"
-          :tables="treasureTables"
-          :result="treasureResult"
-          :busy="busy"
-          @roll="rollTreasure"
-        />
-
-        <!-- Recent Combat Events -->
-        <div v-if="recentEvents.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3 space-y-1">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            {{ t('combatRecentEvents') }}
-          </div>
-          <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-xs text-[var(--text-secondary)] font-mono truncate">
-            {{ ev.actor_name ? `${ev.actor_name}: ` : '' }}{{ ev.summary || ev.message || ev.type }}
-          </div>
-        </div>
+      <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-xs text-[var(--text-secondary)] font-mono truncate">
+        {{ ev.actor_name ? `${ev.actor_name}: ` : '' }}{{ ev.summary || ev.message || ev.type }}
       </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-</style>

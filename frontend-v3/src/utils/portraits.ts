@@ -30,7 +30,11 @@ const RULE_PORTRAIT_FILES = [
 ] as const
 
 export function builtinRule(ruleId?: string): string {
-  const normalized = String(ruleId || '').replace(/_en$/, '')
+  const normalized = String(ruleId || '').replace(/_en$/, '').toLowerCase()
+  if (normalized.startsWith('dnd')) return 'dnd5e'
+  if (normalized.includes('wuxia') || normalized.includes('xianxia')) return 'freeform_wuxia'
+  if (normalized.includes('coc') || normalized.includes('cthulhu')) return 'freeform_coc'
+  if (normalized.includes('cyber')) return 'freeform_cyberpunk'
   return SUPPORTED_RULES.has(normalized) ? normalized : 'freeform_fantasy'
 }
 

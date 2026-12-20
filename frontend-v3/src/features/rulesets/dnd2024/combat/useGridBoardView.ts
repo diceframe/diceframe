@@ -1,4 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { apiBlob } from '@/api/client'
 import {
   rulesetGameplayApi,
   type TacticalSceneEnvironment,
@@ -31,7 +32,62 @@ export function useGridBoardLighting(
   const sceneLights = ref<TacticalSceneLightProjection[]>([])
   const sceneEnvironment = ref<TacticalSceneEnvironment | null>(null)
   const sceneDimensions = ref<{ width: number; height: number; offsetX: number; offsetY: number } | null>(null)
+  const sceneBackdropUrl = ref('')
+  let ownedBackdropObjectUrl = ''
   let sceneSeq = 0
+
+  function clearBackdropUrl(): void {
+    if (ownedBackdropObjectUrl) {
+      URL.revokeObjectURL(ownedBackdropObjectUrl)
+      ownedBackdropObjectUrl = ''
+    }
+    sceneBackdropUrl.value = ''
+  }
+
+  async function resolveSceneBackdrop(
+    key: string,
+    bg: { source_path?: string; asset_id?: string } | null | undefined,
+    seq: number,
+  ): Promise<void> {
+    clearBackdropUrl()
+    if (!bg) return
+    const assetId = String(bg.asset_id || '').trim()
+    const sourcePath = String(bg.source_path || '').trim()
+    if (assetId && key) {
+      try {
+        const res = await apiBlob(`/games/${encodeURIComponent(key)}/tactical-assets/${encodeURIComponent(assetId)}`)
+        const objUrl = URL.createObjectURL(await res.blob())
+        if (seq !== sceneSeq) {
+          URL.revokeObjectURL(objUrl)
+          return
+        }
+        ownedBackdropObjectUrl = objUrl
+        sceneBackdropUrl.value = objUrl
+        return
+      } catch {
+        // fall back to source_path below
+      }
+    }
+    if (!sourcePath || seq !== sceneSeq) return
+    if (sourcePath.startsWith('/api/')) {
+      try {
+        const res = await apiBlob(sourcePath.slice(4))
+        const objUrl = URL.createObjectURL(await res.blob())
+        if (seq !== sceneSeq) {
+          URL.revokeObjectURL(objUrl)
+          return
+        }
+        ownedBackdropObjectUrl = objUrl
+        sceneBackdropUrl.value = objUrl
+        return
+      } catch {
+        return
+      }
+    }
+    if (sourcePath.startsWith('http://') || sourcePath.startsWith('https://') || sourcePath.startsWith('/') || sourcePath.startsWith('data:')) {
+      sceneBackdropUrl.value = sourcePath
+    }
+  }
 
   watch(
     () => [gameKey(), boardId()] as const,
@@ -40,6 +96,7 @@ export function useGridBoardLighting(
       sceneLights.value = []
       sceneEnvironment.value = null
       sceneDimensions.value = null
+      clearBackdropUrl()
       if (!key || !sceneId) return
       try {
         const response = await rulesetGameplayApi.fetchTacticalScene(key, sceneId)
@@ -56,11 +113,13 @@ export function useGridBoardLighting(
             offsetY: scene.dimensions.offset_y || 0,
           }
         }
+        await resolveSceneBackdrop(key, scene?.background as { source_path?: string; asset_id?: string } | null | undefined, seq)
       } catch {
         if (seq === sceneSeq) {
           sceneLights.value = []
           sceneEnvironment.value = null
           sceneDimensions.value = null
+          clearBackdropUrl()
         }
       }
     },
@@ -107,9 +166,10 @@ export function useGridBoardLighting(
 
   function disposeLighting(): void {
     sceneSeq += 1
+    clearBackdropUrl()
   }
 
-  return { mappedLights, darknessOpacity, disposeLighting }
+  return { mappedLights, darknessOpacity, sceneBackdropUrl, disposeLighting }
 }
 
 export function useGridBoardCamera(

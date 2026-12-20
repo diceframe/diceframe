@@ -422,12 +422,12 @@ onBeforeUnmount(() => {
             <span>{{ t('navTownWorlds') }}</span>
           </DfButton>
 
-          <DfButton variant="ghost" size="icon" class="relative hidden sm:inline-flex" :title="t('announcementsTitle')" @click="openAnnouncements">
+          <DfButton variant="outline" size="icon" class="relative hidden sm:inline-flex" :title="t('announcementsTitle')" @click="openAnnouncements">
             <Bell class="h-4 w-4" />
             <span v-if="hasUnreadAnnouncement" class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
           </DfButton>
 
-          <DfButton variant="ghost" size="icon" class="hidden sm:inline-flex" :title="t('devicePairingTitle')" @click="pairingModalOpen = true">
+          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" :title="t('devicePairingTitle')" @click="pairingModalOpen = true">
             <QrCode class="h-4 w-4" />
           </DfButton>
 

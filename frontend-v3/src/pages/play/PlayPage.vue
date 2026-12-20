@@ -118,7 +118,8 @@ const deepWorkbenchOpen = ref(false)
 const deepWorkbenchTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'>('economy')
 const adventureChoice = ref<InlineAdventureChoice | null>(null)
 const {
-  gameplayRes, rulesetGameplay, combatSplitActive, rulesetBusy, hasAuthoritativeCombat,
+  gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
+  toggleCombatFullscreen, closeCombatStage, rulesetBusy, hasAuthoritativeCombat,
   combatActive, combatStateVersion, combatActors, pendingDecisions, openScene,
   encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, resolveCombatDecision,
 } = usePlayRulesetGameplay(gameKey, () => loadGame())
@@ -313,6 +314,7 @@ function toggleCombatSplit() {
   if (!combatActive.value) return
   combatSplitActive.value = !combatSplitActive.value
   if (combatSplitActive.value) boardOpen.value = false
+  else combatFullscreen.value = false
 }
 
 async function onSceneCombatStarted() {
@@ -580,11 +582,14 @@ onBeforeUnmount(() => {
           <PlayCombatSplitPane
             v-if="combatSplitActive && combatActive"
             :game-key="gameKey"
+            :rule-id="String(game?.rule_id || '')"
             :actor-id="activeUserId"
             :is-gm="isGm"
             :gameplay-res="gameplayRes"
             :busy="rulesetBusy"
-            @close="combatSplitActive = false"
+            :fullscreen="combatFullscreen"
+            @close="closeCombatStage"
+            @toggle-fullscreen="boardOpen = false; toggleCombatFullscreen()"
             @submit="submitRulesetIntent"
             @decide="resolveCombatDecision"
           />
@@ -681,6 +686,7 @@ onBeforeUnmount(() => {
           :split-active="combatSplitActive"
           @open-combat="rulesetDrawerOpen = true"
           @toggle-split="toggleCombatSplit"
+          @open-fullscreen="boardOpen = false; openCombatFullscreen()"
         />
         <PlayPendingBanner :game-key="gameKey" :game="game" @refresh="loadGame()" />
 
@@ -763,6 +769,7 @@ onBeforeUnmount(() => {
     <RulesetPlayDrawer
       v-model:open="rulesetDrawerOpen"
       :game-key="gameKey"
+      :rule-id="String(game?.rule_id || '')"
       :players="players"
       :active-user-id="activeUserId"
       :is-gm="isGm"

@@ -28,12 +28,14 @@ import Dnd2024FieldPanel from './dnd2024/field/Dnd2024FieldPanel.vue'
 const props = withDefaults(defineProps<{
   open: boolean
   gameKey: string
+  ruleId?: string
   players: PlayerSeat[]
   activeUserId: string
   initialTab?: 'panels' | 'combat' | 'field' | 'campaign' | 'rest'
   isGm?: boolean
   runId?: string
 }>(), {
+  ruleId: '',
   initialTab: 'combat',
   isGm: undefined,
   runId: '',
@@ -231,6 +233,7 @@ watch(() => props.open, (isOpen) => {
         <Dnd2024CombatStage
           v-if="combatActive"
           :game-key="gameKey"
+          :rule-id="ruleId"
           :actor-id="activeUserId"
           :is-gm="effectiveIsGm"
           :gameplay-res="gameplayRes"
