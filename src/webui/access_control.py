@@ -226,6 +226,10 @@ class WebAccessControl:
             return await handler(request)
         if request.method == "POST" and request.path == "/api/login":
             return await handler(request)
+        if request.method == "GET" and request.path == "/api/auth/first-run-status":
+            return await handler(request)
+        if request.method == "POST" and request.path == "/api/auth/first-run-setup":
+            return await handler(request)
         # 扫码兑换：手机此刻还没有任何凭据，必须匿名可达。安全性落在配对码
         # 本身（一次性 + 短 TTL）与 abuse_guard 的 login 级限流上。
         if request.method == "POST" and request.path == "/api/pairing/claim":

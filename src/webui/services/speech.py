@@ -397,8 +397,8 @@ class WebSpeechService:
     def local_tts_status(self) -> dict[str, Any]:
         return {"ok": True, "model": self._dependencies.backend.local_tts_status()}
 
-    async def install_local_tts(self) -> dict[str, Any]:
-        status = await self._dependencies.backend.install_local_tts()
+    async def install_local_tts(self, *, custom_source_url: str = "") -> dict[str, Any]:
+        status = await self._dependencies.backend.install_local_tts(custom_source_url=custom_source_url)
         return {"ok": True, "model": status}
 
     async def install_local_tts_from_zip(self, payload: bytes) -> dict[str, Any]:

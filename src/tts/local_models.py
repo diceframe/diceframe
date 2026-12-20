@@ -66,12 +66,32 @@ MODEL_SOURCES = DEFAULT_MODEL_SOURCES
 def _trusted_model_source(hostname: str) -> bool:
     host = str(hostname or "").lower().strip()
     return bool(host) and (
-        host in {"huggingface.co", "hf-mirror.com", "diceframe.com"}
+        host in {
+            "huggingface.co",
+            "hf-mirror.com",
+            "diceframe.com",
+            "github.com",
+            "raw.githubusercontent.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+        }
         or host.endswith(".huggingface.co")
         or host.endswith(".hf-mirror.com")
         or host.endswith(".hf.co")
         or host.endswith(".diceframe.com")
+        or host.endswith(".githubusercontent.com")
     )
+
+
+def validate_custom_kokoro_source(raw: str) -> str:
+    url = str(raw or "").strip().rstrip("/")
+    parsed = urlsplit(url)
+    host = str(parsed.hostname or "").lower()
+    if parsed.scheme not in {"https", "http"} or not host:
+        raise LocalTtsModelError(_t("tts.service.local_download_failed", detail="custom mirror url must be http(s)"))
+    if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1", "::1"} and not host.startswith(("10.", "192.168.", "172.")):
+        raise LocalTtsModelError(_t("tts.service.local_download_failed", detail="custom mirror url must use https unless local/LAN"))
+    return url
 
 
 def _validated_sources(raw: Any) -> tuple[str, ...]:
@@ -508,7 +528,12 @@ class LocalKokoroModelManager:
     def close(self) -> None:
         self.runtime.cancel_install_sync()
 
-    async def install(self, *, sources: tuple[str, ...] | None = None) -> dict[str, Any]:
+    async def install(
+        self,
+        *,
+        sources: tuple[str, ...] | None = None,
+        custom_source_url: str = "",
+    ) -> dict[str, Any]:
         with self._dir_lock():
             if self._installing:
                 raise LocalTtsModelError(_t("tts.service.local_installing"))
@@ -527,7 +552,9 @@ class LocalKokoroModelManager:
                 )
         except OSError:
             pass
-        chosen = tuple(sources) if sources else await self._resolve_sources()
+        base_sources = tuple(sources) if sources else await self._resolve_sources()
+        custom = validate_custom_kokoro_source(custom_source_url) if str(custom_source_url or "").strip() else ""
+        chosen = tuple(dict.fromkeys(([custom] if custom else []) + list(base_sources)))
         if not chosen:
             raise LocalTtsModelError(_t("tts.service.local_download_failed", detail="no model source"))
         staging = self.models_dir / f".staging-{MODEL_ID}-{uuid.uuid4().hex[:8]}"
@@ -791,34 +818,45 @@ class LocalKokoroModelManager:
         dest: Path,
     ) -> dict[str, Any]:
         encoded_rel = "/".join(quote(part, safe="") for part in rel.split("/"))
-        url = f"{base_url.rstrip('/')}/{MODEL_REPO}/resolve/{MODEL_REVISION}/{encoded_rel}"
+        clean_base = base_url.rstrip("/")
+        hf_url = f"{clean_base}/{MODEL_REPO}/resolve/{MODEL_REVISION}/{encoded_rel}"
+        flat_url = f"{clean_base}/{encoded_rel}"
+        # GitHub Release / custom flat mirror bases use `<base>/<rel>` directly; HF mirrors use `<base>/<repo>/resolve/<rev>/<rel>`.
+        candidate_urls = [flat_url] if "/releases/download/" in clean_base else [hf_url, flat_url]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        sha256 = hashlib.sha256()
-        written = 0
-        async with session.get(url, proxy=self.proxy_url, allow_redirects=True) as resp:
-            if resp.status >= 400:
-                raise _DownloadHTTPError(
-                    resp.status,
-                    _t("tts.service.local_download_http", status=resp.status, file=rel, source=base_url),
-                )
-            # Only the pinned digest is authoritative. Mirror/CDN ETags
-            # (e.g. HuggingFace Xet xorb hashes) are not the file SHA-256.
-            pinned_sha = PINNED_FILE_SHA256.get(rel, "")
-            with dest.open("wb") as handle:
-                async for chunk in resp.content.iter_chunked(128 * 1024):
-                    if not chunk:
+        last_http_error: _DownloadHTTPError | None = None
+        for idx, url in enumerate(candidate_urls):
+            sha256 = hashlib.sha256()
+            written = 0
+            async with session.get(url, proxy=self.proxy_url, allow_redirects=True) as resp:
+                if resp.status >= 400:
+                    last_http_error = _DownloadHTTPError(
+                        resp.status,
+                        _t("tts.service.local_download_http", status=resp.status, file=rel, source=base_url),
+                    )
+                    if resp.status == 404 and idx + 1 < len(candidate_urls):
                         continue
-                    written += len(chunk)
-                    if written > MAX_SINGLE_FILE_BYTES:
-                        raise LocalTtsModelError(_t("tts.service.local_file_too_large", file=rel))
-                    handle.write(chunk)
-                    sha256.update(chunk)
-        if written <= 0:
-            raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
-        actual_sha = sha256.hexdigest()
-        if pinned_sha and actual_sha != pinned_sha:
-            raise LocalTtsModelError(_t("tts.service.local_hash_mismatch", file=rel))
-        return {"size": written, "sha256": actual_sha}
+                    raise last_http_error
+                # Only the pinned digest is authoritative. Mirror/CDN ETags
+                # (e.g. HuggingFace Xet xorb hashes) are not the file SHA-256.
+                pinned_sha = PINNED_FILE_SHA256.get(rel, "")
+                with dest.open("wb") as handle:
+                    async for chunk in resp.content.iter_chunked(128 * 1024):
+                        if not chunk:
+                            continue
+                        written += len(chunk)
+                        if written > MAX_SINGLE_FILE_BYTES:
+                            raise LocalTtsModelError(_t("tts.service.local_file_too_large", file=rel))
+                        handle.write(chunk)
+                        sha256.update(chunk)
+            if written <= 0:
+                raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
+            actual_sha = sha256.hexdigest()
+            if pinned_sha and actual_sha != pinned_sha:
+                raise LocalTtsModelError(_t("tts.service.local_hash_mismatch", file=rel))
+            return {"size": written, "sha256": actual_sha}
+        assert last_http_error is not None
+        raise last_http_error
 
     async def _download_from_source(
         self,

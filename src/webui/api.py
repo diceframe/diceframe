@@ -1248,8 +1248,8 @@ class WebAPI:
     def local_tts_status(self) -> dict[str, Any]:
         return self._web_speech.local_tts_status()
 
-    async def install_local_tts(self) -> dict[str, Any]:
-        return await self._web_speech.install_local_tts()
+    async def install_local_tts(self, *, custom_source_url: str = "") -> dict[str, Any]:
+        return await self._web_speech.install_local_tts(custom_source_url=custom_source_url)
 
     def uninstall_local_tts(self) -> dict[str, Any]:
         return self._web_speech.uninstall_local_tts()

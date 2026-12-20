@@ -37,6 +37,7 @@ import CommandPalette from './CommandPalette.vue'
 import StartupPrivacyModal from './StartupPrivacyModal.vue'
 import ThemePanelDrawer from './ThemePanelDrawer.vue'
 import UpdatePromptModal from './UpdatePromptModal.vue'
+import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
 import { useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
@@ -465,6 +466,7 @@ onBeforeUnmount(() => {
     <ThemePanelDrawer :open="themePanelOpen" @close="themePanelOpen = false" />
     <StartupPrivacyModal @settled="onPrivacySettled" />
     <UpdatePromptModal :enabled="updatePromptEnabled" @settled="onUpdateSettled" />
+    <V3UpgradeNoticeModal :enabled="updatePromptEnabled && !announcementsOpen" />
     <DevicePairingModal :open="pairingModalOpen" @close="pairingModalOpen = false" />
     <DfAgentShell v-if="route.name !== 'creator-studio'" />
 

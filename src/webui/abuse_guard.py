@@ -93,7 +93,7 @@ MAX_TRACKED_BUCKETS = 2000
 
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # 凭据兑换端点与登录共用限流桶：两者都能用于暴力猜测 owner 访问权或刷通行码。
-_LOGIN_PATHS = frozenset({"/api/login", "/api/pairing/claim", "/api/player-passports"})
+_LOGIN_PATHS = frozenset({"/api/login", "/api/auth/first-run-setup", "/api/pairing/claim", "/api/player-passports"})
 _ROOM_PASSWORD_PATH = re.compile(r"^/api/games/([^/]+)/verify-room-password/?$")
 _BUILDER_PATH = re.compile(r"^/api/rules/[^/]+/builder/(?:choices|validate|derive|finalize|roll-abilities)$")
 _WORKBENCH_EVALUATE_PATH = re.compile(r"^/api/rules/[^/]+/workbench/evaluate$")
