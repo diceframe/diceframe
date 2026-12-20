@@ -180,7 +180,7 @@ watch(() => props.open, (v) => {
 
 <template>
   <DfModal :open="open" :title="t('editCharacterSheet')" width="max-w-xl" @close="emit('close')">
-    <div class="space-y-5 max-h-[70vh] overflow-y-auto pr-1">
+    <div class="space-y-5 max-h-[70vh] overflow-y-auto overflow-x-hidden pr-1">
       <CharacterSheetForm
         v-model="draft"
         :mode="isAuthoritative ? 'play-authoritative' : 'play-free'"

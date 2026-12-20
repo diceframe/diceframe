@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Check, Coins, Compass, GitBranch, Sparkles, Swords, X } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import { errorMessage } from '@/api/client'
+import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/api'
+import type { GameDetail, PlayerSeat } from '@/api/types'
+import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+
+const props = defineProps<{
+  gameKey: string
+  game: GameDetail | null
+  players: PlayerSeat[]
+  isGm: boolean
+  adventureChoices?: {
+    nodeId: string
+    nodeName: string
+    reason?: string
+    options: Array<{ choice_id: string; choice_label?: string }>
+  } | null
+  directorProposal?: JsonRecord | null
+}>()
+
+const emit = defineEmits<{
+  refresh: []
+  'open-combat': []
+  'open-adventure': []
+}>()
+
+const { t } = useAppLocale()
+const toast = useToastStore()
+const busyKey = ref('')
+
+const rawGame = computed(() => (props.game || {}) as unknown as JsonRecord)
+
+const pendingPayments = computed<JsonRecord[]>(() => {
+  const list = rawGame.value.economy_proposals || rawGame.value.pending_payments || rawGame.value.payments
+  if (!Array.isArray(list)) return []
+  return (list as JsonRecord[]).filter(item => !item.status || item.status === 'pending')
+})
+
+function playerName(uid?: unknown): string {
+  const s = String(uid || '')
+  return props.players.find(p => p.user_id === s)?.character_name || s || t('player')
+}
+
+async function resolvePayment(paymentId: string, accepted: boolean) {
+  if (!props.gameKey || !paymentId || busyKey.value) return
+  busyKey.value = `pay:${paymentId}`
+  try {
+    await playDeepApi.resolvePayment(props.gameKey, paymentId, { accepted })
+    toast.success(t('economyApprovalRecorded'))
+    emit('refresh')
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busyKey.value = ''
+  }
+}
+
+async function chooseAdventureBranch(choiceId: string) {
+  if (!props.gameKey || !props.adventureChoices || busyKey.value) return
+  busyKey.value = `adv:${choiceId}`
+  try {
+    await rulesetsApi.submitIntent(props.gameKey, {
+      type: props.isGm ? 'adventure.node.complete' : 'adventure.choice.request',
+      node_id: props.adventureChoices.nodeId,
+      choice_id: choiceId,
+    })
+    emit('refresh')
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busyKey.value = ''
+  }
+}
+
+const directorKind = computed(() => String(props.directorProposal?.kind || ''))
+const directorConfidence = computed(() => {
+  const v = Number(props.directorProposal?.confidence)
+  return Number.isFinite(v) ? `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%` : ''
+})
+const hasAny = computed(() =>
+  pendingPayments.value.length > 0
+  || Boolean(props.adventureChoices?.options.length)
+  || Boolean(props.directorProposal && directorKind.value),
+)
+</script>
+
+<template>
+  <div v-if="hasAny" class="space-y-2.5">
+    <!-- Pending Economy Proposals -->
+    <article
+      v-for="(pay, idx) in pendingPayments"
+      :key="String(pay.id || pay.payment_id || idx)"
+      class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+      data-testid="inline-economy-proposal"
+    >
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <div class="flex items-center gap-1.5 font-semibold text-[var(--accent-strong)]">
+          <Coins class="h-3.5 w-3.5 shrink-0" />
+          <span>{{ pay.kind === 'reward' ? t('economyRewardTitle') : t('paymentCreateTitle') }}</span>
+        </div>
+        <p class="text-[var(--text-primary)]">
+          {{ playerName(pay.recipient_uid || pay.payer_uid || pay.uid) }} ·
+          <strong class="font-mono text-[var(--accent-strong)]">{{ pay.amount }} {{ pay.currency || '' }}</strong>
+          <span v-if="pay.reason" class="text-[var(--text-secondary)]"> — {{ pay.reason }}</span>
+        </p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <DfButton
+          size="xs"
+          variant="primary"
+          :loading="busyKey === `pay:${String(pay.id || pay.payment_id)}`"
+          @click="resolvePayment(String(pay.id || pay.payment_id), true)"
+        >
+          <Check class="h-3.5 w-3.5" />
+          <span>{{ t('approve') }}</span>
+        </DfButton>
+        <DfButton
+          size="xs"
+          variant="danger"
+          :loading="busyKey === `pay:${String(pay.id || pay.payment_id)}`"
+          @click="resolvePayment(String(pay.id || pay.payment_id), false)"
+        >
+          <X class="h-3.5 w-3.5" />
+          <span>{{ t('reject') }}</span>
+        </DfButton>
+      </div>
+    </article>
+
+    <!-- Adventure Choice Card -->
+    <article
+      v-if="adventureChoices?.options.length"
+      class="rounded-2xl border border-[var(--accent-border)] border-l-[3px] border-l-[var(--accent-strong)] bg-[var(--bg-surface-2)]/90 px-4 py-3 space-y-2 text-xs"
+      data-testid="inline-adventure-choice"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <strong class="inline-flex items-center gap-1.5 text-[var(--accent-strong)]">
+          <GitBranch class="h-3.5 w-3.5" />
+          <span>{{ adventureChoices.nodeName }}</span>
+        </strong>
+        <button type="button" class="text-[11px] text-[var(--accent-strong)] hover:underline cursor-pointer" @click="emit('open-adventure')">
+          {{ t('adventurePanelTitle') }}
+        </button>
+      </div>
+      <p v-if="adventureChoices.reason" class="text-[var(--text-secondary)]">{{ adventureChoices.reason }}</p>
+      <div class="flex flex-wrap gap-1.5">
+        <DfButton
+          v-for="opt in adventureChoices.options"
+          :key="opt.choice_id"
+          size="xs"
+          variant="outline"
+          :loading="busyKey === `adv:${opt.choice_id}`"
+          @click="chooseAdventureBranch(opt.choice_id)"
+        >
+          {{ opt.choice_label || opt.choice_id }}
+        </DfButton>
+      </div>
+    </article>
+
+    <!-- Director Proposal Card -->
+    <article
+      v-if="directorProposal && directorKind"
+      class="rounded-2xl border border-[var(--info)]/45 bg-[var(--info-soft)]/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+      data-testid="inline-director-proposal"
+    >
+      <div class="min-w-0 space-y-0.5">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center gap-1 font-bold text-[var(--info)] uppercase text-[10.5px]">
+            <Sparkles class="h-3.5 w-3.5" />
+            <span>{{ t('directorProposalLabel') }}</span>
+          </span>
+          <strong class="text-[var(--text-primary)]">{{ directorKind }}</strong>
+        </div>
+        <p v-if="directorConfidence" class="text-[11px] text-[var(--text-muted)]">
+          {{ t('directorProposalConfidence') }} {{ directorConfidence }}
+        </p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <DfButton v-if="directorKind === 'combat'" size="xs" variant="primary" @click="emit('open-combat')">
+          <Swords class="h-3.5 w-3.5" />
+          <span>{{ t('combatToolsBtn') }}</span>
+        </DfButton>
+        <DfButton v-else-if="directorKind === 'party_decision' || directorKind === 'adventure_choice'" size="xs" variant="outline" @click="emit('open-adventure')">
+          <Compass class="h-3.5 w-3.5" />
+          <span>{{ t('adventurePanelTitle') }}</span>
+        </DfButton>
+      </div>
+    </article>
+  </div>
+</template>

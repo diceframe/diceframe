@@ -1,0 +1,130 @@
+<script setup lang="ts">
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Compass,
+  Maximize2,
+  Minimize2,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Sun,
+} from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
+import type { GameDetail, PlayerSeat } from '@/api/types'
+import { useAppLocale } from '@/lib/i18n'
+
+defineProps<{
+  game: GameDetail | null
+  gameKey: string
+  players: PlayerSeat[]
+  ruleDisplayName: string
+  sceneBackdropUrl: string
+  mode: string
+  boardOpen: boolean
+  cinemaMode: boolean
+  dockSide: 'left' | 'right'
+  isGm: boolean
+  accessClosed: boolean
+  sseDisconnected: boolean
+}>()
+
+const emit = defineEmits<{
+  back: []
+  'toggle-board': []
+  'toggle-cinema': []
+  'toggle-dock': []
+  'toggle-theme': []
+  reconnect: []
+  'force-advance': []
+}>()
+
+const { t } = useAppLocale()
+</script>
+
+<template>
+  <!-- Play Header -->
+  <header class="relative z-10 h-[54px] shrink-0 px-3.5 md:px-5 border-b border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <DfButton size="icon" variant="outline" @click="emit('back')">
+        <ArrowLeft class="h-4 w-4" />
+      </DfButton>
+      <div class="min-w-0">
+        <h1 class="df-display text-[17px] font-bold text-[var(--text-primary)] truncate leading-tight">{{ game?.world_name || gameKey || t('navPlay') }}</h1>
+        <p v-if="game" class="text-[11px] text-[var(--text-muted)] truncate">{{ ruleDisplayName }} · {{ t('roundLabel', { round: game.round_number || 1 }) }}</p>
+      </div>
+    </div>
+
+    <div v-if="game?.table_surface?.turn_strip?.length" class="hidden lg:flex items-center gap-1.5 px-2">
+      <span
+        v-for="item in game.table_surface.turn_strip.slice(0, 8)"
+        :key="item.id"
+        :title="item.name"
+        class="h-7 pl-1 pr-2.5 rounded-full border text-[11px] font-medium inline-flex items-center gap-1.5"
+        :class="item.state === 'active'
+          ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+          : item.state === 'submitted'
+            ? 'border-[var(--success)]/50 bg-[var(--success-soft)] text-[var(--success)]'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
+      >
+        <PortraitImage :portrait="players.find(p => p.user_id === item.id || p.character_name === item.name)?.character_sheet?.portrait" :rule-id="game?.rule_id" :seed="item.id || item.name" :name="item.name" :size="20" class="shrink-0" />
+        <span class="truncate max-w-[76px]">{{ item.name }}</span>
+      </span>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <DfButton size="xs" :variant="boardOpen ? 'primary' : 'outline'" @click="emit('toggle-board')">
+        <Compass class="h-3.5 w-3.5" />
+        <span class="hidden sm:inline">{{ t('tacticalBoard') }}</span>
+      </DfButton>
+      <DfButton size="icon" variant="ghost" :title="t('cinemaMode')" @click="emit('toggle-cinema')">
+        <Minimize2 v-if="cinemaMode" class="h-4 w-4 text-[var(--accent-strong)]" />
+        <Maximize2 v-else class="h-4 w-4" />
+      </DfButton>
+      <DfButton v-if="!cinemaMode" size="icon" variant="ghost" :title="t('mirrorDock')" @click="emit('toggle-dock')">
+        <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
+        <PanelLeft v-else class="h-4 w-4" />
+      </DfButton>
+      <DfButton size="icon" variant="ghost" @click="emit('toggle-theme')">
+        <Sun v-if="mode === 'dark'" class="h-4 w-4" />
+        <Moon v-else class="h-4 w-4" />
+      </DfButton>
+    </div>
+  </header>
+
+  <!-- Atmospheric Scene Banner with Reconnect Now & Active Judgment Force-Advance -->
+  <div
+    v-if="game && !cinemaMode && !boardOpen"
+    class="relative z-10 min-h-11 shrink-0 px-4 md:px-5 py-1.5 border-b border-[var(--border-subtle)] overflow-hidden flex flex-wrap items-center justify-between gap-2"
+    :class="mode === 'dark' ? 'df-on-media' : 'bg-[var(--glass-bg)]'"
+  >
+    <div v-if="mode === 'dark'" class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35" :style="{ backgroundImage: `url('${sceneBackdropUrl}')` }" />
+    <div v-if="mode === 'dark'" class="pointer-events-none absolute inset-0" style="background: linear-gradient(90deg, rgba(8,11,19,0.92) 0%, rgba(8,11,19,0.72) 55%, rgba(8,11,19,0.92) 100%);" />
+    <div class="relative z-10 flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+      <span class="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent-strong)] shrink-0">{{ t('currentScene') }}</span>
+      <span class="text-xs truncate min-w-0 flex-1" :class="mode === 'dark' ? 'text-slate-200' : 'text-[var(--text-primary)]'">{{ game.scene || game.world_name }}</span>
+    </div>
+    <div class="relative z-10 flex items-center gap-2 shrink-0">
+      <span v-if="accessClosed" class="px-2.5 py-0.5 rounded-full text-[10.5px] bg-[var(--danger-soft)] border border-[var(--danger)]/45 text-[var(--danger)]">
+        {{ t('playerAccessClosedNotice') }}
+      </span>
+      <span v-else-if="sseDisconnected" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] bg-[var(--warning-soft)] border border-[var(--warning)]/45 text-[var(--warning)]">
+        <span>{{ t('sseReconnecting') }}</span>
+        <button type="button" class="underline font-semibold cursor-pointer" @click="emit('reconnect')">{{ t('reconnectNow') }}</button>
+      </span>
+      <button
+        v-if="isGm && game.state === 'active_judgment'"
+        type="button"
+        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--warning-soft)] border border-[var(--warning)]/50 text-[var(--warning)] hover:brightness-110 cursor-pointer"
+        @click="emit('force-advance')"
+      >
+        <AlertTriangle class="h-3 w-3" />
+        <span>{{ t('forceAdvance') }}</span>
+      </button>
+      <span class="px-2 py-0.5 rounded-full text-[10.5px] font-mono whitespace-nowrap bg-[var(--bg-surface-2)]/85 border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+        {{ t('roundLabel', { round: game.round_number || 1 }) }}
+      </span>
+    </div>
+  </div>
+</template>

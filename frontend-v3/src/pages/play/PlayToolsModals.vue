@@ -9,24 +9,25 @@ import DfDiceTray from '@/components/common/DfDiceTray.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { sampleGestureEntropy } from '@/lib/gestureEntropy'
-import type { DiceSoundOutcome } from '@/lib/diceSound'
+import type { DiceSoundOutcome } from '@/features/play/dice/sound'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
 interface RollResultEntry { id: number; formula: string; reason: string; rolls: number[]; sides: number; total: number; outcome: DiceSoundOutcome; visibility: 'party' | 'private' }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   gameKey: string
   runId?: string
   gmTitle: string
   activeUserId?: string
+  isGm?: boolean
   rollOpen: boolean
   askGmOpen: boolean
   directorOpen: boolean
   recapOpen: boolean
   inviteOpen: boolean
-}>()
+}>(), { isGm: false })
 
 const emit = defineEmits<{
   'update:rollOpen': [v: boolean]
@@ -326,7 +327,7 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
               <Dices class="h-3.5 w-3.5" />
               <span>{{ t('rollAction') }}</span>
             </DfButton>
-            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="cancelPending(req.id)">
+            <button v-if="isGm" type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="cancelPending(req.id)">
               <X class="h-3.5 w-3.5" />
             </button>
           </div>
@@ -483,8 +484,8 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
     </template>
   </DfModal>
 
-  <!-- Director Steer Modal (Localized Presets) -->
-  <DfModal :open="directorOpen" :title="t('directorSteer')" width="max-w-lg" @close="emit('update:directorOpen', false)">
+  <!-- Director Steer Modal (GM Only) -->
+  <DfModal :open="directorOpen && isGm" :title="t('directorSteer')" width="max-w-lg" @close="emit('update:directorOpen', false)">
     <div class="space-y-4">
       <div v-if="directorArmed" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--accent-strong)]">
         <span class="inline-flex items-center gap-1.5 font-semibold"><Compass class="h-4 w-4" />{{ t('directorSteerActive') }}</span>
