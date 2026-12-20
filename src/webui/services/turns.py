@@ -14,6 +14,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
+from src.commands.ai_player import StructuredExplorationBridge
 from src.commands.round_processor import (
     CheckModelNotConfigured,
     CheckPreparationError,
@@ -107,6 +108,7 @@ class AIPlayerActionFill(Protocol):
     async def __call__(
         self, instance: Any, /, *,
         requires_structured_intent: StructuredIntentRequirement = False,
+        structured_exploration: Any = None,
     ) -> Any: ...
 
 
@@ -147,6 +149,9 @@ class TurnDependencies:
     # Imported or externally bound gameplay modes fail closed instead of
     # entering the tabletop round pipeline by accident.
     gameplay_registry: Any | None = None
+    # AI 探索施法的结构化候选与提交（ruleset_gameplay）。None 表示不启用，行为不变。
+    exploration_intent_options: Callable[[Any, str], Awaitable[list[dict[str, Any]]]] | None = None
+    submit_exploration_intent: Callable[[str, str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
 
 
 class TurnResult(TypedDict):
@@ -372,8 +377,27 @@ async def _fill_ai_player_actions(
             not runtime.capabilities.narrative_turns or combat_active
         )
 
+    structured_exploration = None
+    if (
+        dependencies.exploration_intent_options is not None
+        and dependencies.submit_exploration_intent is not None
+    ):
+        options_for = dependencies.exploration_intent_options
+        submit_for = dependencies.submit_exploration_intent
+
+        async def _options(target: Any, uid: str) -> list[dict[str, Any]]:
+            return await options_for(target, uid)
+
+        async def _submit(target: Any, uid: str, intent: dict[str, Any]) -> dict[str, Any]:
+            return await submit_for(game_key, uid, intent)
+
+        structured_exploration = StructuredExplorationBridge(options=_options, submit=_submit)
+
     try:
-        records = await fill(instance, requires_structured_intent=requires_structured_intent)
+        records = await fill(
+            instance, requires_structured_intent=requires_structured_intent,
+            structured_exploration=structured_exploration,
+        )
     except Exception:
         logger.exception("AI 托管席位补行动失败，本轮继续: game=%s", game_key)
         return False
