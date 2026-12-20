@@ -107,7 +107,14 @@ def test_spell_catalog_projection_carries_description_without_touching_mechanics
     # Mechanic rows stay free of prose: description is projection-only.
     assert "description" not in next(iter(english.spells.values()))
     assert english.spells == chinese.spells
-    assert english.descriptions == chinese.descriptions
+    # The bundled zh-CN overlay carries its own translation; mechanic rows match,
+    # but the presentation text differs by locale.
+    assert english.descriptions != chinese.descriptions
+    assert "fiery explosion" in english.descriptions["fireball"]
+    assert "火" in chinese.descriptions["fireball"]
+    assert projection_revision(runtime.load_bundle("en")) != projection_revision(
+        runtime.load_bundle("zh-CN"),
+    )
 
     rows = english.list_for_class("class:wizard", maximum_level=1)
     assert rows
@@ -404,22 +411,33 @@ def test_evaluate_and_sheet_spell_entries_carry_description_details(
 # ---- persona suggestions projection ----------------------------------------
 
 
-def test_bundled_backgrounds_have_no_persona_suggestions_yet(
+def test_bundled_backgrounds_project_four_slot_persona_suggestions(
     runtime: Dnd2024Runtime,
 ) -> None:
-    draft = {
-        "class_ref": "class:wizard",
-        "species_ref": "species:human",
-        "background_ref": "background:sage",
-        "locale": "en",
-    }
-    response = runtime.workbench_plan(RULE, {"mode": "creation", "draft": draft})
-    assert response["ok"] is True, response
-    persona = next(
-        item for item in response["result"]["requirements"]
-        if item["id"] == "persona"
-    )
-    assert persona["persona"]["suggestions"] == []
+    for locale in ("en", "zh-CN"):
+        for background_id in ("acolyte", "criminal", "sage", "soldier"):
+            draft = {
+                "class_ref": "class:wizard",
+                "species_ref": "species:human",
+                "background_ref": f"background:{background_id}",
+                "locale": locale,
+            }
+            response = runtime.workbench_plan(
+                RULE, {"mode": "creation", "draft": draft},
+            )
+            assert response["ok"] is True, response
+            persona = next(
+                item for item in response["result"]["requirements"]
+                if item["id"] == "persona"
+            )
+            suggestions = persona["persona"]["suggestions"]
+            assert suggestions, (locale, background_id)
+            assert {row["slot"] for row in suggestions} == set(SUGGESTION_SLOTS)
+            assert all(
+                row["source_ref"]
+                == f"original:{background_id}:suggested-characteristics"
+                for row in suggestions
+            )
 
 
 def test_persona_suggestions_reader_projects_original_table_by_background(
@@ -469,10 +487,18 @@ def test_persona_suggestions_reader_projects_original_table_by_background(
     ]
     assert SUGGESTION_SLOTS == ("personality", "ideals", "bonds", "flaws")
     assert persona_suggestions(synthetic, "sage") == rows
-    assert persona_suggestions(synthetic, "background:acolyte") == []
+    assert {
+        row["slot"] for row in persona_suggestions(synthetic, "background:acolyte")
+    } == set(SUGGESTION_SLOTS)
     assert persona_suggestions(synthetic, "") == []
     assert persona_suggestions(synthetic, None) == []
-    assert persona_suggestions(bundle, "background:sage") == []
+    bundled = persona_suggestions(bundle, "background:sage")
+    assert bundled
+    assert {row["slot"] for row in bundled} == set(SUGGESTION_SLOTS)
+    assert all(
+        row["source_ref"] == "original:sage:suggested-characteristics"
+        for row in bundled
+    )
 
 
 def test_persona_suggestions_tolerates_malformed_tables(bundle) -> None:
