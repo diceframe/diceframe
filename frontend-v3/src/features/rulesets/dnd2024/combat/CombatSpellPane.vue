@@ -6,12 +6,14 @@ import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGamepl
 import { useAppLocale } from '@/lib/i18n'
 import CastOriginSelect from './CastOriginSelect.vue'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
+import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
 import { formatCombatError, localizeCombatTerm } from './combatSupport'
 import { aimDegrees } from './spellAim'
 import { buildCastPayload, fallbackAnchorName } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
+import { useTeleportCast, type TeleportCast } from './useTeleportCast'
 import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from './types'
 
 const props = defineProps<{
@@ -21,6 +23,7 @@ const props = defineProps<{
   currentActor: RulesetCombatActor | null
   tokens: BattleToken[]
   grid: GridCombat
+  teleport?: TeleportCast
   busy?: boolean
 }>()
 
@@ -37,7 +40,6 @@ const selectedSlot = ref(0)
 const selectedTargets = ref<string[]>([''])
 const selectedTargetCount = ref(1)
 const selectedResistType = ref('')
-const teleportDistance = ref(30)
 const declareLuck = ref(false)
 const declareMaximize = ref(false)
 
@@ -48,6 +50,13 @@ const unavailableSpells = computed(() => (
 const selectedSpell = computed(() => (
   spells.value.find(s => s.spell_ref === selectedSpellRef.value) || spells.value[0] || null
 ))
+const ownTeleport = useTeleportCast({
+  spell: selectedSpell,
+  originActorId: castOriginId,
+  grid: computed(() => props.grid.isGrid),
+  rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)),
+})
+const tp = computed<TeleportCast>(() => props.teleport ?? ownTeleport)
 
 const spellTargetLimit = computed(() => {
   const spell = selectedSpell.value
@@ -123,6 +132,7 @@ const spellTargetsValid = computed(() => {
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
+  if (spell.mode === 'teleport' && !tp.value.valid) return false
   return true
 })
 
@@ -137,7 +147,10 @@ const castPayload = computed<JsonRecord | null>(() => {
     origin: props.grid.originPoint,
     degrees: spellAimDegrees.value,
     resistType: selectedResistType.value,
-    teleportDistance: teleportDistance.value,
+    teleportDistance: tp.value.distance,
+    grid: props.grid.isGrid,
+    teleportCell: tp.value.usableCell,
+    teleportPassengers: tp.value.usablePassengers,
     spendLuck: declareLuck.value,
     overchannel: declareMaximize.value,
     originActorId: castOriginId.value,
@@ -147,7 +160,9 @@ const castPayload = computed<JsonRecord | null>(() => {
 const spellPreview = useSpellPreview({
   gameKey: computed(() => props.gameKey),
   payload: computed(() => (
-    props.grid.originPoint || (props.grid.canPlace && selectedTargets.value.some(Boolean))
+    selectedSpell.value?.mode === 'teleport'
+    || props.grid.originPoint
+    || (props.grid.canPlace && selectedTargets.value.some(Boolean))
       ? castPayload.value
       : null
   )),
@@ -237,7 +252,18 @@ function stageSpell(): void {
         @clear="grid.clearPlacement()"
       />
 
-      <!-- Extra spell parameters: resist type, teleport distance, luck, overchannel -->
+      <!-- Teleport destination / companions / failed-arrival warning (S0-MV S3-FE) -->
+      <TeleportControls
+        v-if="selectedSpell?.mode === 'teleport'"
+        :spell="selectedSpell"
+        :grid="grid.isGrid"
+        :teleport="tp"
+        :targets="spellAction?.targets || []"
+        :preview-error="spellPreview.error"
+        :preview-pending="spellPreview.loading"
+      />
+
+      <!-- Extra spell parameters: resist type, luck, overchannel -->
       <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
         <label v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5">
           <span>{{ t('combatSpellResistType') }}</span>
@@ -246,10 +272,6 @@ function stageSpell(): void {
               {{ localizeCombatTerm(rt, t) }}
             </option>
           </select>
-        </label>
-        <label v-if="selectedSpell?.mode === 'teleport'" class="inline-flex items-center gap-1.5">
-          <span>{{ t('combatSpellTeleportDist') }}</span>
-          <input v-model.number="teleportDistance" type="number" step="5" min="5" class="w-16 h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono text-xs">
         </label>
         <label v-if="spellAction?.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
           <input v-model="declareLuck" type="checkbox">

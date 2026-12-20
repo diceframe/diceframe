@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
 import { gridCellKey, type GridCell, type PlacementState } from './battleView'
 
-type LayerKind = 'move' | 'place' | 'range'
+type LayerKind = 'move' | 'place' | 'range' | 'teleport'
 
 const props = defineProps<{
   kind: LayerKind
@@ -42,8 +42,7 @@ const keyCells = computed<LayerCell[]>(() => {
   return cells
 })
 
-const placementCells = computed<LayerCell[]>(() => {
-  if (!props.placement?.armed) return []
+const boardCells = computed<LayerCell[]>(() => {
   const cells: LayerCell[] = []
   for (let y = 0; y < props.rows; y += 1) {
     for (let x = 0; x < props.cols; x += 1) {
@@ -52,6 +51,8 @@ const placementCells = computed<LayerCell[]>(() => {
   }
   return cells
 })
+
+const placementCells = computed<LayerCell[]>(() => (props.placement?.armed ? boardCells.value : []))
 
 const areaCircle = computed(() => {
   const overlay = props.placement?.overlay
@@ -137,6 +138,24 @@ function onPlacePick(event: MouseEvent | KeyboardEvent, cell: LayerCell): void {
     />
   </g>
 
+  <g v-else-if="kind === 'teleport'" class="grid-cell-layer-teleport">
+    <rect
+      v-for="cell in boardCells"
+      :key="`teleport-${cell.key}`"
+      class="grid-teleport-pick"
+      :data-teleport-pick-cell="cell.key"
+      :x="cell.x * cellSize"
+      :y="cell.y * cellSize"
+      :width="cellSize"
+      :height="cellSize"
+      role="button"
+      tabindex="0"
+      :aria-label="cellLabel(cell)"
+      @click="onPlacePick($event, cell)"
+      @keydown.enter="onPlacePick($event, cell)"
+    />
+  </g>
+
   <g v-else-if="kind === 'place' && placement" class="grid-placement" data-testid="grid-placement-layer">
     <rect
       v-for="cell in placementCells"
@@ -207,6 +226,13 @@ function onPlacePick(event: MouseEvent | KeyboardEvent, cell: LayerCell): void {
   stroke: rgb(143 208 255 / 52%);
   stroke-width: 1;
   pointer-events: none;
+}
+.grid-teleport-pick {
+  fill: transparent;
+  cursor: crosshair;
+}
+.grid-teleport-pick:hover {
+  fill: rgb(143 208 255 / 10%);
 }
 .grid-placement-cell {
   fill: transparent;

@@ -114,6 +114,8 @@ export interface RulesetCombatSpell {
   target_scope?: string
   target_side?: string
   available_slot_levels: number[]
+  range?: number
+  range_base?: number
   range_scope?: RulesetRangeScope | null
   origin_range_scopes?: Record<string, RulesetRangeScope | null>
   resist_choice?: string[]
@@ -121,6 +123,12 @@ export interface RulesetCombatSpell {
   ritual?: boolean
   ritual_only?: boolean
   blocked_reason?: string
+  /** S0-MV S3 teleport declaration: passengers this cast may carry and how far they land. */
+  companions?: { max: number; within_ft: number; arrival_ft: number }
+  /** S0-MV S3 teleport declaration: what happens to every traveller on a blocked landing. */
+  failed_arrival?: { damage: string; damage_type: string }
+  /** Server-projected ids that may ride along right now (same predicates as validation). */
+  teleport_companions?: string[]
 }
 
 export interface ItemSpellRow {

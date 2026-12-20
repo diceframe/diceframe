@@ -5,6 +5,7 @@ import { useAppLocale } from '@/lib/i18n'
 import BoardCellLayer from './BoardCellLayer.vue'
 import GridBoardTokenLayer from './GridBoardTokenLayer.vue'
 import GridTerrainLayer from './GridTerrainLayer.vue'
+import GridTeleportLayer from './GridTeleportLayer.vue'
 import { defaultBattlemapForRule } from './battlemapAssets'
 import { useGridBoardCamera, useGridBoardLighting } from './useGridBoardView'
 import {
@@ -38,6 +39,11 @@ const props = defineProps<{
   rangeCells?: Set<string> | null
   rangeGates?: boolean
   diagonal?: DiagonalRule
+  /** Teleport destination/companion marks and click picker (S0-MV S3-FE). */
+  teleportCells?: {
+    caster?: GridCell | null
+    companions?: Array<{ actorId: string; cell: GridCell | null }>
+  } | null
 }>()
 
 const emit = defineEmits<{
@@ -413,6 +419,14 @@ const targetLine = computed(() => {
           @select-token="emit('selectToken', $event)"
         />
 
+        <GridTeleportLayer
+          v-if="teleportCells"
+          :cell-size="CELL"
+          :cols="board.width"
+          :rows="board.height"
+          :cells="teleportCells"
+          @pick="onPickCell"
+        />
         <BoardCellLayer v-if="placement" kind="place" :cell-size="CELL" :cols="board.width" :rows="board.height" :placement="placement" :allowed="rangeGates ? (rangeCells ?? null) : null" @pick="onPickCell" />
       </svg>
 
