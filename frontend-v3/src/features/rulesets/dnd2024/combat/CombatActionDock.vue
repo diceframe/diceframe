@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Backpack, Diamond, Footprints, Play, Shield, Sparkles, Square, Swords, Triangle, Wand2 } from 'lucide-vue-next'
+import { Backpack, Diamond, Footprints, Play, Shield, Sparkles, Square, Swords, Triangle, Wand2, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
@@ -233,6 +233,16 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
           >
             <Triangle class="h-3 w-3 fill-current" />
             <span>{{ t('combatBonusEcon') }} {{ economy.bonus_action ? '1' : '0' }}</span>
+          </span>
+          <span
+            v-if="economy.reaction !== undefined"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border"
+            :class="economy.reaction
+              ? 'border-violet-400/50 bg-violet-500/15 text-violet-300'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] opacity-60'"
+          >
+            <Zap class="h-3 w-3 fill-current" />
+            <span>{{ t('combatReactionEcon') }} {{ economy.reaction ? '1' : '0' }}</span>
           </span>
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]">
             <Footprints class="h-3 w-3" />

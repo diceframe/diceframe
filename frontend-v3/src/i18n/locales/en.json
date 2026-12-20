@@ -5894,5 +5894,7 @@
   "select": "Select",
   "selected": "Selected",
   "undo": "Undo",
-  "redo": "Redo"
+  "redo": "Redo",
+  "combatFogToggle": "Toggle Fog of War & Line of Sight",
+  "combatReactionEcon": "Reaction"
 }

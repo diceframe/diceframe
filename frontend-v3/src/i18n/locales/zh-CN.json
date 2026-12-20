@@ -5894,5 +5894,7 @@
   "select": "选择",
   "selected": "已选",
   "undo": "撤销",
-  "redo": "重做"
+  "redo": "重做",
+  "combatFogToggle": "切换战争迷雾与视线遮罩",
+  "combatReactionEcon": "反应"
 }
