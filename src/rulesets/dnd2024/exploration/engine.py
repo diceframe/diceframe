@@ -96,6 +96,7 @@ from src.rulesets.dnd2024.spells.casting import (
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 from src.rulesets.dnd2024.spells.font_of_magic import font_slots
 from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
+from src.rulesets.dnd2024.spells.ritual import ritual_capable_refs, spellbook_refs
 from src.rulesets.dnd2024.treasure import (
     Dnd2024TreasureCatalog,
     TreasureTableError,
@@ -300,37 +301,39 @@ class Dnd2024ExplorationEngine:
         return spellcasting_projection(canonical, self.features)["spell_refs"]
 
     def _ritual_spell_refs(self, canonical: dict[str, Any]) -> list[str]:
-        """Spells the caster may cast ritually *without* preparing them.
+        """Every spell this caster may cast as a Ritual right now.
 
-        Ritual Adept reads the book, not the prepared list, so this is the one
-        place that looks at ``spellbook_refs`` for casting purposes.
+        A prepared spell with the Ritual tag, plus -- for a Ritual Adept -- the
+        Ritual-tagged spells written in the class spellbook.  One predicate for
+        the dock and for validation (``spells.ritual``).
         """
 
-        if not self.features.has_feature(canonical, "ritual_adept"):
-            return []
-        block = (canonical.get("spellcasting") or {}).get("class") or {}
-        book = [str(ref) for ref in block.get("spellbook_refs") or []]
-        return [
-            ref for ref in dict.fromkeys(book)
-            if (self.spells.get(ref) or {}).get("ritual")
-        ]
+        casting = spellcasting_projection(canonical, self.features)
+        return sorted(ritual_capable_refs(
+            prepared_refs=casting["spell_refs"],
+            spellbook_refs=spellbook_refs(canonical),
+            spells=self.spells,
+            ritual_adept=self.features.has_feature(canonical, "ritual_adept"),
+        ))
 
     def _validate_ritual(
         self, canonical: dict[str, Any], spell_ref: str, spell: dict[str, Any],
         intent: dict[str, Any],
     ) -> None:
-        """Ritual Adept: book + ritual tag, no slot, and no shortcut around time.
+        """Ritual: prepared + Ritual tag (or Ritual Adept's book), no slot.
 
-        时间与组件在本层没有可推进的时钟，所以这里只保证"不花槽、必须读书
-        里的那一条"；施法时间留给叙事层，事件里写明是仪式而非普通施法。
+        时间与组件在本层没有可推进的时钟，所以这里只保证"不花槽、法术带
+        Ritual 标签且已准备（或法师靠 Ritual Adept 读法术书）"；施法时间留给
+        叙事层，事件里写明是仪式而非普通施法。
         """
 
-        if not self.features.has_feature(canonical, "ritual_adept"):
-            raise ExplorationIntentError("ritual casting requires Ritual Adept")
         if not spell.get("ritual"):
             raise ExplorationIntentError("this spell has no Ritual tag")
         if spell_ref not in self._ritual_spell_refs(canonical):
-            raise ExplorationIntentError("ritual casting reads from the spellbook")
+            raise ExplorationIntentError(
+                "ritual casting requires the spell prepared, or Ritual Adept "
+                "with the spell in your spellbook"
+            )
         # 先定类型再比较：`int("abc")` 抛的是裸 ValueError，会绕过
         # ExplorationIntentError 的调用方，客户端拿到的不是一条规则错误。
         requested = intent.get("slot_level", 0)

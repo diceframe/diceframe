@@ -18,19 +18,24 @@ SECONDS_PER_ROUND = 6
 SECONDS_PER_MINUTE = 60
 SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE
 MINUTES_PER_HOUR = 60
+HOURS_PER_DAY = 24
 #: One minute is ten rounds -- derived, never a second literal.
 ROUNDS_PER_MINUTE = SECONDS_PER_MINUTE // SECONDS_PER_ROUND
 ROUNDS_PER_HOUR = ROUNDS_PER_MINUTE * MINUTES_PER_HOUR
+MINUTES_PER_DAY = HOURS_PER_DAY * MINUTES_PER_HOUR
+ROUNDS_PER_DAY = HOURS_PER_DAY * ROUNDS_PER_HOUR
 
-#: ``n_unit`` forms and prose like ``"Concentration, up to 1 hour"``.  Only
-#: round / minute / hour are duration units today; ``day`` is deliberately not
-#: recognised (it would change how existing ``1_day`` conditions are treated).
-_UNIT_RE = re.compile(r"(?<![a-z])(round|minute|min|hour|hr)s?(?![a-z])")
+#: ``n_unit`` forms and prose like ``"Concentration, up to 1 hour"``.  The
+#: duration units are round / minute / hour / day; a day is 24 hours (the rule
+#: spells print "up to 1 day", e.g. Find the Path, and it must not parse as
+#: "no length" -- an unparseable concentration length is dropped from the dock).
+_UNIT_RE = re.compile(r"(?<![a-z])(round|minute|min|hour|hr|day)s?(?![a-z])")
 
 _WORDED_DURATIONS: dict[str, int] = {
     "one_round": 1,
     "one_minute": ROUNDS_PER_MINUTE,
     "one_hour": ROUNDS_PER_HOUR,
+    "one_day": ROUNDS_PER_DAY,
 }
 
 #: One casting-time expression: optional count then unit.  ``bonus action`` /
@@ -71,7 +76,9 @@ def duration_turns(code: str) -> int | None:
         return count
     if unit in {"minute", "min"}:
         return count * ROUNDS_PER_MINUTE
-    return count * ROUNDS_PER_HOUR
+    if unit in {"hour", "hr"}:
+        return count * ROUNDS_PER_HOUR
+    return count * ROUNDS_PER_DAY
 
 
 def rounds_to_minutes(rounds: int) -> int:

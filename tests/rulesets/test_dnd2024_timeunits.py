@@ -63,6 +63,8 @@ def test_the_ratio_is_derived_from_six_seconds() -> None:
         ("1_hour", 600),
         ("Concentration, up to 1 hour", 600),
         ("Concentration, up to 6 rounds", 6),
+        ("1_day", 14400),
+        ("Concentration, up to 1 day", 14400),
     ],
 )
 def test_duration_code_to_turns(code: str, expected: int) -> None:
@@ -71,7 +73,7 @@ def test_duration_code_to_turns(code: str, expected: int) -> None:
 
 @pytest.mark.parametrize(
     "code",
-    ["", "concentration", "until_dispelled", "caster_next_turn_end", "1_day", "instantaneous"],
+    ["", "concentration", "until_dispelled", "caster_next_turn_end", "instantaneous"],
 )
 def test_duration_code_without_a_length_is_none(code: str) -> None:
     assert duration_turns(code) is None
@@ -106,6 +108,7 @@ def test_field_ceiling_never_drops_a_real_length_to_zero(rounds: int, expected: 
         ("1_hour", 60),
         ("Concentration, up to 1 hour", 60),
         ("Concentration, up to 6 rounds", 1),
+        ("Concentration, up to 1 day", 1440),
     ],
 )
 def test_duration_code_to_minutes_ceils(code: str, expected: int) -> None:
@@ -221,3 +224,13 @@ def test_duration_helpers_still_agree_with_the_catalogue_units() -> None:
     hour = Duration(0, 60, 1)
     assert hour.total_rounds == 600
     assert hour.as_condition_text() == "1_hour"
+    # A day is a length (1440 minutes), not "no length": Find the Path's
+    # "Concentration, up to 1 day" must reach the dock with a real ceiling.
+    day = base({}, {"duration": "Concentration, up to 1 day"})
+    assert day.total_rounds == 14400
+    assert day.minutes == 24 * MINUTES_PER_HOUR
+    assert day.permanent is False
+    # Until dispelled is the opposite: a duration with no clock deadline.
+    assert base({}, {"duration": "Until dispelled"}).permanent is True
+    assert base({}, {"duration": "Until dispelled or triggered"}).permanent is True
+    assert base({}, {"duration": "Instantaneous"}).permanent is False
