@@ -9,7 +9,7 @@ import type { LorebookPolicy } from './CreateCatalogPickers.vue'
 import CreateGeneratedPasswordModal from './CreateGeneratedPasswordModal.vue'
 import CreatePartyStep, { type PartyDraft } from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
-import CreateStep1World, { type LaunchMode } from './CreateStep1World.vue'
+import CreateStep1World, { type GeneratedWorldPreview, type LaunchMode } from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
 import { errorMessage } from '@/api/client'
 import { catalogApi, charactersApi, gamesApi, generationApi, lorebookApi } from '@/api/endpoints'
@@ -18,7 +18,7 @@ import { fileToBase64 } from '@/api/sceneImages'
 import type { CharacterCard, LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { launchTargetFromQuery, useAdventureSelection } from '@/features/create/adventureSelection'
 import { cardControlAt, cycleCardControl, defaultCardControl, removeCardControl, syncCardControls } from '@/features/create/cardControl'
-import { buildCanonicalBookBindings, buildCreateGamePayload, buildSeatPlayerPayload, canonicalHasCompatibleRule, cardHasCompatibleAuth, clearCreateWizardDraft, hydrateSeatFromCard, loadCreateWizardDraft, saveCreateWizardDraft } from '@/features/create/createDraftStorage'
+import { buildCanonicalBookBindings, buildCreateGamePayload, buildSeatPlayerPayload, canonicalHasCompatibleRule, cardHasCompatibleAuth, clearCreateWizardDraft, extractGeneratedWorldResult, hydrateSeatFromCard, loadCreateWizardDraft, saveCreateWizardDraft } from '@/features/create/createDraftStorage'
 import { GAL_RULE_ID, galCreateIsConsistent, galLinkageForActiveRule } from '@/features/create/galMode'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
@@ -56,6 +56,7 @@ const templateWorldDesc = ref('')
 const customWorldName = ref('')
 const customWorldDesc = ref('')
 const generatedWorldId = ref('')
+const generatedWorldPreview = ref<GeneratedWorldPreview | null>(null)
 const adventureWorldName = ref('')
 const adventureWorldDesc = ref('')
 
@@ -274,10 +275,13 @@ async function aiCraftWorld() {
   craftingWorld.value = true
   try {
     const res = await generationApi.generateWorld(prompt, gameLanguage.value, selectedRuleId.value)
-    const w = res.world || {}
-    generatedWorldId.value = String(res.world_id || w.world_id || w.id || '')
-    if (res.world_name || w.world_name || w.name) customWorldName.value = String(res.world_name || w.world_name || w.name)
-    if (res.opening_prompt || res.world_description || w.description) customWorldDesc.value = String(res.opening_prompt || res.world_description || w.description)
+    if (res.ok === false || res.error) throw new Error(res.error || t('requestFailed'))
+    const parsed = extractGeneratedWorldResult(res)
+    generatedWorldId.value = parsed.worldId
+    if (parsed.worldName) customWorldName.value = parsed.worldName
+    if (parsed.combinedDesc) customWorldDesc.value = parsed.combinedDesc
+    generatedWorldPreview.value = parsed.preview
+    void loadAllLorebooks()
     toast.success(t('aiGenerateWorld'))
   } catch (err) { toast.error(errorMessage(err)) } finally { craftingWorld.value = false }
 }
@@ -288,6 +292,7 @@ async function aiCraftRule() {
   craftingRule.value = true
   try {
     const res = await generationApi.generateRule(prompt, gameLanguage.value, selectedRuleId.value)
+    if (res.ok === false || res.error) throw new Error(res.error || t('requestFailed'))
     const rList = await catalogApi.rules(gameLanguage.value)
     rules.value = rList.rules || []
     if (res.rule_id) selectedRuleId.value = res.rule_id
@@ -663,6 +668,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
           :ai-seed="aiSeed"
           :crafting-world="craftingWorld"
           :crafting-rule="craftingRule"
+          :generated-world-preview="generatedWorldPreview"
           :adventure-catalogue="adventureCatalogue"
           :adventure-selected-key="adventureSelectedKey"
           :selected-adventure="selectedAdventure"

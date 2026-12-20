@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ChevronDown, ChevronUp, Compass, KeyRound, ScrollText, Sparkles, Wand2 } from 'lucide-vue-next'
+import { RouterLink } from 'vue-router'
+import { BookOpen, ChevronDown, ChevronUp, Compass, ExternalLink, KeyRound, ScrollText, Sparkles, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import CreateAdventureSection from './CreateAdventureSection.vue'
 import CreateCatalogPickers, { type LorebookPolicy } from './CreateCatalogPickers.vue'
+import type { GeneratedWorldLoreEntry } from '@/api/modules/generation'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import type { AdventureIssueKey, AdventureSummary } from '@/features/create/adventureSelection'
 import { useAppLocale } from '@/lib/i18n'
 
 export type LaunchMode = 'template' | 'custom' | 'adventure' | 'seed'
+
+export interface GeneratedWorldPreview {
+  worldId: string
+  worldName: string
+  description: string
+  worldSetting: string
+  starterScene: string
+  lorebookCount: number
+  entries: GeneratedWorldLoreEntry[]
+}
 
 defineProps<{
   launchMode: LaunchMode
@@ -28,6 +40,7 @@ defineProps<{
   aiSeed: string
   craftingWorld: boolean
   craftingRule: boolean
+  generatedWorldPreview?: GeneratedWorldPreview | null
   adventureCatalogue: AdventureSummary[]
   adventureSelectedKey: string
   selectedAdventure?: AdventureSummary
@@ -55,7 +68,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
-const aiAssistOpen = ref(false)
+const aiAssistOpen = ref(true)
 </script>
 
 <template>
@@ -92,19 +105,63 @@ const aiAssistOpen = ref(false)
     <template v-else>
       <CreateCatalogPickers v-if="launchMode === 'template'" section="worlds" :worlds="worlds" :selected-world-id="selectedWorldId" @select-world="emit('select-world', $event)" />
 
-      <div v-else-if="launchMode === 'custom'" class="rounded-xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/30 p-3.5 space-y-2.5">
-        <button type="button" class="w-full flex items-center justify-between gap-2 text-xs font-semibold text-[var(--accent-strong)] cursor-pointer" @click="aiAssistOpen = !aiAssistOpen">
-          <span class="inline-flex items-center gap-1.5"><Wand2 class="h-3.5 w-3.5" /><span>{{ t('aiAssistToggle') }}</span></span>
-          <ChevronUp v-if="aiAssistOpen" class="h-4 w-4" /><ChevronDown v-else class="h-4 w-4" />
-        </button>
-        <template v-if="aiAssistOpen">
-          <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('aiAssistHint') }}</p>
-          <div class="flex flex-col sm:flex-row gap-2">
-            <DfInput :model-value="aiSeed" :placeholder="t('openingPromptPlaceholder')" class="flex-1" @update:model-value="emit('update:aiSeed', String($event))" @keydown.enter.prevent="emit('ai-craft-world')" />
-            <DfButton size="sm" variant="primary" :loading="craftingWorld" @click="emit('ai-craft-world')">{{ t('aiGenerateWorld') }}</DfButton>
-            <DfButton size="sm" variant="outline" :loading="craftingRule" @click="emit('ai-craft-rule')">{{ t('createCustomRule') }}</DfButton>
+      <div v-else-if="launchMode === 'custom'" class="space-y-3">
+        <div class="rounded-xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/30 p-3.5 space-y-2.5">
+          <button type="button" class="w-full flex items-center justify-between gap-2 text-xs font-semibold text-[var(--accent-strong)] cursor-pointer" @click="aiAssistOpen = !aiAssistOpen">
+            <span class="inline-flex items-center gap-1.5"><Wand2 class="h-3.5 w-3.5" /><span>{{ t('aiAssistToggle') }}</span></span>
+            <ChevronUp v-if="aiAssistOpen" class="h-4 w-4" /><ChevronDown v-else class="h-4 w-4" />
+          </button>
+          <template v-if="aiAssistOpen">
+            <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('aiAssistHint') }}</p>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <DfInput :model-value="aiSeed" :placeholder="t('openingPromptPlaceholder')" class="flex-1" @update:model-value="emit('update:aiSeed', String($event))" @keydown.enter.prevent="emit('ai-craft-world')" />
+              <DfButton size="sm" variant="primary" :loading="craftingWorld" @click="emit('ai-craft-world')">{{ t('aiGenerateWorld') }}</DfButton>
+              <DfButton size="sm" variant="outline" :loading="craftingRule" @click="emit('ai-craft-rule')">{{ t('createCustomRule') }}</DfButton>
+            </div>
+          </template>
+        </div>
+
+        <!-- Structured Preview of AI-Generated World Setting, Starter Scene & Starter Lorebook -->
+        <div v-if="generatedWorldPreview" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-4 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="inline-flex items-center gap-2 font-semibold text-[var(--accent-strong)]">
+              <Sparkles class="h-3.5 w-3.5" />
+              <span>{{ t('aiWorldGeneratedSummary', { name: generatedWorldPreview.worldName }) }}</span>
+            </div>
+            <RouterLink
+              v-if="generatedWorldPreview.worldId"
+              :to="{ name: 'lorebook', query: { world: generatedWorldPreview.worldId } }"
+              class="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-strong)] hover:underline"
+            >
+              <BookOpen class="h-3 w-3" />
+              <span>{{ t('aiWorldEditLorebook') }} ({{ generatedWorldPreview.lorebookCount }})</span>
+              <ExternalLink class="h-3 w-3" />
+            </RouterLink>
           </div>
-        </template>
+          <p v-if="generatedWorldPreview.worldSetting" class="text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap">
+            {{ generatedWorldPreview.worldSetting }}
+          </p>
+          <div v-if="generatedWorldPreview.starterScene" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/80 p-2.5 space-y-1">
+            <strong class="text-[11px] text-[var(--text-muted)]">{{ t('aiWorldStarterSceneLabel') }}</strong>
+            <p class="text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap">{{ generatedWorldPreview.starterScene }}</p>
+          </div>
+          <div v-if="generatedWorldPreview.entries.length" class="space-y-1.5">
+            <strong class="text-[11px] text-[var(--text-muted)]">{{ t('lorebook') }} ({{ generatedWorldPreview.entries.length }})</strong>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div
+                v-for="(entry, eIdx) in generatedWorldPreview.entries"
+                :key="entry.id || eIdx"
+                class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/85 p-2.5 space-y-1"
+              >
+                <div class="flex items-center justify-between gap-1.5">
+                  <strong class="text-[var(--text-primary)] truncate">{{ entry.name || entry.id }}</strong>
+                  <span v-if="entry.type" class="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[10px] font-mono text-[var(--accent-strong)] shrink-0">{{ entry.type }}</span>
+                </div>
+                <p v-if="entry.content" class="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-relaxed">{{ entry.content }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <CreateAdventureSection

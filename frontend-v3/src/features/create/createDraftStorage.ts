@@ -1,6 +1,8 @@
+import type { GeneratedWorldLoreEntry, GeneratedWorldResponse } from '@/api/modules/generation'
 import type { CharacterCard, CharacterPortrait, LorebookCard } from '@/api/types'
 import type { LorebookPolicy } from '@/pages/create/CreateCatalogPickers.vue'
 import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
+import type { GeneratedWorldPreview } from '@/pages/create/CreateStep1World.vue'
 
 export const CREATE_DRAFT_KEY = 'df_v3_create_wizard_draft_v2'
 
@@ -55,6 +57,40 @@ export function clearCreateWizardDraft(): void {
   try {
     localStorage.removeItem(CREATE_DRAFT_KEY)
   } catch { /* ignore */ }
+}
+
+export function extractGeneratedWorldResult(res: GeneratedWorldResponse): {
+  worldId: string
+  worldName: string
+  combinedDesc: string
+  preview: GeneratedWorldPreview
+} {
+  const draftWorld = res.draft?.world
+  const draftFields = draftWorld?.fields
+  const w = res.world || {}
+  const worldId = String(res.world_id || draftWorld?.world_id || w.world_id || w.id || '')
+  const worldName = String(res.world_name || draftWorld?.name || w.world_name || w.name || '').trim()
+  const description = String(res.description || draftWorld?.description || res.world_description || w.description || '').trim()
+  const worldSetting = String(draftFields?.world_setting || '').trim()
+  const starterScene = String(res.starter_scene || draftFields?.starter_scene || res.opening_prompt || '').trim()
+  const entries = (res.draft?.lorebook?.entries || []) as GeneratedWorldLoreEntry[]
+  const combinedDesc = [description, worldSetting, starterScene]
+    .filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx)
+    .join('\n\n')
+  return {
+    worldId,
+    worldName,
+    combinedDesc,
+    preview: {
+      worldId,
+      worldName: worldName || worldId,
+      description,
+      worldSetting,
+      starterScene,
+      lorebookCount: Number(res.lorebook_count ?? entries.length) || entries.length,
+      entries,
+    },
+  }
 }
 
 export function cardHasCompatibleAuth(card: CharacterCard | null | undefined, activeRuleId: string): boolean {
