@@ -1,0 +1,3 @@
+# Platzhalter-Aktionstext für einen bewusstlosen KI-Charakter (src/commands/ai_player.py).
+"de":
+  unconscious_action: "(Bewusstlos und nicht handlungsfähig.)"

@@ -34,6 +34,9 @@ Boundaries:
   waiting action so the table cannot remain permanently pending.
 - A seat that already declared an action this round is never filled again: a seat
   the GM only *later* handed to the AI keeps the action its human already made.
+- A seat whose character is unconscious (0 HP, including stable) or dead never
+  calls the model; on a pure-AI narrative table it writes a deterministic
+  placeholder so the ready barrier still advances.
 - A control handover while a call is in flight discards the result: the seat must
   still be ``ai``, in the same run and round, with the same control revision and
   at the same phase, or nothing at all is written.
@@ -50,12 +53,14 @@ from src.engine import progression
 from src.engine.action_gate import (
     AI_SEAT_POLICY, GateRequest, SOURCE_AI_SEAT, StructuredIntentRequirement, evaluate,
 )
+from src.engine.character_utils import is_conscious
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.language import DEFAULT_LANGUAGE, localized_text
 from src.engine.player_control import ai_controlled_players, get_control
 from src.engine.roleplay_profile import format_roleplay_profile_prompt
 from src.engine.modules import room_access
 from src.llm.context_builder import build_player_safe_context
+from src.localization.messages import t
 from src.llm.failure import safe_failure_reason
 from src.llm.parser import sanitize_narration
 from src.llm.seat_policy import SeatRuntime
@@ -377,6 +382,17 @@ async def _fill_one(
     run_id = str(getattr(instance, "run_id", "") or "")
     control = get_control(instance, uid)
 
+    if not is_conscious(instance.get_character_sheet(uid)):
+        # 0 HP / 昏迷（含稳定）的席位不能声明行动：绝不调用模型。纯 AI 桌仍写一条
+        # 确定性占位，免得 ready barrier 被一个无法行动的席位卡住。
+        return await _fallback_or_skip(
+            instance, uid, "unconscious", tokens=0,
+            run_id=run_id, round_number=round_number, control=control,
+            requires_structured_intent=requires_structured_intent,
+            admission_check=admission_check,
+            action_text=_unconscious_action_text(instance),
+        )
+
     if llm_client is None or not hasattr(llm_client, "call"):
         return await _fallback_or_skip(
             instance, uid, unavailable_reason or "client_unavailable", tokens=0,
@@ -480,13 +496,15 @@ async def _fallback_or_skip(
     control: dict[str, Any],
     requires_structured_intent: StructuredIntentRequirement,
     admission_check: Callable[[], str] | None = None,
+    action_text: str | None = None,
 ) -> dict[str, Any]:
-    """Keep a pure-AI narrative table moving after a provider failure.
+    """Keep a pure-AI narrative table moving when a seat cannot speak for itself.
 
-    A structured ruleset has its own deterministic action/fallback path, so a
-    failed free-text generation must never manufacture text for it.  Ordinary
-    narrative rounds have no mechanical result to fabricate; the safe fallback
-    is a real, explicit wait declaration through the same atomic AI seam.
+    A structured ruleset has its own deterministic action/fallback path, so free
+    text must never be manufactured for it.  Ordinary narrative rounds have no
+    mechanical result to fabricate; the safe fallback is a real, explicit wait
+    declaration through the same atomic AI seam.  ``action_text`` overrides the
+    wait declaration for a seat that cannot act at all (an unconscious character).
     """
 
     if admission_check is not None and admission_check():
@@ -510,7 +528,7 @@ async def _fallback_or_skip(
     }
     outcome = await instance.commit_ai_player_action(
         uid,
-        _fallback_action_text(instance),
+        action_text or _fallback_action_text(instance),
         source=AI_ACTION_SOURCE,
         expected_run_id=run_id,
         expected_round_number=round_number,
@@ -616,6 +634,10 @@ def _fallback_action_text(instance: GameInstance) -> str:
         "ja": "警戒を保ち、次の機会を待つ。",
         "de": "Ich halte meine Position und warte auf die nächste Gelegenheit.",
     })
+
+
+def _unconscious_action_text(instance: GameInstance) -> str:
+    return t("commands.ai_player.unconscious_action", instance.language)
 
 
 def _outcome(uid: str, status: str, reason: str, *, tokens: int = 0) -> dict[str, Any]:
