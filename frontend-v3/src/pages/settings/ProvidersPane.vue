@@ -274,7 +274,7 @@ async function saveAll(setAsMain = false) {
           />
         </div>
 
-        <div class="flex-1 space-y-1 overflow-y-auto max-h-[360px]">
+        <div class="flex-1 min-h-0 space-y-1 overflow-y-auto">
           <button
             v-for="p in filteredDrafts"
             :key="p.id"
@@ -299,7 +299,7 @@ async function saveAll(setAsMain = false) {
           </button>
         </div>
 
-        <DfButton size="sm" variant="outline" class="w-full" @click="addProvider()">
+        <DfButton size="sm" variant="outline" class="w-full mt-auto shrink-0" @click="addProvider()">
           <Plus class="h-3.5 w-3.5" />
           <span>{{ t('providerAdd') }}</span>
         </DfButton>
