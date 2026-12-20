@@ -24,7 +24,7 @@ describe('PortraitImage', () => {
     expect(wrapper.get('[data-testid="portrait-initials"]').text()).toBe('AE')
   })
 
-  it('renders clean male/female silhouettes for unassigned NPCs when fallbackMode is silhouette', () => {
+  it('renders distinct male/female/neutral silhouettes and infers gender from context pronouns', () => {
     const female = mount(PortraitImage, {
       props: { name: '莉莉小姐', fallbackMode: 'silhouette', size: 40 },
     })
@@ -32,9 +32,15 @@ describe('PortraitImage', () => {
     expect(female.find('[data-testid="portrait-silhouette-female"]').exists()).toBe(true)
 
     const male = mount(PortraitImage, {
-      props: { name: '酒馆老板', gender: 'male', fallbackMode: 'silhouette', size: 40 },
+      props: { name: '老佩里', contextText: '老佩里？他这人古怪得很。', fallbackMode: 'silhouette', size: 40 },
     })
     expect(male.find('img').exists()).toBe(false)
     expect(male.find('[data-testid="portrait-silhouette-male"]').exists()).toBe(true)
+
+    const neutral = mount(PortraitImage, {
+      props: { name: '站务员', fallbackMode: 'silhouette', size: 40 },
+    })
+    expect(neutral.find('img').exists()).toBe(false)
+    expect(neutral.find('[data-testid="portrait-silhouette-neutral"]').exists()).toBe(true)
   })
 })

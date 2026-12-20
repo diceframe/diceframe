@@ -6,7 +6,14 @@ import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
 import PlayInlineProposals from './PlayInlineProposals.vue'
 import type { CharacterPortrait, CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
-import { usePlayChronicleMotion } from './usePlayChronicleMotion'
+import {
+  formatEntryTimestamp,
+  isNoiseSystemAction,
+  resolveActiveRoundChecks,
+  resolveNpcGender,
+  resolveRevealRecord,
+  usePlayChronicleMotion,
+} from './usePlayChronicleMotion'
 import './playChronicle.css'
 import { copyToClipboard } from '@/lib/browser'
 import { renderMarkdown } from '@/lib/markdown'
@@ -85,6 +92,8 @@ const guidedPresets = computed(() => [
 const hiddenCount = computed(() => Math.max(0, props.log.length - visibleCount.value))
 const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visibleCount.value) : props.log))
 
+const activeRoundNumber = computed(() => Number(props.game?.round_number || props.log.length + 1))
+const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game))
 const {
   smoothLiveNarration, isLiveProseTyping, flushLiveProse,
   smoothLiveSegText, isLiveSegTyping, flushLiveSeg,
@@ -93,17 +102,16 @@ const {
 } = usePlayChronicleMotion({
   gameKey: computed(() => props.gameKey),
   log: computed(() => props.log),
+  activeChecks: activeRoundChecks,
+  activeRound: activeRoundNumber,
   liveNarration: computed(() => props.liveNarration),
   liveStory: computed(() => props.liveStory),
   gmTextOf,
 })
 
-function npcGenderOf(speakerName?: string, speakerId?: string): string {
-  const name = String(speakerName || '').trim()
-  const id = String(speakerId || '').trim()
-  const matched = (props.npcs || []).find(n => (id && String(n.id || n.npc_id || '').trim() === id) || (name && String(n.name || n.character_name || '').trim() === name))
-  return String(matched?.gender || matched?.sex || '')
-}
+const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGender(props.npcs, speakerName, speakerId)
+const formatTimestamp = formatEntryTimestamp
+const revealRecordFor = (chk: CheckResult) => resolveRevealRecord(props.checkReveals, chk)
 
 // Merge immediate optimistic action with server submitted_actions (deduplicated)
 const pendingRoundActions = computed(() => {
@@ -116,28 +124,6 @@ const pendingRoundActions = computed(() => {
 
 function roundNum(entry: LogEntry, idx: number): number {
   return Number(entry.round ?? (hiddenCount.value + idx + 1))
-}
-
-function formatTimestamp(entry: LogEntry): string {
-  const raw = (entry as Record<string, unknown>).timestamp || (entry as Record<string, unknown>).created_at
-  if (!raw || typeof raw !== 'string') return ''
-  const dt = new Date(raw)
-  if (Number.isNaN(dt.getTime())) return ''
-  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
-function revealRecordFor(chk: CheckResult): { by?: string; at?: string } | null {
-  if (!chk.check_id) return null
-  const rec = props.checkReveals?.[chk.check_id]
-  if (!rec) return null
-  if (typeof rec === 'object') return rec as { by?: string; at?: string }
-  return rec === true ? { by: '' } : null
-}
-
-function isNoiseSystemAction(speaker: string, text: string): boolean {
-  const sp = speaker.trim().toLowerCase()
-  const tx = text.trim()
-  return (sp === 'system' || sp === '__system__') && (tx === '游戏开始' || tx.toLowerCase() === 'game start' || tx === 'start')
 }
 
 function matchPlayer(rawKey: string): PlayerSeat | undefined {
@@ -292,7 +278,7 @@ async function autoScrollIfNearBottom(smooth = true) {
 onMounted(() => { void nextTick(() => scrollToBottom(false)) })
 
 watch(
-  () => [props.log.length, pendingRoundActions.value.length, props.liveStory?.segments?.length || 0, props.busy],
+  () => [props.log.length, pendingRoundActions.value.length, activeRoundChecks.value.length, props.liveStory?.segments?.length || 0, props.busy],
   () => { void autoScrollIfNearBottom(true) },
 )
 watch(
@@ -478,6 +464,7 @@ watch(
                 :seed="seg.speaker_id || seg.speaker_name"
                 :name="seg.speaker_name || gmTitle"
                 :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)"
+                :context-text="gmTextOf(entry)"
                 fallback-mode="silhouette"
                 :size="36"
                 class="mt-0.5 shrink-0"
@@ -545,6 +532,21 @@ watch(
         </div>
       </div>
 
+      <!-- Active Round Dice Checks (STRICTLY AFTER Player Action & BEFORE GM Narration!) -->
+      <div v-if="activeRoundChecks.length" class="mx-auto w-full space-y-2 df-chronicle-enter" :class="compact ? 'max-w-full' : 'max-w-[820px]'">
+        <CheckRevealCard
+          v-for="(chk, cIdx) in activeRoundChecks" :key="chk.check_id || `live-${cIdx}`"
+          :check="chk" :game-key="gameKey" :run-id="game?.run_id" :round-number="activeRoundNumber"
+          :actor-id="actorId" :is-gm="isGm" :readonly="readonly" :busy="busy"
+          :animate="isCheckAnimated(chk, activeRoundNumber, cIdx)"
+          :click-mode="diceRevealMode === 'click'" :reveal="revealRecordFor(chk)"
+          :can-reveal="Boolean(chk.check_id && (!chk.actor_uid || chk.actor_uid === actorId || isGm))"
+          :can-decide-luck="Boolean(!chk.actor_uid || chk.actor_uid === actorId || isGm)"
+          @reveal="(c) => { if (c.check_id) emit('reveal-check', String(c.check_id)) }"
+          @luck="(c, spend) => emit('luck-decision', c, spend)" @refresh="emit('refresh')"
+        />
+      </div>
+
       <!-- Live Streaming Story (Dialogue Mode) & Smooth Typewriter Narration Card (P0-22) -->
       <article v-if="liveStory?.segments?.length || liveNarration" class="df-chronicle-enter mx-auto w-full rounded-2xl border border-[var(--accent-border)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4 space-y-3 shadow-sm" :class="compact ? 'max-w-full' : 'max-w-[820px]'" @click="flushLiveProse(); flushLiveSeg()">
         <div class="flex items-center gap-2.5 text-xs text-[var(--accent-strong)] font-semibold">
@@ -559,7 +561,7 @@ watch(
             class="df-chronicle-enter"
             :class="seg.kind === 'dialogue' ? 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-4 py-3 flex items-start gap-3' : 'df-prose'"
           >
-            <PortraitImage v-if="seg.kind === 'dialogue'" :portrait="seg.portrait" :rule-id="ruleId" :seed="seg.speaker_id || seg.speaker_name" :name="seg.speaker_name || gmTitle" :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)" fallback-mode="silhouette" :size="34" class="mt-0.5 shrink-0" />
+            <PortraitImage v-if="seg.kind === 'dialogue'" :portrait="seg.portrait" :rule-id="ruleId" :seed="seg.speaker_id || seg.speaker_name" :name="seg.speaker_name || gmTitle" :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)" :context-text="liveStory.segments.map(s => s.text).join('\n')" fallback-mode="silhouette" :size="34" class="mt-0.5 shrink-0" />
             <div class="min-w-0 flex-1 space-y-1">
               <strong v-if="seg.kind === 'dialogue'" class="block text-xs font-bold text-[var(--accent-strong)]">{{ seg.speaker_name || gmTitle }}</strong>
               <div class="df-prose">

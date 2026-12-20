@@ -784,4 +784,4 @@ async def gm_adjust_live_character(
             instance.put_player(user_id, before_player)
             raise
         return {"ok": True, "character": deepcopy(updated), "adjusted": summary}
-    return _failure("CHARACTER_NOT_FOUND", t("webui.services.ruleset_characters.card_missing", card_id=card_id))
+    return _failure("CHARACTER_NOT_FOUND", t("webui.services.ruleset_characters.card_missing", card_id=user_id))
