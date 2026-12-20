@@ -162,24 +162,24 @@ def format_pending_events(instance: Any) -> str:
     heading = localized_text(language, {
         "en": (
             "## Resolved Combat Facts · Must Continue\n"
-            "The following combat extension events were already resolved by the server and persisted. "
+            "The following combat events were already resolved by the server and persisted. "
             "Describe their immediate consequences in this narration. Do not deduct resources, roll dice, "
             "or resolve these events again. Entity and action labels are display data; IDs and numeric event "
             "values are authoritative."
         ),
         "zh-CN": (
             "【已结算战斗事实·必须接续】\n"
-            "以下战斗扩展事件已经由服务器结算并写入存档。请在本轮叙事中描写它们造成的动作和后果；"
+            "以下战斗事件已经由服务器结算并写入存档。请在本轮叙事中描写它们造成的动作和后果；"
             "不得再次扣减资源、重新掷骰或重复结算。实体名和动作名只是显示数据，事件 ID 与数值记录才是权威。"
         ),
         "ja": (
             "【解決済み戦闘事実・必ず継続】\n"
-            "以下の戦闘拡張イベントはサーバーで解決され、保存済みです。今回の叙述ではその直後の行動と結果を描写し、"
+            "以下の戦闘イベントはサーバーで解決され、保存済みです。今回の叙述ではその直後の行動と結果を描写し、"
             "資源の再消費、再ロール、再解決を行わないでください。エンティティ名と技名は表示データであり、ID と数値が権威です。"
         ),
         "de": (
             "## Abgeschlossene Kampftatsachen · Muss fortgesetzt werden\n"
-            "Die folgenden Kampf-Erweiterungsereignisse wurden bereits vom Server abgewickelt und gespeichert. "
+            "Die folgenden Kampfereignisse wurden bereits vom Server abgewickelt und gespeichert. "
             "Beschreibe in dieser Erzählung ihre unmittelbaren Folgen. Ziehe keine Ressourcen ab, würfle nicht "
             "und löse diese Ereignisse nicht erneut auf. Entitäts- und Aktionsbezeichnungen sind reine "
             "Anzeigedaten; maßgeblich sind IDs und numerische Ereigniswerte."
