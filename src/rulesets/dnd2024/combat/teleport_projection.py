@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .primitives import CombatIntentError
+from .spatial_walls import SpatialError
 from .teleport import check_passenger, require_proximity
 
 
@@ -48,7 +49,9 @@ def companion_candidates(
         try:
             check_passenger(actor, actor_id, candidate_id, view)
             require_proximity(combat, actor_id, candidate_id, companions)
-        except CombatIntentError:
+        except (CombatIntentError, SpatialError):
+            # A broken grid position cannot prove proximity: fail closed to
+            # "not offered" instead of failing the whole availability response.
             continue
         candidates.append(candidate_id)
     return sorted(candidates)

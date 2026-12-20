@@ -1,6 +1,7 @@
 import { computed, reactive, ref } from 'vue'
 import type { RulesetCombatSpell } from '@/api/types'
 import { gridCellKey, type GridCell } from './battleView'
+import { castRangeScope } from './spellPayload'
 
 /** One chosen teleport companion; a grid cast also needs its landing cell. */
 export interface TeleportPassenger {
@@ -15,6 +16,8 @@ export interface TeleportCastOptions {
   spell: Source<RulesetCombatSpell | null | undefined>
   grid: Source<boolean>
   rangeBase: Source<number>
+  /** Borrowed cast origin (Gaze of Two Minds); empty = the caster's own scope. */
+  originActorId?: Source<string>
 }
 
 /**
@@ -42,7 +45,11 @@ export function useTeleportCast(options: TeleportCastOptions) {
   const passengers = ref<TeleportPassenger[]>([])
 
   const rangeCells = computed<Set<string> | null>(() => {
-    const scope = options.spell.value?.range_scope
+    const spell = options.spell.value
+    if (!spell) return null
+    // The landing scope follows a borrowed cast origin just like an area card:
+    // the row's own scope is measured from the caster, not the linked creature.
+    const scope = castRangeScope(spell, options.originActorId?.value || '')
     if (!scope || scope.kind !== 'cells' || !Array.isArray(scope.cells)) return null
     if (!scope.cells.every(key => typeof key === 'string')) return null
     return new Set(scope.cells.map(String))

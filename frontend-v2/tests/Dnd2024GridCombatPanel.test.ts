@@ -793,6 +793,47 @@ describe('D&D 2024 grid combat panel', () => {
     i18n.global.locale.value = 'en'
   })
 
+  it('gates grid teleport landing cells by the borrowed origin scope', async () => {
+    const own = { kind: 'cells', cells: ['1,0'], reach_ft: 500, long_reach_ft: 0 }
+    const borrowed = { kind: 'cells', cells: ['8,8', '9,9'], reach_ft: 500, long_reach_ft: 0 }
+    const data = gridTeleportResponse([{
+      ...DIMENSION_DOOR, range_scope: own,
+      origin_range_scopes: { [ALLY]: borrowed },
+    }])
+    const castAction = data.available_actions.find(
+      (entry: any) => entry.type === 'cast_spell' && entry.spells?.length,
+    )
+    castAction.origins = [{
+      actor_id: ALLY, name: 'Ally', range_ft: 60, available: true, blocked_reason: '',
+    }]
+    const wrapper = await mountPanel(data)
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await flushPromises()
+
+    // 自己施法：只认施法者的 scope，点借来源点范围内的格不落点。
+    await wrapper.get('[data-teleport-pick-cell="8,8"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="teleport-destination"]').exists()).toBe(false)
+    await wrapper.get('[data-teleport-pick-cell="1,0"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="teleport-destination"]').text()).toBe('1, 0')
+
+    // 换源点：旧落点作废；之后按借来的 scope 选格。
+    await wrapper.get('[data-testid="combat-cast-origin-select"]').setValue(ALLY)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="teleport-destination"]').exists()).toBe(false)
+    await wrapper.get('[data-teleport-pick-cell="8,8"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="teleport-destination"]').text()).toBe('8, 8')
+
+    await settlePreview()
+    const preview = mocks.preview.mock.calls.at(-1)![1] as Record<string, unknown>
+    expect(preview).toMatchObject({
+      type: 'cast_spell', target_cell: { x: 8, y: 8 }, origin_actor_id: ALLY,
+    })
+    wrapper.unmount()
+  })
+
   it('warns on grid that a blocked landing hurts every traveller (4d6 force)', async () => {
     mocks.locale = 'zh-CN'
     i18n.global.locale.value = 'zh-CN'

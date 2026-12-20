@@ -496,7 +496,7 @@ const grid = useGridCombat({
   originToken: computed(() => battleTokens.value.find(token => token.id === castOriginId.value) || null),
   t: (key, params) => t(key as never, params as never),
 })
-const teleport = useTeleportCast({ spell: selectedSpell, grid: computed(() => grid.isGrid), rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)) })
+const teleport = useTeleportCast({ spell: selectedSpell, originActorId: castOriginId, grid: computed(() => grid.isGrid), rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)) })
 
 // 区域法术有落点之后还要不要点名？`chosen_subject`（睡眠术的 "of your choice"）
 // 要；火球不要，点名反而会把球锚到那个人脚下。没有落点时才回落到旧写法
@@ -585,7 +585,7 @@ const previewNames = computed(() => spellPreview.affected.map(id => targetName(i
 // 共用同一格，不能带着一个已经看不见的落点回去施法（§6 的同一条理由）。
 watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() })
 watch(dockMode, mode => { if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() } })
-watch([() => Boolean(selectedSpell.value), () => grid.isGrid], () => teleport.reset()); watch(castOriginId, () => grid.clearPlacement())
+watch([() => Boolean(selectedSpell.value), () => grid.isGrid], () => teleport.reset()); watch(castOriginId, () => { grid.clearPlacement(); teleport.clearCell() })
 const dockCost = computed(() => {
   if (dockMode.value === 'attack') return copy.value.action
   if (dockMode.value === 'form') return copy.value.bonus

@@ -184,6 +184,18 @@ def test_theater_companion_candidates_match_validation(
                 _validate_theater(engine, instance, candidate_id)
 
 
+def test_available_intents_skips_a_companion_without_a_grid_position() -> None:
+    """A broken position cannot prove proximity: omit the candidate, keep the dock."""
+
+    engine, instance = _grid_start()
+    combat = _combat(instance)
+    combat["spatial_position"].pop(ALLY, None)
+
+    door = _cast_row(engine, instance, "spell:dimension_door")
+
+    assert door["teleport_companions"] == []
+
+
 # --- #3 landing cells ---------------------------------------------------------
 
 
