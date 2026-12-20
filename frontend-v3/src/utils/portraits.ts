@@ -50,7 +50,7 @@ export function builtinPortraits(ruleId?: string): BuiltinPortrait[] {
     ruleId: rule,
     index,
     style: index < 4 ? 'realistic' : 'anime',
-    image: `./avatars/v3/${rule}/${image}`,
+    image: `/v2-assets/avatars/v3/${rule}/${image}`,
     position: '50% 26%',
   }))
 }

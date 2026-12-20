@@ -14,25 +14,25 @@ describe('utils/portraits', () => {
     expect(builtinRule('unknown_custom_rule')).toBe('freeform_fantasy')
   })
 
-  it('generates 8 builtin portraits with canonical rule:index ids and relative paths', () => {
+  it('generates 8 builtin portraits with canonical rule:index ids and v2-assets paths', () => {
     const list = builtinPortraits('freeform_coc')
     expect(list).toHaveLength(8)
     expect(list[0]).toMatchObject({
       id: 'freeform_coc:0',
       style: 'realistic',
-      image: './avatars/v3/freeform_coc/realistic-1.jpg',
+      image: '/v2-assets/avatars/v3/freeform_coc/realistic-1.jpg',
     })
     expect(list[4]).toMatchObject({
       id: 'freeform_coc:4',
       style: 'anime',
-      image: './avatars/v3/freeform_coc/anime-1.jpg',
+      image: '/v2-assets/avatars/v3/freeform_coc/anime-1.jpg',
     })
   })
 
   it('resolves explicit builtin portrait id and falls back deterministically by seed', () => {
     const resolved = resolveBuiltinPortrait({ kind: 'builtin', id: 'dnd5e:5' }, 'freeform_wuxia', 'hero')
     expect(resolved.id).toBe('dnd5e:5')
-    expect(resolved.image).toBe('./avatars/v3/dnd5e/anime-2.jpg')
+    expect(resolved.image).toBe('/v2-assets/avatars/v3/dnd5e/anime-2.jpg')
 
     const d1 = defaultBuiltinPortrait('dnd5e', 'hero-1')
     const d2 = defaultBuiltinPortrait('dnd5e', 'hero-1')
