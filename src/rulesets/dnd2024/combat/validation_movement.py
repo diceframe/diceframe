@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
     CombatIntentError,
+    auto_escape_for,
     declared_escape,
     save_action_target_ids,
     save_action_target_size_error,
@@ -230,6 +231,15 @@ class CombatValidationMovementMixin:
             raise CombatIntentError("this condition cannot be escaped")
         if not isinstance(carried, dict):
             raise CombatIntentError("the actor does not have that condition")
+        grant = auto_escape_for(
+            self.catalog.conditions, actor.get("conditions") or {},
+            condition_id, carried,
+        )
+        if grant is not None:
+            # Freedom of Movement：花移动自动挣脱，既不掷检定也不需要 DC。
+            if int(economy.get("movement", 0) or 0) < grant["movement_ft"]:
+                raise CombatIntentError("not enough movement left to escape")
+            return
         dc = carried.get("escape_dc")
         if isinstance(dc, bool) or not isinstance(dc, int) or dc <= 0:
             # 施加时没有写 DC 的条件无法挣：不替它编一个数。

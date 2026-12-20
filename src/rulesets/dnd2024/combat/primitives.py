@@ -830,7 +830,10 @@ def condition_escapes(
 
     A declaration without ``escape_dc`` on the instance is *not* listed: an
     attempt whose DC nobody declared cannot be made, and inventing one here
-    would be the engine deciding a number the stat block never printed.
+    would be the engine deciding a number the stat block never printed.  The
+    one exception is an application a carried state lets its holder leave for
+    movement alone (``auto_escape``): that path never rolls against the DC, so
+    the row is listed with ``escape_dc: None``.
     """
 
     found: list[dict[str, Any]] = []
@@ -841,7 +844,9 @@ def condition_escapes(
             continue
         dc = instance.get("escape_dc")
         if isinstance(dc, bool) or not isinstance(dc, int) or dc <= 0:
-            continue
+            if auto_escape_for(registry, conditions, str(condition_id), instance) is None:
+                continue
+            dc = None
         found.append({
             "condition": str(condition_id),
             "cost": declared["cost"],
@@ -850,6 +855,36 @@ def condition_escapes(
             "source_actor_id": str(instance.get("source_actor_id") or ""),
         })
     return found
+
+
+def auto_escape_for(
+    registry: Mapping[str, Any], conditions: Mapping[str, Any],
+    condition_id: str, instance: Any,
+) -> dict[str, Any] | None:
+    """The carried grant that lets its holder leave this application for movement.
+
+    Freedom of Movement: "the target can spend 5 feet of movement to
+    automatically escape from nonmagical restraints ... a creature imposing the
+    Grappled condition".  The grant names the conditions it covers; the
+    application decides whether it is nonmagical -- one stamped with
+    ``source_spell_ref`` came from a spell and is not covered.  Returns
+    ``{"condition": <granting state>, "movement_ft": n}`` or ``None``.
+    """
+
+    if isinstance(instance, Mapping) and str(instance.get("source_spell_ref") or ""):
+        return None
+    for code in conditions:
+        declared = (registry.get(str(code)) or {}).get("auto_escape")
+        if not isinstance(declared, Mapping):
+            continue
+        codes = declared.get("conditions")
+        if not isinstance(codes, list) or condition_id not in codes:
+            continue
+        movement = declared.get("movement_ft")
+        if isinstance(movement, bool) or not isinstance(movement, int) or movement <= 0:
+            continue
+        return {"condition": str(code), "movement_ft": movement}
+    return None
 
 
 def stand_up_declaration(

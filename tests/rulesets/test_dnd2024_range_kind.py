@@ -28,10 +28,10 @@ from src.rulesets.dnd2024.combat.spell_shapes import SPELL_MODE_SHAPES
 from src.rulesets.dnd2024.spells import metamagic
 
 SHIPPED_TOUCH = frozenset({
-    "barkskin", "chill_touch", "cure_wounds", "fly", "greater_invisibility",
-    "heroism", "inflict_wounds", "invisibility", "longstrider", "mage_armor",
-    "protection_from_energy", "protection_from_poison", "revivify",
-    "shocking_grasp", "stoneskin",
+    "barkskin", "chill_touch", "cure_wounds", "fly", "freedom_of_movement",
+    "greater_invisibility", "heroism", "inflict_wounds", "invisibility",
+    "longstrider", "mage_armor", "protection_from_energy",
+    "protection_from_poison", "revivify", "shocking_grasp", "stoneskin",
 })
 
 
@@ -77,8 +77,8 @@ def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     # S0-SP fill lands Animal Friendship, 82 with insect_plague, 83 with sleet_storm,
     # 84 with cloudkill, 87 with entangle / web / black_tentacles, 88 with
     # spirit_guardians, 89 with S0-MV S1 speed vocabulary (fly), 91 with
-    # S0-MV S2 haste / slow).
-    assert len(effects) == 91
+    # S0-MV S2 haste / slow, 92 with S0-MV S1 tail (freedom_of_movement).
+    assert len(effects) == 92
     assert {effect["range_kind"] for effect in effects.values()} <= SPELL_RANGE_KINDS
     touches = frozenset(
         name for name, effect in effects.items()

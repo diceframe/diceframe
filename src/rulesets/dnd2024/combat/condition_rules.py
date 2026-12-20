@@ -111,6 +111,52 @@ def validate_condition_speed(entry: dict[str, Any], condition_id: str) -> None:
         raise CombatCatalogError(
             f"combat condition armor class bonus is invalid: {condition_id}"
         )
+    immune = entry.get("speed_reduction_immune")
+    if immune is not None and not isinstance(immune, bool):
+        raise CombatCatalogError(
+            f"combat condition speed_reduction_immune is invalid: {condition_id}"
+        )
+
+
+def validate_condition_auto_escape(entry: dict[str, Any], condition_id: str) -> None:
+    """The movement price a carried state offers to end listed conditions.
+
+    Freedom of Movement: "the target can spend 5 feet of movement to
+    automatically escape from nonmagical restraints ... or a creature imposing
+    the Grappled condition on it".  The declaration lives on the *granting*
+    state and names the conditions it may end.  Whether one application is
+    nonmagical is a fact about that application (an instance stamped with
+    ``source_spell_ref`` came from a spell), so it is decided at the table, not
+    here.
+    """
+
+    declared = entry.get("auto_escape")
+    if declared is None:
+        return
+    if (
+        not isinstance(declared, dict)
+        or set(declared) != {"movement_ft", "conditions"}
+    ):
+        raise CombatCatalogError(
+            f"combat condition auto_escape is invalid: {condition_id}"
+        )
+    movement = declared.get("movement_ft")
+    if (
+        isinstance(movement, bool) or not isinstance(movement, int)
+        or not 1 <= movement <= 600
+    ):
+        raise CombatCatalogError(
+            f"combat condition auto_escape movement_ft is invalid: {condition_id}"
+        )
+    codes = declared.get("conditions")
+    if (
+        not isinstance(codes, list) or not codes
+        or any(not isinstance(code, str) or not code for code in codes)
+        or len(set(codes)) != len(codes)
+    ):
+        raise CombatCatalogError(
+            f"combat condition auto_escape conditions are invalid: {condition_id}"
+        )
 
 
 def validate_condition_check_modes(entry: dict[str, Any], condition_id: str) -> None:
@@ -293,6 +339,14 @@ def validate_suppression_targets(conditions: dict[str, Any]) -> None:
                 if code not in conditions:
                     raise CombatCatalogError(
                         f"combat condition {verb} an unknown condition: "
+                        f"{condition_id} -> {code}"
+                    )
+        auto_escape = entry.get("auto_escape")
+        if isinstance(auto_escape, dict):
+            for code in auto_escape.get("conditions") or ():
+                if code not in conditions:
+                    raise CombatCatalogError(
+                        "combat condition auto_escape names an unknown condition: "
                         f"{condition_id} -> {code}"
                     )
 
