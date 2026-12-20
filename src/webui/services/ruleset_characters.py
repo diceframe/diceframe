@@ -600,10 +600,10 @@ GM_ABILITY_KEYS = frozenset({"str", "dex", "con", "int", "wis", "cha"})
 
 def _parse_int_bound(raw: Any, field: str, lo: int, hi: int) -> int:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"{field} must be a number")
+        raise RulesetCharacterOperationError("invalid_gm_adjustment", f"{field} must be a number")
     val = int(raw)
     if val < lo or val > hi:
-        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"{field} out of range ({lo}..{hi})")
+        raise RulesetCharacterOperationError("invalid_gm_adjustment", f"{field} out of range ({lo}..{hi})")
     return val
 
 
@@ -613,10 +613,10 @@ def _apply_gm_adjustment(
     patch: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not isinstance(patch, dict) or not patch:
-        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", "Adjustment payload is empty")
+        raise RulesetCharacterOperationError("invalid_gm_adjustment", "Adjustment payload is empty")
     unknown = sorted(set(patch) - GM_ADJUST_FIELDS)
     if unknown:
-        raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"Unsupported adjustment fields: {', '.join(unknown)}")
+        raise RulesetCharacterOperationError("invalid_gm_adjustment", f"Unsupported adjustment fields: {', '.join(unknown)}")
     canonical = current.get("ruleset_character")
     if not isinstance(canonical, dict):
         raise RulesetCharacterOperationError(
@@ -668,7 +668,7 @@ def _apply_gm_adjustment(
     if "abilities" in patch:
         raw_ab = patch["abilities"]
         if not isinstance(raw_ab, dict):
-            raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", "abilities must be an object")
+            raise RulesetCharacterOperationError("invalid_gm_adjustment", "abilities must be an object")
         abilities = canonical.setdefault("abilities", {})
         if not isinstance(abilities, dict):
             abilities = {}
@@ -680,7 +680,7 @@ def _apply_gm_adjustment(
         for raw_k, raw_v in raw_ab.items():
             key = str(raw_k).strip().lower()
             if key not in GM_ABILITY_KEYS:
-                raise RulesetCharacterOperationError("INVALID_GM_ADJUSTMENT", f"Unsupported ability: {raw_k}")
+                raise RulesetCharacterOperationError("invalid_gm_adjustment", f"Unsupported ability: {raw_k}")
             score = _parse_int_bound(raw_v, f"abilities.{key}", 1, 30)
             abilities[key] = score
             changed_abilities[key] = score
@@ -755,7 +755,7 @@ async def gm_adjust_live_character(
 ) -> dict[str, Any]:
     """Allow the table GM to apply audited mechanical adjustments to a ruleset-authoritative character."""
     if not gm_authority:
-        return _failure("GM_AUTHORITY_REQUIRED", t("webui.routes.game_character_routes.forbidden_edit_character"))
+        return _failure("gm_only", t("webui.routes.game_character_routes.forbidden_edit_character"))
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if instance is None or user_id not in instance.players:
         return _failure("CHARACTER_NOT_FOUND", t("webui.services.ruleset_characters.card_missing", card_id=user_id))

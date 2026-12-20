@@ -97,7 +97,7 @@ def test_gm_adjust_rejects_non_gm() -> None:
         )
     )
     assert res["ok"] is False
-    assert res["error_code"] == "GM_AUTHORITY_REQUIRED"
+    assert res["error_code"] == "gm_only"
     assert not saved
 
 
@@ -140,7 +140,7 @@ def test_gm_adjust_rejects_unknown_fields_and_out_of_bounds() -> None:
         )
     )
     assert res_unknown["ok"] is False
-    assert res_unknown["error_code"] == "INVALID_GM_ADJUSTMENT"
+    assert res_unknown["error_code"] == "invalid_gm_adjustment"
 
     res_oob = asyncio.run(
         ruleset_characters.gm_adjust_live_character(
@@ -148,5 +148,5 @@ def test_gm_adjust_rejects_unknown_fields_and_out_of_bounds() -> None:
         )
     )
     assert res_oob["ok"] is False
-    assert res_oob["error_code"] == "INVALID_GM_ADJUSTMENT"
+    assert res_oob["error_code"] == "invalid_gm_adjustment"
     assert not saved

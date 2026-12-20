@@ -115,7 +115,7 @@ async def api_ruleset_character_gm_adjust(request: web.Request) -> web.Response:
     gm_authority = _has_sheet_authority(request, inst)
     if not gm_authority:
         return web.json_response(
-            error_payload("webui.routes.game_character_routes.forbidden_edit_character", code="GM_AUTHORITY_REQUIRED"), status=403
+            error_payload("webui.routes.game_character_routes.forbidden_edit_character", code="gm_only"), status=403
         )
     body = await request.json()
     result = await api.gm_adjust_ruleset_character(
@@ -125,7 +125,7 @@ async def api_ruleset_character_gm_adjust(request: web.Request) -> web.Response:
         await _broadcast_ruleset_change(request, gk, inst)
         return web.json_response(result)
     code = str(result.get("error_code") or "")
-    status = 403 if code == "GM_AUTHORITY_REQUIRED" else 409 if code == "REWRITE_IN_PROGRESS" else 404 if code == "CHARACTER_NOT_FOUND" else 422
+    status = 403 if code == "gm_only" else 409 if code == "REWRITE_IN_PROGRESS" else 404 if code == "CHARACTER_NOT_FOUND" else 422
     return web.json_response(result, status=status)
 
 
