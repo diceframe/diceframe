@@ -72,7 +72,7 @@ class HostCredentials:
             self.save_config()
             self.delete_access_token_file()
             self.logger.warning(
-                "访问密码已通过 data/reset_access_password.txt 重置，重置文件已删除。"
+                "Access password reset via data/reset_access_password.txt; reset file removed."
             )
         elif not is_valid_access_password(stored_password):
             if stored_password:
@@ -106,12 +106,11 @@ class HostCredentials:
                 )
             if password_file_value:
                 self.logger.info(
-                    "已加载访问密码；首次启动密码仍可在 data/access_token.txt 查看。"
+                    "Access password loaded; initial password is still readable in data/access_token.txt."
                 )
             else:
                 self.logger.info(
-                    "已加载访问密码安全凭证；忘记密码请使用 "
-                    "data/reset_access_password.txt 重置。"
+                    "Access password credentials loaded; to reset if forgotten, create data/reset_access_password.txt and restart."
                 )
 
     def write_access_token_file(self, password: str) -> None:

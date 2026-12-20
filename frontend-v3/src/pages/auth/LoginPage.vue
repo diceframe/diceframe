@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { Eye, EyeOff, Moon, Sun } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import AccessPasswordHelp from './AccessPasswordHelp.vue'
+import FirstRunSetupForm from './FirstRunSetupForm.vue'
 import { loginDoorCopy, type LoginDoorScene } from './loginDoorCopy'
+import { configApi } from '@/api/endpoints'
 import {
   api,
   backendUrlFromShareLink,
@@ -98,6 +100,9 @@ const showPassword = ref(false)
 const busy = ref(false)
 const error = ref('')
 const showForgotHint = ref(false)
+const firstRunEligible = ref(false)
+const useStandardLogin = ref(false)
+const inFirstRunMode = computed(() => firstRunEligible.value && !useStandardLogin.value)
 
 const standalone = isStandaloneFrontend()
 const serverUrl = ref(currentBackendUrl())
@@ -145,6 +150,20 @@ async function connectServer() {
   } finally {
     serverBusy.value = false
   }
+}
+
+async function checkFirstRunEligible() {
+  try {
+    const res = await configApi.firstRunStatus()
+    firstRunEligible.value = Boolean(res?.eligible)
+  } catch {
+    firstRunEligible.value = false
+  }
+}
+
+async function onFirstRunCompleted() {
+  firstRunEligible.value = false
+  await navigateAfterLogin()
 }
 
 async function onSubmit() {
@@ -208,6 +227,7 @@ onMounted(async () => {
     if (serverUrl.value) await connectServer()
   }
   await claimPairingFromQuery()
+  if (!standalone || serverConnected.value) await checkFirstRunEligible()
 })
 </script>
 
@@ -286,10 +306,10 @@ onMounted(async () => {
 
           <header class="mb-7 text-left">
             <h1 class="text-[24px] font-semibold tracking-tight leading-snug text-[var(--text-primary)]">
-              {{ doorCopy.welcomeTitle }}
+              {{ inFirstRunMode ? t('firstRunSetupTitle') : doorCopy.welcomeTitle }}
             </h1>
             <p class="mt-2 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
-              {{ t('loginHelp') }}
+              {{ inFirstRunMode ? t('firstRunSetupDesc') : t('loginHelp') }}
             </p>
           </header>
 
@@ -318,8 +338,17 @@ onMounted(async () => {
             <p v-if="serverError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">{{ serverError }}</p>
           </div>
 
+          <!-- Local First-Run Setup Form -->
+          <FirstRunSetupForm
+            v-if="inFirstRunMode && (!standalone || (serverConnected && serverNeedsPassword))"
+            :mode="mode"
+            :disabled="serverBusy"
+            @completed="onFirstRunCompleted"
+            @switch-login="useStandardLogin = true; error = ''"
+          />
+
           <!-- Access Password Form -->
-          <form v-if="!standalone || (serverConnected && serverNeedsPassword)" class="space-y-3.5" @submit.prevent="onSubmit">
+          <form v-else-if="!standalone || (serverConnected && serverNeedsPassword)" class="space-y-3.5" @submit.prevent="onSubmit">
             <label class="block space-y-2 text-xs font-medium text-[var(--text-secondary)]">
               <span>{{ t('accessPassword') }}</span>
               <div class="relative">
@@ -353,6 +382,16 @@ onMounted(async () => {
               {{ busy ? t('validating') : t('enter') }}
             </button>
           </form>
+
+          <div v-if="firstRunEligible && !inFirstRunMode" class="mt-3 text-center">
+            <button
+              type="button"
+              class="text-xs text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer"
+              @click="useStandardLogin = false; error = ''"
+            >
+              {{ t('firstRunSwitchToSetup') }}
+            </button>
+          </div>
 
           <p v-if="error" class="mt-3 rounded-lg bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] px-3 py-2 text-xs text-[var(--danger)]">
             {{ error }}

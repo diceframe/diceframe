@@ -40,13 +40,22 @@ export const configApi = {
     setAccessToken(password)
     return res
   },
+  firstRunStatus: () => api<{ eligible?: boolean }>('/auth/first-run-status'),
+  completeFirstRunSetup: (password: string) =>
+    api<{ ok?: boolean; error?: string; error_code?: string }>('/auth/first-run-setup', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
   loginHistory: () => api<{ entries: Array<{ at: string; ip: string; success: boolean }> }>('/login-history'),
   botToken: (action: 'reveal' | 'regenerate') =>
     api<{ token: string }>('/config/bot-token', { method: 'POST', body: JSON.stringify({ action }) }),
   clearProxy: () => api<{ ok?: boolean }>('/config', { method: 'POST', body: JSON.stringify({ proxy_enabled: false, proxy_url: '' }) }),
   embeddingModels: () => api<{ models?: Array<Record<string, unknown>> }>('/embedding/models'),
-  installEmbedding: (modelId: string) =>
-    api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}/install`, { method: 'POST', body: '{}' }),
+  installEmbedding: (modelId: string, customSourceUrl?: string) =>
+    api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}/install`, {
+      method: 'POST',
+      body: JSON.stringify(customSourceUrl?.trim() ? { custom_source_url: customSourceUrl.trim() } : {}),
+    }),
   activateEmbedding: (modelId: string) =>
     api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}/activate`, { method: 'POST', body: '{}' }),
   uninstallEmbedding: (modelId: string, expectedRevision?: number) =>
@@ -81,7 +90,11 @@ export const configApi = {
     runtime?: Record<string, unknown>
   }>('/tts/local/status'),
   ttsLocalInstallRuntime: () => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/runtime/install', { method: 'POST', body: '{}' }),
-  ttsLocalInstallModel: () => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/install', { method: 'POST', body: '{}' }),
+  ttsLocalInstallModel: (customSourceUrl?: string) =>
+    api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/install', {
+      method: 'POST',
+      body: JSON.stringify(customSourceUrl?.trim() ? { custom_source_url: customSourceUrl.trim() } : {}),
+    }),
   ttsLocalInstallArchive: (form: FormData) => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/install-archive', { method: 'POST', body: form }),
   ttsLocalUninstallModel: () => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/model', { method: 'DELETE' }),
   optimizeImagePrompt: (payload: { field: string; text: string; language?: string }) =>

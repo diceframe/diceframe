@@ -13,7 +13,7 @@ from src.localization.messages import t
 # 首跑引导路径不做版本闸门：协议与遥测同意、登录本身不写对局数据，且首次
 # 启动时应用可能比 launcher 的版本提交先就绪，把它们挡住只会让新用户卡在
 # 「同意用户协议」这一步。
-_ADMISSION_EXEMPT_PATHS = {"/api/login", "/api/hub/preferences"}
+_ADMISSION_EXEMPT_PATHS = {"/api/login", "/api/auth/first-run-status", "/api/auth/first-run-setup", "/api/hub/preferences"}
 
 
 @web.middleware

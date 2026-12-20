@@ -397,11 +397,11 @@ async def _align_internal_api(started: list) -> None:
 
 if __name__ == "__main__":
     runtime_log_path = configure_runtime_logging(CONFIG_FILE.parent)
-    logger.info("运行日志写入 %s（保留 %s 天）", runtime_log_path, RETENTION_DAYS)
+    logger.info("Runtime log file: %s (retention: %s days)", runtime_log_path, RETENTION_DAYS)
     if TRANSPORT.degraded_error:
         logger.critical("%s", TRANSPORT.degraded_error)
     if not is_llm_config_ready(STATE):
-        print("请在 WebUI 的 AI 服务商与模型配置中设置主模型。")
+        print("Configure a primary AI model in WebUI Settings -> AI Providers & Models.")
     runtime_loop = asyncio.new_event_loop()
     install_runtime_exception_handler(runtime_loop)
     serve_task = runtime_loop.create_task(_serve(runtime_loop))
