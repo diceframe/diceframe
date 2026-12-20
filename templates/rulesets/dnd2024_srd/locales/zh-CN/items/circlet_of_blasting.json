@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "circlet_of_blasting"
+  },
+  "fields": {
+    "name": "爆破头环",
+    "description": "爆破头环：佩戴时，可以用它施放灼热射线（法术攻击加值 +5，以 2 环施放）；使用后需等到下个黎明才能再次使用。"
+  }
+}

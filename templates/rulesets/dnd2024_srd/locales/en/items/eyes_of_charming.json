@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "eyes_of_charming"
+  },
+  "fields": {
+    "name": "Eyes of Charming",
+    "description": "Eyes of Charming: requires attunement and has 3 charges (regains all expended charges at dawn); while wearing the lenses, you can cast Charm Person (save DC 13), expending 1, 2, or 3 charges for a level 1, 2, or 3 casting."
+  }
+}

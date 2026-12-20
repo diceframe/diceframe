@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "circlet_of_blasting"
+  },
+  "fields": {
+    "name": "Circlet of Blasting",
+    "description": "Circlet of Blasting: while wearing it, you can cast Scorching Ray with it (+5 spell attack, cast at level 2). Once used, it can't be used again until the next dawn."
+  }
+}

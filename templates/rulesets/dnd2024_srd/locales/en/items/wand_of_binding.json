@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_binding"
+  },
+  "fields": {
+    "name": "Wand of Binding",
+    "description": "Wand of Binding: requires attunement by a Spellcaster and has 7 charges (regains 1d6+1 at dawn); while holding it, you can cast Hold Person (2 charges) or Hold Monster (5 charges) (save DC 17). If you expend the last charge, roll 1d20: on a 1 the wand crumbles to ashes and is destroyed."
+  }
+}

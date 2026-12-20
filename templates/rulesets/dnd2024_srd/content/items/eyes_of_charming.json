@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "eyes_of_charming",
+  "source_ref": "dmg-2024:treasure:eyes-of-charming",
+  "srd_scope": "srd-5.2.1:p221:magic-item:75",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true,
+  "charges": { "max": 3 },
+  "recharge": { "on": "dawn", "amount": 3 },
+  "activation": {
+    "cost": "action",
+    "spells": [
+      { "spell": "charm_person", "charge_cost": 1, "slot_level": 1 },
+      { "spell": "charm_person", "charge_cost": 2, "slot_level": 2 },
+      { "spell": "charm_person", "charge_cost": 3, "slot_level": 3 }
+    ],
+    "cast_fixed": { "save_dc": 13 }
+  }
+}
