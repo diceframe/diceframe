@@ -160,10 +160,10 @@ class ManualRollService:
         if check is not None and check.get("passive") is True:
             # A passive check rolls nothing: 10 + modifier is compared with the
             # DC right here, so the request is already settled when created.
-            settled = await self._settle_passive(inst, check, targets, uid, comparison)
-            if "error" in settled:
-                return settled["error"]
-            req["results"] = settled["results"]
+            results, err = await self._settle_passive(inst, check, targets, uid, comparison)
+            if err is not None:
+                return err
+            req["results"] = results
             req["status"] = "resolved"
         checks.add_manual_roll_request(inst, req); session_stats.touch(inst); await self.d.save_instance(inst)
         return {"ok":True,"request":req}
@@ -171,20 +171,20 @@ class ManualRollService:
     async def _settle_passive(self, inst, check, targets, uid, comparison):
         resolve_check = self.d.resolve_check
         if resolve_check is None:
-            return {"error": error_payload("webui.services.manual_rolls.checks_unsupported", code="manual_roll_checks_unsupported")}
+            return None, error_payload("webui.services.manual_rolls.checks_unsupported", code="manual_roll_checks_unsupported")
         results = {}
         for target_uid in targets:
             resolved = resolve_check(inst, target_uid, check)
             resolved = await resolved if inspect.isawaitable(resolved) else resolved
             if not isinstance(resolved, dict) or "total" not in resolved:
-                return {"error": error_payload("webui.services.manual_rolls.result_invalid", code="manual_roll_result_invalid")}
+                return None, error_payload("webui.services.manual_rolls.result_invalid", code="manual_roll_result_invalid")
             value = {**resolved, "rolled_by": uid, "rolled_at": _now()}
             value["target"] = int(check["dc"])
             value["comparison"] = str(comparison or "at_least")
             value["verdict"] = "success" if value.get("success") else "failure"
             value.setdefault("formula", "d20")
             results[target_uid] = value
-        return {"results": results}
+        return results, None
     async def resolve(self,key,uid,rid,body):
         inst=self._inst(key)
         if not inst: return error_payload("webui.services.manual_rolls.game_not_found", code="game_not_found")
