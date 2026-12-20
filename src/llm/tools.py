@@ -399,6 +399,62 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                         "required": ["player", "type", "target"],
                     },
                 },
+                # 结构化道具/资源变更提议（可选）：与 checks 独立，由服务端校验真实现有背包与资源上下限。
+                # 不支持工具调用的模型仍走原有 protocol.py 文本标签兜底。
+                "state_mutations": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "description": (
+                        "Optional and independent of checks. Propose concrete non-purchase inventory consumption, "
+                        "loot pickup, or bounded freeform resource adjustments explicitly triggered by this round's "
+                        "player actions. The server validates real inventory counts and bounds before narration "
+                        "(blocking nonexistent items). NEVER use inventory_add for purchased goods (use economy_actions). "
+                        "Omit when no concrete item or resource change occurs."
+                    ),
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "player": {
+                                "type": "string",
+                                "description": "Exact player id or character name from the supplied roster.",
+                            },
+                            "kind": {
+                                "type": "string",
+                                "enum": ["inventory_consume", "inventory_add", "resource_delta"],
+                                "description": "Type of server-validated character state mutation.",
+                            },
+                            "item": {
+                                "type": "string",
+                                "maxLength": 120,
+                                "description": "Exact item name for inventory_consume or inventory_add.",
+                            },
+                            "quantity": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 20,
+                                "description": "Item quantity for inventory operations (default 1).",
+                            },
+                            "resource": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "description": "Canonical resource key (e.g. hp, mp, san, luck) for resource_delta.",
+                            },
+                            "delta": {
+                                "type": "integer",
+                                "minimum": -200,
+                                "maximum": 200,
+                                "description": "Signed resource change for resource_delta (clamped server-side).",
+                            },
+                            "reason": {
+                                "type": "string",
+                                "maxLength": 160,
+                                "description": "Short private reason for this state change.",
+                            },
+                        },
+                        "required": ["player", "kind"],
+                    },
+                },
             },
             "required": ["checks"],
         },
@@ -415,6 +471,7 @@ def build_dice_checks_tool(
     include_companions: bool = True,
     include_idea_roll: bool = True,
     include_difficulty_levels: bool = True,
+    include_state_mutations: bool = True,
     economy_only: bool = False,
 ) -> dict[str, Any]:
     """Return a minimally sufficient copy of ``DICE_CHECKS_TOOL`` for this turn.
@@ -447,6 +504,8 @@ def build_dice_checks_tool(
         props.pop("world_requirements", None)
     if not include_world_time:
         props.pop("world_time_advance", None)
+    if not include_state_mutations:
+        props.pop("state_mutations", None)
 
     check_props = props["checks"]["items"]["properties"]
     if not include_companions:

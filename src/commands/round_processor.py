@@ -87,6 +87,7 @@ from src.engine.game_instance import GameInstance, GameState, _snapshot_players
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import adventure_runtime_state, checks, progression_state, round_safety, ruleset_runtime, session_stats
 from src.engine.language import localized_text
+from src.engine.state_mutation_legality import format_state_mutations_block
 from src.engine.world_state import WorldStateError
 from src.llm.world_prompt import (
     format_world_events_block,
@@ -753,6 +754,13 @@ class RoundProcessor:
         # GM 视角包含 gm 私有事实（并标注玩家不可见）。
         world_state_text = format_world_state_block(instance, viewer_is_gm=True)
         world_legality_text = format_world_legality_block(instance)
+        state_mutations_text = format_state_mutations_block(instance)
+        if state_mutations_text:
+            world_legality_text = (
+                f"{world_legality_text}\n\n{state_mutations_text}"
+                if world_legality_text
+                else state_mutations_text
+            )
         world_events_text = format_world_events_block(instance)
 
         gm_prompt = self._prompt.compose_gm_prompt(instance, rule_appendix, world_data=world_data)
