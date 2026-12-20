@@ -6,6 +6,7 @@
     "id": "quarterstaff"
   },
   "fields": {
-    "name": "Quarterstaff"
+    "name": "Quarterstaff",
+    "description": "Quarterstaff: a simple melee weapon dealing 1d6 bludgeoning damage, or 1d8 when wielded with two hands."
   }
 }

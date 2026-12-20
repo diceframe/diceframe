@@ -6,6 +6,7 @@
     "id": "robe"
   },
   "fields": {
-    "name": "长袍"
+    "name": "长袍",
+    "description": "长袍：宽松的布制外衣，常见于学者与施法者。"
   }
 }

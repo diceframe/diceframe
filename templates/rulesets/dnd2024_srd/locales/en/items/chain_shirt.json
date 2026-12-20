@@ -6,6 +6,7 @@
     "id": "chain_shirt"
   },
   "fields": {
-    "name": "Chain Shirt"
+    "name": "Chain Shirt",
+    "description": "Chain Shirt: medium armor with AC 13 plus your Dexterity modifier (maximum +2)."
   }
 }

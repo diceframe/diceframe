@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "disguise_kit"
+  },
+  "fields": {
+    "name": "Disguise Kit",
+    "description": "Disguise Kit: cosmetics and props for changing your appearance."
+  }
+}

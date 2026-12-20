@@ -9,8 +9,26 @@ from typing import Any
 
 from src.llm.context_builder import build_player_safe_context
 from src.llm.failure import safe_failure_reason
+from src.llm.parser import _repair_json
 from src.llm.seat_policy import SeatRuntime
 from src.rulesets.contracts import HostedIntentChoiceRuntime
+
+
+def _choice_id_from_text(raw: str) -> str | None:
+    """Read a bare choice object; narration, fences and extra fields are rejected."""
+    text = raw.strip()
+    if not (0 < len(text) <= 256) or text[0] != "{" or text[-1] != "}":
+        return None
+    try:
+        value = json.loads(text)
+    except ValueError:
+        try:
+            value = json.loads(_repair_json(text))
+        except ValueError:
+            return None
+    if isinstance(value, dict) and set(value) == {"choice_id"} and isinstance(value["choice_id"], str):
+        return value["choice_id"]
+    return None
 
 
 class HostedCombatChooser:
@@ -62,14 +80,12 @@ class HostedCombatChooser:
                     response = await asyncio.wait_for(generation.client.call(
                         system, context, max_tokens=96, temperature=0.3,
                     ), timeout=min(20, remaining))
-                    raw = str(response.narration or "")
-                    if len(raw) <= 256:
-                        value = json.loads(raw)
-                        if isinstance(value, dict) and set(value) == {"choice_id"}:
-                            index = next((i for i, row in enumerate(choices) if row["choice_id"] == value["choice_id"]), None)
-                            if index is not None:
-                                selected = candidates[index]
-                                outcome = {"status": "added", "reason": ""}
+                    raw = str(getattr(response, "content", None) or getattr(response, "narration", None) or "")
+                    choice_id = _choice_id_from_text(raw)
+                    index = next((i for i, row in enumerate(choices) if row["choice_id"] == choice_id), None)
+                    if choice_id is not None and index is not None:
+                        selected = candidates[index]
+                        outcome = {"status": "added", "reason": ""}
                 except (ValueError, TypeError, AttributeError):
                     pass  # Malformed model output selects the validated rules fallback.
                 except Exception as exc:

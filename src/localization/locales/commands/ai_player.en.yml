@@ -1,0 +1,8 @@
+# Placeholder action text for an unconscious AI-hosted seat (src/commands/ai_player.py).
+# Exploration-cast system prompt lines and committed action text (src/commands/ai_player.py).
+"en":
+  unconscious_action: "(Unconscious and unable to act.)"
+  exploration_choices_heading: "## Optional server-validated spellcasting"
+  exploration_choices_rules: |-
+    If this character casts one of the spells below this round, output only a JSON object such as {"choice_id":"e0"} and no other text; the server consumes the slot and settles the effect. Otherwise ignore this section and answer with the action text only as instructed above.
+  exploration_cast_action: "I cast %{spell} on %{target}."

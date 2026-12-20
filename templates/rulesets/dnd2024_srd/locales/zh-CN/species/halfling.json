@@ -7,6 +7,18 @@
   },
   "fields": {
     "name": "半身人",
-    "summary": "勇敢而幸运，能穿过大型生物的空间，并善于借助他人隐藏。"
+    "summary": "勇敢而幸运，能穿过大型生物的空间，并善于借助他人隐藏。",
+    "labels": {
+      "brave": "勇气",
+      "halfling_nimbleness": "半身人灵巧",
+      "luck": "幸运",
+      "naturally_stealthy": "天生善匿"
+    },
+    "descriptions": {
+      "brave": "你在为避免或结束恐慌状态而进行的豁免检定上具有优势。",
+      "halfling_nimbleness": "你可以穿越任何体型比你大的生物所在空间，但不能在其空间内停下。",
+      "luck": "当你在 D20 检定的 d20 上掷出 1 时，你可以重掷该骰，且必须使用新的结果。",
+      "naturally_stealthy": "即使你仅被体型至少比你大一级的生物遮蔽，你也可以执行躲藏动作。"
+    }
   }
 }

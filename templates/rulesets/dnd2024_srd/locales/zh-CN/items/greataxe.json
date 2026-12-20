@@ -6,6 +6,7 @@
     "id": "greataxe"
   },
   "fields": {
-    "name": "巨斧"
+    "name": "巨斧",
+    "description": "巨斧：军用近战武器，伤害 1d12 挥砍；需双手使用，具有重型属性。"
   }
 }

@@ -87,15 +87,19 @@ templates/rulesets/<directory_id>/
 ```text
 name
 description
+descriptions
 summary
+summaries
 hint
 recommendation_reason
 tutorial
 labels
 text
+guided_choice
+persona_suggestions
 ```
 
-Locale 不能覆盖数值、效果、选择、前置条件、动作资源或任何 mechanics。加载顺序为 canonical core -> default locale -> requested locale。如请求 locale 不受支持，回退到 default locale。
+Locale 不能覆盖数值、效果、选择、前置条件、动作资源或任何 mechanics。映射类展示字段（`descriptions`、`summaries`、`labels`、`guided_choice`、`persona_suggestions`）必须整体覆盖：装载器对字段值做整键替换，不给增量合并。加载顺序为 canonical core -> default locale（zh-CN）-> requested locale：因为默认语言先应用，`locales/en` 必须显式覆盖 `zh-CN` 拥有的全部展示字段（同键集合、值为英文），否则英文界面会继承中文文本。如请求 locale 不受支持，回退到 default locale。
 
 ## Effect DSL
 

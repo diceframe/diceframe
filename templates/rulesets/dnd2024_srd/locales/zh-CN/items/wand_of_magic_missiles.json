@@ -6,6 +6,7 @@
     "id": "wand_of_magic_missiles"
   },
   "fields": {
-    "name": "魔法飞弹魔杖"
+    "name": "魔法飞弹魔杖",
+    "description": "魔法飞弹魔杖：拥有 7 点充能（黎明恢复 1d6+1），可以动作消耗 1 点充能施放魔法飞弹。"
   }
 }

@@ -6,6 +6,7 @@
     "id": "potion_of_healing"
   },
   "fields": {
-    "name": "Potion of Healing"
+    "name": "Potion of Healing",
+    "description": "Potion of Healing: use as a Bonus Action on an ally to restore 2d4+2 Hit Points; consumed on use."
   }
 }

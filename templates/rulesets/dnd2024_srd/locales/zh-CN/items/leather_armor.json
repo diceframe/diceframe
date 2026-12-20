@@ -6,6 +6,7 @@
     "id": "leather_armor"
   },
   "fields": {
-    "name": "皮甲"
+    "name": "皮甲",
+    "description": "皮甲：轻型护甲，AC 11 + 敏捷调整值。"
   }
 }

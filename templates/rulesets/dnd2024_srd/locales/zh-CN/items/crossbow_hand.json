@@ -6,6 +6,7 @@
     "id": "crossbow_hand"
   },
   "fields": {
-    "name": "手弩"
+    "name": "手弩",
+    "description": "手弩：军用远程武器，射程 30/120 尺，伤害 1d6 穿刺；具有轻型与装填属性，使用弩矢。"
   }
 }

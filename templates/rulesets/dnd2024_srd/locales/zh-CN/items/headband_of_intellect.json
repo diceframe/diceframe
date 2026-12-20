@@ -6,6 +6,7 @@
     "id": "headband_of_intellect"
   },
   "fields": {
-    "name": "智力头带"
+    "name": "智力头带",
+    "description": "智力头带：佩戴时智力值变为 19（若原本已不低于 19 则无效）；需同调。"
   }
 }

@@ -125,6 +125,33 @@ export interface CharacterSheet {
   class_features?: CharacterClassFeature[]
   /** Ruleset-projected class resources (current / maximum), server authority. */
   class_resources?: CharacterClassResource[]
+  /**
+   * Ruleset-projected permanent corrections (studied manuals/tomes): each row
+   * keeps the item it came from and the before/after it produced. The ability
+   * numbers themselves live in the canonical sheet, not here.
+   */
+  permanent_modifiers?: CharacterPermanentModifier[]
+  [key: string]: unknown
+}
+
+export interface CharacterPermanentModifierEffect {
+  op: string
+  ability: string
+  ability_name: string
+  bonus: number
+  maximum: number
+  before?: number
+  after?: number
+  [key: string]: unknown
+}
+
+export interface CharacterPermanentModifier {
+  id: string
+  kind: string
+  source_ref: string
+  name: string
+  effects: CharacterPermanentModifierEffect[]
+  applied_revision?: number
   [key: string]: unknown
 }
 

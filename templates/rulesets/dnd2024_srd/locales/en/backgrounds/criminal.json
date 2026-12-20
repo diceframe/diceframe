@@ -7,6 +7,29 @@
   },
   "fields": {
     "name": "Criminal",
-    "summary": "You know covert work and the underworld, with training in Sleight of Hand and Stealth."
+    "summary": "You know covert work and the underworld, with training in Sleight of Hand and Stealth.",
+    "persona_suggestions": {
+      "personality": [
+        "Looks for the exit before stepping through a door.",
+        "Keeps a little in reserve and a smile on the face.",
+        "Cannot leave an unlocked lockbox alone.",
+        "Instinctively wary of anyone who enforces rules."
+      ],
+      "ideals": [
+        "Coming back alive beats looking clever.",
+        "A promise is a promise, even from a thief.",
+        "No one should be held down by where they were born."
+      ],
+      "bonds": [
+        "My old partner, whose life I once saved, is somewhere in the city.",
+        "I promised to get my sister out of that alley.",
+        "The old locksmith who helped me is about to lose the shop."
+      ],
+      "flaws": [
+        "Finds it hard to trust a uniform.",
+        "Works out what anything valuable is worth before saying hello.",
+        "Takes desperate risks when cornered."
+      ]
+    }
   }
 }

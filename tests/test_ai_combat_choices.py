@@ -19,7 +19,8 @@ from tests.test_ai_player_combat import SequenceRng, _setup, _start, _set_turn, 
 from tests.test_ai_seat_settings import config
 
 
-def setup(*, choose="dodge", during=None, failure=None, save_failure=False, raw_output=None):
+def setup(*, choose="dodge", during=None, failure=None, save_failure=False, raw_output=None,
+          content_reply=False):
     runtime, engine, inst = _setup()
     inst.state = GameState.ACTIVE_ACTION
     adventure_runtime_state.replace_play_mode(inst, 'free')
@@ -47,7 +48,11 @@ def setup(*, choose="dodge", during=None, failure=None, save_failure=False, raw_
                 raise failure
             choices = json.loads(context.split("LEGAL_CHOICES\n", 1)[1])
             row = next((row for row in choices if row["type"] == choose), choices[0])
-            return SimpleNamespace(narration=raw_output if raw_output is not None else json.dumps({"choice_id": row["choice_id"]}))
+            text = raw_output if raw_output is not None else json.dumps({"choice_id": row["choice_id"]})
+            if content_reply:
+                # Real LLMResponse keeps raw text in content and leaves narration empty for bare JSON.
+                return SimpleNamespace(content=text, narration="")
+            return SimpleNamespace(narration=text)
 
         async def close(self):
             self.closed = True
@@ -92,6 +97,16 @@ async def test_model_can_choose_dodge_and_server_resolves_and_persists():
     assert saved
     assert inst.modules["ai_seats"]["outcomes"]["ai1"]["status"] == "added"
     assert deps.seat_runtime.project(inst)["seats"]["ai1"]["last_outcome"]["round"] == 1
+
+
+@pytest.mark.asyncio
+async def test_bare_json_in_response_content_selects_the_listed_choice():
+    _runtime, inst, deps, calls, _clients, _saved = setup(choose="dodge", content_reply=True)
+    result = await resume_authoritative_combat(deps, "game", "ai1")
+    assert result["ok"] and result["resumed"]
+    assert result["automatic_event_batches"][0]["intent_type"] == "dodge"
+    assert calls
+    assert inst.modules["ai_seats"]["outcomes"]["ai1"]["status"] == "added"
 
 
 @pytest.mark.asyncio

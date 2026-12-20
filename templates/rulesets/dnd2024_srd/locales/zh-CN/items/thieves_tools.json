@@ -6,6 +6,7 @@
     "id": "thieves_tools"
   },
   "fields": {
-    "name": "盗贼工具"
+    "name": "盗贼工具",
+    "description": "盗贼工具：用于撬锁、解除机关与行窃的精细工具。"
   }
 }

@@ -7,6 +7,18 @@
   },
   "fields": {
     "name": "Halfling",
-    "summary": "Brave and lucky, able to move through larger creatures' spaces and hide behind allies."
+    "summary": "Brave and lucky, able to move through larger creatures' spaces and hide behind allies.",
+    "labels": {
+      "brave": "Brave",
+      "halfling_nimbleness": "Halfling Nimbleness",
+      "luck": "Luck",
+      "naturally_stealthy": "Naturally Stealthy"
+    },
+    "descriptions": {
+      "brave": "You have Advantage on saves to avoid or end the Frightened condition.",
+      "halfling_nimbleness": "You can move through the space of any creature larger than you, but you can't stop there.",
+      "luck": "When you roll a 1 on the d20 of a D20 Test, you can reroll it and must use the new roll.",
+      "naturally_stealthy": "You can take the Hide action even when obscured only by a creature at least one size larger than you."
+    }
   }
 }

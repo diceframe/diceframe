@@ -1,0 +1,8 @@
+# 意識を失った AI 操作席の代替行動文言（src/commands/ai_player.py）。
+# AI 操作席の探索時呪文行使プロンプトと行動文言（src/commands/ai_player.py）。
+"ja":
+  unconscious_action: "（意識を失っており、行動できない。）"
+  exploration_choices_heading: "【サーバー検証済みの任意の呪文行使】"
+  exploration_choices_rules: |-
+    このキャラクターが今回のラウンドに下記の呪文のいずれかを唱える場合は、{"choice_id":"e0"} のような JSON オブジェクトだけを出力し、他の文字を付けないこと。消費と解決はサーバーが行う。唱えない場合は本節を無視し、上記の制約どおり行動テキストのみを出力すること。
+  exploration_cast_action: "%{target}に%{spell}を唱えた。"

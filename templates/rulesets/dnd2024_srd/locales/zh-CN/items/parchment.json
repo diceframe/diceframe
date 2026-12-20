@@ -6,6 +6,7 @@
     "id": "parchment"
   },
   "fields": {
-    "name": "羊皮纸"
+    "name": "羊皮纸",
+    "description": "羊皮纸：书写与记录用的纸页。"
   }
 }

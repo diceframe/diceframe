@@ -6,6 +6,7 @@
     "id": "travelers_clothes"
   },
   "fields": {
-    "name": "旅行者服装"
+    "name": "旅行者服装",
+    "description": "旅行者服装：结实耐磨的日常旅行衣物。"
   }
 }

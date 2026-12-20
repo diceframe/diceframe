@@ -6,6 +6,7 @@
     "id": "club"
   },
   "fields": {
-    "name": "短棒"
+    "name": "短棒",
+    "description": "短棒：简单近战武器，伤害 1d4 钝击；具有轻型属性。"
   }
 }

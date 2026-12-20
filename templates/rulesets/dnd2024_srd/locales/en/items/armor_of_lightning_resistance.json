@@ -6,6 +6,7 @@
     "id": "armor_of_lightning_resistance"
   },
   "fields": {
-    "name": "Armor of Lightning Resistance"
+    "name": "Armor of Lightning Resistance",
+    "description": "Armor of Lightning Resistance: an armor enchantment whose wearer has Resistance to lightning damage; requires attunement."
   }
 }

@@ -6,6 +6,7 @@
     "id": "sling"
   },
   "fields": {
-    "name": "Sling"
+    "name": "Sling",
+    "description": "Sling: a simple ranged weapon with a range of 30/120 feet, dealing 1d4 bludgeoning damage."
   }
 }

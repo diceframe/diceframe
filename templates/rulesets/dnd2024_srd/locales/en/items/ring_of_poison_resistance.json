@@ -6,6 +6,7 @@
     "id": "ring_of_poison_resistance"
   },
   "fields": {
-    "name": "Ring of Poison Resistance"
+    "name": "Ring of Poison Resistance",
+    "description": "Ring of Poison Resistance: while worn, grants Resistance to poison damage."
   }
 }

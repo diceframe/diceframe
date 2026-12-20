@@ -6,6 +6,7 @@
     "id": "explorer_pack"
   },
   "fields": {
-    "name": "探索套组"
+    "name": "探索套组",
+    "description": "探索套组：野外与遗迹探索常用的补给装备。"
   }
 }

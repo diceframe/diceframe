@@ -6,6 +6,7 @@
     "id": "armor_of_thunder_resistance"
   },
   "fields": {
-    "name": "雷鸣抗性护甲"
+    "name": "雷鸣抗性护甲",
+    "description": "雷鸣抗性护甲：为一件护甲附加抗性层，穿戴者获得雷鸣伤害抗性；需同调。"
   }
 }

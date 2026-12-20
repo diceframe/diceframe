@@ -6,6 +6,7 @@
     "id": "holy_symbol"
   },
   "fields": {
-    "name": "圣徽"
+    "name": "圣徽",
+    "description": "圣徽：神术施法者持用的法器，可用于满足法术的材料成分需求。"
   }
 }

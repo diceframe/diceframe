@@ -6,6 +6,7 @@
     "id": "boon_of_the_night_spirit"
   },
   "fields": {
-    "name": "Boon of the Night Spirit"
+    "name": "Boon of the Night Spirit",
+    "summary": "Increase one ability score by 1, to a maximum of 30. In Dim Light or Darkness you can turn Invisible as a Bonus Action and have Resistance to all damage except Psychic and Radiant (not automated in this build)."
   }
 }

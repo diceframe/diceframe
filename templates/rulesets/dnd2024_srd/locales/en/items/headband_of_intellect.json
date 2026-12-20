@@ -6,6 +6,7 @@
     "id": "headband_of_intellect"
   },
   "fields": {
-    "name": "Headband of Intellect"
+    "name": "Headband of Intellect",
+    "description": "Headband of Intellect: while worn, your Intelligence score is 19 (no effect if already 19 or higher); requires attunement."
   }
 }

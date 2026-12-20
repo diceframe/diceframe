@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "alchemists_supplies"
+  },
+  "fields": {
+    "name": "炼金工具",
+    "description": "炼金工具：用于配制与鉴定炼金物质的工具套件。"
+  }
+}

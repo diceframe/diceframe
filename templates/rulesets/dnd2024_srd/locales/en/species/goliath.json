@@ -7,6 +7,16 @@
   },
   "fields": {
     "name": "Goliath",
-    "summary": "Choose a giant ancestry gift, move quickly, and at level 5 briefly become Large."
+    "summary": "Choose a giant ancestry gift, move quickly, and at level 5 briefly become Large.",
+    "labels": {
+      "giant_ancestry": "Giant Ancestry",
+      "large_form": "Large Form",
+      "powerful_build": "Powerful Build"
+    },
+    "descriptions": {
+      "giant_ancestry": "Choose a giant boon—Cloud's Jaunt, Fire's Burn, Frost's Chill, Hill's Tumble, Stone's Endurance, or Storm's Thunder. You can use it a number of times equal to your Proficiency Bonus, regained on a Long Rest.",
+      "large_form": "Starting at level 5, if there is room, you can become Large as a Bonus Action for 10 minutes: you have Advantage on Strength checks and your Speed increases by 10 feet. Once used, it returns after a Long Rest.",
+      "powerful_build": "You have Advantage on ability checks to end the Grappled condition, and you count as one size larger for carrying capacity."
+    }
   }
 }

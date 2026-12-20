@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cooks_utensils"
+  },
+  "fields": {
+    "name": "Cook's Utensils",
+    "description": "Cook's Utensils: pots, knives, and gear for preparing food."
+  }
+}

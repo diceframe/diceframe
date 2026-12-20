@@ -6,6 +6,7 @@
     "id": "potion_of_healing_greater"
   },
   "fields": {
-    "name": "Potion of Healing (Greater)"
+    "name": "Potion of Healing (Greater)",
+    "description": "Potion of Healing (Greater): use as a Bonus Action on an ally to restore 4d4+4 Hit Points; consumed on use."
   }
 }

@@ -6,6 +6,7 @@
     "id": "hide"
   },
   "fields": {
-    "name": "兽皮甲"
+    "name": "兽皮甲",
+    "description": "兽皮甲：中型护甲，AC 12 + 敏捷调整值（上限 +2）。"
   }
 }

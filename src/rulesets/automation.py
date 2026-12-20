@@ -29,7 +29,8 @@ def append_public_timeline_entry(
     runtime: Any,
     instance: Any,
     batch: dict[str, Any],
-) -> None:
+    projection: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Project one applied EventBatch into the shared public story feed.
 
     Owned by the ruleset layer because the projection itself is the runtime's
@@ -37,15 +38,18 @@ def append_public_timeline_entry(
     runs.  Every authoritative path that applies a batch -- a submitted intent
     and a control-change resume -- projects through this one function, so an
     AI-hosted turn is as visible in the public story as a human one.
+    ``projection`` optionally carries ruleset-owned narration text that
+    overrides the generic action/narration labels for this one entry.
     """
 
     progression.require_writable(instance)
     intent_type = str(batch.get("intent_type") or "")
-    projection = runtime.public_timeline_projection(
+    base_projection = runtime.public_timeline_projection(
         batch, str(getattr(instance, "language", "") or ""),
     )
-    action_text = str(projection.get("action_text") or "")
-    gm_response = str(projection.get("gm_response") or "")
+    override = projection if isinstance(projection, dict) else {}
+    action_text = str(override.get("action_text") or base_projection.get("action_text") or "")
+    gm_response = str(override.get("gm_response") or base_projection.get("gm_response") or "")
     submitted_by = next(
         (
             str(event.get("submitted_by") or "")
@@ -55,7 +59,7 @@ def append_public_timeline_entry(
         "",
     )
     next_round = progression.advance_for_public_timeline(instance, instance.log)
-    instance.append_log_entry({
+    entry = {
         "round": next_round,
         "actions": [{
             "user_id": submitted_by,
@@ -74,7 +78,9 @@ def append_public_timeline_entry(
         "swipes": [],
         "current_swipe": 0,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-    })
+    }
+    instance.append_log_entry(entry)
+    return entry
 
 
 def advance_automatic_intents(

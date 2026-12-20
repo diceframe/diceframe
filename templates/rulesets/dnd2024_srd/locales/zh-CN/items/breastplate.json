@@ -6,6 +6,7 @@
     "id": "breastplate"
   },
   "fields": {
-    "name": "胸甲"
+    "name": "胸甲",
+    "description": "胸甲：中型护甲，AC 14 + 敏捷调整值（上限 +2）。"
   }
 }

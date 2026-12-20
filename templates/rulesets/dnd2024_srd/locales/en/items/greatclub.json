@@ -6,6 +6,7 @@
     "id": "greatclub"
   },
   "fields": {
-    "name": "Greatclub"
+    "name": "Greatclub",
+    "description": "Greatclub: a simple melee weapon dealing 1d8 bludgeoning damage; Two-Handed."
   }
 }

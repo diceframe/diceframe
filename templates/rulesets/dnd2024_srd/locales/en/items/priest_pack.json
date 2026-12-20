@@ -6,6 +6,7 @@
     "id": "priest_pack"
   },
   "fields": {
-    "name": "Priest's Pack"
+    "name": "Priest's Pack",
+    "description": "Priest's Pack: gear for traveling clergy and rituals."
   }
 }

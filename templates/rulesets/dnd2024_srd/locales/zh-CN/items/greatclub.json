@@ -6,6 +6,7 @@
     "id": "greatclub"
   },
   "fields": {
-    "name": "巨棒"
+    "name": "巨棒",
+    "description": "巨棒：简单近战武器，伤害 1d8 钝击；需双手使用。"
   }
 }

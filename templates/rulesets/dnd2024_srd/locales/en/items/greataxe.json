@@ -6,6 +6,7 @@
     "id": "greataxe"
   },
   "fields": {
-    "name": "Greataxe"
+    "name": "Greataxe",
+    "description": "Greataxe: a martial melee weapon dealing 1d12 slashing damage; Two-Handed and Heavy."
   }
 }

@@ -7,6 +7,29 @@
   },
   "fields": {
     "name": "Acolyte",
-    "summary": "You lived in a temple or religious community and are trained in Insight and Religion."
+    "summary": "You lived in a temple or religious community and are trained in Insight and Religion.",
+    "persona_suggestions": {
+      "personality": [
+        "Treats prayer as a way to settle the mind.",
+        "Always asks one more question about a stranger's troubles.",
+        "Says little but remembers what everyone told them.",
+        "Learned to hand every guest a cup of warm water."
+      ],
+      "ideals": [
+        "Faith should reach out when someone is most helpless.",
+        "Knowledge is meant to light the way for others.",
+        "Keeping an oath matters more than winning an argument."
+      ],
+      "bonds": [
+        "The small temple that took me in still has a favor unfinished.",
+        "The mentor who carried me out of the snow has not been heard from.",
+        "I gave the first scroll I copied by hand to a junior."
+      ],
+      "flaws": [
+        "Gets heated when someone mocks the faith.",
+        "Still feels they are not devout enough.",
+        "Uses doctrine to avoid facing their own selfishness."
+      ]
+    }
   }
 }
