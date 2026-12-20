@@ -2314,7 +2314,7 @@ function redownloadUpdatePackage() {
                   <strong>⭐ {{ t('starOnGithub') }}</strong>
                   <small>{{ t('starOnGithubHint') }}</small>
                 </a>
-                <a class="sponsor-cta" href="https://afdian.com/a/Diceframe" target="_blank" rel="noopener">
+                <a class="sponsor-cta" href="https://afdian.com/a/EOEOY" target="_blank" rel="noopener">
                   <strong>{{ t('supportProject') }}</strong>
                   <small>{{ t('supportProjectText') }}</small>
                 </a>

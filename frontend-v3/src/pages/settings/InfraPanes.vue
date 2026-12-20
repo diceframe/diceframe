@@ -573,7 +573,7 @@ onMounted(loadSubData)
           <strong class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]"><Star class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('starOnGithub') }}</strong>
           <small class="block text-xs text-[var(--text-muted)] mt-1">{{ t('starOnGithubHint') }}</small>
         </a>
-        <a href="https://afdian.com/a/Diceframe" target="_blank" rel="noopener" class="rounded-xl border border-[color-mix(in_srgb,var(--danger)_34%,transparent)] bg-[var(--danger-soft)] p-3.5 hover:brightness-110 transition-all">
+        <a href="https://afdian.com/a/EOEOY" target="_blank" rel="noopener" class="rounded-xl border border-[color-mix(in_srgb,var(--danger)_34%,transparent)] bg-[var(--danger-soft)] p-3.5 hover:brightness-110 transition-all">
           <strong class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]"><Heart class="h-4 w-4 text-[var(--danger)]" />{{ t('supportProject') }}</strong>
           <small class="block text-xs text-[var(--text-muted)] mt-1">{{ t('supportProjectText') }}</small>
         </a>

@@ -21,7 +21,7 @@ test('Support the Project CTA links to the Afdian sponsor page', async ({ page }
   await page.goto('/#/settings?section=about')
   const sponsor = page.locator('.sponsor-cta')
   await expect(sponsor).toBeVisible()
-  await expect(sponsor).toHaveAttribute('href', 'https://afdian.com/a/Diceframe')
+  await expect(sponsor).toHaveAttribute('href', 'https://afdian.com/a/EOEOY')
   await expect(sponsor).toHaveAttribute('target', '_blank')
   await expect(sponsor).toHaveAttribute('rel', /noopener/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
