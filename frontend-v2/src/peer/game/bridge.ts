@@ -106,7 +106,7 @@ const OPERATION_FIELD_WHITELIST: Record<PeerGameOperation, readonly string[]> = 
     'intent_id', 'type', 'expected_version', 'actor_id', 'target_id', 'target_ids',
     'weapon_ref', 'attack_id', 'spell_ref', 'item_ref', 'slot_level', 'damage_type',
     'two_handed',
-    'distance', 'resist_type', 'teleport_distance',
+    'distance', 'resist_type', 'teleport_distance', 'target_cell', 'teleport_passengers',
     'decision_id', 'option', 'response', 'comment', 'choice_id', 'enabled', 'text',
     'agreement', 'kind', 'visibility', 'entity_id', 'title', 'summary',
     'proposal_id', 'mode', 'adventure_id',

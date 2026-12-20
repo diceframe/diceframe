@@ -440,6 +440,37 @@ describe('peer host game bridge', () => {
     })
   })
 
+  it('forwards the teleport cell and passenger list while stripping unknown keys', async () => {
+    const calls: Array<{ path: string; init?: RequestInit }> = []
+    const executor: PeerLocalApiExecutor = async (path, init) => {
+      calls.push({ path, init })
+      if (path === '/games/web%7Cgame%7Chost') {
+        return { game_key: 'web|game|host', player_access_open: true }
+      }
+      if (path === '/games/web%7Cgame%7Chost/players') {
+        return { ok: true, user_id: 'player_123' }
+      }
+      return { ok: true }
+    }
+    const bridge = new PeerHostGameBridge('web|game|host', executor, () => undefined)
+    await bridge.handle('p_abcdefghijk', 'player.create', { character_name: '旅人' })
+    const passengers = [{ actor_id: 'player:ally', target_cell: { x: 7, y: 5 } }]
+    await bridge.handle('p_abcdefghijk', 'ruleset.intent', {
+      intent_id: 'intent-teleport-1', type: 'cast_spell', expected_version: 4,
+      actor_id: 'player:someone', spell_ref: 'spell:dimension_door', slot_level: 4,
+      target_cell: { x: 6, y: 5 }, teleport_passengers: passengers,
+      hp: 1, teleport_override: true,
+    })
+    const call = calls[calls.length - 1]
+    expect(call.path).toBe('/games/web%7Cgame%7Chost/intents?user=player_123&share=1&delegate=1')
+    // 嵌套的同行者条目原样转发（结构合法性仍由服务端校验）。
+    expect(JSON.parse(String(call.init?.body))).toEqual({
+      intent_id: 'intent-teleport-1', type: 'cast_spell', expected_version: 4,
+      actor_id: 'player:someone', spell_ref: 'spell:dimension_door', slot_level: 4,
+      target_cell: { x: 6, y: 5 }, teleport_passengers: passengers,
+    })
+  })
+
   it('forwards the canonical professional character for authoritative host validation', async () => {
     const calls: Array<{ path: string; init?: RequestInit }> = []
     const executor: PeerLocalApiExecutor = async (path, init) => {

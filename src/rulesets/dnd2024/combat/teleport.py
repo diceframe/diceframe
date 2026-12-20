@@ -180,10 +180,12 @@ def _passenger_entries(
     return entries
 
 
-def _check_passenger(
+def check_passenger(
     actor: Mapping[str, Any], actor_id: str, passenger_id: str,
     view: Mapping[str, Any],
 ) -> None:
+    """Whether one creature may ride along as a passenger of this caster."""
+
     if passenger_id == actor_id:
         raise CombatIntentError("the caster cannot travel as a passenger")
     conditions = view.get("conditions") or {}
@@ -206,10 +208,12 @@ def _check_passenger(
         )
 
 
-def _require_proximity(
+def require_proximity(
     combat: Mapping[str, Any], actor_id: str, passenger_id: str,
     companions: Mapping[str, Any],
 ) -> None:
+    """Whether the passenger is close enough to be carried at cast time."""
+
     within = int(companions.get("within_ft", 0) or 0)
     if is_grid(combat):
         distance = distance_between(combat, actor_id, passenger_id)
@@ -338,8 +342,8 @@ def _grid_plan(
     arrival = int(companions.get("arrival_ft", 0) or 0)
     for passenger_id, raw_cell in entries:
         view = view_of(passenger_id)
-        _check_passenger(actor, actor_id, passenger_id, view)
-        _require_proximity(combat, actor_id, passenger_id, companions)
+        check_passenger(actor, actor_id, passenger_id, view)
+        require_proximity(combat, actor_id, passenger_id, companions)
         passenger_position = position_of(combat, passenger_id)
         landing = normalize_position(
             {
@@ -393,8 +397,8 @@ def _theater_plan(
     passengers: list[dict[str, Any]] = []
     for passenger_id, _cell in entries:
         view = view_of(passenger_id)
-        _check_passenger(actor, actor_id, passenger_id, view)
-        _require_proximity(combat, actor_id, passenger_id, companions)
+        check_passenger(actor, actor_id, passenger_id, view)
+        require_proximity(combat, actor_id, passenger_id, companions)
         passenger_at = int(positions.get(passenger_id, 0) or 0)
         # Theater is one-dimensional: the companion lands on the caster's
         # destination coordinate, which is a space within 5 feet of it.

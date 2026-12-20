@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import BattlefieldLine from './BattlefieldLine.vue'
 import BattleTokenCard from './BattleToken.vue'
 import GridBoard from './GridBoard.vue'
-import { battlefieldLayoutFor, type BattleToken, type PlacementState } from './battleView'
+import { battlefieldLayoutFor, type BattleToken, type GridCell, type PlacementState } from './battleView'
 import type { GridCombat } from './useGridCombat'
 import type { Floater } from './feedback'
 import type { BattlefieldLabels } from './labels'
@@ -29,6 +29,13 @@ const props = defineProps<{
   moveActive?: boolean
   /** Server-named ids the dry-run says this cast would touch (S0-GEO4 step 3). */
   previewAffected?: string[]
+  /** Range-cells override (teleport card); `undefined` keeps `grid.rangeCells`. */
+  rangeCells?: Set<string> | null
+  /** Teleport destination/companion marks and picker (S0-MV S3-FE). */
+  teleportCells?: {
+    caster?: GridCell | null
+    companions?: Array<{ actorId: string; cell: GridCell | null }>
+  } | null
 }>()
 const emit = defineEmits<{
   selectToken: [id: string]
@@ -39,6 +46,9 @@ const emit = defineEmits<{
 
 const layout = computed(() => battlefieldLayoutFor(props.positionMode))
 const showGrid = computed(() => layout.value === 'grid' && Boolean(props.grid?.board))
+const boardRangeCells = computed(() => (
+  props.rangeCells === undefined ? props.grid?.rangeCells : props.rangeCells
+))
 // The layer outlives the picker: once a point is chosen the template stays up
 // so the player can see what they aimed at while they confirm.
 const placement = computed<PlacementState | null>(() => {
@@ -60,8 +70,9 @@ const placement = computed<PlacementState | null>(() => {
     :selected-cell="moveActive ? grid.selectedCell : null"
     :reachable="grid.reachable"
     :can-move="grid.canMove"
-    :range-cells="grid.rangeCells"
+    :range-cells="boardRangeCells"
     :range-gates="grid.rangeGates"
+    :teleport-cells="teleportCells"
     :labels="labels"
     :floaters="floaters"
     :placement="placement"

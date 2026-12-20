@@ -12,7 +12,7 @@ import { gridCellKey, type GridCell, type PlacementState } from './battleView'
  * server's `range_scope`). Keeping them one component is what lets the third
  * overlay exist without growing `GridBoard.vue` past its size hotspot.
  */
-type LayerKind = 'move' | 'place' | 'range'
+type LayerKind = 'move' | 'place' | 'range' | 'teleport'
 
 const props = defineProps<{
   kind: LayerKind
@@ -58,8 +58,7 @@ const keyCells = computed<LayerCell[]>(() => {
 // Every cell is a target while the area picker is armed: a fireball may land
 // on empty floor. Cells carry `data-place-cell` rather than `data-cell` so the
 // move picker and this one can never be confused for each other.
-const placementCells = computed<LayerCell[]>(() => {
-  if (!props.placement?.armed) return []
+const boardCells = computed<LayerCell[]>(() => {
   const cells: LayerCell[] = []
   for (let y = 0; y < props.rows; y += 1) {
     for (let x = 0; x < props.cols; x += 1) {
@@ -68,6 +67,9 @@ const placementCells = computed<LayerCell[]>(() => {
   }
   return cells
 })
+const placementCells = computed<LayerCell[]>(() => (
+  props.placement?.armed ? boardCells.value : []
+))
 
 const areaCircle = computed(() => {
   const overlay = props.placement?.overlay
@@ -156,6 +158,24 @@ function onPlacePick(event: MouseEvent | KeyboardEvent, cell: LayerCell): void {
       :height="cellSize - 4"
       rx="5"
       pointer-events="none"
+    />
+  </g>
+
+  <g v-else-if="kind === 'teleport'" class="grid-cell-layer grid-cell-layer-teleport">
+    <rect
+      v-for="cell in boardCells"
+      :key="`teleport-${cell.key}`"
+      class="grid-teleport-pick"
+      :data-teleport-pick-cell="cell.key"
+      :x="cell.x * cellSize"
+      :y="cell.y * cellSize"
+      :width="cellSize"
+      :height="cellSize"
+      role="button"
+      tabindex="0"
+      :aria-label="cellLabel(cell)"
+      @click="onPlacePick($event, cell)"
+      @keydown.enter="onPlacePick($event, cell)"
     />
   </g>
 
@@ -270,6 +290,16 @@ function onPlacePick(event: MouseEvent | KeyboardEvent, cell: LayerCell): void {
   stroke: #f5d896;
   stroke-width: 1.6;
   stroke-linecap: round;
+}
+
+/* Teleport picker (S0-MV S3-FE): the whole board is clickable while a
+   teleport card is open; the destination may be an occupied cell. */
+.grid-teleport-pick {
+  fill: transparent;
+  cursor: crosshair;
+}
+.grid-teleport-pick:hover {
+  fill: rgba(143, 208, 255, .14);
 }
 
 @media (prefers-reduced-motion: reduce) {

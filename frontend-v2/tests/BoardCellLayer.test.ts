@@ -147,4 +147,27 @@ describe('BoardCellLayer', () => {
     expect(place.emitted('pick')).toEqual([[{ x: 4, y: 4 }, false]])
     place.unmount()
   })
+
+  it('makes the whole board a teleport picker without an armed placement', async () => {
+    const wrapper = mountLayer({ kind: 'teleport' })
+
+    // Teleport destination/companion clicks are accepted on every cell, even
+    // with no placement state; the panel gates the click by the range scope.
+    const cells = wrapper.findAll('[data-teleport-pick-cell]')
+    expect(cells).toHaveLength(100)
+    expect(wrapper.find('[data-place-cell]').exists()).toBe(false)
+    const cell = wrapper.get('[data-teleport-pick-cell="6,5"]')
+    expect(cell.attributes('x')).toBe(String(6 * CELL))
+    expect(cell.attributes('y')).toBe(String(5 * CELL))
+    expect(cell.attributes('width')).toBe(String(CELL))
+    expect(cell.attributes('role')).toBe('button')
+    expect(cell.attributes('tabindex')).toBe('0')
+    await cell.trigger('click')
+    await cell.trigger('keydown.enter')
+    expect(wrapper.emitted('pick')).toEqual([
+      [{ x: 6, y: 5 }, false],
+      [{ x: 6, y: 5 }, false],
+    ])
+    wrapper.unmount()
+  })
 })
