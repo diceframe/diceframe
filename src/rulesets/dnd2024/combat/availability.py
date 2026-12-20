@@ -49,10 +49,11 @@ from .primitives import (
 from .validation_move_grant import move_grant_distance
 from .targeting import (
     AreaCandidate,
-    area_candidates,
+    area_placements_for_effect,
     area_sides,
     placement_fields,
     ranked_area_candidates,
+    safe_area_candidates,
     spell_slot_for,
     takes_chosen_targets,
 )
@@ -1606,71 +1607,22 @@ class CombatAvailabilityMixin:
         self, combat: dict[str, Any], actor_id: str, effect: Mapping[str, Any],
         hostiles: list[str], allies: list[str],
     ) -> list[AreaCandidate]:
-        area = {
-            "shape": str(effect.get("shape") or "sphere"),
-            "size_ft": int(effect.get("size_ft") or 0),
-            "length_ft": int(effect.get("length_ft") or 0),
-            "width_ft": int(effect.get("width_ft") or 0),
-            "origin_mode": str(effect.get("origin_mode") or "center"),
-            # 结算规则得跟着走：会转的形状能不能把施法者从"友军"里去掉，问的
-            # 正是它们（`spares_caster`）。只传几何的话，答案永远是"不能"。
-            "settlements": effect.get("settlements") or (),
-        }
-        try:
-            candidates = area_candidates(
-                combat, area, hostiles=hostiles, allies=allies, caster_id=actor_id,
-            )
-        except spatial.SpatialError:
-            # 战斗里有人没有格位（换图、刚入场、数据缺口）：这是"这局没法判"，
-            # 不是"可以照放"。返回空 = 这一档跳过，绝不让它冒成异常——那个异常
-            # 会从 `next_automatic_intent` 一路穿出去，把整轮自动化打断。
-            logger.warning("area candidates skipped: no usable grid position", exc_info=True)
-            return []
-        return [candidate for candidate in candidates if candidate.safe]
+        return safe_area_candidates(combat, actor_id, effect, hostiles, allies)
 
     def area_placements(
         self, instance: Any, actor_id: str, spell_ref: str,
     ) -> list[dict[str, Any]] | None:
-        """这个施法者为这个法术可以安全落下的点；`None` 表示它不走落点这条。
-
-        三种返回值的语义必须分清，调用方靠它决定"还能不能退回按目标施法"：
-
-        - `None`：这个法术没有落点自由度（非区域、`subject: chosen`、`origin_mode:
-          self` 的球，或不是棋盘）。调用方照旧按目标枚举。
-        - `[]`：需要落点或朝向，但当前**没有**可以用的安全选项——可能因为圈里有
-          友军，也可能因为敌对不足 `hostiles ≥ 2` 而这一档根本不值得（§8.3）。两种
-          都不能退回按目标施法：目标会回落到锚点，圈照样罩住友军，等于绕过这里的
-          安全判定。
-        - 非空：只在这些选项里挑，与确定性阶梯共用 `_safe_area_candidates`。谁也罩
-          不住的点不在里面——那是一次合法但没有意义的施放，摆进选项只会占名额。
-          不转的形状给 `area_origin`；锥与线给 `direction_deg` 加 `area_origin`
-          （顶点是它们真正的自由度，S0-GEO6）；贴面立方只给 `direction_deg`，
-          因为它的顶点是"从哪个面张开"，写一个落点会被校验层拒绝。
-        """
+        """Safe grid placements for an area spell; ``None`` if non-placeable."""
 
         combat = self.read_state(instance)["combat"]
         effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
-        if (
-            not isinstance(effect, Mapping)
-            or str(effect.get("mode") or "") != "area"
-            or takes_chosen_targets(effect)
-            or not (anchored_on_target(effect) or apex.needs_direction(effect))
-            or not spatial.is_grid(combat)
-        ):
-            return None
-        hostiles, allies = area_sides(
+        return area_placements_for_effect(
+            combat,
+            actor_id,
+            effect,
             self._all_targets(instance, combat),
-            _actor_side(str(_actor_kind(actor_id)[0])), actor_id,
+            _actor_side(str(_actor_kind(actor_id)[0])),
         )
-        if len(hostiles) < 2:
-            return []
-        return [
-            placement_fields(candidate, effect)
-            for candidate in self._safe_area_candidates(
-                combat, actor_id, effect, hostiles, allies,
-            )
-            if candidate.hostile_hits
-        ]
 
     def _land_feature_actions(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
