@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "sentinel_shield"
+  },
+  "fields": {
+    "name": "Sentinel Shield",
+    "description": "Sentinel Shield: this shield grants a +2 bonus to Armor Class. While holding it, you have Advantage on Initiative rolls and Wisdom (Perception) checks."
+  }
+}

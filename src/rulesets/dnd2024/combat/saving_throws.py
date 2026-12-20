@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from src.engine.dice_identity import dice_for
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from ..features.resources import long_effect_active
-from ..items.worn import worn_save_bonus
+from ..items.worn import worn_advantage_sources, worn_save_bonus
 from .effect_items import (
     ORDER_APPLICATION,
     ORDER_PLAIN,
@@ -173,6 +173,10 @@ class CombatSavingThrowsMixin:
             )
             if isinstance(declared, list) and ability in {str(item) for item in declared}:
                 sources.append({"code": "danger_sense", "mode": "advantage"})
+        if against_spell:
+            # IT-12：穿戴物品的"对法术豁免有优势"（法术抗性披风）。读投影，
+            # 同调与形态过滤已由它完成；来源带物品 ref，事件里可溯源。
+            sources.extend(worn_advantage_sources(actor.get("worn"), "spell_save"))
         return sources
 
     def _strength_total_replacement(
@@ -474,11 +478,18 @@ class CombatSavingThrowsMixin:
             ability=check_ability or self._skill_default_ability(skill),
         ):
             declared.append({"code": condition_id, "mode": "disadvantage"})
+        # IT-12：穿戴物品按作用域给该技能优势（如精灵靴的 stealth）。
+        declared.extend(worn_advantage_sources(actor.get("worn"), f"skill:{skill}"))
         mode = mode_from_sources(declared)
         first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if mode == "disadvantage" else None
+        second = int(rng.randint(1, 20)) if mode else None
         rolls = [first] if second is None else [first, second]
-        natural = min(rolls) if mode == "disadvantage" else first
+        if mode == "advantage":
+            natural = max(rolls)
+        elif mode == "disadvantage":
+            natural = min(rolls)
+        else:
+            natural = first
         floor, floor_sources = self._skill_check_floor(actor, skill)
         effective = max(natural, floor) if floor else natural
         total = effective + bonus

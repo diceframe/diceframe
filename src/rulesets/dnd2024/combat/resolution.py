@@ -26,6 +26,7 @@ from ..items.activation import (
     validate_activation_declaration,
 )
 from ..items.activation_spells import resolve_item_activation
+from ..items.worn import worn_advantage_sources
 from ..items.charges import (
     ChargesError,
     charge_waiver_roll,
@@ -281,13 +282,14 @@ class CombatResolutionMixin(
             if "dead" in (canonical.get("conditions") or {}):
                 dead_actor_ids.add(actor_id)
             # 形态会跨战斗保留：带着狼形态进战斗，先攻就用狼的敏捷。
-            modifier = self._initiative_modifier(
-                canonical, self._initiative_view(instance, uid, canonical),
-            )
+            view = self._initiative_view(instance, uid, canonical)
+            modifier = self._initiative_modifier(canonical, view)
             initiatives.append({
                 "actor_id": actor_id, "modifier": modifier, "kind": "player",
                 **self._initiative_roll(
-                    canonical, modifier, rng, surprise_sources(actor_id, surprised),
+                    canonical, modifier, rng,
+                    surprise_sources(actor_id, surprised),
+                    worn=(view or {}).get("worn"),
                 ),
             })
             positions[actor_id] = int(intent.get("player_positions", {}).get(uid, 0) or 0)
@@ -650,16 +652,20 @@ class CombatResolutionMixin(
 
     def _initiative_roll(
         self, character: dict[str, Any], modifier: int, rng: Any,
-        extra_sources: list[dict[str, Any]] | None = None,
+        extra_sources: list[dict[str, Any]] | None = None, *,
+        worn: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """One Initiative roll, with every declared source recorded.
 
-        Advantage on Initiative is read from two places, and both are
-        declarations rather than code: a class feature's ``initiative_advantage``
-        flag, and a condition's ``initiative_advantage`` entry in the combat
-        catalog (the Invisible condition grants it).  ``extra_sources`` carries
-        the encounter's own sources (Surprise = Disadvantage); the merge,
-        cancellation and dice live in ``initiative.roll_initiative``.
+        Advantage on Initiative is read from three places, and all are
+        declarations rather than code: a class feature's
+        ``initiative_advantage`` flag, a condition's ``initiative_advantage``
+        entry in the combat catalog (the Invisible condition grants it), and a
+        worn item's ``advantage`` scope ``initiative``.  The caller passes the
+        shaped view's ``worn`` payload because a shape filters the equipment.
+        ``extra_sources`` carries the encounter's own sources (Surprise =
+        Disadvantage); the merge, cancellation and dice live in
+        ``initiative.roll_initiative``.
         """
 
         sources: list[dict[str, Any]] = [
@@ -673,6 +679,7 @@ class CombatResolutionMixin(
                 continue
             if entry.get("initiative_advantage") is True:
                 sources.append({"code": condition_id, "mode": "advantage"})
+        sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
         return roll_initiative(modifier, sources, rng)
 

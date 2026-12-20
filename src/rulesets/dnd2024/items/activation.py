@@ -61,6 +61,7 @@ def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
 
 def validate_worn_declaration(
     item: Mapping[str, Any], *, condition_ids: Iterable[str] | None = None,
+    skill_ids: Iterable[str] | None = None,
 ) -> None:
     """Validate ``item.worn``; fail closed on anything the line cannot run.
 
@@ -70,14 +71,16 @@ def validate_worn_declaration(
     -- it comes from the bundle's own combat catalog, because a pack that
     declares extra states must not have its items rejected by our built-in list.
     ``None`` means "the pack declares no states at all": nothing is rejected on
-    that axis, which is the only choice that cannot fabricate a rule.
+    that axis, which is the only choice that cannot fabricate a rule.  The same
+    rule applies to ``skill:<id>`` advantage scopes against the pack's own
+    skill catalog.
     """
 
     from .worn import (
         DAMAGE_TYPE_MODES, MAX_SET_ABILITY, MAX_WORN_BONUS, MIN_SET_ABILITY,
         MIN_WORN_BONUS, SPELL_BONUS_AXES, VALUE_MODES, WEAPON_ONLY_MODES,
         WORN_ABILITIES, WORN_APPLIES_TO, WORN_DAMAGE_TYPES, WORN_MODE_KEYS,
-        WORN_MODES,
+        WORN_MODES, advantage_skill_id, is_advantage_scope,
     )
 
     if not isinstance(item, Mapping):
@@ -89,6 +92,7 @@ def validate_worn_declaration(
         raise ItemActivationError("worn must be an array")
     item_type = str(item.get("item_type") or "")
     known_conditions = frozenset(condition_ids) if condition_ids is not None else None
+    known_skills = frozenset(skill_ids) if skill_ids is not None else None
     # 重复判定按 ``(mode, 判别键)``：一件"免疫火与冰"的物品合法，一件写了两遍
     # 火焰抗性的物品是数据错误。
     seen: set[tuple[str, str]] = set()
@@ -173,6 +177,21 @@ def validate_worn_declaration(
                 raise ItemActivationError("worn.spell_bonus declares no bonus")
             # 两轴必须写在同一行里，所以一件物品只能有一条：判别键不带轴。
             key = (str(mode), "")
+        elif mode == "advantage":
+            scope = row.get("scope")
+            if not isinstance(scope, str) or not is_advantage_scope(scope):
+                raise ItemActivationError(
+                    "worn.scope must be initiative, spell_save or skill:<skill_id>"
+                )
+            skill_id = advantage_skill_id(scope)
+            if (
+                skill_id
+                and known_skills is not None
+                and skill_id not in known_skills
+            ):
+                raise ItemActivationError(f"unknown skill: {skill_id!r}")
+            # 同一作用域只写一次；不同作用域（技能 + 先攻）可同时声明。
+            key = (str(mode), scope)
         else:
             key = (str(mode), "")
         if key in seen:
@@ -416,6 +435,10 @@ def validate_item_declarations(bundle: Any) -> None:
         str(row["id"]) for row in bundle.list("species")
         if isinstance(row, Mapping) and isinstance(row.get("id"), str)
     } or None
+    skill_ids = {
+        str(row["id"]) for row in bundle.list("skill")
+        if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+    } or None
     for item in items:
         if not isinstance(item, Mapping):
             raise ItemActivationError("item must be an object")
@@ -428,7 +451,9 @@ def validate_item_declarations(bundle: Any) -> None:
         )
         validate_consumable_declaration(item)
         # 穿戴效果是纯投影：形状写错必须在这里失败，不能等到第一次攻击。
-        validate_worn_declaration(item, condition_ids=condition_ids)
+        validate_worn_declaration(
+            item, condition_ids=condition_ids, skill_ids=skill_ids,
+        )
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
         validate_enchantment_layer_declaration(item)

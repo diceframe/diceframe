@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "sentinel_shield",
+  "source_ref": "dmg-2024:treasure:sentinel-shield",
+  "srd_scope": "srd-5.2.1:p243:magic-item:202",
+  "automation_level": "deterministic",
+  "item_type": "shield",
+  "ac_bonus": 2,
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "worn": [
+    { "mode": "advantage", "scope": "initiative" },
+    { "mode": "advantage", "scope": "skill:perception" }
+  ]
+}
