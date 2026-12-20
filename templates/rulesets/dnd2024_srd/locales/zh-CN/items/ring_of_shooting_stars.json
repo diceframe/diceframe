@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_shooting_stars"
+  },
+  "fields": {
+    "name": "流星戒指",
+    "guided_choice": "玩家：手工结算舞光术、光亮术、妖火、闪电球与流星"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "chime_of_opening",
+  "source_ref": "dmg-2024:treasure:chime-of-opening",
+  "srd_scope": "srd-5.2.1:p215:magic-item:38",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Knock by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "knock",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 10
+  },
+  "recharge": {
+    "on": "none"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 20
+  },
+  "rarity": "rare",
+  "requires_attunement": false
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "frost_brand"
+  },
+  "fields": {
+    "name": "霜之烙印",
+    "guided_choice": "玩家：手工处理额外 1d6 寒冷伤害与熄灭火焰"
+  }
+}

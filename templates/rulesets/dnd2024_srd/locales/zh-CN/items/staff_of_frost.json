@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_frost"
+  },
+  "fields": {
+    "name": "寒霜法杖",
+    "guided_choice": "玩家：手工结算寒冰锥、冰风暴、云雾术与冰墙术"
+  }
+}

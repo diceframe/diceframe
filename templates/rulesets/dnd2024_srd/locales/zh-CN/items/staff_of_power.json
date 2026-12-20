@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_power"
+  },
+  "fields": {
+    "name": "威力法杖",
+    "guided_choice": "玩家：手工记录 +2 AC 与长棍 +2 攻击/伤害，结算法术清单并处理报复打击"
+  }
+}

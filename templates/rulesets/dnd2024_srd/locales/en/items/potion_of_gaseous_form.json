@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_gaseous_form"
+  },
+  "fields": {
+    "name": "Potion of Gaseous Form",
+    "guided_choice": "player: resolve Gaseous Form for 1 hour by hand"
+  }
+}

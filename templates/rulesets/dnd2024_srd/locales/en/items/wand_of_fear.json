@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_fear"
+  },
+  "fields": {
+    "name": "Wand of Fear",
+    "guided_choice": "player: resolve Command (flee/grovel only) and Fear (60-foot Cone, save DC 15) by hand"
+  }
+}

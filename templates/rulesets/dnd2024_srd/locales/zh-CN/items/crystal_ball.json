@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball"
+  },
+  "fields": {
+    "name": "水晶球",
+    "guided_choice": "玩家：手工结算探知术"
+  }
+}

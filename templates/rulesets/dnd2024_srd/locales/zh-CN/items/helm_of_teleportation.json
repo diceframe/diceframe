@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "helm_of_teleportation"
+  },
+  "fields": {
+    "name": "传送头盔",
+    "guided_choice": "玩家：手工结算传送术，并在黎明恢复 1d3 点充能"
+  }
+}

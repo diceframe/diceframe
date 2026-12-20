@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "demon_armor"
+  },
+  "fields": {
+    "name": "Demon Armor",
+    "guided_choice": "player: track Abyssal, the unarmed strike changes, and the curse by hand"
+  }
+}

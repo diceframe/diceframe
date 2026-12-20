@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball"
+  },
+  "fields": {
+    "name": "Crystal Ball",
+    "guided_choice": "player: resolve Scrying by hand"
+  }
+}

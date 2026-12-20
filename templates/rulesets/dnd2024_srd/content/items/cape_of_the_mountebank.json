@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "cape_of_the_mountebank",
+  "source_ref": "dmg-2024:treasure:cape-of-the-mountebank",
+  "srd_scope": "srd-5.2.1:p215:magic-item:35",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Dimension Door by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "dimension_door",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 1
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": 1
+  },
+  "rarity": "rare",
+  "requires_attunement": false
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "frost_brand"
+  },
+  "fields": {
+    "name": "Frost Brand",
+    "guided_choice": "player: apply the extra 1d6 Cold damage and flame-extinguishing by hand"
+  }
+}

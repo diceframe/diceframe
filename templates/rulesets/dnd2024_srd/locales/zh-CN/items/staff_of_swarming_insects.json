@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_swarming_insects"
+  },
+  "fields": {
+    "name": "虫群法杖",
+    "guided_choice": "玩家：手工记录虫群，并结算巨虫术与虫群瘟疫"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_charming"
+  },
+  "fields": {
+    "name": "魅惑法杖",
+    "guided_choice": "玩家：手工结算命令术与通晓语言，并记录反射魅惑与抵抗魅惑"
+  }
+}

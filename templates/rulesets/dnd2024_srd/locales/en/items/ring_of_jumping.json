@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_jumping"
+  },
+  "fields": {
+    "name": "Ring of Jumping",
+    "guided_choice": "player: cast Jump on yourself by hand"
+  }
+}

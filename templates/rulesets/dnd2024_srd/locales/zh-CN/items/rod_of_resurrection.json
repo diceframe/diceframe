@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_resurrection"
+  },
+  "fields": {
+    "name": "复活权杖",
+    "guided_choice": "玩家：手工结算医疗术与复活术"
+  }
+}

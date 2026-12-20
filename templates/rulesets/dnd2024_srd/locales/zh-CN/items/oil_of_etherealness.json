@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "oil_of_etherealness"
+  },
+  "fields": {
+    "name": "以太之油",
+    "guided_choice": "玩家：手工处理涂抹油（持续 10 分钟）并结算以太化"
+  }
+}

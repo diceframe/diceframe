@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "trident_of_fish_command"
+  },
+  "fields": {
+    "name": "命令鱼群三叉戟",
+    "guided_choice": "玩家：手工结算支配野兽（豁免 DC 15，仅限具游泳速度的野兽），并在黎明恢复 1d3 点充能"
+  }
+}

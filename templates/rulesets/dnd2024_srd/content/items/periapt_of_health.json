@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "periapt_of_health",
+  "source_ref": "dmg-2024:treasure:periapt-of-health",
+  "srd_scope": "srd-5.2.1:p234:magic-item:136",
+  "automation_level": "guided",
+  "guided_choice": "player: apply Advantage on saves to avoid or end the Poisoned condition by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "target": "self",
+    "charge_cost": 1,
+    "effect": {
+      "mode": "healing",
+      "healing": "2d4+2"
+    }
+  },
+  "charges": {
+    "max": 1
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": 1
+  },
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

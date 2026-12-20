@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_charming"
+  },
+  "fields": {
+    "name": "Staff of Charming",
+    "guided_choice": "player: resolve Command and Comprehend Languages, and track Reflect Enchantment and Resist Enchantment, by hand"
+  }
+}

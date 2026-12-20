@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "scimitar_of_speed"
+  },
+  "fields": {
+    "name": "Scimitar of Speed",
+    "guided_choice": "player: make the extra Bonus Action attack with this weapon by hand"
+  }
+}

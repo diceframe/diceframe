@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "scimitar_of_speed"
+  },
+  "fields": {
+    "name": "迅捷弯刀",
+    "guided_choice": "玩家：用该武器手工进行额外的附赠动作攻击"
+  }
+}

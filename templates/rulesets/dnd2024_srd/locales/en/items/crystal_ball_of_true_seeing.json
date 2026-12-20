@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_true_seeing"
+  },
+  "fields": {
+    "name": "Crystal Ball of True Seeing",
+    "guided_choice": "player: resolve Scrying and track the 120-foot Truesight at the sensor by hand"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "glamoured_studded_leather"
+  },
+  "fields": {
+    "name": "Glamoured Studded Leather",
+    "guided_choice": "player: track the illusory appearance change by hand"
+  }
+}

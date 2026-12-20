@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "medallion_of_thoughts"
+  },
+  "fields": {
+    "name": "思想徽章",
+    "guided_choice": "玩家：手工结算侦测思想（豁免 DC 13）"
+  }
+}

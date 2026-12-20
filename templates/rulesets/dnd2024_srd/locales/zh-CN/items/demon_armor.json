@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "demon_armor"
+  },
+  "fields": {
+    "name": "恶魔护甲",
+    "guided_choice": "玩家：手工记录深渊语、徒手打击变化以及诅咒"
+  }
+}

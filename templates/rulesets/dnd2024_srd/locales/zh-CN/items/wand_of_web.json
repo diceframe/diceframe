@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_web"
+  },
+  "fields": {
+    "name": "蛛网魔杖",
+    "guided_choice": "玩家：手工结算蛛网术（豁免 DC 13）"
+  }
+}

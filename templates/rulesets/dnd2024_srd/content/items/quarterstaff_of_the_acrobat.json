@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "quarterstaff_of_the_acrobat",
+  "source_ref": "dmg-2024:treasure:quarterstaff-of-the-acrobat",
+  "srd_scope": "srd-5.2.1:p237:magic-item:163",
+  "automation_level": "guided",
+  "guided_choice": "player: track the light, form changes, Acrobatics Advantage, +5 AC Reaction, and Thrown return by hand",
+  "item_type": "weapon",
+  "damage": "1d6",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

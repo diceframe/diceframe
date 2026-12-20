@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_alertness"
+  },
+  "fields": {
+    "name": "警觉权杖",
+    "guided_choice": "玩家：手工记录察觉/先攻优势与持续 10 分钟的防护光环，并结算侦测法术"
+  }
+}

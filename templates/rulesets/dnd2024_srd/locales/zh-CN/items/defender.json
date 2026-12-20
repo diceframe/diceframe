@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "defender"
+  },
+  "fields": {
+    "name": "守护者",
+    "guided_choice": "玩家：手工记录将 +3 加值中的一部分从攻击/伤害转移到护甲等级"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_thunder_and_lightning",
+  "source_ref": "dmg-2024:treasure:staff-of-thunder-and-lightning",
+  "srd_scope": "srd-5.2.1:p247:magic-item:221",
+  "automation_level": "guided",
+  "guided_choice": "player: track the five once-per-dawn properties and their DC 17 saves by hand",
+  "item_type": "weapon",
+  "damage": "1d6",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

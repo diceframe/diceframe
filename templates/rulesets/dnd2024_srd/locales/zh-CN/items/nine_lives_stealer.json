@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "nine_lives_stealer"
+  },
+  "fields": {
+    "name": "九命夺魂刃",
+    "guided_choice": "玩家：手工记录随机 1d8+1 充能，以及掷出 20 时 DC 15 的斩首"
+  }
+}

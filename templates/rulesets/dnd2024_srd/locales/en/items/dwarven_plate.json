@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dwarven_plate"
+  },
+  "fields": {
+    "name": "Dwarven Plate",
+    "guided_choice": "player: reduce forced movement by up to 10 feet as a Reaction by hand"
+  }
+}

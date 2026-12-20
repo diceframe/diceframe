@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dragon_slayer"
+  },
+  "fields": {
+    "name": "Dragon Slayer",
+    "guided_choice": "player: apply the extra 3d6 damage against Dragons by hand"
+  }
+}

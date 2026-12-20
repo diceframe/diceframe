@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "defender"
+  },
+  "fields": {
+    "name": "Defender",
+    "guided_choice": "player: track moving part of the +3 bonus from attack/damage to Armor Class by hand"
+  }
+}

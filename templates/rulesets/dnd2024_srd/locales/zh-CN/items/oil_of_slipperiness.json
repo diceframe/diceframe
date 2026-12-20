@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "oil_of_slipperiness"
+  },
+  "fields": {
+    "name": "滑溜之油",
+    "guided_choice": "玩家：手工结算持续 8 小时的行动自如（或地面打滑的替代效果）"
+  }
+}

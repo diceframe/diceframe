@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "luck_blade"
+  },
+  "fields": {
+    "name": "Luck Blade",
+    "guided_choice": "player: track the 1/dawn luck reroll and the random 1d3-charge Wish by hand"
+  }
+}

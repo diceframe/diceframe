@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "brooch_of_shielding"
+  },
+  "fields": {
+    "name": "Brooch of Shielding",
+    "guided_choice": "player: apply immunity to Magic Missile damage by hand"
+  }
+}

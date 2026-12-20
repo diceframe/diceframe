@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "dragon_scale_mail_white",
+  "source_ref": "dmg-2024:treasure:dragon-scale-mail:white",
+  "srd_scope": "srd-5.2.1:p218:magic-item:61",
+  "automation_level": "guided",
+  "guided_choice": "player: track Advantage on saves against dragon breath and the 1/dawn dragon-sense by hand",
+  "item_type": "armor",
+  "category": "medium",
+  "stealth_disadvantage": true,
+  "ac_base": 14,
+  "use_dex": true,
+  "dex_cap": 2,
+  "ac_bonus": 1,
+  "worn": [
+    {
+      "mode": "resistance",
+      "damage_type": "cold"
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_mind_reading"
+  },
+  "fields": {
+    "name": "Potion of Mind Reading",
+    "guided_choice": "player: resolve Detect Thoughts (save DC 13) for 10 minutes by hand"
+  }
+}

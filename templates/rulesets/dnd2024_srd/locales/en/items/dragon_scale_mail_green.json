@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dragon_scale_mail_green"
+  },
+  "fields": {
+    "name": "Dragon Scale Mail (Green)",
+    "guided_choice": "player: track Advantage on saves against dragon breath and the 1/dawn dragon-sense by hand"
+  }
+}

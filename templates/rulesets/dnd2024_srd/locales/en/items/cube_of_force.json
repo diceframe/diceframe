@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cube_of_force"
+  },
+  "fields": {
+    "name": "Cube of Force",
+    "guided_choice": "player: resolve Tiny Hut, Private Sanctum, Resilient Sphere, Wall of Force, and save DC 17 by hand"
+  }
+}

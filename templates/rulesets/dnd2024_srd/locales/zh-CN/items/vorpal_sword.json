@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "vorpal_sword"
+  },
+  "fields": {
+    "name": "斩首剑",
+    "guided_choice": "玩家：手工处理无视斩击抗性、掷出 20 时的斩首/额外 30 伤害，以及逃脱传奇抗性"
+  }
+}

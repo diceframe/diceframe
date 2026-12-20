@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "hat_of_disguise",
+  "source_ref": "dmg-2024:treasure:hat-of-disguise",
+  "srd_scope": "srd-5.2.1:p224:magic-item:94",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Disguise Self by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "disguise_self",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

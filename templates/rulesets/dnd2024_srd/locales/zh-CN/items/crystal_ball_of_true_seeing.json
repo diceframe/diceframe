@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_true_seeing"
+  },
+  "fields": {
+    "name": "真实视觉水晶球",
+    "guided_choice": "玩家：手工结算探知术，并记录感知器周围 120 尺的真实视觉"
+  }
+}

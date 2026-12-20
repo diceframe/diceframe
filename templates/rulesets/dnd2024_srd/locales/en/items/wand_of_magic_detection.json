@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_magic_detection"
+  },
+  "fields": {
+    "name": "Wand of Magic Detection",
+    "guided_choice": "player: resolve Detect Magic and recharge 1d3 charges at dawn by hand"
+  }
+}

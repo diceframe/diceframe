@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_jumping"
+  },
+  "fields": {
+    "name": "跳跃戒指",
+    "guided_choice": "玩家：对自身手工施放跳跃术"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "mace_of_smiting"
+  },
+  "fields": {
+    "name": "惩戒硬头锤",
+    "guided_choice": "玩家：手工处理对构装体的 +3 攻击/伤害、20 点额外 7/14 钝击伤害，以及摧毁检定"
+  }
+}

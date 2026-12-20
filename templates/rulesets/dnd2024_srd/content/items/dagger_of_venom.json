@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "dagger_of_venom",
+  "source_ref": "dmg-2024:treasure:dagger-of-venom",
+  "srd_scope": "srd-5.2.1:p216:magic-item:53",
+  "automation_level": "guided",
+  "guided_choice": "player: track the once-per-dawn poison coating and its DC 15 save by hand",
+  "item_type": "weapon",
+  "damage": "1d4",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 1,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 1,
+      "applies_to": "this_weapon"
+    }
+  ],
+  "rarity": "rare",
+  "requires_attunement": false
+}

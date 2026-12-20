@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "giant_slayer"
+  },
+  "fields": {
+    "name": "巨人杀手",
+    "guided_choice": "玩家：手工处理额外 2d6 伤害，以及对巨人的倒地豁免"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "scarab_of_protection",
+  "source_ref": "dmg-2024:treasure:scarab-of-protection",
+  "srd_scope": "srd-5.2.1:p243:magic-item:199",
+  "automation_level": "guided",
+  "guided_choice": "player: track the 12-charge save conversion and Advantage on saves against spells by hand",
+  "item_type": "wondrous",
+  "ac_bonus": 1,
+  "rarity": "legendary",
+  "requires_attunement": true
+}

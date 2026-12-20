@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "thunderous_greatclub"
+  },
+  "fields": {
+    "name": "雷鸣巨棒",
+    "guided_choice": "玩家：手工处理额外雷鸣伤害、雷霆霹雳与地震术"
+  }
+}

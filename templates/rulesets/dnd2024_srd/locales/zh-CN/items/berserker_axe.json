@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "berserker_axe"
+  },
+  "fields": {
+    "name": "狂战士斧",
+    "guided_choice": "玩家：手工记录每级 +1 生命值上限，以及诅咒（狂暴豁免、使用其他武器时劣势）"
+  }
+}

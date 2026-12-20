@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_mind_reading",
+  "source_ref": "dmg-2024:treasure:potion-of-mind-reading",
+  "srd_scope": "srd-5.2.1:p236:magic-item:157",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Detect Thoughts (save DC 13) for 10 minutes by hand",
+  "item_type": "potion",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "detect_thoughts",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "consumable": true,
+  "rarity": "rare",
+  "requires_attunement": false
+}

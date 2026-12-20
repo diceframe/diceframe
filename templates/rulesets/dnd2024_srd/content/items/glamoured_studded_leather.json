@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "glamoured_studded_leather",
+  "source_ref": "dmg-2024:treasure:glamoured-studded-leather",
+  "srd_scope": "srd-5.2.1:p223:magic-item:87",
+  "automation_level": "guided",
+  "guided_choice": "player: track the illusory appearance change by hand",
+  "item_type": "armor",
+  "category": "light",
+  "ac_base": 12,
+  "use_dex": true,
+  "ac_bonus": 1,
+  "rarity": "rare",
+  "requires_attunement": false
+}

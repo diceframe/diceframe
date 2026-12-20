@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dwarven_plate"
+  },
+  "fields": {
+    "name": "矮人板甲",
+    "guided_choice": "玩家：以反应手工减少至多 10 尺的强制移动"
+  }
+}

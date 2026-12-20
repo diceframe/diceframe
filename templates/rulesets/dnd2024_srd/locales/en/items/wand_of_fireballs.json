@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_fireballs"
+  },
+  "fields": {
+    "name": "Wand of Fireballs",
+    "guided_choice": "player: resolve Fireball at the chosen level (save DC 15) by hand"
+  }
+}

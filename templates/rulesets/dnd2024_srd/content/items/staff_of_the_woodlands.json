@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_the_woodlands",
+  "source_ref": "dmg-2024:treasure:staff-of-the-woodlands",
+  "srd_scope": "srd-5.2.1:p247:magic-item:220",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve the spell list and Tree Form by hand",
+  "item_type": "weapon",
+  "damage": "1d6",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "spell_bonus",
+      "attack": 2,
+      "dc": 0
+    }
+  ],
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "animal_friendship",
+        "charge_cost": 1
+      },
+      {
+        "spell": "awaken",
+        "charge_cost": 5
+      },
+      {
+        "spell": "barkskin",
+        "charge_cost": 2
+      },
+      {
+        "spell": "locate_animals_or_plants",
+        "charge_cost": 2
+      },
+      {
+        "spell": "pass_without_trace",
+        "charge_cost": 2
+      },
+      {
+        "spell": "speak_with_animals",
+        "charge_cost": 1
+      },
+      {
+        "spell": "speak_with_plants",
+        "charge_cost": 3
+      },
+      {
+        "spell": "wall_of_thorns",
+        "charge_cost": 6
+      }
+    ]
+  },
+  "charges": {
+    "max": 6
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6"
+  },
+  "rarity": "rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "class",
+        "id": "druid"
+      }
+    ]
+  }
+}

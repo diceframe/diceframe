@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "berserker_axe"
+  },
+  "fields": {
+    "name": "Berserker Axe",
+    "guided_choice": "player: track the +1 Hit Point maximum per level and the curse (berserk save, Disadvantage with other weapons) by hand"
+  }
+}

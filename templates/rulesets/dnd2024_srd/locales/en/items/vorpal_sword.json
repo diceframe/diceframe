@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "vorpal_sword"
+  },
+  "fields": {
+    "name": "Vorpal Sword",
+    "guided_choice": "player: apply the Slashing Resistance bypass, decapitation/extra 30 damage on a 20, and Legendary Resistance escape by hand"
+  }
+}

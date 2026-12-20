@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_three_wishes"
+  },
+  "fields": {
+    "name": "三愿戒指",
+    "guided_choice": "玩家：手工结算祈愿术（最后一充能耗尽后戒指变为非魔法）"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sending_stones"
+  },
+  "fields": {
+    "name": "传讯石",
+    "guided_choice": "玩家：每黎明一次手工结算向配对石持有者发送讯息"
+  }
+}
