@@ -28,6 +28,7 @@ import {
   Wrench,
 } from 'lucide-vue-next'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
+import SceneCard, { type RulesetGameplayScene } from '@/features/rulesets/SceneCard.vue'
 import MapGraphPanel from './MapGraphPanel.vue'
 import CharacterDossierCard from './CharacterDossierCard.vue'
 import PartyMemberMenu from './PartyMemberMenu.vue'
@@ -54,9 +55,17 @@ const props = withDefaults(defineProps<{
   readonly?: boolean
   busy?: boolean
   tableTalkVersion?: number
+  openScene?: RulesetGameplayScene | null
+  combatActive?: boolean
+  combatStateVersion?: number
+  encounterPending?: boolean
 }>(), {
   isGm: false,
   readonly: false,
+  openScene: null,
+  combatActive: false,
+  combatStateVersion: 0,
+  encounterPending: false,
 })
 
 const emit = defineEmits<{
@@ -91,6 +100,7 @@ const emit = defineEmits<{
   'set-player-away': [uid: string, away: boolean]
   'set-player-control': [uid: string, mode: 'ai' | 'human']
   'kick-player': [uid: string]
+  'scene-combat-started': []
   refresh: []
 }>()
 
@@ -439,6 +449,22 @@ watch(
           <h3 class="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent-strong)]">{{ t('currentScene') }}</h3>
           <p class="text-[13px] text-[var(--text-primary)] leading-relaxed">{{ game.scene || game.world_name }}</p>
         </div>
+
+        <SceneCard
+          v-if="openScene && !combatActive"
+          :game-key="gameKey"
+          :scene="openScene"
+          :is-gm="isGm"
+          :players="players"
+          :run-id="game.run_id || ''"
+          :state-version="combatStateVersion"
+          :encounter-pending="encounterPending"
+          @started="emit('scene-combat-started')"
+          @requested="emit('refresh')"
+          @resumed="emit('refresh')"
+          @revoked="emit('refresh')"
+          @replaced="emit('refresh')"
+        />
 
         <div class="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 text-[11px]">
           <button type="button" class="h-7 rounded-lg font-medium transition-colors cursor-pointer" :class="sceneSubTab === 'locations' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'locations'">{{ t('sceneTabLocations') }}</button>

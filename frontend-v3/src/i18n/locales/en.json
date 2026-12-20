@@ -5243,5 +5243,16 @@
   "sheetProposalFallbackHint": "This field requires host approval. Add a reason below to submit a change proposal.",
   "standardWizardMode": "Standard form",
   "voiceListening": "Listening…",
-  "voiceUnsupported": "Voice input is not supported in this browser."
+  "voiceUnsupported": "Voice input is not supported in this browser.",
+  "combatSplitView": "Split Combat",
+  "combatExitSplit": "Close Split",
+  "setupChecklistTitle": "Table Setup Checklist",
+  "setupChecklistSubtitle": "Your AI model is ready. Launch your first adventure or join a friend’s table.",
+  "setupChecklistStepAi": "AI provider and main model configured",
+  "setupChecklistStepGame": "Create your first adventure or join a friend",
+  "setupChecklistError": "Could not load app settings. Retry to check model readiness.",
+  "setupChecklistDismiss": "Hide",
+  "quickAiSavedReady": "AI model saved and set as default. You are ready to start a new adventure!",
+  "llmCallsLabel": "LLM Calls",
+  "tokensLabel": "Tokens"
 }

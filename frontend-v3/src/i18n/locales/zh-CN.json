@@ -5243,5 +5243,16 @@
   "sheetProposalFallbackHint": "该字段需经主持人审核。您可以填写原因并提交变更提案。",
   "standardWizardMode": "标准表单",
   "voiceListening": "正在聆听…",
-  "voiceUnsupported": "当前浏览器不支持语音输入。"
+  "voiceUnsupported": "当前浏览器不支持语音输入。",
+  "combatSplitView": "分屏战盘",
+  "combatExitSplit": "收起分屏",
+  "setupChecklistTitle": "开团准备清单",
+  "setupChecklistSubtitle": "AI 模型已就绪，现在即可创建你的第一场冒险，或加入好友的跑团房间。",
+  "setupChecklistStepAi": "AI 服务与主模型已配置",
+  "setupChecklistStepGame": "创建首场冒险或加入好友房间",
+  "setupChecklistError": "无法读取应用配置，请重试以检查模型就绪状态。",
+  "setupChecklistDismiss": "暂不显示",
+  "quickAiSavedReady": "AI 模型配置已保存并设为默认，立即开启你的第一场冒险吧！",
+  "llmCallsLabel": "模型调用",
+  "tokensLabel": "Token 消耗"
 }

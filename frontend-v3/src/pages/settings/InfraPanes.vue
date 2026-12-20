@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Copy, Download, Eye, Globe, Heart, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
-import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
-import DfQrCode from '@/components/common/DfQrCode.vue'
+import DevicePairingPanel from '@/components/common/DevicePairingPanel.vue'
 import AppUpdateCard from './AppUpdateCard.vue'
 import HonorsPane from './HonorsPane.vue'
 import HubPrivacyCard from './HubPrivacyCard.vue'
@@ -47,19 +46,7 @@ const newPass = ref('')
 const confirmPass = ref('')
 const loginHistory = ref<Array<{ at: string; ip: string; success: boolean }>>([])
 const loginPage = ref(1)
-const devices = ref<Array<Record<string, unknown>>>([])
-const pairingCode = ref('')
-const pairingAddresses = ref<Array<{ url: string; label?: string }>>([])
-const pairingSelectedUrl = ref('')
-const pairingLeftSec = ref(0)
-let pairingTimer: number | null = null
-
-const pairingQrValue = computed(() => {
-  if (!pairingCode.value) return ''
-  const base = pairingSelectedUrl.value.trim().replace(/\/+$/, '')
-  if (!base) return pairingCode.value
-  return `${base}/#/login?pair=${encodeURIComponent(pairingCode.value)}`
-})
+const pairingPanelRef = ref<InstanceType<typeof DevicePairingPanel> | null>(null)
 
 // About & Updates & Logs
 const runtimeLogs = ref<{ retention_days: number; file_count: number; total_bytes: number } | null>(null)
@@ -69,13 +56,6 @@ const pagedLoginHistory = computed(() => {
   return loginHistory.value.slice(start, start + 10)
 })
 const loginTotalPages = computed(() => Math.max(1, Math.ceil(loginHistory.value.length / 10)))
-
-function clearPairingTimer() {
-  if (pairingTimer) {
-    window.clearInterval(pairingTimer)
-    pairingTimer = null
-  }
-}
 
 async function loadSubData() {
   if (props.section === 'network') {
@@ -89,24 +69,12 @@ async function loadSubData() {
     } catch { /* ignore */ }
   } else if (props.section === 'security') {
     try {
-      const [hist, dev, net] = await Promise.allSettled([
-        configApi.loginHistory(),
-        systemApi.devices(),
-        systemApi.networkAddresses(),
-      ])
-      if (hist.status === 'fulfilled') {
-        loginHistory.value = hist.value.entries || []
-        loginPage.value = 1
-      }
-      if (dev.status === 'fulfilled') devices.value = dev.value.devices || []
-      if (net.status === 'fulfilled') {
-        pairingAddresses.value = net.value.addresses || []
-        if (!pairingSelectedUrl.value && pairingAddresses.value.length) {
-          pairingSelectedUrl.value = pairingAddresses.value[0].url
-        }
-      }
-      if (!pairingSelectedUrl.value) pairingSelectedUrl.value = window.location.origin
+      const hist = await configApi.loginHistory()
+      loginHistory.value = hist.entries || []
+      loginPage.value = 1
     } catch { /* ignore */ }
+    await nextTick()
+    void pairingPanelRef.value?.initialize()
   } else if (props.section === 'about') {
     try {
       runtimeLogs.value = await systemApi.runtimeLogs()
@@ -268,44 +236,6 @@ async function toggleTunnel(publish: boolean) {
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
-async function createPairing() {
-  busy.value = true
-  try {
-    const res = await systemApi.createPairing()
-    pairingCode.value = String(res.code || res.url || '')
-    clearPairingTimer()
-    const sec = Number(res.expires_in || 300)
-    pairingLeftSec.value = sec
-    pairingTimer = window.setInterval(() => {
-      pairingLeftSec.value = Math.max(0, pairingLeftSec.value - 1)
-      if (pairingLeftSec.value === 0) {
-        pairingCode.value = ''
-        clearPairingTimer()
-      }
-    }, 1000)
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
-}
-
-async function revokeDevice(id: string, name: string) {
-  const ok = await toast.confirm({ title: t('delete'), content: name, danger: true })
-  if (!ok) return
-  try {
-    await systemApi.revokeDevice(id)
-    await loadSubData()
-    toast.success(t('deleted'))
-  } catch (err) { toast.error(errorMessage(err)) }
-}
-
-async function revokeAllDevices() {
-  const ok = await toast.confirm({ title: t('revokeAllDevices'), content: t('revokeAllDevices'), danger: true })
-  if (!ok) return
-  try {
-    await systemApi.revokeAllDevices()
-    await loadSubData()
-    toast.success(t('deleted'))
-  } catch (err) { toast.error(errorMessage(err)) }
-}
-
 async function clearLogs() {
   const ok = await toast.confirm({ title: t('runtimeLogsClearTitle'), content: t('runtimeLogsClearConfirm'), danger: true })
   if (!ok) return
@@ -331,7 +261,6 @@ function formatBytes(n = 0): string {
 
 watch(() => props.section, () => { void loadSubData() })
 onMounted(loadSubData)
-onUnmounted(clearPairingTimer)
 </script>
 
 <template>
@@ -487,39 +416,11 @@ onUnmounted(clearPairingTimer)
     <SecurityTlsCard />
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
-      <header class="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <header class="px-4 py-3 flex items-center justify-between gap-2">
         <h3 class="text-sm font-semibold inline-flex items-center gap-2"><QrCode class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('devicePairingTitle') }}</h3>
-        <div class="flex items-center gap-2">
-          <DfButton size="xs" variant="primary" :loading="busy" @click="createPairing">{{ t('generatePairingCode') }}</DfButton>
-          <DfButton v-if="devices.length" size="xs" variant="danger" @click="revokeAllDevices">{{ t('revokeAllDevices') }}</DfButton>
-        </div>
       </header>
-      <div class="p-4 space-y-2.5">
-        <div v-if="pairingAddresses.length" class="max-w-md space-y-1">
-          <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('pairingAddressLabel') }}</label>
-          <DfSelect v-model="pairingSelectedUrl" size="xs">
-            <option v-for="addr in pairingAddresses" :key="addr.url" :value="addr.url">
-              {{ addr.label ? `${addr.label} · ${addr.url}` : addr.url }}
-            </option>
-          </DfSelect>
-        </div>
-        <div v-if="pairingQrValue" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4 flex flex-col sm:flex-row items-center gap-4">
-          <DfQrCode :value="pairingQrValue" :size="168" />
-          <div class="min-w-0 flex-1 space-y-2 text-center sm:text-left">
-            <span class="block font-mono text-xs font-bold text-[var(--accent-strong)] break-all select-all">{{ pairingQrValue }}</span>
-            <span v-if="pairingLeftSec > 0" class="inline-block px-2 py-0.5 rounded bg-[var(--bg-surface-1)] text-xs font-mono text-[var(--text-secondary)]">
-              {{ pairingLeftSec }}s
-            </span>
-          </div>
-        </div>
-        <p v-if="!devices.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
-        <div v-for="(d, i) in devices" :key="String(d.id || d.device_id || i)" class="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface-2)] px-3 py-2 text-xs">
-          <div class="min-w-0">
-            <strong class="block text-[var(--text-primary)] truncate">{{ d.name || d.label || d.id || d.device_id }}</strong>
-            <small v-if="d.last_seen_at" class="text-[11px] text-[var(--text-muted)]">{{ new Date(String(d.last_seen_at)).toLocaleString() }}</small>
-          </div>
-          <DfButton size="xs" variant="danger" @click="revokeDevice(String(d.id || d.device_id), String(d.name || d.id || ''))"><Trash2 class="h-3 w-3" /></DfButton>
-        </div>
+      <div class="p-4">
+        <DevicePairingPanel ref="pairingPanelRef" :public-base-url="store.config.public_base_url || ''" />
       </div>
     </section>
 

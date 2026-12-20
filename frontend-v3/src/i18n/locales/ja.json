@@ -5243,5 +5243,16 @@
   "sheetProposalFallbackHint": "この項目の変更にはホストの承認が必要です。理由を入力して変更提案を送信できます。",
   "standardWizardMode": "標準フォーム",
   "voiceListening": "聞き取り中…",
-  "voiceUnsupported": "このブラウザは音声入力に対応していません。"
+  "voiceUnsupported": "このブラウザは音声入力に対応していません。",
+  "combatSplitView": "分割戦盤",
+  "combatExitSplit": "分割を閉じる",
+  "setupChecklistTitle": "セッション準備リスト",
+  "setupChecklistSubtitle": "AIモデルの準備が整いました。最初の冒険を始めるか、フレンドの卓に参加しましょう。",
+  "setupChecklistStepAi": "AIプロバイダーとメインモデルを設定済み",
+  "setupChecklistStepGame": "最初の冒険を作成するか、フレンドの卓に参加",
+  "setupChecklistError": "設定の読み込みに失敗しました。再試行してモデル状態を確認してください。",
+  "setupChecklistDismiss": "非表示",
+  "quickAiSavedReady": "AIモデルを保存してデフォルトに設定しました。新しい冒険を始めましょう！",
+  "llmCallsLabel": "LLM呼出",
+  "tokensLabel": "トークン"
 }

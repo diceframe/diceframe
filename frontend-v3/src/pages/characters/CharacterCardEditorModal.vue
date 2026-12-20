@@ -9,6 +9,8 @@ import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
+import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
+import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import {
   buildCardPayload,
   extractCardEditorFields,
@@ -54,8 +56,7 @@ const editingPortrait = ref<CharacterPortrait | null>(null)
 const voiceProfile = ref('')
 const roleplayProfile = ref<RoleplayProfile | null>(null)
 const portraitPickerOpen = ref(false)
-const cardAdvPreview = ref<Record<string, unknown> | null>(null)
-const cardAdvBusy = ref(false)
+const cardAdvOpen = ref(false)
 
 const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 const selectedPresetId = ref('')
@@ -139,7 +140,7 @@ watch(
     }
     editStep.value = 1
     rolledScores.value = []
-    cardAdvPreview.value = null
+    cardAdvOpen.value = false
     const existing = Boolean(cardId(c))
     const parsed = extractCardEditorFields(c)
     customAttrs.value = parsed.attrs
@@ -189,34 +190,11 @@ async function rollAbilitiesForRule() {
   }
 }
 
-async function previewCardAdvancement() {
-  if (!draft.value || !cardId(draft.value) || cardAdvBusy.value) return
-  cardAdvBusy.value = true
-  try {
-    cardAdvPreview.value = await charactersApi.cardAdvancementPreview(cardId(draft.value), {})
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    cardAdvBusy.value = false
-  }
-}
-
-async function applyCardAdvancement() {
-  if (!draft.value || !cardId(draft.value) || !cardAdvPreview.value || cardAdvBusy.value) return
-  cardAdvBusy.value = true
-  try {
-    await charactersApi.cardAdvancementApply(cardId(draft.value), {
-      choices: {},
-      expected_revision: Number(cardAdvPreview.value.revision ?? cardAdvPreview.value.expected_revision ?? 0),
-    })
-    toast.success(t('applyLevelUp'))
-    emit('saved')
-    emit('close')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    cardAdvBusy.value = false
-  }
+function onCardAdvApplied() {
+  toast.success(t('applyLevelUp'))
+  cardAdvOpen.value = false
+  emit('saved')
+  emit('close')
 }
 
 async function handleGenericBuilderSubmit(character: Record<string, unknown>) {
@@ -262,7 +240,6 @@ async function saveCard() {
         await charactersApi.updateCardProfile(id, {
           character_name: draft.value.character_name.trim(),
           portrait: editingPortrait.value,
-          voice_profile: voiceProfile.value || '',
           roleplay_profile: roleplayProfile.value,
         })
       } else {
@@ -349,8 +326,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
               <span v-if="authoritativeSummary.ac !== undefined" class="font-mono text-[var(--text-secondary)]">AC {{ authoritativeSummary.ac }}</span>
             </div>
             <div class="flex gap-1.5">
-              <DfButton size="xs" variant="outline" :loading="cardAdvBusy" @click="previewCardAdvancement">{{ t('levelUpPreview') }}</DfButton>
-              <DfButton v-if="cardAdvPreview" size="xs" variant="primary" :loading="cardAdvBusy" @click="applyCardAdvancement">{{ t('applyLevelUp') }}</DfButton>
+              <DfButton size="xs" variant="outline" @click="cardAdvOpen = true">{{ t('levelUpAction') }}</DfButton>
             </div>
           </div>
           <div v-if="authoritativeSummary.attrs.length" class="flex flex-wrap gap-1.5">
@@ -405,7 +381,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('background') }}</label>
             <textarea v-model="draft.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[13px] text-[var(--text-primary)] outline-none" />
           </div>
-          <VoicePicker v-model="voiceProfile" :language="locale" compact />
+          <VoicePicker v-if="!editingIsAuthoritative" v-model="voiceProfile" :language="locale" compact />
           <RoleplayProfileEditor v-model="roleplayProfile" compact />
         </template>
 
@@ -495,6 +471,16 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       :character-name="draft?.character_name"
       @close="portraitPickerOpen = false"
       @select="(p) => { editingPortrait = p }"
+    />
+
+    <AdvancementChoiceModal
+      v-if="draft && cardId(draft)"
+      v-model:open="cardAdvOpen"
+      :card-id="cardId(draft)"
+      :character="(draft as unknown as JsonRecord)"
+      :rule-id="String(draft.rule_id || '')"
+      :language="locale"
+      @applied="onCardAdvApplied"
     />
   </DfModal>
 </template>

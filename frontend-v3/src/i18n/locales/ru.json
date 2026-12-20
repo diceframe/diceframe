@@ -5243,5 +5243,16 @@
   "sheetProposalFallbackHint": "Это поле требует одобрения ведущего. Укажите причину и отправьте предложение об изменении.",
   "standardWizardMode": "Обычная форма",
   "voiceListening": "Слушаю…",
-  "voiceUnsupported": "Голосовой ввод не поддерживается в этом браузере."
+  "voiceUnsupported": "Голосовой ввод не поддерживается в этом браузере.",
+  "combatSplitView": "Экран боя",
+  "combatExitSplit": "Закрыть экран боя",
+  "setupChecklistTitle": "Чек-лист подготовки стола",
+  "setupChecklistSubtitle": "ИИ-модель готова. Создайте первое приключение или присоединитесь к столу друга.",
+  "setupChecklistStepAi": "Провайдер ИИ и основная модель настроены",
+  "setupChecklistStepGame": "Создайте первое приключение или присоединитесь к другу",
+  "setupChecklistError": "Не удалось загрузить настройки приложения. Повторите попытку.",
+  "setupChecklistDismiss": "Скрыть",
+  "quickAiSavedReady": "ИИ-модель сохранена по умолчанию. Можно начинать новое приключение!",
+  "llmCallsLabel": "Вызовы LLM",
+  "tokensLabel": "Токены"
 }

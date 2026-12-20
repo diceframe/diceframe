@@ -1,4 +1,3 @@
-export { assistantApi } from './modules/assistant'
 export { gamesApi } from './modules/games'
 export { generationApi } from './modules/generation'
 export { configApi } from './modules/config'

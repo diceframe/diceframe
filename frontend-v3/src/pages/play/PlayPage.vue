@@ -1,38 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  ArrowLeft,
-  Compass,
-  MessageSquare,
-  RefreshCw,
-  Sliders,
-  User,
-  Users,
-  X,
-} from 'lucide-vue-next'
-import DfButton from '@/components/ui/DfButton.vue'
-import CurrentRoundImageModal from './CurrentRoundImageModal.vue'
-import GameLorebookSelectionModal from './GameLorebookSelectionModal.vue'
-import ManualRollsPanel from './ManualRollsPanel.vue'
-import PlayCharacterModal from './PlayCharacterModal.vue'
+import { Compass, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
+import PlayAuxModals from './PlayAuxModals.vue'
 import PlayChronicle from './PlayChronicle.vue'
+import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
 import PlayComposer, { type ActionSubmitResult } from './PlayComposer.vue'
+import PlayEmptyState from './PlayEmptyState.vue'
 import PlayHeaderBar from './PlayHeaderBar.vue'
+import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
-import PlayPreferencesModal from './PlayPreferencesModal.vue'
 import PlaySidebar from './PlaySidebar.vue'
 import PlayToolsModals from './PlayToolsModals.vue'
-import RoomPasswordDialog from './RoomPasswordDialog.vue'
-import StoryPortraitsModal from './StoryPortraitsModal.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import RulesetPlayDrawer from '@/features/rulesets/RulesetPlayDrawer.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
+import SceneCard from '@/features/rulesets/SceneCard.vue'
+import CombatDecisionBanner from '@/features/rulesets/dnd2024/combat/CombatDecisionBanner.vue'
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
-import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/api'
+import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, setCurrentGameKey } from '@/api/client'
-import { builtinSceneImageUrl, resolveAuthBlobUrl, resolveGameSceneImageUrl } from '@/api/sceneImages'
+import { builtinSceneImageUrl, resolveGameSceneImageUrl } from '@/api/sceneImages'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
 import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
@@ -42,7 +31,8 @@ import { getSavedPlayUserId, resolveRuleTitleById, setSavedPlayUserId } from '@/
 import { useThemeState } from '@/lib/theme'
 import { sampleGestureEntropy, setGestureTrackingActive } from '@/lib/gestureEntropy'
 import { useToastStore } from '@/stores/useToastStore'
-import { extractPendingAdventureChoice, type InlineAdventureChoice } from './playAdventureHelpers'
+import { extractPendingAdventureChoice, loadGroupedRoundImages, type InlineAdventureChoice } from './playAdventureHelpers'
+import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
 const CINEMA_STORAGE_KEY = 'df_play_cinema_mode'
@@ -126,15 +116,17 @@ const roomPasswordMode = ref<'verify' | 'manage'>('verify')
 const rulesetDrawerOpen = ref(false)
 const deepWorkbenchOpen = ref(false)
 const deepWorkbenchTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'>('economy')
-const rulesetGameplay = ref<JsonRecord | null>(null)
 const adventureChoice = ref<InlineAdventureChoice | null>(null)
-const hasAuthoritativeCombat = computed(() => Boolean(rulesetGameplay.value?.combat))
-const combatActive = computed(() => Boolean((rulesetGameplay.value?.combat as JsonRecord | undefined)?.status === 'active'))
-const combatStateVersion = computed(() => Number(rulesetGameplay.value?.state_version ?? 0))
+const {
+  gameplayRes, rulesetGameplay, combatSplitActive, rulesetBusy, hasAuthoritativeCombat,
+  combatActive, combatStateVersion, combatActors, pendingDecisions, openScene,
+  encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, resolveCombatDecision,
+} = usePlayRulesetGameplay(gameKey, () => loadGame())
 const directorProposal = computed<JsonRecord | null>(() => {
   const raw = (game.value as unknown as JsonRecord | null)?.director_proposal || rulesetGameplay.value?.director_proposal
   return raw && typeof raw === 'object' ? (raw as JsonRecord) : null
 })
+const showNoticeSceneCard = computed(() => Boolean(openScene.value && !combatActive.value && !(sidebarOpen.value && activeTab.value === 'scene')))
 const roundImages = ref<Record<number, string[]>>({})
 const editingPlayer = ref<PlayerSeat | null>(null)
 let loadEpoch = 0
@@ -280,29 +272,13 @@ async function loadGame(scope?: GameRefreshScope[]) {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
     }
     if (full) {
-      void playDeepApi.gameImages(targetKey).then(async (res) => {
-        if (epoch !== loadEpoch) return
-        const items = res.images || res.items || []
-        const grouped: Record<number, string[]> = {}
-        for (const item of items) {
-          const rn = Number(item.round_number ?? item.round ?? 0)
-          const assetId = String(item.asset_id || item.id || '')
-          if (rn <= 0 || !assetId) continue
-          const url = await resolveAuthBlobUrl(`/generated-images/${encodeURIComponent(assetId)}`).catch(() => '')
-          if (url && epoch === loadEpoch) grouped[rn] = [...(grouped[rn] || []), url]
-        }
-        if (epoch === loadEpoch) roundImages.value = grouped
-      }).catch(() => {})
+      void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => {
+        if (grouped) roundImages.value = grouped
+      })
       if (!route.query.user && !route.query.share && !activePeerGameClient()) {
         void playDeepApi.claimGm(targetKey).catch(() => {})
       }
-      void rulesetsApi.availableActions(targetKey)
-        .then((res) => {
-          if (epoch !== loadEpoch) return
-          const gp = (res.gameplay && typeof res.gameplay === 'object' ? res.gameplay : res) as JsonRecord
-          rulesetGameplay.value = gp?.combat || gp?.director_proposal ? gp : null
-        })
-        .catch(() => { if (epoch === loadEpoch) rulesetGameplay.value = null })
+      void loadGameplay(targetKey)
       void playDeepApi.adventure(targetKey)
         .then((res) => { if (epoch === loadEpoch) adventureChoice.value = extractPendingAdventureChoice(res) })
         .catch(() => { if (epoch === loadEpoch) adventureChoice.value = null })
@@ -327,9 +303,22 @@ async function loadGame(scope?: GameRefreshScope[]) {
 async function toggleBoard() {
   boardOpen.value = !boardOpen.value
   if (boardOpen.value) {
+    combatSplitActive.value = false
     mobileStageTab.value = 'board'
     await loadTacticalScene()
   }
+}
+
+function toggleCombatSplit() {
+  if (!combatActive.value) return
+  combatSplitActive.value = !combatSplitActive.value
+  if (combatSplitActive.value) boardOpen.value = false
+}
+
+async function onSceneCombatStarted() {
+  await loadGame()
+  await loadGameplay()
+  rulesetDrawerOpen.value = true
 }
 
 async function submitAction(text: string, selectedSkill?: string): Promise<ActionSubmitResult> {
@@ -443,23 +432,14 @@ onBeforeUnmount(() => {
     />
 
     <!-- Empty / Error Recovery State -->
-    <div v-if="!gameKey || (!loading && !game)" class="relative z-10 flex-1 grid place-items-center p-6">
-      <div class="df-hero-frame df-liquid-glass max-w-md w-full rounded-3xl p-8 text-center space-y-4">
-        <p v-if="showEyebrow" class="df-eyebrow">ADVENTURE TABLE</p>
-        <h2 class="df-display text-xl font-bold text-[var(--text-primary)]">{{ loadError || t('chooseSavePrompt') }}</h2>
-        <p class="text-xs text-[var(--text-muted)]">{{ t('overviewSubtitle') }}</p>
-        <div class="flex items-center justify-center gap-2.5 pt-2">
-          <DfButton variant="primary" size="md" @click="router.push('/overview')">
-            <ArrowLeft class="h-4 w-4" />
-            <span>{{ t('backToOverview') }}</span>
-          </DfButton>
-          <DfButton v-if="gameKey" variant="outline" size="md" @click="loadGame()">
-            <RefreshCw class="h-4 w-4" />
-            <span>{{ t('refresh') }}</span>
-          </DfButton>
-        </div>
-      </div>
-    </div>
+    <PlayEmptyState
+      v-if="!gameKey || (!loading && !game)"
+      :game-key="gameKey"
+      :load-error="loadError"
+      :show-eyebrow="showEyebrow"
+      @back="router.push('/overview')"
+      @retry="loadGame()"
+    />
 
     <!-- Main Play Workspace Body -->
     <div v-else class="relative z-10 flex-1 min-h-0 flex overflow-hidden" :class="dockSide === 'right' ? 'flex-row-reverse' : 'flex-row'">
@@ -514,6 +494,11 @@ onBeforeUnmount(() => {
             :readonly="viewerReadonly"
             :busy="submitting"
             :table-talk-version="tableTalkVersion"
+            :open-scene="openScene"
+            :combat-active="combatActive"
+            :combat-state-version="combatStateVersion"
+            :encounter-pending="encounterPending"
+            @scene-combat-started="onSceneCombatStarted"
             @open-board="mobileDrawerOpen = false; toggleBoard()"
             @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
             @select-user="selectPlayUser"
@@ -554,6 +539,21 @@ onBeforeUnmount(() => {
 
       <!-- Center Stage -->
       <div class="flex-1 min-w-0 min-h-0 flex flex-col">
+        <!-- Sticky Pending Authoritative Combat Decisions (P0-19) -->
+        <div v-if="pendingDecisions.length && !combatSplitActive" class="shrink-0 px-3 md:px-5 pt-2 space-y-2 z-20">
+          <div class="mx-auto w-full max-w-[840px] space-y-2">
+            <CombatDecisionBanner
+              v-for="(dec, idx) in pendingDecisions"
+              :key="String(dec.decision_id || dec.id || idx)"
+              :decision="dec"
+              :actors="combatActors"
+              :busy="rulesetBusy"
+              sticky
+              @decide="(opt, extra) => resolveCombatDecision(dec, opt, extra)"
+            />
+          </div>
+        </div>
+
         <!-- Mobile (<lg) Chat / Tactical Board Switcher when Board is Open (P1-12) -->
         <div v-if="boardOpen" class="lg:hidden shrink-0 px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] flex items-center gap-1.5">
           <button
@@ -577,7 +577,19 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-          <div v-if="boardOpen" class="flex-1 min-w-0 min-h-0 p-2 sm:p-3" :class="mobileStageTab === 'board' ? 'flex flex-col' : 'hidden lg:flex lg:flex-col'">
+          <PlayCombatSplitPane
+            v-if="combatSplitActive && combatActive"
+            :game-key="gameKey"
+            :actor-id="activeUserId"
+            :is-gm="isGm"
+            :gameplay-res="gameplayRes"
+            :busy="rulesetBusy"
+            @close="combatSplitActive = false"
+            @submit="submitRulesetIntent"
+            @decide="resolveCombatDecision"
+          />
+
+          <div v-else-if="boardOpen" class="flex-1 min-w-0 min-h-0 p-2 sm:p-3" :class="mobileStageTab === 'board' ? 'flex flex-col' : 'hidden lg:flex lg:flex-col'">
             <TacticalBoardPanel
               :scene="activeScene"
               :scenes="scenesList"
@@ -603,7 +615,7 @@ onBeforeUnmount(() => {
             class="min-h-0 flex flex-col"
             :class="boardOpen
               ? (mobileStageTab === 'chat' ? 'flex-1 lg:flex-none lg:w-[clamp(330px,34%,430px)] lg:shrink-0 lg:border-l lg:border-[var(--border-subtle)]' : 'hidden lg:flex w-[clamp(330px,34%,430px)] shrink-0 border-l border-[var(--border-subtle)]')
-              : 'flex-1 min-w-0'"
+              : (combatSplitActive && combatActive ? 'flex-1 lg:flex-none lg:w-[clamp(340px,36%,450px)] lg:shrink-0' : 'flex-1 min-w-0')"
           >
             <PlayChronicle
               ref="chronicleRef"
@@ -617,7 +629,7 @@ onBeforeUnmount(() => {
               :readonly="viewerReadonly"
               :submitted-actions="game?.multiplayer?.submitted_actions || []"
               :gm-title="gmTitle"
-              :compact="boardOpen"
+              :compact="boardOpen || (combatSplitActive && combatActive)"
               :busy="submitting"
               :speaking-key="speakingKey"
               :dice-reveal-mode="logDiceRevealMode || String((game as unknown as Record<string, unknown>)?.dice_reveal_mode || '')"
@@ -643,7 +655,33 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <PlayCombatLiveBar :gameplay="rulesetGameplay" :active-user-id="activeUserId" @open-combat="rulesetDrawerOpen = true" />
+        <!-- Active Travel / Road Open Scene Notice (when Sidebar Scene tab is not visible) -->
+        <div v-if="showNoticeSceneCard && openScene" class="shrink-0 px-4 md:px-6 pt-2">
+          <div class="mx-auto w-full max-w-[840px]">
+            <SceneCard
+              :game-key="gameKey"
+              :scene="openScene"
+              :is-gm="isGm"
+              :players="players"
+              :run-id="game?.run_id || ''"
+              :state-version="combatStateVersion"
+              :encounter-pending="encounterPending"
+              @started="onSceneCombatStarted"
+              @requested="loadGame()"
+              @resumed="loadGame()"
+              @revoked="loadGame()"
+              @replaced="loadGame()"
+            />
+          </div>
+        </div>
+
+        <PlayCombatLiveBar
+          :gameplay="rulesetGameplay"
+          :active-user-id="activeUserId"
+          :split-active="combatSplitActive"
+          @open-combat="rulesetDrawerOpen = true"
+          @toggle-split="toggleCombatSplit"
+        />
         <PlayPendingBanner :game-key="gameKey" :game="game" @refresh="loadGame()" />
 
         <PlayComposer
@@ -678,26 +716,12 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <!-- Opposite-Side Party Dock -->
-      <aside
+      <PlayOppositePartyDock
         v-if="!cinemaMode && partySplitOpposite && game"
-        class="hidden lg:flex w-[272px] shrink-0 flex-col min-h-0 bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--border-subtle)]"
-        :class="dockSide === 'left' ? 'border-l' : 'border-r'"
-      >
-        <div class="h-11 px-4 shrink-0 border-b border-[var(--border-subtle)] flex items-center justify-between">
-          <span class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5"><Users class="h-3.5 w-3.5" />{{ t('party') }} ({{ players.length }})</span>
-          <button type="button" class="h-6 w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="partySplitOpposite = false"><X class="h-3.5 w-3.5" /></button>
-        </div>
-        <div class="p-3 space-y-2.5 overflow-y-auto flex-1 min-h-0">
-          <article v-for="p in players" :key="p.user_id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/75 p-3 space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <strong class="df-display text-sm font-bold text-[var(--text-primary)] truncate">{{ p.character_name }}</strong>
-              <span v-if="p.character_sheet?.level" class="text-[10.5px] text-[var(--accent-strong)] font-semibold">Lv.{{ p.character_sheet.level }}</span>
-            </div>
-            <p v-if="p.character_sheet?.max_hp" class="text-[11px] font-mono text-[var(--text-muted)]">HP {{ p.character_sheet.hp }} / {{ p.character_sheet.max_hp }}</p>
-          </article>
-        </div>
-      </aside>
+        :players="players"
+        :dock-side="dockSide"
+        @close="partySplitOpposite = false"
+      />
     </div>
 
     <!-- Focused Play Modals -->
@@ -712,61 +736,28 @@ onBeforeUnmount(() => {
       :gm-title="gmTitle"
       :active-user-id="activeUserId"
       :is-gm="isGm"
+      :has-room-password="Boolean(game?.has_room_password)"
       @refresh="loadGame()"
     />
 
-    <PlayPreferencesModal
-      v-model:open="prefsModalOpen"
-      :game-key="gameKey"
-      :is-gm="isGm"
-      @refresh="loadGame()"
-      @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
-    />
-
-    <RoomPasswordDialog
-      v-model:open="roomPasswordOpen"
-      :game-key="gameKey"
-      :mode="roomPasswordMode"
-      :has-password="Boolean(game?.has_room_password)"
-      @verified="loadGame().then(() => reconnectNow())"
-      @changed="loadGame()"
-    />
-
-    <GameLorebookSelectionModal v-model:open="lorebookSelectOpen" :game-key="gameKey" @changed="loadGame()" />
-
-    <CurrentRoundImageModal
-      v-model:open="storyboardModalOpen"
+    <PlayAuxModals
+      v-model:prefs-open="prefsModalOpen"
+      v-model:room-password-open="roomPasswordOpen"
+      v-model:lorebook-select-open="lorebookSelectOpen"
+      v-model:storyboard-open="storyboardModalOpen"
+      v-model:manual-rolls-open="manualRollsOpen"
+      v-model:story-portraits-open="storyPortraitsOpen"
+      v-model:editing-player="editingPlayer"
       :game-key="gameKey"
       :game="game"
       :log="gameLog"
       :players="players"
-      @generated="loadGame()"
-    />
-
-    <ManualRollsPanel
-      v-model:open="manualRollsOpen"
-      :game-key="gameKey"
-      :run-id="game?.run_id"
-      :actor-id="activeUserId"
+      :active-user-id="activeUserId"
       :is-gm="isGm"
-      :players="players"
+      :room-password-mode="roomPasswordMode"
       @refresh="loadGame()"
-    />
-
-    <StoryPortraitsModal
-      v-model:open="storyPortraitsOpen"
-      :game-key="gameKey"
-      :rule-id="String(game?.rule_id || '')"
-      @refresh="loadGame()"
-    />
-
-    <PlayCharacterModal
-      :open="Boolean(editingPlayer)"
-      :game-key="gameKey"
-      :rule-id="String(game?.rule_id || '')"
-      :player="editingPlayer"
-      @close="editingPlayer = null"
-      @refresh="loadGame()"
+      @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
+      @password-verified="loadGame().then(() => reconnectNow())"
     />
 
     <RulesetPlayDrawer
@@ -774,7 +765,9 @@ onBeforeUnmount(() => {
       :game-key="gameKey"
       :players="players"
       :active-user-id="activeUserId"
-      @gameplay-updated="(gp) => { rulesetGameplay = gp }"
+      :is-gm="isGm"
+      :run-id="game?.run_id || ''"
+      @gameplay-updated="applyGameplayPayload"
       @refresh="loadGame()"
     />
 

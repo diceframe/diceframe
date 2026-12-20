@@ -5243,5 +5243,16 @@
   "sheetProposalFallbackHint": "Dieses Feld erfordert die Zustimmung der Spielleitung. Gib einen Grund an, um einen Vorschlag einzureichen.",
   "standardWizardMode": "Standardformular",
   "voiceListening": "Hört zu…",
-  "voiceUnsupported": "Spracheingabe wird in diesem Browser nicht unterstützt."
+  "voiceUnsupported": "Spracheingabe wird in diesem Browser nicht unterstützt.",
+  "combatSplitView": "Geteilter Kampf",
+  "combatExitSplit": "Teilung schließen",
+  "setupChecklistTitle": "Tisch-Einrichtungsliste",
+  "setupChecklistSubtitle": "Dein KI-Modell ist bereit. Starte dein erstes Abenteuer oder tritt dem Tisch eines Freundes bei.",
+  "setupChecklistStepAi": "KI-Anbieter und Hauptmodell konfiguriert",
+  "setupChecklistStepGame": "Erstes Abenteuer erstellen oder Freund beitreten",
+  "setupChecklistError": "App-Einstellungen konnten nicht geladen werden. Bitte erneut versuchen.",
+  "setupChecklistDismiss": "Ausblenden",
+  "quickAiSavedReady": "KI-Modell gespeichert und als Standard gesetzt. Du kannst sofort ein neues Abenteuer starten!",
+  "llmCallsLabel": "LLM-Aufrufe",
+  "tokensLabel": "Tokens"
 }

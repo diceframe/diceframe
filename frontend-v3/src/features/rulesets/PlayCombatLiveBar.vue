@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Flame, Shield, Swords } from 'lucide-vue-next'
+import { Flame, Shield, SplitSquareHorizontal, Swords } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { JsonRecord } from './api'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   gameplay: JsonRecord | null
   activeUserId: string
-}>()
+  splitActive?: boolean
+}>(), {
+  splitActive: false,
+})
 
-const emit = defineEmits<{ openCombat: [] }>()
+const emit = defineEmits<{ openCombat: []; toggleSplit: [] }>()
 const { t } = useAppLocale()
 
 const combat = computed<JsonRecord | null>(() => {
@@ -75,10 +78,23 @@ const headline = computed(() => {
         </div>
       </div>
 
-      <DfButton size="xs" variant="primary" @click="emit('openCombat')">
-        <Swords class="h-3.5 w-3.5" />
-        <span>{{ t('combatOpenPanel') }}</span>
-      </DfButton>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <DfButton
+          v-if="status === 'active'"
+          size="xs"
+          :variant="splitActive ? 'accent-soft' : 'outline'"
+          class="hidden lg:inline-flex"
+          data-testid="combat-split-toggle"
+          @click="emit('toggleSplit')"
+        >
+          <SplitSquareHorizontal class="h-3.5 w-3.5" />
+          <span>{{ splitActive ? t('combatExitSplit') : t('combatSplitView') }}</span>
+        </DfButton>
+        <DfButton size="xs" variant="primary" @click="emit('openCombat')">
+          <Swords class="h-3.5 w-3.5" />
+          <span>{{ t('combatOpenPanel') }}</span>
+        </DfButton>
+      </div>
     </div>
   </div>
 </template>

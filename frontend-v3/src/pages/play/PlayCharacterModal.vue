@@ -4,7 +4,11 @@ import { ArrowUpCircle, Check, X } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
+import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
+import VoicePicker from '@/components/common/VoicePicker.vue'
+import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
 import { gamesApi } from '@/api/endpoints'
+import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { errorMessage } from '@/api/client'
 import type { PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -18,7 +22,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: []; refresh: [] }>()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 
 const draft = ref<CharacterFormDraft>({
@@ -35,8 +39,9 @@ const draft = ref<CharacterFormDraft>({
 })
 
 const saving = ref(false)
-const advPreview = ref<Record<string, unknown> | null>(null)
-const advBusy = ref(false)
+const advModalOpen = ref(false)
+const voiceProfile = ref('')
+const roleplayProfile = ref<RoleplayProfile | null>(null)
 const proposals = ref<Array<Record<string, unknown>>>([])
 
 const isAuthoritative = computed(() =>
@@ -47,23 +52,10 @@ const ruleAttrSpecs = computed<RuleAttrSpec[]>(() =>
   Object.keys(draft.value.attributes || {}).map(k => ({ key: k, min: 1, max: 100 })),
 )
 
-const advSummaryRows = computed<Array<{ label: string; value: string }>>(() => {
-  const p = advPreview.value
-  if (!p) return []
-  const rows: Array<{ label: string; value: string }> = []
-  if (p.current_level !== undefined || p.next_level !== undefined) {
-    rows.push({ label: t('levelLabel'), value: `${p.current_level ?? '?'} → ${p.next_level ?? '?'}` })
-  }
-  if (p.summary) rows.push({ label: t('overview'), value: String(p.summary) })
-  if (p.reason) rows.push({ label: t('ruleset'), value: String(p.reason) })
-  if (p.eligible !== undefined) rows.push({ label: t('status'), value: p.eligible ? t('ready') : t('waiting') })
-  return rows
-})
-
 function syncFromPlayer() {
   const p = props.player
   if (!p) return
-  const sheet = p.character_sheet || {}
+  const sheet = (p.character_sheet || {}) as Record<string, unknown>
   const rawSkills = Array.isArray(sheet.skills) ? sheet.skills : []
   draft.value = {
     character_name: p.character_name || '',
@@ -73,15 +65,17 @@ function syncFromPlayer() {
     hp: Number(sheet.hp ?? 10),
     max_hp: Number(sheet.max_hp ?? 10),
     background: String(sheet.background || ''),
-    portrait: sheet.portrait || null,
-    attributes: sheet.attributes ? { ...sheet.attributes } : {},
+    portrait: (sheet.portrait || null) as CharacterFormDraft['portrait'],
+    attributes: sheet.attributes && typeof sheet.attributes === 'object' ? { ...(sheet.attributes as Record<string, number>) } : {},
     skills: rawSkills.map(s =>
       typeof s === 'string'
         ? { name: s, value: '' }
-        : { name: String(s.name || ''), value: s.value ?? '', effect: String(s.effect || '') },
+        : { name: String((s as Record<string, unknown>).name || ''), value: ((s as Record<string, unknown>).value ?? '') as string | number, effect: String((s as Record<string, unknown>).effect || '') },
     ),
   }
-  advPreview.value = null
+  voiceProfile.value = String(sheet.voice_profile || '')
+  roleplayProfile.value = (sheet.roleplay_profile || null) as RoleplayProfile | null
+  advModalOpen.value = false
 }
 
 async function loadProposals() {
@@ -102,6 +96,7 @@ async function saveSheet() {
       await gamesApi.updateCharacterProfile(props.gameKey, props.player.user_id, {
         character_name: draft.value.character_name.trim(),
         portrait: draft.value.portrait,
+        roleplay_profile: roleplayProfile.value,
       })
     } else {
       await gamesApi.updateCharacter(props.gameKey, props.player.user_id, {
@@ -113,6 +108,8 @@ async function saveSheet() {
         max_hp: Number(draft.value.max_hp) || 1,
         background: draft.value.background.trim(),
         portrait: draft.value.portrait,
+        voice_profile: voiceProfile.value || null,
+        roleplay_profile: roleplayProfile.value,
         attributes: Object.keys(draft.value.attributes).length ? draft.value.attributes : undefined,
         skills: draft.value.skills
           .filter(s => s.name.trim())
@@ -129,35 +126,10 @@ async function saveSheet() {
   }
 }
 
-async function previewLevelUp() {
-  if (!props.player) return
-  advBusy.value = true
-  try {
-    advPreview.value = await gamesApi.advancementPreview(props.gameKey, props.player.user_id)
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    advBusy.value = false
-  }
-}
-
-async function applyLevelUp() {
-  if (!props.player) return
-  advBusy.value = true
-  try {
-    const rev = Number(advPreview.value?.revision ?? advPreview.value?.expected_revision ?? 0)
-    await gamesApi.advancementApply(props.gameKey, props.player.user_id, {
-      expected_revision: rev,
-      operation_id: `adv_${Date.now().toString(36)}`,
-    })
-    toast.success(t('applyLevelUp'))
-    advPreview.value = null
-    emit('refresh')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    advBusy.value = false
-  }
+function onAdvancementApplied() {
+  toast.success(t('applyLevelUp'))
+  advModalOpen.value = false
+  emit('refresh')
 }
 
 async function resolveProposal(id: string, approved: boolean) {
@@ -188,24 +160,21 @@ watch(() => props.open, (v) => {
         :rule-attributes="ruleAttrSpecs"
       />
 
-      <!-- Character Advancement / Level-Up (Structured Preview) -->
-      <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <strong class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5">
-            <ArrowUpCircle class="h-4 w-4" />{{ t('levelUpPreview') }}
-          </strong>
-          <div class="flex items-center gap-2">
-            <DfButton size="xs" variant="outline" :loading="advBusy" @click="previewLevelUp">{{ t('levelUpPreview') }}</DfButton>
-            <DfButton v-if="advPreview" size="xs" variant="primary" :loading="advBusy" :disabled="advPreview.eligible === false" @click="applyLevelUp">{{ t('applyLevelUp') }}</DfButton>
-          </div>
-        </div>
-        <div v-if="advPreview" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 space-y-1.5 text-xs">
-          <div v-for="row in advSummaryRows" :key="row.label" class="flex items-center justify-between gap-2">
-            <span class="text-[var(--text-muted)]">{{ row.label }}</span>
-            <strong class="text-[var(--text-primary)]">{{ row.value }}</strong>
-          </div>
-          <p v-if="!advSummaryRows.length" class="text-[var(--text-secondary)]">{{ t('ready') }}</p>
-        </div>
+      <!-- Voice & Roleplay Profile (P1-13) -->
+      <div class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+        <VoicePicker v-if="!isAuthoritative" v-model="voiceProfile" :language="locale" compact />
+        <RoleplayProfileEditor v-model="roleplayProfile" compact />
+      </div>
+
+      <!-- Character Advancement / Level-Up (P0-21) -->
+      <div v-if="player" class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <strong class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5">
+          <ArrowUpCircle class="h-4 w-4" />{{ t('levelUpAction') }}
+        </strong>
+        <DfButton size="xs" variant="outline" @click="advModalOpen = true">
+          <ArrowUpCircle class="h-3.5 w-3.5" />
+          <span>{{ t('levelUpPreview') }}</span>
+        </DfButton>
       </div>
 
       <!-- Pending Sheet Proposals -->
@@ -226,4 +195,15 @@ watch(() => props.open, (v) => {
       <DfButton variant="primary" :loading="saving" @click="saveSheet">{{ t('saveAction') }}</DfButton>
     </template>
   </DfModal>
+
+  <AdvancementChoiceModal
+    v-if="player"
+    v-model:open="advModalOpen"
+    :character="((player.character_sheet || {}) as JsonRecord)"
+    :game-key="gameKey"
+    :user-id="player.user_id"
+    :rule-id="ruleId || ''"
+    :language="locale"
+    @applied="onAdvancementApplied"
+  />
 </template>

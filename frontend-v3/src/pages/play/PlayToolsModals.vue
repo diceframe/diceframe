@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Check, Compass, Copy, Dices, Eye, EyeOff, RotateCcw, Share2, Sparkles, X } from 'lucide-vue-next'
+import { Check, Compass, Dices, Eye, EyeOff, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
-import DfQrCode from '@/components/common/DfQrCode.vue'
 import DfDiceTray from '@/components/common/DfDiceTray.vue'
+import InviteShareModal from '@/components/common/InviteShareModal.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { sampleGestureEntropy } from '@/lib/gestureEntropy'
@@ -22,12 +22,13 @@ const props = withDefaults(defineProps<{
   gmTitle: string
   activeUserId?: string
   isGm?: boolean
+  hasRoomPassword?: boolean
   rollOpen: boolean
   askGmOpen: boolean
   directorOpen: boolean
   recapOpen: boolean
   inviteOpen: boolean
-}>(), { isGm: false })
+}>(), { isGm: false, hasRoomPassword: false })
 
 const emit = defineEmits<{
   'update:rollOpen': [v: boolean]
@@ -287,21 +288,6 @@ async function generateRecap() {
   }
 }
 
-// 5. Multiplayer Invite with QR Code + Editable Origin
-const inviteOrigin = ref(typeof window !== 'undefined' ? window.location.origin : '')
-const inviteUrl = computed(() => {
-  if (!props.gameKey) return ''
-  const origin = (inviteOrigin.value || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '')
-  return `${origin}/#/join?game=${encodeURIComponent(props.gameKey)}`
-})
-
-async function copyInvite() {
-  try {
-    await navigator.clipboard.writeText(inviteUrl.value)
-    toast.success(t('copied'))
-  } catch { /* ignore */ }
-}
-
 watch(() => props.rollOpen, (v) => { if (v) void loadPendingRolls() })
 watch(() => props.directorOpen, (v) => { if (v) void loadDirector() })
 watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRecap() })
@@ -537,32 +523,13 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
     </template>
   </DfModal>
 
-  <!-- Multiplayer Invite Modal with Crisp QR Code -->
-  <DfModal :open="inviteOpen" :title="t('multiplayerInvite')" width="max-w-lg" @close="emit('update:inviteOpen', false)">
-    <div class="space-y-4">
-      <p class="text-xs text-[var(--text-muted)]">{{ t('joinTableSubtitle') }}</p>
-      <div class="flex justify-center py-1">
-        <div class="p-3 rounded-2xl bg-white shadow-lg">
-          <DfQrCode :value="inviteUrl" :size="184" />
-        </div>
-      </div>
-      <div class="space-y-1.5">
-        <label class="text-xs text-[var(--text-secondary)]">{{ t('publicBaseUrl') }}</label>
-        <DfInput v-model="inviteOrigin" placeholder="http://192.168.x.x:18000" />
-      </div>
-      <div class="flex gap-2">
-        <DfInput :model-value="inviteUrl" readonly />
-        <DfButton variant="primary" @click="copyInvite">
-          <Copy class="h-3.5 w-3.5" />
-          <span>{{ t('copyInviteLink') }}</span>
-        </DfButton>
-      </div>
-    </div>
-    <template #footer>
-      <DfButton variant="ghost" @click="emit('update:inviteOpen', false)">
-        <Share2 class="h-3.5 w-3.5" />
-        <span>{{ t('close') }}</span>
-      </DfButton>
-    </template>
-  </DfModal>
+  <!-- Multiplayer Invite & Room Password Modal (P1-05) -->
+  <InviteShareModal
+    :open="inviteOpen"
+    :game-key="gameKey"
+    :has-room-password="hasRoomPassword"
+    :show-room-password-controls="isGm"
+    @update:open="emit('update:inviteOpen', $event)"
+    @password-changed="emit('refresh')"
+  />
 </template>

@@ -1,4 +1,5 @@
-import type { JsonRecord } from '@/features/rulesets/api'
+import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
+import { resolveAuthBlobUrl } from '@/api/sceneImages'
 
 export interface InlineAdventureChoice {
   nodeId: string
@@ -35,4 +36,26 @@ export function extractPendingAdventureChoice(raw: JsonRecord | null): InlineAdv
     }
   }
   return null
+}
+
+export async function loadGroupedRoundImages(
+  gameKey: string,
+  isCurrent: () => boolean,
+): Promise<Record<number, string[]> | null> {
+  try {
+    const res = await playDeepApi.gameImages(gameKey)
+    if (!isCurrent()) return null
+    const items = res.images || res.items || []
+    const grouped: Record<number, string[]> = {}
+    for (const item of items) {
+      const rn = Number(item.round_number ?? item.round ?? 0)
+      const assetId = String(item.asset_id || item.id || '')
+      if (rn <= 0 || !assetId) continue
+      const url = await resolveAuthBlobUrl(`/generated-images/${encodeURIComponent(assetId)}`).catch(() => '')
+      if (url && isCurrent()) grouped[rn] = [...(grouped[rn] || []), url]
+    }
+    return isCurrent() ? grouped : null
+  } catch {
+    return null
+  }
 }

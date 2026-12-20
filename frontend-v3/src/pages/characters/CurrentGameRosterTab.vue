@@ -18,8 +18,10 @@ import DfModal from '@/components/ui/DfModal.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
+import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { charactersApi, gamesApi } from '@/api/endpoints'
+import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { CharacterPortrait, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -59,10 +61,8 @@ const pendingProposalUpdates = ref<Record<string, unknown> | null>(null)
 const proposalReason = ref('')
 const editSaveError = ref('')
 
-// Level-Up Modal
+// Level-Up Modal (P0-21)
 const levelUpTarget = ref<PlayerSeat | null>(null)
-const levelUpPreview = ref<Record<string, unknown> | null>(null)
-const levelUpBusy = ref(false)
 
 // NPC Portrait & Voice Modals
 const npcPortraitTarget = ref<{ npcId: string; name: string } | null>(null)
@@ -123,10 +123,9 @@ async function savePlayerEdit() {
     if (draft.isAuthoritative) {
       await gamesApi.updateCharacterProfile(props.gameKey, draft.userId, {
         character_name: draft.character_name.trim(),
-        background: draft.background,
         portrait: draft.portrait,
-        voice_profile: draft.voice_profile || '',
         roleplay_profile: draft.roleplay_profile,
+        ...(draft.background.trim() ? { profile: { backstory: draft.background } } : {}),
       })
     } else {
       await gamesApi.updateCharacter(props.gameKey, draft.userId, updates)
@@ -163,38 +162,15 @@ async function submitGmProposal() {
   }
 }
 
-async function openLevelUp(p: PlayerSeat) {
+function openLevelUp(p: PlayerSeat) {
   if (!props.gameKey) return
   levelUpTarget.value = p
-  levelUpPreview.value = null
-  levelUpBusy.value = true
-  try {
-    levelUpPreview.value = await gamesApi.advancementPreview(props.gameKey, p.user_id, {})
-  } catch (err) {
-    toast.error(errorMessage(err))
-    levelUpTarget.value = null
-  } finally {
-    levelUpBusy.value = false
-  }
 }
 
-async function applyLevelUp() {
-  if (!levelUpTarget.value || !levelUpPreview.value || !props.gameKey) return
-  levelUpBusy.value = true
-  try {
-    await gamesApi.advancementApply(props.gameKey, levelUpTarget.value.user_id, {
-      choices: {},
-      expected_revision: Number(levelUpPreview.value.revision ?? levelUpPreview.value.expected_revision ?? 0),
-    })
-    toast.success(t('applyLevelUp'))
-    levelUpTarget.value = null
-    levelUpPreview.value = null
-    emit('refresh')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    levelUpBusy.value = false
-  }
+function onLevelUpApplied() {
+  toast.success(t('applyLevelUp'))
+  levelUpTarget.value = null
+  emit('refresh')
 }
 
 async function savePlayerToLibrary(p: PlayerSeat) {
@@ -338,7 +314,7 @@ async function saveNpcVoice() {
           <DfButton size="xs" @click="openEditPlayer(p)">
             <Edit3 class="h-3 w-3" /><span>{{ t('edit') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="accent-soft" :loading="levelUpBusy && levelUpTarget?.user_id === p.user_id" @click="openLevelUp(p)">
+          <DfButton size="xs" variant="accent-soft" @click="openLevelUp(p)">
             <ArrowUpCircle class="h-3 w-3" /><span>{{ t('levelUpAction') }}</span>
           </DfButton>
           <DfButton size="xs" variant="outline" :loading="busyKey === `lib:${p.user_id}`" @click="savePlayerToLibrary(p)">
@@ -414,7 +390,7 @@ async function saveNpcVoice() {
           <textarea v-model="editingPlayer.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-xs outline-none" />
         </div>
 
-        <VoicePicker v-model="editingPlayer.voice_profile" compact />
+        <VoicePicker v-if="!editingPlayer.isAuthoritative" v-model="editingPlayer.voice_profile" compact />
         <RoleplayProfileEditor v-model="editingPlayer.roleplay_profile" compact />
 
         <!-- FIELD_REQUIRES_GM Proposal Fallback -->
@@ -438,24 +414,16 @@ async function saveNpcVoice() {
       </template>
     </DfModal>
 
-    <!-- Live Level-Up Modal -->
-    <DfModal :open="Boolean(levelUpTarget)" :title="`${levelUpTarget?.character_name || ''} · ${t('levelUpAction')}`" width="max-w-md" @close="levelUpTarget = null">
-      <div v-if="levelUpPreview" class="space-y-2.5 text-xs">
-        <p class="text-[var(--text-secondary)]">
-          {{ t('levelUpPreviewReady', { level: Number(levelUpPreview.next_level ?? levelUpPreview.target_level ?? ((levelUpTarget?.character_sheet?.level || 1) + 1)) }) }}
-        </p>
-        <p v-if="levelUpPreview.summary" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[var(--text-primary)]">
-          {{ levelUpPreview.summary }}
-        </p>
-      </div>
-      <p v-else class="py-6 text-center text-xs text-[var(--text-muted)]">{{ t('loading') }}</p>
-      <template #footer>
-        <DfButton variant="ghost" @click="levelUpTarget = null">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="levelUpBusy" :disabled="!levelUpPreview" @click="applyLevelUp">
-          {{ t('applyLevelUp') }}
-        </DfButton>
-      </template>
-    </DfModal>
+    <!-- Live Level-Up Modal (P0-21) -->
+    <AdvancementChoiceModal
+      v-if="levelUpTarget"
+      :open="Boolean(levelUpTarget)"
+      :character="((levelUpTarget.character_sheet || {}) as JsonRecord)"
+      :game-key="gameKey"
+      :user-id="levelUpTarget.user_id"
+      @update:open="(v) => { if (!v) levelUpTarget = null }"
+      @applied="onLevelUpApplied"
+    />
 
     <!-- NPC Voice Picker Modal -->
     <DfModal :open="Boolean(npcVoiceTarget)" :title="`${npcVoiceTarget?.name || ''} · ${t('npcVoiceAction')}`" width="max-w-lg" @close="npcVoiceTarget = null">
