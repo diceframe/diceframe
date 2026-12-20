@@ -59,7 +59,8 @@ async def api_plugin_detail(request: web.Request) -> web.Response:
 
 async def api_plugin_docs(request: web.Request) -> web.Response:
     try:
-        result = _get_api(request).read_plugin_docs(request.match_info["plugin_id"])
+        locale = str(request.query.get("locale") or "").strip()
+        result = _get_api(request).read_plugin_docs(request.match_info["plugin_id"], locale=locale)
     except KeyError as exc:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)

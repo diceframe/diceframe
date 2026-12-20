@@ -1533,7 +1533,7 @@
   "creatorAiQuickAuthorize": "一键授权 AI 直接读写本工程",
   "creatorAiReloadLatest": "载入 AI 最新版本",
   "creatorAiSubtitle": "直接读写当前工程文件",
-  "creatorAiTitle": "AI 创作助手",
+  "creatorAiTitle": "AI 助手（当前工程）",
   "creatorAiTryPrompts": "不知道从哪下手？直接点下面让 AI 帮你写：",
   "creatorAiUpdatedBadge": "AI 刚刚更新了此文件",
   "creatorAiWaitApproval": "请先处理上方的操作确认卡片…",
@@ -1576,7 +1576,6 @@
   "creatorAiSidebarHint": "主要在这里和工程协作",
   "creatorAiStop": "停止",
   "creatorAiStopped": "本次执行已停止。已经写入的改动会保留。",
-  "creatorAiTitle": "AI 助手（当前工程）",
   "creatorAiToggle": "AI 助手",
   "creatorAiToolkitChipCheck": "直接加入最小可运行示例和自检",
   "creatorAiToolkitChipDice": "直接把工具实现成可调用的骰子助手",
@@ -5373,5 +5372,6 @@
   "worldsVerbosityDetailed": "详尽",
   "worldsVerbosityNormal": "默认",
   "writeFormToJson": "表单写入 JSON",
-  "you": "你"
+  "you": "你",
+  "permanentModifiersTitle": "永久修正"
 }

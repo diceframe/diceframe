@@ -13,23 +13,55 @@ export interface PlayChronicleMotionOptions {
   gmTextOf: (entry: LogEntry) => string
 }
 
-export function resolveActiveRoundChecks(game?: GameDetail | null): CheckResult[] {
+export function resolveActiveRoundChecks(game?: GameDetail | null, committedLog?: LogEntry[]): CheckResult[] {
   if (!game) return []
+  const rawList: CheckResult[] = []
   if (Array.isArray(game.round_check_results) && game.round_check_results.length) {
-    return game.round_check_results
-  }
-  const merged: CheckResult[] = []
-  const seen = new Set<string>()
-  for (const list of [game.pending_luck_decisions, game.pending_push_decisions]) {
-    if (!Array.isArray(list)) continue
-    for (const chk of list) {
-      const id = String(chk.check_id || '')
-      if (id && seen.has(id)) continue
-      if (id) seen.add(id)
-      merged.push(chk)
+    rawList.push(...game.round_check_results)
+  } else {
+    const seen = new Set<string>()
+    for (const list of [game.pending_luck_decisions, game.pending_push_decisions]) {
+      if (!Array.isArray(list)) continue
+      for (const chk of list) {
+        const id = String(chk.check_id || '')
+        if (id && seen.has(id)) continue
+        if (id) seen.add(id)
+        rawList.push(chk)
+      }
     }
   }
-  return merged
+  if (!rawList.length || !committedLog?.length) return rawList
+
+  // Deduplicate against checks that have already landed in the committed log so
+  // a live check card never renders simultaneously with its committed counterpart.
+  const committedKeys = new Set<string>()
+  const recentLog = committedLog.slice(-3)
+  for (const entry of recentLog) {
+    for (const chk of entry.check_results || []) {
+      committedKeys.add(canonicalCheckKey(chk))
+    }
+  }
+  return rawList.filter(chk => !committedKeys.has(canonicalCheckKey(chk)))
+}
+
+export function mergePendingRoundActions(
+  serverList: Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }> | undefined,
+  opt: { user_id: string; character_name?: string; text: string } | null | undefined,
+  log: LogEntry[],
+  activeRound: number,
+  extractActionTexts: (entry: LogEntry) => string[],
+): Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }> {
+  const list = serverList || []
+  if (!opt || !opt.text.trim()) return list
+  const trimmed = opt.text.trim()
+  const dupInServer = list.some(sa => (opt.user_id && sa.user_id === opt.user_id) || sa.text.trim() === trimmed)
+  if (dupInServer) return list
+  const lastLog = log.length ? log[log.length - 1] : null
+  const lastLogRound = lastLog ? Number(lastLog.round ?? log.length) : -1
+  if (lastLog && lastLogRound >= activeRound && extractActionTexts(lastLog).includes(trimmed)) {
+    return list
+  }
+  return [...list, { ...opt, revision_count: 0 }]
 }
 
 export function formatEntryTimestamp(entry: LogEntry): string {
@@ -67,13 +99,23 @@ export function resolveRevealRecord(
   return rec === true ? { by: '' } : null
 }
 
-export function checkKeyOf(chk: CheckResult, round: number, idx: number): string {
-  return String(chk.check_id || `r${round}-c${idx}-${chk.label || chk.skill || ''}-${chk.roll ?? ''}`)
+/**
+ * Round-independent stable identity for a check so that moving from the live
+ * active-round slot into the committed round log never looks like a brand-new check.
+ */
+export function canonicalCheckKey(chk: CheckResult, fallbackIdx = 0): string {
+  if (chk.check_id) return String(chk.check_id)
+  return `sig:${chk.actor_uid || chk.actor_name || ''}:${chk.label || chk.skill || chk.attribute || ''}:${chk.dice || ''}:${chk.roll ?? ''}:${chk.total ?? ''}:${fallbackIdx}`
+}
+
+export function checkKeyOf(chk: CheckResult, _round: number, idx: number): string {
+  return canonicalCheckKey(chk, idx)
 }
 
 /**
  * Coordinates smooth streaming typewriter pacing, fresh-turn non-streamed reveal,
- * and newly arrived dice check animations without replaying historical turns.
+ * and once-only dice check animations without replaying historical turns or
+ * re-rolling checks when they transition from active round to committed log.
  */
 export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
   const liveProseTarget = computed(() => stripNarrativeTags(options.liveNarration.value || ''))
@@ -83,31 +125,42 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
     flushNow: flushLiveProse,
   } = useSmoothStream(liveProseTarget)
 
-  const liveLastSegText = computed(() => {
+  const liveLastSeg = computed(() => {
     const segs = options.liveStory.value?.segments
-    return segs?.length ? String(segs[segs.length - 1]?.text || '') : ''
+    return segs?.length ? segs[segs.length - 1] : null
   })
+  const liveLastSegId = computed(() => String(liveLastSeg.value?.id || ''))
+  const liveLastSegText = computed(() => String(liveLastSeg.value?.text || ''))
   const {
     displayedText: smoothLiveSegText,
     isTyping: isLiveSegTyping,
     flushNow: flushLiveSeg,
-  } = useSmoothStream(liveLastSegText)
+  } = useSmoothStream(liveLastSegText, liveLastSegId)
 
   let logInitialized = false
+  let lastKnownRound = -1
   let hadLiveStreamInTurn = false
   let seenGameKey = ''
   const seenCheckKeys = new Set<string>()
-  const animatedCheckKeys = ref<Record<string, boolean>>({})
+  const playedInLiveKeys = new Set<string>()
+  const liveAnimatedKeys = ref<Record<string, boolean>>({})
+  const logAnimatedKeys = ref<Record<string, boolean>>({})
   const freshRevealRound = ref<number | null>(null)
   const freshRevealTarget = ref('')
   const {
     displayedText: smoothFreshText,
     isTyping: isFreshTyping,
     flushNow: flushFreshRound,
-  } = useSmoothStream(freshRevealTarget)
+  } = useSmoothStream(freshRevealTarget, freshRevealRound)
 
-  function isCheckAnimated(chk: CheckResult, round: number, idx: number): boolean {
-    return Boolean(animatedCheckKeys.value[checkKeyOf(chk, round, idx)])
+  function isLiveCheckAnimated(chk: CheckResult, idx: number): boolean {
+    return Boolean(liveAnimatedKeys.value[canonicalCheckKey(chk, idx)])
+  }
+
+  function isCheckAnimated(chk: CheckResult, _round: number, idx: number): boolean {
+    const key = canonicalCheckKey(chk, idx)
+    if (playedInLiveKeys.has(key)) return false
+    return Boolean(logAnimatedKeys.value[key])
   }
 
   function activeGmBodyFor(entry: LogEntry, round: number): string {
@@ -115,6 +168,19 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
       return smoothFreshText.value
     }
     return options.gmTextOf(entry)
+  }
+
+  function resetAllForGame(gk: string) {
+    seenGameKey = gk
+    logInitialized = false
+    lastKnownRound = -1
+    seenCheckKeys.clear()
+    playedInLiveKeys.clear()
+    liveAnimatedKeys.value = {}
+    logAnimatedKeys.value = {}
+    freshRevealRound.value = null
+    freshRevealTarget.value = ''
+    hadLiveStreamInTurn = false
   }
 
   watch(
@@ -125,20 +191,21 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
   )
 
   watch(
-    () => [options.activeChecks?.value || [], options.activeRound?.value || 0] as const,
-    ([checks, r]) => {
+    () => options.activeChecks?.value || [],
+    (checks) => {
       if (!checks.length) return
-      const nextAnimated: Record<string, boolean> = { ...animatedCheckKeys.value }
+      const nextLive: Record<string, boolean> = { ...liveAnimatedKeys.value }
       let changed = false
       checks.forEach((chk, idx) => {
-        const key = checkKeyOf(chk, r, idx)
+        const key = canonicalCheckKey(chk, idx)
         if (!seenCheckKeys.has(key)) {
           seenCheckKeys.add(key)
-          nextAnimated[key] = true
+          playedInLiveKeys.add(key)
+          nextLive[key] = true
           changed = true
         }
       })
-      if (changed) animatedCheckKeys.value = nextAnimated
+      if (changed) liveAnimatedKeys.value = nextLive
     },
     { immediate: true },
   )
@@ -146,49 +213,60 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
   watch(
     () => [options.gameKey.value, options.log.value] as const,
     ([gk, list]) => {
-      if (gk !== seenGameKey) {
-        seenGameKey = gk || ''
-        logInitialized = false
-        seenCheckKeys.clear()
-        animatedCheckKeys.value = {}
-        freshRevealRound.value = null
-        freshRevealTarget.value = ''
-        hadLiveStreamInTurn = false
+      if ((gk || '') !== seenGameKey) {
+        resetAllForGame(gk || '')
       }
       if (!list.length) return
+      const last = list[list.length - 1]
+      const lastRound = Number(last?.round ?? list.length)
+
       if (!logInitialized) {
-        list.forEach((entry, idx) => {
-          const r = Number(entry.round ?? idx + 1)
-          ;(entry.check_results || []).forEach((chk, cIdx) => seenCheckKeys.add(checkKeyOf(chk, r, cIdx)))
+        list.forEach((entry) => {
+          ;(entry.check_results || []).forEach((chk, cIdx) => {
+            seenCheckKeys.add(canonicalCheckKey(chk, cIdx))
+          })
         })
+        lastKnownRound = lastRound
         logInitialized = true
         return
       }
-      const nextAnimated: Record<string, boolean> = { ...animatedCheckKeys.value }
-      let hasNewCheck = false
-      list.forEach((entry, idx) => {
-        const r = Number(entry.round ?? idx + 1)
+
+      // Handle rollback cleanly: lower lastKnownRound without re-animating historical entries.
+      if (lastRound < lastKnownRound) {
+        lastKnownRound = lastRound
+        freshRevealRound.value = null
+        freshRevealTarget.value = ''
+        hadLiveStreamInTurn = false
+        return
+      }
+
+      const nextLogAnimated: Record<string, boolean> = { ...logAnimatedKeys.value }
+      let hasNewLogCheck = false
+      list.forEach((entry) => {
         ;(entry.check_results || []).forEach((chk, cIdx) => {
-          const key = checkKeyOf(chk, r, cIdx)
+          const key = canonicalCheckKey(chk, cIdx)
           if (!seenCheckKeys.has(key)) {
             seenCheckKeys.add(key)
-            nextAnimated[key] = true
-            hasNewCheck = true
+            nextLogAnimated[key] = true
+            hasNewLogCheck = true
           }
         })
       })
-      if (hasNewCheck) animatedCheckKeys.value = nextAnimated
+      if (hasNewLogCheck) logAnimatedKeys.value = nextLogAnimated
 
-      const last = list[list.length - 1]
-      if (last && !last.story?.segments?.length) {
-        const lastRound = Number(last.round ?? list.length)
-        const fullText = options.gmTextOf(last)
-        if (!hadLiveStreamInTurn && fullText && freshRevealRound.value !== lastRound) {
-          freshRevealRound.value = lastRound
-          freshRevealTarget.value = fullText
+      // Only reveal freshly committed rounds (strictly newer than lastKnownRound)
+      // and never re-typewrite a round that was already streamed live via SSE.
+      if (lastRound > lastKnownRound) {
+        lastKnownRound = lastRound
+        if (last && !last.story?.segments?.length) {
+          const fullText = options.gmTextOf(last)
+          if (!hadLiveStreamInTurn && fullText && freshRevealRound.value !== lastRound) {
+            freshRevealRound.value = lastRound
+            freshRevealTarget.value = fullText
+          }
         }
+        hadLiveStreamInTurn = false
       }
-      hadLiveStreamInTurn = false
     },
     { immediate: true },
   )
@@ -204,6 +282,7 @@ export function usePlayChronicleMotion(options: PlayChronicleMotionOptions) {
     smoothFreshText,
     isFreshTyping,
     flushFreshRound,
+    isLiveCheckAnimated,
     isCheckAnimated,
     activeGmBodyFor,
   }

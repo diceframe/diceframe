@@ -480,8 +480,8 @@ class PluginHost(
     def prebuilt_ui_descriptor(self, plugin_id: str) -> dict[str, Any]:
         return self.content.prebuilt_ui_descriptor(plugin_id, self._require(plugin_id))
 
-    def read_docs(self, plugin_id: str) -> dict[str, Any]:
-        return self.content.read_docs(self._require(plugin_id))
+    def read_docs(self, plugin_id: str, *, locale: str = "") -> dict[str, Any]:
+        return self.content.read_docs(self._require(plugin_id), locale=locale)
 
     def list_rulebooks(self, plugin_id: str, *, viewer_is_gm: bool = False) -> dict[str, Any]:
         return self.content.list_rulebooks(plugin_id, self._require(plugin_id), viewer_is_gm=viewer_is_gm)

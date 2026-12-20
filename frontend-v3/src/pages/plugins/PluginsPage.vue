@@ -10,15 +10,16 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import PluginConfigModal, { type PluginConfigModalState } from './PluginConfigModal.vue'
 import PluginHubDetailModal, { type HubDetailPayload } from './PluginHubDetailModal.vue'
-import { lorebookApi, pluginsApi, systemApi } from '@/api/endpoints'
+import { extractSecretMeta, type PluginPermissionDetail } from './pluginConfigSchema'
+import { configApi, lorebookApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
-import type { LorebookCard, MarketplaceItem, PluginInfo } from '@/api/types'
+import type { AiProvider, LorebookCard, MarketplaceItem, PluginInfo } from '@/api/types'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { BUILTIN_SKINS, type PluginThemeEntry, useThemeState } from '@/lib/theme'
 import { useToastStore } from '@/stores/useToastStore'
 
-const { t } = useAppLocale()
+const { t, locale } = useAppLocale()
 const toast = useToastStore()
 const { skin, pluginThemeId, setSkin, setPluginThemesCatalog, applyPluginTheme, clearPluginTheme } = useThemeState()
 
@@ -33,7 +34,7 @@ const tools = ref<Array<Record<string, unknown>>>([])
 const uiExtensions = ref<Array<Record<string, unknown>>>([])
 const uiDiagnostics = ref<Array<Record<string, unknown>>>([])
 const tunnelInfo = ref<Record<string, unknown> | null>(null)
-const napcatGuideOpen = ref(false)
+const aiProviders = ref<AiProvider[]>([])
 
 const search = ref('')
 const categoryFilter = ref<'all' | 'channel' | 'ruleset' | 'content' | 'tool' | 'theme'>('all')
@@ -100,7 +101,7 @@ const filteredMarket = computed(() => {
 async function loadAll() {
   loading.value = true
   try {
-    const [ins, mkt, cnt, thm, tls, tun, uiRes, lbRes] = await Promise.allSettled([
+    const [ins, mkt, cnt, thm, tls, tun, uiRes, lbRes, cfgRes] = await Promise.allSettled([
       pluginsApi.list(),
       pluginsApi.marketplace(),
       pluginsApi.content(),
@@ -109,6 +110,7 @@ async function loadAll() {
       systemApi.tunnelStatus(),
       pluginsApi.uiExtensions(),
       lorebookApi.books(undefined, true),
+      configApi.get(),
     ])
     if (ins.status === 'fulfilled') installed.value = ins.value.plugins || []
     if (mkt.status === 'fulfilled') market.value = mkt.value.items || mkt.value.plugins || []
@@ -126,6 +128,9 @@ async function loadAll() {
     if (lbRes.status === 'fulfilled') {
       lorebooks.value = lbRes.value.books || lbRes.value.lorebooks || []
       if (!targetBookId.value && lorebooks.value.length) targetBookId.value = lorebooks.value[0].id
+    }
+    if (cfgRes.status === 'fulfilled' && Array.isArray(cfgRes.value.ai_providers)) {
+      aiProviders.value = cfgRes.value.ai_providers
     }
   } finally {
     loading.value = false
@@ -160,32 +165,37 @@ async function rescanAll() {
 
 async function openDocs(p: PluginInfo) {
   try {
-    const res = await pluginsApi.docs(p.id)
+    const res = await pluginsApi.docs(p.id, locale.value)
     docsModal.value = { title: p.name, content: res.markdown || res.docs || res.content || t('noDescription') }
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
-async function openConfig(p: PluginInfo) {
+async function openConfig(p: PluginInfo, initialTab: 'config' | 'docs' = 'config') {
   try {
     const detail = await pluginsApi.detail(p.id)
     const cfg = (detail.config && typeof detail.config === 'object' ? detail.config : {}) as Record<string, unknown>
-    const schemaObj = (detail.config_schema && typeof detail.config_schema === 'object' ? detail.config_schema : null) as Record<string, unknown> | null
-    const propsObj = (schemaObj?.properties && typeof schemaObj.properties === 'object' ? schemaObj.properties : {}) as Record<string, Record<string, unknown>>
-    const schemaFields = Object.entries(propsObj).map(([key, def]) => ({
-      key,
-      label: String(def.title || def.label || key),
-      type: String(def.type || 'string'),
-      options: Array.isArray(def.enum) ? def.enum.map(String) : undefined,
-      sensitive: Boolean(def.sensitive || def.format === 'password'),
-    }))
+    const rawSchema = (detail.schema && typeof detail.schema === 'object'
+      ? detail.schema
+      : (detail.config_schema && typeof detail.config_schema === 'object' ? detail.config_schema : null)) as Record<string, unknown> | null
+    const { editableValues, secretMeta } = extractSecretMeta(cfg, rawSchema)
+    const rawPermDetails = Array.isArray(detail.permission_details) ? detail.permission_details : []
+    const permissionDetails: PluginPermissionDetail[] = rawPermDetails
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map(item => ({ id: String(item.id || ''), description: String(item.description || item.id || '') }))
+      .filter(item => item.id)
     configModal.value = {
       id: p.id,
       name: p.name,
-      schemaFields,
-      values: { ...cfg },
-      rawJson: JSON.stringify(cfg, null, 2),
-      rawMode: schemaFields.length === 0,
-      permissions: Array.isArray(p.permissions) ? p.permissions : [],
+      hasEntrypoint: Boolean(detail.has_entrypoint ?? p.has_entrypoint),
+      hasDocs: Boolean(detail.docs || (p as unknown as Record<string, unknown>).docs),
+      initialTab,
+      schema: rawSchema,
+      values: editableValues,
+      secretMeta,
+      rawJson: JSON.stringify(editableValues, null, 2),
+      permissions: Array.isArray(detail.permissions) ? detail.permissions.map(String) : (Array.isArray(p.permissions) ? p.permissions : []),
+      permissionDetails,
+      aiProviders: aiProviders.value,
     }
   } catch (err) { toast.error(errorMessage(err)) }
 }
@@ -438,7 +448,6 @@ onMounted(loadAll)
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <DfButton v-if="p.id.includes('napcat')" size="xs" variant="accent-soft" @click="napcatGuideOpen = true">{{ t('pluginNapcatGuideTitle') }}</DfButton>
           <DfButton v-if="p.id.includes('napcat')" size="xs" variant="outline" :loading="busyId === p.id" @click="clearPluginCardCache(p)">{{ t('pluginClearCardCache') }}</DfButton>
           <DfButton size="xs" variant="outline" @click="openDocs(p)"><BookOpen class="h-3.5 w-3.5" /><span>{{ t('pluginDocs') }}</span></DfButton>
           <DfButton size="xs" variant="outline" @click="openConfig(p)"><Settings2 class="h-3.5 w-3.5" /><span>{{ t('pluginConfig') }}</span></DfButton>
@@ -586,14 +595,6 @@ onMounted(loadAll)
       </div>
     </div>
 
-    <!-- NapCat / QQ Channel Quick Command Reference Modal -->
-    <DfModal :open="napcatGuideOpen" :title="t('pluginNapcatGuideTitle')" width="max-w-lg" @close="napcatGuideOpen = false">
-      <div class="space-y-2 text-xs text-[var(--text-secondary)] font-mono">
-        <p>/start · /join · /action · /roll · /status · /party · /scene · /pause · /resume · /bind</p>
-        <p class="font-sans text-[var(--text-muted)] leading-relaxed">{{ t('botApiHelp') }}</p>
-      </div>
-    </DfModal>
-
     <!-- Docs Modal -->
     <DfModal :open="Boolean(docsModal)" :title="docsModal?.title || ''" width="max-w-2xl" @close="docsModal = null">
       <div class="df-prose text-sm" v-html="renderMarkdown(docsModal?.content || '')" />
@@ -632,7 +633,7 @@ onMounted(loadAll)
     </DfModal>
 
     <!-- Schema-driven + JSON Config Modal -->
-    <PluginConfigModal :config="configModal" @close="configModal = null" />
+    <PluginConfigModal :config="configModal" @close="configModal = null" @saved="loadAll" />
 
     <!-- Local Plugin Package Installer Modal -->
     <DfModal :open="localInstallOpen" :title="t('pluginInstallLocal')" width="max-w-md" @close="localInstallOpen = false">

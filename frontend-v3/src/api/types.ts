@@ -190,9 +190,9 @@ export interface CharacterSheet {
   equipment?: CharacterItem[]
   inventory?: CharacterItem[]
   key_items?: CharacterItem[]
-  conditions?: string[]
-  death_saves?: { successes?: number; failures?: number }
+  conditions?: string[]; death_saves?: { successes?: number; failures?: number }
   portrait?: CharacterPortrait | null
+  permanent_modifiers?: Array<{ id: string; kind: string; source_ref: string; name: string; effects: Array<{ op: string; ability: string; ability_name: string; bonus: number; maximum: number; before?: number; after?: number }>; applied_revision?: number }>
   [key: string]: unknown
 }
 

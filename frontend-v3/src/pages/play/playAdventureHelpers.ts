@@ -1,5 +1,57 @@
+import { ApiError } from '@/api/client'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
-import { resolveAuthBlobUrl } from '@/api/sceneImages'
+import { builtinSceneImageUrl, resolveAuthBlobUrl, resolveGameSceneImageUrl } from '@/api/sceneImages'
+import type { GameDetail, LogEntry, PlayerSeat } from '@/api/types'
+
+export function isRoomPasswordError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false
+  if (err.code === 'ROOM_TOKEN_INVALID' || err.code === 'needs_room_password') return true
+  return err.status === 403 && err.message.toLowerCase().includes('password')
+}
+
+export function extractPlayerSkills(players: PlayerSeat[], activeUserId: string): Array<{ name: string; value?: number }> {
+  const cur = players.find(p => p.user_id === activeUserId) || players[0]
+  const raw = cur?.character_sheet?.skills
+  if (!Array.isArray(raw)) return []
+  return raw.map(s => (typeof s === 'string' ? { name: s } : { name: s.name, value: s.value }))
+}
+
+export function logSnapshotFingerprint(entries: LogEntry[]): string {
+  if (!entries.length) return '0'
+  const last = entries[entries.length - 1]
+  return `${entries.length}:${last?.round ?? ''}:${last?.current_swipe ?? 0}:${String(last?.gm_response || '').length}:${last?.story?.segments?.length ?? 0}`
+}
+
+export function isOptimisticActionSubmitted(
+  detail: GameDetail,
+  opt: { user_id: string; text: string } | null,
+): boolean {
+  if (!opt) return false
+  const trimmed = opt.text.trim()
+  return Boolean(detail.multiplayer?.submitted_actions?.some(
+    sa => (opt.user_id && sa.user_id === opt.user_id) || sa.text.trim() === trimmed,
+  ))
+}
+
+export function resolveActiveSeatUid(
+  players: PlayerSeat[],
+  candidates: Array<string | undefined>,
+): string {
+  return candidates.find(uid => uid && players.some(p => p.user_id === uid))
+    || players.find(p => p.control?.mode !== 'ai')?.user_id
+    || players[0]?.user_id
+    || ''
+}
+
+export function loadSceneBackdropUrl(
+  gameKey: string,
+  detail: GameDetail,
+  onResolved: (url: string) => void,
+): void {
+  void resolveGameSceneImageUrl(gameKey, detail.rule_id || '', detail.scene_image ?? null)
+    .catch(() => builtinSceneImageUrl(detail.scene_image?.id, detail.rule_id || ''))
+    .then(onResolved)
+}
 
 export interface InlineAdventureChoice {
   nodeId: string

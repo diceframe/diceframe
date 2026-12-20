@@ -21,7 +21,6 @@ import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, setCurrentGameKey } from '@/api/client'
-import { builtinSceneImageUrl, resolveGameSceneImageUrl } from '@/api/sceneImages'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
 import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
@@ -31,7 +30,17 @@ import { getSavedPlayUserId, resolveRuleTitleById, setSavedPlayUserId } from '@/
 import { useThemeState } from '@/lib/theme'
 import { sampleGestureEntropy, setGestureTrackingActive } from '@/lib/gestureEntropy'
 import { useToastStore } from '@/stores/useToastStore'
-import { extractPendingAdventureChoice, loadGroupedRoundImages, type InlineAdventureChoice } from './playAdventureHelpers'
+import {
+  extractPendingAdventureChoice,
+  extractPlayerSkills,
+  isOptimisticActionSubmitted,
+  isRoomPasswordError,
+  loadGroupedRoundImages,
+  loadSceneBackdropUrl,
+  logSnapshotFingerprint,
+  resolveActiveSeatUid,
+  type InlineAdventureChoice,
+} from './playAdventureHelpers'
 import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
@@ -133,6 +142,7 @@ const showNoticeSceneCard = computed(() => Boolean(openScene.value && !combatAct
 const roundImages = ref<Record<number, string[]>>({})
 const editingPlayer = ref<PlayerSeat | null>(null)
 let loadEpoch = 0
+const domainSeq = { detail: 0, players: 0, log: 0, private: 0 }
 
 const { speakingKey, speak: handleSpeak } = useGameAudio(gameKey)
 const {
@@ -178,12 +188,7 @@ watch(isGm, (gm) => {
 
 const gmTitle = computed(() => game.value?.gm_title || 'GM')
 const ruleDisplayName = computed(() => resolveRuleTitleById(game.value?.rule_id, rulesList.value, locale.value, game.value?.rule_name))
-const activePlayerSkills = computed(() => {
-  const cur = players.value.find(p => p.user_id === activeUserId.value) || players.value[0]
-  const raw = cur?.character_sheet?.skills
-  if (!Array.isArray(raw)) return []
-  return raw.map(s => (typeof s === 'string' ? { name: s } : { name: s.name, value: s.value }))
-})
+const activePlayerSkills = computed(() => extractPlayerSkills(players.value, activeUserId.value))
 
 function selectPlayUser(uid: string) {
   activeUserId.value = uid
@@ -201,18 +206,17 @@ watch(() => route.query.delegate, (val) => {
 
 async function loadGame(scope?: GameRefreshScope[]) {
   if (!gameKey.value) {
-    game.value = null
-    players.value = []
-    npcs.value = []
-    ruleAttrs.value = []
-    gameLog.value = []
-    privateMessages.value = []
+    game.value = null; players.value = []; npcs.value = []; ruleAttrs.value = []; gameLog.value = []; privateMessages.value = []
     return
   }
   const full = !scope || scope.length === 0
   const want = (s: GameRefreshScope) => full || scope.includes(s)
   if (want('tableTalk')) tableTalkVersion.value += 1
   const epoch = full ? ++loadEpoch : loadEpoch
+  const dSeq = want('detail') ? ++domainSeq.detail : 0
+  const pSeq = want('players') ? ++domainSeq.players : 0
+  const lSeq = want('log') ? ++domainSeq.log : 0
+  const prSeq = want('private') ? ++domainSeq.private : 0
   const targetKey = gameKey.value
   setCurrentGameKey(targetKey)
   if (full && !game.value) {
@@ -228,44 +232,48 @@ async function loadGame(scope?: GameRefreshScope[]) {
       full && !rulesList.value.length ? catalogApi.rules().catch(() => ({ rules: [] })) : Promise.resolve(null),
       full ? gamesApi.playerContext(targetKey, viewerQuery.value).catch(() => ({ preview: false, delegate: false })) : Promise.resolve(null),
     ])
-    if (epoch !== loadEpoch) return
+    if (targetKey !== gameKey.value) return
+    if (full && epoch !== loadEpoch) return
     if (rls) rulesList.value = rls.rules || []
     if (pctx) {
       isPreview.value = Boolean(pctx.preview)
       if (pctx.delegate) delegate.value = true
     }
-    if (d) {
+    if (d && dSeq === domainSeq.detail) {
       game.value = d
-      sceneBackdropUrl.value = await resolveGameSceneImageUrl(
-        targetKey,
-        d.rule_id || '',
-        d.scene_image ?? null,
-      ).catch(() => builtinSceneImageUrl(d.scene_image?.id, d.rule_id || ''))
+      if (isOptimisticActionSubmitted(d, optimisticAction.value)) optimisticAction.value = null
+      const backdropSeq = dSeq
+      loadSceneBackdropUrl(targetKey, d, (url) => {
+        if (targetKey === gameKey.value && backdropSeq === domainSeq.detail) sceneBackdropUrl.value = url
+      })
     }
-    if (chars) {
+    if (chars && pSeq === domainSeq.players) {
       players.value = chars.players || []
       npcs.value = chars.npcs || []
       if (Array.isArray(chars.rule_attrs)) ruleAttrs.value = chars.rule_attrs
-      const queryUid = String(route.query.user || '')
-      const savedUid = getSavedPlayUserId(targetKey)
-      const resolvedUid = [queryUid, savedUid, activeUserId.value]
-        .find(uid => uid && players.value.some(p => p.user_id === uid))
-        || players.value.find(p => p.control?.mode !== 'ai')?.user_id
-        || players.value[0]?.user_id
-        || ''
+      const resolvedUid = resolveActiveSeatUid(players.value, [
+        String(route.query.user || ''),
+        getSavedPlayUserId(targetKey),
+        activeUserId.value,
+      ])
       if (resolvedUid) {
         activeUserId.value = resolvedUid
         setSavedPlayUserId(targetKey, resolvedUid)
       }
     }
-    if (lg) {
-      gameLog.value = lg.log || []
+    if (lg && lSeq === domainSeq.log) {
+      const nextLog = lg.log || []
+      const logChanged = logSnapshotFingerprint(nextLog) !== logSnapshotFingerprint(gameLog.value)
+      gameLog.value = nextLog
       checkReveals.value = lg.check_reveals || {}
       logDiceRevealMode.value = String(lg.dice_reveal_mode || '')
-      clearLiveNarration()
-      optimisticAction.value = null
+      const activelyJudging = submitting.value || game.value?.state === 'active_judgment'
+      if (logChanged || !activelyJudging) {
+        clearLiveNarration()
+        if (logChanged) optimisticAction.value = null
+      }
     }
-    if (pl) {
+    if (pl && prSeq === domainSeq.private) {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
     }
     if (full) {
@@ -282,11 +290,9 @@ async function loadGame(scope?: GameRefreshScope[]) {
     }
   } catch (err) {
     if (epoch !== loadEpoch) return
-    if (err instanceof ApiError && (err.code === 'ROOM_TOKEN_INVALID' || err.code === 'needs_room_password' || err.status === 403)) {
-      if (err.message.toLowerCase().includes('password') || err.code === 'ROOM_TOKEN_INVALID' || err.code === 'needs_room_password') {
-        roomPasswordMode.value = 'verify'
-        roomPasswordOpen.value = true
-      }
+    if (isRoomPasswordError(err)) {
+      roomPasswordMode.value = 'verify'
+      roomPasswordOpen.value = true
     }
     if (full) {
       loadError.value = errorMessage(err)
@@ -322,6 +328,7 @@ async function onSceneCombatStarted() {
 async function submitAction(text: string, selectedSkill?: string): Promise<ActionSubmitResult> {
   if (!gameKey.value) return { ok: false, message: t('requestFailed') }
   const curPlayer = players.value.find(p => p.user_id === activeUserId.value) || players.value[0]
+  clearLiveNarration()
   optimisticAction.value = { user_id: activeUserId.value || curPlayer?.user_id || '', character_name: String(curPlayer?.character_name || curPlayer?.name || t('player')), text }
   submitting.value = true
   try {
@@ -369,6 +376,12 @@ async function handleRollbackRound() {
 async function handleForceAdvance() {
   if (!isGm.value || !gameKey.value) return
   await runGmAction(() => gamesApi.advance(gameKey.value, true))
+}
+
+async function handleEndCombat() {
+  if (!isGm.value || rulesetBusy.value) return
+  const ok = await toast.confirm({ title: t('combatEndBattle'), content: t('combatEndBattle'), confirmText: t('confirm'), danger: true })
+  if (ok) await submitRulesetIntent({ type: 'combat.end' })
 }
 
 async function handleLuckDecision(check: CheckResult, spend: boolean) {
@@ -664,33 +677,20 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Active Travel / Road Open Scene Notice (when Sidebar Scene tab is not visible) -->
         <div v-if="showNoticeSceneCard && openScene" class="shrink-0 px-4 md:px-6 pt-2">
           <div class="mx-auto w-full max-w-[840px]">
             <SceneCard
-              :game-key="gameKey"
-              :scene="openScene"
-              :is-gm="isGm"
-              :players="players"
-              :run-id="game?.run_id || ''"
-              :state-version="combatStateVersion"
-              :encounter-pending="encounterPending"
-              @started="onSceneCombatStarted"
-              @requested="loadGame()"
-              @resumed="loadGame()"
-              @revoked="loadGame()"
-              @replaced="loadGame()"
+              :game-key="gameKey" :scene="openScene" :is-gm="isGm" :players="players"
+              :run-id="game?.run_id || ''" :state-version="combatStateVersion" :encounter-pending="encounterPending"
+              @started="onSceneCombatStarted" @requested="loadGame()" @resumed="loadGame()" @revoked="loadGame()" @replaced="loadGame()"
             />
           </div>
         </div>
 
         <PlayCombatLiveBar
-          :gameplay="rulesetGameplay"
-          :active-user-id="activeUserId"
-          :split-active="combatSplitActive"
-          @open-combat="rulesetDrawerOpen = true"
-          @toggle-split="toggleCombatSplit"
-          @open-fullscreen="boardOpen = false; openCombatFullscreen()"
+          :gameplay="rulesetGameplay" :active-user-id="activeUserId" :split-active="combatSplitActive" :is-gm="isGm" :busy="rulesetBusy"
+          @open-combat="rulesetDrawerOpen = true" @toggle-split="toggleCombatSplit"
+          @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
         />
         <PlayPendingBanner :game-key="gameKey" :game="game" @refresh="loadGame()" />
 

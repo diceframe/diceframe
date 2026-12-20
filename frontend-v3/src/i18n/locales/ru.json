@@ -1533,7 +1533,7 @@
   "creatorAiQuickAuthorize": "Разрешить ИИ напрямую править этот проект",
   "creatorAiReloadLatest": "Загрузить версию ИИ",
   "creatorAiSubtitle": "Напрямую читает и правит файлы проекта",
-  "creatorAiTitle": "ИИ-ассистент мастерской",
+  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiTryPrompts": "Не знаете, с чего начать? Выберите задачу для ИИ:",
   "creatorAiUpdatedBadge": "Обновлено ИИ",
   "creatorAiWaitApproval": "Сначала подтвердите или отмените действие выше…",
@@ -1576,7 +1576,6 @@
   "creatorAiSidebarHint": "Use this side to work with the project",
   "creatorAiStop": "Stop",
   "creatorAiStopped": "This run was stopped. Changes already written are kept.",
-  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiToggle": "AI assistant",
   "creatorAiToolkitChipCheck": "Add a minimal runnable example and self-check",
   "creatorAiToolkitChipDice": "Implement the tool as a callable dice helper",
@@ -5373,5 +5372,6 @@
   "worldsVerbosityDetailed": "Подробно",
   "worldsVerbosityNormal": "По умолчанию",
   "writeFormToJson": "Записать форму в JSON",
-  "you": "Вы"
+  "you": "Вы",
+  "permanentModifiersTitle": "Постоянные модификаторы"
 }

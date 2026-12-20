@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Crosshair, Maximize2, Minimize2, Shield, Swords, X } from 'lucide-vue-next'
+import { Crosshair, Maximize2, Minimize2, Shield, Square, Swords, X } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { RulesetCombatActor } from './types'
@@ -13,16 +13,21 @@ withDefaults(defineProps<{
   fullscreen?: boolean
   canFullscreen?: boolean
   showClose?: boolean
+  canEndCombat?: boolean
+  busy?: boolean
 }>(), {
   ruleId: '',
   fullscreen: false,
   canFullscreen: false,
   showClose: false,
+  canEndCombat: false,
+  busy: false,
 })
 
 const emit = defineEmits<{
   select: [actorId: string]
   'toggle-fullscreen': []
+  'end-combat': []
   close: []
 }>()
 
@@ -117,8 +122,20 @@ function hpPercent(unit: RulesetCombatActor): number {
       </button>
     </div>
 
-    <!-- Stage Viewport Controls -->
-    <div v-if="canFullscreen || showClose" class="shrink-0 flex items-center gap-1 pl-2 border-l border-[var(--border-subtle)]">
+    <!-- Stage Viewport & GM Controls -->
+    <div v-if="canEndCombat || canFullscreen || showClose" class="shrink-0 flex items-center gap-1 pl-2 border-l border-[var(--border-subtle)]">
+      <button
+        v-if="canEndCombat"
+        type="button"
+        :disabled="busy"
+        class="h-8 px-2.5 rounded-xl border border-[var(--danger)]/50 bg-[var(--danger-soft)]/70 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+        :title="t('combatEndBattle')"
+        data-testid="combat-strip-end-btn"
+        @click="emit('end-combat')"
+      >
+        <Square class="h-3 w-3 fill-current" />
+        <span>{{ t('combatEndBattle') }}</span>
+      </button>
       <button
         v-if="canFullscreen"
         type="button"

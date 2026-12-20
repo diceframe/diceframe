@@ -1533,7 +1533,7 @@
   "creatorAiQuickAuthorize": "Authorize AI to edit this project directly",
   "creatorAiReloadLatest": "Load AI latest version",
   "creatorAiSubtitle": "Directly reads & edits project files",
-  "creatorAiTitle": "AI Creator Copilot",
+  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiTryPrompts": "Not sure where to start? Pick a task for AI:",
   "creatorAiUpdatedBadge": "Recently updated by AI",
   "creatorAiWaitApproval": "Please confirm or cancel the pending action above…",
@@ -1576,7 +1576,6 @@
   "creatorAiSidebarHint": "Use this side to work with the project",
   "creatorAiStop": "Stop",
   "creatorAiStopped": "This run was stopped. Changes already written are kept.",
-  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiToggle": "AI assistant",
   "creatorAiToolkitChipCheck": "Add a minimal runnable example and self-check",
   "creatorAiToolkitChipDice": "Implement the tool as a callable dice helper",
@@ -5373,5 +5372,6 @@
   "worldsVerbosityDetailed": "Detailed",
   "worldsVerbosityNormal": "Default",
   "writeFormToJson": "Write Form to JSON",
-  "you": "You"
+  "you": "You",
+  "permanentModifiersTitle": "Permanent Modifiers"
 }

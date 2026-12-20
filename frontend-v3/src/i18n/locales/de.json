@@ -1533,7 +1533,7 @@
   "creatorAiQuickAuthorize": "KI direkten Dateizugriff für dieses Projekt erlauben",
   "creatorAiReloadLatest": "KI-Version laden",
   "creatorAiSubtitle": "Liest & bearbeitet Projektdateien direkt",
-  "creatorAiTitle": "KI-Kreativ-Assistent",
+  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiTryPrompts": "Unsicher, wo du anfangen sollst? Wähle eine Aktion:",
   "creatorAiUpdatedBadge": "Kürzlich von KI aktualisiert",
   "creatorAiWaitApproval": "Bitte zuerst die ausstehende Aktion oben bestätigen oder abbrechen…",
@@ -1576,7 +1576,6 @@
   "creatorAiSidebarHint": "Use this side to work with the project",
   "creatorAiStop": "Stop",
   "creatorAiStopped": "This run was stopped. Changes already written are kept.",
-  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiToggle": "AI assistant",
   "creatorAiToolkitChipCheck": "Add a minimal runnable example and self-check",
   "creatorAiToolkitChipDice": "Implement the tool as a callable dice helper",
@@ -5373,5 +5372,6 @@
   "worldsVerbosityDetailed": "Ausführlich",
   "worldsVerbosityNormal": "Standard",
   "writeFormToJson": "Formular ins JSON schreiben",
-  "you": "Du"
+  "you": "Du",
+  "permanentModifiersTitle": "Dauerhafte Modifikatoren"
 }

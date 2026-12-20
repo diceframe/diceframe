@@ -1533,7 +1533,7 @@
   "creatorAiQuickAuthorize": "AI にこのプロジェクトの直接編集を許可",
   "creatorAiReloadLatest": "AI の最新版を読み込む",
   "creatorAiSubtitle": "プロジェクトファイルを直接読み書き",
-  "creatorAiTitle": "AI 創作アシスタント",
+  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiTryPrompts": "何から始めるか迷ったら、こちらをクリック:",
   "creatorAiUpdatedBadge": "AI が更新したファイル",
   "creatorAiWaitApproval": "上の操作承認カードを先に処理してください…",
@@ -1576,7 +1576,6 @@
   "creatorAiSidebarHint": "Use this side to work with the project",
   "creatorAiStop": "Stop",
   "creatorAiStopped": "This run was stopped. Changes already written are kept.",
-  "creatorAiTitle": "AI assistant (this project)",
   "creatorAiToggle": "AI assistant",
   "creatorAiToolkitChipCheck": "Add a minimal runnable example and self-check",
   "creatorAiToolkitChipDice": "Implement the tool as a callable dice helper",
@@ -5373,5 +5372,6 @@
   "worldsVerbosityDetailed": "詳細",
   "worldsVerbosityNormal": "標準",
   "writeFormToJson": "フォームを JSON へ書き込み",
-  "you": "あなた"
+  "you": "あなた",
+  "permanentModifiersTitle": "恒久修正"
 }

@@ -441,7 +441,7 @@ def test_private_reaction_pauses_the_current_players_turn() -> None:
         "assigned_to": "mira", "actor_id": "player:mira", "options": ["cast", "decline"],
     }]
     assert [action["type"] for action in engine.available_intents(instance, "gm")] == [
-        "combat.message",
+        "combat.message", "combat.end",
     ]
     assert engine.gameplay_view(instance, "gm", False)["combat"]["pending_decisions"] == []
     assert [action["type"] for action in engine.available_intents(instance, "mira")] == [

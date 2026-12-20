@@ -4,7 +4,10 @@ import type { MarketplaceItem, MirrorSource, PluginInfo } from '../types'
 export const pluginsApi = {
   list: () => api<{ plugins: PluginInfo[] }>('/plugins'),
   detail: (id: string) => api<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}`),
-  docs: (id: string) => api<{ docs?: string; markdown?: string; content?: string }>(`/plugins/${encodeURIComponent(id)}/docs`),
+  docs: (id: string, locale = '') => {
+    const q = locale ? `?locale=${encodeURIComponent(locale)}` : ''
+    return api<{ docs?: string; markdown?: string; content?: string; name?: string }>(`/plugins/${encodeURIComponent(id)}/docs${q}`)
+  },
   updateConfig: (id: string, config: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/config`, { method: 'PUT', body: JSON.stringify(config) }),
   updatePlugin: (id: string) => api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}/update`, { method: 'POST', body: '{}' }),

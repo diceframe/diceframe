@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Flame, Maximize2, Shield, SplitSquareHorizontal, Swords } from 'lucide-vue-next'
+import { Flame, Maximize2, Shield, SplitSquareHorizontal, Square, Swords } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { JsonRecord } from './api'
@@ -9,11 +9,15 @@ const props = withDefaults(defineProps<{
   gameplay: JsonRecord | null
   activeUserId: string
   splitActive?: boolean
+  isGm?: boolean
+  busy?: boolean
 }>(), {
   splitActive: false,
+  isGm: false,
+  busy: false,
 })
 
-const emit = defineEmits<{ openCombat: []; toggleSplit: []; openFullscreen: [] }>()
+const emit = defineEmits<{ openCombat: []; toggleSplit: []; openFullscreen: []; endCombat: [] }>()
 const { t } = useAppLocale()
 
 const combat = computed<JsonRecord | null>(() => {
@@ -99,6 +103,17 @@ const headline = computed(() => {
         >
           <SplitSquareHorizontal class="h-3.5 w-3.5" />
           <span>{{ splitActive ? t('combatExitSplit') : t('combatSplitView') }}</span>
+        </DfButton>
+        <DfButton
+          v-if="status === 'active' && isGm"
+          size="xs"
+          variant="danger"
+          :loading="busy"
+          data-testid="combat-live-end-btn"
+          @click="emit('endCombat')"
+        >
+          <Square class="h-3 w-3 fill-current" />
+          <span class="hidden sm:inline">{{ t('combatEndBattle') }}</span>
         </DfButton>
         <DfButton size="xs" variant="primary" @click="emit('openCombat')">
           <Swords class="h-3.5 w-3.5" />

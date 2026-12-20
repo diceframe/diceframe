@@ -371,6 +371,11 @@ class CombatAvailabilityMixin:
             "type": "combat.message", "label": "Combat message",
             "expected_version": version,
         }] if actor_id in instance.players else []
+        gm_end_combat = (
+            [{"type": "combat.end", "label": "End combat", "expected_version": version}]
+            if viewer_is_gm
+            else []
+        )
         current = self._current_actor(combat)
         # 被命中时的反应法术（护盾术）与掷后检定窗口通常出现在敌人回合：
         # 防守方/窗口主人不必是当前行动者。
@@ -387,7 +392,7 @@ class CombatAvailabilityMixin:
                 "decisions": public_pending_decisions(
                     reactions, viewer_id=actor_id, viewer_is_gm=viewer_is_gm,
                 ),
-            }]
+            }, *gm_end_combat]
         if actor_id == gm_uid:
             # 反制/机会攻击等决策指派给 GM，可能出现在非自身回合（例如
             # 敌方回合触发反制窗口）。不能因“不是当前玩家”而对真实 GM 隐藏。
@@ -403,12 +408,12 @@ class CombatAvailabilityMixin:
                     "decisions": public_pending_decisions(
                         gm_pending, viewer_id=actor_id, viewer_is_gm=viewer_is_gm,
                     ),
-                }]
+                }, *gm_end_combat]
         if current.startswith("enemy:") and not viewer_is_gm:
             return communication
         requested = _player_actor(actor_id)
         if requested != current and not (viewer_is_gm and current.startswith("enemy:")):
-            return communication
+            return [*communication, *gm_end_combat]
         pending = [
             item for item in combat.get("pending_decisions", [])
             if item.get("assigned_to") == actor_id
@@ -422,31 +427,26 @@ class CombatAvailabilityMixin:
                 "decisions": public_pending_decisions(
                     pending, viewer_id=actor_id, viewer_is_gm=viewer_is_gm,
                 ),
-            }]
+            }, *gm_end_combat]
         if self._turn_decision_error(combat, "end_turn"):
-            return communication
+            return [*communication, *gm_end_combat]
         actor = self._actor_view(instance, combat, current)
         end_turn_entry: dict[str, Any] = {
             "type": "end_turn", "label": "End turn", "actor_id": current,
             "expected_version": version,
         }
         if "dead" in actor["conditions"]:
-            actions = [*communication, end_turn_entry]
-            if viewer_is_gm:
-                actions.append({
-                    "type": "combat.end", "label": "End combat", "expected_version": version,
-                })
-            return actions
+            return [*communication, end_turn_entry, *gm_end_combat]
         if actor["hp"] <= 0 and actor["kind"] == "player":
             if "stable" in actor["conditions"]:
-                return [*communication, end_turn_entry]
+                return [*communication, end_turn_entry, *gm_end_combat]
             return [*communication, {
                 "type": "death_save", "label": "Death saving throw",
                 "expected_version": version, "actor_id": current,
                 "lucky_advantage_available": self._window_pool_available(
                     instance, current, LUCKY_RESOURCE,
                 ),
-            }]
+            }, *gm_end_combat]
         economy = combat.get("economy", {})
         actions: list[dict[str, Any]] = []  # type: ignore[no-redef]
         # Light 追加攻击花的是附赠动作，所以它**不**受"动作是否已花"影响；

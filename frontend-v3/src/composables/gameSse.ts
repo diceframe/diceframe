@@ -40,6 +40,11 @@ const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
   ruleset_state_changed: ['detail', 'players', 'log'],
   run_story_changed: ['detail'],
   story_settings_changed: ['detail'],
+  public_actions: ['detail'],
+  state: ['detail', 'players'],
+  players: ['detail', 'players'],
+  private: ['private'],
+  private_reset: ['private'],
   tactical_scene_updated: null,
   heartbeat: null,
 }

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ScrollText } from 'lucide-vue-next'
 import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
 import CombatActionDock from './CombatActionDock.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatInitiativeStrip from './CombatInitiativeStrip.vue'
@@ -54,6 +55,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+const toast = useToastStore()
 const dockTab = ref<'attack' | 'spell' | 'move' | 'item' | 'feature'>('attack')
 const selectedTargetId = ref('')
 const selectedSpellRef = ref('')
@@ -83,6 +85,8 @@ const actions = computed<RulesetCombatAction[]>(() => {
 const findAction = (type: string) => actions.value.find(r => r.type === type) || null
 const moveAction = computed(() => findAction('move'))
 const spellAction = computed(() => findAction('cast_spell'))
+const endCombatAction = computed(() => findAction('combat.end'))
+const canEndCombat = computed(() => Boolean(endCombatAction.value || props.isGm))
 const treasureAction = computed(() => findAction('exploration.roll_treasure'))
 const treasureTables = computed(() => treasureAction.value?.tables || [])
 
@@ -188,6 +192,18 @@ watch(treasureTables, list => {
   }
 }, { immediate: true })
 
+async function confirmAndEndCombat(): Promise<void> {
+  if (props.busy) return
+  const ok = await toast.confirm({
+    title: t('combatEndBattle'),
+    content: t('combatEndBattle'),
+    confirmText: t('confirm'),
+    danger: true,
+  })
+  if (!ok) return
+  emit('submit', { type: 'combat.end' })
+}
+
 function rollTreasure(): void {
   if (!treasureAction.value || !treasureTableRef.value) return
   emit('submit', {
@@ -253,8 +269,11 @@ function rollTreasure(): void {
           fullscreen
           can-fullscreen
           show-close
+          :can-end-combat="canEndCombat"
+          :busy="busy"
           @select="selectedTargetId = $event"
           @toggle-fullscreen="emit('toggle-fullscreen')"
+          @end-combat="confirmAndEndCombat"
           @close="emit('close')"
         />
       </div>
@@ -333,6 +352,7 @@ function rollTreasure(): void {
           :grid="grid"
           :target-id="selectedTargetId"
           :distance-to-target="distanceToTarget"
+          :is-gm="isGm"
           :busy="busy"
           fullscreen
           @stage="emit('submit', $event)"
@@ -354,8 +374,11 @@ function rollTreasure(): void {
       :rule-id="ruleId"
       :can-fullscreen="canFullscreen"
       :show-close="showClose"
+      :can-end-combat="canEndCombat"
+      :busy="busy"
       @select="selectedTargetId = $event"
       @toggle-fullscreen="emit('toggle-fullscreen')"
+      @end-combat="confirmAndEndCombat"
       @close="emit('close')"
     />
 
@@ -434,6 +457,7 @@ function rollTreasure(): void {
       :grid="grid"
       :target-id="selectedTargetId"
       :distance-to-target="distanceToTarget"
+      :is-gm="isGm"
       :busy="busy"
       @stage="emit('submit', $event)"
       @update:target-id="selectedTargetId = $event"

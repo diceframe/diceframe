@@ -219,11 +219,13 @@ def plugin_detail(
 def read_plugin_docs(
     dependencies: PluginHostDependencies,
     plugin_id: str,
+    *,
+    locale: str = "",
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
         return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
-    return host.read_docs(plugin_id)
+    return host.read_docs(plugin_id, locale=locale)
 
 
 def list_plugin_rulebooks(

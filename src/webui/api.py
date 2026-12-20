@@ -1299,8 +1299,8 @@ class WebAPI:
     def plugin_detail(self, plugin_id: str) -> dict[str, Any]:
         return plugins.plugin_detail(self._plugin_host_dependencies, plugin_id)
 
-    def read_plugin_docs(self, plugin_id: str) -> dict[str, Any]:
-        return plugins.read_plugin_docs(self._plugin_host_dependencies, plugin_id)
+    def read_plugin_docs(self, plugin_id: str, *, locale: str = "") -> dict[str, Any]:
+        return plugins.read_plugin_docs(self._plugin_host_dependencies, plugin_id, locale=locale)
 
     def list_plugin_rulebooks(self, plugin_id: str, *, viewer_is_gm: bool = False) -> dict[str, Any]:
         return plugins.list_plugin_rulebooks(

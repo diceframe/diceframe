@@ -36,6 +36,7 @@ const props = defineProps<{
   grid: GridCombat
   targetId: string
   distanceToTarget: number
+  isGm?: boolean
   busy?: boolean
   fullscreen?: boolean
 }>()
@@ -61,6 +62,7 @@ const itemAction = computed(() => findAction('activate_item'))
 const cleaveAction = computed(() => findAction('cleave'))
 const endTurnAction = computed(() => findAction('end_turn'))
 const endCombatAction = computed(() => findAction('combat.end'))
+const canEndCombat = computed(() => Boolean(endCombatAction.value || props.isGm))
 const lightActions = computed(() => props.actions.filter(r => r.type === 'light_attack'))
 const actionLightRows = computed(() => [
   ...lightRowsForTab(lightActions.value, 'action'),
@@ -183,7 +185,7 @@ watch(tabs, visible => {
 }, { immediate: true })
 const hasAnyControl = computed(() => Boolean(tabs.value.length || simpleActions.value.length))
 const activeTabVisible = computed(() => tabs.value.some(tab => tab.id === activeTab.value))
-const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction.value || endCombatAction.value || props.economy))
+const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction.value || canEndCombat.value || props.economy))
 </script>
 
 <template>
@@ -249,7 +251,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
           <span>{{ t('combatEndTurn') }}</span>
         </DfButton>
         <DfButton
-          v-if="endCombatAction"
+          v-if="canEndCombat"
           size="xs"
           variant="danger"
           :loading="busy"

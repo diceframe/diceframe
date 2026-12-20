@@ -9,6 +9,7 @@ import type { JsonRecord } from '@/features/rulesets/api'
 import {
   formatEntryTimestamp,
   isNoiseSystemAction,
+  mergePendingRoundActions,
   resolveActiveRoundChecks,
   resolveNpcGender,
   resolveRevealRecord,
@@ -93,12 +94,12 @@ const hiddenCount = computed(() => Math.max(0, props.log.length - visibleCount.v
 const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visibleCount.value) : props.log))
 
 const activeRoundNumber = computed(() => Number(props.game?.round_number || props.log.length + 1))
-const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game))
+const activeRoundChecks = computed(() => resolveActiveRoundChecks(props.game, props.log))
 const {
   smoothLiveNarration, isLiveProseTyping, flushLiveProse,
   smoothLiveSegText, isLiveSegTyping, flushLiveSeg,
   freshRevealRound, smoothFreshText, isFreshTyping, flushFreshRound,
-  isCheckAnimated, activeGmBodyFor,
+  isLiveCheckAnimated, isCheckAnimated, activeGmBodyFor,
 } = usePlayChronicleMotion({
   gameKey: computed(() => props.gameKey),
   log: computed(() => props.log),
@@ -113,14 +114,15 @@ const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGend
 const formatTimestamp = formatEntryTimestamp
 const revealRecordFor = (chk: CheckResult) => resolveRevealRecord(props.checkReveals, chk)
 
-// Merge immediate optimistic action with server submitted_actions (deduplicated)
-const pendingRoundActions = computed(() => {
-  const serverList = props.submittedActions || []
-  const opt = props.optimisticAction
-  if (!opt || !opt.text.trim()) return serverList
-  const dup = serverList.some(sa => (opt.user_id && sa.user_id === opt.user_id) || sa.text.trim() === opt.text.trim())
-  return dup ? serverList : [...serverList, { ...opt, revision_count: 0 }]
-})
+const pendingRoundActions = computed(() =>
+  mergePendingRoundActions(
+    props.submittedActions,
+    props.optimisticAction,
+    props.log,
+    activeRoundNumber.value,
+    entry => normalizedActions(entry).map(a => a.text.trim()),
+  ),
+)
 
 function roundNum(entry: LogEntry, idx: number): number {
   return Number(entry.round ?? (hiddenCount.value + idx + 1))
@@ -538,7 +540,7 @@ watch(
           v-for="(chk, cIdx) in activeRoundChecks" :key="chk.check_id || `live-${cIdx}`"
           :check="chk" :game-key="gameKey" :run-id="game?.run_id" :round-number="activeRoundNumber"
           :actor-id="actorId" :is-gm="isGm" :readonly="readonly" :busy="busy"
-          :animate="isCheckAnimated(chk, activeRoundNumber, cIdx)"
+          :animate="isLiveCheckAnimated(chk, cIdx)"
           :click-mode="diceRevealMode === 'click'" :reveal="revealRecordFor(chk)"
           :can-reveal="Boolean(chk.check_id && (!chk.actor_uid || chk.actor_uid === actorId || isGm))"
           :can-decide-luck="Boolean(!chk.actor_uid || chk.actor_uid === actorId || isGm)"

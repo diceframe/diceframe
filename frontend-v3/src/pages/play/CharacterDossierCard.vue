@@ -54,6 +54,11 @@ const attrColsClass = computed(() => (attrs.value.length === 4 || attrs.value.le
 const conditions = computed<string[]>(() =>
   Array.isArray(sheet.value.conditions) ? sheet.value.conditions.map(c => String(c)).filter(Boolean) : [],
 )
+const permanentModifiers = computed(() => (
+  Array.isArray(props.player.character_sheet?.permanent_modifiers)
+    ? props.player.character_sheet.permanent_modifiers
+    : []
+))
 
 const hp = computed(() => Number(props.player.character_sheet?.hp ?? 0))
 const maxHp = computed(() => Number(props.player.character_sheet?.max_hp ?? 0))
@@ -265,6 +270,25 @@ const FACT_ICONS = {
               {{ attr.modifier > 0 ? `+${attr.modifier}` : attr.modifier }}
             </span>
             <span class="meter"><i :style="{ width: `${attr.percent}%` }" /></span>
+          </div>
+        </div>
+      </template>
+      <!-- Permanent Ability Modifiers (from studied manuals/tomes) -->
+      <template v-if="permanentModifiers.length">
+        <div class="sec-title">
+          <span>{{ t('permanentModifiersTitle') }}</span>
+          <span class="sec-line" aria-hidden="true" />
+        </div>
+        <div class="space-y-1.5" data-testid="dossier-permanent-modifiers">
+          <div
+            v-for="mod in permanentModifiers"
+            :key="mod.id"
+            class="rounded-lg border border-[var(--accent-border)]/55 bg-[var(--accent-soft)]/35 px-2.5 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-1.5"
+          >
+            <strong class="font-semibold text-[var(--text-primary)]">{{ mod.name || mod.source_ref }}</strong>
+            <span class="font-mono text-[var(--accent-strong)]">
+              {{ mod.effects.map(e => `${e.ability_name || e.ability} ${e.bonus >= 0 ? `+${e.bonus}` : e.bonus}${e.before != null && e.after != null ? ` (${e.before}→${e.after})` : ''}`).join(' · ') }}
+            </span>
           </div>
         </div>
       </template>

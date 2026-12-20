@@ -9,7 +9,7 @@ function prefersReducedMotion(): boolean {
  * reading cadence so bursty LLM chunks glide onto the screen instead of flashing in
  * whole paragraphs at once.
  */
-export function useSmoothStream(targetText: Ref<string>) {
+export function useSmoothStream(targetText: Ref<string>, streamKey?: Ref<string | number | null | undefined>) {
   const displayedText = ref(targetText.value || '')
   let rafId: number | null = null
   let lastTs = 0
@@ -22,6 +22,20 @@ export function useSmoothStream(targetText: Ref<string>) {
     }
     lastTs = 0
     carry = 0
+  }
+
+  function reset() {
+    stopLoop()
+    displayedText.value = ''
+  }
+
+  if (streamKey) {
+    watch(streamKey, (next, prev) => {
+      if (next !== prev) {
+        reset()
+        ensureRunning()
+      }
+    }, { flush: 'sync' })
   }
 
   function step(ts: number) {
@@ -114,5 +128,6 @@ export function useSmoothStream(targetText: Ref<string>) {
     displayedText,
     isTyping,
     flushNow,
+    reset,
   }
 }

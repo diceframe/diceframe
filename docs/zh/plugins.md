@@ -8,13 +8,13 @@
 
 基本流程：
 
-1. 进入“管理 → 扩展中心 → 已安装”，打开 `QQ / NapCat` 的插件配置。
-2. 配置 NapCat 的 WebSocket 地址、端口和 token。
-3. 启用 `QQ / NapCat` 插件。
-4. 在游戏页复制 Bot 绑定命令。
-5. 到群里发送绑定命令，把网页游戏和群聊关联起来。
+1. 进入「扩展中心 → 已安装」，打开 `QQ / NapCat` 的「配置」弹窗（弹窗内可直接切换「配置 / 说明文档」对照填写）。
+2. 在「NapCat 连接」分组填写 WebSocket 主机地址、端口和访问令牌（`access_token`）。
+3. 启用 `QQ / NapCat` 插件并保存（修改连接参数后点击「重启插件」生效）。
+4. 在游玩页打开「邀请 / 联机」复制一次性 Bot 绑定命令。
+5. 到群里发送 `@Bot 绑定 <game_key> <凭证>`，把网页游戏和群聊关联起来。
 
-DiceFrame Bot API Token 由宿主自动生成并注入，内置 QQ / NapCat 无需填写。外部 MaiBot Bridge 等适配器可在“管理 → 设置 → Bot API”复制服务地址和 Token。
+DiceFrame Bot API Token 由宿主自动生成并注入，内置 QQ / NapCat 无需填写。外部 MaiBot Bridge 等适配器可在「设置 → Bot API」复制服务地址和 Token。
 
 Bot 图片卡片需要系统提供中文字体：Windows 与 Docker 镜像（已内置 `fonts-noto-cjk`）开箱可用；直接在 Linux 主机上运行 `python web_server.py` 时请自行安装 CJK 字体（如 Debian/Ubuntu 的 `fonts-noto-cjk`），否则卡片渲染会失败并自动降级为纯文本消息。
 
@@ -41,10 +41,10 @@ Bot 会跟随绑定对局的语言显示帮助和主要操作提示；中文与�
 
 ## 扩展中心与隐私
 
-“管理 → 扩展中心”把已安装插件、市场、内容包资源、主题、工具和声明式 UI 放在同一组页签中。进入“扩展中心 → 市场”可以浏览和安装社区插件。插件由作者通过 GitHub Release 发布；安装和更新都需要用户确认，插件申请运行外部进程或扩大权限时会额外提示风险。本地或私下分享的插件也可以通过 `.dfplugin` 文件安装。
+「扩展中心」把已安装插件、插件市场、扩展资源、外观主题、工具和声明式 UI 放在同一组页签中（冒险模组与素材内容包已独立至「内容库」）。进入「扩展中心 → 插件市场」可以浏览和安装社区插件。插件由作者通过 GitHub Release 发布；安装和更新都需要用户确认，插件申请运行外部进程或扩大权限时会额外提示风险。本地或私下分享的插件也可以通过 `.dfplugin` 文件安装。
 
-3.3.0 起插件与内容统一进入扩展中心；4.0.0 起市场也支持 v3 全样式主题。安装并启用主题插件后，到“管理 → 扩展中心 → 主题”选择；`theme.style` 是高信任权限，市场会单独标注，主题更新只提示、不自动替换。详见[用户手册](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/guide.md#主题与外观)。
+3.3.0 起插件与内容统一进入扩展中心；4.0.0 起市场也支持 v3 全样式主题。安装并启用主题插件后，到「扩展中心 → 主题」选择；`theme.style` 是高信任权限，市场会单独标注，主题更新只提示、不自动替换。详见[用户手册](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/guide.md#主题与外观)。
 
-DiceFrame Hub 为扩展中心的市场提供审核信息、版本状态和详情。Hub 暂时不可用时，已安装插件和本地游戏不受影响。匿名使用统计默认关闭，可以在“管理 → 设置 → 安全 → DiceFrame Hub 与隐私”中管理。
+DiceFrame Hub 为扩展中心的市场提供审核信息、版本状态和详情。Hub 暂时不可用时，已安装插件和本地游戏不受影响。匿名使用统计默认关闭，可以在「设置 → 安全 → DiceFrame Hub 与隐私」中管理。
 
 如果你想开发或发布插件，请阅读[插件开发指南](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-development.md)和[插件索引与审核规则](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-registry.md)。

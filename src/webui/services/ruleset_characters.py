@@ -588,6 +588,10 @@ def update_character_card_profile(
         cards[index] = updated
         dependencies.write_cards(cards)
         return {"ok": True, "card": deepcopy(updated)}
+    return _failure(
+        "CHARACTER_NOT_FOUND",
+        t("webui.services.ruleset_characters.card_missing", card_id=card_id),
+    )
 
 
 GM_ADJUST_FIELDS = frozenset({"hp", "max_hp", "temp_hp", "gold", "abilities", "full_heal"})

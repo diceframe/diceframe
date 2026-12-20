@@ -2,64 +2,72 @@
 
 [中文](README_CN.md) | English
 
-This is the QQ/NapCat chat adapter plugin for DiceFrame, connecting group chats to DiceFrame through a NapCat WebSocket server. Published independently and installable from the plugin store; its runtime code (`src/bots/qq/`) ships with this repository and depends on DiceFrame's Bot Bridge core (`bridge_core`). Starting with this version, card rendering reuses the main program's `bridge_core` renderer, so it requires a DiceFrame main program that includes that renderer (v2.0.0 or later).
+This is the QQ/NapCat chat adapter plugin for DiceFrame, connecting group chats to DiceFrame through a NapCat WebSocket server. Published independently and installable from the Extension Hub; its runtime code (`src/bots/qq/`) ships with this repository and depends on DiceFrame's Bot Bridge core (`bridge_core`). Card rendering reuses the main program's `bridge_core` renderer (requires DiceFrame v2.0.0+).
 
-1. In NapCat, open Network Settings → Network Configuration → WebSocket Server, enable it, and note the port and access token.
-2. Open QQ / NapCat under **Management → Plugins**, enter those connection values, and enable the plugin.
-3. Copy the Bot binding command from the GM game page and send it to the target group.
-4. Players claim a character with `@Bot join CharacterName`, then submit natural-language actions.
+## Quick Setup (4 Steps)
 
-The built-in plugin does not require a manually entered DiceFrame Bot API Token. DiceFrame generates and injects it automatically. Plugin settings only need the NapCat WebSocket host, port, and access token.
+### Step 1: Enable NapCat WebSocket Server
 
-When a `bot-extension` plugin is installed and enabled, QQ messages automatically pass through the shared command, reply, and rendering extensions. A failed extension falls back to the built-in commands and cards described here.
+In NapCat, open **Network Settings → Network Configuration → WebSocket Server**, create and enable a server entry:
 
-The Bot follows the bound game's language for help, status, recap, map, payments, character creation, and errors. English games use the commands below; Chinese games continue to use their Chinese equivalents.
+- **Host**: `127.0.0.1` when running on the same machine as DiceFrame (or the reachable host IP for Docker / remote setups).
+- **Port**: `3001` by default (must match DiceFrame settings).
+- **Access Token (`access_token`)**: set a secret token and enter the exact same value in DiceFrame.
 
-Common commands:
+### Step 2: Configure & Start in DiceFrame
 
-- `@Bot help`: show available commands.
-- `@Bot bind <game_key> <one-time-code>`: bind the current Web game to the group; the code expires immediately after success.
-- `@Bot invite`: send the Web join link and a one-image new-player guide.
-- `@Bot invite @player` / `@Bot invite me`: keep the public group link and also attempt a direct message. If direct messaging fails, the group receives a temporary-session/friendship hint and the public-link fallback.
-- `@Bot create character`: send character-creation guidance and the creation entry point in the group.
-- `@Bot AI character`: when AI-assisted creation is enabled, collect a description in direct messages, generate a draft for confirmation, then post the public draft to the group.
-- `@Bot join CharacterName`: claim an existing Web character.
-- `@Bot ask kp <question>` or `@Bot ask: <question>`: ask the GM an out-of-character table-talk question. The answer uses the public story, current rules, and information the claimed character legitimately knows; it does not submit an action, advance the story, trigger a check, or consume the turn's action. Plain `ask <character> ...` remains an in-character action.
-- `@Bot recap`: show the public recap and recent turns.
-- `@Bot map`: show the current scene and known lorebook location links.
-- `@Bot status`: show the claimed character's HP, gold, inventory, and related summary.
-- `@Bot sense`: send recent character-private perceptions by direct message.
-- `@Bot pay`: send pending payment confirmations by direct message.
-- `@Bot confirm pay` / `@Bot reject pay`: accept or reject a pending payment.
-- `@Bot luck` / `@Bot no luck`: spend Luck for a regular success or keep the failure; append a number when several decisions are pending.
-- `@Bot advance`: let the GM or an authorized account force the round forward.
-- `@Bot away` / `@Bot back`: stop or resume blocking the round. A GM may target a named character.
-- `@Bot <natural-language action>`: submit an action. If it starts GM generation, the Bot first reports that the GM is thinking.
+1. Open **Extension Hub → Installed**, then click **Configure** on `QQ / NapCat`.
+2. Fill the 3 core fields under **NapCat Connection**:
+   - **Host Address** (e.g. `127.0.0.1`)
+   - **Port** (e.g. `3001`)
+   - **Access Token** (matching NapCat's `access_token`)
+3. Toggle **Enable Adapter**, click **Save**, and click **Restart** after changing tokens or connection ports so the adapter connects immediately.
 
-The round advances only after every active player has submitted an action, or when the GM explicitly uses `@Bot advance`; there is no round countdown. AI adjudicates checks at progression time, the server generates each roll once, and the Bot displays the result without player confirmation.
+> The built-in `QQ / NapCat` plugin does **not** require a DiceFrame Bot API Token—the host generates and injects it automatically. Only external bridges (such as MaiBot Bridge) need to copy the service URL and token from **Settings → Bot API**.
 
-`ask` and character actions are separate channels. Observation, negotiation, movement, and attempts still require a natural-language action. If an answer depends on an in-game attempt, the GM only explains what action could establish it and does not execute or resolve it during table talk. Answers are not written to the action queue, turn log, or save state, and do not reveal hidden information the character has not learned.
+### Step 3: Bind a Game to Your Group
 
-Without a public Web address, invite, character-creation, and map commands still return readable group instructions or cards. With a public address they also include clickable links.
+1. Create or open a game in DiceFrame.
+2. Open the game's **Invite / Multiplayer** dialog and copy the one-time Bot bind command (`bind <game_key> <one-time-code>`).
+3. Send it in the target QQ group mentioning the Bot (e.g. `@Bot bind abc123 xyz789`). The one-time code expires immediately once bound.
 
-AI-assisted character creation is enabled by default but starts only after the explicit `AI character` command. It uses the separate character-generation endpoint, does not enter campaign context or turn logs, and does not create a character automatically. The player confirms a public draft; the GM may edit it later in the Web character page.
+### Step 4: Claim a Character & Play
 
-Away characters remain with the party but do not count toward pending actions. AI context marks them as following the group without initiating major decisions. `@Bot back` restores normal participation.
+- Players claim an existing Web character with `@Bot join CharacterName`, or create one via `@Bot create character` / `@Bot AI character`.
+- Submit in-character actions anytime with `@Bot <natural-language action>`.
 
-Only the bound GM may force progression by default. Add assistant GMs or trusted player account IDs under the plugin's authorized progression accounts, one ID per line. NapCat normally uses QQ numbers.
+---
 
-Chat-scope filtering:
+## Common Commands
 
-- The group list and private-chat list restrict where the Bot replies. Each list has a whitelist / blacklist mode, and **filling in the list takes effect immediately** — no extra toggle:
-  - Whitelist: reply only in listed groups / private chats.
-  - Blacklist: do not reply in listed groups / private chats; allow everything else.
-  - An empty list means no restriction: an empty whitelist allows everyone, an empty blacklist blocks nothing.
-- Blocked users are silenced in both group and private chats.
-- Official QQ bots are blocked by default.
-- Enter one group / QQ number per line; group numbers are normalized to strings automatically.
+The Bot follows the bound game's language for help, status, recap, map, payments, character creation, and errors.
 
-Image-card cache:
+| Command | Purpose | Who Can Use |
+| --- | --- | --- |
+| `@Bot help` | Show available commands | Everyone |
+| `@Bot bind <game_key> <code >` | Bind the Web game to this group (code expires on use) | GM |
+| `@Bot invite` | Send Web join link + one-image new-player guide | Everyone |
+| `@Bot invite @player` / `@Bot invite me` | Keep public link and also attempt DM delivery | Everyone |
+| `@Bot create character` | Send character creation guidance & Web entry link | Everyone |
+| `@Bot AI character` | Start DM-guided AI character draft (when enabled) | Everyone |
+| `@Bot join CharacterName` | Claim an existing Web character | Players |
+| `@Bot ask kp <question>` / `@Bot ask: <q>` | Out-of-character table-talk question (no turn consumed) | Claimed seat |
+| `@Bot recap` | View public recap and recent turns | Everyone |
+| `@Bot map` | View current scene and known location connections | Everyone |
+| `@Bot status` | View HP, gold, and inventory summary | Claimed seat |
+| `@Bot sense` | Receive recent private character perceptions via DM | Claimed seat |
+| `@Bot pay` | Receive pending payment confirmations via DM | Claimed seat |
+| `@Bot confirm pay` / `@Bot reject pay` | Accept or reject a pending payment | Claimed seat |
+| `@Bot luck` / `@Bot no luck` | Spend Luck for a regular success or keep failure | Claimed seat |
+| `@Bot advance` | Force the current round forward | GM / Authorized IDs |
+| `@Bot away` / `@Bot back` | Pause/resume participation without blocking the round | Players / GM |
+| `@Bot <action>` | Submit a natural-language in-character action | Claimed seat |
 
-- Help, status, and character-guide images are temporarily stored under `data/bot/cards`.
-- Settings control retention time and maximum count; creating a card removes old `card_*.png` files.
-- The QQ / NapCat settings under **Management → Plugins** can clear those temporary PNG files immediately without deleting saves, character cards, or unrelated images.
+---
+
+## Behavior & Configuration Notes
+
+- **Round Progression**: The round advances automatically once every active player submits an action, or when the GM / an authorized account (configured under **GM Permissions → Authorized Advance Users**) runs `@Bot advance`.
+- **Chat-Scope Filtering**: Both **Group List** and **Private Chat List** support **Whitelist** and **Blacklist** modes and take effect as soon as IDs are entered (one per line). An empty list imposes no restriction. **Blocked Users** are ignored globally, and **Block Official QQ Bots** is enabled by default.
+- **Image-Card Cache**: Temporary card PNGs are stored in `data/bot/cards`, automatically pruned by age/count, and can be cleared immediately via **Clear Card Cache** under **Extension Hub → Installed** without touching saves or character portraits.
+- **Bot Extensions**: When a `bot-extension` plugin is installed and enabled, QQ messages pass through shared command, reply, and rendering extensions with automatic fallback to built-in handlers.
