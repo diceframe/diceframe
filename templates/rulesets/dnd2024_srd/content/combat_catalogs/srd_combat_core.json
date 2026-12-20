@@ -217,7 +217,8 @@
     "phantasmal_killer": {"mode": "saving_throw", "save": "wis", "damage": "4d10", "upcast_damage": "1d10", "damage_type": "psychic", "half_on_success": true, "range_kind": "feet", "range": 120, "target_count": 1, "condition": "phantasmal_killer_nightmare", "condition_duration": "concentration", "concentration": true, "save_repeat": "wis", "save_repeat_at": "holder_turn_end"},
     "haste": {"mode": "buff", "range_kind": "feet", "range": 30, "target_count": 1, "condition": "hasted", "condition_duration": "concentration", "concentration": true},
     "slow": {"mode": "area", "shape": "cube", "size_ft": 40, "range_kind": "feet", "range": 120, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "chosen", "save": "wis", "max_targets": 6, "effect_items": [{"condition": {"code": "slowed"}, "lifetime": {"duration": "concentration"}, "upkeep": {"repeat_save": "wis"}}]}]},
-    "freedom_of_movement": {"mode": "buff", "range_kind": "touch", "range": 5, "target_count": 1, "upcast_target_count": 1, "condition": "freedom_of_movement", "condition_duration": "1_hour"}
+    "freedom_of_movement": {"mode": "buff", "range_kind": "touch", "range": 5, "target_count": 1, "upcast_target_count": 1, "condition": "freedom_of_movement", "condition_duration": "1_hour"},
+    "polymorph": {"mode": "form", "save": "wis", "form_creature_type": "beast", "form_ends_on_temp_hp": true, "range_kind": "feet", "range": 60, "target_count": 1, "concentration": true, "condition_duration": "concentration"}
   },
   "conditions": {
     "invisible": {"kind": "condition", "initiative_advantage": true, "attack_modes": [{"side": "target", "mode": "disadvantage", "negated_by": ["see_invisibility", "truesight", "blindsight"]}, {"side": "actor", "mode": "advantage", "negated_by": ["see_invisibility", "truesight", "blindsight"]}]},

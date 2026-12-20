@@ -627,6 +627,18 @@ class CombatSavingThrowsMixin:
                 "auto_succeeded": True, "metamagic": "careful_spell",
                 "roll_id": self._roll_id(events, "saving_throw", actor_id),
             }
+        if forced_outcome == "failure":
+            # Polymorph 对同阵营目标按"自愿"近似（allied = willing）：直接失败，
+            # 不掷骰也不消耗熵，日志里与一次运气差的豁免分得开。
+            return {
+                "type": "check.resolved", "kind": "saving_throw",
+                "actor_id": actor_id, "source_actor_id": source_actor_id,
+                "ability": ability, "rolls": [], "natural": 0,
+                "modifier": modifier, "check_bonus": 0, "check_bonus_rolls": [],
+                "aura_bonus": 0, "aura_sources": [],
+                "total": 0, "target": dc, "success": False, "auto_failed": True,
+                "roll_id": self._roll_id(events, "saving_throw", actor_id),
+            }
         save_sources = self._saving_throw_sources(
             actor, ability, against_spell=against_spell,
         )

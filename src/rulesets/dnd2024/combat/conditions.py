@@ -164,7 +164,7 @@ class CombatConditionsMixin:
             # condition）。这条规则属于"获得失能"这件事，不属于某条法术路径：
             # 写在这里才同时覆盖施法、区域结算、rider 与 GM 裁定。reducer 会级联
             # 清掉该目标名下的专注状态。
-            if any(
+            if view.get("concentration") or any(
                 isinstance(meta, dict)
                 and str(meta.get("concentration_owner") or "") == actor_id
                 for meta in (view.get("conditions") or {}).values()

@@ -1659,7 +1659,7 @@ class CombatValidationMixin(
         if "dead" in (target.get("conditions") or {}):
             raise CombatIntentError("item cannot target a dead actor")
         if selected is not None:
-            self._validate_item_spell_target(instance, combat, actor, target_id, selected)
+            self._validate_item_spell_target(instance, combat, actor, target_id, selected, intent)
             return
         if target["kind"] not in {"player", "companion"}:
             raise CombatIntentError("item targets a party member or the user")

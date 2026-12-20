@@ -30,6 +30,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -40,6 +41,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -80,6 +82,7 @@
         "target_count": 3
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -90,6 +93,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -100,6 +104,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -123,6 +128,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -160,6 +166,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -183,6 +190,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -204,6 +212,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -214,6 +223,7 @@
         "save": "int"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -250,6 +260,7 @@
         "save": "con"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -272,6 +283,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -282,6 +294,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -292,6 +305,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -372,6 +386,7 @@
         "save": "con"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -395,6 +410,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -424,6 +440,7 @@
         "target_count": 1
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -500,6 +517,7 @@
         "save": "con"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -510,6 +528,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -520,6 +539,7 @@
         "save": "con"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -565,6 +585,7 @@
         "save": "str"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -616,6 +637,7 @@
         "target_count": 1
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -672,6 +694,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -695,6 +718,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -705,6 +729,7 @@
         "save": "con"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -715,6 +740,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -725,6 +751,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -768,6 +795,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -792,6 +820,7 @@
         "save": "int"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -802,6 +831,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -823,16 +853,6 @@
         "temp_hp"
       ]
     },
-    "polymorph": {
-      "level": 4,
-      "resolution": "save",
-      "fields": {
-        "save": "wis"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "power_word_kill": {
       "level": 9,
       "resolution": "automatic",
@@ -852,6 +872,7 @@
         "save": "con"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -911,6 +932,7 @@
         "save": "dex"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -921,6 +943,7 @@
         "save": "dex"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -949,6 +972,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -959,6 +983,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -969,6 +994,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -1042,6 +1068,7 @@
         "save": "str"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -1088,6 +1115,7 @@
         "save": "wis"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -1137,6 +1165,7 @@
         "save": "dex"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     },
@@ -1276,6 +1305,7 @@
         "save": "cha"
       },
       "modes": [
+        "form",
         "saving_throw"
       ]
     }

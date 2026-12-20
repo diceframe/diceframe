@@ -57,6 +57,15 @@ class FormState:
     #: 形态面板的来源快照不存——它由 ``form_ref`` 重新读出来，避免存档里
     #: 出现第二份可能过期的数值。
     sources: dict[str, str] = field(default_factory=dict)
+    #: 施加该形态的专注持有者（player/companion actor id）。空表示非专注形态
+    #: （Wild Shape）；专注结束时 reducer 按它撤回形态。
+    source_actor_id: str = ""
+    #: 施加该形态的那条法术（如 ``spell:polymorph``）。退出扫描核对施法者仍在
+    #: 专注的确实是这一条，避免误清别人后来的专注。
+    source_spell_ref: str = ""
+    #: 临时 HP 归零即结束（SRD Polymorph：「ends early on the target if it has
+    #: no Temporary Hit Points left」）。Wild Shape 没有这条，所以它是声明位。
+    ends_on_temp_hp: bool = False
 
     @property
     def policy(self) -> dict[str, str]:
@@ -75,6 +84,9 @@ class FormState:
             "assumed_at_minute": self.assumed_at_minute,
             "beast_spells": self.beast_spells,
             "equipment_modes": dict(self.equipment_modes),
+            "source_actor_id": self.source_actor_id,
+            "source_spell_ref": self.source_spell_ref,
+            "ends_on_temp_hp": self.ends_on_temp_hp,
         }
 
     @classmethod
@@ -121,6 +133,9 @@ class FormState:
             assumed_at_minute=assumed_at_minute,
             beast_spells=bool(payload.get("beast_spells")),
             equipment_modes=normalized,
+            source_actor_id=str(payload.get("source_actor_id") or ""),
+            source_spell_ref=str(payload.get("source_spell_ref") or ""),
+            ends_on_temp_hp=bool(payload.get("ends_on_temp_hp")),
         )
 
 
@@ -206,6 +221,40 @@ def wild_shape_state(
     )
 
 
+def polymorph_state(
+    form_entry: dict[str, Any], *, source_actor_id: str, source_spell_ref: str,
+    duration_hours: int, ends_on_temp_hp: bool = False,
+    assumed_at_turn: int = 0, assumed_at_minute: int = 0,
+) -> FormState:
+    """Build the state one Polymorph cast puts on its target.
+
+    The caller resolves the spell's duration (SRD p153: concentration, up to
+    1 hour) and names the caster it belongs to, so nothing here looks either
+    up.  Gear melds into the new form (wildcard ``merge``); Beast Spells is a
+    Wild Shape feature, so it stays off.
+    """
+
+    if str(form_entry.get("creature_type") or "") != "beast":
+        raise FormStateError("Polymorph needs a beast stat block")
+    if int(duration_hours) < 1:
+        raise FormStateError("Polymorph needs a positive duration")
+    if not source_actor_id:
+        raise FormStateError("Polymorph needs its caster's actor id")
+    return FormState(
+        effect_id="polymorph",
+        form_ref=str(form_entry.get("id") or ""),
+        form_name=str(form_entry.get("name") or ""),
+        duration_hours=int(duration_hours),
+        assumed_at_turn=int(assumed_at_turn),
+        assumed_at_minute=int(assumed_at_minute),
+        beast_spells=False,
+        equipment_modes={"*": "merge"},
+        source_actor_id=str(source_actor_id),
+        source_spell_ref=str(source_spell_ref),
+        ends_on_temp_hp=bool(ends_on_temp_hp),
+    )
+
+
 __all__ = [
     "EFFECT_POLICIES",
     "NO_SPELLCASTING",
@@ -220,6 +269,7 @@ __all__ = [
     "learn_form",
     "merged_refs_for",
     "mode_for",
+    "polymorph_state",
     "restrictions",
     "wild_shape_state",
 ]

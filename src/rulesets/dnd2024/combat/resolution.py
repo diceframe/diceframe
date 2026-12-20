@@ -94,6 +94,7 @@ from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effe
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
 from .enemy_forms import CombatEnemyFormMixin
+from .form_exit import CombatFormExitMixin
 from .validation_move_grant import move_grant_cost_feet
 from .saving_throws import CombatSavingThrowsMixin
 from .hit_triggers import HIT_TRIGGER_DECISION
@@ -114,7 +115,7 @@ def _equipment_modes(intent: dict[str, Any]) -> dict[str, str]:
 
 class CombatResolutionMixin(
     CombatAttackResolutionMixin, CombatAttackRidersMixin, CombatSavingThrowsMixin,
-    CombatEnemyFormMixin,
+    CombatEnemyFormMixin, CombatFormExitMixin,
 ):
     """Turn validated intents and server RNG into immutable event batches.
 

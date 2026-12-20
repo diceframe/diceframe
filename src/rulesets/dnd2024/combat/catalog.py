@@ -124,6 +124,8 @@ SPELL_MODES = frozenset({
     "obscuring_zone",
     # 区域生效：落一个区域事实，并在回合边界对区域内的人结算（S0-GEO1 步 2）。
     "area",
+    # 变形（S0-MV S4）：目标豁免失败后整块换成另一个 stat block。
+    "form",
 })
 #: Re-exported from ``condition_rules`` for the lazy importers in validation.
 #: 生物类型的全集（规则词汇，不是某条法术的适用对象）。怪物目录实测的取值正好

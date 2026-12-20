@@ -246,7 +246,6 @@
     "planar_binding": "trigger",
     "plane_shift": "movement",
     "plant_growth": "narrative",
-    "polymorph": "movement",
     "power_word_heal": "life",
     "power_word_kill": "direct_fill",
     "power_word_stun": "control",

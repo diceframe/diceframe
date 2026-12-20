@@ -5,9 +5,9 @@
 
 形状分两层：
 
-* **原子载荷**（16 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
+* **原子载荷**（17 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
   ``condition`` ``remove_condition`` ``push`` ``teleport`` ``modifier`` ``mark``
-  ``grant`` ``zone`` ``dispel`` ``revive`` ``area`` ``end_concentration``。每个
+  ``grant`` ``zone`` ``dispel`` ``revive`` ``area`` ``end_concentration`` ``form``。每个
   自带闭集。``end_concentration`` 不落状态，它结束目标正在维持的那段专注
   （Sleet Storm 的"have the Prone condition and lose Concentration"）。
   ``zone`` 是"留下来的一个遮蔽/几何事实"，``area`` 是"这块地在什么时候对谁结算
@@ -47,10 +47,7 @@ from .spatial import AREA_GEOMETRY_KEYS
 #: `magic_missile` 的每一发、每次单独应用都是各掷；`fireball` 的"each creature
 #: takes 8d6"才是共享。它放在 payload 而不是应用点，因为这是规则事实——放应用点
 #: 会让同一份内容在不同调用方行为不同，而内容作者无从表达。
-DAMAGE_FIELDS = frozenset({
-    "dice", "type", "type_choice", "type_by_alignment", "half_on_success",
-    "parts", "shared_roll",
-})
+DAMAGE_FIELDS = frozenset({"dice", "type", "type_choice", "type_by_alignment", "half_on_success", "parts", "shared_roll"})
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 #: ``extra_damage`` 的 ``type`` 是法术 ``damage_type`` 在归一那一刻的副本，结算里
@@ -62,15 +59,13 @@ EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
 CONDITION_FIELDS = frozenset({"code", "escape_dc", "escape_checks", "while_in_zone", "meta"})
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})
 TELEPORT_FIELDS = frozenset({"feet"})
+FORM_FIELDS = frozenset({"creature_type", "ends_on_temp_hp"})
 MODIFIER_FIELDS = frozenset({
     "armor_class", "resistance", "resistance_choice", "resistance_except",
     "obscurement", "speed", "roll", "sense", "light", "attack_bonus",
     "immune_conditions",
 })
-MARK_FIELDS = frozenset({
-    "damage", "type", "kind", "duration_hours", "hours_by_slot",
-    "retarget_ft", "grants_skills",
-})
+MARK_FIELDS = frozenset({"damage", "type", "kind", "duration_hours", "hours_by_slot", "retarget_ft", "grants_skills"})
 GRANT_FIELDS = frozenset({"resource", "amount"})
 ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical", "darkness"})
 #: 区域（AoE）：几何子键与 `settlements` 一起回答"这块地是什么形状、谁在里面、
@@ -105,6 +100,7 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
     "remove_condition": None,
     "push": PUSH_FIELDS,
     "teleport": TELEPORT_FIELDS,
+    "form": FORM_FIELDS,
     "modifier": MODIFIER_FIELDS,
     "mark": MARK_FIELDS,
     "grant": GRANT_FIELDS,
@@ -516,6 +512,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
             raise CombatIntentError(f"{label} effect item push needs a non-zero feet")
     if key == "teleport" and not _is_int(value.get("feet")):
         raise CombatIntentError(f"{label} effect item teleport needs a distance")
+    if key == "form" and (not str(value.get("creature_type") or "") or not isinstance(value.get("ends_on_temp_hp", False), bool)):
+        raise CombatIntentError(f"{label} effect item form needs a creature_type and a boolean ends_on_temp_hp")
     if key == "zone":
         # 区域是"留下的一个事实"：几何（半径）与"是否魔法"都是这个事实的属性，
         # 不是施放程序的一部分——同样一个 20 尺球，是雾还是火墙，差别在效应里。
@@ -1033,7 +1031,7 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # S0-SP zone_cells S5（spirit_guardians）：区域内的他人速度减半
     # （`speed_halved`），以及"施放时指定不受影响的生物"（`designates_unaffected`
     # 声明 + 意图的 `unaffected_ids`）。两者都是区域事实，不再是结算载荷。
-    "speed_halved", "designates_unaffected", "companions", "failed_arrival",  # S0-MV S3 teleport
+    "speed_halved", "designates_unaffected", "companions", "failed_arrival", "form_creature_type", "form_ends_on_temp_hp",  # S0-MV S3 teleport / S4 form
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，
@@ -1212,6 +1210,8 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         # `misty_step` 只有 `{mode, range, target_count, target_scope}`：位移距离
         # 就是射程。不为它造 item 的话，这条法术在 v2 里根本没有效应。
         items.append(_stamp({"teleport": {"feet": int(effect["range"])}}))
+    if mode == "form":
+        items.append(_stamp({"form": {"creature_type": str(effect.get("form_creature_type") or ""), "ends_on_temp_hp": bool(effect.get("form_ends_on_temp_hp"))}}))
     return casting, items
 
 

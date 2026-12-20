@@ -115,7 +115,7 @@ class ModeShape:
     """
 
     keys: frozenset[str]
-    #: 怎么定结果。**没有默认值**：15 条必须逐条显式写明，否则"新加一个 mode
+    #: 怎么定结果。**没有默认值**：16 条必须逐条显式写明，否则"新加一个 mode
     #: 却忘了归类"会悄悄落进某个默认分辨率——那正是本片要消灭的那种静默。
     resolution: Resolution
     required: frozenset[str] = frozenset()
@@ -129,9 +129,13 @@ class ModeShape:
     #: 不是 effect 键：不进 ``keys``/``required``、不进 normalized payload；
     #: 消费者读它分派落点几何，不比较 mode 字符串。只有 ``teleport`` 为真。
     cell_target: bool = False
+    #: 这个 mode 在目标豁免失败后给目标换一个形态（stat block 的 `creature_type`
+    #: 由 `form_creature_type` 声明）。不是 effect 键：不进 `keys`/`required`；
+    #: 消费者读它分派，不比较 mode 字符串（S0-MV S4）。只有 ``form`` 为真。
+    form_target: bool = False
 
 
-#: 15 个 mode 各能携带的键。
+#: 16 个 mode 各能携带的键。
 #:
 #: 为什么是一张表而不是散在装载期的一段段 ``if effect["mode"] == ...``：
 #: 原来只有**被踩过的**那几种串味被挡住了（``half_on_miss`` 只在攻击法术、
@@ -233,6 +237,20 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "cast_dash",
         }),
         required=frozenset({"condition"}),
+    ),
+    # 变形（S0-MV S4）：豁免失败后把目标整块换成另一个 stat block。与
+    # `saving_throw` 同为 SAVE 分辨率，但后果是形态而不是伤害/条件；目标侧
+    # 是 `ANY`（Polymorph 可对友方或自身施放）。分派读 `form_target`。
+    "form": ModeShape(
+        resolution=Resolution.SAVE,
+        side=Side.ANY,
+        form_target=True,
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_count", "target_scope",
+            "save", "concentration", "condition_duration",
+            "form_creature_type", "form_ends_on_temp_hp",
+        }),
+        required=frozenset({"save", "form_creature_type"}),
     ),
     # 减益：与增益同形，另外带"标记"（Hunter's Mark 一族）与豁免。
     # 没有 `required`：`hunter_s_mark` 只落标记不挂条件，而"条件或标记"
