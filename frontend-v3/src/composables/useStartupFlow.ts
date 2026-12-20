@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { systemApi } from '@/api/endpoints'
 
 export type AnnouncementLanguage = 'zh' | 'en'
@@ -72,10 +72,20 @@ export function useStartupFlow(options: StartupFlowOptions) {
   const isQuietRoute = computed(() => QUIET_ANNOUNCEMENT_ROUTES.has(options.routeName.value))
   const updatePromptEnabled = computed(() => privacySettled.value)
 
+  watch(isQuietRoute, (quiet) => {
+    if (!quiet) tryAutoOpenAnnouncement()
+  })
+
   function tryAutoOpenAnnouncement() {
     if (!privacySettled.value || !updateSettled.value) return false
     if (isQuietRoute.value) return false
     if (!hasUnreadAnnouncement.value || !announcementMarkdown.value || !announcementHash.value) return false
+    const loc = options.locale.value
+    const lang = normalizeAnnouncementLanguage(loc)
+    if (readStoredAnnouncementHash(lang, loc, options.storage) === announcementHash.value) {
+      hasUnreadAnnouncement.value = false
+      return false
+    }
     if (autoOpenedHashes.has(announcementHash.value)) return false
     autoOpenedHashes.add(announcementHash.value)
     announcementsOpen.value = true

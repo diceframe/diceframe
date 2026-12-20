@@ -10,6 +10,7 @@ import { fileToBase64, resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { builtinPortraits } from '@/utils/portraits'
 
 const props = defineProps<{
   open: boolean
@@ -41,10 +42,12 @@ const PRESET_PACKS = computed(() => [
 ])
 
 const presetPortraits = computed(() =>
-  [1, 2, 3, 4].map(n => ({
-    id: `${presetPack.value}:${(presetStyle.value === 'anime' ? 4 : 0) + n - 1}`,
-    url: `./avatars/v3/${presetPack.value}/${presetStyle.value}-${n}.jpg`,
-  })),
+  builtinPortraits(presetPack.value)
+    .filter(item => item.style === presetStyle.value)
+    .map(item => ({
+      id: item.id,
+      url: item.image,
+    })),
 )
 
 async function loadUserAvatars() {
