@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from ..features.resources import resource_state
+from ..surprise import surprise_record
 from .primitives import (
     INITIATIVE_CHOICES,
     CombatIntentError,
@@ -60,6 +61,36 @@ class CombatValidationSetupMixin:
                     raise CombatIntentError(f"this character cannot use {choice}")
                 if int(resource_state(character, choice).get("current", 0) or 0) < 1:
                     raise CombatIntentError(f"{choice} is already spent")
+
+    def _validate_surprise(self, instance: Any, intent: dict[str, Any]) -> None:
+        """Validate the Surprise declaration before Initiative is rolled.
+
+        ``actor_ids`` names who was caught unaware and ``reason`` is the GM's
+        basis, kept for the event record (2024 Surprise = Initiative with
+        Disadvantage, not a lost turn).  Player ids must exist; enemy ids are
+        checked for shape here and against the staged roster in resolution
+        (a preset expands its enemies only there).
+        """
+
+        raw = surprise_record(intent)
+        if raw is None:
+            return
+        if not isinstance(raw, dict) or set(raw) - {"actor_ids", "reason"}:
+            raise CombatIntentError("surprise must be an object with actor_ids and reason")
+        actor_ids = raw.get("actor_ids")
+        if not isinstance(actor_ids, list) or not actor_ids:
+            raise CombatIntentError("surprise.actor_ids must be a non-empty list")
+        for item in actor_ids:
+            if not isinstance(item, str) or ":" not in item:
+                raise CombatIntentError("surprise.actor_ids must name a player or enemy")
+            kind, rest = item.split(":", 1)
+            if kind not in {"player", "enemy"} or not rest:
+                raise CombatIntentError("surprise.actor_ids must name a player or enemy")
+            if kind == "player" and rest not in instance.players:
+                raise CombatIntentError("surprise names an unknown player")
+        reason = str(raw.get("reason") or "").strip()
+        if not reason or len(reason) > 200:
+            raise CombatIntentError("surprise.reason must be 1 to 200 characters")
 
     @staticmethod
     def _validate_player_positions(instance: Any, positions: Any) -> None:

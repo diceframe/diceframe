@@ -385,6 +385,13 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
             "dc": {"type": "integer", "minimum": 1, "maximum": 100},
             "label": string(200),
             "visibility": string(8, choices=("party", "private")),
+            "advantage_sources": {
+                "type": "array", "items": string(200), "maxItems": 8,
+            },
+            "disadvantage_sources": {
+                "type": "array", "items": string(200), "maxItems": 8,
+            },
+            "passive": {"type": "boolean"},
         }
 
         def check_guard(args: dict, owner: str) -> str:
@@ -465,6 +472,13 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
                         ),
                         "target_uid": uid, "abilities": abilities, "skills": skills,
                     }
+            check_payload = {"ability": ability, "skill": skill, "dc": int(args["dc"])}
+            for key in ("advantage_sources", "disadvantage_sources"):
+                labels = args.get(key)
+                if isinstance(labels, list) and labels:
+                    check_payload[key] = [str(label) for label in labels]
+            if args.get("passive") is True:
+                check_payload["passive"] = True
             body = {
                 "operation_id": uuid.uuid4().hex,
                 "run_id": args["run_id"],
@@ -472,7 +486,7 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
                 "target_uids": targets,
                 "label": str(args.get("label") or ""),
                 "visibility": str(args.get("visibility") or "party"),
-                "check": {"ability": ability, "skill": skill, "dc": int(args["dc"])},
+                "check": check_payload,
             }
             return await _call(deps.create_manual_roll, args["game_key"], owner, body)
 
@@ -491,6 +505,11 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
                 'dc is the number to beat, as the table\'s ruleset defines difficulty. '
                 'target_uids are the players who must roll, by uid from '
                 'get_gameplay_status (players). '
+                'advantage_sources / disadvantage_sources are optional reason labels '
+                '("dim light", "unseen attacker"), never numbers: the system cancels '
+                'Advantage and Disadvantage before rolling and keeps both lists on '
+                'the result. passive: true compares 10 + the target\'s modifier with '
+                'the DC and rolls nothing. '
                 'This creates a pending request, it does not roll: each target clicks '
                 'once and the server settles the check with their real modifier.'
             ),

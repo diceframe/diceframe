@@ -11,6 +11,7 @@ import {
   SparklesOutline,
 } from '@vicons/ionicons5'
 import { planRulesetTemporaryEncounter } from '@/features/rulesets/dnd2024/api'
+import { api } from '@/api/client'
 import { fetchActiveTacticalScene, prepareEncounterMap, type TacticalSceneProjection } from '@/api/tacticalScene'
 import type {
   JsonObject,
@@ -427,6 +428,7 @@ async function confirmAiEncounter(): Promise<void> {
     enemies,
   }
   if (useGridCombat.value && gridSceneStatus.value.ready) payload.position_mode = 'grid'
+  if (!attachSurprise(payload)) return
   const ok = await props.submit(payload)
   if (ok) {
     aiProposal.value = null
@@ -478,7 +480,76 @@ async function confirmNarrativeEncounter(): Promise<void> {
   } else if (useGridCombat.value && gridSceneStatus.value.ready) {
     payload.position_mode = 'grid'
   }
+  if (!attachSurprise(payload)) return
   await props.submit(payload)
+}
+
+// Surprise declaration (2024 rule): who was caught unaware and the GM's
+// reason.  Each marked actor rolls Initiative with Disadvantage; the engine
+// cancels it against any Advantage and records both sources.
+const surpriseActorIds = ref<string[]>([])
+const surpriseReason = ref('')
+const surprisePlayers = ref<Array<{ uid: string; name: string }>>([])
+
+async function loadSurpriseRoster(): Promise<void> {
+  const key = props.gameKey
+  if (!key || !props.isGm) { surprisePlayers.value = []; return }
+  try {
+    const response = await api<{ players?: Array<{ user_id: string; character_name?: string }> }>(
+      `/games/${encodeURIComponent(key)}/characters`,
+    )
+    if (props.gameKey !== key) return
+    surprisePlayers.value = (response.players || []).map(player => ({
+      uid: String(player.user_id),
+      name: String(player.character_name || player.user_id),
+    }))
+  } catch {
+    surprisePlayers.value = []
+  }
+}
+watch(
+  () => [props.gameKey, props.isGm, combat.value?.status] as const,
+  () => { void loadSurpriseRoster() },
+  { immediate: true },
+)
+
+const surpriseTargets = computed<Array<{ id: string; label: string }>>(() => {
+  const rows: Array<{ id: string; label: string }> = []
+  const seen = new Set<string>()
+  const add = (id: string, label: string): void => {
+    if (!id || id === 'enemy:undefined' || seen.has(id)) return
+    seen.add(id)
+    rows.push({ id, label })
+  }
+  for (const player of surprisePlayers.value) add(`player:${player.uid}`, player.name)
+  for (const enemy of selectedPreset.value?.enemies || []) {
+    const raw = enemy as unknown as { id?: unknown; name?: unknown }
+    if (raw.id) add(`enemy:${String(raw.id)}`, String(raw.name || raw.id))
+  }
+  for (const enemy of narrativeRoster.value) {
+    add(`enemy:${String(enemy.id)}`, String(enemy.name || enemy.id))
+  }
+  for (const enemy of expandDraftEnemies(aiDraft.value)) {
+    add(`enemy:${String(enemy.id)}`, String(enemy.name || enemy.id))
+  }
+  return rows
+})
+
+function toggleSurpriseActor(actorId: string): void {
+  surpriseActorIds.value = surpriseActorIds.value.includes(actorId)
+    ? surpriseActorIds.value.filter(item => item !== actorId)
+    : [...surpriseActorIds.value, actorId]
+}
+
+function attachSurprise(payload: JsonObject): boolean {
+  if (!surpriseActorIds.value.length) return true
+  const reason = surpriseReason.value.trim()
+  if (!reason) {
+    toast.warning(copy.value.surpriseReasonRequired)
+    return false
+  }
+  payload.surprise = { actor_ids: [...surpriseActorIds.value], reason }
+  return true
 }
 
 async function startCombat(): Promise<void> {
@@ -493,6 +564,7 @@ async function startCombat(): Promise<void> {
   // 自由遭遇必须由 GM 明确声明，服务端据此拒绝把通用预设当成剧情绑定。
   if (sandboxFlow.value) payload.mode = 'sandbox'
   if (useGridCombat.value && gridSceneStatus.value.ready) payload.position_mode = 'grid'
+  if (!attachSurprise(payload)) return
   await props.submit(payload)
 }
 
@@ -664,6 +736,30 @@ async function dismissEncounter(): Promise<void> {
       </template>
       <p v-if="!guidedCombatStep && !selectableEncounterPresets.length" class="combat-state">{{ copy.noEncounter }}</p>
       <p v-if="encounterReadiness?.required_count" class="combat-state">{{ copy.startHint }}</p>
+      <div v-if="isGm && surpriseTargets.length" class="surprise-declaration" data-testid="surprise-declaration">
+        <strong>{{ copy.surpriseTitle }}</strong>
+        <small>{{ copy.surpriseHint }}</small>
+        <div class="surprise-targets">
+          <label v-for="target in surpriseTargets" :key="target.id" class="form-check">
+            <input
+              type="checkbox"
+              :checked="surpriseActorIds.includes(target.id)"
+              :disabled="busy"
+              @change="toggleSurpriseActor(target.id)"
+            />
+            <span>{{ target.label }}</span>
+          </label>
+        </div>
+        <label>
+          <span>{{ copy.surpriseReason }}</span>
+          <input
+            v-model="surpriseReason"
+            maxlength="200"
+            :placeholder="copy.surpriseReasonPlaceholder"
+            :disabled="busy"
+          />
+        </label>
+      </div>
       <div
         v-if="guidedCombatStep || requestedCombatPreset || manualEncounterOpen || sandboxDeclared"
         class="grid-start-option"
@@ -928,4 +1024,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
   .party-readiness header { align-items: flex-start; flex-direction: column; }
   .story-bridge, .guided-preset { padding: 10px; }
 }
+.surprise-declaration { display: grid; gap: 7px; margin: 10px 0; padding: 10px; border: 1px solid #55464a; border-radius: 10px; background: rgb(39 29 33 / 60%); }
+.surprise-declaration small { color: #b9c3ca; font-size: 12px; }
+.surprise-targets { display: flex; flex-wrap: wrap; gap: 8px; }
+.surprise-targets .form-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 </style>

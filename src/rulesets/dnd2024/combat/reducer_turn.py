@@ -128,6 +128,9 @@ def _reduce_combat_started(
         "mark_damage_history": [],
         "mounted": deepcopy(event.get("mounted") or {}),
     }
+    surprise = event.get("surprise")
+    if isinstance(surprise, dict):
+        state["combat"]["surprise"] = deepcopy(surprise)
     if str(event.get("position_mode") or "") == spatial.POSITION_MODE_GRID:
         # 加法字段：旧事件没有 board，仍按 theater 重放，绝不猜二维。
         try:

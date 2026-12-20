@@ -22,12 +22,20 @@ export interface ManualRollResult {
   verdict?: 'success' | 'failure' | 'winner' | 'loss' | string
   rolled_by: string
   rolled_at: string
+  passive?: boolean
+  advantage_mode?: '' | 'advantage' | 'disadvantage' | string
+  advantage_sources?: string[]
+  disadvantage_sources?: string[]
+  cancelled?: boolean
 }
 
 export interface ManualRollCheck {
   ability: string
   skill: string
   dc: number
+  advantage_sources?: string[]
+  disadvantage_sources?: string[]
+  passive?: boolean
 }
 
 export interface ManualRollRequest {
