@@ -103,7 +103,7 @@ function runTestRoll() {
 </script>
 
 <template>
-  <div class="space-y-3 text-xs" data-testid="creator-rule-designer">
+  <div class="df-rule-designer space-y-3 text-xs" data-testid="creator-rule-designer">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 gap-0.5">
         <button
@@ -142,13 +142,13 @@ function runTestRoll() {
       class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
     />
 
-    <div v-else class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-      <div class="xl:col-span-8">
+    <div v-else class="df-rule-designer-grid grid gap-4 items-start">
+      <div class="min-w-0">
         <CreatorSchemaForm :model-value="doc" :descriptor="ruleDescriptor" @update:model-value="commit($event)" />
       </div>
 
       <!-- Live Rule & Character Preview Simulator -->
-      <aside class="xl:col-span-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3">
+      <aside class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
             <Dices class="h-4 w-4 text-[var(--accent-strong)]" />
@@ -211,3 +211,17 @@ function runTestRoll() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.df-rule-designer {
+  container-type: inline-size;
+}
+.df-rule-designer-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 780px) {
+  .df-rule-designer-grid {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  }
+}
+</style>
