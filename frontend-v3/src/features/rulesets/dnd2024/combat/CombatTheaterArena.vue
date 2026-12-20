@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Crosshair, Footprints, Shield, Skull, Swords } from 'lucide-vue-next'
+import type { CharacterPortrait } from '@/api/types'
 import PortraitImage from '@/components/PortraitImage.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { defaultBattlemapForRule } from './battlemapAssets'
 import { actorConditionKeys, localizeCombatTerm } from './combatSupport'
+import type { Floater } from './feedback'
 import type { RulesetCombatActor } from './types'
 
 const props = withDefaults(defineProps<{
@@ -13,6 +15,8 @@ const props = withDefaults(defineProps<{
   selectedTargetId: string
   ruleId?: string
   fullscreen?: boolean
+  floaters?: Floater[]
+  portraitFor?: (actor: RulesetCombatActor) => CharacterPortrait | null
 }>(), {
   ruleId: '',
   fullscreen: false,
@@ -32,6 +36,16 @@ function hpPercent(unit: RulesetCombatActor): number {
   const max = Math.max(1, Number(unit.max_hp || 1))
   const cur = Math.max(0, Number(unit.hp ?? 0))
   return Math.min(100, Math.round((cur / max) * 100))
+}
+
+function floatersFor(id: string): Floater[] {
+  return (props.floaters || []).filter(item => item.targetId === id)
+}
+
+function struck(id: string): boolean {
+  return (props.floaters || []).some(
+    item => item.targetId === id && (item.kind === 'damage' || item.kind === 'crit'),
+  )
 }
 </script>
 
@@ -68,9 +82,10 @@ function hpPercent(unit: RulesetCombatActor): number {
               v-for="unit in allies"
               :key="unit.actor_id"
               type="button"
-              class="w-full rounded-xl border p-3 text-left backdrop-blur-md transition-all cursor-pointer flex items-center gap-3"
+              class="relative w-full rounded-xl border p-3 text-left backdrop-blur-md transition-all cursor-pointer flex items-center gap-3"
               :class="[
                 unit.is_dead ? 'opacity-50 grayscale' : '',
+                struck(unit.actor_id) ? 'combat-token-struck' : '',
                 unit.actor_id === currentActorId
                   ? 'border-amber-400/90 bg-slate-950/82 shadow-[0_0_24px_rgba(245,190,90,0.28)]'
                   : unit.actor_id === selectedTargetId
@@ -83,6 +98,7 @@ function hpPercent(unit: RulesetCombatActor): number {
                 :rule-id="ruleId"
                 :seed="unit.actor_id || unit.name"
                 :name="unit.name"
+                :portrait="portraitFor ? portraitFor(unit) : null"
                 :size="42"
                 class="ring-2 ring-amber-300/55 shrink-0"
               />
@@ -122,6 +138,13 @@ function hpPercent(unit: RulesetCombatActor): number {
                   </span>
                 </div>
               </div>
+              <span
+                v-for="item in floatersFor(unit.actor_id)"
+                :key="item.key"
+                :class="['combat-floater', item.kind]"
+                :style="{ animationDelay: `${item.delay}s`, '--slot': item.slot }"
+                aria-hidden="true"
+              >{{ item.text }}</span>
             </button>
           </div>
         </div>
@@ -137,9 +160,10 @@ function hpPercent(unit: RulesetCombatActor): number {
               v-for="unit in enemies"
               :key="unit.actor_id"
               type="button"
-              class="w-full rounded-xl border p-3 text-left backdrop-blur-md transition-all cursor-pointer flex items-center gap-3"
+              class="relative w-full rounded-xl border p-3 text-left backdrop-blur-md transition-all cursor-pointer flex items-center gap-3"
               :class="[
                 unit.is_dead ? 'opacity-45 grayscale' : '',
+                struck(unit.actor_id) ? 'combat-token-struck' : '',
                 unit.actor_id === selectedTargetId
                   ? 'border-rose-400 bg-rose-950/65 shadow-[0_0_24px_rgba(248,113,113,0.3)]'
                   : unit.actor_id === currentActorId
@@ -153,6 +177,7 @@ function hpPercent(unit: RulesetCombatActor): number {
                   :rule-id="ruleId"
                   :seed="unit.actor_id || unit.name"
                   :name="unit.name"
+                  :portrait="portraitFor ? portraitFor(unit) : null"
                   :size="42"
                   class="ring-2 ring-rose-400/60"
                 />
@@ -194,6 +219,13 @@ function hpPercent(unit: RulesetCombatActor): number {
                   </span>
                 </div>
               </div>
+              <span
+                v-for="item in floatersFor(unit.actor_id)"
+                :key="item.key"
+                :class="['combat-floater', item.kind]"
+                :style="{ animationDelay: `${item.delay}s`, '--slot': item.slot }"
+                aria-hidden="true"
+              >{{ item.text }}</span>
             </button>
           </div>
         </div>
@@ -201,3 +233,52 @@ function hpPercent(unit: RulesetCombatActor): number {
     </div>
   </div>
 </template>
+
+<style scoped>
+.combat-floater {
+  position: absolute;
+  top: calc(8px + var(--slot, 0) * 22px);
+  left: 50%;
+  z-index: 3;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(8 13 20 / 82%);
+  font: 800 20px/1.2 Georgia, serif;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 0);
+  animation: combatFloaterRise 1.5s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 70%);
+}
+.combat-floater.damage { color: #ff6b6b; }
+.combat-floater.crit { color: #ffd166; font-size: 26px; text-shadow: 0 0 10px rgb(255 160 40 / 80%), 0 2px 0 rgb(0 0 0 / 70%); }
+.combat-floater.heal { color: #7fe29a; }
+.combat-floater.hit { color: #ffb4a8; font-size: 16px; }
+.combat-floater.miss, .combat-floater.blocked { color: #b9c4cc; font-size: 16px; }
+.combat-floater.save { color: #8fd0ff; font-size: 16px; }
+.combat-floater.fail, .combat-floater.status { color: #f4d48d; font-size: 16px; }
+.combat-token-struck { animation: combatTokenShake 0.38s ease-out; }
+@keyframes combatFloaterRise {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
+  15% { opacity: 1; transform: translate(-50%, -6px) scale(1.15); }
+  30% { transform: translate(-50%, -14px) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -48px) scale(1); }
+}
+@keyframes combatFloaterFade {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes combatTokenShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .combat-token-struck { animation: none; }
+  .combat-floater { animation: combatFloaterFade 1.5s linear both; }
+}
+</style>

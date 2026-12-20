@@ -1,3 +1,4 @@
+import type { CharacterPortrait } from '@/api/types'
 import type { RulesetCombatActor, RulesetGridBoard, RulesetGridWall } from './types'
 
 export {
@@ -36,6 +37,8 @@ export interface BattleToken {
   isOwn: boolean
   footprint?: { w: number; h: number }
   zoneIds: string[]
+  /** Roster portrait from the character sheet; display only. */
+  portrait?: CharacterPortrait | null
 }
 
 export type BattlefieldLayoutKind = 'line' | 'grid' | 'list'
@@ -53,6 +56,7 @@ export function buildBattleTokens(
   actors: RulesetCombatActor[],
   currentActorId: string,
   ownActorId: string,
+  portraitFor?: (actor: RulesetCombatActor) => CharacterPortrait | null,
 ): BattleToken[] {
   return actors.map((actor) => {
     const maxHp = Math.max(1, Number(actor.max_hp) || 1)
@@ -79,6 +83,7 @@ export function buildBattleTokens(
       coord,
       footprint,
       zoneIds: Array.isArray(actor.zones) ? actor.zones.map(String) : [],
+      portrait: portraitFor ? portraitFor(actor) : null,
       isCurrent: actor.actor_id === currentActorId,
       isDefeated: dead || (hp <= 0 && !down),
       isDying: down,

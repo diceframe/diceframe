@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   Backpack,
   BookOpen,
@@ -11,11 +12,13 @@ import {
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import { errorMessage } from '@/api/client'
+import { mapApi } from '@/api/modules/map'
 import { rulesetGameplayApi, type GameplayResponse, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import CampaignOverviewCard from './CampaignOverviewCard.vue'
+import { campaignShouldOpenCombat, type CampaignMapSummary } from './campaign/campaignSupport'
 import GameplayDeclarativeNode from './GameplayDeclarativeNode.vue'
 import RestAndAdvancementPanel from './RestAndAdvancementPanel.vue'
 import SceneCard, { type RulesetGameplayScene } from './SceneCard.vue'
@@ -34,11 +37,15 @@ const props = withDefaults(defineProps<{
   initialTab?: 'panels' | 'combat' | 'field' | 'campaign' | 'rest'
   isGm?: boolean
   runId?: string
+  sceneName?: string
+  worldName?: string
 }>(), {
   ruleId: '',
   initialTab: 'combat',
   isGm: undefined,
   runId: '',
+  sceneName: '',
+  worldName: '',
 })
 
 const emit = defineEmits<{
@@ -50,6 +57,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const toast = useToastStore()
+const router = useRouter()
 
 const activeTab = ref<'panels' | 'combat' | 'field' | 'campaign' | 'rest'>('combat')
 const loading = ref(false)
@@ -57,6 +65,8 @@ const busy = ref(false)
 const gameplayRes = ref<GameplayResponse | null>(null)
 const loadNotice = ref('')
 const fieldRefreshKey = ref(0)
+const mapSummary = ref<CampaignMapSummary | null>(null)
+const lastActionNotice = ref('')
 
 const gameplay = computed<JsonRecord>(() => {
   const res = gameplayRes.value
@@ -106,19 +116,35 @@ const encounterPending = computed(() => (
   (gameplay.value.encounter_request as JsonRecord | undefined)?.status === 'pending'
 ))
 
+async function loadMap(): Promise<void> {
+  if (!props.gameKey) return
+  try {
+    mapSummary.value = await mapApi.fetchMap(props.gameKey)
+  } catch {
+    mapSummary.value = null
+  }
+}
+
 async function loadAll(): Promise<void> {
   if (!props.gameKey) return
   loading.value = true
   loadNotice.value = ''
+  lastActionNotice.value = ''
   try {
     gameplayRes.value = await rulesetGameplayApi.availableActions(props.gameKey)
     emit('gameplay-updated', gameplay.value)
     fieldRefreshKey.value += 1
+    void loadMap()
   } catch (err) {
     loadNotice.value = errorMessage(err)
   } finally {
     loading.value = false
   }
+}
+
+function openMap(): void {
+  emit('update:open', false)
+  void router.push({ name: 'map', query: { game: props.gameKey } })
 }
 
 async function submitEnvelope(payload: JsonRecord): Promise<void> {
@@ -135,9 +161,16 @@ async function submitEnvelope(payload: JsonRecord): Promise<void> {
       return
     }
     gameplayRes.value = res
+    lastActionNotice.value = String(payload.type || '')
     emit('gameplay-updated', gameplay.value)
     fieldRefreshKey.value += 1
     emit('refresh')
+    if (
+      ['tutorial.choose', 'party_decision.resolve'].includes(String(payload.type || ''))
+      && campaignShouldOpenCombat(gameplay.value.campaign)
+    ) {
+      activeTab.value = 'combat'
+    }
   } catch (err) {
     toast.error(errorMessage(err))
     await loadAll()
@@ -289,8 +322,14 @@ watch(() => props.open, (isOpen) => {
           :is-gm="effectiveIsGm"
           :actions="actionRows"
           :busy="busy"
+          :combat-active="combatActive"
+          :scene-name="sceneName"
+          :world-name="worldName"
+          :map="mapSummary"
+          :latest-notice="lastActionNotice"
           @submit="submitEnvelope"
           @navigate="activeTab = 'combat'"
+          @open-map="openMap"
         />
         <div v-else class="py-10 text-center text-xs text-[var(--text-muted)]">
           {{ t('noData') }}

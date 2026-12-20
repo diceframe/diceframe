@@ -13,12 +13,13 @@ import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
 import {
   battleDistance,
-  buildBattleTokens,
   UNTURNED_AREA_SHAPES,
 } from './battleView'
 import { formatCombatEventSummary } from './combatSupport'
 import { castRangeScope } from './spellPayload'
+import { useCombatHud } from './useCombatHud'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
+import { useTeleportCast } from './useTeleportCast'
 import type {
   RulesetCombatAction,
   RulesetCombatActor,
@@ -104,7 +105,10 @@ const initiativeActors = computed<RulesetCombatActor[]>(() => {
   return order.map(id => map.get(String(id))).filter((x): x is RulesetCombatActor => Boolean(x))
 })
 
-const tokens = computed(() => buildBattleTokens(actors.value, currentActorId.value, props.actorId))
+const { tokens, floaters, portraitForActor } = useCombatHud({
+  gameKey: () => props.gameKey, actors: () => actors.value, currentActorId: () => currentActorId.value,
+  ownActorId: props.actorId, gameplayRes: () => props.gameplayRes, t,
+})
 const currentToken = computed(() => tokens.value.find(tok => tok.isCurrent) || null)
 const originToken = computed(() => (
   castOriginId.value ? tokens.value.find(tok => tok.id === castOriginId.value) || null : null
@@ -119,6 +123,13 @@ const isOwnTurn = computed(() => (
 const selectedSpell = computed(() => (
   spellAction.value?.spells?.find(s => s.spell_ref === selectedSpellRef.value) || null
 ))
+const teleportSpell = computed(() => (dockTab.value === 'spell' ? selectedSpell.value : null))
+const teleport = useTeleportCast({
+  spell: teleportSpell,
+  originActorId: castOriginId,
+  grid: computed(() => Boolean(combat.value?.board && combat.value?.position_mode === 'grid')),
+  rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)),
+})
 
 const placeableArea = computed<PlaceableArea | null>(() => {
   const spell = selectedSpell.value
@@ -146,12 +157,17 @@ const grid = useGridCombat({
   originToken,
   isOwnTurn,
   placeable: placeableArea,
+  teleport,
   selectDockTab: tab => {
     if (tab === 'move') dockTab.value = 'move'
   },
   stage: payload => emit('submit', payload),
   t,
 })
+watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() })
+watch(dockTab, mode => { if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() } })
+watch([() => Boolean(selectedSpell.value), () => grid.isGrid], () => teleport.reset())
+watch(castOriginId, () => { grid.clearPlacement(); teleport.clearCell() })
 
 const pendingDecisions = computed<RulesetPendingDecision[]>(() => {
   const fromAction = findAction('decision.resolve')?.decisions
@@ -230,7 +246,7 @@ function rollTreasure(): void {
         :rule-id="ruleId"
         fullscreen
         :board="grid.board"
-        :tokens="tokens"
+        :tokens="tokens" :floaters="floaters"
         :movement-remaining="Number(moveAction?.movement_remaining || 0)"
         :target-id="selectedTargetId"
         :selectable-ids="actors.map(a => a.actor_id)"
@@ -242,6 +258,7 @@ function rollTreasure(): void {
         :range-cells="grid.rangeCells"
         :range-gates="grid.rangeGates"
         :diagonal="grid.diagonalRule"
+        :teleport-cells="grid.teleportCells"
         @select-token="selectedTargetId = $event"
         @choose-cell="grid.chooseCell($event)"
         @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
@@ -251,7 +268,7 @@ function rollTreasure(): void {
         :actors="initiativeActors"
         :current-actor-id="currentActorId"
         :selected-target-id="selectedTargetId"
-        :rule-id="ruleId"
+        :rule-id="ruleId" :floaters="floaters" :portrait-for="portraitForActor"
         fullscreen
         @select="selectedTargetId = $event"
       />
@@ -350,6 +367,7 @@ function rollTreasure(): void {
           :economy="economy"
           :tokens="tokens"
           :grid="grid"
+          :teleport="teleport"
           :target-id="selectedTargetId"
           :distance-to-target="distanceToTarget"
           :is-gm="isGm"
@@ -401,7 +419,7 @@ function rollTreasure(): void {
       :game-key="gameKey"
       :rule-id="ruleId"
       :board="grid.board"
-      :tokens="tokens"
+      :tokens="tokens" :floaters="floaters"
       :movement-remaining="Number(moveAction?.movement_remaining || 0)"
       :target-id="selectedTargetId"
       :selectable-ids="actors.map(a => a.actor_id)"
@@ -413,6 +431,7 @@ function rollTreasure(): void {
       :range-cells="grid.rangeCells"
       :range-gates="grid.rangeGates"
       :diagonal="grid.diagonalRule"
+      :teleport-cells="grid.teleportCells"
       @select-token="selectedTargetId = $event"
       @choose-cell="grid.chooseCell($event)"
       @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
@@ -422,7 +441,7 @@ function rollTreasure(): void {
       :actors="initiativeActors"
       :current-actor-id="currentActorId"
       :selected-target-id="selectedTargetId"
-      :rule-id="ruleId"
+      :rule-id="ruleId" :floaters="floaters" :portrait-for="portraitForActor"
       @select="selectedTargetId = $event"
     />
 
@@ -455,6 +474,7 @@ function rollTreasure(): void {
       :economy="economy"
       :tokens="tokens"
       :grid="grid"
+      :teleport="teleport"
       :target-id="selectedTargetId"
       :distance-to-target="distanceToTarget"
       :is-gm="isGm"

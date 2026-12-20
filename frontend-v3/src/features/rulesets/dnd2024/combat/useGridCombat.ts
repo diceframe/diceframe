@@ -16,6 +16,7 @@ import {
   type GridPoint,
 } from './battleView'
 import { aimDegrees } from './spellAim'
+import type { TeleportCast } from './useTeleportCast'
 
 export interface PlaceableArea {
   shape: string
@@ -36,6 +37,8 @@ export interface GridCombatOptions {
   originToken?: Ref<BattleToken | null>
   isOwnTurn: Ref<boolean>
   placeable: Ref<PlaceableArea | null>
+  /** Teleport card state (S0-MV S3-FE): board clicks and range overlay follow it. */
+  teleport?: TeleportCast
   selectDockTab: (tab: string) => void
   stage: (payload: JsonRecord) => void
   t: (key: string, params?: Record<string, unknown>) => string
@@ -140,11 +143,17 @@ export function useGridCombat(options: GridCombatOptions) {
   const canPlace = computed(() => Boolean(placeable.value))
 
   const rangeCells = computed<Set<string> | null>(() => {
+    if (options.teleport?.isTeleport) return options.teleport.rangeCells
     const scope = placeable.value?.range_scope
     if (!scope || scope.kind !== 'cells' || !Array.isArray(scope.cells)) return null
     if (!scope.cells.every(cell => typeof cell === 'string')) return null
     return new Set(scope.cells.map(String))
   })
+  const teleportCells = computed(() => (
+    options.teleport?.isTeleport
+      ? { caster: options.teleport.usableCell, companions: options.teleport.usablePassengers }
+      : null
+  ))
   const rangeGates = computed(() => (
     canPlace.value && placeable.value?.area_aim !== 'angle' && rangeCells.value !== null
   ))
@@ -188,6 +197,7 @@ export function useGridCombat(options: GridCombatOptions) {
   }
 
   function chooseOrigin(cell: GridCell, atIntersection = false): void {
+    if (options.teleport?.pick(cell)) return
     if (!placementArmed.value) return
     if (rangeGates.value && !rangeCells.value?.has(gridCellKey(cell.x, cell.y))) return
     originPoint.value = atIntersection
@@ -199,6 +209,7 @@ export function useGridCombat(options: GridCombatOptions) {
   function reset(): void {
     selectedCell.value = null
     clearPlacement()
+    options.teleport?.reset()
   }
 
   function pruneInvalid(): void {
@@ -241,6 +252,7 @@ export function useGridCombat(options: GridCombatOptions) {
     aimFrom,
     rangeCells,
     rangeGates,
+    teleportCells,
     beginPlacement,
     clearPlacement,
     chooseOrigin,

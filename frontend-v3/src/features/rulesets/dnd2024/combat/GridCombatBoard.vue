@@ -5,6 +5,7 @@ import { useAppLocale } from '@/lib/i18n'
 import BoardCellLayer from './BoardCellLayer.vue'
 import GridBoardTokenLayer from './GridBoardTokenLayer.vue'
 import GridTerrainLayer from './GridTerrainLayer.vue'
+import GridTeleportLayer from './GridTeleportLayer.vue'
 import { defaultBattlemapForRule } from './battlemapAssets'
 import { useGridBoardCamera, useGridBoardLighting } from './useGridBoardView'
 import {
@@ -19,6 +20,8 @@ import {
   type PlacementState,
 } from './battleView'
 import { localizeCombatTerm } from './combatSupport'
+import type { Floater } from './feedback'
+import { useTokenPortraitUrls } from './useTokenPortraitUrls'
 import type { RulesetGridBoard } from './types'
 
 const props = defineProps<{
@@ -27,6 +30,7 @@ const props = defineProps<{
   fullscreen?: boolean
   board: RulesetGridBoard
   tokens: BattleToken[]
+  floaters?: Floater[]
   movementRemaining: number
   targetId: string
   selectableIds: string[]
@@ -38,6 +42,11 @@ const props = defineProps<{
   rangeCells?: Set<string> | null
   rangeGates?: boolean
   diagonal?: DiagonalRule
+  /** Teleport destination/companion marks and click picker (S0-MV S3-FE). */
+  teleportCells?: {
+    caster?: GridCell | null
+    companions?: Array<{ actorId: string; cell: GridCell | null }>
+  } | null
 }>()
 
 const emit = defineEmits<{
@@ -151,12 +160,16 @@ function shortName(name: string): string {
   return trimmed.length > 10 ? `${trimmed.slice(0, 9)}…` : trimmed
 }
 
+const { urlFor } = useTokenPortraitUrls(() => props.tokens)
+const floatersFor = (id: string): Floater[] => (props.floaters || []).filter(item => item.targetId === id)
 const tokenItems = computed(() => props.tokens.map(token => ({
   token,
   box: tokenBox(token),
   hue: tokenHue(token),
   initials: tokenInitials(token.name),
   shortName: shortName(token.name),
+  portraitUrl: urlFor(token.id),
+  floaters: floatersFor(token.id),
 })))
 
 const hoveredCell = ref<GridCell | null>(null)
@@ -413,6 +426,14 @@ const targetLine = computed(() => {
           @select-token="emit('selectToken', $event)"
         />
 
+        <GridTeleportLayer
+          v-if="teleportCells"
+          :cell-size="CELL"
+          :cols="board.width"
+          :rows="board.height"
+          :cells="teleportCells"
+          @pick="onPickCell"
+        />
         <BoardCellLayer v-if="placement" kind="place" :cell-size="CELL" :cols="board.width" :rows="board.height" :placement="placement" :allowed="rangeGates ? (rangeCells ?? null) : null" @pick="onPickCell" />
       </svg>
 

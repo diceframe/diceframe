@@ -22,6 +22,7 @@ import {
   lightRowsForTab,
 } from './combatSupport'
 import { useCapabilityDock } from './useCapabilityDock'
+import type { TeleportCast } from './useTeleportCast'
 import type { GridCombat } from './useGridCombat'
 import type { RulesetCombatAction, RulesetCombatActor } from './types'
 
@@ -34,6 +35,7 @@ const props = defineProps<{
   economy?: { action?: boolean; bonus_action?: boolean; reaction?: boolean; movement?: number }
   tokens: BattleToken[]
   grid: GridCombat
+  teleport?: TeleportCast
   targetId: string
   distanceToTarget: number
   isGm?: boolean
@@ -328,6 +330,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       :current-actor="currentActor"
       :tokens="tokens"
       :grid="grid"
+      :teleport="teleport"
       :busy="busy"
       @stage="emit('stage', $event)"
       @preview-affected="emit('preview-affected', $event)"
