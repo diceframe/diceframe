@@ -1210,7 +1210,7 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         # `misty_step` 只有 `{mode, range, target_count, target_scope}`：位移距离
         # 就是射程。不为它造 item 的话，这条法术在 v2 里根本没有效应。
         items.append(_stamp({"teleport": {"feet": int(effect["range"])}}))
-    if mode == "form":
+    if "form_creature_type" in effect:  # 载荷键即分派键：只有 form 形状收它且 required 必在；不比较 mode 名（棘轮），也不 import spell_shapes（与 AREA_ORDER 成环）
         items.append(_stamp({"form": {"creature_type": str(effect.get("form_creature_type") or ""), "ends_on_temp_hp": bool(effect.get("form_ends_on_temp_hp"))}}))
     return casting, items
 
