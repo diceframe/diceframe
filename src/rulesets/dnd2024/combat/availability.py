@@ -1616,6 +1616,8 @@ class CombatAvailabilityMixin:
 
         combat = self.read_state(instance)["combat"]
         effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+        if not isinstance(effect, Mapping) or str(effect.get("mode") or "") != "area":
+            return None
         return area_placements_for_effect(
             combat,
             actor_id,

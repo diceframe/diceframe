@@ -415,16 +415,14 @@ def safe_area_candidates(
 def area_placements_for_effect(
     combat: Mapping[str, Any],
     actor_id: str,
-    effect: Mapping[str, Any] | None,
+    effect: Mapping[str, Any],
     all_targets: Sequence[Mapping[str, Any]],
     caster_side: str,
 ) -> list[dict[str, Any]] | None:
     """Return safe placement options for an area spell, or ``None`` when non-placeable."""
 
     if (
-        not isinstance(effect, Mapping)
-        or str(effect.get("mode") or "") != "area"
-        or takes_chosen_targets(effect)
+        takes_chosen_targets(effect)
         or not (anchored_on_target(effect) or apex.needs_direction(effect))
         or not spatial.is_grid(combat)
     ):
