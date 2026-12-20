@@ -1,12 +1,37 @@
 import { api, apiBlob } from '../client'
 
+export interface UiPreferencesPayload {
+  dock_side?: 'left' | 'right'
+  dock_width?: number
+  ornaments_enabled?: boolean
+  motion_level?: 'full' | 'low'
+  badge_style?: 'emblem' | 'illustrated'
+  completed_tours?: string[]
+  setup_wizard_done_at?: string
+}
+
+export interface PairedDeviceEntry {
+  id: string
+  label: string
+  created_at?: string
+  last_seen_at?: string
+  install_id?: string
+  [key: string]: unknown
+}
+
 export const systemApi = {
   updateCheck: (force = false) => api<Record<string, unknown>>(`/system/update-check${force ? '?force=1' : ''}`),
   updateStatus: () => api<Record<string, unknown>>('/system/update/status'),
   updateDownload: (kind = 'source') => api<Record<string, unknown>>(`/system/update/download?kind=${encodeURIComponent(kind)}`, { method: 'POST', body: '{}' }),
   updateApply: () => api<Record<string, unknown>>('/system/update/apply', { method: 'POST', body: '{}' }),
   updateRollback: () => api<Record<string, unknown>>('/system/update/rollback', { method: 'POST', body: '{}' }),
-  updateHealth: () => api<Record<string, unknown>>('/system/update/health'),
+  updateHealth: () => api<{ ok?: boolean; version?: string; pid?: number; boot_id?: string; update_pending?: boolean }>('/system/update/health'),
+  uiPreferences: () => api<{ ok?: boolean; preferences?: UiPreferencesPayload }>('/system/ui-preferences'),
+  updateUiPreferences: (patch: UiPreferencesPayload) =>
+    api<{ ok?: boolean; preferences?: UiPreferencesPayload }>('/system/ui-preferences', {
+      method: 'POST',
+      body: JSON.stringify({ preferences: patch }),
+    }),
   uiBundleStatus: () => api<Record<string, unknown>>('/system/ui-bundle/status'),
   uiBundleCheck: () => api<Record<string, unknown>>('/system/ui-bundle/check'),
   uiBundleDownload: (onConflict: 'prompt' | 'backup_and_replace' = 'prompt') => api<Record<string, unknown>>('/system/ui-bundle/download', { method: 'POST', body: JSON.stringify({ on_conflict: onConflict }) }),
@@ -27,11 +52,11 @@ export const systemApi = {
   regenerateSelfSigned: () =>
     api<Record<string, unknown>>('/system/security/certificates/self-signed/regenerate', { method: 'POST', body: '{}' }),
   networkAddresses: () =>
-    api<{ addresses?: Array<{ url: string; label?: string; kind?: string }> }>('/system/network'),
-  createPairing: () => api<{ code?: string; url?: string; expires_at?: string; expires_in?: number }>('/pairing', { method: 'POST', body: '{}' }),
-  devices: () => api<{ devices?: Array<Record<string, unknown>> }>('/devices'),
+    api<{ ok?: boolean; scheme?: string; port?: number; addresses?: Array<{ host?: string; url: string; label?: string; kind?: string }> }>('/system/network'),
+  createPairing: () => api<{ ok?: boolean; code?: string; url?: string; expires_at?: number | string; expires_in?: number }>('/pairing', { method: 'POST', body: '{}' }),
+  devices: () => api<{ ok?: boolean; devices?: PairedDeviceEntry[] }>('/devices'),
   revokeDevice: (deviceId: string) => api<{ ok?: boolean }>(`/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }),
-  revokeAllDevices: () => api<{ ok?: boolean }>('/devices/revoke-all', { method: 'POST', body: '{}' }),
+  revokeAllDevices: () => api<{ ok?: boolean; revoked?: number }>('/devices/revoke-all', { method: 'POST', body: '{}' }),
   tunnelStatus: () => api<Record<string, unknown>>('/system/tunnel'),
   tunnelPublish: () => api<Record<string, unknown>>('/bot/tunnel/publish', { method: 'POST', body: '{}' }),
   tunnelRelease: () => api<Record<string, unknown>>('/bot/tunnel/release', { method: 'POST', body: '{}' }),

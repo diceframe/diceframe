@@ -134,7 +134,7 @@ async function testConnection() {
   testing.value = true
   testMsg.value = null
   try {
-    const res = await configApi.testProvider({
+    const res = await store.testProvider({
       provider_id: p.id,
       base_url: p.base_url,
       api_format: p.api_format,

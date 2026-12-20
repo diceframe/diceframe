@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BookOpen,
@@ -32,7 +32,7 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import GameCoverModal from './GameCoverModal.vue'
 import QuickAiSetupModal from './QuickAiSetupModal.vue'
 import type { GameSummary } from '@/api/types'
-import { useOverviewWorkspace } from '@/composables'
+import { useOverviewWorkspace, usePeerEntryVisibility } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -48,46 +48,23 @@ const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 
 const {
-  search,
-  statusFilter,
-  sortMode,
-  viewMode,
-  exportingAll,
-  batchMode,
-  selectedKeys,
-  setViewMode,
-  isPaused,
-  stateLabel,
-  gameRound,
-  gameSceneText,
-  gameCover,
-  sortedAndFilteredGames,
-  hasActiveFilter,
-  featuredGame,
-  activeCount,
-  totalRounds,
-  enterGame,
-  toggleSelect,
-  selectAllVisible,
-  invertSelection,
-  handleImportSave,
-  batchDeleteSelected,
-  togglePause,
-  restartGame,
-  exportSave,
-  exportAllSaves,
-  resetGame,
-  deleteGame,
-  onCoverSaved,
+  search, statusFilter, sortMode, viewMode, exportingAll, batchMode, selectedKeys,
+  setViewMode, isPaused, stateLabel, gameRound, gameSceneText, gameCover,
+  sortedAndFilteredGames, hasActiveFilter, featuredGame, activeCount, totalRounds,
+  enterGame, toggleSelect, selectAllVisible, invertSelection, handleImportSave,
+  batchDeleteSelected, togglePause, restartGame, exportSave, exportAllSaves,
+  resetGame, deleteGame, onCoverSaved,
 } = useOverviewWorkspace()
 
+const { peerEntryVisible, refresh: refreshPeerEntry } = usePeerEntryVisibility()
 const quickAiOpen = ref(false)
 const coverModalGame = ref<GameSummary | null>(null)
 const importInput = ref<HTMLInputElement | null>(null)
 const setupDismissed = ref(false)
 
 try {
-  setupDismissed.value = localStorage.getItem(SETUP_DISMISS_KEY) === 'dismissed'
+  const storedSetup = localStorage.getItem(SETUP_DISMISS_KEY)
+  setupDismissed.value = storedSetup === 'dismissed' || storedSetup === 'closed'
 } catch { /* ignore */ }
 
 function dismissStandaloneSetup() {
@@ -106,10 +83,13 @@ const quickPortals = computed(() => [
   { to: '/plugins', title: t('settingsSectionPlugins'), desc: t('pluginsLead'), icon: Puzzle, bg: previews['scene-freeform-cyberpunk'] },
 ])
 
-onMounted(() => {
+function refreshOverview() {
   void gamesStore.load()
-  if (!settingsStore.loaded) void settingsStore.load()
-})
+  void settingsStore.load()
+  void refreshPeerEntry()
+}
+onMounted(refreshOverview)
+onActivated(refreshOverview)
 </script>
 
 <template>
@@ -137,7 +117,7 @@ onMounted(() => {
               <Link2 class="h-3.5 w-3.5" />
               <span>{{ t('joinFriend') }}</span>
             </DfButton>
-            <DfButton size="xs" variant="outline" @click="router.push('/peer')">
+            <DfButton v-if="peerEntryVisible" size="xs" variant="outline" @click="router.push('/peer')">
               <Users class="h-3.5 w-3.5" />
               <span>{{ t('peerConnectTitle') }}</span>
             </DfButton>

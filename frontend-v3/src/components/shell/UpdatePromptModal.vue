@@ -8,6 +8,9 @@ import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 
+const props = withDefaults(defineProps<{ enabled?: boolean }>(), { enabled: true })
+const emit = defineEmits<{ settled: [] }>()
+
 const QUIET_ROUTES = new Set(['login', 'join', 'create', 'play', 'town-play'])
 
 const route = useRoute()
@@ -15,32 +18,59 @@ const router = useRouter()
 const { t } = useAppLocale()
 const updateStore = useUpdateStore()
 
+let settled = false
+let checkStarted = false
+
 const isQuietRoute = computed(() => QUIET_ROUTES.has(String(route.name || '')))
-const modalOpen = computed(() => !isQuietRoute.value && updateStore.shouldShowPrompt)
+const modalOpen = computed(() => props.enabled && !isQuietRoute.value && updateStore.shouldShowPrompt)
+
+function settleOnce() {
+  if (settled) return
+  settled = true
+  emit('settled')
+}
 
 function dismiss() {
   updateStore.markPromptNotified()
+  settleOnce()
 }
 
 function goUpdate(focus: 'update' | 'ui-update') {
   updateStore.markPromptNotified()
+  settleOnce()
   void router.push({
     name: 'settings',
     query: { section: 'about', focus },
   })
 }
 
-function triggerCheckIfReady() {
-  if (isQuietRoute.value) return
-  void updateStore.checkAllOnce()
+async function triggerCheckIfReady() {
+  if (!props.enabled) return
+  if (isQuietRoute.value) {
+    settleOnce()
+    return
+  }
+  if (checkStarted) {
+    if (!updateStore.shouldShowPrompt) settleOnce()
+    return
+  }
+  checkStarted = true
+  try {
+    await updateStore.checkAllOnce()
+  } catch {
+    // Keep update check failures quiet on startup
+  }
+  if (!updateStore.shouldShowPrompt) {
+    settleOnce()
+  }
 }
 
 function reloadNow() {
   window.location.reload()
 }
 
-onMounted(triggerCheckIfReady)
-watch(() => route.name, triggerCheckIfReady)
+onMounted(() => { void triggerCheckIfReady() })
+watch(() => [props.enabled, route.name], () => { void triggerCheckIfReady() })
 </script>
 
 <template>

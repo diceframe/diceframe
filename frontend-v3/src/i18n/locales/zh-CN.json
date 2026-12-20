@@ -4721,5 +4721,9 @@
   "worldsVerbosityDetailed": "详尽",
   "worldsVerbosityNormal": "默认",
   "writeFormToJson": "表单写入 JSON",
-  "you": "你"
+  "you": "你",
+  "invalidBaseUrl": "请填写有效的 http:// 或 https:// 接口地址。",
+  "modelRequiredBeforeTest": "请先填写或选择一个模型，再测试连接。",
+  "pairingCopyCode": "复制配对码",
+  "pairingAddressRefresh": "刷新可用地址"
 }
