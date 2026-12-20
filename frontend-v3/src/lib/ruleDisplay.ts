@@ -71,6 +71,46 @@ const ATTR_KEY_TO_I18N: Record<string, string> = {
   spirit: 'attrSpirit',
 }
 
+const ATTR_KEY_TO_EN: Record<string, string> = {
+  str: 'STR',
+  dex: 'DEX',
+  con: 'CON',
+  int: 'INT',
+  wis: 'WIS',
+  cha: 'CHA',
+  pow: 'POW',
+  app: 'APP',
+  siz: 'SIZ',
+  edu: 'EDU',
+  luck: 'LUCK',
+  san: 'SAN',
+  mov: 'MOV',
+  body: 'BODY',
+  mind: 'MIND',
+  spirit: 'SPIRIT',
+}
+
+export function englishAttrKey(
+  key: string,
+  ruleAttrs?: Record<string, unknown> | Array<Record<string, unknown>>,
+): string {
+  // Prefer authoritative server rule English labels if provided
+  if (Array.isArray(ruleAttrs)) {
+    const match = ruleAttrs.find(a => String(a.key || a.id || '').toLowerCase() === key.toLowerCase())
+    if (match && typeof match.name_en === 'string' && match.name_en.trim()) return match.name_en.trim()
+  } else if (ruleAttrs && typeof ruleAttrs === 'object') {
+    const entry = ruleAttrs[key] ?? ruleAttrs[key.toUpperCase()] ?? ruleAttrs[key.toLowerCase()]
+    if (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).name_en === 'string') {
+      const en = String((entry as Record<string, unknown>).name_en).trim()
+      if (en) return en
+    }
+  }
+  const known = ATTR_KEY_TO_EN[key.toLowerCase()]
+  if (known) return known
+  if (/^[a-zA-Z0-9_-]+$/.test(key)) return key.toUpperCase()
+  return key
+}
+
 export function localizeAttrKey(
   key: string,
   t: (k: string) => string,

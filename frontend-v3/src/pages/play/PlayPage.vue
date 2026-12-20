@@ -50,6 +50,7 @@ const rulesList = ref<RuleSummary[]>([])
 const players = ref<PlayerSeat[]>([])
 const activeUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
+const ruleAttrs = ref<Array<Record<string, unknown>>>([])
 const gameLog = ref<LogEntry[]>([])
 const checkReveals = ref<Record<string, unknown>>({})
 const logDiceRevealMode = ref('')
@@ -203,6 +204,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
     game.value = null
     players.value = []
     npcs.value = []
+    ruleAttrs.value = []
     gameLog.value = []
     privateMessages.value = []
     return
@@ -220,7 +222,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
   try {
     const [d, chars, lg, pl, rls, pctx] = await Promise.all([
       want('detail') ? gamesApi.detail(targetKey) : Promise.resolve(null),
-      want('players') ? gamesApi.characters(targetKey).catch(() => ({ players: [], npcs: [] })) : Promise.resolve(null),
+      want('players') ? gamesApi.characters(targetKey).catch(() => ({ players: [], npcs: [], rule_attrs: [] })) : Promise.resolve(null),
       want('log') ? gamesApi.log(targetKey).catch(() => ({ log: [], check_reveals: {}, dice_reveal_mode: undefined })) : Promise.resolve(null),
       want('private') ? gamesApi.privateLog(targetKey).catch(() => ({ messages: [], private_log: [], entries: [] })) : Promise.resolve(null),
       full && !rulesList.value.length ? catalogApi.rules().catch(() => ({ rules: [] })) : Promise.resolve(null),
@@ -243,6 +245,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
     if (chars) {
       players.value = chars.players || []
       npcs.value = chars.npcs || []
+      if (Array.isArray(chars.rule_attrs)) ruleAttrs.value = chars.rule_attrs
       const queryUid = String(route.query.user || '')
       const savedUid = getSavedPlayUserId(targetKey)
       const resolvedUid = [queryUid, savedUid, activeUserId.value]
@@ -480,6 +483,7 @@ onBeforeUnmount(() => {
             :game="game"
             :players="players"
             :npcs="npcs"
+            :rule-attrs="ruleAttrs"
             :private-messages="privateMessages"
             :scenes="scenesList"
             :active-scene-id="activeScene?.canonical_id"

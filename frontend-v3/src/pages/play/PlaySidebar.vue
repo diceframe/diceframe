@@ -43,6 +43,7 @@ const props = withDefaults(defineProps<{
   game: GameDetail
   players: PlayerSeat[]
   npcs: Array<Record<string, unknown>>
+  ruleAttrs?: Array<Record<string, unknown>>
   privateMessages: PrivateMessage[]
   scenes?: TacticalSceneProjection[]
   activeSceneId?: string
@@ -221,6 +222,7 @@ watch(
         <CharacterDossierCard
           :player="activePlayer"
           :game="game"
+          :rule-attrs="ruleAttrs"
           :scene-backdrop-url="sceneBackdropUrl"
           :seat-chip="activePlayer.user_id === activeUserId ? t('dossierYouChip') : undefined"
           @edit="emit('open-edit-char', $event)"

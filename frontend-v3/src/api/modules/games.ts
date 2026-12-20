@@ -22,7 +22,7 @@ export const gamesApi = {
   list: () => api<{ games: GameSummary[] }>('/games'),
   detail: (gameKey: string) => api<GameDetail>(`/games/${encodeURIComponent(gameKey)}`),
   characters: (gameKey: string) =>
-    api<{ players?: PlayerSeat[]; npcs?: Array<Record<string, unknown>> }>(`/games/${encodeURIComponent(gameKey)}/characters`),
+    api<{ players?: PlayerSeat[]; npcs?: Array<Record<string, unknown>>; rule_attrs?: Array<Record<string, unknown>> }>(`/games/${encodeURIComponent(gameKey)}/characters`),
   characterCards: (gameKey: string) =>
     api<{ ok?: boolean; cards: CharacterCard[]; owner_scope?: string }>(`/games/${encodeURIComponent(gameKey)}/character-cards`),
   log: (gameKey: string, page?: number, perPage?: number) => {

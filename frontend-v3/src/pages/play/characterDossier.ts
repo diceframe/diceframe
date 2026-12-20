@@ -1,5 +1,5 @@
 import type { CharacterSheet, GameDetail, PlayerSeat } from '@/api/types'
-import { localizeAttrKey } from '@/lib/ruleDisplay'
+import { englishAttrKey, localizeAttrKey } from '@/lib/ruleDisplay'
 
 export interface DossierFact {
   key: string
@@ -22,10 +22,17 @@ export interface DossierResource {
 export interface DossierAttr {
   key: string
   label: string
+  localizedLabel: string
+  englishLabel: string
   value: number
   modifier?: number
   percent: number
   prime: boolean
+}
+
+export interface DossierAttrOptions {
+  ruleAttrs?: Record<string, unknown> | Array<Record<string, unknown>>
+  preferEnglish?: boolean
 }
 
 const RESOURCE_PALETTE = ['var(--info)', 'var(--accent)', 'var(--success)', 'var(--warning)']
@@ -157,12 +164,16 @@ export function buildDossierAttrs(
   player: PlayerSeat,
   game: GameDetail,
   t: (key: string) => string,
+  options?: DossierAttrOptions,
 ): DossierAttr[] {
   const sheet = (player.character_sheet || {}) as Record<string, unknown>
   const rawAttrs = sheet.attributes
   if (!rawAttrs || typeof rawAttrs !== 'object') return []
 
-  const ruleAttrsMeta = (game as Record<string, unknown>).rule_attrs as Record<string, unknown> | Array<Record<string, unknown>> | undefined
+  const ruleAttrsMeta = (options?.ruleAttrs && (!Array.isArray(options.ruleAttrs) || options.ruleAttrs.length > 0))
+    ? options.ruleAttrs
+    : ((game as Record<string, unknown>).rule_attrs as Record<string, unknown> | Array<Record<string, unknown>> | undefined)
+  const preferEnglish = Boolean(options?.preferEnglish)
   const maxByKey = new Map<string, number>()
   if (Array.isArray(ruleAttrsMeta)) {
     for (const spec of ruleAttrsMeta) {
@@ -192,9 +203,13 @@ export function buildDossierAttrs(
   return entries.map(({ key, value }) => {
     const scale = maxByKey.get(key) || fallbackScale
     const modRaw = serverMods ? readNum(serverMods[key]) : null
+    const localizedLabel = localizeAttrKey(key, t, ruleAttrsMeta)
+    const englishLabel = englishAttrKey(key, ruleAttrsMeta)
     return {
       key,
-      label: localizeAttrKey(key, t, ruleAttrsMeta),
+      label: preferEnglish ? englishLabel : localizedLabel,
+      localizedLabel,
+      englishLabel,
       value,
       ...(modRaw !== null ? { modifier: modRaw } : {}),
       percent: clampPercent(value, scale),

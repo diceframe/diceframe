@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  englishAttrKey,
   localizeAttrKey,
   normalizeLoreType,
   resolveRuleDescription,
@@ -24,9 +25,13 @@ describe('lib/ruleDisplay', () => {
 
   it('prefers server rule attribute labels before i18n fallback', () => {
     const fakeT = (k: string) => (k === 'attrStr' ? '力量' : k)
-    expect(localizeAttrKey('str', fakeT, [{ key: 'str', name: '体魄' }])).toBe('体魄')
+    expect(localizeAttrKey('str', fakeT, [{ key: 'str', name: '体魄', name_en: 'BOD' }])).toBe('体魄')
     expect(localizeAttrKey('str', fakeT)).toBe('力量')
     expect(localizeAttrKey('custom_stat', fakeT)).toBe('custom_stat')
+
+    expect(englishAttrKey('str', [{ key: 'str', name: '体魄', name_en: 'BOD' }])).toBe('BOD')
+    expect(englishAttrKey('str')).toBe('STR')
+    expect(englishAttrKey('will')).toBe('WILL')
   })
 
   it('normalizes lore types and strips system narrative tags', () => {

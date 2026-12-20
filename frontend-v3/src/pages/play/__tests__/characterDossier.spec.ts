@@ -74,4 +74,28 @@ describe('characterDossier projections', () => {
     expect(resources).toHaveLength(3)
     expect(resources[2]?.wide).toBe(true)
   })
+
+  it('switches attribute labels between localized and English using server rule_attrs', () => {
+    const player: PlayerSeat = {
+      user_id: 'u3',
+      character_name: 'Lin',
+      character_sheet: {
+        hp: 20,
+        max_hp: 20,
+        attributes: { str: 14, dex: 16 },
+      },
+    }
+    const game: GameDetail = { game_key: 'g3' }
+    const ruleAttrs = [
+      { key: 'str', name: '力量', name_en: 'STR', max: 18 },
+      { key: 'dex', name: '敏捷', name_en: 'DEX', max: 18 },
+    ]
+    const localized = buildDossierAttrs(player, game, t, { ruleAttrs, preferEnglish: false })
+    expect(localized.map(a => a.label)).toEqual(['力量', '敏捷'])
+    expect(localized.map(a => a.englishLabel)).toEqual(['STR', 'DEX'])
+
+    const english = buildDossierAttrs(player, game, t, { ruleAttrs, preferEnglish: true })
+    expect(english.map(a => a.label)).toEqual(['STR', 'DEX'])
+    expect(english.map(a => a.localizedLabel)).toEqual(['力量', '敏捷'])
+  })
 })

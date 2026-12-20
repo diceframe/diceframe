@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Coins, Footprints, Heart, Maximize2, Pencil, Shield, Star, Zap } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
+import { useAttrLabelPref } from '@/composables/useAttrLabelPref'
 import { useAppLocale } from '@/lib/i18n'
 import {
   buildDossierAttrs,
@@ -16,6 +17,7 @@ import {
 const props = defineProps<{
   player: PlayerSeat
   game: GameDetail
+  ruleAttrs?: Array<Record<string, unknown>>
   sceneBackdropUrl?: string
   seatChip?: string
 }>()
@@ -26,6 +28,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+const { preferEnglishAttr, togglePreferEnglishAttr } = useAttrLabelPref()
 
 const sheet = computed<Record<string, unknown>>(() => (props.player.character_sheet || {}) as Record<string, unknown>)
 const level = computed(() => resolveServerLevel(props.player, props.game))
@@ -39,7 +42,13 @@ const subtitleParts = computed(() => {
 
 const facts = computed(() => buildDossierFacts(props.player, props.game, t))
 const resources = computed(() => buildDossierResources(props.player, props.game))
-const attrs = computed(() => buildDossierAttrs(props.player, props.game, t))
+const attrs = computed(() => buildDossierAttrs(props.player, props.game, t, {
+  ruleAttrs: props.ruleAttrs,
+  preferEnglish: preferEnglishAttr.value,
+}))
+const hasDistinctAttrLang = computed(() =>
+  attrs.value.some(a => a.localizedLabel !== a.englishLabel),
+)
 const attrColsClass = computed(() => (attrs.value.length === 4 || attrs.value.length === 8 ? 'c4' : 'c3'))
 
 const conditions = computed<string[]>(() =>
@@ -221,11 +230,32 @@ const FACT_ICONS = {
 
       <!-- Adaptive 3-col / 4-col Attributes -->
       <template v-if="attrs.length">
-        <div class="sec-title">{{ t('attributes') }}</div>
+        <div class="sec-title">
+          <span>{{ t('attributes') }}</span>
+          <span class="sec-line" aria-hidden="true" />
+          <button
+            v-if="hasDistinctAttrLang"
+            type="button"
+            class="attr-lang-toggle font-mono"
+            :aria-pressed="preferEnglishAttr"
+            :title="preferEnglishAttr ? t('dossierAttrSwitchLocal') : t('dossierAttrSwitchEn')"
+            data-testid="dossier-attr-lang-toggle"
+            @click="togglePreferEnglishAttr"
+          >
+            <span :class="{ on: !preferEnglishAttr }">{{ t('dossierAttrLangLocalShort') }}</span>
+            <span :class="{ on: preferEnglishAttr }">{{ t('dossierAttrLangEnShort') }}</span>
+          </button>
+        </div>
         <div class="attrs" :class="attrColsClass">
-          <div v-for="attr in attrs" :key="attr.key" class="attr" :class="{ prime: attr.prime }">
+          <div
+            v-for="attr in attrs"
+            :key="attr.key"
+            class="attr"
+            :class="{ prime: attr.prime }"
+            :title="attr.localizedLabel !== attr.englishLabel ? `${attr.localizedLabel} (${attr.englishLabel})` : attr.label"
+          >
             <Star v-if="attr.prime" class="prime-star h-2.5 w-2.5 fill-current" />
-            <span class="k">{{ attr.label }}</span>
+            <span class="k" :class="{ 'font-mono': preferEnglishAttr }">{{ attr.label }}</span>
             <b class="v df-display">{{ attr.value }}</b>
             <span
               v-if="attr.modifier !== undefined"
