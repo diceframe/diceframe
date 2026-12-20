@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Check, CheckCircle2, Cpu, Database, Image, Mic, RefreshCw, Sliders, Sparkles, Volume2, Zap } from 'lucide-vue-next'
+import { Check, CheckCircle2, Cpu, Database, Image, Mic, RefreshCw, Sparkles, Volume2, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import GenerationBudgetsSection from './GenerationBudgetsSection.vue'
+import ImagePromptsSection from './ImagePromptsSection.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
+import { filterModelsByCapability, type ModelCapability } from '@/utils/providerModels'
 
 const { t } = useAppLocale()
 const store = useSettingsStore()
@@ -95,19 +98,15 @@ async function rebuildEmbedding() {
 onMounted(() => { void loadEmbeddingModels() })
 
 const providers = computed(() => store.config.ai_providers || [])
+const openAiProviders = computed(() => providers.value.filter(p => p.api_format === 'openai'))
 
-function modelsFor(providerId?: string): string[] {
-  return providers.value.find(p => p.id === providerId)?.models || []
-}
-
-function genOpt<K extends keyof NonNullable<typeof store.config.llm_generation_options>>(key: K): string {
-  const val = store.config.llm_generation_options?.[key]
-  return val === undefined || val === null ? '' : String(val)
-}
-
-function setGenOpt(key: 'temperature' | 'top_p' | 'frequency_penalty' | 'presence_penalty', raw: string) {
-  if (!store.config.llm_generation_options) store.config.llm_generation_options = {}
-  store.config.llm_generation_options[key] = raw.trim() === '' ? null : Number(raw)
+function modelsFor(providerId?: string, capability?: ModelCapability, currentValue?: string): string[] {
+  const provider = providers.value.find(p => p.id === providerId)
+  const filtered = filterModelsByCapability(provider, capability)
+  if (currentValue && !filtered.includes(currentValue) && (provider?.models || []).includes(currentValue)) {
+    return [currentValue, ...filtered]
+  }
+  return filtered
 }
 
 function optNum(val: unknown): number | undefined {
@@ -117,7 +116,7 @@ function optNum(val: unknown): number | undefined {
 }
 
 watch(() => store.config.llm_provider_ref, (next) => {
-  const list = modelsFor(next)
+  const list = modelsFor(next, 'chat')
   if (next && list.length && store.config.model && !list.includes(store.config.model)) store.config.model = list[0]!
 })
 
@@ -152,7 +151,16 @@ async function save() {
       imagegen_auto_scene: Boolean(c.imagegen_auto_scene),
       imagegen_manual_scene: Boolean(c.imagegen_manual_scene),
       imagegen_auto_storyboard: Boolean(c.imagegen_auto_storyboard),
+      imagegen_auto_use_manual_prompt: Boolean(c.imagegen_auto_use_manual_prompt),
       imagegen_style_prefix: c.imagegen_style_prefix || '',
+      imagegen_manual_rules: c.imagegen_manual_rules || '',
+      imagegen_manual_prompt: c.imagegen_manual_prompt || '',
+      imagegen_auto_rules: c.imagegen_auto_rules || '',
+      imagegen_auto_prompt: c.imagegen_auto_prompt || '',
+      imagegen_square_size: c.imagegen_square_size || '',
+      imagegen_landscape_size: c.imagegen_landscape_size || '',
+      imagegen_quality: c.imagegen_quality || '',
+      imagegen_timeout_seconds: optNum(c.imagegen_timeout_seconds),
       tts_provider: c.tts_provider || 'browser',
       tts_provider_ref: c.tts_provider_ref || '',
       tts_model: c.tts_model || '',
@@ -231,7 +239,7 @@ async function save() {
           <label class="text-xs text-[var(--text-secondary)]">{{ t('model') }}</label>
           <DfSelect v-model="store.config.model" size="sm">
             <option value="">{{ t('modelRoutingChooseModel') }}</option>
-            <option v-for="m in modelsFor(store.config.llm_provider_ref)" :key="m" :value="m">{{ m }}</option>
+            <option v-for="m in modelsFor(store.config.llm_provider_ref, 'chat', store.config.model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
         </div>
         <div class="space-y-1">
@@ -256,7 +264,7 @@ async function save() {
             </DfSelect>
             <DfSelect v-model="store.config.fallback1_model" size="sm">
               <option value="">{{ t('modelRoutingChooseModel') }}</option>
-              <option v-for="m in modelsFor(store.config.fallback1_provider_ref)" :key="m" :value="m">{{ m }}</option>
+              <option v-for="m in modelsFor(store.config.fallback1_provider_ref, 'chat', store.config.fallback1_model)" :key="m" :value="m">{{ m }}</option>
             </DfSelect>
             <DfSelect v-model="store.config.fallback1_reasoning_effort" size="sm">
               <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
@@ -276,7 +284,7 @@ async function save() {
             </DfSelect>
             <DfSelect v-model="store.config.fallback2_model" size="sm">
               <option value="">{{ t('modelRoutingChooseModel') }}</option>
-              <option v-for="m in modelsFor(store.config.fallback2_provider_ref)" :key="m" :value="m">{{ m }}</option>
+              <option v-for="m in modelsFor(store.config.fallback2_provider_ref, 'chat', store.config.fallback2_model)" :key="m" :value="m">{{ m }}</option>
             </DfSelect>
             <DfSelect v-model="store.config.fallback2_reasoning_effort" size="sm">
               <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
@@ -300,7 +308,7 @@ async function save() {
           </DfSelect>
           <DfSelect v-model="store.config.check_model" size="sm" :disabled="!store.config.check_model_enabled">
             <option value="">{{ t('modelRoutingChooseModel') }}</option>
-            <option v-for="m in modelsFor(store.config.check_provider_ref)" :key="m" :value="m">{{ m }}</option>
+            <option v-for="m in modelsFor(store.config.check_provider_ref, 'chat', store.config.check_model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
           <DfSelect v-model="store.config.check_model_reasoning_effort" size="sm" :disabled="!store.config.check_model_enabled">
             <option v-for="r in REASONING_OPTS" :key="r" :value="r">{{ t('reasoningEffortLabel') }}: {{ reasoningLabel(r) }}</option>
@@ -316,24 +324,13 @@ async function save() {
         <div class="p-4 space-y-2.5">
           <DfSelect v-model="store.config.imagegen_provider_ref" size="sm" :disabled="!store.config.imagegen_enabled">
             <option value="">{{ t('modelRoutingChooseProvider') }}</option>
-            <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
+            <option v-for="p in openAiProviders" :key="p.id" :value="p.id">{{ p.name || p.id }}</option>
           </DfSelect>
           <DfSelect v-model="store.config.imagegen_model" size="sm" :disabled="!store.config.imagegen_enabled">
             <option value="">{{ t('modelRoutingChooseModel') }}</option>
-            <option v-for="m in modelsFor(store.config.imagegen_provider_ref)" :key="m" :value="m">{{ m }}</option>
+            <option v-for="m in modelsFor(store.config.imagegen_provider_ref, 'image', store.config.imagegen_model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
-          <div v-if="store.config.imagegen_enabled" class="flex items-center gap-2">
-            <DfInput v-model="store.config.imagegen_style_prefix" :placeholder="t('imageStylePrefixPlaceholder')" class="flex-1" />
-            <DfButton
-              size="xs"
-              variant="outline"
-              :disabled="!String(store.config.imagegen_style_prefix || '').trim()"
-              @click="async () => { try { const r = await configApi.optimizeImagePrompt(String(store.config.imagegen_style_prefix || '')); if (r.optimized_prompt || r.prompt) store.config.imagegen_style_prefix = r.optimized_prompt || r.prompt; toast.success(t('settingsImageOptimize')) } catch (e) { toast.error(errorMessage(e)) } }"
-            >
-              <Sparkles class="h-3.5 w-3.5" />
-              <span>{{ t('settingsImageOptimize') }}</span>
-            </DfButton>
-          </div>
+          <ImagePromptsSection />
           <div v-if="store.config.imagegen_enabled" class="flex flex-wrap gap-4 pt-1 text-xs text-[var(--text-secondary)]">
             <label class="inline-flex items-center gap-1.5 cursor-pointer">
               <input v-model="store.config.imagegen_auto_scene" type="checkbox" class="accent-[var(--accent)]" />
@@ -374,7 +371,7 @@ async function save() {
             </DfSelect>
             <DfSelect v-if="store.config.tts_provider === 'openai-compatible'" v-model="store.config.tts_model" size="sm">
               <option value="">{{ t('modelRoutingChooseModel') }}</option>
-              <option v-for="m in modelsFor(store.config.tts_provider_ref)" :key="m" :value="m">{{ m }}</option>
+              <option v-for="m in modelsFor(store.config.tts_provider_ref, 'tts', store.config.tts_model)" :key="m" :value="m">{{ m }}</option>
             </DfSelect>
           </template>
         </div>
@@ -397,7 +394,7 @@ async function save() {
             </DfSelect>
             <DfSelect v-model="store.config.asr_model" size="sm">
               <option value="">{{ t('modelRoutingChooseModel') }}</option>
-              <option v-for="m in modelsFor(store.config.asr_provider_ref)" :key="m" :value="m">{{ m }}</option>
+              <option v-for="m in modelsFor(store.config.asr_provider_ref, 'asr', store.config.asr_model)" :key="m" :value="m">{{ m }}</option>
             </DfSelect>
           </template>
         </div>
@@ -437,7 +434,7 @@ async function save() {
           </DfSelect>
           <DfSelect v-if="store.config.embedding_source !== 'local'" v-model="store.config.embedding_model" size="sm">
             <option value="">{{ t('modelRoutingChooseModel') }}</option>
-            <option v-for="m in modelsFor(store.config.embedding_provider_ref)" :key="m" :value="m">{{ m }}</option>
+            <option v-for="m in modelsFor(store.config.embedding_provider_ref, 'embedding', store.config.embedding_model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
           <DfInput
             type="number"
@@ -473,45 +470,6 @@ async function save() {
     </section>
 
     <!-- Generation Tuning & Token Budgets -->
-    <details class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] overflow-hidden">
-      <summary class="px-4 py-3.5 text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2 cursor-pointer select-none">
-        <Sliders class="h-4 w-4 text-[var(--accent-strong)]" />
-        <span>{{ t('generationTuningTitle') }}</span>
-      </summary>
-      <div class="p-4 pt-2 border-t border-[var(--border-subtle)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genTemperature') }}</span>
-          <input type="number" step="0.05" :value="genOpt('temperature')" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" @input="setGenOpt('temperature', ($event.target as HTMLInputElement).value)" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genTopP') }}</span>
-          <input type="number" step="0.05" :value="genOpt('top_p')" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" @input="setGenOpt('top_p', ($event.target as HTMLInputElement).value)" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genFreqPenalty') }}</span>
-          <input type="number" step="0.1" :value="genOpt('frequency_penalty')" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" @input="setGenOpt('frequency_penalty', ($event.target as HTMLInputElement).value)" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genPresPenalty') }}</span>
-          <input type="number" step="0.1" :value="genOpt('presence_penalty')" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" @input="setGenOpt('presence_penalty', ($event.target as HTMLInputElement).value)" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genRecentRounds') }}</span>
-          <input v-model.number="store.config.context_recent_rounds" type="number" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genTimeoutSec') }}</span>
-          <input v-model.number="store.config.model_request_timeout_seconds" type="number" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genNarrativeTokens') }}</span>
-          <input v-model.number="store.config.narrative_max_tokens" type="number" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[var(--text-muted)]">{{ t('genSummaryTokens') }}</span>
-          <input v-model.number="store.config.summary_max_tokens" type="number" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-[var(--text-primary)]" />
-        </label>
-      </div>
-    </details>
+    <GenerationBudgetsSection />
   </div>
 </template>

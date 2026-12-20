@@ -21,6 +21,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import CompendiumImportDialog from '@/components/modules/CompendiumImportDialog.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -46,13 +47,8 @@ const importFile = ref<File | null>(null)
 const importPreview = ref<{ blockers: string[]; warnings: string[] } | null>(null)
 const importBusy = ref(false)
 
-// Foundry / External Module Metadata Preview modal
+// Foundry Compendium Sync Importer modal
 const compendiumOpen = ref(false)
-const compendiumFile = ref<File | null>(null)
-const compendiumText = ref('')
-const compendiumName = ref('')
-const compendiumPreview = ref<Record<string, unknown> | null>(null)
-const compendiumBusy = ref(false)
 
 const recoveryGame = computed(() => String(route.query.game || ''))
 const recoveryAdventure = computed(() => String(route.query.adventure || ''))
@@ -182,37 +178,6 @@ async function commitLocalPackage() {
   } finally {
     importBusy.value = false
   }
-}
-
-async function onPickCompendiumFile(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0] || null
-  compendiumFile.value = file
-  if (!file) return
-  compendiumName.value = file.name
-  compendiumText.value = await file.text()
-  compendiumPreview.value = null
-}
-
-async function previewCompendium() {
-  if (!compendiumText.value.trim() && !compendiumFile.value) return
-  compendiumBusy.value = true
-  try {
-    const form = new FormData()
-    const fileToSend = compendiumFile.value || new File([compendiumText.value], compendiumName.value || 'module.json', { type: 'application/json' })
-    form.append('file', fileToSend)
-    compendiumPreview.value = await modulesFeatureApi.externalModulePreview(form)
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    compendiumBusy.value = false
-  }
-}
-
-function closeCompendiumPreview() {
-  compendiumOpen.value = false
-  compendiumPreview.value = null
-  compendiumFile.value = null
-  compendiumText.value = ''
 }
 
 onMounted(loadAll)
@@ -429,25 +394,11 @@ onMounted(loadAll)
       </template>
     </DfModal>
 
-    <!-- Foundry Compendium 2-Step Importer Modal -->
-    <DfModal :open="compendiumOpen" :title="t('modCompendiumImport')" width="max-w-lg" @close="compendiumOpen = false">
-      <div class="space-y-3 text-xs">
-        <p class="text-[var(--text-muted)]">{{ t('modCompendiumHint') }}</p>
-        <input type="file" accept=".json,.jsonl,.ndjson,.yaml,.yml" @change="onPickCompendiumFile" />
-        <textarea
-          v-model="compendiumText"
-          rows="5"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 font-mono text-[11px] outline-none"
-        />
-        <details v-if="compendiumPreview" open class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-canvas)]/70 p-2.5">
-          <summary class="text-[11px] font-medium text-[var(--accent-strong)] cursor-pointer">{{ t('viewRawJson') }}</summary>
-          <pre class="mt-2 max-h-40 overflow-auto font-mono text-[10.5px] text-[var(--text-secondary)]">{{ JSON.stringify(compendiumPreview, null, 2) }}</pre>
-        </details>
-      </div>
-      <template #footer>
-        <DfButton variant="ghost" @click="closeCompendiumPreview">{{ t('close') }}</DfButton>
-        <DfButton variant="primary" :loading="compendiumBusy" :disabled="!compendiumText.trim()" @click="previewCompendium">{{ t('loreImportPreview') }}</DfButton>
-      </template>
-    </DfModal>
+    <!-- Foundry Compendium Sync Importer (/content/import/preview -> conflict resolution -> /content/import/commit) -->
+    <CompendiumImportDialog
+      :open="compendiumOpen"
+      @close="compendiumOpen = false"
+      @imported="loadAll"
+    />
   </DfPageShell>
 </template>

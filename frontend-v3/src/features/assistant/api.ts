@@ -68,6 +68,7 @@ export interface AgentApproval {
   expired?: boolean
   resumable?: boolean
   execution_status?: string
+  execution_state?: Record<string, unknown>
   preview?: unknown
 }
 
@@ -307,7 +308,10 @@ export function getAssistantAgentCapabilities(query: { q?: string; domain?: stri
     capabilities?: AgentCapability[]
     domains?: Array<{ domain: string; count?: number }>
     total?: number
+    offset?: number
     has_more?: boolean
+    revision?: string
+    discovery_hint?: string
   }>(`/assistant/agent/capabilities${qs ? `?${qs}` : ''}`)
 }
 
@@ -354,4 +358,27 @@ export async function speakAssistantText(text: string, language: string): Promis
   })
   if (!resp.ok) throw new Error(await readErrorMessage(resp))
   return resp.blob()
+}
+
+/** Transcribe DF Agent voice input via owner-only /api/assistant/transcription (NEVER /asr/test). */
+export async function transcribeAssistantAudio(audioBlob: Blob, language = ''): Promise<string> {
+  const qs = language.trim() ? `?lang=${encodeURIComponent(language.trim())}` : ''
+  const path = `/assistant/transcription${qs}`
+  const headers = authHeaders(
+    { 'Content-Type': audioBlob.type || 'audio/webm' },
+    false,
+    'POST',
+    path,
+  )
+  const resp = await fetch(buildApiUrl(path), {
+    method: 'POST',
+    headers,
+    body: audioBlob,
+    credentials: 'include',
+  })
+  const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; text?: string; error?: string }
+  if (!resp.ok || data.ok === false) {
+    throw new Error(typeof data.error === 'string' && data.error ? data.error : `HTTP ${resp.status}`)
+  }
+  return String(data.text || '').trim()
 }

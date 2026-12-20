@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  Check,
   CheckSquare,
-  Dices,
   Download,
   Edit3,
   ImagePlus,
@@ -16,20 +14,21 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  User,
-  X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import CharacterCardEditorModal from './CharacterCardEditorModal.vue'
+import CurrentGameRosterTab from './CurrentGameRosterTab.vue'
 import LocalCardVaultPanel from './LocalCardVaultPanel.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
-import { catalogApi, charactersApi, gamesApi, generationApi } from '@/api/endpoints'
-import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
+import { isNsfwCard } from './characterSchemaHelper'
+import { catalogApi, charactersApi, gamesApi, generationApi, lorebookApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey } from '@/api/client'
+import { AGENT_DOMAIN_REFRESH_EVENT } from '@/features/assistant/agentNavigation'
 import { downloadResponse, fileToRawBase64 } from '@/lib/browser'
-import type { CharacterCard, CharacterPortrait, PlayerSeat, RuleSummary } from '@/api/types'
+import type { CharacterCard, CharacterPortrait, PlayerSeat, RuleSummary, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey, resolveRuleTitle, resolveRuleTitleById } from '@/lib/ruleDisplay'
 import { useToastStore } from '@/stores/useToastStore'
@@ -55,126 +54,17 @@ const loading = ref(false)
 const batchMode = ref(false)
 const selectedIds = ref<string[]>([])
 
-// 4-step Character Editor Wizard Modal
+// Editor & quick portrait
 const editing = ref<CharacterCard | null>(null)
-const editStep = ref<1 | 2 | 3 | 4>(1)
-const saving = ref(false)
-const rollingAbilities = ref(false)
-const rolledScores = ref<number[]>([])
-const customAttrs = ref<Array<{ key: string; value: number }>>([])
-const customSkills = ref<Array<{ name: string; value: number }>>([])
-const customGold = ref(0)
-const customEquipment = ref('')
-const customInventory = ref('')
-const editingPortrait = ref<CharacterPortrait | null>(null)
 const portraitPickerOpen = ref(false)
 const quickPortraitCard = ref<CharacterCard | null>(null)
-const cardAdvPreview = ref<Record<string, unknown> | null>(null)
-const cardAdvBusy = ref(false)
-const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
-const selectedPresetId = ref('')
 
-function openQuickPortrait(c: CharacterCard) {
-  quickPortraitCard.value = c
-  portraitPickerOpen.value = true
-}
-
-async function onPortraitSelected(portrait: CharacterPortrait | null) {
-  if (quickPortraitCard.value) {
-    const target = quickPortraitCard.value
-    quickPortraitCard.value = null
-    const id = cardId(target)
-    if (!id) return
-    try {
-      const isAuth = Boolean((target as unknown as Record<string, unknown>).ruleset_character)
-      if (isAuth) {
-        await charactersApi.updateCardProfile(id, { portrait })
-      } else {
-        await charactersApi.updateCard(id, { portrait })
-      }
-      toast.success(t('characterSaved'))
-      await loadAll()
-    } catch (err) {
-      toast.error(errorMessage(err))
-    }
-    return
-  }
-  editingPortrait.value = portrait
-}
-
-const editingIsAuthoritative = computed(() =>
-  Boolean(editing.value && cardId(editing.value) && (editing.value as unknown as Record<string, unknown>).ruleset_character),
-)
-
-const editingAuthoritativeSummary = computed(() => {
-  if (!editingIsAuthoritative.value || !editing.value) return null
-  const rc = (editing.value as unknown as Record<string, unknown>).ruleset_character as Record<string, unknown>
-  const res = (rc.resources && typeof rc.resources === 'object' ? rc.resources : {}) as Record<string, unknown>
-  const attrs = (rc.abilities && typeof rc.abilities === 'object' ? rc.abilities : rc.attributes || {}) as Record<string, unknown>
-  return {
-    level: Number(rc.level ?? editing.value.level ?? 1),
-    hp: res.hp,
-    maxHp: res.max_hp,
-    ac: res.armor_class ?? res.ac,
-    attrs: Object.entries(attrs).map(([k, v]) => ({ key: localizeAttrKey(k, t), val: Number(v) })).filter(x => Number.isFinite(x.val)),
-  }
-})
-
-async function previewCardAdvancement() {
-  if (!editing.value || !cardId(editing.value) || cardAdvBusy.value) return
-  cardAdvBusy.value = true
-  try {
-    cardAdvPreview.value = await charactersApi.cardAdvancementPreview(cardId(editing.value), {})
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    cardAdvBusy.value = false
-  }
-}
-
-async function applyCardAdvancement() {
-  if (!editing.value || !cardId(editing.value) || !cardAdvPreview.value || cardAdvBusy.value) return
-  cardAdvBusy.value = true
-  try {
-    await charactersApi.cardAdvancementApply(cardId(editing.value), {
-      choices: {},
-      expected_revision: Number(cardAdvPreview.value.revision ?? cardAdvPreview.value.expected_revision ?? 0),
-    })
-    toast.success(t('applyLevelUp'))
-    cardAdvPreview.value = null
-    editing.value = null
-    await loadAll()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    cardAdvBusy.value = false
-  }
-}
-
-async function refreshBuilderForRule(ruleId: string) {
-  builderDiscovery.value = await discoverRuleBuilder(ruleId, locale.value)
-  if (builderDiscovery.value.quickPresets.length) {
-    if (!builderDiscovery.value.quickPresets.some(p => p.id === selectedPresetId.value)) {
-      selectedPresetId.value = builderDiscovery.value.quickPresets[0].id
-    }
-  } else {
-    selectedPresetId.value = ''
-  }
-}
-
-watch(
-  () => editing.value?.rule_id,
-  (rid) => {
-    if (rid && editing.value && !cardId(editing.value)) {
-      void refreshBuilderForRule(String(rid))
-    }
-  },
-)
-
-// SillyTavern / JSON Import Modal
+// SillyTavern / JSON Import Modal (with NPC Target World picker)
 const importModalOpen = ref(false)
 const importFile = ref<File | null>(null)
 const importTarget = ref<'shared' | 'npc'>('shared')
+const importWorlds = ref<WorldSummary[]>([])
+const importWorldId = ref('')
 const importEmbeddedLore = ref(true)
 const importing = ref(false)
 
@@ -240,6 +130,42 @@ async function loadAll() {
   }
 }
 
+async function openImportModal() {
+  importModalOpen.value = true
+  importFile.value = null
+  try {
+    const res = await lorebookApi.worlds()
+    importWorlds.value = res.worlds || res.templates || []
+    if (!importWorldId.value && importWorlds.value.length) {
+      importWorldId.value = String(importWorlds.value[0].id || importWorlds.value[0].world_id || '')
+    }
+  } catch {
+    importWorlds.value = []
+  }
+}
+
+function openQuickPortrait(c: CharacterCard) {
+  quickPortraitCard.value = c
+  portraitPickerOpen.value = true
+}
+
+async function onQuickPortraitSelected(portrait: CharacterPortrait | null) {
+  const target = quickPortraitCard.value
+  quickPortraitCard.value = null
+  if (!target) return
+  const id = cardId(target)
+  if (!id) return
+  try {
+    const isAuth = Boolean((target as unknown as Record<string, unknown>).ruleset_character)
+    if (isAuth) await charactersApi.updateCardProfile(id, { portrait })
+    else await charactersApi.updateCard(id, { portrait })
+    toast.success(t('characterSaved'))
+    await loadAll()
+  } catch (err) {
+    toast.error(errorMessage(err))
+  }
+}
+
 function toggleSelect(id: string) {
   if (selectedIds.value.includes(id)) selectedIds.value = selectedIds.value.filter(x => x !== id)
   else selectedIds.value = [...selectedIds.value, id]
@@ -267,14 +193,6 @@ async function batchDeleteSelected() {
 }
 
 function openCreate() {
-  editStep.value = 1
-  rolledScores.value = []
-  customAttrs.value = []
-  customSkills.value = []
-  customGold.value = 0
-  customEquipment.value = ''
-  customInventory.value = ''
-  editingPortrait.value = null
   editing.value = {
     character_name: '',
     rule_id: rules.value[0]?.rule_id || '',
@@ -282,131 +200,10 @@ function openCreate() {
     class: '',
     background: '',
   }
-  if (editing.value.rule_id) void refreshBuilderForRule(editing.value.rule_id)
 }
 
 function openEdit(c: CharacterCard) {
-  editStep.value = 1
-  rolledScores.value = []
-  const sheet = ((c as unknown as Record<string, unknown>).character_sheet || {}) as Record<string, unknown>
-  const attrs = (sheet.attributes || {}) as Record<string, unknown>
-  customAttrs.value = Object.entries(attrs).map(([key, val]) => ({ key, value: Number(val) || 0 }))
-  const rawSkills = Array.isArray(sheet.skills) ? sheet.skills : []
-  customSkills.value = rawSkills.map(s =>
-    typeof s === 'string'
-      ? { name: s, value: 0 }
-      : { name: String((s as Record<string, unknown>).name || ''), value: Number((s as Record<string, unknown>).value || 0) },
-  )
-  customGold.value = Number((sheet.currency as Record<string, unknown> | undefined)?.amount ?? sheet.gold ?? 0)
-  customEquipment.value = Array.isArray(sheet.equipment)
-    ? sheet.equipment.map(x => String((x as Record<string, unknown>).name || x)).join(', ')
-    : ''
-  customInventory.value = Array.isArray(sheet.inventory)
-    ? sheet.inventory.map(x => String((x as Record<string, unknown>).name || x)).join(', ')
-    : ''
-  editingPortrait.value = (c.portrait || sheet.portrait || null) as CharacterPortrait | null
   editing.value = { ...c }
-}
-
-async function rollAbilitiesForRule() {
-  if (!editing.value) return
-  const ruleId = editing.value.rule_id || rules.value[0]?.rule_id || ''
-  if (!ruleId) return
-  rollingAbilities.value = true
-  try {
-    const res = await charactersApi.builderRollAbilities(ruleId)
-    const vals = Array.isArray(res.values) ? res.values.map(Number) : []
-    rolledScores.value = vals
-    if (vals.length && !customAttrs.value.length) {
-      let keys: string[] = []
-      try {
-        const ch = await charactersApi.builderChoices(ruleId, { character_name: editing.value.character_name || '' })
-        const rawKeys = (ch.ability_keys || ch.attribute_keys || ch.abilities || []) as unknown[]
-        if (Array.isArray(rawKeys)) {
-          keys = rawKeys.map(k => (typeof k === 'string' ? k : String((k as Record<string, unknown>).id || (k as Record<string, unknown>).key || ''))).filter(Boolean)
-        }
-      } catch { /* ignore */ }
-      customAttrs.value = vals.map((v, i) => ({ key: keys[i] || `STAT_${i + 1}`, value: v }))
-    } else if (vals.length) {
-      customAttrs.value = customAttrs.value.map((a, i) => ({ key: a.key, value: vals[i] ?? a.value }))
-    }
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    rollingAbilities.value = false
-  }
-}
-
-async function saveCard() {
-  if (!editing.value || !editing.value.character_name.trim()) return
-  saving.value = true
-  try {
-    const id = cardId(editing.value)
-    const attributes: Record<string, number> = {}
-    for (const row of customAttrs.value) {
-      if (row.key.trim()) attributes[row.key.trim()] = Number(row.value) || 0
-    }
-    const skills = customSkills.value.filter(s => s.name.trim()).map(s => ({ name: s.name.trim(), value: s.value }))
-    const equipment = customEquipment.value.split(/[,，]/).map(s => s.trim()).filter(Boolean).map(name => ({ name }))
-    const inventory = customInventory.value.split(/[,，]/).map(s => s.trim()).filter(Boolean).map(name => ({ name, qty: 1 }))
-
-    const basePayload: Record<string, unknown> = {
-      character_name: editing.value.character_name.trim(),
-      race: editing.value.race || '',
-      class: editing.value.class || '',
-      background: editing.value.background || '',
-      gold: customGold.value,
-      portrait: editingPortrait.value,
-      ...(Object.keys(attributes).length ? { attributes } : {}),
-      ...(skills.length ? { skills } : {}),
-      ...(equipment.length ? { equipment } : {}),
-      ...(inventory.length ? { inventory } : {}),
-    }
-    if (id) {
-      const isAuthoritative = Boolean((editing.value as unknown as Record<string, unknown>).ruleset_character)
-      if (isAuthoritative) {
-        await charactersApi.updateCardProfile(id, {
-          character_name: editing.value.character_name.trim(),
-          portrait: editingPortrait.value,
-        })
-      } else {
-        await charactersApi.updateCard(id, basePayload)
-      }
-    } else {
-      const targetRuleId = editing.value.rule_id || rules.value[0]?.rule_id || ''
-      let createPayload: Record<string, unknown> = {
-        ...basePayload,
-        rule_id: targetRuleId,
-      }
-      const disc = await discoverRuleBuilder(targetRuleId, locale.value)
-      if (disc.supported) {
-        const finalized = await finalizeAuthoritativeCharacter(targetRuleId, disc, {
-          presetId: selectedPresetId.value || undefined,
-          name: editing.value.character_name.trim(),
-          background: editing.value.background || '',
-          portrait: editingPortrait.value,
-          language: locale.value,
-        })
-        if (finalized) {
-          createPayload = {
-            ...finalized,
-            rule_id: targetRuleId,
-            character_name: editing.value.character_name.trim(),
-            ...(editing.value.background?.trim() ? { background: editing.value.background.trim() } : {}),
-            ...(editingPortrait.value ? { portrait: editingPortrait.value } : {}),
-          }
-        }
-      }
-      await charactersApi.createCard(createPayload)
-    }
-    editing.value = null
-    toast.success(t('characterSaved'))
-    await loadAll()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    saving.value = false
-  }
 }
 
 async function deleteCard(c: CharacterCard) {
@@ -436,34 +233,30 @@ async function exportCard(c: CharacterCard) {
 
 async function submitImportModal() {
   if (!importFile.value) return
+  if (importTarget.value === 'npc' && !importWorldId.value) {
+    toast.error(t('tavernImportPickWorld'))
+    return
+  }
   importing.value = true
   try {
     const fileData = await fileToRawBase64(importFile.value)
-    await charactersApi.importCards({
+    const res = await charactersApi.importCards({
       file_name: importFile.value.name,
       file_data: fileData,
       target: importTarget.value === 'npc' ? 'npc' : 'character_card',
       include_character_book: importEmbeddedLore.value,
-      ...(gameKey.value && importTarget.value === 'npc' ? { game_key: gameKey.value } : {}),
+      ...(importTarget.value === 'npc' && importWorldId.value ? { world_id: importWorldId.value } : {}),
     })
     importModalOpen.value = false
     importFile.value = null
     toast.success(t('importSuccess'))
+    if (res.nsfw_warning) toast.warning(t('tavernImportNsfwWarning'))
     await loadAll()
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
     importing.value = false
   }
-}
-
-async function resolveProposal(id: string, approved: boolean) {
-  if (!gameKey.value) return
-  try {
-    await gamesApi.resolveSheetProposal(gameKey.value, id, approved)
-    toast.success(approved ? t('approve') : t('reject'))
-    await loadAll()
-  } catch (err) { toast.error(errorMessage(err)) }
 }
 
 async function doAiGenerateCharacter() {
@@ -474,13 +267,12 @@ async function doAiGenerateCharacter() {
     const ch = (res.character || {}) as Record<string, unknown>
     aiModalOpen.value = false
     aiPrompt.value = ''
-    openCreate()
-    if (editing.value) {
-      editing.value.character_name = String(res.character_name || ch.character_name || ch.name || '')
-      editing.value.rule_id = String(ch.rule_id || rules.value[0]?.rule_id || '')
-      editing.value.race = String(ch.race || '')
-      editing.value.class = String(ch.class || '')
-      editing.value.background = String(ch.background || ch.description || '')
+    editing.value = {
+      character_name: String(res.character_name || ch.character_name || ch.name || ''),
+      rule_id: String(ch.rule_id || rules.value[0]?.rule_id || ''),
+      race: String(ch.race || ''),
+      class: String(ch.class || ''),
+      background: String(ch.background || ch.description || ''),
     }
   } catch (err) {
     toast.error(errorMessage(err))
@@ -489,7 +281,24 @@ async function doAiGenerateCharacter() {
   }
 }
 
-onMounted(loadAll)
+function onAgentRefresh() { void loadAll() }
+
+watch(() => route.query.pane, (p) => {
+  if (p === 'current' || p === 'library' || p === 'vault') activeTab.value = p
+}, { immediate: true })
+
+onMounted(() => {
+  void loadAll()
+  if (typeof window !== 'undefined') {
+    window.addEventListener(AGENT_DOMAIN_REFRESH_EVENT, onAgentRefresh)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener(AGENT_DOMAIN_REFRESH_EVENT, onAgentRefresh)
+  }
+})
 </script>
 
 <template>
@@ -498,7 +307,7 @@ onMounted(loadAll)
       <router-link to="/dnd5e-import">
         <DfButton size="sm" variant="outline"><Upload class="h-4 w-4" /><span>{{ t('dnd5eImportTitle') }}</span></DfButton>
       </router-link>
-      <DfButton size="sm" variant="outline" @click="importModalOpen = true"><Upload class="h-4 w-4" /><span>{{ t('import') }}</span></DfButton>
+      <DfButton size="sm" variant="outline" @click="openImportModal"><Upload class="h-4 w-4" /><span>{{ t('import') }}</span></DfButton>
       <DfButton size="sm" variant="accent-soft" @click="aiModalOpen = true"><Sparkles class="h-4 w-4" /><span>{{ t('aiGenerateCharacter') }}</span></DfButton>
       <DfButton size="sm" :loading="loading" @click="loadAll"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
       <DfButton size="sm" variant="primary" @click="openCreate"><Plus class="h-4 w-4" /><span>{{ t('newCharacterCard') }}</span></DfButton>
@@ -588,6 +397,9 @@ onMounted(loadAll)
             <div class="min-w-0 flex-1 space-y-1.5">
               <div class="flex items-center gap-2 flex-wrap">
                 <h3 class="text-[14.5px] font-bold text-[var(--text-primary)] truncate">{{ c.character_name }}</h3>
+                <span v-if="isNsfwCard(c)" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--danger-soft)] border border-[var(--danger)]/40 text-[var(--danger)] font-bold">
+                  {{ t('cardNsfwBadge') }}
+                </span>
                 <span v-if="c.card_preview?.level || c.level" class="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold">Lv.{{ c.card_preview?.level || c.level }}</span>
                 <span v-if="c.rule_id" class="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] truncate max-w-[140px]">
                   {{ resolveRuleTitleById(c.rule_id, rules, locale) }}
@@ -616,204 +428,51 @@ onMounted(loadAll)
       </div>
     </template>
 
-    <!-- TAB 2: Current Save Characters + Sheet Proposals + NPCs -->
-    <template v-else-if="activeTab === 'current'">
-      <div class="space-y-4">
-        <section v-if="proposals.length" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 space-y-2.5">
-          <h3 class="text-xs font-bold text-[var(--accent-strong)]">{{ t('sheetProposalsTitle') }} ({{ proposals.length }})</h3>
-          <div v-for="pr in proposals" :key="String(pr.id || pr.proposal_id)" class="rounded-lg bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-3 text-xs">
-            <div class="min-w-0">
-              <strong class="block text-[var(--text-primary)]">{{ pr.character_name || pr.summary || pr.id }}</strong>
-              <span class="text-[var(--text-muted)]">{{ pr.reason || pr.description || '' }}</span>
-            </div>
-            <div class="flex gap-1.5 shrink-0">
-              <DfButton size="xs" variant="primary" @click="resolveProposal(String(pr.id || pr.proposal_id), true)"><Check class="h-3 w-3" /><span>{{ t('approve') }}</span></DfButton>
-              <DfButton size="xs" variant="danger" @click="resolveProposal(String(pr.id || pr.proposal_id), false)"><X class="h-3 w-3" /><span>{{ t('reject') }}</span></DfButton>
-            </div>
-          </div>
-        </section>
-
-        <p v-if="!currentPlayers.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-14 text-center text-xs text-[var(--text-muted)]">
-          {{ t('noCharacters') }}
-        </p>
-        <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          <article v-for="p in currentPlayers" :key="p.user_id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <strong class="text-[15px] font-bold text-[var(--text-primary)]">{{ p.character_name }}</strong>
-              <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)]">Lv.{{ p.character_sheet?.level || 1 }}</span>
-            </div>
-            <p class="text-xs text-[var(--text-muted)]">
-              {{ [p.character_sheet?.race, p.character_sheet?.class].filter(Boolean).join(' · ') }}
-              <span v-if="p.character_sheet?.max_hp"> · HP {{ p.character_sheet.hp }}/{{ p.character_sheet.max_hp }}</span>
-            </p>
-            <p v-if="p.character_sheet?.background" class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ p.character_sheet.background }}</p>
-          </article>
-        </div>
-
-        <section v-if="currentNpcs.length" class="space-y-2.5 pt-2">
-          <h3 class="text-xs font-semibold text-[var(--text-secondary)]">NPC ({{ currentNpcs.length }})</h3>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <article v-for="(npc, i) in currentNpcs" :key="String(npc.id || i)" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-1">
-              <strong class="block text-xs font-bold text-[var(--text-primary)]">{{ npc.character_name || npc.name }}</strong>
-              <p class="text-[11.5px] text-[var(--text-muted)] line-clamp-3">{{ npc.description || npc.background || npc.role }}</p>
-            </article>
-          </div>
-        </section>
-      </div>
-    </template>
+    <!-- TAB 2: Interactive Current Game Roster -->
+    <CurrentGameRosterTab
+      v-else-if="activeTab === 'current'"
+      :game-key="gameKey"
+      :players="currentPlayers"
+      :npcs="currentNpcs"
+      :proposals="proposals"
+      @refresh="loadAll"
+    />
 
     <!-- TAB 3: Local Card Vault & Player Passport -->
     <LocalCardVaultPanel v-else />
 
-    <!-- 4-Step Character Creation / Edit Modal -->
-    <DfModal :open="Boolean(editing)" :title="editing && cardId(editing) ? t('editCharacterCard') : t('newCharacterCard')" width="max-w-xl" @close="editing = null">
-      <div v-if="editing" class="space-y-4">
-        <!-- Authoritative Card Profile Summary & Advancement -->
-        <div v-if="editingIsAuthoritative && editingAuthoritativeSummary" class="rounded-xl border border-[var(--accent-border)]/50 bg-[var(--accent-soft)]/30 p-3.5 space-y-2.5 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <strong class="text-[var(--accent-strong)]">Lv.{{ editingAuthoritativeSummary.level }}</strong>
-              <span v-if="editingAuthoritativeSummary.maxHp" class="font-mono text-[var(--text-primary)]">HP {{ editingAuthoritativeSummary.hp ?? editingAuthoritativeSummary.maxHp }}/{{ editingAuthoritativeSummary.maxHp }}</span>
-              <span v-if="editingAuthoritativeSummary.ac !== undefined" class="font-mono text-[var(--text-secondary)]">AC {{ editingAuthoritativeSummary.ac }}</span>
-            </div>
-            <div class="flex gap-1.5">
-              <DfButton size="xs" variant="outline" :loading="cardAdvBusy" @click="previewCardAdvancement">{{ t('levelUpPreview') }}</DfButton>
-              <DfButton v-if="cardAdvPreview" size="xs" variant="primary" :loading="cardAdvBusy" @click="applyCardAdvancement">{{ t('applyLevelUp') }}</DfButton>
-            </div>
-          </div>
-          <div v-if="editingAuthoritativeSummary.attrs.length" class="flex flex-wrap gap-1.5">
-            <span v-for="a in editingAuthoritativeSummary.attrs" :key="a.key" class="px-2 py-0.5 rounded bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono text-[11px]">
-              {{ a.key }} <strong class="text-[var(--accent-strong)]">{{ a.val }}</strong>
-            </span>
-          </div>
-        </div>
-
-        <div v-if="!editingIsAuthoritative" class="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 text-[11px]">
-          <button v-for="n in ([1, 2, 3, 4] as const)" :key="n" type="button" class="h-7 rounded-lg font-medium cursor-pointer" :class="editStep === n ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="editStep = n">
-            {{ n === 1 ? t('character') : n === 2 ? t('cardStatsLabel') : n === 3 ? t('skills') : t('inventory') }}
-          </button>
-        </div>
-
-        <!-- Step 1: Identity & Portrait -->
-        <template v-if="editStep === 1">
-          <div class="flex items-center gap-3">
-            <div class="h-14 w-14 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] overflow-hidden grid place-items-center shrink-0">
-              <img v-if="editingPortrait?.url" :src="editingPortrait.url" :alt="editing.character_name" class="h-full w-full object-cover" />
-              <User v-else class="h-6 w-6 text-[var(--text-muted)]" />
-            </div>
-            <DfButton size="xs" variant="outline" @click="portraitPickerOpen = true">
-              <ImagePlus class="h-3.5 w-3.5" /><span>{{ t('portraitPicker') }}</span>
-            </DfButton>
-          </div>
-          <div class="space-y-1">
-            <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('characterName') }}</label>
-            <DfInput v-model="editing.character_name" />
-          </div>
-          <div v-if="!cardId(editing)" class="space-y-1">
-            <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('ruleSystem') }}</label>
-            <select v-model="editing.rule_id" class="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-[13px] text-[var(--text-primary)]">
-              <option v-for="r in rules" :key="r.rule_id" :value="r.rule_id">{{ resolveRuleTitle(r as unknown as Record<string, unknown>, locale, r.rule_id) }}</option>
-            </select>
-          </div>
-          <div v-if="!cardId(editing) && builderDiscovery.quickPresets.length" class="space-y-1.5 rounded-xl border border-[var(--accent-border)]/40 bg-[var(--accent-soft)]/35 p-3">
-            <label class="text-[11px] font-semibold text-[var(--accent-strong)]">{{ t('chooseTemplate') }}</label>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button
-                v-for="preset in builderDiscovery.quickPresets"
-                :key="preset.id"
-                type="button"
-                class="rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer"
-                :class="selectedPresetId === preset.id
-                  ? 'border-[var(--accent-border)] bg-[var(--bg-surface-1)] text-[var(--text-primary)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 text-[var(--text-secondary)] hover:border-[var(--accent-border)]/60'"
-                @click="selectedPresetId = preset.id"
-              >
-                <div class="text-xs font-semibold truncate">{{ preset.name }}</div>
-                <div v-if="preset.summary" class="text-[10.5px] text-[var(--text-muted)] line-clamp-1 mt-0.5">{{ preset.summary }}</div>
-              </button>
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('originIdentity') }}</label><DfInput v-model="editing.race" /></div>
-            <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('classRole') }}</label><DfInput v-model="editing.class" /></div>
-          </div>
-          <div class="space-y-1">
-            <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('background') }}</label>
-            <textarea v-model="editing.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[13px] text-[var(--text-primary)] outline-none" />
-          </div>
-        </template>
-
-        <!-- Step 2: Attributes + Roller -->
-        <template v-else-if="editStep === 2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('builderRollAbilities') }}</span>
-            <div class="flex gap-1.5">
-              <DfButton size="xs" variant="outline" @click="customAttrs.push({ key: `STAT_${customAttrs.length + 1}`, value: 10 })"><Plus class="h-3 w-3" /></DfButton>
-              <DfButton size="xs" variant="accent-soft" :loading="rollingAbilities" @click="rollAbilitiesForRule"><Dices class="h-3.5 w-3.5" /><span>{{ t('rollAction') }}</span></DfButton>
-            </div>
-          </div>
-          <div v-if="rolledScores.length" class="flex flex-wrap gap-1.5">
-            <span v-for="(v, i) in rolledScores" :key="i" class="px-2 py-0.5 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-border)] text-xs font-mono font-bold text-[var(--accent-strong)]">{{ v }}</span>
-          </div>
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            <div v-for="(row, i) in customAttrs" :key="i" class="space-y-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2">
-              <input v-model="row.key" class="w-full bg-transparent text-[10.5px] font-semibold uppercase text-[var(--text-muted)] outline-none" />
-              <input v-model.number="row.value" type="number" class="h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs font-mono text-[var(--text-primary)] outline-none" />
-            </div>
-          </div>
-        </template>
-
-        <!-- Step 3: Skills & Currency -->
-        <template v-else-if="editStep === 3">
-          <div class="flex items-center justify-between">
-            <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('skills') }}</label>
-            <DfButton size="xs" variant="outline" @click="customSkills.push({ name: '', value: 0 })"><Plus class="h-3 w-3" /></DfButton>
-          </div>
-          <div class="space-y-2 max-h-48 overflow-y-auto">
-            <div v-for="(sk, i) in customSkills" :key="i" class="flex items-center gap-2">
-              <DfInput v-model="sk.name" :placeholder="t('cardSkillPlaceholder')" class="flex-1" />
-              <input v-model.number="sk.value" type="number" class="h-9 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
-              <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="customSkills.splice(i, 1)"><Trash2 class="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-          <div class="space-y-1 pt-2 border-t border-[var(--border-subtle)]">
-            <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('cardCurrencyLabel') }}</label>
-            <input v-model.number="customGold" type="number" class="h-9 w-40 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-xs font-mono" />
-          </div>
-        </template>
-
-        <!-- Step 4: Equipment & Inventory -->
-        <template v-else>
-          <div class="space-y-1">
-            <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('cardEquipmentLabel') }}</label>
-            <DfInput v-model="customEquipment" :placeholder="t('cardEquipmentPlaceholder')" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('inventory') }}</label>
-            <textarea v-model="customInventory" rows="3" :placeholder="t('cardInventoryPlaceholder')" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-xs text-[var(--text-primary)] outline-none" />
-          </div>
-        </template>
-      </div>
-      <template #footer>
-        <DfButton variant="ghost" @click="editing = null">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="saving" @click="saveCard">{{ t('saveAction') }}</DfButton>
-      </template>
-    </DfModal>
+    <!-- Character Card Editor Modal (Schema Budget, Structured Equipment, Voice/Roleplay, GenericBuilder) -->
+    <CharacterCardEditorModal
+      :card="editing"
+      :rules="rules"
+      @close="editing = null"
+      @saved="loadAll"
+    />
 
     <PortraitPickerModal
       :open="portraitPickerOpen"
-      :character-name="quickPortraitCard?.character_name || editing?.character_name"
+      :character-name="quickPortraitCard?.character_name"
       @close="portraitPickerOpen = false; quickPortraitCard = null"
-      @select="onPortraitSelected"
+      @select="onQuickPortraitSelected"
     />
 
-    <!-- SillyTavern / Card Import Modal -->
+    <!-- SillyTavern / Card Import Modal with NPC Target World Picker -->
     <DfModal :open="importModalOpen" :title="t('import')" width="max-w-md" @close="importModalOpen = false">
       <div class="space-y-3 text-xs">
         <input type="file" accept=".json,.png,application/json,image/png" class="w-full text-xs" @change="importFile = ($event.target as HTMLInputElement).files?.[0] || null" />
         <div class="flex gap-2">
           <button type="button" class="flex-1 h-8 rounded-lg border cursor-pointer" :class="importTarget === 'shared' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="importTarget = 'shared'">{{ t('sharedCharacterLibrary') }}</button>
           <button type="button" class="flex-1 h-8 rounded-lg border cursor-pointer" :class="importTarget === 'npc' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="importTarget = 'npc'">NPC</button>
+        </div>
+        <div v-if="importTarget === 'npc'" class="space-y-1">
+          <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('tavernImportTargetWorld') }}</label>
+          <DfSelect v-model="importWorldId" size="sm">
+            <option value="">{{ t('tavernImportPickWorld') }}</option>
+            <option v-for="w in importWorlds" :key="String(w.id || w.world_id)" :value="String(w.id || w.world_id)">
+              {{ w.name || w.world_name || w.id }}
+            </option>
+          </DfSelect>
+          <p v-if="!importWorlds.length" class="text-[11px] text-[var(--text-muted)]">{{ t('tavernImportNoWorlds') }}</p>
         </div>
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input v-model="importEmbeddedLore" type="checkbox" class="accent-[var(--accent)]" />
@@ -822,7 +481,7 @@ onMounted(loadAll)
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="importModalOpen = false">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="importing" :disabled="!importFile" @click="submitImportModal">{{ t('import') }}</DfButton>
+        <DfButton variant="primary" :loading="importing" :disabled="!importFile || (importTarget === 'npc' && !importWorldId)" @click="submitImportModal">{{ t('import') }}</DfButton>
       </template>
     </DfModal>
 

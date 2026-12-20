@@ -183,7 +183,7 @@ watch(() => props.open, (isOpen) => {
               :class="presetStyle === 'anime' ? 'bg-[var(--bg-surface-1)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'"
               @click="presetStyle = 'anime'"
             >
-              Anime
+              {{ t('portraitStyleAnime') }}
             </button>
             <button
               type="button"
@@ -191,7 +191,7 @@ watch(() => props.open, (isOpen) => {
               :class="presetStyle === 'realistic' ? 'bg-[var(--bg-surface-1)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'"
               @click="presetStyle = 'realistic'"
             >
-              Realistic
+              {{ t('portraitStyleRealistic') }}
             </button>
           </div>
         </div>

@@ -77,12 +77,38 @@ const BUILTIN_SCENE_URLS: Record<string, string> = {
 const DB_NAME = 'diceframe-local-appearance-v1'
 const STORE_NAME = 'backgrounds'
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+const PLUGIN_THEME_KEY = 'diceframe_plugin_theme'
+const SAFE_TOKEN_NAME_RE = /^--[a-zA-Z0-9_-]+$/
+const UNSAFE_TOKEN_VALUE_RE = /url\(|image-set\(|@import|expression\(|javascript:|\\/i
+
+export interface PluginThemeEntry {
+  id: string
+  name?: string
+  title?: string
+  description?: string
+  plugin_id?: string
+  schema_version?: number
+  tokens?: {
+    base?: Record<string, string>
+    dark?: Record<string, string>
+    light?: Record<string, string>
+  }
+  css?: string
+  stylesheets?: string[]
+  [key: string]: unknown
+}
 
 const mode = ref<ThemeMode>('dark')
 const skin = ref<SkinId>('midnight')
 const iconStyle = ref<IconStyle>('etched')
 const ornaments = ref(true)
 const effects = ref<VisualEffects>('full')
+const pluginThemeId = ref('')
+const pluginThemes = ref<PluginThemeEntry[]>([])
+const pluginThemeError = ref('')
+const appliedPluginVars = new Set<string>()
+let appliedPluginStyleNodes: HTMLStyleElement[] = []
+let pluginStyleGeneration = 0
 const previews = reactive<Record<BackgroundSlot, string>>({ ...DEFAULT_URLS })
 const customFlags = reactive<Record<BackgroundSlot, boolean>>(
   Object.fromEntries(BACKGROUND_OPTIONS.map(o => [o.id, false])) as Record<BackgroundSlot, boolean>,
@@ -101,12 +127,108 @@ function applyDomTheme() {
   root.dataset.effects = effects.value
 }
 
+function clearPluginTokenVars() {
+  if (typeof document === 'undefined') return
+  const style = document.documentElement.style
+  for (const key of appliedPluginVars) style.removeProperty(key)
+  appliedPluginVars.clear()
+}
+
+export function clearPluginThemeStyles() {
+  pluginStyleGeneration += 1
+  for (const node of appliedPluginStyleNodes) node.remove()
+  appliedPluginStyleNodes = []
+  clearPluginTokenVars()
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('style[data-df-plugin-theme]').forEach(el => el.remove())
+    delete document.documentElement.dataset.pluginTheme
+  }
+}
+
+export async function applyPluginThemeEntry(theme: PluginThemeEntry | undefined) {
+  pluginThemeError.value = ''
+  clearPluginThemeStyles()
+  if (!theme || typeof document === 'undefined') return
+  const generation = ++pluginStyleGeneration
+  const rootStyle = document.documentElement.style
+  if (theme.tokens) {
+    const merged = {
+      ...(theme.tokens.base || {}),
+      ...(mode.value === 'dark' ? theme.tokens.dark || {} : theme.tokens.light || {}),
+    }
+    for (const [key, value] of Object.entries(merged)) {
+      if (typeof value !== 'string') continue
+      if (!SAFE_TOKEN_NAME_RE.test(key) || UNSAFE_TOKEN_VALUE_RE.test(value)) continue
+      rootStyle.setProperty(key, value)
+      appliedPluginVars.add(key)
+    }
+  }
+  const styleNodes: HTMLStyleElement[] = []
+  try {
+    if (typeof theme.css === 'string' && theme.css.trim()) {
+      const style = document.createElement('style')
+      style.dataset.dfPluginTheme = theme.id
+      style.textContent = theme.css
+      styleNodes.push(style)
+    }
+    const sheets = Array.isArray(theme.stylesheets) ? theme.stylesheets : []
+    for (const href of sheets) {
+      if (typeof href !== 'string' || !href.startsWith('/api/plugins/assets/')) continue
+      const res = await fetch(href)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const css = await res.text()
+      if (generation !== pluginStyleGeneration) return
+      const style = document.createElement('style')
+      style.dataset.dfPluginTheme = theme.id
+      style.textContent = css
+      styleNodes.push(style)
+    }
+    if (generation !== pluginStyleGeneration) return
+    for (const node of styleNodes) document.head.appendChild(node)
+    appliedPluginStyleNodes = styleNodes
+    document.documentElement.dataset.pluginTheme = theme.id
+  } catch {
+    if (generation === pluginStyleGeneration) {
+      clearPluginThemeStyles()
+      pluginThemeError.value = 'pluginThemeLoadFailed'
+    }
+  }
+}
+
+export function setPluginThemesCatalog(themes: PluginThemeEntry[]) {
+  pluginThemes.value = themes
+  if (!pluginThemeId.value) return
+  const selected = themes.find(t => t.id === pluginThemeId.value)
+  if (selected) void applyPluginThemeEntry(selected)
+  else clearPluginTheme()
+}
+
+export function applyPluginTheme(id: string | null) {
+  const next = String(id || '').trim()
+  pluginThemeId.value = next
+  try {
+    if (next) localStorage.setItem(PLUGIN_THEME_KEY, next)
+    else localStorage.removeItem(PLUGIN_THEME_KEY)
+  } catch { /* ignore */ }
+  const selected = pluginThemes.value.find(t => t.id === next)
+  void applyPluginThemeEntry(selected)
+}
+
+export function clearPluginTheme() {
+  pluginThemeId.value = ''
+  pluginThemeError.value = ''
+  try { localStorage.removeItem(PLUGIN_THEME_KEY) } catch { /* ignore */ }
+  clearPluginThemeStyles()
+}
+
 export function initTheme() {
   try {
     const savedMode = localStorage.getItem('diceframe_theme_mode') || localStorage.getItem('trpg_theme')
     if (savedMode === 'light' || savedMode === 'dark') mode.value = savedMode
     const savedSkin = localStorage.getItem('diceframe_theme_skin')
     if (savedSkin && BUILTIN_SKINS.some(s => s.id === savedSkin)) skin.value = savedSkin as SkinId
+    const savedPluginTheme = localStorage.getItem(PLUGIN_THEME_KEY)
+    if (savedPluginTheme) pluginThemeId.value = savedPluginTheme
     const savedIcons = localStorage.getItem('diceframe_icon_style')
     if (savedIcons === 'etched' || savedIcons === 'painterly') iconStyle.value = savedIcons
     const savedOrnaments = localStorage.getItem('diceframe_ornaments')
@@ -153,6 +275,10 @@ export function setThemeMode(next: ThemeMode) {
   } else {
     applyDomTheme()
   }
+  if (pluginThemeId.value) {
+    const selected = pluginThemes.value.find(t => t.id === pluginThemeId.value)
+    if (selected) void applyPluginThemeEntry(selected)
+  }
 }
 
 export function toggleThemeMode() {
@@ -164,6 +290,7 @@ export function setSkin(next: SkinId) {
   try {
     localStorage.setItem('diceframe_theme_skin', next)
   } catch { /* ignore */ }
+  clearPluginTheme()
   applyDomTheme()
 }
 
@@ -270,6 +397,9 @@ export function useThemeState() {
     iconStyle,
     ornaments,
     effects,
+    pluginThemeId,
+    pluginThemes,
+    pluginThemeError,
     previews,
     customFlags,
     skins: BUILTIN_SKINS,
@@ -280,6 +410,9 @@ export function useThemeState() {
     setIconStyle,
     setOrnaments,
     setEffects,
+    setPluginThemesCatalog,
+    applyPluginTheme,
+    clearPluginTheme,
     setBackgroundImage,
     resetBackgroundImage,
     resetAllBackgroundImages,

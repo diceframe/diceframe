@@ -250,15 +250,35 @@ export const gamesApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  deleteCharacter: (gameKey: string, userId: string) =>
+    api<{ ok?: boolean; error?: string; error_code?: string }>(
+      `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    ),
+  proposeSheetChange: (gameKey: string, userId: string, changes: Record<string, unknown>, reason = '') =>
+    api<{ ok?: boolean; proposal?: Record<string, unknown>; error?: string }>(
+      `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/sheet-proposals`,
+      { method: 'POST', body: JSON.stringify({ changes, reason }) },
+    ),
+  updateNpcPortrait: (gameKey: string, npcId: string, portrait: unknown) =>
+    api<{ ok?: boolean; error?: string }>(
+      `/games/${encodeURIComponent(gameKey)}/npc/${encodeURIComponent(npcId)}/portrait`,
+      { method: 'PUT', body: JSON.stringify({ portrait }) },
+    ),
+  updateNpcVoice: (gameKey: string, npcId: string, voiceProfile: string | null) =>
+    api<{ ok?: boolean; error?: string }>(
+      `/games/${encodeURIComponent(gameKey)}/npc/${encodeURIComponent(npcId)}/voice`,
+      { method: 'PUT', body: JSON.stringify({ voice_profile: voiceProfile || null }) },
+    ),
   advancementPreview: (gameKey: string, userId: string, choices: Record<string, unknown> = {}) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/advancement/preview`, {
       method: 'POST',
       body: JSON.stringify({ choices }),
     }),
-  advancementApply: (gameKey: string, userId: string, choices: Record<string, unknown> = {}) =>
+  advancementApply: (gameKey: string, userId: string, payload: Record<string, unknown> = {}) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/advancement/apply`, {
       method: 'POST',
-      body: JSON.stringify({ choices }),
+      body: JSON.stringify(payload),
     }),
   sheetProposals: (gameKey: string) =>
     api<{ proposals?: Array<Record<string, unknown>> }>(`/games/${encodeURIComponent(gameKey)}/sheet-proposals`),

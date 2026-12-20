@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, CheckCircle2, Eye, FileCode2, Hammer, Package, Play, RefreshCw, RotateCcw, Upload, Wrench } from 'lucide-vue-next'
+import { ArrowLeft, CheckCircle2, Eye, FileCode2, FilePlus2, Hammer, Package, Play, RefreshCw, RotateCcw, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfCard from '@/components/ui/DfCard.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import SubmissionWizard from './SubmissionWizard.vue'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { downloadResponse } from '@/lib/browser'
@@ -23,6 +26,21 @@ const editorContent = ref('')
 const loading = ref(false)
 const runningAction = ref('')
 const lastResult = ref<Record<string, unknown> | null>(null)
+const newFilePath = ref('')
+const createFileOpen = ref(false)
+const submissionOpen = ref(false)
+
+const manifestMeta = computed(() => {
+  const mf = projectFiles.value.find(f => f.path === 'plugin.json')
+  try {
+    const parsed = mf ? (JSON.parse(mf.content) as Record<string, unknown>) : {}
+    const id = String(parsed.id || projectId.value || 'my-pack')
+    const version = String(parsed.version || '0.1.0')
+    return { id, version, fileName: `${id}-${version}.dfplugin` }
+  } catch {
+    return { id: projectId.value || 'my-pack', version: '0.1.0', fileName: `${projectId.value || 'my-pack'}-0.1.0.dfplugin` }
+  }
+})
 
 const projectFiles = computed<Array<{ path: string; content: string }>>(() => {
   const p = project.value
@@ -95,6 +113,53 @@ async function saveCurrentFile() {
   }
 }
 
+async function createNewFile() {
+  const path = newFilePath.value.trim().replace(/^\/+/, '')
+  if (!projectId.value || !path || runningAction.value) return
+  if (path.includes('..')) {
+    toast.error(t('requestFailed'))
+    return
+  }
+  runningAction.value = 'save'
+  try {
+    const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
+    const initial = path.endsWith('.json') ? '{}\n' : ''
+    await catalogApi.saveCreatorProject(projectId.value, {
+      ...(rev !== undefined ? { expected_revision: rev } : {}),
+      files: { [path]: initial },
+    })
+    newFilePath.value = ''
+    createFileOpen.value = false
+    selectedFileKey.value = path
+    toast.success(t('settingsSaved'))
+    await load(true)
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    runningAction.value = ''
+  }
+}
+
+async function deleteProjectFile(path: string) {
+  if (!projectId.value || !path || path === 'plugin.json' || runningAction.value) return
+  const ok = await toast.confirm({ title: t('delete'), content: path, danger: true })
+  if (!ok) return
+  runningAction.value = 'save'
+  try {
+    const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
+    await catalogApi.saveCreatorProject(projectId.value, {
+      ...(rev !== undefined ? { expected_revision: rev } : {}),
+      remove: [path],
+    })
+    toast.success(t('deleted'))
+    await load(selectedFileKey.value !== path)
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    runningAction.value = ''
+  }
+}
+
 async function runAction(action: 'compile' | 'validate' | 'preview' | 'build' | 'install' | 'playtest' | 'undo' | 'submission') {
   if (!projectId.value || runningAction.value) return
   runningAction.value = action
@@ -102,12 +167,16 @@ async function runAction(action: 'compile' | 'validate' | 'preview' | 'build' | 
     const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
     if (action === 'build') {
       const resp = await catalogApi.buildCreatorProject(projectId.value, rev)
-      await downloadResponse(resp, `${projectId.value}.dfplugin`)
+      await downloadResponse(resp, manifestMeta.value.fileName)
       toast.success(t('buildProject'))
       return
     }
     const res = await catalogApi.creatorAction(projectId.value, action, rev !== undefined ? { expected_revision: rev } : {})
     lastResult.value = { action, ...res }
+    if (action === 'submission') {
+      submissionOpen.value = true
+      return
+    }
     if (action === 'playtest' && res.game_key) {
       toast.success(t('playtestProject'))
       void router.push({ name: 'play', query: { game: res.game_key } })
@@ -155,23 +224,41 @@ onMounted(() => void load(false))
     <!-- 3-Pane IDE: File Tree / Editor / Output Console -->
     <div class="grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1.4fr)_minmax(260px,1fr)] gap-4 items-start">
       <DfCard>
-        <h3 class="text-xs font-semibold text-[var(--text-secondary)] mb-2.5">{{ t('creatorFilesTitle') }}</h3>
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <h3 class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('creatorFilesTitle') }}</h3>
+          <DfButton size="xs" variant="outline" :disabled="Boolean(runningAction)" @click="createFileOpen = true">
+            <FilePlus2 class="h-3.5 w-3.5" />
+          </DfButton>
+        </div>
         <div v-if="!projectFiles.length" class="py-8 text-center text-xs text-[var(--text-muted)]">
           <Hammer class="h-6 w-6 mx-auto mb-2 text-[var(--accent-strong)]" />
           {{ t('noResults') }}
         </div>
         <div v-else class="space-y-1">
-          <button
+          <div
             v-for="f in projectFiles"
             :key="f.path"
-            type="button"
-            class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-left truncate cursor-pointer"
+            class="group flex items-center gap-1 rounded-lg pr-1"
             :class="selectedFileKey === f.path ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'"
-            @click="selectFile(f.path)"
           >
-            <FileCode2 class="h-3.5 w-3.5 shrink-0" />
-            <span class="truncate">{{ f.path }}</span>
-          </button>
+            <button
+              type="button"
+              class="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 text-xs text-left truncate cursor-pointer"
+              @click="selectFile(f.path)"
+            >
+              <FileCode2 class="h-3.5 w-3.5 shrink-0" />
+              <span class="truncate">{{ f.path }}</span>
+            </button>
+            <button
+              v-if="f.path !== 'plugin.json'"
+              type="button"
+              class="h-6 w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shrink-0"
+              :title="t('delete')"
+              @click.stop="deleteProjectFile(f.path)"
+            >
+              <Trash2 class="h-3 w-3" />
+            </button>
+          </div>
         </div>
       </DfCard>
 
@@ -193,5 +280,31 @@ onMounted(() => void load(false))
         <pre v-else class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-3.5 text-[11.5px] font-mono text-[var(--text-secondary)] overflow-auto max-h-[420px]">{{ JSON.stringify(lastResult, null, 2) }}</pre>
       </DfCard>
     </div>
+
+    <!-- Create File Modal -->
+    <DfModal :open="createFileOpen" :title="t('creatorAddFileTitle')" width="max-w-md" @close="createFileOpen = false">
+      <div class="space-y-2 text-xs">
+        <label class="text-[var(--text-secondary)] font-medium">{{ t('creatorFilePathLabel') }}</label>
+        <DfInput v-model="newFilePath" placeholder="manuscript/02-chapter.md" @keydown.enter.prevent="createNewFile" />
+      </div>
+      <template #footer>
+        <DfButton variant="ghost" @click="createFileOpen = false">{{ t('cancel') }}</DfButton>
+        <DfButton variant="primary" :loading="runningAction === 'save'" :disabled="!newFilePath.trim()" @click="createNewFile">
+          {{ t('create') }}
+        </DfButton>
+      </template>
+    </DfModal>
+
+    <!-- Submission Wizard Modal -->
+    <DfModal :open="submissionOpen" :title="t('creatorSubmissionBtn')" width="max-w-xl" @close="submissionOpen = false">
+      <SubmissionWizard
+        :plugin-id="manifestMeta.id"
+        :version="manifestMeta.version"
+        :file-name="manifestMeta.fileName"
+      />
+      <template #footer>
+        <DfButton variant="primary" @click="submissionOpen = false">{{ t('close') }}</DfButton>
+      </template>
+    </DfModal>
   </DfPageShell>
 </template>

@@ -31,14 +31,20 @@ export const pluginsApi = {
   installLocal: (form: FormData) =>
     api<{ ok?: boolean; error?: string }>('/plugins/install', { method: 'POST', body: form }),
   hubDetail: (id: string) => api<Record<string, unknown>>(`/hub/plugins/${encodeURIComponent(id)}`),
-  hubReadme: (id: string) => api<{ readme?: string; content?: string }>(`/hub/plugins/${encodeURIComponent(id)}/readme`),
+  hubReadme: (id: string) => api<{ ok?: boolean; readme?: string; content?: string }>(`/hub/plugins/${encodeURIComponent(id)}/readme`),
+  hubRatings: (id: string) => api<Record<string, unknown>>(`/hub/plugins/${encodeURIComponent(id)}/ratings`),
   ratePlugin: (id: string, stars: number, tags: string[] = []) =>
-    api<{ ok?: boolean }>(`/hub/plugins/${encodeURIComponent(id)}/rating`, { method: 'PUT', body: JSON.stringify({ stars, tags }) }),
-  likePlugin: (id: string) =>
-    api<{ ok?: boolean; liked?: boolean }>(`/hub/plugins/${encodeURIComponent(id)}/like`, { method: 'PUT', body: '{}' }),
+    api<{ ok?: boolean; rating?: Record<string, unknown>; summary?: Record<string, unknown> }>(`/hub/plugins/${encodeURIComponent(id)}/rating`, { method: 'PUT', body: JSON.stringify({ stars, tags }) }),
+  deletePluginRating: (id: string) =>
+    api<{ ok?: boolean }>(`/hub/plugins/${encodeURIComponent(id)}/rating`, { method: 'DELETE' }),
+  likePlugin: (id: string, liked = true) =>
+    api<{ ok?: boolean; liked?: boolean; likes_count?: number }>(`/hub/plugins/${encodeURIComponent(id)}/like`, { method: liked ? 'PUT' : 'DELETE', body: liked ? '{}' : undefined }),
   themes: () => api<{ themes?: Array<Record<string, unknown>> }>('/plugins/themes'),
-  uninstall: (id: string) =>
-    api<{ ok?: boolean }>(`/plugins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  uninstall: (id: string, deleteData = false) =>
+    api<{ ok?: boolean; error?: string }>(`/plugins/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ delete_data: deleteData }),
+    }),
   rescan: () => api<{ ok?: boolean }>('/plugins/rescan', { method: 'POST', body: '{}' }),
   mirrors: () => api<{ mirrors: MirrorSource[] }>('/plugins/mirrors'),
   addMirror: (payload: { id?: string; name: string; raw_prefix?: string; clone_prefix?: string; url?: string; priority?: number; enabled?: boolean }) =>
@@ -47,5 +53,13 @@ export const pluginsApi = {
     api<{ ok?: boolean; mirrors?: MirrorSource[] }>(`/plugins/mirrors/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   removeMirror: (id: string) =>
     api<{ ok?: boolean }>(`/plugins/mirrors/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  testMirrors: () => api<{ results?: Record<string, unknown> }>('/plugins/mirrors/test', { method: 'POST', body: '{}' }),
+  testMirrors: (mirrorId = '') =>
+    api<{
+      ok?: boolean
+      error?: string
+      results?: Array<{ mirror_id: string; ok: boolean; elapsed_ms?: number; status?: number; error?: string }>
+    }>('/plugins/mirrors/test', {
+      method: 'POST',
+      body: JSON.stringify(mirrorId ? { mirror_id: mirrorId } : {}),
+    }),
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Copy, Download, Eye, Globe, Heart, Lock, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
+import { Copy, Download, Eye, Globe, Heart, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -9,6 +9,8 @@ import DfSwitch from '@/components/ui/DfSwitch.vue'
 import DfQrCode from '@/components/common/DfQrCode.vue'
 import AppUpdateCard from './AppUpdateCard.vue'
 import HonorsPane from './HonorsPane.vue'
+import HubPrivacyCard from './HubPrivacyCard.vue'
+import SecurityTlsCard from './SecurityTlsCard.vue'
 import UiBundleCard from './UiBundleCard.vue'
 import { configApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -30,7 +32,7 @@ const toast = useToastStore()
 const proxyUrlDraft = ref('')
 const proxyTestResult = ref<{ ok: boolean; text: string } | null>(null)
 const mirrors = ref<MirrorSource[]>([])
-const mirrorTestResults = ref<Record<string, unknown>>({})
+const mirrorTestResults = ref<Record<string, { ok: boolean; text: string }>>({})
 const newMirrorName = ref('')
 const newMirrorRaw = ref('')
 const newMirrorClone = ref('')
@@ -40,15 +42,12 @@ const busy = ref(false)
 const botToken = ref('')
 const tunnelInfo = ref<Record<string, unknown> | null>(null)
 
-// Security, Pairing, Transport TLS & Devices
+// Security, Pairing & Devices
 const newPass = ref('')
 const confirmPass = ref('')
 const loginHistory = ref<Array<{ at: string; ip: string; success: boolean }>>([])
 const loginPage = ref(1)
 const devices = ref<Array<Record<string, unknown>>>([])
-const securityTransport = ref<Record<string, unknown> | null>(null)
-const securityPreparedToken = ref('')
-const hubPrefs = ref<Record<string, unknown> | null>(null)
 const pairingCode = ref('')
 const pairingAddresses = ref<Array<{ url: string; label?: string }>>([])
 const pairingSelectedUrl = ref('')
@@ -90,10 +89,9 @@ async function loadSubData() {
     } catch { /* ignore */ }
   } else if (props.section === 'security') {
     try {
-      const [hist, dev, sec, net] = await Promise.allSettled([
+      const [hist, dev, net] = await Promise.allSettled([
         configApi.loginHistory(),
         systemApi.devices(),
-        systemApi.securityStatus(),
         systemApi.networkAddresses(),
       ])
       if (hist.status === 'fulfilled') {
@@ -101,7 +99,6 @@ async function loadSubData() {
         loginPage.value = 1
       }
       if (dev.status === 'fulfilled') devices.value = dev.value.devices || []
-      if (sec.status === 'fulfilled') securityTransport.value = sec.value
       if (net.status === 'fulfilled') {
         pairingAddresses.value = net.value.addresses || []
         if (!pairingSelectedUrl.value && pairingAddresses.value.length) {
@@ -182,8 +179,17 @@ async function testAllMirrors() {
   busy.value = true
   try {
     const res = await pluginsApi.testMirrors()
-    mirrorTestResults.value = res.results || {}
-    toast.success(t('testSucceeded'))
+    const next: Record<string, { ok: boolean; text: string }> = {}
+    for (const item of res.results || []) {
+      const id = String(item.mirror_id || '')
+      if (!id) continue
+      next[id] = item.ok
+        ? { ok: true, text: t('mirrorAvailable', { ms: item.elapsed_ms || 0 }) }
+        : { ok: false, text: t('mirrorFailed', { reason: item.error || item.status || t('requestFailed') }) }
+    }
+    mirrorTestResults.value = next
+    if (res.ok) toast.success(t('mirrorTestDone'))
+    else toast.error(res.error || t('allMirrorTestsFailed'))
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
@@ -290,30 +296,6 @@ async function revokeDevice(id: string, name: string) {
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
-async function runSecurityAction(action: 'prepare' | 'activate' | 'disable' | 'regenerate') {
-  busy.value = true
-  try {
-    if (action === 'regenerate') {
-      securityTransport.value = await systemApi.regenerateSelfSigned()
-    } else if (action === 'prepare') {
-      const res = await systemApi.securityAction('prepare', { mode: 'self_signed' })
-      securityTransport.value = res
-      securityPreparedToken.value = String(res.token || (res.prepared as Record<string, unknown> | undefined)?.token || '')
-    } else if (action === 'activate') {
-      const tok = securityPreparedToken.value || String((securityTransport.value?.prepared as Record<string, unknown> | undefined)?.token || '')
-      securityTransport.value = await systemApi.securityAction('activate', tok ? { token: tok } : {})
-      securityPreparedToken.value = ''
-    } else {
-      securityTransport.value = await systemApi.securityAction('disable')
-    }
-    toast.success(t('settingsSaved'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
-}
-
 async function revokeAllDevices() {
   const ok = await toast.confirm({ title: t('revokeAllDevices'), content: t('revokeAllDevices'), danger: true })
   if (!ok) return
@@ -398,8 +380,12 @@ onUnmounted(clearPairingTimer)
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <strong class="text-xs font-semibold truncate">{{ m.name }}</strong>
-              <span v-if="m.id && mirrorTestResults[m.id]" class="text-[10.5px] font-mono text-[var(--accent-strong)]">
-                {{ typeof mirrorTestResults[m.id] === 'object' ? JSON.stringify(mirrorTestResults[m.id]) : mirrorTestResults[m.id] }}
+              <span
+                v-if="m.id && mirrorTestResults[m.id]"
+                class="px-1.5 py-0.5 rounded text-[10.5px] font-mono"
+                :class="mirrorTestResults[m.id].ok ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--danger-soft)] text-[var(--danger)]'"
+              >
+                {{ mirrorTestResults[m.id].text }}
               </span>
             </div>
             <small class="block text-[11px] font-mono text-[var(--text-muted)] truncate">{{ m.raw_prefix || m.url }}</small>
@@ -498,38 +484,7 @@ onUnmounted(clearPairingTimer)
     </section>
 
     <!-- HTTPS / TLS Transport & Certificates -->
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
-      <header class="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold inline-flex items-center gap-2">
-          <Lock class="h-4 w-4 text-[var(--accent-strong)]" />
-          <span>{{ t('securityTransportTitle') }}</span>
-        </h3>
-        <span
-          class="px-2.5 py-0.5 rounded-full text-xs font-medium"
-          :class="securityTransport?.https_enabled || securityTransport?.active
-            ? 'bg-[var(--success-soft)] text-[var(--success)]'
-            : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
-        >
-          {{ securityTransport?.https_enabled || securityTransport?.active ? t('securityHttpsActive') : t('securityHttpOnly') }}
-        </span>
-      </header>
-      <div class="p-4 space-y-3">
-        <div v-if="securityTransport" class="flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
-          <span class="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)]">
-            {{ t('securityStatusLabel') }}: <strong class="font-mono text-[var(--text-primary)]">{{ securityTransport.mode || securityTransport.state || securityTransport.status || (securityTransport.https_enabled ? 'https' : 'http') }}</strong>
-          </span>
-          <span v-if="securityTransport.https_url || securityTransport.url" class="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] font-mono text-[var(--accent-strong)]">
-            {{ securityTransport.https_url || securityTransport.url }}
-          </span>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <DfButton size="xs" variant="outline" :loading="busy" @click="runSecurityAction('prepare')">{{ t('securityPrepare') }}</DfButton>
-          <DfButton size="xs" variant="primary" :loading="busy" @click="runSecurityAction('activate')">{{ t('securityActivate') }}</DfButton>
-          <DfButton size="xs" variant="outline" :loading="busy" @click="runSecurityAction('disable')">{{ t('securityDisable') }}</DfButton>
-          <DfButton size="xs" variant="outline" :loading="busy" @click="runSecurityAction('regenerate')">{{ t('securityRegenerateCert') }}</DfButton>
-        </div>
-      </div>
-    </section>
+    <SecurityTlsCard />
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
       <header class="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -568,25 +523,7 @@ onUnmounted(clearPairingTimer)
       </div>
     </section>
 
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
-      <header class="px-4 py-3 flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold">{{ t('settingsHubPrivacyTitle') }}</h3>
-        <div class="flex gap-1.5">
-          <DfButton size="xs" variant="outline" @click="async () => { hubPrefs = await configApi.hubPreferences().catch(() => null) }">{{ t('refresh') }}</DfButton>
-          <DfButton
-            size="xs"
-            variant="danger"
-            :loading="busy"
-            @click="async () => { busy = true; try { await configApi.resetHubIdentity(); toast.success(t('settingsSaved')); hubPrefs = await configApi.hubPreferences().catch(() => null) } catch (e) { toast.error(errorMessage(e)) } finally { busy = false } }"
-          >
-            {{ t('settingsHubResetIdentity') }}
-          </DfButton>
-        </div>
-      </header>
-      <div v-if="hubPrefs" class="p-4">
-        <pre class="text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-36">{{ JSON.stringify(hubPrefs, null, 2) }}</pre>
-      </div>
-    </section>
+    <HubPrivacyCard />
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
       <header class="px-4 py-3 flex items-center justify-between">

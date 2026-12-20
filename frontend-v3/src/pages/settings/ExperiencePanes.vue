@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Image as ImageIcon, Mic, Moon, Plus, RotateCcw, Square, Sun, Trash2, Upload, Volume2 } from 'lucide-vue-next'
+import { Image as ImageIcon, Mic, Moon, RotateCcw, Square, Sun, Upload, Volume2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import LocalKokoroCard from './LocalKokoroCard.vue'
+import VoiceProfilesCard from './VoiceProfilesCard.vue'
 import { configApi, pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
-import { type BackgroundSlot, useThemeState } from '@/lib/theme'
+import { type BackgroundSlot, type PluginThemeEntry, useThemeState } from '@/lib/theme'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -18,8 +20,8 @@ const props = defineProps<{
 
 const { locale, t, options: localeOptions } = useAppLocale()
 const {
-  mode, skin, iconStyle, ornaments, effects, skins, previews, customFlags, backgroundOptions,
-  setThemeMode, setSkin, setIconStyle, setOrnaments, setEffects, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
+  mode, skin, iconStyle, ornaments, effects, pluginThemeId, pluginThemes, pluginThemeError, skins, previews, customFlags, backgroundOptions,
+  setThemeMode, setSkin, setIconStyle, setOrnaments, setEffects, setPluginThemesCatalog, applyPluginTheme, clearPluginTheme, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
 } = useThemeState()
 const store = useSettingsStore()
 const toast = useToastStore()
@@ -27,13 +29,7 @@ const toast = useToastStore()
 const autoSpeak = ref(false)
 const ttsRate = ref(1.0)
 const voiceChoices = ref<string[]>([])
-const voiceProfiles = ref<Array<Record<string, unknown>>>([])
-const newProfileName = ref('')
-const newProfileVoice = ref('')
-const profileBusy = ref(false)
-const localTtsStatus = ref<Record<string, unknown> | null>(null)
-const localTtsBusy = ref(false)
-const pluginThemes = ref<Array<Record<string, unknown>>>([])
+const activeObjectUrls = new Set<string>()
 try {
   autoSpeak.value = localStorage.getItem('trpg_auto_speak_gm') === '1'
   const savedRate = Number(localStorage.getItem('trpg_tts_rate'))
@@ -69,6 +65,44 @@ function stopAsrRecording() {
   activeStream = null
 }
 
+function revokeAllAudioUrls() {
+  for (const url of activeObjectUrls) URL.revokeObjectURL(url)
+  activeObjectUrls.clear()
+}
+
+async function playAudioBlob(blob: Blob) {
+  const url = URL.createObjectURL(blob)
+  activeObjectUrls.add(url)
+  const audio = new Audio(url)
+  audio.playbackRate = ttsRate.value
+  const cleanup = () => {
+    URL.revokeObjectURL(url)
+    activeObjectUrls.delete(url)
+  }
+  audio.onended = cleanup
+  audio.onerror = cleanup
+  try {
+    await audio.play()
+  } catch (err) {
+    cleanup()
+    throw err
+  }
+}
+
+async function persistVoiceConfigSilently(): Promise<boolean> {
+  try {
+    await store.savePatch({
+      tts_default_voice: store.config.tts_default_voice || '',
+      tts_gm_voice: store.config.tts_gm_voice || '',
+      tts_player_voice: store.config.tts_player_voice || '',
+    })
+    return true
+  } catch (err) {
+    toast.error(errorMessage(err))
+    return false
+  }
+}
+
 function gameDefault(key: string, fallback: unknown) {
   return store.config.game_defaults?.[key] ?? fallback
 }
@@ -96,19 +130,11 @@ async function saveGameDefaults() {
 
 async function previewTtsVoice() {
   testingVoice.value = true
-  let url = ''
   try {
+    if (!(await persistVoiceConfigSilently())) return
     const res = await configApi.ttsPreview(String(store.config.tts_default_voice || ''))
-    const blob = await res.blob()
-    url = URL.createObjectURL(blob)
-    const audio = new Audio(url)
-    audio.playbackRate = ttsRate.value
-    const cleanup = () => { if (url) { URL.revokeObjectURL(url); url = '' } }
-    audio.onended = cleanup
-    audio.onerror = cleanup
-    await audio.play()
+    await playAudioBlob(await res.blob())
   } catch (err) {
-    if (url) URL.revokeObjectURL(url)
     toast.error(errorMessage(err))
   } finally {
     testingVoice.value = false
@@ -122,7 +148,9 @@ async function toggleAsrRecordTest() {
     recordingAsr.value = false
     return
   }
+  testingAsr.value = true
   try {
+    if (!(await persistVoiceConfigSilently())) return
     asrAborted = false
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     activeStream = stream
@@ -136,7 +164,7 @@ async function toggleAsrRecordTest() {
       testingAsr.value = true
       try {
         const blob = new Blob(audioChunks, { type: mediaRecorder?.mimeType || 'audio/webm' })
-        const res = await configApi.asrTest(blob)
+        const res = await configApi.asrTest(blob, locale.value)
         if (res.ok !== false) toast.success(res.text || res.message || t('testSucceeded'))
         else toast.error(res.error || t('testFailed'))
       } catch (err) {
@@ -149,6 +177,8 @@ async function toggleAsrRecordTest() {
     recordingAsr.value = true
   } catch (err) {
     toast.error(errorMessage(err))
+  } finally {
+    testingAsr.value = false
   }
 }
 
@@ -177,47 +207,12 @@ async function onBgPick(slot: BackgroundSlot, e: Event) {
     await setBackgroundImage(slot, file)
     toast.success(t('backgroundUpdated'))
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (err instanceof Error && err.message === 'image-too-large') {
+      toast.error(t('backgroundTooLarge'))
+    } else {
+      toast.error(errorMessage(err))
+    }
   }
-}
-
-async function loadVoiceProfiles() {
-  try { const res = await configApi.ttsProfiles(); voiceProfiles.value = Array.isArray(res.profiles) ? res.profiles : [] } catch { voiceProfiles.value = [] }
-}
-async function addVoiceProfile() {
-  if (!newProfileName.value.trim()) return
-  profileBusy.value = true
-  try {
-    await configApi.createTtsProfile({ name: newProfileName.value.trim(), label: newProfileName.value.trim(), voice: newProfileVoice.value.trim() || String(store.config.tts_default_voice || '') })
-    newProfileName.value = ''; newProfileVoice.value = ''; await loadVoiceProfiles(); toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { profileBusy.value = false }
-}
-async function removeVoiceProfile(id: string) {
-  if (!id) return
-  profileBusy.value = true
-  try { await configApi.deleteTtsProfile(id); await loadVoiceProfiles(); toast.success(t('deleted')) } catch (err) { toast.error(errorMessage(err)) } finally { profileBusy.value = false }
-}
-async function refreshLocalTts() {
-  try { localTtsStatus.value = await configApi.ttsLocalStatus() } catch { localTtsStatus.value = null }
-}
-async function runLocalTtsOp(op: 'runtime' | 'model' | 'uninstall') {
-  if (op === 'uninstall' && !(await toast.confirm({ title: t('delete'), content: t('ttsLocalUninstall'), danger: true }))) return
-  localTtsBusy.value = true
-  try {
-    if (op === 'runtime') await configApi.ttsLocalInstallRuntime()
-    else if (op === 'model') await configApi.ttsLocalInstallModel()
-    else await configApi.ttsLocalUninstallModel()
-    toast.success(t('settingsSaved')); await refreshLocalTts()
-  } catch (err) { toast.error(errorMessage(err)) } finally { localTtsBusy.value = false }
-}
-async function uploadLocalTtsArchive(ev: Event) {
-  const f = (ev.target as HTMLInputElement).files?.[0]
-  if (!f) return
-  localTtsBusy.value = true
-  try {
-    const form = new FormData(); form.append('file', f)
-    await configApi.ttsLocalInstallArchive(form); toast.success(t('importSuccess')); await refreshLocalTts()
-  } catch (err) { toast.error(errorMessage(err)) } finally { localTtsBusy.value = false; (ev.target as HTMLInputElement).value = '' }
 }
 
 async function loadSectionData() {
@@ -225,10 +220,10 @@ async function loadSectionData() {
     if (!voiceChoices.value.length) {
       configApi.ttsVoices().then(res => { voiceChoices.value = (res.voices || []).map(v => String(v.id || v.name || '')).filter(Boolean) }).catch(() => {})
     }
-    void loadVoiceProfiles()
-    void refreshLocalTts()
-  } else if (props.section === 'appearance' && !pluginThemes.value.length) {
-    void pluginsApi.themes().then(r => { pluginThemes.value = r.themes || [] }).catch(() => {})
+  } else if (props.section === 'appearance') {
+    void pluginsApi.themes().then(r => {
+      setPluginThemesCatalog((r.themes || []) as PluginThemeEntry[])
+    }).catch(() => {})
   }
 }
 watch(() => props.section, (next, prev) => {
@@ -236,7 +231,10 @@ watch(() => props.section, (next, prev) => {
   void loadSectionData()
 })
 onMounted(() => void loadSectionData())
-onBeforeUnmount(stopAsrRecording)
+onBeforeUnmount(() => {
+  stopAsrRecording()
+  revokeAllAudioUrls()
+})
 </script>
 
 <template>
@@ -356,7 +354,7 @@ onBeforeUnmount(stopAsrRecording)
             <Volume2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ t('previewVoice') }}</span>
           </DfButton>
-          <DfButton size="sm" :variant="recordingAsr ? 'danger' : 'outline'" :loading="testingVoice" @click="toggleAsrRecordTest">
+          <DfButton size="sm" :variant="recordingAsr ? 'danger' : 'outline'" :loading="testingAsr" @click="toggleAsrRecordTest">
             <Square v-if="recordingAsr" class="h-3.5 w-3.5" />
             <Mic v-else class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ recordingAsr ? t('stopSpeaking') : t('testAsr') }}</span>
@@ -367,78 +365,14 @@ onBeforeUnmount(stopAsrRecording)
     </section>
 
     <!-- Character Voice Profiles -->
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
-      <header class="px-4 py-3 flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('ttsProfilesTitle') }}</h3>
-        <span class="text-xs font-mono text-[var(--text-muted)]">{{ voiceProfiles.length }}</span>
-      </header>
-      <div class="p-4 space-y-2.5">
-        <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
-          <DfInput v-model="newProfileName" :placeholder="t('ttsVoiceNamePlaceholder')" />
-          <input
-            v-model="newProfileVoice"
-            list="df-v3-tts-voices"
-            :placeholder="t('ttsVoiceIdPlaceholder')"
-            class="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-          />
-          <DfButton size="sm" variant="primary" :loading="profileBusy" :disabled="!newProfileName.trim()" @click="addVoiceProfile">
-            <Plus class="h-3.5 w-3.5" />
-            <span>{{ t('ttsAddProfile') }}</span>
-          </DfButton>
-        </div>
-        <p v-if="!voiceProfiles.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
-        <div v-else class="space-y-1.5">
-          <div
-            v-for="(prof, idx) in voiceProfiles"
-            :key="String(prof.id || idx)"
-            class="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs"
-          >
-            <div class="min-w-0">
-              <strong class="block text-[var(--text-primary)] truncate">{{ prof.name || prof.label || prof.id }}</strong>
-              <small class="font-mono text-[11px] text-[var(--text-muted)] truncate">{{ prof.voice || prof.voice_id || prof.provider || '' }}</small>
-            </div>
-            <DfButton v-if="prof.id" size="xs" variant="danger" :loading="profileBusy" @click="removeVoiceProfile(String(prof.id))">
-              <Trash2 class="h-3 w-3" />
-            </DfButton>
-          </div>
-        </div>
-      </div>
-    </section>
+    <VoiceProfilesCard :tts-rate="ttsRate" :on-before-test="persistVoiceConfigSilently" />
 
     <!-- Local Kokoro TTS Engine Lifecycle -->
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('settingsLocalTtsTitle') }}</h3>
-          <p class="text-xs text-[var(--text-muted)] font-mono">
-            {{ localTtsStatus ? JSON.stringify(localTtsStatus.model || localTtsStatus.runtime || localTtsStatus).slice(0, 120) : '—' }}
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-1.5">
-          <DfButton
-            size="xs"
-            variant="outline"
-            :loading="localTtsBusy"
-            @click="async () => { localTtsBusy = true; try { const r = await configApi.ttsTest({}); toast.success(String(r.message || t('testSucceeded'))) } catch (e) { toast.error(errorMessage(e)) } finally { localTtsBusy = false } }"
-          >
-            {{ t('settingsTtsTest') }}
-          </DfButton>
-          <DfButton size="xs" variant="outline" :loading="localTtsBusy" @click="runLocalTtsOp('runtime')">{{ t('settingsLocalTtsRuntime') }}</DfButton>
-          <DfButton size="xs" variant="primary" :loading="localTtsBusy" @click="runLocalTtsOp('model')">{{ t('settingsLocalTtsModel') }}</DfButton>
-          <label class="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface-2)] text-[11.5px] font-medium cursor-pointer hover:border-[var(--accent-border)]">
-            <Upload class="h-3 w-3" />
-            <span>{{ t('settingsLocalTtsArchive') }}</span>
-            <input
-              type="file"
-              accept=".zip,.tar,.gz,.tgz"
-              class="hidden"
-              @change="uploadLocalTtsArchive"
-            >
-          </label>
-          <DfButton size="xs" variant="danger" :loading="localTtsBusy" @click="runLocalTtsOp('uninstall')">{{ t('settingsLocalTtsUninstall') }}</DfButton>
-        </div>
-      </div>
-    </section>
+    <LocalKokoroCard
+      :on-before-test="persistVoiceConfigSilently"
+      :tts-rate="ttsRate"
+      :default-voice="String(store.config.tts_default_voice || '')"
+    />
   </div>
 
   <!-- APPEARANCE, VISUAL PREFS, BACKGROUNDS (INCL. LOGIN) & LANGUAGE -->
@@ -540,16 +474,25 @@ onBeforeUnmount(stopAsrRecording)
 
       <!-- Installed Plugin Themes -->
       <div v-if="pluginThemes.length" class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('settingsPluginThemesTitle') }}</h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('pluginThemes') }}</h3>
+          <DfButton v-if="pluginThemeId" size="xs" variant="ghost" @click="clearPluginTheme">{{ t('reset') }}</DfButton>
+        </div>
         <div class="flex flex-wrap gap-2">
-          <span
-            v-for="(pt, idx) in pluginThemes"
-            :key="idx"
-            class="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs text-[var(--text-primary)]"
+          <button
+            v-for="pt in pluginThemes"
+            :key="pt.id"
+            type="button"
+            class="px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors"
+            :class="pluginThemeId === pt.id
+              ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'"
+            @click="applyPluginTheme(pluginThemeId === pt.id ? null : pt.id)"
           >
             {{ pt.name || pt.title || pt.id }}
-          </span>
+          </button>
         </div>
+        <p v-if="pluginThemeError" class="text-xs text-[var(--danger)]">{{ t(pluginThemeError) }}</p>
       </div>
     </section>
 

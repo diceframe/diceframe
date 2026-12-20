@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpen, CloudDownload, ExternalLink, Globe, Heart, Package, Palette, Play, Puzzle, RefreshCw, Search, Settings2, Shield, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
+import { BookOpen, CloudDownload, ExternalLink, Globe, Package, Palette, Play, Puzzle, RefreshCw, Search, Settings2, Shield, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import PluginConfigModal, { type PluginConfigModalState } from './PluginConfigModal.vue'
+import PluginHubDetailModal, { type HubDetailPayload } from './PluginHubDetailModal.vue'
 import { lorebookApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { LorebookCard, MarketplaceItem, PluginInfo } from '@/api/types'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
-import { BUILTIN_SKINS, useThemeState } from '@/lib/theme'
+import { BUILTIN_SKINS, type PluginThemeEntry, useThemeState } from '@/lib/theme'
 import { useToastStore } from '@/stores/useToastStore'
 
 const { t } = useAppLocale()
 const toast = useToastStore()
-const { skin, setSkin } = useThemeState()
+const { skin, pluginThemeId, setSkin, setPluginThemesCatalog, applyPluginTheme, clearPluginTheme } = useThemeState()
 
 const activeTab = ref<'installed' | 'marketplace' | 'content' | 'themes' | 'tools' | 'ui'>('installed')
 const installed = ref<PluginInfo[]>([])
@@ -38,18 +40,12 @@ const categoryFilter = ref<'all' | 'channel' | 'ruleset' | 'content' | 'tool' | 
 const loading = ref(false)
 const busyId = ref('')
 const docsModal = ref<{ title: string; content: string } | null>(null)
-const hubDetailModal = ref<Record<string, unknown> | null>(null)
+const hubDetailModal = ref<HubDetailPayload | null>(null)
+const hubDetailLoading = ref(false)
+const uninstallTarget = ref<PluginInfo | null>(null)
+const uninstallDeleteData = ref(false)
 
-// Schema-driven + JSON Config Modal
-const configModal = ref<{
-  id: string
-  name: string
-  schemaFields: Array<{ key: string; label: string; type: string; options?: string[]; sensitive?: boolean }>
-  values: Record<string, unknown>
-  rawJson: string
-  rawMode: boolean
-  permissions: string[]
-} | null>(null)
+const configModal = ref<PluginConfigModalState | null>(null)
 
 // Local .dfplugin install modal
 const localInstallOpen = ref(false)
@@ -117,7 +113,10 @@ async function loadAll() {
     if (ins.status === 'fulfilled') installed.value = ins.value.plugins || []
     if (mkt.status === 'fulfilled') market.value = mkt.value.items || mkt.value.plugins || []
     if (cnt.status === 'fulfilled') contentItems.value = cnt.value.items || []
-    if (thm.status === 'fulfilled') pluginThemes.value = thm.value.themes || []
+    if (thm.status === 'fulfilled') {
+      pluginThemes.value = thm.value.themes || []
+      setPluginThemesCatalog(pluginThemes.value as unknown as PluginThemeEntry[])
+    }
     if (tls.status === 'fulfilled') tools.value = tls.value.tools || []
     if (tun.status === 'fulfilled') tunnelInfo.value = tun.value
     if (uiRes.status === 'fulfilled') {
@@ -191,37 +190,6 @@ async function openConfig(p: PluginInfo) {
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
-const configSaving = ref(false)
-function toggleConfigRawMode() {
-  if (!configModal.value) return
-  if (!configModal.value.rawMode) {
-    configModal.value.rawJson = JSON.stringify(configModal.value.values, null, 2); configModal.value.rawMode = true
-  } else {
-    try {
-      const parsed = JSON.parse(configModal.value.rawJson || '{}')
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) configModal.value.values = parsed as Record<string, unknown>
-      configModal.value.rawMode = false
-    } catch (err) { toast.error(errorMessage(err)) }
-  }
-}
-async function saveConfig() {
-  if (!configModal.value || configSaving.value) return
-  configSaving.value = true
-  try {
-    let payload: Record<string, unknown>
-    if (configModal.value.rawMode) payload = JSON.parse(configModal.value.rawJson || '{}') as Record<string, unknown>
-    else {
-      payload = { ...configModal.value.values }
-      for (const f of configModal.value.schemaFields) {
-        const v = payload[f.key]
-        if ((f.type === 'number' || f.type === 'integer') && typeof v === 'string' && v.trim() !== '') {
-          const n = Number(v); if (Number.isFinite(n)) payload[f.key] = f.type === 'integer' ? Math.trunc(n) : n
-        } else if ((f.type === 'array' || f.type === 'object') && typeof v === 'string' && v.trim()) payload[f.key] = JSON.parse(v)
-      }
-    }
-    await pluginsApi.updateConfig(configModal.value.id, payload); configModal.value = null; toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { configSaving.value = false }
-}
 async function updatePlugin(p: PluginInfo) {
   busyId.value = p.id
   try { await pluginsApi.updatePlugin(p.id); toast.success(t('settingsSaved')); await loadAll() } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
@@ -243,35 +211,67 @@ async function submitLocalInstall() {
 }
 
 async function openHubDetail(item: MarketplaceItem) {
+  hubDetailModal.value = { ...(item as unknown as HubDetailPayload) }
+  hubDetailLoading.value = true
   try {
-    const [detail, readme] = await Promise.allSettled([
+    const [detail, readme, ratings] = await Promise.allSettled([
       pluginsApi.hubDetail(item.id),
       pluginsApi.hubReadme(item.id),
+      pluginsApi.hubRatings(item.id),
     ])
+    const detailData = detail.status === 'fulfilled' ? detail.value : {}
+    const readmeText = readme.status === 'fulfilled' ? (readme.value.readme || readme.value.content || '') : ''
+    const ratingsData = ratings.status === 'fulfilled' ? ratings.value : {}
+    const ownRatingRaw = (ratingsData.own_rating as Record<string, unknown> | undefined)?.stars ?? ratingsData.user_rating ?? detailData.own_rating ?? null
     hubDetailModal.value = {
-      ...item,
-      ...(detail.status === 'fulfilled' ? detail.value : {}),
-      ...(readme.status === 'fulfilled' && (readme.value.readme || readme.value.content)
-        ? { readme: readme.value.readme || readme.value.content }
-        : {}),
+      ...(item as unknown as HubDetailPayload),
+      ...(detailData as Partial<HubDetailPayload>),
+      ...(readmeText ? { readme: readmeText } : {}),
+      own_rating: ownRatingRaw === null || ownRatingRaw === undefined ? null : Number(ownRatingRaw),
+      rating_summary: (ratingsData.summary || ratingsData.rating_summary || detailData.rating_summary) as HubDetailPayload['rating_summary'],
     }
-  } catch {
-    hubDetailModal.value = { ...item }
+  } finally {
+    hubDetailLoading.value = false
   }
 }
 
-async function rateHubItem(id: string, rating: number) {
+async function rateHubItem(id: string, rating: number | null) {
+  busyId.value = `rate:${id}`
   try {
-    await pluginsApi.ratePlugin(id, rating)
-    toast.success(`★ ${rating}`)
-  } catch (err) { toast.error(errorMessage(err)) }
+    if (rating === null) {
+      await pluginsApi.deletePluginRating(id)
+      if (hubDetailModal.value?.id === id) hubDetailModal.value = { ...hubDetailModal.value, own_rating: null }
+      toast.success(t('hubClearRating'))
+    } else {
+      const res = await pluginsApi.ratePlugin(id, rating)
+      if (hubDetailModal.value?.id === id) {
+        hubDetailModal.value = {
+          ...hubDetailModal.value,
+          own_rating: rating,
+          ...(res.summary ? { rating_summary: res.summary as HubDetailPayload['rating_summary'] } : {}),
+        }
+      }
+      toast.success(`★ ${rating}`)
+    }
+  } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
-async function likeHubItem(id: string) {
+async function likeHubItem(id: string, nextLiked: boolean) {
+  busyId.value = `like:${id}`
   try {
-    await pluginsApi.likePlugin(id)
-    toast.success(t('likedSuccess'))
-  } catch (err) { toast.error(errorMessage(err)) }
+    const res = await pluginsApi.likePlugin(id, nextLiked)
+    if (hubDetailModal.value?.id === id) {
+      hubDetailModal.value = {
+        ...hubDetailModal.value,
+        liked: res.liked ?? nextLiked,
+        stats: {
+          ...(hubDetailModal.value.stats || {}),
+          likes: res.likes_count ?? Math.max(0, (hubDetailModal.value.stats?.likes || 0) + (nextLiked ? 1 : -1)),
+        },
+      }
+    }
+    toast.success(nextLiked ? t('likedSuccess') : t('hubUnlike'))
+  } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
 async function importPluginContentItem(item: Record<string, unknown>) {
@@ -318,21 +318,34 @@ async function togglePlugin(p: PluginInfo, next: boolean) {
   } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
-async function installItem(item: MarketplaceItem) {
+async function installItem(item: { id: string; installed?: boolean }) {
   busyId.value = item.id
   try {
-    await pluginsApi.installMarket(item.id)
+    await pluginsApi.installMarket(item.id, Boolean(item.installed))
     toast.success(t('installed'))
+    if (hubDetailModal.value?.id === item.id) {
+      hubDetailModal.value = { ...hubDetailModal.value, installed: true, has_update: false }
+    }
     await loadAll()
   } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
-async function uninstallPlugin(p: PluginInfo) {
-  const ok = await toast.confirm({ title: t('uninstallPlugin'), content: `${p.name} (${p.id})`, danger: true })
-  if (!ok) return
+function openUninstallModal(p: PluginInfo) {
+  uninstallTarget.value = p
+  uninstallDeleteData.value = false
+}
+
+async function confirmUninstallPlugin() {
+  const p = uninstallTarget.value
+  if (!p) return
   busyId.value = p.id
   try {
-    await pluginsApi.uninstall(p.id)
+    await pluginsApi.uninstall(p.id, uninstallDeleteData.value)
+    const ownedTheme = pluginThemes.value.find(th => String(th.plugin_id || '') === p.id)
+    if (ownedTheme && pluginThemeId.value === String(ownedTheme.id || '')) {
+      clearPluginTheme()
+    }
+    uninstallTarget.value = null
     toast.success(t('deleted'))
     await loadAll()
   } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
@@ -432,7 +445,7 @@ onMounted(loadAll)
           <DfButton v-if="p.has_entrypoint && p.running" size="xs" variant="outline" :loading="busyId === p.id" @click="restartPlugin(p)"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t('pluginRestart') }}</span></DfButton>
           <DfButton size="xs" variant="outline" :loading="busyId === p.id" @click="updatePlugin(p)"><CloudDownload class="h-3.5 w-3.5" /></DfButton>
           <DfSwitch v-if="p.has_entrypoint" :model-value="Boolean(p.running)" :disabled="busyId === p.id" @update:model-value="togglePlugin(p, $event)" />
-          <DfButton size="xs" variant="danger" :loading="busyId === p.id" @click="uninstallPlugin(p)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+          <DfButton size="xs" variant="danger" :loading="busyId === p.id" @click="openUninstallModal(p)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
         </div>
       </article>
     </div>
@@ -510,10 +523,17 @@ onMounted(loadAll)
         </button>
       </div>
       <div v-if="pluginThemes.length" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <article v-for="(th, idx) in pluginThemes" :key="idx" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 text-xs">
+        <button
+          v-for="(th, idx) in pluginThemes"
+          :key="String(th.id || idx)"
+          type="button"
+          class="rounded-xl border p-3.5 text-left text-xs transition-colors cursor-pointer"
+          :class="pluginThemeId === String(th.id || '') ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)]/45 ring-2 ring-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--accent-border)]'"
+          @click="pluginThemeId === String(th.id || '') ? clearPluginTheme() : applyPluginTheme(String(th.id || ''))"
+        >
           <strong class="block text-[var(--text-primary)]">{{ th.name || th.id }}</strong>
           <span class="text-[var(--text-muted)]">{{ th.description || th.plugin_id }}</span>
-        </article>
+        </button>
       </div>
     </div>
 
@@ -579,59 +599,40 @@ onMounted(loadAll)
       <div class="df-prose text-sm" v-html="renderMarkdown(docsModal?.content || '')" />
     </DfModal>
 
-    <!-- Hub Detail Modal (Stats, Star Rating, Like, README) -->
-    <DfModal :open="Boolean(hubDetailModal)" :title="String(hubDetailModal?.name || hubDetailModal?.id || '')" width="max-w-2xl" @close="hubDetailModal = null">
-      <div v-if="hubDetailModal" class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="font-mono text-[var(--text-muted)]">{{ hubDetailModal.id }} · v{{ hubDetailModal.version || '-' }} · {{ hubDetailModal.author || '' }}</span>
-          <div class="flex items-center gap-1.5">
-            <button v-for="n in 5" :key="n" type="button" class="text-[var(--accent-strong)] hover:scale-110 cursor-pointer" @click="rateHubItem(String(hubDetailModal.id), n)">
-              <Star class="h-4 w-4" />
-            </button>
-            <DfButton size="xs" variant="outline" @click="likeHubItem(String(hubDetailModal.id))"><Heart class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
-          </div>
-        </div>
-        <div class="df-prose text-xs max-h-[50vh] overflow-y-auto" v-html="renderMarkdown(String(hubDetailModal.readme || hubDetailModal.description || t('noDescription')))" />
+    <!-- Hub Detail Modal (Stats, Star Rating, Like, Security, README) -->
+    <PluginHubDetailModal
+      :item="hubDetailModal"
+      :loading="hubDetailLoading"
+      :busy="busyId"
+      :plugin-type-label="pluginTypeLabel"
+      @close="hubDetailModal = null"
+      @install="installItem"
+      @rate="rateHubItem"
+      @toggle-like="likeHubItem"
+    />
+
+    <!-- Uninstall Plugin Confirmation Modal with delete_data option -->
+    <DfModal :open="Boolean(uninstallTarget)" :title="t('uninstallPlugin')" width="max-w-md" @close="uninstallTarget = null">
+      <div v-if="uninstallTarget" class="space-y-3 text-xs">
+        <p class="text-[var(--text-primary)]">
+          {{ t('confirmUninstallPlugin', { name: uninstallTarget.name || uninstallTarget.id }) }}
+        </p>
+        <p class="font-mono text-[11px] text-[var(--text-muted)]">{{ uninstallTarget.id }}</p>
+        <label class="flex items-start gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)]/60 p-2.5 cursor-pointer">
+          <input v-model="uninstallDeleteData" type="checkbox" class="mt-0.5 accent-[var(--danger)]" />
+          <span class="text-[var(--text-primary)] leading-relaxed">{{ t('pluginUninstallDeleteData') }}</span>
+        </label>
       </div>
+      <template #footer>
+        <DfButton variant="ghost" @click="uninstallTarget = null">{{ t('cancel') }}</DfButton>
+        <DfButton variant="danger" :loading="Boolean(uninstallTarget && busyId === uninstallTarget.id)" @click="confirmUninstallPlugin">
+          <Trash2 class="h-3.5 w-3.5" /><span>{{ t('uninstallPlugin') }}</span>
+        </DfButton>
+      </template>
     </DfModal>
 
     <!-- Schema-driven + JSON Config Modal -->
-    <DfModal :open="Boolean(configModal)" :title="`${configModal?.name || ''} · ${t('pluginConfig')}`" width="max-w-lg" @close="configModal = null">
-      <div v-if="configModal" class="space-y-3 text-xs">
-        <div class="flex justify-end">
-          <button type="button" class="text-[11px] text-[var(--accent-strong)] underline cursor-pointer" @click="toggleConfigRawMode">
-            {{ configModal.rawMode ? t('pluginFormView') : t('pluginJsonView') }}
-          </button>
-        </div>
-        <template v-if="!configModal.rawMode && configModal.schemaFields.length">
-          <div v-for="f in configModal.schemaFields" :key="f.key" class="space-y-1">
-            <div v-if="f.type === 'boolean'" class="flex items-center justify-between">
-              <label>{{ f.label }}</label>
-              <DfSwitch :model-value="Boolean(configModal.values[f.key])" @update:model-value="configModal.values[f.key] = $event" />
-            </div>
-            <template v-else-if="f.options?.length">
-              <label>{{ f.label }}</label>
-              <select v-model="configModal.values[f.key]" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2">
-                <option v-for="opt in f.options" :key="opt" :value="opt">{{ opt }}</option>
-              </select>
-            </template>
-            <template v-else>
-              <label>{{ f.label }}</label>
-              <DfInput
-                :type="f.sensitive ? 'password' : (f.type === 'number' || f.type === 'integer' ? 'number' : 'text')"
-                :model-value="typeof configModal.values[f.key] === 'object' && configModal.values[f.key] !== null ? JSON.stringify(configModal.values[f.key]) : String(configModal.values[f.key] ?? '')"
-                @update:model-value="configModal.values[f.key] = $event"
-              />
-            </template>
-          </div>
-        </template>
-        <textarea v-else v-model="configModal.rawJson" rows="10" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none" />
-      </div>
-      <template #footer>
-        <DfButton variant="ghost" @click="configModal = null">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="configSaving" @click="saveConfig">{{ t('saveAction') }}</DfButton>
-      </template>
-    </DfModal>
+    <PluginConfigModal :config="configModal" @close="configModal = null" />
 
     <!-- Local Plugin Package Installer Modal -->
     <DfModal :open="localInstallOpen" :title="t('pluginInstallLocal')" width="max-w-md" @close="localInstallOpen = false">
