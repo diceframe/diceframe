@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_invisibility"
+  },
+  "fields": {
+    "name": "Cloak of Invisibility",
+    "description": "Cloak of Invisibility: requires attunement and has 3 charges (regains 1d3 expended charges at dawn); while wearing it, you can take a Magic action and expend 1 charge to give yourself the Invisible condition for 1 hour, ending early if you cease wearing the cloak."
+  }
+}

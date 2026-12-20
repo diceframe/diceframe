@@ -24,6 +24,7 @@ from ..character.item_targets import (
 )
 from ..items.activation import (
     ItemActivationError,
+    activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
 )
@@ -70,6 +71,11 @@ def project_item_activation_rows(
         except (ItemActivationError, ChargesError):
             continue
         if declaration is None:
+            continue
+        if (
+            activation_requires_worn(declaration)
+            and entry.get("container") not in {"equipment", "canonical"}
+        ):
             continue
         cost = declaration["cost"]
         if not slot_available(economy, cost):

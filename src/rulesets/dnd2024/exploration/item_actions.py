@@ -25,6 +25,7 @@ from src.rulesets.dnd2024.character.attunement import (
 from src.rulesets.dnd2024.character.item_targets import (
     ItemTargetError,
     item_definition_id,
+    owned_instance_is_worn,
     owned_item_instances,
     resolve_owned_item_target,
     split_target,
@@ -34,6 +35,7 @@ from src.rulesets.dnd2024.combat.activation_effects import activation_effect_eve
 from src.rulesets.dnd2024.combat.primitives import world_minutes
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
+    activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
 )
@@ -52,7 +54,7 @@ from .errors import ExplorationIntentError
 #: 探索侧没有法术结算：``activation_effect_events`` 只拿得到目标映射
 #: （hp / max_hp / conditions），照加一个词的结果是"扣充能、发 spell.cast、
 #: 零伤害"——比拒绝更糟。要能脱战放法术，得先有一个脱战可结算的载体。
-SUPPORTED_ACTIVATION_MODES = frozenset({"healing", "temp_hp", "resistance"})
+SUPPORTED_ACTIVATION_MODES = frozenset({"healing", "temp_hp", "resistance", "condition"})
 
 
 def canonical_actor_id(value: Any) -> str:
@@ -97,7 +99,7 @@ def available_activation_items(
     for entry in sorted(
         owned, key=lambda row: (str(row["item_ref"]), str(row["instance_id"])),
     ):
-        if int(entry.get("qty", 0) or 0) < 1 or entry.get("container") != "inventory":
+        if int(entry.get("qty", 0) or 0) < 1:
             continue
         item_ref = str(entry["item_ref"])
         instance_id = str(entry.get("instance_id") or "")
@@ -106,11 +108,20 @@ def available_activation_items(
             continue
         try:
             declaration = validate_activation_declaration(item)
-            validate_consumable_declaration(item)
+            consumable = validate_consumable_declaration(item)
             maximum = validate_charges_declaration(item)
         except (ItemActivationError, ChargesError):
             continue
         if declaration is None:
+            continue
+        # 消耗品由 apply 从背包里扣，所以只有背包行算数；非消耗的穿戴物品
+        # （斗篷、戒指）从装备表激活，与战斗动作坞同一口径。
+        if consumable and entry.get("container") != "inventory":
+            continue
+        if (
+            activation_requires_worn(declaration)
+            and entry.get("container") not in {"equipment", "canonical"}
+        ):
             continue
         mode = str((declaration.get("effect") or {}).get("mode") or "")
         if mode not in SUPPORTED_ACTIVATION_MODES:
@@ -160,7 +171,7 @@ def validate_item_activation(
         raise ExplorationIntentError("item is not defined in the active bundle")
     try:
         declaration = validate_activation_declaration(item)
-        validate_consumable_declaration(item)
+        consumable = validate_consumable_declaration(item)
         maximum = validate_charges_declaration(item)
         validate_destroy_declaration(item)
     except (ItemActivationError, ChargesError) as exc:
@@ -191,10 +202,11 @@ def validate_item_activation(
         raise ExplorationIntentError("item cannot target a dead actor")
     payload = instance.get_character_sheet(uid)
     # Consumables are taken from the backpack by apply, so only inventory
-    # rows are an authoritative consumable stop; equipment refs are not.
+    # rows are an authoritative consumable stop; worn items are activated
+    # from the equipped list instead.
     try:
         instance_id, item_ref = resolve_owned_item_target(
-            payload, canonical, intent.get("item_ref"), inventory_only=True,
+            payload, canonical, intent.get("item_ref"), inventory_only=consumable,
         )
     except ItemTargetError as exc:
         raise ExplorationIntentError(str(exc)) from None
@@ -203,6 +215,10 @@ def validate_item_activation(
         and instance_id not in attuned_instances(canonical)
     ):
         raise ExplorationIntentError("item requires attunement")
+    if activation_requires_worn(declaration) and not owned_instance_is_worn(
+        payload, canonical, instance_id, item_ref,
+    ):
+        raise ExplorationIntentError("item must be worn to activate")
     charge_cost = declaration.get("charge_cost")
     if maximum is not None:
         if charge_cost is None:
@@ -225,15 +241,20 @@ def item_activation_events(
     canonical = engine._canonical_of(instance, actor_id)
     payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
     try:
-        instance_id, item_ref = resolve_owned_item_target(
-            payload, canonical, intent.get("item_ref"), inventory_only=True,
-        )
-    except ItemTargetError as exc:  # pragma: no cover - validation guards this
+        base_ref, _embedded = split_target(intent.get("item_ref"))
+    except ItemTargetError as exc:
         raise ExplorationIntentError(str(exc)) from None
-    item = engine.bundle.get("item", item_definition_id(item_ref))
+    item = engine.bundle.get("item", item_definition_id(base_ref))
     declaration = validate_activation_declaration(item)
     if declaration is None:  # pragma: no cover - validation guards this
         raise ExplorationIntentError("item cannot be activated")
+    consumable = validate_consumable_declaration(item)
+    try:
+        instance_id, item_ref = resolve_owned_item_target(
+            payload, canonical, intent.get("item_ref"), inventory_only=consumable,
+        )
+    except ItemTargetError as exc:  # pragma: no cover - validation guards this
+        raise ExplorationIntentError(str(exc)) from None
     maximum = validate_charges_declaration(item)
     events: list[dict[str, Any]] = []
     charge_cost = declaration.get("charge_cost")

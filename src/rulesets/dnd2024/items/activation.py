@@ -30,13 +30,15 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
     "attack_bonus": (0, 15),
 }
 #: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
-#: ``resistance`` 抗一种伤害一段时间。**"替代角色施放法术"不在这张表里**：法术
-#: 不是一种效果，是一条可以选清单，形状也不同（``activation.spells``，每条一个
-#: 充能价）。同一件物品**不许** ``effect`` 与 ``spells`` 同给——两个来源都会写
-#: 一条 ``resource.changed`` 或一条 ``spell.cast``，读的一侧只能挑一个。
-ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance"})
+#: ``resistance`` 抗一种伤害（或全部）一段时间，``condition`` 给目标施加一个
+#: 限时/摘除即止的状态。**"替代角色施放法术"不在这张表里**：法术不是一种效果，
+#: 是一条可以选清单，形状也不同（``activation.spells``，每条一个充能价）。同一
+#: 件物品**不许** ``effect`` 与 ``spells`` 同给——两个来源都会写一条
+#: ``resource.changed`` 或一条 ``spell.cast``，读的一侧只能挑一个。
+ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance", "condition"})
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
+    "condition", "ends_on", "while_worn",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
@@ -46,6 +48,14 @@ _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     "temp_hp": frozenset({"temp_hp"}),
     "resistance": frozenset({"resistance", "duration_minutes"}),
 }
+#: ``condition`` 的载荷是可选的组合（时长 / 摘除即止 / 触发即止），所以不放进
+#: 严格等值的 ``_EFFECT_PAYLOAD_KEYS``：键闭集在这里，必填与至少一种结束方式
+#: 在分支里判。
+_CONDITION_EFFECT_KEYS = frozenset({
+    "condition", "duration_minutes", "ends_on", "while_worn",
+})
+#: 提前结束触发词，与法术效果的 ``ends_on`` 同一词表（见 ``combat.catalog``）。
+ACTIVATION_ENDS_ON = frozenset({"attack_roll", "damage_dealt", "spell_cast"})
 
 
 def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
@@ -57,6 +67,13 @@ def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
     if not isinstance(value, bool):
         raise ItemActivationError("consumable must be a boolean")
     return value
+
+
+def activation_requires_worn(declaration: Mapping[str, Any]) -> bool:
+    """Whether this activation may only be taken while the item is worn."""
+
+    effect = declaration.get("effect")
+    return isinstance(effect, Mapping) and effect.get("while_worn") is True
 
 
 def validate_worn_declaration(
@@ -445,6 +462,7 @@ def validate_item_declarations(bundle: Any) -> None:
         item_id = str(item.get("id") or "<unknown>")
         activation = validate_activation_declaration(
             item, spell_ids=spell_ids, spell_levels=spell_levels,
+            condition_ids=condition_ids,
         )
         _validate_attunement_declaration(
             item, class_ids=class_ids, species_ids=species_ids, item_ids=item_ids,
@@ -586,35 +604,85 @@ def build_item_resistance_event(
     * ``condition`` 带类型（``resistance_fire``）：条件表按码键控，火抗与冰抗
       必须能共存；同一码再施加一次就是刷新时长，这正好是"再喝一瓶不叠加"。
     * ``resist_damage_types`` 是**列表**：消费者 ``set(...)`` 读它，多类型抗性
-      （"除力场外全部"）走的就是同一个键。
+      （"除力场外全部"）走的就是同一个键。``damage_type == "all"`` 时不写这个
+      键而写 ``resist_all_except: []``——同一消费方早已实现的"全部除某些"
+      写法，空列表就是"全部"，不会随伤害类型表增长而漏掉新类型。
     * ``expires_at_minute`` 是**绝对分钟**（世界时钟）：写成相对时长的话，
       "从哪一刻开始算"会变成第二个问题，而到期清扫只想要一个数。
     * 不写 ``turns_remaining``：那是回合计数器，1 小时不该有回合数
       （``stamp_persistent_effect`` 只对 ≤1 分钟写它）。
     """
 
-    return {
+    event: dict[str, Any] = {
         "type": "condition.applied",
         "target_id": target_id,
         "condition": f"resistance_{damage_type}",
         "duration_minutes": minutes,
         "expires_at_minute": now_minute + minutes,
-        "resist_damage_types": [damage_type],
-        "source_actor_id": source_actor_id,
-        "item_ref": item_ref,
     }
+    if damage_type == "all":
+        event["resist_all_except"] = []
+    else:
+        event["resist_damage_types"] = [damage_type]
+    event["source_actor_id"] = source_actor_id
+    event["item_ref"] = item_ref
+    return event
+
+
+def build_item_condition_event(
+    *,
+    item_ref: str,
+    target_id: str,
+    condition: str,
+    minutes: int | None,
+    now_minute: int,
+    source_actor_id: str,
+    ends_on: Iterable[str] = (),
+    while_worn: bool = False,
+) -> dict[str, Any]:
+    """Build the shared item timed-condition event for combat and exploration.
+
+    与限时抗性同一条条件通道：``condition`` 是目录里的状态码（``invisible``）。
+    ``duration_minutes`` 给出世界时钟到期；``while_worn`` 让"不再穿戴"成为
+    第二个结束条件；``ends_on`` 复用 ``_spell_end_trigger_events`` 已读的提前
+    结束触发词。三种事实各自可选，但加载期已保证至少存在一种结束方式——没有
+    结束方式的状态会永久留在角色卡上。
+    """
+
+    event: dict[str, Any] = {
+        "type": "condition.applied",
+        "target_id": target_id,
+        "condition": condition,
+    }
+    if minutes is not None:
+        event["duration_minutes"] = minutes
+        event["expires_at_minute"] = now_minute + minutes
+    triggers = list(ends_on)
+    if triggers:
+        event["ends_on"] = triggers
+    if while_worn:
+        event["while_worn"] = True
+    event["source_actor_id"] = source_actor_id
+    event["item_ref"] = item_ref
+    return event
 
 
 def validate_activation_declaration(
     item: Mapping[str, Any], *, spell_ids: Iterable[str] | None = None,
     spell_levels: Mapping[str, int] | None = None,
+    condition_ids: Iterable[str] | None = None,
 ) -> dict[str, Any] | None:
     """Validate ``item.activation`` and return a normalised copy.
 
     Items without an activation declaration return ``None``; every declared
     key is whitelisted so content errors fail closed instead of being ignored.
     Exactly one shape comes back: ``effect`` (one of healing / temp_hp /
-    resistance) or ``spells`` (a list of castable spells), never both.
+    resistance / condition) or ``spells`` (a list of castable spells), never both.
+
+    ``condition_ids`` is the bundle's combat-catalog condition list: an
+    ``effect.condition`` naming a state the pack does not define is a typo and
+    fails at load.  ``None`` means "no catalog to check against" (partial test
+    bundles), the same rule ``validate_worn_declaration`` uses.
 
     ``spell_ids`` is the bundle's spell catalog: an item naming a spell id the
     catalog does not list is a typo and fails at load.  ``spell_levels`` is the
@@ -663,16 +731,64 @@ def validate_activation_declaration(
     mode = effect.get("mode")
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
-            "activation.effect.mode must be healing, temp_hp or resistance"
+            "activation.effect.mode must be healing, temp_hp, resistance or condition"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
-    if payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
+    if mode == "condition":
+        unknown = sorted(payload_keys - _CONDITION_EFFECT_KEYS)
+        if unknown:
+            raise ItemActivationError(f"unknown activation.effect field: {unknown[0]}")
+        code = effect.get("condition")
+        if not isinstance(code, str) or not code:
+            raise ItemActivationError(
+                "activation.effect.condition must be a condition id"
+            )
+        if condition_ids is not None and code not in frozenset(condition_ids):
+            raise ItemActivationError(f"unknown condition: {code!r}")
+        minutes = effect.get("duration_minutes")
+        if minutes is not None and (
+            isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1
+        ):
+            raise ItemActivationError(
+                "activation.effect.duration_minutes must be a positive integer"
+            )
+        while_worn = effect.get("while_worn")
+        if while_worn is not None and while_worn is not True:
+            raise ItemActivationError("activation.effect.while_worn must be true")
+        if while_worn is True and bool(item.get("consumable")):
+            raise ItemActivationError(
+                "activation.effect.while_worn is only allowed on a worn item"
+            )
+        if minutes is None and while_worn is not True:
+            raise ItemActivationError(
+                "activation.effect must declare duration_minutes or while_worn"
+            )
+        ends_on = effect.get("ends_on")
+        if ends_on is not None and (
+            not isinstance(ends_on, list)
+            or not ends_on
+            or any(
+                not isinstance(trigger, str) or trigger not in ACTIVATION_ENDS_ON
+                for trigger in ends_on
+            )
+        ):
+            raise ItemActivationError(
+                "activation.effect.ends_on must list attack_roll, damage_dealt or spell_cast"
+            )
+        normalised = {"mode": "condition", "condition": code}
+        if minutes is not None:
+            normalised["duration_minutes"] = minutes
+        if ends_on is not None:
+            normalised["ends_on"] = list(dict.fromkeys(ends_on))
+        if while_worn is True:
+            normalised["while_worn"] = True
+    elif payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
         # 两轴同给、或 mode 与载荷对不上：两种都是"读的一方必须猜"的写法。
         raise ItemActivationError(
             "activation.effect must declare exactly the payload of its mode "
             f"{mode}: {sorted(_EFFECT_PAYLOAD_KEYS[mode])}"
         )
-    if mode == "healing":
+    elif mode == "healing":
         healing = effect.get("healing")
         from ..combat.catalog import DICE_RE
 
@@ -683,9 +799,11 @@ def validate_activation_declaration(
         from ..combat.catalog import DAMAGE_TYPES
 
         damage_type = effect.get("resistance")
-        if not isinstance(damage_type, str) or damage_type not in DAMAGE_TYPES:
+        if not isinstance(damage_type, str) or (
+            damage_type not in DAMAGE_TYPES and damage_type != "all"
+        ):
             raise ItemActivationError(
-                "activation.effect.resistance must be a damage type"
+                "activation.effect.resistance must be a damage type or all"
             )
         minutes = effect.get("duration_minutes")
         if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:

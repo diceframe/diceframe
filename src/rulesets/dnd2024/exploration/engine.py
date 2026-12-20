@@ -26,12 +26,14 @@ from src.rulesets.dnd2024.character.attunement import (
 from src.rulesets.dnd2024.character.item_targets import (
     ItemTargetError,
     apply_live_item_events,
+    canonical_equipment_items,
     item_definition_id,
     owned_item_instances,
     remove_destroyed_from_canonical,
     resolve_owned_item_target,
     split_target,
     target_for_instance,
+    worn_item_refs,
 )
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.health_display import sync_health_display
@@ -43,11 +45,14 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
+from src.rulesets.dnd2024.combat.conditions import (
+    worn_item_expired_codes,
+    world_clock_expired_codes,
+)
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available, free_cast_offered, spell_slot_route
 from src.rulesets.dnd2024.combat.ongoing_effects import (
     drop_world_clock_conditions,
     stamp_persistent_effect,
-    world_clock_expired_codes,
 )
 from src.rulesets.dnd2024.field.eligibility import field_action_eligible
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
@@ -275,26 +280,35 @@ class Dnd2024ExplorationEngine:
             })
         return targets
 
-    def _expired_party_conditions(self, instance: Any) -> dict[str, set[str]]:
-        """World-clock states that have run out for the party, as of now.
+    def _expired_party_conditions(self, instance: Any) -> dict[str, dict[str, str]]:
+        """World-clock and no-longer-worn states that have run out for the party.
 
         脱战没有回合，只有世界时钟：``expires_at_minute`` 是绝对分钟，
         ``world_minutes`` 是唯一读法，判定本身在 ``world_clock_expired_codes``
-        （与战斗共用）。敌人不在枚举里——探索态没有敌人槽，进战斗后由战斗侧
-        自己的清扫负责。
+        （与战斗共用）。``while_worn`` 状态还要看物品是否仍在装备表里——摘下
+        斗篷/戒指即失去条件，判定在 ``worn_item_expired_codes``，同样与战斗
+        共用。敌人不在枚举里——探索态没有敌人槽，进战斗后由战斗侧自己的清扫
+        负责。每条码带自己的结束原因，事件里不把摘装备写成"时长到期"。
         """
 
         now = world_minutes(instance)
-        expired: dict[str, set[str]] = {}
+        expired: dict[str, dict[str, str]] = {}
         for target in self._party_targets(instance):
             actor_id = str(target["actor_id"])
             try:
                 canonical = self._canonical_of(instance, actor_id)
             except ExplorationIntentError:  # pragma: no cover - came from the party
                 continue
-            codes = world_clock_expired_codes(canonical.get("conditions"), now)
-            if codes:
-                expired[actor_id] = codes
+            conditions = canonical.get("conditions")
+            rows = {
+                code: "duration expired"
+                for code in world_clock_expired_codes(conditions, now)
+            }
+            worn_refs = worn_item_refs(canonical_equipment_items(canonical))
+            for code in worn_item_expired_codes(conditions, worn_refs):
+                rows.setdefault(code, "item no longer worn")
+            if rows:
+                expired[actor_id] = rows
         return expired
 
     def _spell_refs(self, canonical: dict[str, Any]) -> list[str]:
@@ -787,10 +801,10 @@ class Dnd2024ExplorationEngine:
             sweep = [
                 {
                     "type": "condition.removed", "target_id": actor_id,
-                    "condition": code, "reason": "duration expired",
+                    "condition": code, "reason": reason,
                 }
                 for actor_id, codes in sorted(expired.items())
-                for code in sorted(codes)
+                for code, reason in sorted(codes.items())
             ]
             working = fork_domain_state(instance)
             drop_world_clock_conditions(working, expired)

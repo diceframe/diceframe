@@ -7,6 +7,7 @@ from .check_modes import condition_flags
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
+    SUPERIOR_DEFENSE_CONDITION,
     TURNS_SCOPED_DURATIONS,
     WORLD_CLOCK_DURATIONS,
     CombatIntentError,
@@ -15,10 +16,67 @@ from .primitives import (
     enemy_actor as _enemy_actor,
     player_actor as _player_actor,
 )
+from ..character.item_targets import worn_item_refs
 
 if TYPE_CHECKING:
     from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
     from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
+
+
+#: 已经有专属到期处理器的状态码，通用世界时钟扫描必须跳过它们。
+_OWN_EXPIRY_HANDLERS = WORLD_CLOCK_DURATIONS | {SUPERIOR_DEFENSE_CONDITION}
+
+
+def world_clock_expired_codes(conditions: Any, now: int) -> set[str]:
+    """The world-clock states that have run out, as of ``now``.
+
+    到期判定只写这一处：战斗的每次意图清扫（``_world_clock_expired_conditions``）
+    与脱战的意图清扫（``exploration.engine``）都调它，所以"什么时候算过期"
+    不会在两个引擎里各说各话。三条口径：
+
+    * 只认 ``int`` 的 ``expires_at_minute``——``bool`` 会被读成 1 分钟；
+    * ``now >= expires_at_minute`` 即到期（恰好等于到期分钟就失效）；
+    * 有专属处理器的码不归这里管（``_OWN_EXPIRY_HANDLERS``）：它们各自到期，
+      两处都删同一份就是重复记账。
+    """
+
+    if not isinstance(conditions, dict):
+        return set()
+    return {
+        str(code)
+        for code, meta in conditions.items()
+        if (
+            isinstance(meta, dict)
+            and code not in _OWN_EXPIRY_HANDLERS
+            and isinstance(meta.get("expires_at_minute"), int)
+            and not isinstance(meta.get("expires_at_minute"), bool)
+            and now >= meta["expires_at_minute"]
+        )
+    }
+
+
+def worn_item_expired_codes(
+    conditions: Any, worn_refs: frozenset[str],
+) -> set[str]:
+    """Conditions an item granted that ended when the item was taken off.
+
+    ``while_worn`` conditions carry the source ``item_ref`` on their meta; a
+    condition whose item is no longer in the equipped list has lost its
+    precondition.  A missing ``item_ref`` cannot be proven still worn, so it
+    expires too (fail closed) instead of lingering forever.
+    """
+
+    if not isinstance(conditions, dict):
+        return set()
+    return {
+        str(code)
+        for code, meta in conditions.items()
+        if (
+            isinstance(meta, dict)
+            and meta.get("while_worn") is True
+            and str(meta.get("item_ref") or "") not in worn_refs
+        )
+    }
 
 
 class CombatConditionsMixin:
@@ -243,6 +301,39 @@ class CombatConditionsMixin:
     def _condition_implies_incapacitated(self, condition_id: str) -> bool:
         row = (self.catalog.conditions or {}).get(condition_id) or {}
         return bool(row.get("implies_incapacitated"))
+
+    def _world_clock_expired_conditions(
+        self, instance: Any, combat: dict[str, Any],
+    ) -> dict[str, dict[str, str]]:
+        """Expired world-clock / no-longer-worn states, keyed by actor then code.
+
+        One sweep answers two questions, so the two answers can never disagree:
+        which ``condition.removed`` events to emit, and which conditions the
+        *resolution of this intent* must no longer see. The caller stages the
+        second half on its working copy; the event batch is the first half.
+        Each code carries the reason it ended so the event does not call an
+        unequipped item's state "duration expired".
+        """
+
+        now = self._logical_minutes(instance)
+        expired: dict[str, dict[str, str]] = {}
+        for actor_id in self._combat_actor_ids(instance, combat):
+            identifier = str(actor_id)
+            try:
+                view = self._actor_view(instance, combat, identifier)
+            except CombatIntentError:
+                continue
+            conditions = view.get("conditions")
+            rows = {
+                code: "duration expired"
+                for code in world_clock_expired_codes(conditions, now)
+            }
+            worn_refs = worn_item_refs(view.get("equipment_items"))
+            for code in worn_item_expired_codes(conditions, worn_refs):
+                rows.setdefault(code, "item no longer worn")
+            if rows:
+                expired[identifier] = rows
+        return expired
 
     def _timed_condition_expiry_events(
         self, instance: Any, combat: dict[str, Any],

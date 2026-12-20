@@ -277,10 +277,10 @@ class Dnd2024CombatEngine(
                 expiry_events = [
                     {
                         "type": "condition.removed", "target_id": actor,
-                        "condition": code, "reason": "duration expired",
+                        "condition": code, "reason": reason,
                     }
                     for actor, codes in expired.items()
-                    for code in sorted(codes)
+                    for code, reason in sorted(codes.items())
                 ]
                 from src.engine.staged_transaction import fork_domain_state
 

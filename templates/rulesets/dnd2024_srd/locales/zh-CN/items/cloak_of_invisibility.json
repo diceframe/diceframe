@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_invisibility"
+  },
+  "fields": {
+    "name": "隐形斗篷",
+    "description": "隐形斗篷：需同调，拥有 3 点充能（每黎明恢复 1d3 点已消耗充能）；穿着时可以魔法动作消耗 1 点充能，使自身获得隐形状态，持续 1 小时；脱下斗篷时效果提前结束。"
+  }
+}

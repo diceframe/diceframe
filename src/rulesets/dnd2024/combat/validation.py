@@ -8,7 +8,8 @@ from src.engine.player_control import is_ai_controlled
 
 from ..character.attunement import attuned_instances, item_requires_attunement
 from ..character.item_targets import (
-    ItemTargetError, item_definition_id, resolve_owned_item_target, split_target,
+    ItemTargetError, item_definition_id, owned_instance_is_worn,
+    resolve_owned_item_target, split_target,
 )
 from .action_adapter import validate_damage_formula
 from . import spatial
@@ -33,6 +34,7 @@ from ..features.resources import (
 )
 from ..items.activation import (
     ItemActivationError,
+    activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
 )
@@ -1086,6 +1088,10 @@ class CombatValidationMixin(
             and instance_id not in attuned_instances(canonical)
         ):
             raise CombatIntentError("item requires attunement")
+        if activation_requires_worn(declaration) and not owned_instance_is_worn(
+            payload, canonical, instance_id, item_ref,
+        ):
+            raise CombatIntentError("item must be worn to activate")
         try:
             # 选了哪条法术、哪条能不能放、这条要几充能：与动作坞问同一个函数。
             selected, charge_cost = resolve_item_activation(

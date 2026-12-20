@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_invisibility"
+  },
+  "fields": {
+    "name": "Potion of Invisibility",
+    "description": "Potion of Invisibility: when you drink this potion, you have the Invisible condition for 1 hour; the effect ends early if you make an attack roll, deal damage, or cast a spell."
+  }
+}

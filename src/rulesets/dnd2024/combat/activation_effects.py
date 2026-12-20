@@ -26,6 +26,7 @@ from typing import Any
 
 from ..items.activation import (
     ItemActivationError,
+    build_item_condition_event,
     build_item_healing_event,
     build_item_resistance_event,
     build_item_temp_hp_event,
@@ -90,6 +91,25 @@ def _build_healing_events(
     )]
 
 
+def _build_condition_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+) -> list[dict[str, Any]]:
+    # 条件走与限时抗性同一条通道：状态码原样交给目录读取方，结束条件写进
+    # meta（``expires_at_minute`` / ``ends_on`` / ``while_worn``），这里不解释
+    # 规则，只把加载期校验过的事实搬到事件上。
+    return [build_item_condition_event(
+        item_ref=item_ref,
+        target_id=target_id,
+        condition=str(effect["condition"]),
+        minutes=effect.get("duration_minutes"),
+        now_minute=now_minute,
+        source_actor_id=source_actor_id,
+        ends_on=effect.get("ends_on") or (),
+        while_worn=effect.get("while_worn") is True,
+    )]
+
+
 #: Builders are named ``_build_<mode>_events`` on purpose: the effect-ownership
 #: guard treats ``_<kind>_events`` as a second implementation of a feature kind,
 #: and ``temp_hp`` is one (``features/activation_effects.py`` holds its entry).
@@ -97,6 +117,7 @@ _MODE_BUILDERS: dict[str, _EffectBuilder] = {
     "resistance": _build_resistance_events,
     "temp_hp": _build_temp_hp_events,
     "healing": _build_healing_events,
+    "condition": _build_condition_events,
 }
 
 

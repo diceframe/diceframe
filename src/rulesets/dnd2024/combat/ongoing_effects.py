@@ -53,7 +53,6 @@ from .primitives import (
     SACRED_WEAPON_DURATION,
     SUPERIOR_DEFENSE_CONDITION,
     SUPERIOR_DEFENSE_DURATION,
-    WORLD_CLOCK_DURATIONS,
     CombatIntentError,
     actor_kind as _actor_kind,
     canonical as _canonical,
@@ -67,38 +66,6 @@ if TYPE_CHECKING:
     from src.rulesets.bundle import LoadedRulesetBundle
 
     from ..features.resolver import Dnd2024ClassFeatureResolver
-
-#: 已经有专属到期处理器的状态码，通用世界时钟扫描必须跳过它们。
-_OWN_EXPIRY_HANDLERS = WORLD_CLOCK_DURATIONS | {SUPERIOR_DEFENSE_CONDITION}
-
-
-def world_clock_expired_codes(conditions: Any, now: int) -> set[str]:
-    """The world-clock states that have run out, as of ``now``.
-
-    到期判定只写这一处：战斗的每次意图清扫（``_world_clock_expired_conditions``）
-    与脱战的意图清扫（``exploration.engine``）都调它，所以"什么时候算过期"
-    不会在两个引擎里各说各话。三条口径：
-
-    * 只认 ``int`` 的 ``expires_at_minute``——``bool`` 会被读成 1 分钟；
-    * ``now >= expires_at_minute`` 即到期（恰好等于到期分钟就失效）；
-    * 有专属处理器的码不归这里管（``_OWN_EXPIRY_HANDLERS``）：它们各自到期，
-      两处都删同一份就是重复记账。
-    """
-
-    if not isinstance(conditions, dict):
-        return set()
-    return {
-        str(code)
-        for code, meta in conditions.items()
-        if (
-            isinstance(meta, dict)
-            and code not in _OWN_EXPIRY_HANDLERS
-            and isinstance(meta.get("expires_at_minute"), int)
-            and not isinstance(meta.get("expires_at_minute"), bool)
-            and now >= meta["expires_at_minute"]
-        )
-    }
-
 
 def _duration_minutes(duration_code: str) -> int:
     """How many world minutes a duration code covers; ``0`` when it is no length.
@@ -266,14 +233,16 @@ def stamp_persistent_effect(
 
 
 def drop_world_clock_conditions(
-    instance: Any, expired: dict[str, set[str]],
+    instance: Any, expired: dict[str, Any],
 ) -> None:
     """Remove expired states from a working copy of the live aggregate.
 
     Called only on the isolated ``fork_domain_state`` copy used to resolve one
     intent. Player and companion states live on the character sheet / party
     record; enemy states live in the combat slot. Nothing here emits events --
-    the batch still carries one ``condition.removed`` per pair.
+    the batch still carries one ``condition.removed`` per pair.  Each value is
+    iterated for its codes, so both ``{code}`` sets and ``{code: reason}``
+    maps from the shared sweep are accepted.
     """
 
     for actor_id, codes in expired.items():
@@ -339,6 +308,9 @@ class CombatOngoingEffectsMixin:
         ]
         _last_hostile_defeated: Callable[
             [dict[str, Any], dict[str, Any], int], bool
+        ]
+        _world_clock_expired_conditions: Callable[
+            [Any, dict[str, Any]], dict[str, dict[str, str]]
         ]
 
         def _damage_instance_event(
@@ -800,30 +772,6 @@ class CombatOngoingEffectsMixin:
             return []
         return self._spell_end_trigger_events(view, "damage_dealt")
 
-    def _world_clock_expired_conditions(
-        self, instance: Any, combat: dict[str, Any],
-    ) -> dict[str, set[str]]:
-        """Expired world-clock states, keyed by actor.
-
-        One sweep answers two questions, so the two answers can never disagree:
-        which ``condition.removed`` events to emit, and which conditions the
-        *resolution of this intent* must no longer see. The caller stages the
-        second half on its working copy; the event batch is the first half.
-        """
-
-        now = self._logical_minutes(instance)
-        expired: dict[str, set[str]] = {}
-        for actor_id in self._combat_actor_ids(instance, combat):
-            identifier = str(actor_id)
-            try:
-                view = self._actor_view(instance, combat, identifier)
-            except CombatIntentError:
-                continue
-            codes = world_clock_expired_codes(view.get("conditions"), now)
-            if codes:
-                expired[identifier] = codes
-        return expired
-
     def _world_clock_expiry_events(
         self, instance: Any, combat: dict[str, Any],
     ) -> list[dict[str, Any]]:
@@ -846,12 +794,12 @@ class CombatOngoingEffectsMixin:
         return [
             {
                 "type": "condition.removed", "target_id": actor_id,
-                "condition": code, "reason": "duration expired",
+                "condition": code, "reason": reason,
             }
             for actor_id, codes in self._world_clock_expired_conditions(
                 instance, combat,
             ).items()
-            for code in sorted(codes)
+            for code, reason in sorted(codes.items())
         ]
 
     def _quivering_palm_end_events(
