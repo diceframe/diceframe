@@ -6,6 +6,7 @@
     "id": "trident"
   },
   "fields": {
-    "name": "Trident"
+    "name": "Trident",
+    "description": "Trident: a martial melee weapon dealing 1d8 piercing damage; it can be wielded with two hands (1d10) or thrown (20/60 feet)."
   }
 }

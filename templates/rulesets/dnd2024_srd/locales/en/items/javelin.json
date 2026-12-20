@@ -6,6 +6,7 @@
     "id": "javelin"
   },
   "fields": {
-    "name": "Javelin"
+    "name": "Javelin",
+    "description": "Javelin: a simple melee weapon dealing 1d6 piercing damage; it can be thrown (30/120 feet)."
   }
 }

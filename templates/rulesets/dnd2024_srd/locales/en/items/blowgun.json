@@ -6,6 +6,7 @@
     "id": "blowgun"
   },
   "fields": {
-    "name": "Blowgun"
+    "name": "Blowgun",
+    "description": "Blowgun: a martial ranged weapon with a range of 25/100 feet, dealing 1 piercing damage; it has the Loading property."
   }
 }

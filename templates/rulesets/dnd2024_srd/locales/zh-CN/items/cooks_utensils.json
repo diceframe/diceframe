@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cooks_utensils"
+  },
+  "fields": {
+    "name": "厨师工具",
+    "description": "厨师工具：烹饪与处理食材所需的锅具和刀具。"
+  }
+}

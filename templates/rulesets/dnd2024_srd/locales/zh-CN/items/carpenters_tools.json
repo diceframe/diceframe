@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "carpenters_tools"
+  },
+  "fields": {
+    "name": "木匠工具",
+    "description": "木匠工具：锯、刨、凿等用于加工木材的器具。"
+  }
+}

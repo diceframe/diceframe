@@ -6,6 +6,7 @@
     "id": "quiver"
   },
   "fields": {
-    "name": "箭袋"
+    "name": "箭袋",
+    "description": "箭袋：用于收纳箭矢的容器。"
   }
 }

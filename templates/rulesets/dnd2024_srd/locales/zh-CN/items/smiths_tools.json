@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "smiths_tools"
+  },
+  "fields": {
+    "name": "铁匠工具",
+    "description": "铁匠工具：用于锻打、焊接与修整金属的器具。"
+  }
+}

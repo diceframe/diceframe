@@ -6,6 +6,7 @@
     "id": "amulet_of_health"
   },
   "fields": {
-    "name": "Amulet of Health"
+    "name": "Amulet of Health",
+    "description": "Amulet of Health: while worn, your Constitution score is 19 (no effect if already 19 or higher); requires attunement."
   }
 }

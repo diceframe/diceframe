@@ -6,6 +6,7 @@
     "id": "healers_kit"
   },
   "fields": {
-    "name": "医疗包"
+    "name": "医疗包",
+    "description": "医疗包：用于稳定伤势与处理创伤的简易医用品。"
   }
 }

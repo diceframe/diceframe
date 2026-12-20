@@ -6,6 +6,7 @@
     "id": "weapon_plus_2"
   },
   "fields": {
-    "name": "{base} +2"
+    "name": "{base} +2",
+    "description": "Weapon +2: an enchantment granting a +2 bonus to attack and damage rolls with the enchanted weapon only; no attunement required."
   }
 }

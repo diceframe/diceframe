@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "playing_cards"
+  },
+  "fields": {
+    "name": "Playing Cards",
+    "description": "Playing Cards: a standard deck for card games and gambling."
+  }
+}

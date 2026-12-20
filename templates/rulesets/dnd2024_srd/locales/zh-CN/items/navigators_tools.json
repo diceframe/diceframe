@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "navigators_tools"
+  },
+  "fields": {
+    "name": "领航工具",
+    "description": "领航工具：用于测定方位、绘制航线与观测星象的航海器具。"
+  }
+}

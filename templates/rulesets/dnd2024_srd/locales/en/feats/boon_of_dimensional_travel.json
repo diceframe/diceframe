@@ -6,6 +6,7 @@
     "id": "boon_of_dimensional_travel"
   },
   "fields": {
-    "name": "Boon of Dimensional Travel"
+    "name": "Boon of Dimensional Travel",
+    "summary": "Increase one ability score by 1, to a maximum of 30. Right after you take the Attack or Magic action, you can teleport up to 30 feet to a visible unoccupied space (not automated in this build)."
   }
 }

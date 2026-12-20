@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "navigators_tools"
+  },
+  "fields": {
+    "name": "Navigator's Tools",
+    "description": "Navigator's Tools: instruments for plotting courses and reading the stars."
+  }
+}

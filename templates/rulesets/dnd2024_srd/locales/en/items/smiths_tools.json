@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "smiths_tools"
+  },
+  "fields": {
+    "name": "Smith's Tools",
+    "description": "Smith's Tools: tools for forging and working metal."
+  }
+}

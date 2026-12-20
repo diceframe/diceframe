@@ -6,6 +6,7 @@
     "id": "shield"
   },
   "fields": {
-    "name": "Shield"
+    "name": "Shield",
+    "description": "Shield: grants a +2 bonus to Armor Class while wielded."
   }
 }

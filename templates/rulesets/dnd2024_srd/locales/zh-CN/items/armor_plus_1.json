@@ -6,6 +6,7 @@
     "id": "armor_plus_1"
   },
   "fields": {
-    "name": "{base} +1"
+    "name": "{base} +1",
+    "description": "护甲附魔 +1：为一件护甲附加 +1 护甲等级加值；无需同调。"
   }
 }

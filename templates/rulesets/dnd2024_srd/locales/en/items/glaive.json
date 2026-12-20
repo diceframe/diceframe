@@ -6,6 +6,7 @@
     "id": "glaive"
   },
   "fields": {
-    "name": "Glaive"
+    "name": "Glaive",
+    "description": "Glaive: a martial melee weapon dealing 1d10 slashing damage; Two-Handed and Heavy, with a 10-foot reach."
   }
 }

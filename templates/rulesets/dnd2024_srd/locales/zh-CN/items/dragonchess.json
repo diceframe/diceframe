@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dragonchess"
+  },
+  "fields": {
+    "name": "龙棋",
+    "description": "龙棋：一种以三层棋盘进行对弈的桌面棋类游戏。"
+  }
+}

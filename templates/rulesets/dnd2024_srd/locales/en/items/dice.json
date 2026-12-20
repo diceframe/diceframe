@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dice"
+  },
+  "fields": {
+    "name": "Dice",
+    "description": "Dice: a set of dice for games of chance."
+  }
+}

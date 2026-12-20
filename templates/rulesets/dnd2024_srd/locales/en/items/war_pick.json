@@ -6,6 +6,7 @@
     "id": "war_pick"
   },
   "fields": {
-    "name": "War Pick"
+    "name": "War Pick",
+    "description": "War Pick: a martial melee weapon dealing 1d8 piercing damage, or 1d10 when wielded with two hands."
   }
 }

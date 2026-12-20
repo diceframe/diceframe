@@ -6,6 +6,7 @@
     "id": "pouch"
   },
   "fields": {
-    "name": "小包"
+    "name": "小包",
+    "description": "小包：随身携带钱币与零碎物品的皮制小袋。"
   }
 }

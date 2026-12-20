@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "pan_flute"
+  },
+  "fields": {
+    "name": "Pan Flute",
+    "description": "Pan Flute: a row of pipes of varying lengths bound together."
+  }
+}

@@ -1,4 +1,9 @@
-"""CWB3a language matrix: rule templates, bundle locale fallback and zh/en parity."""
+"""Language matrix: rule templates, bundle locale fallback and zh/en parity.
+
+Covers CWB3a (spell descriptions, feature summaries, persona suggestions, rule
+templates) and the CWB3b content families (feat summaries, subclass intros,
+species trait texts, item names and descriptions).
+"""
 
 from __future__ import annotations
 
@@ -10,11 +15,14 @@ from typing import Any
 from src.rules.loader import RuleBundleLoader
 from src.rules.rule_system import RuleSystem
 from src.rulesets.bundle import RulesetBundleLoader
+from src.rulesets.dnd2024.character.item_descriptions import item_description
 from src.rulesets.dnd2024.character.persona_suggestions import (
     SUGGESTION_SLOTS,
     persona_suggestions,
 )
+from src.rulesets.dnd2024.character.species_traits import species_trait_rows
 from src.rulesets.dnd2024.features.feature_summaries import feature_summaries
+from src.rulesets.dnd2024.progression.catalog import Dnd2024ProgressionCatalog
 from src.rulesets.dnd2024.spells.descriptions import spell_descriptions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -132,6 +140,40 @@ def _check_display_fields_no_cross_language_leak() -> None:
                 assert value.strip()
                 assert _has_cjk(value) is expect_cjk, (bundle.locale, preset["id"], field)
 
+        feats = bundle.list("feat")
+        assert len(feats) == 21
+        for feat in feats:
+            summary = str(feat.get("summary") or "")
+            assert summary.strip(), (bundle.locale, feat["id"])
+            assert _has_cjk(summary) is expect_cjk, (bundle.locale, feat["id"])
+
+        catalog = Dnd2024ProgressionCatalog.from_bundle(bundle)
+        assert len(catalog.subclass_summaries) == 12
+        for subclass_id, summary in catalog.subclass_summaries.items():
+            assert summary.strip(), (bundle.locale, subclass_id)
+            assert _has_cjk(summary) is expect_cjk, (bundle.locale, subclass_id)
+
+        trait_rows = 0
+        for species in bundle.list("species"):
+            for row in species_trait_rows(bundle, f"species:{species['id']}"):
+                trait_rows += 1
+                assert row["name"].strip() and row["description"].strip()
+                assert _has_cjk(row["description"]) is expect_cjk, (
+                    bundle.locale, species["id"], row["id"],
+                )
+        assert trait_rows == 33
+
+        items = bundle.list("item")
+        assert len(items) == 177
+        for item in items:
+            description = item_description(bundle, f"item:{item['id']}")
+            assert description is not None, (bundle.locale, item["id"])
+            assert _has_cjk(description) is expect_cjk, (bundle.locale, item["id"])
+            name = str(item.get("name") or "")
+            assert name.strip(), (bundle.locale, item["id"])
+            if not expect_cjk:
+                assert not _has_cjk(name), (bundle.locale, item["id"], name)
+
 
 def test_bundle_display_fields_do_not_leak_across_languages() -> None:
     _check_display_fields_no_cross_language_leak()
@@ -190,6 +232,60 @@ def test_chinese_and_english_overlays_share_key_sets() -> None:
             assert all(_has_cjk(text) for text in zh_texts)
             assert all(not _has_cjk(text) for text in en_texts)
 
+    for path in sorted((BUNDLE_ROOT / "content" / "feats").glob("*.json")):
+        feat_id = json.loads(path.read_text(encoding="utf-8"))["id"]
+        zh_feat = _read_json(
+            BUNDLE_ROOT / "locales" / "zh-CN" / "feats" / f"{feat_id}.json",
+        )["fields"]
+        en_feat = _read_json(
+            BUNDLE_ROOT / "locales" / "en" / "feats" / f"{feat_id}.json",
+        )["fields"]
+        assert set(zh_feat) == set(en_feat), feat_id
+        assert _has_cjk(str(zh_feat["summary"])) and not _has_cjk(str(en_feat["summary"]))
+
+    subclasses = _read_json(
+        BUNDLE_ROOT / "content" / "subclass_catalogs" / "srd_subclasses.json",
+    )["subclasses"]
+    subclass_ids = {row["id"] for row in subclasses.values()}
+    zh_subs = _read_json(
+        BUNDLE_ROOT / "locales" / "zh-CN" / "subclass_catalogs" / "srd_subclasses.json",
+    )["fields"]["summaries"]
+    en_subs = _read_json(
+        BUNDLE_ROOT / "locales" / "en" / "subclass_catalogs" / "srd_subclasses.json",
+    )["fields"]["summaries"]
+    assert set(zh_subs) == set(en_subs) == subclass_ids
+    assert all(_has_cjk(text) for text in zh_subs.values())
+    assert all(not _has_cjk(text) for text in en_subs.values())
+
+    for path in sorted((BUNDLE_ROOT / "content" / "species").glob("*.json")):
+        species = json.loads(path.read_text(encoding="utf-8"))
+        trait_ids = {row["id"] for row in species["traits"]}
+        zh_species = _read_json(
+            BUNDLE_ROOT / "locales" / "zh-CN" / "species" / f"{species['id']}.json",
+        )["fields"]
+        en_species = _read_json(
+            BUNDLE_ROOT / "locales" / "en" / "species" / f"{species['id']}.json",
+        )["fields"]
+        assert set(zh_species["labels"]) == set(en_species["labels"]) == trait_ids
+        assert set(zh_species["descriptions"]) == set(en_species["descriptions"]) == trait_ids
+        assert all(_has_cjk(text) for text in zh_species["descriptions"].values())
+        assert all(not _has_cjk(text) for text in en_species["descriptions"].values())
+
+    item_files = sorted(
+        path.stem for path in (BUNDLE_ROOT / "content" / "items").glob("*.json")
+    )
+    assert len(item_files) == 177
+    for item_id in item_files:
+        zh_item = _read_json(
+            BUNDLE_ROOT / "locales" / "zh-CN" / "items" / f"{item_id}.json",
+        )["fields"]
+        en_item = _read_json(
+            BUNDLE_ROOT / "locales" / "en" / "items" / f"{item_id}.json",
+        )["fields"]
+        assert set(zh_item) == set(en_item), item_id
+        assert _has_cjk(str(zh_item["description"]))
+        assert not _has_cjk(str(en_item["description"]))
+
 
 def test_content_coverage_counts() -> None:
     loader = RulesetBundleLoader(RULESETS_DIR)
@@ -206,8 +302,21 @@ def test_content_coverage_counts() -> None:
             assert len([row for row in rows if row["slot"] == slot]) >= 3
 
     for locale in ("zh-CN", "en"):
-        presets = loader.load("dnd2024_srd", locale).list("quick_character_preset")
+        bundle = loader.load("dnd2024_srd", locale)
+        presets = bundle.list("quick_character_preset")
         assert len(presets) == 6
         for preset in presets:
             for field in ("name", "summary", "recommendation_reason"):
                 assert str(preset.get(field) or "").strip()
+        assert len([row for row in bundle.list("feat") if str(row.get("summary") or "").strip()]) == 21
+        assert len(Dnd2024ProgressionCatalog.from_bundle(bundle).subclass_summaries) == 12
+        trait_rows = [
+            row
+            for species in bundle.list("species")
+            for row in species_trait_rows(bundle, f"species:{species['id']}")
+        ]
+        assert len(trait_rows) == 33
+        items = bundle.list("item")
+        assert len(items) == 177
+        assert all(str(row.get("name") or "").strip() for row in items)
+        assert all(item_description(bundle, f"item:{row['id']}") for row in items)

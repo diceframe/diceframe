@@ -6,6 +6,7 @@
     "id": "entertainer_pack"
   },
   "fields": {
-    "name": "艺人套组"
+    "name": "艺人套组",
+    "description": "艺人套组：供街头表演与舞台演出使用的行头。"
   }
 }

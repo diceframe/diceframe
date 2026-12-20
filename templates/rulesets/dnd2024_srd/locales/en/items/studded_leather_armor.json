@@ -6,6 +6,7 @@
     "id": "studded_leather_armor"
   },
   "fields": {
-    "name": "Studded Leather Armor"
+    "name": "Studded Leather Armor",
+    "description": "Studded Leather Armor: light armor with AC 12 plus your Dexterity modifier."
   }
 }

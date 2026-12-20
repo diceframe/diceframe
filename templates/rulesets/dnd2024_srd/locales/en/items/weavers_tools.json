@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "weavers_tools"
+  },
+  "fields": {
+    "name": "Weaver's Tools",
+    "description": "Weaver's Tools: looms and needles for spinning and weaving cloth."
+  }
+}

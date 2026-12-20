@@ -6,6 +6,7 @@
     "id": "musical_instrument"
   },
   "fields": {
-    "name": "Musical Instrument"
+    "name": "Musical Instrument",
+    "description": "Musical Instrument: a generic musical instrument."
   }
 }

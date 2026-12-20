@@ -6,6 +6,7 @@
     "id": "quiver"
   },
   "fields": {
-    "name": "Quiver"
+    "name": "Quiver",
+    "description": "Quiver: a holder for arrows."
   }
 }

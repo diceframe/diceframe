@@ -6,6 +6,7 @@
     "id": "druidic_focus_staff"
   },
   "fields": {
-    "name": "Druidic Focus (Wooden Staff)"
+    "name": "Druidic Focus (Wooden Staff)",
+    "description": "Druidic Focus (Wooden Staff): a focus held by druids that serves as a spell's material component."
   }
 }

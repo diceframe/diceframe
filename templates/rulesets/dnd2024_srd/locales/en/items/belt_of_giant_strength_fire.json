@@ -6,6 +6,7 @@
     "id": "belt_of_giant_strength_fire"
   },
   "fields": {
-    "name": "Belt of Giant Strength (Fire)"
+    "name": "Belt of Giant Strength (Fire)",
+    "description": "Belt of Giant Strength (Fire): while worn, your Strength score is 25 (no effect if already 25 or higher); requires attunement."
   }
 }

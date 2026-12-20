@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "brewers_supplies"
+  },
+  "fields": {
+    "name": "Brewer's Supplies",
+    "description": "Brewer's Supplies: equipment for brewing and fermenting drink."
+  }
+}

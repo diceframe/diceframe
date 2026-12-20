@@ -6,6 +6,7 @@
     "id": "longsword_plus_1"
   },
   "fields": {
-    "name": "Longsword +1"
+    "name": "Longsword +1",
+    "description": "Longsword +1: a magic longsword dealing 1d8 slashing damage (1d10 with two hands) with a +1 bonus to attack and damage rolls; no attunement required."
   }
 }

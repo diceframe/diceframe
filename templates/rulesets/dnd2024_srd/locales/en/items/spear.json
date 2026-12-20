@@ -6,6 +6,7 @@
     "id": "spear"
   },
   "fields": {
-    "name": "Spear"
+    "name": "Spear",
+    "description": "Spear: a simple melee weapon dealing 1d6 piercing damage; it can be wielded with two hands (1d8) or thrown (20/60 feet)."
   }
 }

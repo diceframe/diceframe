@@ -6,6 +6,7 @@
     "id": "ring_of_necrotic_resistance"
   },
   "fields": {
-    "name": "黯蚀抗性戒指"
+    "name": "黯蚀抗性戒指",
+    "description": "黯蚀抗性戒指：佩戴时获得黯蚀伤害抗性。"
   }
 }

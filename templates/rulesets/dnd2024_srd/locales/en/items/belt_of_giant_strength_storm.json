@@ -6,6 +6,7 @@
     "id": "belt_of_giant_strength_storm"
   },
   "fields": {
-    "name": "Belt of Giant Strength (Storm)"
+    "name": "Belt of Giant Strength (Storm)",
+    "description": "Belt of Giant Strength (Storm): while worn, your Strength score is 29 (no effect if already 29 or higher); requires attunement."
   }
 }

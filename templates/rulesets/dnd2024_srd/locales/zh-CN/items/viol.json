@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "viol"
+  },
+  "fields": {
+    "name": "维奥尔琴",
+    "description": "维奥尔琴：以琴弓拉奏的六弦古乐器。"
+  }
+}
