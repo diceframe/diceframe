@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_giant_strength_hill"
+  },
+  "fields": {
+    "name": "巨人力量药水（丘陵巨人）",
+    "description": "巨人力量药水（丘陵巨人）：饮下后，你的力量属性值变为 21，持续 1 小时；若你的力量属性值已等于或高于该值，则药水无效。"
+  }
+}

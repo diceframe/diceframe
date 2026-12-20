@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_giant_strength_cloud"
+  },
+  "fields": {
+    "name": "Potion of Giant Strength (Cloud)",
+    "description": "Potion of Giant Strength (Cloud): when you drink this potion, your Strength score changes to 27 for 1 hour; the potion has no effect if your Strength is already equal to or greater than that score."
+  }
+}

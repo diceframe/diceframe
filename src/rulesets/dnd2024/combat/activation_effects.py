@@ -29,6 +29,7 @@ from ..items.activation import (
     build_item_condition_event,
     build_item_healing_event,
     build_item_resistance_event,
+    build_item_set_ability_event,
     build_item_temp_hp_event,
 )
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
@@ -141,6 +142,24 @@ def _build_condition_events(
     ), minutes)]
 
 
+def _build_set_ability_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+) -> list[dict[str, Any]]:
+    # 限时属性设定与限时抗性同一条条件通道：属性/分值写进事件的 meta，
+    # 视图与对账器用 ``condition_set_ability`` 读出来、再交给同一个
+    # ``effective_abilities`` 取高。到期由世界时钟清扫，不需要专用分支。
+    return [build_item_set_ability_event(
+        item_ref=item_ref,
+        target_id=target_id,
+        ability=str(effect["ability"]),
+        score=int(effect["score"]),
+        minutes=int(effect["duration_minutes"]),
+        now_minute=now_minute,
+        source_actor_id=source_actor_id,
+    )]
+
+
 #: Builders are named ``_build_<mode>_events`` on purpose: the effect-ownership
 #: guard treats ``_<kind>_events`` as a second implementation of a feature kind,
 #: and ``temp_hp`` is one (``features/activation_effects.py`` holds its entry).
@@ -149,6 +168,7 @@ _MODE_BUILDERS: dict[str, _EffectBuilder] = {
     "temp_hp": _build_temp_hp_events,
     "healing": _build_healing_events,
     "condition": _build_condition_events,
+    "set_ability": _build_set_ability_events,
 }
 
 
