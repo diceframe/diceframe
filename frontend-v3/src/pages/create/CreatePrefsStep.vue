@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ImagePlus } from 'lucide-vue-next'
+import { ImagePlus, Map as MapIcon, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
+import { BUILTIN_MAP_BACKGROUNDS, MAP_BACKGROUND_ACCEPT } from '@/api/mapBackgrounds'
 import { LOCALE_OPTIONS, useAppLocale } from '@/lib/i18n'
 
 defineProps<{
@@ -14,12 +15,16 @@ defineProps<{
   supportsAdvancement: boolean
   advancementMode: 'milestone' | 'xp'
   advancementAuthority: 'ai_gm' | 'gm'
+  gmStyleFollowWorld: boolean
   gmTone: string
   gmVerbosity: string
   gmPace: string
   gmCustomInstructions: string
   coverFileName: string
   coverPreview: string
+  mapBackgroundChoice: string
+  mapBackgroundFileName: string
+  isSeedMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -29,20 +34,31 @@ const emit = defineEmits<{
   'update:storyMode': [val: 'prose' | 'dialogue']
   'update:advancementMode': [val: 'milestone' | 'xp']
   'update:advancementAuthority': [val: 'ai_gm' | 'gm']
+  'update:gmStyleFollowWorld': [val: boolean]
   'update:gmTone': [val: string]
   'update:gmVerbosity': [val: string]
   'update:gmPace': [val: string]
   'update:gmCustomInstructions': [val: string]
+  'update:mapBackgroundChoice': [val: string]
   'pick-cover': [file: File]
+  'pick-map-background': [file: File]
+  'clear-map-background': []
 }>()
 
 const { t } = useAppLocale()
 const coverInput = ref<HTMLInputElement | null>(null)
+const mapBgInput = ref<HTMLInputElement | null>(null)
 
 function onPickCover(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   ;(e.target as HTMLInputElement).value = ''
   if (file) emit('pick-cover', file)
+}
+
+function onPickMapBg(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  ;(e.target as HTMLInputElement).value = ''
+  if (file) emit('pick-map-background', file)
 }
 </script>
 
@@ -56,7 +72,7 @@ function onPickCover(e: Event) {
           <option v-for="opt in LOCALE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </DfSelect>
       </div>
-      <div class="space-y-1.5">
+      <div v-if="!isSeedMode" class="space-y-1.5">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('difficultyLabel') }}</label>
         <DfSelect :model-value="difficulty" size="sm" @update:model-value="emit('update:difficulty', $event as 'easy' | 'standard' | 'hard')">
           <option value="easy">{{ t('difficultyEasy') }}</option>
@@ -81,8 +97,8 @@ function onPickCover(e: Event) {
       </div>
     </div>
 
-    <!-- Authoritative Advancement Policy (Shown only when ruleset supports advancement) -->
-    <div v-if="supportsAdvancement" class="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4">
+    <!-- Authoritative Advancement Policy -->
+    <div v-if="supportsAdvancement && !isSeedMode" class="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4">
       <div class="space-y-1.5">
         <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('advancementModeLabel') }}</label>
         <DfSelect :model-value="advancementMode" size="sm" @update:model-value="emit('update:advancementMode', $event as 'milestone' | 'xp')">
@@ -99,21 +115,64 @@ function onPickCover(e: Event) {
       </div>
     </div>
 
-    <!-- Host Narration Style Overrides -->
-    <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3">
-      <h3 class="text-xs font-semibold text-[var(--accent-strong)]">{{ t('gmStyleOverrideTitle') }}</h3>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <DfInput :model-value="gmTone" :placeholder="t('gmTonePlaceholder')" @update:model-value="emit('update:gmTone', String($event))" />
-        <DfInput :model-value="gmVerbosity" :placeholder="t('gmVerbosityPlaceholder')" @update:model-value="emit('update:gmVerbosity', String($event))" />
-        <DfInput :model-value="gmPace" :placeholder="t('gmPacePlaceholder')" @update:model-value="emit('update:gmPace', String($event))" />
+    <!-- Host Narration Style Overrides (Follow World Toggle + Controlled Enum Selects) -->
+    <div v-if="!isSeedMode" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-0.5">
+          <h3 class="text-xs font-semibold text-[var(--accent-strong)]">{{ t('gmStyleTitle') }}</h3>
+          <p class="text-[11px] text-[var(--text-muted)]">{{ t('gmStyleHint') }}</p>
+        </div>
+        <label class="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+          <span>{{ gmStyleFollowWorld ? t('gmStyleFollowWorld') : t('gmStyleOverrideCurrent') }}</span>
+          <DfSwitch
+            :model-value="!gmStyleFollowWorld"
+            :label="t('gmStyleOverrideCurrent')"
+            @update:model-value="emit('update:gmStyleFollowWorld', !$event)"
+          />
+        </label>
       </div>
-      <textarea
-        :value="gmCustomInstructions"
-        rows="2"
-        :placeholder="t('gmCustomInstructionsPlaceholder')"
-        class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-        @input="emit('update:gmCustomInstructions', ($event.target as HTMLTextAreaElement).value)"
-      />
+
+      <template v-if="!gmStyleFollowWorld">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="space-y-1">
+            <label class="text-[11.5px] font-medium text-[var(--text-secondary)]">{{ t('gmStyleTone') }}</label>
+            <DfSelect :model-value="gmTone" size="sm" @update:model-value="emit('update:gmTone', String($event))">
+              <option value="">{{ t('gmStyleToneDefault') }}</option>
+              <option value="literary">{{ t('gmStyleToneLiterary') }}</option>
+              <option value="direct">{{ t('gmStyleToneDirect') }}</option>
+              <option value="humorous">{{ t('gmStyleToneHumorous') }}</option>
+              <option value="dark">{{ t('gmStyleToneDark') }}</option>
+            </DfSelect>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11.5px] font-medium text-[var(--text-secondary)]">{{ t('gmStyleVerbosity') }}</label>
+            <DfSelect :model-value="gmVerbosity" size="sm" @update:model-value="emit('update:gmVerbosity', String($event))">
+              <option value="brief">{{ t('gmStyleVerbosityBrief') }}</option>
+              <option value="normal">{{ t('gmStyleVerbosityNormal') }}</option>
+              <option value="detailed">{{ t('gmStyleVerbosityDetailed') }}</option>
+            </DfSelect>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11.5px] font-medium text-[var(--text-secondary)]">{{ t('gmStylePace') }}</label>
+            <DfSelect :model-value="gmPace" size="sm" @update:model-value="emit('update:gmPace', String($event))">
+              <option value="slow">{{ t('gmStylePaceSlow') }}</option>
+              <option value="normal">{{ t('gmStylePaceNormal') }}</option>
+              <option value="fast">{{ t('gmStylePaceFast') }}</option>
+            </DfSelect>
+          </div>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11.5px] font-medium text-[var(--text-secondary)]">{{ t('gmStyleCustom') }}</label>
+          <textarea
+            :value="gmCustomInstructions"
+            rows="2"
+            maxlength="2000"
+            :placeholder="t('gmStyleCustomPlaceholder')"
+            class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+            @input="emit('update:gmCustomInstructions', ($event.target as HTMLTextAreaElement).value)"
+          />
+        </div>
+      </template>
     </div>
 
     <!-- Custom Cover Upload -->
@@ -127,6 +186,40 @@ function onPickCover(e: Event) {
         <span v-if="coverFileName" class="text-xs text-[var(--accent-strong)] truncate">{{ coverFileName }}</span>
       </div>
       <img v-if="coverPreview" :src="coverPreview" alt="cover" class="h-28 w-48 object-cover rounded-xl border border-[var(--border-subtle)]" />
+    </div>
+
+    <!-- Map Background Picker -->
+    <div v-if="!isSeedMode" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4 space-y-3">
+      <input ref="mapBgInput" type="file" :accept="MAP_BACKGROUND_ACCEPT" class="hidden" @change="onPickMapBg" />
+      <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
+        <MapIcon class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+        <span>{{ t('mapBackgroundTitle') }}</span>
+      </div>
+      <p class="text-[11px] text-[var(--text-muted)]">{{ t('mapBackgroundHint') }}</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <DfSelect
+          :model-value="mapBackgroundChoice"
+          size="sm"
+          class="min-w-[200px]"
+          :disabled="Boolean(mapBackgroundFileName)"
+          @update:model-value="emit('update:mapBackgroundChoice', String($event))"
+        >
+          <option value="auto">{{ t('mapBackgroundAuto') }}</option>
+          <option value="none">{{ t('mapBackgroundNone') }}</option>
+          <option v-for="bg in BUILTIN_MAP_BACKGROUNDS" :key="bg.id" :value="`builtin:${bg.id}`">
+            {{ t(`mapBackground_${bg.id}`) }}
+          </option>
+        </DfSelect>
+        <DfButton size="sm" variant="outline" @click="mapBgInput?.click()">
+          <ImagePlus class="h-3.5 w-3.5" /><span>{{ t('mapBackgroundUpload') }}</span>
+        </DfButton>
+        <span v-if="mapBackgroundFileName" class="inline-flex items-center gap-1.5 text-xs text-[var(--accent-strong)]">
+          <span class="truncate max-w-[180px]">{{ mapBackgroundFileName }}</span>
+          <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')">
+            <X class="h-3.5 w-3.5" />
+          </button>
+        </span>
+      </div>
     </div>
   </div>
 </template>

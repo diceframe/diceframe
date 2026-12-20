@@ -9,6 +9,12 @@ COPY frontend-v2/ ./
 COPY src/localization/ /build/src/localization/
 RUN npm run build
 
+WORKDIR /build/frontend-v3
+COPY frontend-v3/package.json frontend-v3/package-lock.json ./
+RUN npm ci --legacy-peer-deps
+COPY frontend-v3/ ./
+RUN npm run build
+
 
 FROM python:3.11-slim AS update-build
 
@@ -17,6 +23,7 @@ ARG COMMIT_SHA=""
 WORKDIR /build
 COPY . ./
 COPY --from=frontend-build /build/static-v2 ./static-v2
+COPY --from=frontend-build /build/static-v3 ./static-v3
 RUN DICEFRAME_BUILD_VERSION="${VERSION}" python scripts/build_docker_update.py \
       --allow-dirty --skip-frontend --commit "${COMMIT_SHA}" --output-dir /seed-dist \
     && archive="$(find /seed-dist -maxdepth 1 -name '*-docker-update-linux-amd64.zip' -type f -print -quit)" \

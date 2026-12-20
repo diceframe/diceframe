@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ArrowRight, BookOpen, Compass, Copy, Download, Edit3, Globe, Hammer, Package, Play, Plus, RefreshCw, ScrollText, Search, Shield, Sparkles, Trash2, Upload, Users } from 'lucide-vue-next'
+import { ArrowRight, BookOpen, Compass, Copy, Download, Edit3, Globe, Hammer, Package, Play, Plus, RefreshCw, ScrollText, Search, Shield, Trash2, Upload, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import AdventureScriptImportModal from '@/features/adventures/AdventureScriptImportModal.vue'
+import AdventureVisualModal from './AdventureVisualModal.vue'
+import RuleVisualModal from './RuleVisualModal.vue'
 import { catalogApi, lorebookApi } from '@/api/endpoints'
-import { errorMessage } from '@/api/client'
+import { errorMessage, invalidateApiCache } from '@/api/client'
 import { downloadResponse } from '@/lib/browser'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -17,7 +19,7 @@ import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
 import { useToastStore } from '@/stores/useToastStore'
 
-const props = defineProps<{ mode: 'library' | 'worlds' | 'rules' | 'adventures' | 'modules' }>()
+const props = defineProps<{ mode: 'library' | 'worlds' | 'rules' | 'adventures' }>()
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const { resolveCoverUrl } = useThemeState()
@@ -47,50 +49,14 @@ const worldDraft = ref<{ id?: string; name: string; description: string; starter
   gm_style: '',
 })
 
-// Adventures 4-tab Structured Editor + AI Draft + Import
+// Visual Adventures & Rules Modals
 const advModalOpen = ref(false)
+const editingAdventure = ref<Record<string, unknown> | null>(null)
 const advScriptImportOpen = ref(false)
-const advEditTab = ref<'overview' | 'flow' | 'encounters' | 'json'>('overview')
-const advDraft = ref<{ id?: string; title: string; description: string; opening_prompt: string; acts: string; encounters: string; rawJson: string }>({
-  title: '',
-  description: '',
-  opening_prompt: '',
-  acts: '',
-  encounters: '',
-  rawJson: '{}',
-})
-const advAiPrompt = ref('')
-const advAiBusy = ref(false)
 const advImportInput = ref<HTMLInputElement | null>(null)
 
-// Modules Import
-const modImportInput = ref<HTMLInputElement | null>(null)
-
-// Visual Rule Template Editor with JSON Sync
 const ruleModalOpen = ref(false)
-const ruleJsonMode = ref(false)
-const ruleDraft = ref<{
-  id?: string
-  source_rule_id: string
-  name: string
-  description: string
-  gm_title: string
-  dice_mechanic: string
-  currency_name: string
-  attributes_csv: string
-  system_prompt: string
-  rawJson: string
-}>({
-  source_rule_id: '',
-  name: '',
-  description: '',
-  gm_title: 'GM',
-  dice_mechanic: '1d20',
-  currency_name: 'Gold',
-  attributes_csv: 'STR, DEX, CON, INT, WIS, CHA',
-  system_prompt: '',
-  rawJson: '{}',
-})
+const editingRule = ref<RuleSummary | null>(null)
 
 const filteredWorlds = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -117,13 +83,6 @@ function libraryTabLabel(tab: 'all' | 'adventures' | 'worlds' | 'lorebooks' | 'm
   return t('all')
 }
 
-function advTabLabel(tab: 'overview' | 'flow' | 'encounters' | 'json'): string {
-  if (tab === 'overview') return t('advTabOverview')
-  if (tab === 'flow') return t('advTabFlow')
-  if (tab === 'encounters') return t('advTabEncounters')
-  return t('advTabJson')
-}
-
 const filteredAdventures = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return adventures.value
@@ -143,7 +102,7 @@ async function load() {
     const needWorlds = m === 'library' || m === 'worlds'
     const needRules = m === 'rules'
     const needAdv = m === 'library' || m === 'adventures'
-    const needMod = m === 'library' || m === 'modules'
+    const needMod = m === 'library'
     const needLb = m === 'library'
     const [wTpl, wCustom, r, g, a, mod, lb] = await Promise.allSettled([
       needWorlds ? catalogApi.worlds() : Promise.resolve(null),
@@ -222,73 +181,8 @@ async function deleteWorld(id: string, name: string) {
 
 // Adventures Structured Editor
 function openAdvModal(adv?: Record<string, unknown>) {
-  advEditTab.value = 'overview'
-  advDraft.value = {
-    id: adv ? String(adv.id || adv.adventure_id || '') : undefined,
-    title: String(adv?.title || adv?.name || ''),
-    description: String(adv?.description || adv?.summary || ''),
-    opening_prompt: String(adv?.opening_prompt || ''),
-    acts: Array.isArray(adv?.acts) ? JSON.stringify(adv.acts, null, 2) : String(adv?.acts || ''),
-    encounters: Array.isArray(adv?.encounters) ? JSON.stringify(adv.encounters, null, 2) : String(adv?.encounters || ''),
-    rawJson: JSON.stringify(adv || {}, null, 2),
-  }
+  editingAdventure.value = adv || null
   advModalOpen.value = true
-}
-
-async function aiDraftAdventure() {
-  if (!advAiPrompt.value.trim()) return
-  advAiBusy.value = true
-  try {
-    const res = await catalogApi.aiDraftAdventure(advAiPrompt.value.trim(), locale.value)
-    let d: Record<string, unknown> = res.adventure || {}
-    if (!Object.keys(d).length && (res.text || res.content)) {
-      const raw = String(res.text || res.content || '')
-      const jsonMatch = raw.match(/\{[\s\S]*\}/)
-      if (jsonMatch) {
-        try { d = JSON.parse(jsonMatch[0]) as Record<string, unknown> } catch { d = { description: raw } }
-      } else {
-        d = { description: raw }
-      }
-    }
-    if (d.title || d.name) advDraft.value.title = String(d.title || d.name)
-    if (d.description || d.summary) advDraft.value.description = String(d.description || d.summary)
-    if (d.opening_prompt) advDraft.value.opening_prompt = String(d.opening_prompt)
-    advDraft.value.rawJson = JSON.stringify(d, null, 2)
-    toast.success(t('createAdventure'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { advAiBusy.value = false }
-}
-
-function tryParseJsonField(raw: string): unknown {
-  const s = raw.trim()
-  if (!s) return undefined
-  try { return JSON.parse(s) } catch { return s }
-}
-
-async function saveAdventure() {
-  if (!advDraft.value.title.trim() && advEditTab.value !== 'json') return
-  saving.value = true
-  try {
-    const slug = `adv_${Date.now().toString(36)}`
-    const actsParsed = tryParseJsonField(advDraft.value.acts)
-    const encParsed = tryParseJsonField(advDraft.value.encounters)
-    const payload = advEditTab.value === 'json'
-      ? (JSON.parse(advDraft.value.rawJson || '{}') as Record<string, unknown>)
-      : {
-          ...(!advDraft.value.id ? { directory_id: slug, world_policy: 'portable' } : {}),
-          name: advDraft.value.title.trim(),
-          summary: advDraft.value.description.trim(),
-          description: advDraft.value.description.trim(),
-          opening_prompt: advDraft.value.opening_prompt.trim(),
-          ...(actsParsed !== undefined ? { acts: actsParsed } : {}),
-          ...(encParsed !== undefined ? { encounters: encParsed } : {}),
-          language: locale.value,
-        }
-    if (advDraft.value.id) await catalogApi.updateAdventure(advDraft.value.id, payload)
-    else await catalogApi.createAdventure(payload)
-    advModalOpen.value = false
-    toast.success(t('settingsSaved'))
-    await load()
-  } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
 
 async function copyAdv(id: string) {
@@ -328,95 +222,29 @@ async function handleImportAdventure(e: Event) {
   } catch (err) { toast.error(errorMessage(err)) } finally { ;(e.target as HTMLInputElement).value = '' }
 }
 
-async function handleImportModule(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    await catalogApi.importModule(form)
-    toast.success(t('importSuccess'))
-    await load()
-  } catch (err) { toast.error(errorMessage(err)) } finally { ;(e.target as HTMLInputElement).value = '' }
+function launchWithAdventure(adv: Record<string, unknown>) {
+  const id = String(adv.adventure_id || adv.id || '').trim()
+  if (!id) { void router.push({ path: '/create' }); return }
+  const sourceKind = String(adv.source_kind || (adv.custom ? 'user' : 'builtin')).trim()
+  const sourceId = String(adv.source_id || '').trim()
+  void router.push({
+    path: '/create',
+    query: {
+      adventure_id: id,
+      source_kind: sourceKind,
+      ...(sourceId ? { source_id: sourceId } : {}),
+    },
+  })
 }
 
-function formatRuleAttrs(raw: unknown): string {
-  if (!Array.isArray(raw)) return 'STR, DEX, CON, INT, WIS, CHA'
-  return raw.map(a => (typeof a === 'string' ? a : String((a as Record<string, unknown>)?.key || (a as Record<string, unknown>)?.id || (a as Record<string, unknown>)?.name || ''))).filter(Boolean).join(', ')
+function launchWithWorld(w: WorldSummary) {
+  const id = String(w.id || w.world_id || '')
+  void router.push(id ? { path: '/create', query: { world_id: id } } : { path: '/create' })
 }
 
 function openRuleModal(r?: RuleSummary) {
-  ruleJsonMode.value = false
-  const rec = (r || {}) as Record<string, unknown>
-  ruleDraft.value = {
-    id: r?.rule_id,
-    source_rule_id: String(rec.source_rule_id || r?.rule_id || rules.value[0]?.rule_id || ''),
-    name: r ? resolveRuleTitle(r, locale.value) : '',
-    description: r ? resolveRuleDescription(r, locale.value) : '',
-    gm_title: String(r?.gm_title || 'GM'),
-    dice_mechanic: String(r?.dice || r?.mechanics || rec.dice_mechanic || '1d20'),
-    currency_name: String(r?.currency_name || rec.currency_name || t('currencyGold')),
-    attributes_csv: formatRuleAttrs(rec.attributes),
-    system_prompt: String(rec.system_prompt || ''),
-    rawJson: JSON.stringify(r || {}, null, 2),
-  }
+  editingRule.value = r || null
   ruleModalOpen.value = true
-}
-
-function toggleRuleJsonMode() {
-  if (!ruleJsonMode.value) {
-    ruleDraft.value.rawJson = JSON.stringify({
-      source_rule_id: ruleDraft.value.source_rule_id || rules.value[0]?.rule_id || '',
-      rule_name: ruleDraft.value.name,
-      name: ruleDraft.value.name,
-      display_name: ruleDraft.value.name,
-      description: ruleDraft.value.description,
-      gm_title: ruleDraft.value.gm_title,
-      dice_mechanic: ruleDraft.value.dice_mechanic,
-      currency_name: ruleDraft.value.currency_name,
-      attributes: ruleDraft.value.attributes_csv.split(/[,，]/).map(s => s.trim()).filter(Boolean),
-      system_prompt: ruleDraft.value.system_prompt,
-    }, null, 2)
-  } else {
-    try {
-      const parsed = JSON.parse(ruleDraft.value.rawJson || '{}') as Record<string, unknown>
-      if (parsed.name || parsed.rule_name) ruleDraft.value.name = String(parsed.name || parsed.rule_name)
-      if (parsed.description !== undefined) ruleDraft.value.description = String(parsed.description || '')
-      if (parsed.gm_title !== undefined) ruleDraft.value.gm_title = String(parsed.gm_title || 'GM')
-      if (parsed.dice_mechanic !== undefined) ruleDraft.value.dice_mechanic = String(parsed.dice_mechanic || '')
-      if (parsed.currency_name !== undefined) ruleDraft.value.currency_name = String(parsed.currency_name || '')
-      if (Array.isArray(parsed.attributes)) ruleDraft.value.attributes_csv = formatRuleAttrs(parsed.attributes)
-      if (parsed.system_prompt !== undefined) ruleDraft.value.system_prompt = String(parsed.system_prompt || '')
-    } catch { /* keep form draft */ }
-  }
-  ruleJsonMode.value = !ruleJsonMode.value
-}
-
-async function saveRule() {
-  if (!ruleDraft.value.name.trim() && !ruleJsonMode.value) return
-  saving.value = true
-  try {
-    const baseRuleId = ruleDraft.value.source_rule_id || rules.value[0]?.rule_id || ''
-    const payload = ruleJsonMode.value
-      ? (JSON.parse(ruleDraft.value.rawJson || '{}') as Record<string, unknown>)
-      : {
-          ...(!ruleDraft.value.id ? { rule_id: `custom_rule_${Date.now().toString(36)}`, source_rule_id: baseRuleId } : {}),
-          rule_name: ruleDraft.value.name.trim(),
-          name: ruleDraft.value.name.trim(),
-          display_name: ruleDraft.value.name.trim(),
-          description: ruleDraft.value.description.trim(),
-          gm_title: ruleDraft.value.gm_title.trim() || 'GM',
-          dice_mechanic: ruleDraft.value.dice_mechanic.trim(),
-          currency_name: ruleDraft.value.currency_name.trim(),
-          attributes: ruleDraft.value.attributes_csv.split(/[,，]/).map(s => s.trim()).filter(Boolean),
-          system_prompt: ruleDraft.value.system_prompt.trim(),
-        }
-    if (ruleDraft.value.id) await catalogApi.updateRule(ruleDraft.value.id, payload)
-    else await catalogApi.createRule(payload)
-    ruleModalOpen.value = false
-    toast.success(t('settingsSaved'))
-    await load()
-  } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
 
 async function deleteRule(r: RuleSummary) {
@@ -435,11 +263,10 @@ onMounted(load)
 
 <template>
   <DfPageShell
-    :eyebrow="props.mode === 'worlds' ? 'WORLD CHRONICLE' : props.mode === 'rules' ? 'RULESETS' : props.mode === 'adventures' ? 'ADVENTURES' : props.mode === 'modules' ? 'CONTENT PACKS' : 'SANCTUARY LIBRARY'"
-    :title="props.mode === 'worlds' ? t('worldsTitle') : props.mode === 'rules' ? t('navRules') : props.mode === 'adventures' ? t('adventuresLibrary') : props.mode === 'modules' ? t('modulesLibrary') : t('contentLibrary')"
+    :eyebrow="props.mode === 'worlds' ? 'WORLD CHRONICLE' : props.mode === 'rules' ? 'RULESETS' : props.mode === 'adventures' ? 'ADVENTURES' : 'SANCTUARY LIBRARY'"
+    :title="props.mode === 'worlds' ? t('worldsTitle') : props.mode === 'rules' ? t('navRules') : props.mode === 'adventures' ? t('adventuresLibrary') : t('contentLibrary')"
   >
     <input ref="advImportInput" type="file" accept=".json,.zip,application/json,application/zip" class="hidden" @change="handleImportAdventure" />
-    <input ref="modImportInput" type="file" accept=".zip,.json,application/zip,application/json" class="hidden" @change="handleImportModule" />
 
     <template #actions>
       <template v-if="props.mode === 'worlds'">
@@ -450,13 +277,10 @@ onMounted(load)
         <DfButton size="sm" variant="outline" @click="advImportInput?.click()"><Upload class="h-4 w-4" /><span>{{ t('importAdventure') }}</span></DfButton>
         <DfButton size="sm" variant="primary" @click="openAdvModal()"><Plus class="h-4 w-4" /><span>{{ t('createAdventure') }}</span></DfButton>
       </template>
-      <template v-else-if="props.mode === 'modules'">
-        <DfButton size="sm" variant="primary" @click="modImportInput?.click()"><Upload class="h-4 w-4" /><span>{{ t('import') }}</span></DfButton>
-      </template>
       <template v-else-if="props.mode === 'rules'">
         <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
       </template>
-      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
+      <DfButton size="sm" :loading="loading" @click="invalidateApiCache(); load()"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
     <!-- Shared Filter Bar -->
@@ -503,7 +327,7 @@ onMounted(load)
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <article v-for="adv in filteredAdventures.slice(0, 6)" :key="String(adv.id || adv.adventure_id)" class="df-glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3">
             <div><strong class="block text-sm font-bold">{{ adv.title || adv.name || adv.id }}</strong><p class="text-xs text-[var(--text-muted)] line-clamp-2 mt-1">{{ adv.description || adv.summary }}</p></div>
-            <DfButton size="xs" variant="primary" @click="router.push('/create')"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+            <DfButton size="xs" variant="primary" @click="launchWithAdventure(adv)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
           </article>
         </div>
       </section>
@@ -518,7 +342,7 @@ onMounted(load)
             </div>
             <div class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
               <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-[11.5px] font-medium text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
-              <DfButton size="xs" variant="accent-soft" @click="router.push('/create')"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+              <DfButton size="xs" variant="accent-soft" @click="launchWithWorld(w)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
             </div>
           </article>
         </div>
@@ -552,7 +376,10 @@ onMounted(load)
             <DfButton size="xs" variant="ghost" @click="cloneWorld(String(w.id || w.world_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
             <DfButton size="xs" variant="ghost" @click="deleteWorld(String(w.id || w.world_id), String(w.name || w.id))"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
           </div>
-          <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-xs font-semibold text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
+          <div class="flex items-center gap-2">
+            <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-xs font-semibold text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
+            <DfButton size="xs" variant="accent-soft" @click="launchWithWorld(w)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+          </div>
         </div>
       </article>
     </div>
@@ -575,18 +402,6 @@ onMounted(load)
           </div>
         </div>
       </article>
-    </div>
-
-    <!-- CONTENT MODULES DIRECTORY -->
-    <div v-else-if="props.mode === 'modules'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      <div v-if="!loading && !filteredModules.length" class="col-span-full df-glass-panel rounded-2xl py-16 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</div>
-      <RouterLink v-for="mod in filteredModules" :key="String(mod.id || mod.module_id)" :to="{ name: 'module-detail', params: { moduleId: String(mod.id || mod.module_id) } }" class="df-glass-panel rounded-2xl p-5 space-y-2.5 hover:border-[var(--accent-border)] transition-colors block">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="df-display text-base font-bold text-[var(--text-primary)] truncate">{{ mod.name || mod.title || mod.id }}</h3>
-          <span v-if="mod.version" class="text-[11px] font-mono text-[var(--accent-strong)]">v{{ mod.version }}</span>
-        </div>
-        <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ mod.description || t('noDescription') }}</p>
-      </RouterLink>
     </div>
 
     <!-- RULES & GAMEPLAY MODES DIRECTORY -->
@@ -637,55 +452,8 @@ onMounted(load)
       </template>
     </DfModal>
 
-    <!-- 4-Tab Structured Adventure Editor + AI Draft Modal -->
-    <DfModal :open="advModalOpen" :title="t('createAdventure')" width="max-w-xl" @close="advModalOpen = false">
-      <div class="space-y-3.5 text-xs">
-        <div class="flex gap-2">
-          <DfInput v-model="advAiPrompt" :placeholder="t('openingPromptPlaceholder')" class="flex-1" />
-          <DfButton size="sm" variant="accent-soft" :loading="advAiBusy" :disabled="!advAiPrompt.trim()" @click="aiDraftAdventure"><Sparkles class="h-3.5 w-3.5" /><span>{{ t('advAiDraft') }}</span></DfButton>
-        </div>
-        <div class="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 text-[11px]">
-          <button v-for="tb in (['overview', 'flow', 'encounters', 'json'] as const)" :key="tb" type="button" class="h-7 rounded-lg cursor-pointer" :class="advEditTab === tb ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="advEditTab = tb">{{ advTabLabel(tb) }}</button>
-        </div>
-        <template v-if="advEditTab === 'overview'">
-          <div class="space-y-1"><label>{{ t('worldName') }}</label><DfInput v-model="advDraft.title" /></div>
-          <div class="space-y-1"><label>{{ t('description') }}</label><textarea v-model="advDraft.description" rows="2" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
-          <div class="space-y-1"><label>{{ t('openingPrompt') }}</label><textarea v-model="advDraft.opening_prompt" rows="3" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
-        </template>
-        <textarea v-else-if="advEditTab === 'flow'" v-model="advDraft.acts" rows="8" :placeholder="t('advFlowPlaceholder')" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono outline-none" />
-        <textarea v-else-if="advEditTab === 'encounters'" v-model="advDraft.encounters" rows="8" :placeholder="t('advEncountersPlaceholder')" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono outline-none" />
-        <textarea v-else v-model="advDraft.rawJson" rows="10" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono outline-none" />
-      </div>
-      <template #footer>
-        <DfButton variant="ghost" @click="advModalOpen = false">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="saving" @click="saveAdventure">{{ t('saveAction') }}</DfButton>
-      </template>
-    </DfModal>
-
-    <!-- Visual Rule Template Editor with JSON Sync -->
-    <DfModal :open="ruleModalOpen" :title="t('createCustomRule')" width="max-w-xl" @close="ruleModalOpen = false">
-      <div class="space-y-3 text-xs">
-        <div class="flex justify-end">
-          <button type="button" class="text-[11px] text-[var(--accent-strong)] underline cursor-pointer" @click="toggleRuleJsonMode">{{ ruleJsonMode ? t('ruleVisualForm') : t('ruleJsonSync') }}</button>
-        </div>
-        <template v-if="!ruleJsonMode">
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1"><label>{{ t('ruleSystem') }}</label><DfInput v-model="ruleDraft.name" /></div>
-            <div class="space-y-1"><label>{{ t('ruleFieldHostTitle') }}</label><DfInput v-model="ruleDraft.gm_title" /></div>
-            <div class="space-y-1"><label>{{ t('ruleFieldDiceMechanic') }}</label><DfInput v-model="ruleDraft.dice_mechanic" /></div>
-            <div class="space-y-1"><label>{{ t('ruleFieldCurrency') }}</label><DfInput v-model="ruleDraft.currency_name" /></div>
-          </div>
-          <div class="space-y-1"><label>{{ t('ruleFieldAttributes') }}</label><DfInput v-model="ruleDraft.attributes_csv" /></div>
-          <div class="space-y-1"><label>{{ t('description') }}</label><textarea v-model="ruleDraft.description" rows="2" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
-          <div class="space-y-1"><label>{{ t('ruleFieldSystemPrompt') }}</label><textarea v-model="ruleDraft.system_prompt" rows="4" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
-        </template>
-        <textarea v-else v-model="ruleDraft.rawJson" rows="12" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono outline-none" />
-      </div>
-      <template #footer>
-        <DfButton variant="ghost" @click="ruleModalOpen = false">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="saving" @click="saveRule">{{ t('saveAction') }}</DfButton>
-      </template>
-    </DfModal>
+    <AdventureVisualModal :open="advModalOpen" :adventure="editingAdventure" @close="advModalOpen = false" @saved="load" />
+    <RuleVisualModal :open="ruleModalOpen" :rule="editingRule" :all-rules="rules" @close="ruleModalOpen = false" @saved="load" />
     <AdventureScriptImportModal v-model:open="advScriptImportOpen" @committed="load" />
   </DfPageShell>
 </template>

@@ -1,21 +1,49 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BookMarked, Brain, ChevronDown, Coins, Eye, FastForward, Heart, Image, ImagePlus, Map, Pin, Plus, RotateCcw, ScrollText, Share2, Shield, Sparkles, SplitSquareHorizontal, Trash2, Users, Wrench } from 'lucide-vue-next'
+import {
+  AlertTriangle,
+  BookMarked,
+  BookOpen,
+  Brain,
+  ChevronDown,
+  Dices,
+  Eye,
+  FastForward,
+  Image,
+  ImagePlus,
+  KeyRound,
+  Layers,
+  Map,
+  Pin,
+  Plus,
+  RotateCcw,
+  ScrollText,
+  Settings2,
+  Share2,
+  Sparkles,
+  SplitSquareHorizontal,
+  Trash2,
+  UserCircle2,
+  Users,
+  Wrench,
+} from 'lucide-vue-next'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
-import PortraitImage from '@/components/PortraitImage.vue'
+import SceneCard, { type RulesetGameplayScene } from '@/features/rulesets/SceneCard.vue'
 import MapGraphPanel from './MapGraphPanel.vue'
+import CharacterDossierCard from './CharacterDossierCard.vue'
+import PartyMemberMenu from './PartyMemberMenu.vue'
+import PlayTableTalkSection from './PlayTableTalkSection.vue'
+import TableClocksAndClues from './TableClocksAndClues.vue'
 import { gamesApi } from '@/api/endpoints'
-import { errorMessage } from '@/api/client'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { GameDetail, PlayerSeat, PrivateMessage, TacticalSceneProjection } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
-import { localizeAttrKey } from '@/lib/ruleDisplay'
-import { useToastStore } from '@/stores/useToastStore'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   game: GameDetail
   players: PlayerSeat[]
   npcs: Array<Record<string, unknown>>
+  ruleAttrs?: Array<Record<string, unknown>>
   privateMessages: PrivateMessage[]
   scenes?: TacticalSceneProjection[]
   activeSceneId?: string
@@ -24,8 +52,22 @@ const props = defineProps<{
   gameKey: string
   activeTab: 'character' | 'party' | 'scene' | 'gm'
   partySplitOpposite: boolean
+  isGm?: boolean
+  readonly?: boolean
   busy?: boolean
-}>()
+  tableTalkVersion?: number
+  openScene?: RulesetGameplayScene | null
+  combatActive?: boolean
+  combatStateVersion?: number
+  encounterPending?: boolean
+}>(), {
+  isGm: false,
+  readonly: false,
+  openScene: null,
+  combatActive: false,
+  combatStateVersion: 0,
+  encounterPending: false,
+})
 
 const emit = defineEmits<{
   'open-board': []
@@ -37,9 +79,17 @@ const emit = defineEmits<{
   'toggle-party-split': []
   'toggle-pause': []
   'advance-round': []
+  'force-advance': []
   'rollback-round': []
   'open-recap': []
   'open-invite': []
+  'open-workbench': []
+  'open-preferences': []
+  'open-room-password': []
+  'open-lorebook-select': []
+  'open-storyboard': []
+  'open-manual-rolls': []
+  'open-story-portraits': []
   'generate-scene-art': []
   'open-memory': []
   'open-lorebook': []
@@ -47,10 +97,15 @@ const emit = defineEmits<{
   'jump-round': [round: number]
   'add-pin': [text: string, round: number]
   'delete-pin': [pinId: string]
+  'copy-seat-link': [uid: string]
+  'set-player-away': [uid: string, away: boolean]
+  'set-player-control': [uid: string, mode: 'ai' | 'human']
+  'kick-player': [uid: string]
+  'scene-combat-started': []
+  refresh: []
 }>()
 
 const { t } = useAppLocale()
-const toast = useToastStore()
 const selectedSeatIndex = ref(0)
 const activePlayer = computed<PlayerSeat | null>(() => {
   if (props.activeUserId) {
@@ -67,11 +122,11 @@ const openAccordion = ref<Record<string, boolean>>({
   pins: false,
 })
 const galleryImages = ref<Array<{ asset_id: string; prompt?: string; round?: number; created_at?: string }>>([])
-const illustrating = ref(false)
 const quickPinText = ref('')
 const sceneSubTab = ref<'locations' | 'tactical' | 'gallery'>('locations')
 const lightboxSrc = ref('')
 const lightboxAlt = ref('')
+const galleryBlobUrls = ref<Record<string, string>>({})
 
 function toggleAcc(key: string) {
   openAccordion.value[key] = !openAccordion.value[key]
@@ -84,7 +139,11 @@ function ratio(cur?: number, max?: number): number {
   return Math.max(0, Math.min(100, Math.round((c / m) * 100)))
 }
 
-const activeSheet = computed<Record<string, unknown>>(() => (activePlayer.value?.character_sheet || {}) as Record<string, unknown>)
+function isAway(player: PlayerSeat): boolean {
+  const rec = player as unknown as Record<string, unknown>
+  return Boolean(rec.away || rec.is_away || (player.control as Record<string, unknown> | undefined)?.away)
+}
+
 const activeSkills = computed(() => {
   const raw = activePlayer.value?.character_sheet?.skills
   if (!Array.isArray(raw)) return []
@@ -94,31 +153,7 @@ const activeEquipment = computed(() => (Array.isArray(activePlayer.value?.charac
 const activeInventory = computed(() => (Array.isArray(activePlayer.value?.character_sheet?.inventory) ? activePlayer.value!.character_sheet!.inventory! : []))
 const activeKeyItems = computed(() => (Array.isArray(activePlayer.value?.character_sheet?.key_items) ? activePlayer.value!.character_sheet!.key_items! : []))
 const totalItemCount = computed(() => activeEquipment.value.length + activeInventory.value.length + activeKeyItems.value.length)
-const activeConditions = computed<string[]>(() =>
-  Array.isArray(activeSheet.value.conditions) ? activeSheet.value.conditions.map(c => String(c)) : [],
-)
-const dynamicResources = computed(() => {
-  const res = activePlayer.value?.character_sheet?.resources || {}
-  const hasPrimaryHp = Boolean(activePlayer.value?.character_sheet?.max_hp)
-  return Object.entries(res).filter(([k, v]) => {
-    if (!v || (v.max === undefined && v.current === undefined)) return false
-    if (hasPrimaryHp && k.toLowerCase() === 'hp') return false
-    return true
-  })
-})
-const currencyAmount = computed(() => {
-  const sheet = activePlayer.value?.character_sheet
-  return sheet?.currency?.amount ?? sheet?.gold
-})
-const currencyUnit = computed(() => {
-  const sheet = activePlayer.value?.character_sheet as Record<string, unknown> | undefined
-  const curr = sheet?.currency as Record<string, unknown> | undefined
-  const fromRule = (props.game as Record<string, unknown>)?.rule_meta as Record<string, unknown> | undefined
-  return String(curr?.unit || curr?.name || fromRule?.currency_name || t('currencyGold'))
-})
-const ruleAttrsMeta = computed(() => (props.game as Record<string, unknown>)?.rule_attrs as Record<string, unknown> | Array<Record<string, unknown>> | undefined)
 
-// Real backend plot_tracker & table_chronicle.pins (always safe arrays, never NaN!)
 const quests = computed(() => (Array.isArray(props.game.plot_tracker?.quests) ? props.game.plot_tracker!.quests! : []))
 const relations = computed(() => (Array.isArray(props.game.plot_tracker?.relations) ? props.game.plot_tracker!.relations! : []))
 const decisions = computed(() => (Array.isArray(props.game.plot_tracker?.decisions) ? props.game.plot_tracker!.decisions! : []))
@@ -127,6 +162,7 @@ const pins = computed(() => (Array.isArray(props.game.table_chronicle?.pins) ? p
 const pinTokens = computed(() => Number(props.game.table_chronicle?.pin_tokens || 0))
 const pinCap = computed(() => Number(props.game.table_chronicle?.pin_token_cap || 0))
 const pinPercent = computed(() => (pinCap.value > 0 ? Math.min(100, Math.round((pinTokens.value / pinCap.value) * 100)) : 0))
+const gmTitle = computed(() => props.game.gm_title || 'GM')
 
 function submitQuickPin() {
   const txt = quickPinText.value.trim()
@@ -139,7 +175,6 @@ function openGalleryImage(img: { asset_id: string; prompt?: string }) {
   const url = galleryBlobUrls.value[img.asset_id]
   if (url) { lightboxSrc.value = url; lightboxAlt.value = img.prompt || img.asset_id }
 }
-const galleryBlobUrls = ref<Record<string, string>>({})
 
 async function loadGallery() {
   if (!props.gameKey) return
@@ -149,33 +184,15 @@ async function loadGallery() {
     for (const img of galleryImages.value) {
       if (!img.asset_id || galleryBlobUrls.value[img.asset_id]) continue
       void resolveAuthBlobUrl(`/generated-images/${encodeURIComponent(img.asset_id)}`)
-        .then((url) => {
-          galleryBlobUrls.value = { ...galleryBlobUrls.value, [img.asset_id]: url }
-        })
+        .then((url) => { galleryBlobUrls.value = { ...galleryBlobUrls.value, [img.asset_id]: url } })
         .catch(() => {})
     }
   } catch { /* ignore */ }
 }
 
-async function doGenerateRoundImage() {
-  if (!props.gameKey) return
-  illustrating.value = true
-  try {
-    await gamesApi.generateRoundImage(props.gameKey)
-    toast.success(t('generateRoundIllustration'))
-    await loadGallery()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    illustrating.value = false
-  }
-}
-
 watch(
   () => [props.activeTab, props.gameKey],
-  ([tab]) => {
-    if (tab === 'scene') void loadGallery()
-  },
+  ([tab]) => { if (tab === 'scene') void loadGallery() },
   { immediate: true },
 )
 </script>
@@ -201,99 +218,18 @@ watch(
           </button>
         </div>
 
-        <!-- Gilded Character Dossier Card with Atmospheric Scene Backdrop -->
-        <div class="relative overflow-hidden rounded-2xl border border-[var(--accent-border)]/70 bg-gradient-to-b from-[var(--bg-surface-2)] to-[var(--bg-surface-1)] p-3.5 space-y-3 shadow-md">
-          <div
-            v-if="sceneBackdropUrl"
-            class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-cover bg-center opacity-25"
-            :style="{ backgroundImage: `url('${sceneBackdropUrl}')` }"
-          />
-          <div class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-transparent to-[var(--bg-surface-2)]" />
-          <div class="relative z-10 flex items-center gap-3">
-            <PortraitImage :portrait="activePlayer.character_sheet?.portrait" :rule-id="game.rule_id" :seed="activePlayer.user_id" :name="activePlayer.character_name" :size="44" class="ring-2 ring-[var(--accent-border)]/70" />
-            <div class="min-w-0 flex-1">
-              <h3 class="df-display text-[16px] font-bold text-[var(--text-primary)] truncate">{{ activePlayer.character_name }}</h3>
-              <p class="text-[11.5px] text-[var(--text-muted)] truncate">
-                {{ [activePlayer.character_sheet?.race, activePlayer.character_sheet?.class].filter(Boolean).join(' · ') || `Lv.${activePlayer.character_sheet?.level || 1}` }}
-              </p>
-            </div>
-            <div class="flex flex-col items-end gap-1 shrink-0">
-              <button
-                type="button"
-                class="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[10.5px] font-bold text-[var(--accent-strong)] hover:brightness-115 cursor-pointer"
-                @click="emit('open-edit-char', activePlayer)"
-              >
-                Lv.{{ activePlayer.character_sheet?.level || 1 }} · {{ t('editCharacterSheet') }}
-              </button>
-              <div class="flex items-center gap-2 text-[10.5px] font-mono text-[var(--text-secondary)]">
-                <span v-if="activeSheet.ac || activeSheet.armor_class" class="inline-flex items-center gap-0.5">
-                  <Shield class="h-3 w-3 text-[var(--info)]" />{{ activeSheet.ac || activeSheet.armor_class }}
-                </span>
-                <span v-if="currencyAmount !== undefined" class="inline-flex items-center gap-0.5 text-[var(--accent-strong)]">
-                  <Coins class="h-3 w-3" />{{ currencyAmount }} {{ currencyUnit }}
-                </span>
-              </div>
-            </div>
-          </div>
+        <!-- Flagship Character Dossier Card (P1-33) -->
+        <CharacterDossierCard
+          :player="activePlayer"
+          :game="game"
+          :rule-attrs="ruleAttrs"
+          :scene-backdrop-url="sceneBackdropUrl"
+          :seat-chip="activePlayer.user_id === activeUserId ? t('dossierYouChip') : undefined"
+          @edit="emit('open-edit-char', $event)"
+          @expand="emit('open-characters')"
+        />
 
-          <!-- HP & Dynamic Rule Resources -->
-          <div class="relative z-10 space-y-2">
-            <div v-if="activePlayer.character_sheet?.max_hp" class="space-y-1">
-              <div class="flex items-center justify-between text-[11.5px]">
-                <span class="inline-flex items-center gap-1 text-[var(--text-muted)] font-semibold">
-                  <Heart class="h-3 w-3 text-[var(--danger)]" /> HP
-                </span>
-                <span class="font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                  {{ activePlayer.character_sheet.hp }} / {{ activePlayer.character_sheet.max_hp }}
-                </span>
-              </div>
-              <div class="h-2 rounded-full bg-[var(--bg-canvas)]/80 border border-[var(--border-subtle)] overflow-hidden">
-                <div
-                  class="h-full rounded-full transition-all"
-                  :class="ratio(activePlayer.character_sheet.hp, activePlayer.character_sheet.max_hp) <= 25 ? 'bg-[var(--danger)]' : ratio(activePlayer.character_sheet.hp, activePlayer.character_sheet.max_hp) <= 55 ? 'bg-[var(--warning)]' : 'bg-[var(--success)]'"
-                  :style="{ width: `${ratio(activePlayer.character_sheet.hp, activePlayer.character_sheet.max_hp)}%` }"
-                />
-              </div>
-            </div>
-
-            <div v-for="[resKey, resVal] in dynamicResources" :key="resKey" class="space-y-1">
-              <div class="flex items-center justify-between text-[11.5px]">
-                <span class="inline-flex items-center gap-1 text-[var(--text-muted)] font-semibold uppercase">
-                  <Sparkles class="h-3 w-3 text-[var(--info)]" /> {{ resKey }}
-                </span>
-                <span class="font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                  {{ resVal.current ?? 0 }}<span v-if="resVal.max !== undefined"> / {{ resVal.max }}</span>
-                </span>
-              </div>
-              <div v-if="resVal.max" class="h-1.5 rounded-full bg-[var(--bg-canvas)]/80 overflow-hidden">
-                <div class="h-full rounded-full bg-[var(--info)]" :style="{ width: `${ratio(resVal.current, resVal.max)}%` }" />
-              </div>
-            </div>
-          </div>
-
-          <div v-if="activeConditions.length" class="flex flex-wrap gap-1">
-            <span
-              v-for="cond in activeConditions"
-              :key="cond"
-              class="px-2 py-0.5 rounded-md bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] text-[10.5px] font-medium text-[var(--warning)]"
-            >
-              {{ cond }}
-            </span>
-          </div>
-
-          <div v-if="activePlayer.character_sheet?.attributes" class="grid grid-cols-3 gap-1.5 pt-1">
-            <div
-              v-for="(val, key) in activePlayer.character_sheet.attributes"
-              :key="key"
-              class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 px-2 py-1.5 text-center"
-            >
-              <div class="text-[10px] font-semibold tracking-wider text-[var(--text-muted)]">{{ localizeAttrKey(String(key), t, ruleAttrsMeta) }}</div>
-              <div class="df-display text-[15px] font-bold text-[var(--text-primary)] tabular-nums">{{ val }}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Accordions: Skills / Quests & Plot / Perceptions / Map / Items / Pinned Memories -->
+        <!-- Accordions: Skills / Quests & Plot / Perceptions / World Map / Items / Pinned Memories -->
         <div class="space-y-1.5">
           <section v-if="activeSkills.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 overflow-hidden">
             <button type="button" class="w-full h-9 px-3 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" @click="toggleAcc('skills')">
@@ -304,18 +240,12 @@ watch(
               </span>
             </button>
             <div v-if="openAccordion.skills" class="px-3 pb-2.5 pt-1.5 border-t border-[var(--border-subtle)] flex flex-wrap gap-1.5">
-              <span
-                v-for="(sk, i) in activeSkills"
-                :key="i"
-                :title="sk.effect || ''"
-                class="px-2 py-0.5 rounded-md bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
-              >
+              <span v-for="(sk, i) in activeSkills" :key="i" :title="sk.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
                 {{ sk.name }}<strong v-if="sk.value !== undefined" class="ml-1 font-mono text-[var(--accent-strong)]">{{ sk.value }}</strong>
               </span>
             </div>
           </section>
 
-          <!-- Real Plot Tracker: Quests + Relations + Decisions -->
           <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 overflow-hidden">
             <button type="button" class="w-full h-9 px-3 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" @click="toggleAcc('quests')">
               <span class="inline-flex items-center gap-2"><ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />{{ t('quests') }}</span>
@@ -344,7 +274,6 @@ watch(
             </div>
           </section>
 
-          <!-- Real Private Messages / Perceptions -->
           <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 overflow-hidden">
             <button type="button" class="w-full h-9 px-3 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" @click="toggleAcc('perceptions')">
               <span class="inline-flex items-center gap-2"><Eye class="h-3.5 w-3.5 text-[var(--accent-strong)]" />{{ t('perceptions') }}</span>
@@ -355,21 +284,16 @@ watch(
             </button>
             <div v-if="openAccordion.perceptions" class="px-3 pb-2.5 pt-1.5 border-t border-[var(--border-subtle)] space-y-1.5">
               <p v-if="!privateMessages.length" class="text-[11.5px] text-[var(--text-muted)]">{{ t('none') }}</p>
-              <div
-                v-for="(item, i) in [...privateMessages].reverse().slice(0, 6)"
-                :key="item.id || i"
-                class="rounded-lg px-2.5 py-1.5 text-xs"
-                :class="i === 0 ? 'bg-[var(--accent-soft)]/50 border border-[var(--accent-border)]/50 text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'"
-              >
+              <div v-for="(item, i) in [...privateMessages].reverse().slice(0, 6)" :key="item.id || i" class="rounded-lg px-2.5 py-1.5 text-xs" :class="i === 0 ? 'bg-[var(--accent-soft)]/50 border border-[var(--accent-border)]/50 text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'">
                 <span v-if="item.round" class="font-mono text-[10.5px] text-[var(--text-muted)] mr-1">R{{ item.round }}</span>
                 {{ item.text }}
               </div>
             </div>
           </section>
 
-          <!-- Quick Scene Map Mini Preview Card -->
+          <!-- P0-10 Fix: Scene Map opens World Map (NOT Tactical Board) -->
           <section class="rounded-xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/35 overflow-hidden">
-            <button type="button" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:brightness-110 cursor-pointer" @click="emit('open-board')">
+            <button type="button" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:brightness-110 cursor-pointer" @click="emit('open-map-page')">
               <div class="min-w-0">
                 <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-strong)]">
                   <Map class="h-3.5 w-3.5 shrink-0" /><span>{{ t('sceneMap') }}</span>
@@ -380,7 +304,6 @@ watch(
             </button>
           </section>
 
-          <!-- Grouped Equipment / Inventory / Key Items -->
           <section v-if="totalItemCount" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 overflow-hidden">
             <button type="button" class="w-full h-9 px-3 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" @click="toggleAcc('inventory')">
               <span class="inline-flex items-center gap-2"><BookMarked class="h-3.5 w-3.5 text-[var(--accent-strong)]" />{{ t('inventory') }}</span>
@@ -402,13 +325,12 @@ watch(
               </div>
               <div v-if="activeKeyItems.length" class="flex flex-wrap gap-1.5">
                 <span v-for="(item, i) in activeKeyItems" :key="`ki-${i}`" :title="item.note || item.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--info-soft)] text-[11px] text-[var(--info)]">
-                  ★ {{ item.name }}
+                  {{ item.name }}
                 </span>
               </div>
             </div>
           </section>
 
-          <!-- Real table_chronicle.pins with Budget Bar, Jump-to-Round, Delete & Quick Add -->
           <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 overflow-hidden">
             <button type="button" class="w-full h-9 px-3 flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" @click="toggleAcc('pins')">
               <span class="inline-flex items-center gap-2"><Pin class="h-3.5 w-3.5 text-[var(--accent-strong)]" />{{ t('pinnedMemories') }}</span>
@@ -424,49 +346,20 @@ watch(
                   <span>{{ pinTokens }} / {{ pinCap }} ({{ pinPercent }}%)</span>
                 </div>
                 <div class="h-1.5 rounded-full bg-[var(--bg-canvas)] overflow-hidden">
-                  <div
-                    class="h-full rounded-full"
-                    :class="pinPercent >= 90 ? 'bg-[var(--danger)]' : pinPercent >= 70 ? 'bg-[var(--warning)]' : 'bg-[var(--accent)]'"
-                    :style="{ width: `${pinPercent}%` }"
-                  />
+                  <div class="h-full rounded-full" :class="pinPercent >= 90 ? 'bg-[var(--danger)]' : pinPercent >= 70 ? 'bg-[var(--warning)]' : 'bg-[var(--accent)]'" :style="{ width: `${pinPercent}%` }" />
                 </div>
               </div>
               <p v-if="!pins.length" class="text-[11.5px] text-[var(--text-muted)]">{{ t('none') }}</p>
               <div v-for="pin in pins" :key="pin.id" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 space-y-1 text-xs">
                 <div class="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    class="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[10.5px] font-mono text-[var(--accent-strong)] hover:brightness-115 cursor-pointer"
-                    @click="emit('jump-round', pin.round)"
-                  >
-                    R{{ pin.round }}
-                  </button>
-                  <button
-                    type="button"
-                    class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                    @click="emit('delete-pin', pin.id)"
-                  >
-                    <Trash2 class="h-3 w-3" />
-                  </button>
+                  <button type="button" class="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[10.5px] font-mono text-[var(--accent-strong)] hover:brightness-115 cursor-pointer" @click="emit('jump-round', pin.round)">R{{ pin.round }}</button>
+                  <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('delete-pin', pin.id)"><Trash2 class="h-3 w-3" /></button>
                 </div>
                 <p class="text-[var(--text-secondary)] leading-relaxed">{{ pin.text }}</p>
               </div>
               <div class="flex gap-1.5 pt-1">
-                <input
-                  v-model="quickPinText"
-                  type="text"
-                  :placeholder="t('pinToMemory')"
-                  class="h-7 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)] outline-none"
-                  @keydown.enter.prevent="submitQuickPin"
-                />
-                <button
-                  type="button"
-                  :disabled="!quickPinText.trim()"
-                  class="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center disabled:opacity-40 cursor-pointer"
-                  @click="submitQuickPin"
-                >
-                  <Plus class="h-3.5 w-3.5" />
-                </button>
+                <input v-model="quickPinText" type="text" :placeholder="t('pinToMemory')" class="h-7 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)] outline-none" @keydown.enter.prevent="submitQuickPin">
+                <button type="button" :disabled="!quickPinText.trim()" class="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center disabled:opacity-40 cursor-pointer" @click="submitQuickPin"><Plus class="h-3.5 w-3.5" /></button>
               </div>
             </div>
           </section>
@@ -475,29 +368,21 @@ watch(
       <p v-else class="text-xs text-[var(--text-muted)]">{{ t('noCharacters') }}</p>
     </template>
 
-    <!-- PARTY TAB -->
+    <!-- PARTY TAB (Seats + PartyMemberMenu + Table Talk + Clocks & Clues) -->
     <template v-else-if="activeTab === 'party'">
       <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
         <span class="text-xs font-semibold text-[var(--text-secondary)] inline-flex items-center gap-1.5">
           <Users class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
           {{ t('party') }} ({{ players.length }})
         </span>
-        <button
-          type="button"
-          class="hidden lg:inline-flex h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center gap-1 cursor-pointer"
-          @click="emit('toggle-party-split')"
-        >
+        <button type="button" class="hidden lg:inline-flex h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center gap-1 cursor-pointer" @click="emit('toggle-party-split')">
           <SplitSquareHorizontal class="h-3.5 w-3.5" />
           <span>{{ partySplitOpposite ? t('dockBack') : t('splitToOppositeSide') }}</span>
         </button>
       </div>
 
       <div class="space-y-2.5">
-        <article
-          v-for="p in players"
-          :key="p.user_id"
-          class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2"
-        >
+        <article v-for="p in players" :key="p.user_id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
               <strong class="block df-display text-[14px] font-bold text-[var(--text-primary)] truncate">{{ p.character_name }}</strong>
@@ -506,12 +391,23 @@ watch(
               </span>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <span v-if="p.control?.mode && p.control.mode !== 'human'" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--info-soft)] text-[var(--info)] font-mono uppercase">
-                {{ p.control.mode }}
-              </span>
-              <span class="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold">
-                Lv.{{ p.character_sheet?.level || 1 }}
-              </span>
+              <span v-if="isAway(p)" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] font-semibold">{{ t('away') }}</span>
+              <span v-if="p.control?.mode && p.control.mode !== 'human'" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--info-soft)] text-[var(--info)] font-mono uppercase">{{ p.control.mode }}</span>
+              <span v-if="p.character_sheet?.level" class="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold">Lv.{{ p.character_sheet.level }}</span>
+              <PartyMemberMenu
+                :player="p"
+                :is-gm="isGm"
+                :current-user-id="activeUserId"
+                :gm-uid="game.gm_uid"
+                :member-count="players.length"
+                :away="isAway(p)"
+                :busy="busy"
+                @copy-link="emit('copy-seat-link', $event)"
+                @edit="emit('open-edit-char', $event)"
+                @set-away="(uid, val) => emit('set-player-away', uid, val)"
+                @set-control="(uid, mode) => emit('set-player-control', uid, mode)"
+                @kick="emit('kick-player', $event)"
+              />
             </div>
           </div>
           <div v-if="p.character_sheet?.max_hp" class="flex items-center gap-2 text-[11px]">
@@ -523,7 +419,22 @@ watch(
         </article>
       </div>
 
-      <!-- NPC Bonds if present -->
+      <!-- Table Talk & Private Notes (migrated cleanly from retired PlayTableHubModal) -->
+      <PlayTableTalkSection
+        :game-key="gameKey"
+        :players="players"
+        :private-messages="privateMessages"
+        :gm-title="gmTitle"
+        :is-gm="isGm"
+        :readonly="readonly"
+        :refresh-version="tableTalkVersion"
+        @refresh="emit('refresh')"
+      />
+
+      <!-- Progress Clocks & Clue Board (P2-08) -->
+      <TableClocksAndClues :game-key="gameKey" :readonly="readonly" />
+
+      <!-- NPC Bonds -->
       <div v-if="game.bonds?.length" class="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
         <h4 class="text-xs font-semibold text-[var(--text-secondary)]">NPC ({{ game.bonds.length }})</h4>
         <div v-for="(b, i) in game.bonds" :key="i" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-3 py-2 text-xs flex items-center justify-between gap-2">
@@ -533,7 +444,7 @@ watch(
       </div>
     </template>
 
-    <!-- SCENE TAB (3 Sub-tabs: Locations / Tactical Scenes / Gallery with Lightbox) -->
+    <!-- SCENE TAB -->
     <template v-else-if="activeTab === 'scene'">
       <div class="space-y-3.5">
         <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5 space-y-1.5">
@@ -541,115 +452,67 @@ watch(
           <p class="text-[13px] text-[var(--text-primary)] leading-relaxed">{{ game.scene || game.world_name }}</p>
         </div>
 
+        <SceneCard
+          v-if="openScene && !combatActive"
+          :game-key="gameKey"
+          :scene="openScene"
+          :is-gm="isGm"
+          :players="players"
+          :run-id="game.run_id || ''"
+          :state-version="combatStateVersion"
+          :encounter-pending="encounterPending"
+          @started="emit('scene-combat-started')"
+          @requested="emit('refresh')"
+          @resumed="emit('refresh')"
+          @revoked="emit('refresh')"
+          @replaced="emit('refresh')"
+        />
+
         <div class="grid grid-cols-3 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1 text-[11px]">
-          <button
-            type="button"
-            class="h-7 rounded-lg font-medium transition-colors cursor-pointer"
-            :class="sceneSubTab === 'locations' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
-            @click="sceneSubTab = 'locations'"
-          >
-            {{ t('sceneTabLocations') }}
-          </button>
-          <button
-            type="button"
-            class="h-7 rounded-lg font-medium transition-colors cursor-pointer"
-            :class="sceneSubTab === 'tactical' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
-            @click="sceneSubTab = 'tactical'"
-          >
-            {{ t('sceneTabTactical') }}
-          </button>
-          <button
-            type="button"
-            class="h-7 rounded-lg font-medium transition-colors cursor-pointer"
-            :class="sceneSubTab === 'gallery' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
-            @click="sceneSubTab = 'gallery'"
-          >
-            {{ t('sceneTabGallery') }} ({{ galleryImages.length }})
-          </button>
+          <button type="button" class="h-7 rounded-lg font-medium transition-colors cursor-pointer" :class="sceneSubTab === 'locations' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'locations'">{{ t('sceneTabLocations') }}</button>
+          <button type="button" class="h-7 rounded-lg font-medium transition-colors cursor-pointer" :class="sceneSubTab === 'tactical' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'tactical'">{{ t('sceneTabTactical') }}</button>
+          <button type="button" class="h-7 rounded-lg font-medium transition-colors cursor-pointer" :class="sceneSubTab === 'gallery' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'" @click="sceneSubTab = 'gallery'">{{ t('sceneTabGallery') }} ({{ galleryImages.length }})</button>
         </div>
 
         <template v-if="sceneSubTab === 'locations'">
           <MapGraphPanel :game-key="gameKey" :current-scene="game.scene" compact @traveled="emit('traveled')" />
-          <button
-            type="button"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs text-[var(--text-secondary)] hover:text-[var(--accent-strong)] hover:border-[var(--accent-border)] cursor-pointer"
-            @click="emit('open-map-page')"
-          >
+          <button type="button" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs text-[var(--text-secondary)] hover:text-[var(--accent-strong)] hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-map-page')">
             {{ t('open') }} ↗
           </button>
         </template>
 
         <template v-else-if="sceneSubTab === 'tactical'">
-          <button
-            type="button"
-            class="w-full h-9 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110"
-            @click="emit('open-board')"
-          >
+          <button type="button" class="w-full h-9 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110" @click="emit('open-board')">
             <Map class="h-4 w-4" />
             <span>{{ t('openTacticalBoard') }}</span>
           </button>
           <div v-if="scenes?.length" class="space-y-2">
-            <article
-              v-for="sc in scenes"
-              :key="sc.canonical_id"
-              class="rounded-xl border p-3 flex items-center justify-between gap-2"
-              :class="activeSceneId === sc.canonical_id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/50' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70'"
-            >
+            <article v-for="sc in scenes" :key="sc.canonical_id" class="rounded-xl border p-3 flex items-center justify-between gap-2" :class="activeSceneId === sc.canonical_id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/50' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70'">
               <div class="min-w-0">
                 <strong class="block text-xs text-[var(--text-primary)] truncate">{{ sc.display_name || sc.canonical_id }}</strong>
                 <span class="text-[10.5px] font-mono text-[var(--text-muted)]">{{ Object.keys(sc.placeables?.tokens || {}).length }}</span>
               </div>
-              <button
-                type="button"
-                class="h-7 px-2.5 rounded-lg border border-[var(--accent-border)] bg-[var(--bg-surface-1)] text-[11px] font-medium text-[var(--accent-strong)] cursor-pointer shrink-0"
-                @click="emit('select-scene', sc.canonical_id)"
-              >
-                {{ t('open') }}
-              </button>
+              <button type="button" class="h-7 px-2.5 rounded-lg border border-[var(--accent-border)] bg-[var(--bg-surface-1)] text-[11px] font-medium text-[var(--accent-strong)] cursor-pointer shrink-0" @click="emit('select-scene', sc.canonical_id)">{{ t('open') }}</button>
             </article>
           </div>
           <p v-else class="text-xs text-[var(--text-muted)] text-center py-4">{{ t('noTacticalSceneYet') }}</p>
         </template>
 
         <template v-else>
-          <div class="grid grid-cols-1 gap-2">
-            <button
-              type="button"
-              :disabled="busy"
-              class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50"
-              @click="emit('generate-scene-art')"
-            >
+          <div v-if="isGm" class="grid grid-cols-1 gap-2">
+            <button type="button" :disabled="busy" class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50" @click="emit('generate-scene-art')">
               <ImagePlus class="h-4 w-4 text-[var(--accent-strong)]" />
               <span>{{ t('generateSceneArt') }}</span>
             </button>
-            <button
-              type="button"
-              :disabled="busy || illustrating"
-              class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50"
-              @click="doGenerateRoundImage"
-            >
+            <button type="button" :disabled="busy" class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50" @click="emit('open-storyboard')">
               <Image class="h-4 w-4 text-[var(--accent-strong)]" />
               <span>{{ t('generateRoundIllustration') }}</span>
             </button>
           </div>
-
           <div v-if="galleryImages.length" class="grid grid-cols-2 gap-2 pt-1">
-            <button
-              v-for="img in galleryImages"
-              :key="img.asset_id"
-              type="button"
-              class="group relative aspect-video rounded-xl overflow-hidden border border-[var(--border-subtle)] hover:border-[var(--accent-border)] bg-[var(--bg-surface-2)] cursor-pointer"
-              @click="openGalleryImage(img)"
-            >
-              <img
-                v-if="galleryBlobUrls[img.asset_id]"
-                :src="galleryBlobUrls[img.asset_id]"
-                :alt="img.prompt || img.asset_id"
-                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-              />
-              <span v-if="img.round" class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-white">
-                #{{ img.round }}
-              </span>
+            <button v-for="img in galleryImages" :key="img.asset_id" type="button" class="group relative aspect-video rounded-xl overflow-hidden border border-[var(--border-subtle)] hover:border-[var(--accent-border)] bg-[var(--bg-surface-2)] cursor-pointer" @click="openGalleryImage(img)">
+              <img v-if="galleryBlobUrls[img.asset_id]" :src="galleryBlobUrls[img.asset_id]" :alt="img.prompt || img.asset_id" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105">
+              <span v-if="img.round" class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[var(--bg-canvas)]/80 text-[10px] font-mono text-[var(--text-primary)]">#{{ img.round }}</span>
             </button>
           </div>
           <p v-else class="text-xs text-[var(--text-muted)] text-center py-4">{{ t('none') }}</p>
@@ -657,11 +520,7 @@ watch(
 
         <div v-if="npcs.length" class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
           <h4 class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('loreTypeNpc') }} ({{ npcs.length }})</h4>
-          <div
-            v-for="(npc, i) in npcs"
-            :key="String(npc.id || i)"
-            class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3"
-          >
+          <div v-for="(npc, i) in npcs" :key="String(npc.id || i)" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3">
             <div class="text-xs font-bold text-[var(--text-primary)]">{{ npc.character_name || npc.name }}</div>
             <div v-if="npc.description || npc.role" class="text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-2">{{ npc.description || npc.role }}</div>
           </div>
@@ -671,14 +530,23 @@ watch(
       <DfImageLightbox :src="lightboxSrc" :alt="lightboxAlt" @close="lightboxSrc = ''" />
     </template>
 
-    <!-- GM WORKBENCH TAB -->
-    <template v-else>
+    <!-- GM WORKBENCH TAB (P0-10 + P0-11 + P0-12 + P1-10) -->
+    <template v-else-if="isGm">
       <div class="space-y-2">
         <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-strong)] pb-2 border-b border-[var(--border-subtle)]">
           <Wrench class="h-3.5 w-3.5" />
           <span>{{ t('gmWorkbench') }}</span>
         </div>
 
+        <button v-if="game.state === 'active_judgment'" type="button" :disabled="busy" class="w-full h-9 px-3 rounded-xl border border-[var(--warning)]/60 bg-[var(--warning-soft)] text-xs font-semibold text-[var(--warning)] flex items-center gap-2 hover:brightness-110 cursor-pointer" @click="emit('force-advance')">
+          <AlertTriangle class="h-3.5 w-3.5" />
+          <span>{{ t('forceAdvance') }}</span>
+        </button>
+
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)] flex items-center gap-2 hover:brightness-110 cursor-pointer" @click="emit('open-workbench')">
+          <Layers class="h-3.5 w-3.5" />
+          <span>{{ t('playDeepWorkbench') }}</span>
+        </button>
         <button type="button" :disabled="busy" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('toggle-pause')">
           <Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
           <span>{{ game.state === 'paused' ? t('resume') : t('pause') }}</span>
@@ -691,13 +559,37 @@ watch(
           <RotateCcw class="h-3.5 w-3.5 text-[var(--warning)]" />
           <span>{{ t('rollbackRound') }}</span>
         </button>
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-manual-rolls')">
+          <Dices class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('manualRollsTitle') }}</span>
+        </button>
         <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-recap')">
           <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
           <span>{{ t('storyRecap') }}</span>
         </button>
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-storyboard')">
+          <Image class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('generateRoundIllustration') }}</span>
+        </button>
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-story-portraits')">
+          <UserCircle2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('storyPortraits') }}</span>
+        </button>
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-lorebook-select')">
+          <BookOpen class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('lorebookSelectTitle') }}</span>
+        </button>
         <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-invite')">
           <Share2 class="h-3.5 w-3.5 text-[var(--info)]" />
           <span>{{ t('multiplayerInvite') }}</span>
+        </button>
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-room-password')">
+          <KeyRound class="h-3.5 w-3.5 text-[var(--info)]" />
+          <span>{{ t('roomPassword') }}</span>
+        </button>
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-preferences')">
+          <Settings2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('tabSessionPrefs') }}</span>
         </button>
 
         <div class="my-2 df-ornate-divider" />
@@ -706,13 +598,13 @@ watch(
           <Brain class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
           <span>{{ t('memoryVault') }}</span>
         </button>
-        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-characters')">
-          <Users class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span>{{ t('characterManagement') }}</span>
-        </button>
         <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-lorebook')">
           <BookMarked class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
           <span>{{ t('lorebook') }}</span>
+        </button>
+        <button type="button" class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--accent-border)] cursor-pointer" @click="emit('open-characters')">
+          <Users class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('navCharacters') }}</span>
         </button>
       </div>
     </template>

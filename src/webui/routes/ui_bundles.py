@@ -69,15 +69,19 @@ async def api_ui_bundle_download(request: web.Request) -> web.Response:
             status=503,
         )
     on_conflict = "prompt"
+    silent = False
     if request.can_read_body:
         try:
             body = await request.json()
-            if isinstance(body, dict) and body.get("on_conflict"):
-                on_conflict = str(body["on_conflict"])
+            if isinstance(body, dict):
+                if body.get("on_conflict"):
+                    on_conflict = str(body["on_conflict"])
+                if "silent" in body:
+                    silent = bool(body["silent"])
         except (ValueError, TypeError):
             pass
     try:
-        result = await remote.start_download(on_conflict=on_conflict)
+        result = await remote.start_download(on_conflict=on_conflict, silent=silent)
     except UiBundleError as exc:
         return _error_response(exc)
     return web.json_response(result)

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import {
+  Check,
   Cloud,
   Info,
   Palette,
   RefreshCw,
+  RotateCcw,
   Search,
   Server,
   Share2,
@@ -21,9 +23,12 @@ import ProvidersPane from './ProvidersPane.vue'
 import ModelsPane from './ModelsPane.vue'
 import ExperiencePanes from './ExperiencePanes.vue'
 import InfraPanes from './InfraPanes.vue'
+import { useBeforeUnloadGuard } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
+import { useToastStore } from '@/stores/useToastStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
+import type { SettingsPaneHandle } from './settingsDirty'
 
 type SectionId = 'api' | 'models' | 'game' | 'general' | 'appearance' | 'network' | 'sharing' | 'security' | 'honors' | 'about'
 
@@ -32,10 +37,16 @@ const router = useRouter()
 const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
 const store = useSettingsStore()
+const toast = useToastStore()
 const updateStore = useUpdateStore()
 
 const activeSection = ref<SectionId>('api')
+const activePaneRef = ref<SettingsPaneHandle | null>(null)
 const search = ref('')
+
+const hasUnsavedChanges = computed(() => Boolean(activePaneRef.value?.isDirty))
+const savingActivePane = computed(() => Boolean(activePaneRef.value?.saving))
+useBeforeUnloadGuard(hasUnsavedChanges)
 
 const categories = computed(() => [
   {
@@ -104,10 +115,44 @@ const filteredCategories = computed(() => {
     .filter(cat => cat.items.length > 0)
 })
 
-function selectSection(id: SectionId) {
+async function confirmDiscardIfDirty(): Promise<boolean> {
+  if (!hasUnsavedChanges.value) return true
+  const ok = await toast.confirm({
+    title: t('unsavedLeaveTitle'),
+    content: t('settingsUnsavedLeaveDesc'),
+    confirmText: t('settingsDiscardAndLeave'),
+    cancelText: t('settingsKeepEditing'),
+    danger: true,
+  })
+  if (ok) activePaneRef.value?.discard()
+  return ok
+}
+
+async function selectSection(id: SectionId) {
+  if (id === activeSection.value) return
+  if (!(await confirmDiscardIfDirty())) return
   activeSection.value = id
   void router.replace({ query: { ...route.query, section: id } })
 }
+
+async function refreshSettings() {
+  if (!(await confirmDiscardIfDirty())) return
+  await store.load()
+}
+
+async function saveActivePane() {
+  await activePaneRef.value?.save()
+}
+
+function discardActivePane() {
+  activePaneRef.value?.discard()
+}
+
+onBeforeRouteLeave(async () => confirmDiscardIfDirty())
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.query.section === from.query.section) return true
+  return confirmDiscardIfDirty()
+})
 
 watch(() => route.query.section, (val) => {
   const s = String(val || '') as SectionId
@@ -146,6 +191,7 @@ onMounted(() => {
           >
             <component :is="item.icon" class="h-3.5 w-3.5 shrink-0" />
             <span>{{ item.label }}</span>
+            <span v-if="activeSection === item.id && hasUnsavedChanges" class="h-1.5 w-1.5 rounded-full bg-[var(--accent)] shrink-0" />
           </button>
         </div>
       </div>
@@ -177,14 +223,19 @@ onMounted(() => {
             >
               <component :is="item.icon" class="h-4 w-4 shrink-0" />
               <span class="truncate">{{ item.label }}</span>
-              <span v-if="item.id === 'about' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0" />
+              <span
+                v-if="activeSection === item.id && hasUnsavedChanges"
+                class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0"
+                :title="t('modelRoutingUnsaved')"
+              />
+              <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0" />
             </button>
           </div>
         </nav>
       </aside>
 
       <!-- Clean Right Content Pane -->
-      <div class="min-w-0 max-w-[1080px] space-y-6">
+      <div class="w-full min-w-0 max-w-[1080px] space-y-6">
         <header class="space-y-4">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div class="min-w-0">
@@ -192,7 +243,7 @@ onMounted(() => {
               <h1 class="df-display df-illuminated-text text-[26px] md:text-[32px] font-bold mt-0.5">{{ currentItem.label }}</h1>
               <p v-if="currentItem.desc" class="text-[13.5px] text-[var(--text-muted)] mt-1">{{ currentItem.desc }}</p>
             </div>
-            <DfButton size="sm" :loading="store.loading" @click="store.load()">
+            <DfButton size="sm" :loading="store.loading" @click="refreshSettings">
               <RefreshCw class="h-4 w-4" />
               <span>{{ t('refresh') }}</span>
             </DfButton>
@@ -200,13 +251,47 @@ onMounted(() => {
           <div class="df-ornate-divider" />
         </header>
 
-        <ProvidersPane v-if="activeSection === 'api'" />
-        <ModelsPane v-else-if="activeSection === 'models'" />
+        <ProvidersPane v-if="activeSection === 'api'" ref="activePaneRef" />
+        <ModelsPane v-else-if="activeSection === 'models'" ref="activePaneRef" />
         <ExperiencePanes
           v-else-if="activeSection === 'game' || activeSection === 'general' || activeSection === 'appearance'"
+          ref="activePaneRef"
           :section="activeSection"
         />
-        <InfraPanes v-else :section="activeSection" />
+        <InfraPanes v-else ref="activePaneRef" :section="activeSection" />
+
+        <!-- Floating Sticky Unsaved Changes Bar -->
+        <Transition
+          enter-active-class="transition duration-150 ease-out"
+          enter-from-class="translate-y-2 opacity-0"
+          enter-to-class="translate-y-0 opacity-100"
+          leave-active-class="transition duration-100 ease-in"
+          leave-from-class="translate-y-0 opacity-100"
+          leave-to-class="translate-y-2 opacity-0"
+        >
+          <div
+            v-if="hasUnsavedChanges"
+            role="status"
+            class="sticky bottom-4 z-20 df-glass-panel rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)]/95 px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="h-2.5 w-2.5 rounded-full bg-[var(--accent)] shrink-0 animate-pulse" />
+              <span class="text-xs sm:text-[13px] font-medium text-[var(--text-primary)] truncate">
+                {{ t('settingsUnsavedBannerHint') }}
+              </span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <DfButton size="sm" variant="ghost" :disabled="savingActivePane" @click="discardActivePane">
+                <RotateCcw class="h-3.5 w-3.5" />
+                <span>{{ t('settingsDiscardChanges') }}</span>
+              </DfButton>
+              <DfButton size="sm" variant="primary" :loading="savingActivePane" @click="saveActivePane">
+                <Check class="h-3.5 w-3.5" />
+                <span>{{ t('saveAction') }}</span>
+              </DfButton>
+            </div>
+          </div>
+        </Transition>
       </div>
     </div>
   </DfPageShell>

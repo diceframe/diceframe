@@ -2,14 +2,21 @@ import { api, apiBlob } from '../client'
 import type { RuleSummary, TacticalSceneProjection, WorldSummary } from '../types'
 
 export const catalogApi = {
-  rules: () => api<{ rules: RuleSummary[] }>('/rules'),
+  rules: (language?: string) => api<{ rules: RuleSummary[] }>(language ? `/rules?language=${encodeURIComponent(language)}` : '/rules'),
   gameplays: () => api<{ gameplays?: Array<Record<string, unknown>> }>('/gameplays'),
   createRule: (payload: Record<string, unknown>) => api<{ ok?: boolean }>('/rules', { method: 'POST', body: JSON.stringify(payload) }),
   updateRule: (ruleId: string, payload: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/rules/${encodeURIComponent(ruleId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteRule: (ruleId: string) => api<{ ok?: boolean }>(`/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' }),
-  worlds: () => api<{ worlds?: WorldSummary[]; templates?: WorldSummary[] }>('/world-templates'),
-  adventures: () => api<{ adventures?: Array<Record<string, unknown>> }>('/adventures'),
+  worlds: (language?: string) => api<{ worlds?: WorldSummary[]; templates?: WorldSummary[] }>(language ? `/world-templates?language=${encodeURIComponent(language)}` : '/world-templates'),
+  adventures: (params?: { rule_id?: string; world_id?: string; language?: string }) => {
+    const sp = new URLSearchParams()
+    if (params?.rule_id) sp.set('rule_id', params.rule_id)
+    if (params?.world_id) sp.set('world_id', params.world_id)
+    if (params?.language) sp.set('language', params.language)
+    const qs = sp.toString()
+    return api<{ ok?: boolean; adventures?: Array<Record<string, unknown>> }>(`/adventures${qs ? `?${qs}` : ''}`)
+  },
   createAdventure: (payload: Record<string, unknown>) => api<{ ok?: boolean }>('/adventures', { method: 'POST', body: JSON.stringify(payload) }),
   updateAdventure: (id: string, payload: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/adventures/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
@@ -156,6 +163,18 @@ export const catalogApi = {
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/foundry/scenes/commit`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  convertMapBackgroundToTacticalScene: (gameKey: string) =>
+    api<{
+      ok?: boolean
+      created?: boolean
+      scene_id?: string
+      revision?: number
+      active_scene_ref?: string | null
+      scene?: TacticalSceneProjection
+    }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/from-map-background`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true }),
     }),
   deleteTacticalScene: (gameKey: string, sceneId: string, expectedRevision?: number) =>
     api<{ ok?: boolean; revision?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/${encodeURIComponent(sceneId)}`, {

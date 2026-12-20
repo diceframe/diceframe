@@ -1,16 +1,88 @@
 import { api, apiBlob } from '../client'
 import type { LoreEntry, LorebookCard, WorldSummary } from '../types'
 
+export interface LoreBindingItem {
+  id: string
+  book_id: string
+  scope_kind: string
+  scope_id: string
+  role?: string
+  order?: number
+}
+
+export interface LoreImportPreviewResponse {
+  ok?: boolean
+  format?: string
+  name?: string
+  entries?: LoreEntry[]
+  counts?: { entries: number; mapped: number; warnings: number; unsupported: number }
+  warnings?: string[]
+  character?: { name: string; book_name?: string; entries: number } | null
+  summary?: Record<string, unknown>
+  plan_digest?: string
+  commit_plan?: {
+    operations?: Array<{ action?: string; existing_ref?: unknown; name?: string; id?: string }>
+    unresolved_references?: unknown[]
+    duplicate_policy?: string
+  }
+}
+
+export interface LoreProjectionItem {
+  entry_id?: string
+  visible: boolean
+  audience?: string
+  visibility?: string
+  visible_to?: string[]
+  reason?: string
+}
+
+export interface LorePerspectivePreviewResponse {
+  ok?: boolean
+  viewer?: string | { kind?: string; uid?: string; name?: string }
+  summary?: {
+    total: number
+    visible: number
+    public: number
+    character_only: number
+    gm_secret: number
+  }
+  projections?: Record<string, LoreProjectionItem>
+}
+
+export interface ContentRecoveryOperation {
+  operation_id: string
+  kind: string
+  label: string
+  target_name: string
+  target_count: number
+  created_at: string
+  status: string
+  can_undo: boolean
+  can_restore: boolean
+}
+
+export interface ContentRecoveryApproval {
+  session_id: string
+  approval_id: string
+  plan_digest: string
+  label: string
+  preview: {
+    target_name: string
+    target_count?: number
+    recovery_hint?: string
+  }
+}
+
 export const lorebookApi = {
   worlds: () => api<{ worlds?: WorldSummary[]; templates?: WorldSummary[] }>('/worlds'),
   createWorld: (payload: Record<string, unknown>) =>
-    api<{ ok?: boolean; world?: WorldSummary }>('/worlds', { method: 'POST', body: JSON.stringify(payload) }),
+    api<{ ok?: boolean; world?: WorldSummary; world_id?: string }>('/worlds', { method: 'POST', body: JSON.stringify(payload) }),
   updateWorld: (worldId: string, payload: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/worlds/${encodeURIComponent(worldId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
-  cloneWorld: (worldId: string) =>
-    api<{ ok?: boolean; world?: WorldSummary }>('/worlds/clone-from-template', {
+  cloneWorld: (worldId: string, name = '') =>
+    api<{ ok?: boolean; world?: WorldSummary; world_id?: string; name?: string; language?: string }>('/worlds/clone-from-template', {
       method: 'POST',
-      body: JSON.stringify({ template_id: worldId }),
+      body: JSON.stringify({ template_id: worldId, ...(name ? { name } : {}) }),
     }),
   deleteWorld: (worldId: string) => api<{ ok?: boolean }>(`/worlds/${encodeURIComponent(worldId)}`, { method: 'DELETE' }),
   books: (worldId?: string, includeAll = false) => {
@@ -21,9 +93,9 @@ export const lorebookApi = {
     return api<{ books?: LorebookCard[]; lorebooks?: LorebookCard[] }>(qs ? `/lorebooks?${qs}` : '/lorebooks')
   },
   listBindings: (bookId: string) =>
-    api<{ bindings?: Array<Record<string, unknown>> }>(`/lorebooks/${encodeURIComponent(bookId)}/bindings`),
+    api<{ ok?: boolean; bindings?: LoreBindingItem[] }>(`/lorebooks/${encodeURIComponent(bookId)}/bindings`),
   addBinding: (bookId: string, binding: { id?: string; scope_kind: string; scope_id: string }) =>
-    api<{ ok?: boolean; binding?: Record<string, unknown> }>(`/lorebooks/${encodeURIComponent(bookId)}/bindings`, {
+    api<{ ok?: boolean; binding?: LoreBindingItem }>(`/lorebooks/${encodeURIComponent(bookId)}/bindings`, {
       method: 'POST',
       body: JSON.stringify({
         id: binding.id || `bind_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -38,12 +110,12 @@ export const lorebookApi = {
     api<{ ok?: boolean }>(`/lorebooks/${encodeURIComponent(bookId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteBook: (bookId: string) => api<{ ok?: boolean }>(`/lorebooks/${encodeURIComponent(bookId)}`, { method: 'DELETE' }),
   importPreview: (payload: Record<string, unknown>) =>
-    api<{ ok?: boolean; entries?: LoreEntry[]; name?: string; summary?: Record<string, unknown>; plan_digest?: string }>('/lorebooks/import/preview', {
+    api<LoreImportPreviewResponse>('/lorebooks/import/preview', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
   importBook: (payload: Record<string, unknown>) =>
-    api<{ ok?: boolean }>('/lorebooks/import', {
+    api<{ ok?: boolean; book_id?: string }>('/lorebooks/import', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -53,12 +125,12 @@ export const lorebookApi = {
       method: 'POST',
       body: JSON.stringify({ prompt, count }),
     }),
-  worldPerspectivePreview: (worldId: string, params: { perspective?: string; character_id?: string } = {}) => {
+  worldPerspectivePreview: (worldId: string, params: { viewer?: string; game_key?: string } = {}) => {
     const sp = new URLSearchParams()
-    if (params.perspective) sp.set('perspective', params.perspective)
-    if (params.character_id) sp.set('character_id', params.character_id)
+    if (params.viewer) sp.set('viewer', params.viewer)
+    if (params.game_key) sp.set('game_key', params.game_key)
     const qs = sp.toString()
-    return api<Record<string, unknown>>(`/lorebook/${encodeURIComponent(worldId)}/preview${qs ? `?${qs}` : ''}`)
+    return api<LorePerspectivePreviewResponse>(`/lorebook/${encodeURIComponent(worldId)}/preview${qs ? `?${qs}` : ''}`)
   },
   activationPreview: (payload: {
     book_id?: string
@@ -68,12 +140,38 @@ export const lorebookApi = {
     viewer?: { is_gm?: boolean; uid?: string; name?: string }
     perspective?: string
   }) =>
-    api<{ matched?: Array<Record<string, unknown>>; entries?: Array<Record<string, unknown>>; trace?: Array<Record<string, unknown>> }>('/lorebooks/activation-preview', {
+    api<{
+      ok?: boolean
+      error?: string
+      matched?: Array<Record<string, unknown>>
+      entries?: Array<Record<string, unknown>>
+      trace?: Array<Record<string, unknown>>
+    }>('/lorebooks/activation-preview', {
       method: 'POST',
       body: JSON.stringify({
         ...payload,
         action_text: payload.action_text ?? payload.text ?? '',
       }),
+    }),
+  listContentOperations: () =>
+    api<{ ok: boolean; operations?: ContentRecoveryOperation[]; error?: string }>('/assistant/agent/content-operations'),
+  planContentRecovery: (tool: 'undo_content_operation' | 'restore_content_operation', operationId: string) =>
+    api<{ ok: boolean; session_id: string; approval: Omit<ContentRecoveryApproval, 'session_id'>; error?: string }>(
+      '/assistant/agent/plan',
+      {
+        method: 'POST',
+        body: JSON.stringify({ tool, arguments: { operation_id: operationId } }),
+      },
+    ),
+  confirmContentRecovery: (payload: {
+    session_id: string
+    approval_id: string
+    plan_digest: string
+    approved: boolean
+  }) =>
+    api<{ ok: boolean; cancelled?: boolean; result?: { ok: boolean; error?: string } }>('/assistant/agent/confirm', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   moveEntry: (bookId: string, entryId: string, targetBookId: string) =>
     api<{ ok?: boolean }>(`/lorebooks/${encodeURIComponent(bookId)}/entries/${encodeURIComponent(entryId)}/move`, {

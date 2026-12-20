@@ -11,7 +11,7 @@ export const charactersApi = {
     api<{ ok?: boolean }>(`/character-cards/${encodeURIComponent(id)}/profile`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteCard: (id: string) => api<{ ok?: boolean }>(`/character-cards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   importCards: (payload: FormData | Record<string, unknown>) =>
-    api<{ ok?: boolean; imported?: number; cards?: CharacterCard[] }>('/character-cards/import', {
+    api<{ ok?: boolean; imported?: number; cards?: CharacterCard[]; card?: CharacterCard; nsfw_warning?: boolean }>('/character-cards/import', {
       method: 'POST',
       body: payload instanceof FormData ? payload : JSON.stringify(payload),
     }),
@@ -25,12 +25,37 @@ export const charactersApi = {
       headers: { 'X-Player-Passport': token },
     }),
   exportCards: (cardIds: string[]) => apiBlob('/character-cards/export', { method: 'POST', body: JSON.stringify({ card_ids: cardIds }) }),
-  builderChoices: (ruleId: string, draft: Record<string, unknown>) =>
-    api<Record<string, unknown>>(`/rules/${encodeURIComponent(ruleId)}/builder/choices`, { method: 'POST', body: JSON.stringify(draft) }),
+  characterSchema: (ruleId: string, language = '') => {
+    const qs = language ? `?language=${encodeURIComponent(language)}` : ''
+    return api<{
+      ok?: boolean
+      error?: string
+      rule_meta?: Record<string, unknown>
+      rule_attrs?: Array<{ key: string; name?: string; name_en?: string; display_name?: string; min?: number; max?: number; default?: number }>
+      rule_attrs_total?: number | null
+      skill_pool?: Array<string | Record<string, unknown>>
+    }>(`/rules/${encodeURIComponent(ruleId)}/character-schema${qs}`)
+  },
+  builderChoices: (ruleId: string, draft: Record<string, unknown>, language = '') => {
+    const qs = language ? `?language=${encodeURIComponent(language)}` : ''
+    return api<Record<string, unknown>>(`/rules/${encodeURIComponent(ruleId)}/builder/choices${qs}`, { method: 'POST', body: JSON.stringify(draft) })
+  },
+  builderValidate: (ruleId: string, draft: Record<string, unknown>, language = '') => {
+    const qs = language ? `?language=${encodeURIComponent(language)}` : ''
+    return api<{ ok?: boolean; valid?: boolean; errors?: string[] }>(
+      `/rules/${encodeURIComponent(ruleId)}/builder/validate${qs}`,
+      { method: 'POST', body: JSON.stringify(draft) },
+    )
+  },
   builderRollAbilities: (ruleId: string) =>
     api<{ ok?: boolean; values?: number[]; total_sum?: number }>(`/rules/${encodeURIComponent(ruleId)}/builder/roll-abilities`, { method: 'POST', body: '{}' }),
-  builderFinalize: (ruleId: string, draft: Record<string, unknown>) =>
-    api<Record<string, unknown>>(`/rules/${encodeURIComponent(ruleId)}/builder/finalize`, { method: 'POST', body: JSON.stringify(draft) }),
+  builderFinalize: (ruleId: string, draft: Record<string, unknown>, language = '') => {
+    const qs = language ? `?language=${encodeURIComponent(language)}` : ''
+    return api<{ ok?: boolean; character?: Record<string, unknown>; error?: string }>(
+      `/rules/${encodeURIComponent(ruleId)}/builder/finalize${qs}`,
+      { method: 'POST', body: JSON.stringify(draft) },
+    )
+  },
   listAvatars: () =>
     api<{ ok?: boolean; avatars?: Array<{ asset_id: string; url?: string; file_name?: string; created_at?: string }> }>('/avatars'),
   uploadAvatar: (payload: { file_data: string; file_name: string }) =>

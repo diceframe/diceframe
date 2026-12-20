@@ -1,0 +1,281 @@
+import type { JsonRecord } from '@/api/modules/rulesetGameplay'
+import type { ItemSpellRow, RulesetActivatableItem, RulesetCombatAction } from './types'
+
+export type { ItemSpellRow }
+
+export function itemTakesTarget(
+  item: { target?: string } | null | undefined,
+): boolean {
+  return item?.target === 'ally' || item?.target === 'creature'
+}
+
+export function itemTargetsFor<T extends { side?: string }>(
+  targets: T[] | null | undefined,
+  item: { target?: string } | null | undefined,
+): T[] {
+  const all = targets || []
+  return item?.target === 'creature' ? all : all.filter(target => target.side === 'party')
+}
+
+export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
+  return String(item?.item_target || item?.item_ref || '')
+}
+
+export function itemTargetReady(
+  item: RulesetActivatableItem | null | undefined,
+  targetId: string,
+): boolean {
+  return Boolean(item && (!itemTakesTarget(item) || targetId))
+}
+
+export function explorationItemPayload(
+  item: RulesetActivatableItem | null | undefined,
+  actorId: unknown,
+  itemRef: string,
+  targetId: string,
+): JsonRecord | null {
+  if (!itemTargetReady(item, targetId)) return null
+  const takesTarget = itemTakesTarget(item)
+  return {
+    type: 'exploration.activate_item',
+    actor_id: String(actorId || ''),
+    item_ref: itemRef,
+    ...(takesTarget ? { target_id: targetId } : {}),
+  }
+}
+
+export function itemSpellKey(row: { spell: string; slot_level?: number }): string {
+  return `${row.spell}@${row.slot_level ?? 0}`
+}
+
+export function itemSpells(
+  item: { spells?: ItemSpellRow[] } | null | undefined,
+): ItemSpellRow[] {
+  return item?.spells || []
+}
+
+export function itemSpellFor(
+  item: { spells?: ItemSpellRow[] } | null | undefined,
+  ref: string | null | undefined,
+): ItemSpellRow | null {
+  return itemSpells(item).find(row => itemSpellKey(row) === ref) || null
+}
+
+export function itemReadyToStage(
+  item: { target?: string; spells?: ItemSpellRow[] } | null | undefined,
+  targetId: string | null | undefined,
+  spellRef: string | null | undefined,
+): boolean {
+  if (!item) return false
+  if (itemTakesTarget(item) && !targetId) return false
+  return !itemSpells(item).length || Boolean(itemSpellFor(item, spellRef))
+}
+
+export function itemActivationPayload(input: {
+  type: string
+  actorId: string
+  itemRef: string
+  needsTarget: boolean
+  targetId?: string | null
+  spell?: string | null
+  slotLevel?: number | null
+}): JsonRecord | null {
+  if (!input.itemRef) return null
+  if (input.needsTarget && !input.targetId) return null
+  const payload: JsonRecord = {
+    type: input.type,
+    actor_id: input.actorId,
+    item_ref: input.itemRef,
+  }
+  if (input.spell) payload.spell = input.spell
+  if (input.slotLevel) payload.slot_level = input.slotLevel
+  if (input.needsTarget && input.targetId) payload.target_id = input.targetId
+  return payload
+}
+
+export function lightExtraIntent(
+  row: RulesetCombatAction,
+  targetId: string,
+): JsonRecord | null {
+  const weapon = (row.weapons || [])[0]
+  if (!weapon || !targetId) return null
+  return {
+    type: 'attack',
+    actor_id: String(row.actor_id || ''),
+    target_id: targetId,
+    ...(weapon.weapon_ref
+      ? { weapon_ref: String(weapon.weapon_ref) }
+      : { attack_id: String(weapon.id) }),
+    light_extra_attack: true,
+  }
+}
+
+export function cleaveIntent(
+  action: RulesetCombatAction,
+  targetId: string,
+): JsonRecord | null {
+  const weapon = (action.weapons || [])[0]
+  if (!weapon || !targetId) return null
+  return {
+    type: 'attack',
+    actor_id: String(action.actor_id || ''),
+    target_id: targetId,
+    ...(weapon.weapon_ref
+      ? { weapon_ref: String(weapon.weapon_ref) }
+      : { attack_id: String(weapon.id) }),
+    cleave_from: String(action.cleave_from || ''),
+  }
+}
+
+export function lightRowsForTab(
+  rows: RulesetCombatAction[],
+  tab: string,
+): RulesetCombatAction[] {
+  return rows.filter(row => (tab === 'bonus' ? row.cost === 'bonus_action' : row.cost !== 'bonus_action'))
+}
+
+export function remainingAttacks(combat: JsonRecord | undefined): number {
+  const economy = (combat?.economy ?? {}) as JsonRecord
+  return Number(economy.attacks_remaining ?? 0)
+}
+
+export function intentId(): string {
+  return globalThis.crypto?.randomUUID?.() || `intent-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+const TERM_KEYS: Record<string, string> = {
+  tutorial: 'rulesetTermTutorial',
+  standard: 'rulesetTermStandard',
+  challenging: 'rulesetTermChallenging',
+  lethal: 'rulesetTermLethal',
+  action: 'combatActionEcon',
+  bonus_action: 'combatBonusEcon',
+  reaction: 'rulesetTermReaction',
+  slashing: 'rulesetDmgSlashing',
+  piercing: 'rulesetDmgPiercing',
+  bludgeoning: 'rulesetDmgBludgeoning',
+  acid: 'rulesetDmgAcid',
+  cold: 'rulesetDmgCold',
+  fire: 'rulesetDmgFire',
+  force: 'rulesetDmgForce',
+  lightning: 'rulesetDmgLightning',
+  necrotic: 'rulesetDmgNecrotic',
+  poison: 'rulesetDmgPoison',
+  psychic: 'rulesetDmgPsychic',
+  radiant: 'rulesetDmgRadiant',
+  thunder: 'rulesetDmgThunder',
+  opportunity_attack: 'rulesetTermOpportunityAttack',
+  attack: 'combatAttackBtn',
+  spell_attack: 'rulesetTermSpellAttack',
+  saving_throw: 'rulesetTermSavingThrow',
+  death_save: 'combatDeathSave',
+  concentration: 'rulesetTermConcentration',
+  dodging: 'combatDodge',
+  disengaged: 'combatDisengage',
+  unconscious: 'rulesetTermUnconscious',
+  dead: 'rulesetTermDead',
+  shield: 'rulesetTermShield',
+  hit_reaction_spell: 'rulesetTermHitReactionSpell',
+}
+
+export function localizeCombatTerm(
+  value: unknown,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const raw = String(value || '')
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const i18nKey = TERM_KEYS[key]
+  return i18nKey ? t(i18nKey) : raw.replaceAll('_', ' ')
+}
+
+export function actorConditionKeys(raw: unknown): string[] {
+  if (!raw) return []
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (typeof item === 'string') return item.trim()
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>
+          return String(rec.label || rec.name || rec.condition || rec.id || '').trim()
+        }
+        return ''
+      })
+      .filter(Boolean)
+  }
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, unknown>)
+      .filter(([, val]) => val !== false && val !== null && val !== undefined)
+      .map(([key, val]) => {
+        if (val && typeof val === 'object') {
+          const rec = val as Record<string, unknown>
+          const label = String(rec.label || rec.name || '').trim()
+          if (label) return label
+        }
+        return key.trim()
+      })
+      .filter(Boolean)
+  }
+  return []
+}
+
+const EVENT_TYPE_KEYS: Record<string, string> = {
+  'turn.advanced': 'combatEvtTurnAdvanced',
+  'position.changed': 'combatEvtPositionChanged',
+  'condition.applied': 'combatEvtConditionApplied',
+  'condition.removed': 'combatEvtConditionRemoved',
+  'resource.changed': 'combatEvtResourceChanged',
+  'check.resolved': 'combatEvtCheckResolved',
+  'attack.resolved': 'combatEvtAttackResolved',
+  'damage.applied': 'combatEvtDamageApplied',
+  'healing.applied': 'combatEvtHealingApplied',
+  'spell.cast': 'combatEvtSpellCast',
+  'combat.started': 'combatEvtStarted',
+  'combat.ended': 'combatEvtEnded',
+}
+
+export function formatCombatEventSummary(
+  ev: JsonRecord,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const direct = String(ev.summary || ev.message || '').trim()
+  if (direct) return direct
+  const rawType = String(ev.type || '').trim()
+  const normalized = rawType.replace(/^[a-z0-9_]+\.(?=[a-z_]+\.[a-z_]+$)/i, '')
+  const key = EVENT_TYPE_KEYS[normalized] || EVENT_TYPE_KEYS[rawType]
+  const base = key ? t(key) : rawType.replace(/^dnd2024\./i, '').replaceAll(/[._]/g, ' ')
+  const details: string[] = []
+  if (ev.condition) details.push(localizeCombatTerm(ev.condition, t))
+  if (ev.to_position !== undefined) details.push(`${ev.to_position} ${t('combatFeetUnit')}`)
+  else if (ev.position !== undefined) details.push(`${ev.position} ${t('combatFeetUnit')}`)
+  if (ev.damage !== undefined && typeof ev.damage !== 'object') details.push(`-${ev.damage} HP`)
+  else if (ev.amount !== undefined && normalized.includes('damage')) details.push(`-${ev.amount} HP`)
+  if (ev.total !== undefined && normalized === 'check.resolved') details.push(String(ev.total))
+  return details.length ? `${base} · ${details.join(' · ')}` : base
+}
+
+export function formatCombatError(
+  cause: unknown,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const message = cause instanceof Error ? cause.message : String(cause)
+  const outOfRange = message.match(/target is out of range \((\d+) > (\d+) feet\)/i)
+  if (outOfRange) {
+    return t('combatErrOutOfRange', { distance: outOfRange[1], max: outOfRange[2] })
+  }
+  const originOutOfRange = message.match(/area_origin is (\d+) ft away; the spell reaches (\d+) ft/i)
+  if (originOutOfRange) {
+    return t('combatErrOriginOutOfRange', { distance: originOutOfRange[1], max: originOutOfRange[2] })
+  }
+  if (/area_origin .* outside the board/i.test(message)) return t('combatErrOriginOutside')
+  if (/a dead actor cannot act/i.test(message)) return t('combatErrDeadActor')
+  if (/not your turn|not this actor's turn|requested actor is not the current actor/i.test(message)) {
+    return t('combatErrNotYourTurn')
+  }
+  if (/already been spent|action is not available/i.test(message)) return t('combatErrActionSpent')
+  if (/state version|stale|expected_version/i.test(message)) return t('combatErrStaleVersion')
+  if (/resolve the (melee hit spell|hit trigger) decision first/i.test(message)) {
+    return t('combatErrResolveHitFirst')
+  }
+  if (/resolve the pending check window first/i.test(message)) return t('combatErrResolveWindowFirst')
+  return message
+}

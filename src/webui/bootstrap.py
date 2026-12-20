@@ -264,6 +264,13 @@ class WebUIBootstrap:
             self.certificate_renewal_loop(app),
             name="certificate-renewal",
         )
+        ui_remote = app.get(UI_BUNDLE_REMOTE_KEY)
+        auto_ui_env = str(self.dependencies.environ.get("TRPG_UI_AUTO_UPDATE") or "1").strip().lower()
+        if ui_remote is not None and auto_ui_env not in {"0", "false", "no", "off"}:
+            app["_ui_bundle_sync_task"] = asyncio.create_task(
+                ui_remote.background_sync_loop(),
+                name="ui-bundle-auto-sync",
+            )
 
     def sync_builtin_templates(self) -> None:
         paths = self.dependencies.paths
@@ -378,6 +385,13 @@ class WebUIBootstrap:
             renewal_task.cancel()
             try:
                 await renewal_task
+            except asyncio.CancelledError:
+                pass
+        ui_sync_task = app.get("_ui_bundle_sync_task")
+        if ui_sync_task:
+            ui_sync_task.cancel()
+            try:
+                await ui_sync_task
             except asyncio.CancelledError:
                 pass
         subsystems: TRPGSubsystems | None = app.get("subsystems")

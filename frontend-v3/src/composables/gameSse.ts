@@ -1,0 +1,54 @@
+export interface GameSsePayload {
+  type?: string
+  text?: string
+  story?: unknown
+  state_version?: number
+  error_code?: string
+  needs_room_password?: boolean
+}
+
+export type GameSseEffect = 'baseline' | 'narration-delta' | 'narration-reset' | 'story-update' | 'refresh'
+
+/**
+ * SSE baseline only confirms where the stream resumes after the initial HTTP snapshot;
+ * it must not trigger a redundant full refresh.
+ */
+export function gameSseEffect(payload: GameSsePayload | null): GameSseEffect {
+  const type = payload?.type || ''
+  if (type === 'baseline') return 'baseline'
+  if (type === 'narration_delta') return 'narration-delta'
+  if (type === 'narration_reset') return 'narration-reset'
+  if (type === 'story_update') return 'story-update'
+  return 'refresh'
+}
+
+export function updatedGameSseCursor(current: string, eventId: string): string {
+  return eventId || current
+}
+
+export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'tableTalk' | 'map' | 'lore'
+
+// Narrow events only refetch the projections they mutate. Unknown event types
+// fall back to full refresh (undefined), and `null` marks events that do not
+// require a core play-state refetch (e.g. tactical_scene_updated, heartbeat).
+const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
+  table_talk_changed: ['tableTalk'],
+  check_revealed: ['log'],
+  manual_roll_requests_changed: ['detail', 'log'],
+  table_settings_changed: ['detail', 'players', 'log'],
+  combat_state_changed: ['detail', 'players', 'log'],
+  ruleset_state_changed: ['detail', 'players', 'log'],
+  run_story_changed: ['detail'],
+  story_settings_changed: ['detail'],
+  public_actions: ['detail'],
+  state: ['detail', 'players'],
+  players: ['detail', 'players'],
+  private: ['private'],
+  private_reset: ['private'],
+  tactical_scene_updated: null,
+  heartbeat: null,
+}
+
+export function gameSseRefreshScope(type: string): GameRefreshScope[] | null | undefined {
+  return Object.prototype.hasOwnProperty.call(NARROW_SCOPES, type) ? NARROW_SCOPES[type] : undefined
+}

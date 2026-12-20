@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BookOpen,
@@ -29,10 +29,13 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
+import JoinFriendModal from '@/components/common/JoinFriendModal.vue'
 import GameCoverModal from './GameCoverModal.vue'
 import QuickAiSetupModal from './QuickAiSetupModal.vue'
+import SetupChecklistBanner from './SetupChecklistBanner.vue'
 import type { GameSummary } from '@/api/types'
-import { useOverviewWorkspace } from '@/composables'
+import { useOverviewWorkspace, usePeerEntryVisibility } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -48,46 +51,24 @@ const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 
 const {
-  search,
-  statusFilter,
-  sortMode,
-  viewMode,
-  exportingAll,
-  batchMode,
-  selectedKeys,
-  setViewMode,
-  isPaused,
-  stateLabel,
-  gameRound,
-  gameSceneText,
-  gameCover,
-  sortedAndFilteredGames,
-  hasActiveFilter,
-  featuredGame,
-  activeCount,
-  totalRounds,
-  enterGame,
-  toggleSelect,
-  selectAllVisible,
-  invertSelection,
-  handleImportSave,
-  batchDeleteSelected,
-  togglePause,
-  restartGame,
-  exportSave,
-  exportAllSaves,
-  resetGame,
-  deleteGame,
-  onCoverSaved,
+  search, statusFilter, sortMode, viewMode, exportingAll, batchMode, selectedKeys,
+  setViewMode, isPaused, stateLabel, gameRound, gameSceneText, gameCover,
+  sortedAndFilteredGames, hasActiveFilter, featuredGame, activeCount, totalRounds,
+  enterGame, toggleSelect, selectAllVisible, invertSelection, handleImportSave,
+  batchDeleteSelected, togglePause, restartGame, exportSave, exportAllSaves,
+  resetGame, deleteGame, onCoverSaved,
 } = useOverviewWorkspace()
 
+const { peerEntryVisible, refresh: refreshPeerEntry } = usePeerEntryVisibility()
 const quickAiOpen = ref(false)
+const joinFriendOpen = ref(false)
 const coverModalGame = ref<GameSummary | null>(null)
 const importInput = ref<HTMLInputElement | null>(null)
 const setupDismissed = ref(false)
 
 try {
-  setupDismissed.value = localStorage.getItem(SETUP_DISMISS_KEY) === 'dismissed'
+  const storedSetup = localStorage.getItem(SETUP_DISMISS_KEY)
+  setupDismissed.value = storedSetup === 'dismissed' || storedSetup === 'closed'
 } catch { /* ignore */ }
 
 function dismissStandaloneSetup() {
@@ -106,10 +87,13 @@ const quickPortals = computed(() => [
   { to: '/plugins', title: t('settingsSectionPlugins'), desc: t('pluginsLead'), icon: Puzzle, bg: previews['scene-freeform-cyberpunk'] },
 ])
 
-onMounted(() => {
+function refreshOverview() {
   void gamesStore.load()
-  if (!settingsStore.loaded) void settingsStore.load()
-})
+  void settingsStore.load()
+  void refreshPeerEntry()
+}
+onMounted(refreshOverview)
+onActivated(refreshOverview)
 </script>
 
 <template>
@@ -133,13 +117,9 @@ onMounted(() => {
 
         <div class="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3 text-xs">
           <div class="flex flex-wrap items-center gap-2">
-            <DfButton size="xs" variant="outline" @click="router.push('/join')">
+            <DfButton size="xs" variant="outline" @click="joinFriendOpen = true">
               <Link2 class="h-3.5 w-3.5" />
               <span>{{ t('joinFriend') }}</span>
-            </DfButton>
-            <DfButton size="xs" variant="outline" @click="router.push('/peer')">
-              <Users class="h-3.5 w-3.5" />
-              <span>{{ t('peerConnectTitle') }}</span>
             </DfButton>
           </div>
           <DfButton size="xs" variant="ghost" @click="router.push('/settings?section=api')">
@@ -160,6 +140,18 @@ onMounted(() => {
         <span>{{ gamesStore.error }}</span>
         <DfButton size="xs" variant="outline" @click="gamesStore.load()">{{ t('refresh') }}</DfButton>
       </div>
+
+      <!-- Guided Setup Checklist & Settings Retry Banner (P2-04) -->
+      <SetupChecklistBanner
+        :settings-loaded="settingsStore.loaded"
+        :settings-loading="settingsStore.loading"
+        :settings-error="settingsStore.error"
+        :has-configured-provider="settingsStore.hasConfiguredProvider"
+        :has-games="gamesStore.games.length > 0"
+        @retry="settingsStore.load()"
+        @create="router.push('/create')"
+        @join="joinFriendOpen = true"
+      />
 
       <!-- Cinematic Full-Bleed Hero Banner (Adaptive Dark Obsidian / Light Luminous Parchment) -->
       <section
@@ -192,7 +184,7 @@ onMounted(() => {
               size="sm"
               variant="outline"
               :class="mode === 'dark' ? 'bg-black/45 text-slate-100 border-white/15 hover:text-white' : 'bg-white/80 text-[var(--text-primary)] border-[var(--border-default)] hover:bg-white'"
-              @click="router.push('/join')"
+              @click="joinFriendOpen = true"
             >
               <Link2 class="h-4 w-4" />
               <span>{{ t('joinFriend') }}</span>
@@ -237,13 +229,16 @@ onMounted(() => {
             <!-- Party Preview Strip when available -->
             <div v-if="featuredGame?.party_preview?.length" class="flex items-center gap-2 pt-0.5">
               <div class="flex -space-x-2">
-                <span
+                <PortraitImage
                   v-for="(m, idx) in featuredGame.party_preview.slice(0, 4)"
                   :key="m.user_id || idx"
-                  class="h-7 w-7 rounded-full border border-[var(--accent-border)] bg-[var(--bg-surface-2)] text-[11px] font-bold text-[var(--accent-strong)] grid place-items-center"
-                >
-                  {{ (m.character_name || '?').slice(0, 1).toUpperCase() }}
-                </span>
+                  :portrait="m.portrait"
+                  :rule-id="featuredGame.rule_id"
+                  :seed="m.user_id || m.character_name"
+                  :name="m.character_name"
+                  :size="28"
+                  class="ring-1 ring-[var(--accent-border)]"
+                />
               </div>
               <span class="text-xs truncate" :class="mode === 'dark' ? 'text-slate-200/85' : 'text-[var(--text-secondary)]'">
                 {{ featuredGame.party_preview.map(m => m.character_name).filter(Boolean).join(' · ') }}
@@ -547,15 +542,16 @@ onMounted(() => {
                   {{ g.player_count ?? g.party_preview?.length ?? 0 }}/{{ g.max_players || 6 }}
                 </span>
                 <span v-if="g.party_preview?.length" class="inline-flex -space-x-1.5 ml-1">
-                  <span
+                  <PortraitImage
                     v-for="(m, idx) in g.party_preview.slice(0, 3)"
                     :key="m.user_id || idx"
-                    :title="m.character_name"
-                    class="h-5 w-5 rounded-full border border-[var(--accent-border)] text-[10px] font-bold text-[var(--accent-strong)] grid place-items-center"
-                    :class="mode === 'dark' ? 'bg-black/75' : 'bg-white/90'"
-                  >
-                    {{ (m.character_name || '?').slice(0, 1).toUpperCase() }}
-                  </span>
+                    :portrait="m.portrait"
+                    :rule-id="g.rule_id"
+                    :seed="m.user_id || m.character_name"
+                    :name="m.character_name"
+                    :size="22"
+                    class="ring-1 ring-[var(--accent-border)]"
+                  />
                 </span>
               </div>
               <DfButton size="sm" variant="primary" @click.stop="enterGame(g)">
@@ -567,13 +563,14 @@ onMounted(() => {
         </article>
       </div>
 
-      <!-- LIST MODE: Full-bleed horizontal banner cards (with batch checkbox & highlight!) -->
+      <!-- LIST MODE: Full-bleed horizontal banner cards (Adaptive Dark/Light + Portraits + Telemetry) -->
       <div v-else class="space-y-3">
         <article
           v-for="g in sortedAndFilteredGames"
           :key="g.game_key"
-          class="df-on-media group relative rounded-2xl border bg-[var(--bg-surface-1)] px-5 py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 transition-all cursor-pointer"
+          class="group relative rounded-2xl border bg-[var(--bg-surface-1)] px-5 py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 transition-all cursor-pointer"
           :class="[
+            mode === 'dark' ? 'df-on-media' : '',
             selectedKeys.includes(g.game_key)
               ? 'border-[var(--accent-strong)] ring-2 ring-[var(--accent-soft)]'
               : 'border-[var(--border-subtle)] hover:border-[var(--accent-border)]',
@@ -581,75 +578,59 @@ onMounted(() => {
           @click="enterGame(g)"
         >
           <div class="pointer-events-none absolute inset-0 rounded-2xl overflow-hidden">
-            <div class="absolute inset-0 bg-cover bg-center opacity-75" :style="{ backgroundImage: `url('${gameCover(g)}')` }" />
-            <div class="absolute inset-0" style="background: linear-gradient(90deg, rgba(8,11,19,0.96) 0%, rgba(8,11,19,0.82) 52%, rgba(8,11,19,0.58) 100%);" />
+            <div class="absolute inset-0 bg-cover bg-center" :class="mode === 'dark' ? 'opacity-75' : 'opacity-45'" :style="{ backgroundImage: `url('${gameCover(g)}')` }" />
+            <div
+              class="absolute inset-0"
+              :style="mode === 'dark'
+                ? 'background: linear-gradient(90deg, rgba(8,11,19,0.96) 0%, rgba(8,11,19,0.82) 52%, rgba(8,11,19,0.58) 100%);'
+                : 'background: linear-gradient(90deg, rgba(252,249,243,0.97) 0%, rgba(250,246,238,0.90) 56%, rgba(248,244,235,0.68) 100%);'"
+            />
           </div>
 
           <div class="relative z-10 min-w-0 flex-1 flex items-center gap-3">
             <input v-if="batchMode" type="checkbox" :checked="selectedKeys.includes(g.game_key)" class="accent-[var(--accent)] shrink-0" @click.stop="toggleSelect(g.game_key)" />
             <div class="min-w-0 flex-1 space-y-1">
-              <h2 class="df-display text-[17px] font-bold text-white truncate group-hover:text-[var(--accent-strong)]">{{ g.world_name || g.game_key }}</h2>
-              <p class="text-[12.5px] text-slate-300/80 truncate">{{ gameSceneText(g) }}</p>
-              <div class="flex items-center gap-3 text-[11.5px] text-slate-300/75 tabular-nums">
+              <h2 class="df-display text-[17px] font-bold truncate group-hover:text-[var(--accent-strong)]" :class="mode === 'dark' ? 'text-white' : 'text-[var(--text-primary)]'">{{ g.world_name || g.game_key }}</h2>
+              <p class="text-[12.5px] truncate" :class="mode === 'dark' ? 'text-slate-300/80' : 'text-[var(--text-secondary)]'">{{ gameSceneText(g) }}</p>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] tabular-nums" :class="mode === 'dark' ? 'text-slate-300/75' : 'text-[var(--text-muted)]'">
                 <span>{{ t('roundLabel', { round: gameRound(g) }) }}</span>
-                <span class="inline-flex items-center gap-1">
-                  <Users class="h-3 w-3" />
-                  {{ g.player_count ?? g.party_preview?.length ?? 0 }}/{{ g.max_players || 6 }}
+                <span class="inline-flex items-center gap-1"><Users class="h-3 w-3" />{{ g.player_count ?? g.party_preview?.length ?? 0 }}/{{ g.max_players || 6 }}</span>
+                <span v-if="g.party_preview?.length" class="inline-flex -space-x-1.5">
+                  <PortraitImage v-for="(m, idx) in g.party_preview.slice(0, 3)" :key="m.user_id || idx" :portrait="m.portrait" :rule-id="g.rule_id" :seed="m.user_id || m.character_name" :name="m.character_name" :size="20" class="ring-1 ring-[var(--accent-border)]" />
                 </span>
+                <span v-if="g.total_llm_calls || g.total_tokens" class="font-mono text-[10.5px]">{{ t('llmCallsLabel') }} {{ g.total_llm_calls || 0 }} · {{ t('tokensLabel') }} {{ g.total_tokens || 0 }}</span>
+                <span v-if="g.seed_code" class="font-mono text-[10.5px] truncate max-w-[140px]">{{ t('seed') }} {{ g.seed_code }}</span>
               </div>
             </div>
           </div>
 
           <div class="relative z-10 flex items-center gap-2 shrink-0" @click.stop>
-            <span class="hidden md:inline-flex items-center px-2.5 h-7 rounded-md bg-black/55 border border-white/14 text-[11.5px] text-slate-200">
+            <span class="hidden md:inline-flex items-center px-2.5 h-7 rounded-md border text-[11.5px]" :class="mode === 'dark' ? 'bg-black/55 border-white/14 text-slate-200' : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)]'">
               {{ g.rule_name || g.rule_id || g.game_key }}
             </span>
             <span
               class="inline-flex items-center px-2.5 h-7 rounded-md text-[11.5px] border"
-              :class="isPaused(g) ? 'bg-black/55 border-white/14 text-slate-300' : 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300'"
+              :class="isPaused(g)
+                ? (mode === 'dark' ? 'bg-black/55 border-white/14 text-slate-300' : 'bg-white/85 border-[var(--border-default)] text-[var(--text-secondary)]')
+                : (mode === 'dark' ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300' : 'bg-emerald-100/90 border-emerald-500/40 text-emerald-800')"
             >
               {{ stateLabel(g) }}
             </span>
-            <DfButton size="sm" variant="primary" @click="enterGame(g)">
-              <span>{{ t('enterGame') }}</span>
-              <LogIn class="h-3.5 w-3.5" />
-            </DfButton>
+            <DfButton size="sm" variant="primary" @click="enterGame(g)"><span>{{ t('enterGame') }}</span><LogIn class="h-3.5 w-3.5" /></DfButton>
             <DfPopover align="end" width="w-48">
               <template #trigger>
-                <button
-                  type="button"
-                  class="h-8 w-8 rounded-lg bg-black/55 border border-white/15 grid place-items-center text-slate-200 hover:bg-black/80 cursor-pointer"
-                >
+                <button type="button" class="h-8 w-8 rounded-lg border grid place-items-center cursor-pointer" :class="mode === 'dark' ? 'bg-black/55 border-white/15 text-slate-200 hover:bg-black/80' : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)] hover:bg-white'">
                   <MoreHorizontal class="h-4 w-4" />
                 </button>
               </template>
               <div class="space-y-0.5">
-                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="togglePause(g)">
-                  <Play v-if="isPaused(g)" class="h-3.5 w-3.5" />
-                  <Pause v-else class="h-3.5 w-3.5" />
-                  <span>{{ isPaused(g) ? t('resume') : t('pause') }}</span>
-                </button>
-                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g">
-                  <ImagePlus class="h-3.5 w-3.5" />
-                  <span>{{ t('changeCover') }}</span>
-                </button>
-                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="exportSave(g)">
-                  <Download class="h-3.5 w-3.5" />
-                  <span>{{ t('export') }}</span>
-                </button>
-                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="restartGame(g)">
-                  <RefreshCw class="h-3.5 w-3.5" />
-                  <span>{{ t('restartAdventure') }}</span>
-                </button>
-                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="resetGame(g)">
-                  <RotateCcw class="h-3.5 w-3.5" />
-                  <span>{{ t('reset') }}</span>
-                </button>
+                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="togglePause(g)"><Play v-if="isPaused(g)" class="h-3.5 w-3.5" /><Pause v-else class="h-3.5 w-3.5" /><span>{{ isPaused(g) ? t('resume') : t('pause') }}</span></button>
+                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g"><ImagePlus class="h-3.5 w-3.5" /><span>{{ t('changeCover') }}</span></button>
+                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="exportSave(g)"><Download class="h-3.5 w-3.5" /><span>{{ t('export') }}</span></button>
+                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="restartGame(g)"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t('restartAdventure') }}</span></button>
+                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="resetGame(g)"><RotateCcw class="h-3.5 w-3.5" /><span>{{ t('reset') }}</span></button>
                 <div class="my-1 border-t border-[var(--border-subtle)]" />
-                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer" @click="deleteGame(g)">
-                  <Trash2 class="h-3.5 w-3.5" />
-                  <span>{{ t('delete') }}</span>
-                </button>
+                <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer" @click="deleteGame(g)"><Trash2 class="h-3.5 w-3.5" /><span>{{ t('delete') }}</span></button>
               </div>
             </DfPopover>
           </div>
@@ -657,6 +638,7 @@ onMounted(() => {
       </div>
     </template>
 
+    <JoinFriendModal v-model:open="joinFriendOpen" :peer-available="peerEntryVisible" />
     <QuickAiSetupModal :open="quickAiOpen" @close="quickAiOpen = false" @saved="gamesStore.load()" />
     <GameCoverModal :game="coverModalGame" :preview-url="coverModalGame ? gameCover(coverModalGame) : ''" @close="coverModalGame = null" @saved="onCoverSaved" />
   </DfPageShell>

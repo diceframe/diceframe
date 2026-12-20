@@ -19,9 +19,13 @@ import {
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import ModuleForkReviewModal from './ModuleForkReviewModal.vue'
 import { modulesFeatureApi, type ModuleDetail } from '@/features/modules/api'
+import { resolveAuthBlobUrl } from '@/api/sceneImages'
+import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
+import { renderMarkdown } from '@/lib/markdown'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
@@ -34,14 +38,16 @@ const detail = ref<ModuleDetail | null>(null)
 const compatibility = ref<{ blockers: string[]; warnings: string[] } | null>(null)
 const usages = ref<Array<{ adventure_id: string; games: Array<{ game_key: string; run_id: string }> }>>([])
 const resources = ref<Array<Record<string, unknown>>>([])
+const readmeMarkdown = ref('')
+const coverUrl = ref('')
 const loading = ref(false)
 const busy = ref(false)
 
 // Readable Lorebook preview
 const lorebookPreview = ref<{ name: string; entries: Array<Record<string, unknown>>; hiddenCount: number } | null>(null)
-// Resource Reader & Fork modal
+// Resource Reader & Reviewed Fork modal
 const activeResource = ref<{ path: string; selector: unknown; kind?: string; content: string } | null>(null)
-const forkBusy = ref(false)
+const forkReviewSelector = ref<unknown | null>(null)
 
 const adventures = computed(() => detail.value?.adventures || [])
 const lorebooks = computed(() => detail.value?.lorebooks || [])
@@ -57,19 +63,33 @@ async function load() {
   if (!moduleId.value) return
   loading.value = true
   try {
-    const [d, c, u, r] = await Promise.allSettled([
+    const [d, c, u, r, docRes] = await Promise.allSettled([
       modulesFeatureApi.detail(moduleId.value),
       modulesFeatureApi.compatibility(moduleId.value),
       modulesFeatureApi.usages(moduleId.value),
       modulesFeatureApi.listResources(moduleId.value),
+      pluginsApi.docs(moduleId.value).catch(() => pluginsApi.hubReadme(moduleId.value)),
     ])
-    if (d.status === 'fulfilled') detail.value = d.value.module || null
-    else toast.error(errorMessage(d.reason))
+    if (d.status === 'fulfilled') {
+      detail.value = d.value.module || null
+      if (detail.value?.cover) {
+        const path = `/modules/${encodeURIComponent(detail.value.id)}/cover?v=${encodeURIComponent(detail.value.version || '1')}`
+        void resolveAuthBlobUrl(path).then((url) => { coverUrl.value = url }).catch(() => { coverUrl.value = '' })
+      } else {
+        coverUrl.value = ''
+      }
+    } else toast.error(errorMessage(d.reason))
     if (c.status === 'fulfilled') {
       compatibility.value = { blockers: c.value.blockers || [], warnings: c.value.warnings || [] }
     }
     if (u.status === 'fulfilled') usages.value = u.value.usages || []
     if (r.status === 'fulfilled') resources.value = r.value.resources || []
+    if (docRes.status === 'fulfilled') {
+      const rec = docRes.value as Record<string, unknown>
+      readmeMarkdown.value = String(rec.markdown || rec.readme || rec.docs || rec.content || '')
+    } else {
+      readmeMarkdown.value = ''
+    }
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -148,24 +168,10 @@ async function openResource(resItem: Record<string, unknown>) {
   }
 }
 
-async function forkActiveResource() {
+function openForkReview() {
   if (!activeResource.value) return
-  forkBusy.value = true
-  try {
-    const preview = await modulesFeatureApi.forkPreview(moduleId.value, activeResource.value.selector)
-    const draft = (preview.draft && typeof preview.draft === 'object' ? preview.draft : {}) as Record<string, unknown>
-    await modulesFeatureApi.forkCommit(moduleId.value, {
-      ...draft,
-      reviewed: true,
-      plan_digest: preview.plan_digest,
-    })
-    activeResource.value = null
-    toast.success(t('settingsSaved'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    forkBusy.value = false
-  }
+  forkReviewSelector.value = activeResource.value.selector
+  activeResource.value = null
 }
 
 onMounted(load)
@@ -223,6 +229,19 @@ onMounted(load)
       <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /></DfButton>
     </template>
 
+    <!-- Module Cover Hero Banner (when pack ships assets/ cover) -->
+    <section
+      v-if="coverUrl && detail"
+      class="df-on-media relative overflow-hidden rounded-2xl border border-white/15 min-h-[180px] p-6 flex items-end shadow-lg"
+    >
+      <img :src="coverUrl" :alt="detail.name" class="pointer-events-none absolute inset-0 w-full h-full object-cover">
+      <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e14]/92 via-[#0b0e14]/55 to-transparent" aria-hidden="true" />
+      <div class="relative z-10 space-y-1 max-w-2xl">
+        <h2 class="df-display text-xl font-bold text-white drop-shadow-sm">{{ detail.name }}</h2>
+        <p v-if="detail.description" class="text-xs text-slate-100/90 leading-relaxed line-clamp-3">{{ detail.description }}</p>
+      </div>
+    </section>
+
     <!-- Compatibility & Bound Saves Guard Banner -->
     <section v-if="compatibility && (compatibility.blockers.length || compatibility.warnings.length)" class="rounded-2xl border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-4 space-y-2 text-xs">
       <div class="flex items-center justify-between gap-2">
@@ -256,6 +275,14 @@ onMounted(load)
           {{ g.game_key }}
         </button>
       </div>
+    </section>
+
+    <section v-if="readmeMarkdown" class="df-glass-panel rounded-2xl p-5 space-y-2.5">
+      <h2 class="df-display text-base font-bold text-[var(--text-primary)] inline-flex items-center gap-2">
+        <BookOpen class="h-4 w-4 text-[var(--accent-strong)]" />
+        <span>README</span>
+      </h2>
+      <div class="df-prose text-[13px] max-h-[360px] overflow-y-auto pr-1" v-html="renderMarkdown(readmeMarkdown)" />
     </section>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -305,8 +332,11 @@ onMounted(load)
         </button>
 
         <div v-if="lorebookPreview" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-3.5 space-y-2 text-xs max-h-64 overflow-y-auto">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <strong class="text-[var(--accent-strong)]">{{ lorebookPreview.name }} ({{ lorebookPreview.entries.length }})</strong>
+            <span v-if="lorebookPreview.hiddenCount > 0" class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] text-[10.5px] font-medium">
+              {{ t('modHiddenEntriesCount', { count: lorebookPreview.hiddenCount }) }}
+            </span>
           </div>
           <article v-for="(ent, idx) in lorebookPreview.entries.slice(0, 20)" :key="idx" class="rounded-lg bg-[var(--bg-surface-2)] p-2.5 space-y-0.5">
             <strong class="text-[var(--text-primary)]">{{ ent.title || ent.name || ent.id }}</strong>
@@ -341,11 +371,19 @@ onMounted(load)
       <pre v-if="activeResource" class="max-h-[55vh] overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-3.5 font-mono text-xs text-[var(--text-secondary)] whitespace-pre-wrap">{{ activeResource.content }}</pre>
       <template #footer>
         <DfButton variant="ghost" @click="activeResource = null">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="forkBusy" @click="forkActiveResource">
+        <DfButton variant="primary" @click="openForkReview">
           <Copy class="h-3.5 w-3.5" />
           <span>{{ t('modForkAction') }}</span>
         </DfButton>
       </template>
     </DfModal>
+
+    <ModuleForkReviewModal
+      :open="Boolean(forkReviewSelector)"
+      :module-id="moduleId"
+      :selector="forkReviewSelector"
+      @close="forkReviewSelector = null"
+      @saved="load"
+    />
   </DfPageShell>
 </template>

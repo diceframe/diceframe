@@ -1,6 +1,19 @@
 import { api, apiBlob, setAccessToken } from '../client'
 import type { AppConfig } from '../types'
 
+export interface HubPreferences {
+  ok?: boolean
+  available?: boolean
+  telemetry_enabled: boolean
+  choice_made: boolean
+  identity_created?: boolean
+  hub_url?: string
+  legal_version?: string
+  legal_documents?: Record<string, unknown> | null
+  legal_accepted: boolean
+  [key: string]: unknown
+}
+
 export const configApi = {
   get: () => api<AppConfig>('/config'),
   save: (patch: Record<string, unknown>) =>
@@ -47,20 +60,39 @@ export const configApi = {
   refreshTtsVoices: () => api<{ voices?: Array<Record<string, unknown>> }>('/tts/voices/refresh', { method: 'POST', body: '{}' }),
   ttsPreview: (voice: string) => apiBlob('/tts/preview', { method: 'POST', body: JSON.stringify({ voice }) }),
   ttsTest: (payload: Record<string, unknown> = {}) =>
-    api<Record<string, unknown>>('/tts/test', { method: 'POST', body: JSON.stringify(payload) }),
-  ttsLocalStatus: () => api<{ ok?: boolean; model?: Record<string, unknown>; runtime?: Record<string, unknown> }>('/tts/local/status'),
-  ttsLocalInstallRuntime: () => api<Record<string, unknown>>('/tts/local/runtime/install', { method: 'POST', body: '{}' }),
-  ttsLocalInstallModel: () => api<Record<string, unknown>>('/tts/local/install', { method: 'POST', body: '{}' }),
-  ttsLocalInstallArchive: (form: FormData) => api<Record<string, unknown>>('/tts/local/install-archive', { method: 'POST', body: form }),
-  ttsLocalUninstallModel: () => api<Record<string, unknown>>('/tts/local/model', { method: 'DELETE' }),
-  optimizeImagePrompt: (prompt: string) =>
-    api<{ ok?: boolean; prompt?: string; optimized_prompt?: string }>('/image-prompts/optimize', {
+    apiBlob('/tts/test', { method: 'POST', body: JSON.stringify(payload) }),
+  ttsLocalStatus: () => api<{
+    ok?: boolean
+    model?: {
+      id?: string
+      label?: string
+      installed?: boolean
+      ready?: boolean
+      installed_bytes?: number
+      approx_bytes?: number
+      speakers?: number
+      license?: string
+      runtime_available?: boolean
+      runtime_installable?: boolean
+      runtime_detail?: string
+      runtime_install_hint?: string
+      [key: string]: unknown
+    }
+    runtime?: Record<string, unknown>
+  }>('/tts/local/status'),
+  ttsLocalInstallRuntime: () => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/runtime/install', { method: 'POST', body: '{}' }),
+  ttsLocalInstallModel: () => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/install', { method: 'POST', body: '{}' }),
+  ttsLocalInstallArchive: (form: FormData) => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/install-archive', { method: 'POST', body: form }),
+  ttsLocalUninstallModel: () => api<{ ok?: boolean; model?: Record<string, unknown> }>('/tts/local/model', { method: 'DELETE' }),
+  optimizeImagePrompt: (payload: { field: string; text: string; language?: string }) =>
+    api<{ ok?: boolean; text?: string; error?: string }>('/image-prompts/optimize', {
       method: 'POST',
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify(payload),
     }),
-  hubPreferences: () => api<Record<string, unknown>>('/hub/preferences'),
+  hubPreferences: (language = 'zh-CN') =>
+    api<HubPreferences>(language ? `/hub/preferences?lang=${encodeURIComponent(language)}` : '/hub/preferences'),
   updateHubPreferences: (patch: Record<string, unknown>) =>
-    api<Record<string, unknown>>('/hub/preferences', { method: 'PATCH', body: JSON.stringify(patch) }),
+    api<HubPreferences>('/hub/preferences', { method: 'PATCH', body: JSON.stringify(patch) }),
   resetHubIdentity: () => api<{ ok?: boolean }>('/hub/identity', { method: 'DELETE' }),
   ttsProfiles: () => api<{ profiles?: Array<Record<string, unknown>> }>('/tts/profiles'),
   createTtsProfile: (payload: Record<string, unknown>) =>

@@ -287,3 +287,220 @@ async def test_remote_ui_check_download_and_conflict_staging(tmp_path: Path, mon
         assert "Remote 3.2.0" in await (await client.get("/v3-preview/")).text()
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_silent_auto_sync_applies_clean_and_pauses_on_dirty_signature(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin</title>", encoding="utf-8")
+
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    zip_320 = _make_bundle_zip("ui-3.2.0", "3.2.0", index_html="<title>Silent 3.2.0</title>")
+    zip_330 = _make_bundle_zip("ui-3.3.0", "3.3.0", index_html="<title>Silent 3.3.0</title>")
+    current_payload = {"tag": "ui-v3.2.0", "zip": zip_320}
+    download_calls = 0
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": current_payload["tag"],
+                "name": current_payload["tag"],
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases",
+                "published_at": "2026-12-20T00:00:00Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "name": f"DiceFrame-{current_payload['tag']}.zip",
+                        "browser_download_url": f"https://example.invalid/DiceFrame-{current_payload['tag']}.zip",
+                        "size": len(current_payload["zip"]),
+                    }
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            nonlocal download_calls
+            download_calls += 1
+            Path(dest).write_bytes(current_payload["zip"])
+            if on_progress:
+                on_progress(len(current_payload["zip"]), len(current_payload["zip"]))
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        mirrors=lambda: FakeMirrors(),
+    )
+
+    # 1. Clean active bundle -> silently downloaded & force-applied immediately
+    outcome = await remote.auto_sync_once()
+    assert outcome == "applied"
+    assert manager.status()["active_id"] == "ui-3.2.0"
+    assert remote.download_status()["auto_applied"] is True
+    assert "Silent 3.2.0" in (manager.resolve_active_dir() / "index.html").read_text(encoding="utf-8")
+
+    # 2. User edits local file -> signature mismatch -> pauses & stages without overwriting
+    (manager.resolve_active_dir() / "index.html").write_text("<title>User Custom</title>", encoding="utf-8")
+    current_payload["tag"] = "ui-v3.3.0"
+    current_payload["zip"] = zip_330
+
+    outcome2 = await remote.auto_sync_once()
+    assert outcome2 == "conflict"
+    assert manager.status()["active_id"] == "ui-3.2.0"
+    assert "User Custom" in (manager.resolve_active_dir() / "index.html").read_text(encoding="utf-8")
+    dl_status = remote.download_status()
+    assert dl_status["needs_conflict_confirm"] is True
+    assert "index.html" in (dl_status["modification_report"] or {}).get("modified_files", [])
+
+    # 3. Repeated sync for same dirty release does NOT redownload staged archive
+    calls_before = download_calls
+    assert await remote.auto_sync_once() == "conflict"
+    assert download_calls == calls_before
+
+
+@pytest.mark.asyncio
+async def test_silent_auto_sync_network_failure_and_incompatible_contract(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin</title>", encoding="utf-8")
+
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    zip_future = _make_bundle_zip("ui-9.0.0", "9.0.0", api_contract_version=UI_API_CONTRACT_VERSION + 3)
+    mode = {"fail_download": True}
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v9.0.0",
+                "name": "UI v9.0.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases",
+                "published_at": "2026-12-20T00:00:00Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "name": "DiceFrame-ui-v9.0.0.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v9.0.0.zip",
+                        "size": len(zip_future),
+                    }
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            if mode["fail_download"]:
+                return SimpleNamespace(ok=False, mirror_name="TestMirror", error="network timeout")
+            Path(dest).write_bytes(zip_future)
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        mirrors=lambda: FakeMirrors(),
+    )
+
+    # Network failure during silent sync returns retryable_error and stays quiet (state=idle)
+    assert await remote.auto_sync_once() == "retryable_error"
+    st = remote.download_status()
+    assert st["state"] == "idle"
+    assert st["error"] == ""
+    assert "network timeout" in st["last_auto_error"]
+
+    # Incompatible API contract returns incompatible and is remembered so future polls skip it
+    mode["fail_download"] = False
+    assert await remote.auto_sync_once() == "incompatible"
+    assert await remote.auto_sync_once() == "incompatible"
+
+
+@pytest.mark.asyncio
+async def test_root_serves_v3_default_and_legacy_route_injects_sunset_banner(tmp_path: Path) -> None:
+    builtin_v2 = tmp_path / "static-v2"
+    builtin_v3 = tmp_path / "static-v3"
+    (builtin_v2 / "assets").mkdir(parents=True)
+    (builtin_v3 / "assets").mkdir(parents=True)
+    (builtin_v2 / "index.html").write_text("<!doctype html><html><body><div id='app'>V2</div></body></html>", encoding="utf-8")
+    (builtin_v3 / "index.html").write_text("<!doctype html><html><body><div id='app'>V3 Default</div></body></html>", encoding="utf-8")
+    (builtin_v3 / "assets" / "app-v3.js").write_text("console.log('v3');", encoding="utf-8")
+
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    app = web.Application()
+    app["static_v2_dir"] = builtin_v2
+    app[UI_BUNDLE_MANAGER_KEY] = manager
+    register_pages(app)
+    register_ui_bundles(app)
+
+    async with TestClient(TestServer(app)) as client:
+        # Root and /player and /login default to V3
+        for path in ("/", "/player", "/login"):
+            resp = await client.get(path)
+            assert resp.status == 200
+            assert "V3 Default" in await resp.text()
+            assert resp.headers["Cache-Control"] == "no-cache"
+
+        # Root /assets/* serves V3 immutable hashed assets and blocks traversal
+        asset_resp = await client.get("/assets/app-v3.js")
+        assert asset_resp.status == 200
+        assert asset_resp.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+        assert "console.log('v3')" in await asset_resp.text()
+        assert (await client.get("/assets/..%2Findex.html")).status in (403, 404)
+
+        # Hot-installing a bundle immediately updates / as well as /v3-preview/
+        form = FormData()
+        form.add_field("file", _make_bundle_zip("ui-3.5.0", "3.5.0", index_html="<title>Hot Root 3.5</title>"), filename="ui-3.5.0.zip")
+        assert (await client.post("/api/system/ui-bundle/install", data=form, headers={"X-TRPG-Confirm": "true"})).status == 200
+        assert "Hot Root 3.5" in await (await client.get("/")).text()
+
+        # /legacy redirects to /legacy/
+        redir = await client.get("/legacy", allow_redirects=False)
+        assert redir.status == 302
+        assert redir.headers["Location"] == "/legacy/"
+
+        # /legacy/ serves frozen V2 with non-dismissible sunset banner (zh & en)
+        legacy_zh = await client.get("/legacy/", headers={"Accept-Language": "zh-CN,zh;q=0.9"})
+        assert legacy_zh.status == 200
+        body_zh = await legacy_zh.text()
+        assert "df-legacy-sunset-bar" in body_zh
+        assert 'href="/"' in body_zh
+        assert "切回新版 V3" in body_zh
+        assert "<div id='app'>V2</div>" in body_zh
+
+        legacy_en = await client.get("/legacy/", headers={"Accept-Language": "en-US,en;q=0.9"})
+        assert legacy_en.status == 200
+        body_en = await legacy_en.text()
+        assert "Switch back to V3" in body_en
+
+
+@pytest.mark.asyncio
+async def test_root_falls_back_to_v2_when_static_v3_is_absent(tmp_path: Path) -> None:
+    builtin_v2 = tmp_path / "static-v2"
+    builtin_v2.mkdir(parents=True)
+    (builtin_v2 / "index.html").write_text("<!doctype html><body>V2 Fallback</body>", encoding="utf-8")
+
+    app = web.Application()
+    app["static_v2_dir"] = builtin_v2
+    register_pages(app)
+
+    async with TestClient(TestServer(app)) as client:
+        resp = await client.get("/")
+        assert resp.status == 200
+        assert "V2 Fallback" in await resp.text()

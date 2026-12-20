@@ -30,6 +30,9 @@ MAX_UI_BUNDLE_BYTES = 64 * 1024 * 1024
 MAX_UI_BUNDLE_FILES = 2500
 UI_RELEASE_TAG_PREFIX = "ui-v"
 _FALLBACK_BUILTIN_UI_VERSION = "3.0.0"
+AUTO_SYNC_INITIAL_DELAY_SEC = 8.0
+AUTO_SYNC_INTERVAL_SEC = 6 * 3600.0
+AUTO_SYNC_RETRY_BACKOFFS: tuple[float, ...] = (120.0, 600.0, 1800.0)
 _SHA256_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 _BUNDLE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$")
 _CHECKSUM_FILE = "sha256sums.json"
@@ -507,6 +510,7 @@ class UiBundleRemoteUpdater:
         self._mirrors = mirrors
         self._task: asyncio.Task[None] | None = None
         self._last_check: dict[str, Any] | None = None
+        self._incompatible_tags: set[str] = set()
         self._state: dict[str, Any] = {
             "state": "idle",
             "version": "",
@@ -516,11 +520,13 @@ class UiBundleRemoteUpdater:
             "mirror_used": "",
             "installed_id": "",
             "backup_id": None,
+            "auto_applied": False,
             "needs_conflict_confirm": False,
             "modification_report": None,
             "staged_path": "",
             "error_code": None,
             "error": "",
+            "last_auto_error": "",
             "updated_at": 0,
         }
 
@@ -630,7 +636,7 @@ class UiBundleRemoteUpdater:
         self._last_check = res
         return res
 
-    async def start_download(self, *, on_conflict: str = "prompt") -> dict[str, Any]:
+    async def start_download(self, *, on_conflict: str = "prompt", silent: bool = False) -> dict[str, Any]:
         if self._task is not None and not self._task.done():
             return {"ok": True, "already_running": True, "download": self.download_status()}
 
@@ -653,17 +659,34 @@ class UiBundleRemoteUpdater:
             mirror_used="",
             installed_id="",
             backup_id=None,
+            auto_applied=False,
             needs_conflict_confirm=False,
             modification_report=None,
             staged_path="",
+            error_code=None,
             error="",
             updated_at=int(time.time()),
         )
         self._task = asyncio.create_task(
-            self._run_download(check, on_conflict=on_conflict),
+            self._run_download(check, on_conflict=on_conflict, silent=silent),
             name="ui-bundle-remote-download",
         )
         return {"ok": True, "download": self.download_status()}
+
+    async def _fetch_text_with_fallback(self, url: str) -> str:
+        mirrors = self._mirrors()
+        if mirrors is not None:
+            res = await mirrors.fetch_github_url(url, binary=False, max_bytes=8192, resolve=False)
+            if res.ok and isinstance(res.data, str) and res.data.strip():
+                return res.data
+        timeout = aiohttp.ClientTimeout(total=20)
+        proxy = self._proxy_url()
+        kwargs = {"proxy": proxy} if proxy else {}
+        async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "DiceFrame UI updater"}) as session:
+            async with session.get(url, **kwargs) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(f"HTTP {resp.status} fetching UI bundle checksum")
+                return await resp.text()
 
     async def _download_direct(self, url: str, target: Path) -> None:
         timeout = aiohttp.ClientTimeout(total=180)
@@ -684,10 +707,11 @@ class UiBundleRemoteUpdater:
                         fh.write(chunk)
                         self._state["downloaded_bytes"] = downloaded
 
-    async def _run_download(self, check: dict[str, Any], *, on_conflict: str) -> None:
+    async def _run_download(self, check: dict[str, Any], *, on_conflict: str, silent: bool = False) -> None:
         dl_dir = self._manager.bundles_root / ".downloads"
         dl_dir.mkdir(parents=True, exist_ok=True)
         asset_name = Path(str(check.get("asset_name") or "ui-bundle.zip")).name
+        tag_name = str(check.get("tag_name") or "")
         partial = dl_dir / f"{asset_name}.part"
         staged = dl_dir / f"staged-{int(time.time())}-{asset_name}"
         asset_url = str(check.get("asset_url") or "")
@@ -695,10 +719,11 @@ class UiBundleRemoteUpdater:
         mirrors = self._mirrors()
         try:
             expected_sha = ""
-            if sha_url and mirrors is not None:
-                sha_res = await mirrors.fetch_github_url(sha_url, binary=False, max_bytes=4096, resolve=False)
-                if sha_res.ok and isinstance(sha_res.data, str):
-                    expected_sha = _parse_sha256_text(sha_res.data, asset_name)
+            if sha_url:
+                sha_text = await self._fetch_text_with_fallback(sha_url)
+                expected_sha = _parse_sha256_text(sha_text, asset_name)
+                if not expected_sha:
+                    raise UiBundleError("CHECKSUM_INVALID", "Published UI bundle SHA-256 file is empty or invalid", status=400)
 
             def on_progress(done: int, total: int) -> None:
                 self._state["downloaded_bytes"] = done
@@ -734,13 +759,18 @@ class UiBundleRemoteUpdater:
                 if exc.code == "LOCAL_MODIFICATIONS_DETECTED":
                     self._state.update(
                         state="conflict",
+                        auto_applied=False,
                         needs_conflict_confirm=True,
-                        modification_report=exc.details.get("modification_report"),
+                        modification_report=exc.details.get("modification_check") or exc.details.get("modification_report"),
                         staged_path=str(staged),
+                        error_code=exc.code,
                         error="",
                         updated_at=int(time.time()),
                     )
                     return
+                if exc.code == "INCOMPATIBLE_API_CONTRACT" and tag_name:
+                    self._incompatible_tags.add(tag_name)
+                staged.unlink(missing_ok=True)
                 raise
 
             staged.unlink(missing_ok=True)
@@ -748,20 +778,112 @@ class UiBundleRemoteUpdater:
                 state="done",
                 installed_id=str(result.get("installed_id") or ""),
                 backup_id=result.get("backup_id"),
+                auto_applied=bool(silent),
                 needs_conflict_confirm=False,
+                modification_report=None,
                 staged_path="",
+                error_code=None,
                 error="",
+                last_auto_error="",
                 updated_at=int(time.time()),
             )
+            if silent:
+                logger.info(
+                    "UI bundle hot-updated silently: version=%s id=%s mirror=%s",
+                    self._state.get("version"),
+                    self._state.get("installed_id"),
+                    self._state.get("mirror_used") or "direct",
+                )
         except Exception as exc:
-            logger.warning("Remote UI bundle download/install failed: %s", exc)
+            logger.warning("Remote UI bundle download/install failed (silent=%s): %s", silent, exc)
             partial.unlink(missing_ok=True)
-            self._state.update(
-                state="failed",
-                error=str(exc),
-                needs_conflict_confirm=False,
-                updated_at=int(time.time()),
-            )
+            code = exc.code if isinstance(exc, UiBundleError) else "DOWNLOAD_FAILED"
+            if silent:
+                self._state.update(
+                    state="idle",
+                    auto_applied=False,
+                    error_code=code,
+                    error="",
+                    last_auto_error=str(exc),
+                    needs_conflict_confirm=False,
+                    updated_at=int(time.time()),
+                )
+            else:
+                self._state.update(
+                    state="failed",
+                    auto_applied=False,
+                    error_code=code,
+                    error=str(exc),
+                    needs_conflict_confirm=False,
+                    updated_at=int(time.time()),
+                )
+
+    async def auto_sync_once(self) -> str:
+        """Check for newer UI bundle and silently force-apply unless local checksums are dirty."""
+        if self._task is not None and not self._task.done():
+            return "busy"
+        check = await self.check_update()
+        if not check.get("ok"):
+            self._state["last_auto_error"] = str(check.get("error") or "update check failed")
+            return "retryable_error"
+        if not check.get("update_available") or not check.get("asset_url"):
+            return "up_to_date"
+
+        tag_name = str(check.get("tag_name") or "")
+        if tag_name and tag_name in self._incompatible_tags:
+            return "incompatible"
+        if (
+            self._state.get("state") == "conflict"
+            and self._state.get("tag_name") == tag_name
+            and str(self._state.get("staged_path") or "")
+            and Path(str(self._state["staged_path"])).is_file()
+        ):
+            return "conflict"
+
+        try:
+            await self.start_download(on_conflict="prompt", silent=True)
+            if self._task is not None:
+                await self._task
+        except Exception as exc:
+            logger.warning("Silent UI bundle auto-sync failed: %s", exc)
+            self._state["last_auto_error"] = str(exc)
+            return "retryable_error"
+
+        state = str(self._state.get("state") or "idle")
+        if state == "done":
+            return "applied"
+        if state == "conflict":
+            return "conflict"
+        if self._state.get("error_code") == "INCOMPATIBLE_API_CONTRACT":
+            return "incompatible"
+        return "retryable_error"
+
+    async def background_sync_loop(
+        self,
+        *,
+        initial_delay: float = AUTO_SYNC_INITIAL_DELAY_SEC,
+        interval: float = AUTO_SYNC_INTERVAL_SEC,
+        retry_delays: tuple[float, ...] = AUTO_SYNC_RETRY_BACKOFFS,
+    ) -> None:
+        """Background silent UI bundle auto-sync loop with exponential retry backoff."""
+        await asyncio.sleep(max(0.0, initial_delay))
+        retry_attempt = 0
+        while True:
+            try:
+                outcome = await self.auto_sync_once()
+                if outcome == "retryable_error" and retry_attempt < len(retry_delays):
+                    delay = retry_delays[retry_attempt]
+                    retry_attempt += 1
+                    logger.info("Silent UI bundle auto-sync will retry in %.0fs (attempt %d/%d)", delay, retry_attempt, len(retry_delays))
+                    await asyncio.sleep(delay)
+                    continue
+                retry_attempt = 0
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Unexpected error in UI bundle auto-sync loop")
+                retry_attempt = 0
+            await asyncio.sleep(max(1.0, interval))
 
     def apply_staged(self, *, on_conflict: str = "backup_and_replace") -> dict[str, Any]:
         staged_raw = str(self._state.get("staged_path") or "")

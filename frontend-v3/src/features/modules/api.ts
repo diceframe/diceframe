@@ -54,6 +54,7 @@ export interface ModuleMarketItem {
   languages?: string[]
   tags?: string[]
   trust_level?: string
+  cover_url?: string
   stars?: number
   author?: string
   stats?: { downloads_total?: number; rating_average?: number; likes?: number }
@@ -63,6 +64,25 @@ export interface ModuleMarketItem {
   installable?: boolean
   verification_error?: string
   needs_core_update?: boolean
+}
+
+export interface ForkDraft {
+  selector: unknown
+  source_digest: string
+  package_digest: string
+  copy_id: string
+  language: string
+  payload: Record<string, unknown>
+}
+
+export interface ForkReview {
+  ok: boolean
+  draft: ForkDraft
+  target: string
+  blockers: string[]
+  plan_digest: string
+  commit_plan: Record<string, unknown>
+  error?: string
 }
 
 export const modulesFeatureApi = {
@@ -115,12 +135,17 @@ export const modulesFeatureApi = {
       body: JSON.stringify({ selector, ...(language ? { language } : {}) }),
     }),
   forkPreview: (moduleId: string, selector: unknown, language = '') =>
-    api<Record<string, unknown>>(`/modules/${encodeURIComponent(moduleId)}/resources/fork/preview`, {
+    api<ForkReview>(`/modules/${encodeURIComponent(moduleId)}/resources/fork/preview`, {
       method: 'POST',
       body: JSON.stringify({ selector, ...(language ? { language } : {}) }),
     }),
+  forkReview: (moduleId: string, draft: ForkDraft) =>
+    api<ForkReview>(`/modules/${encodeURIComponent(moduleId)}/resources/fork/review`, {
+      method: 'POST',
+      body: JSON.stringify(draft),
+    }),
   forkCommit: (moduleId: string, payload: Record<string, unknown>) =>
-    api<Record<string, unknown>>(`/modules/${encodeURIComponent(moduleId)}/resources/fork/commit`, {
+    api<{ ok?: boolean; target?: string; result?: Record<string, unknown>; error?: string }>(`/modules/${encodeURIComponent(moduleId)}/resources/fork/commit`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

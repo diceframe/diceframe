@@ -1,0 +1,4 @@
+# Browser-facing page notices from src/webui/routes/pages.py.
+"en":
+  legacy_sunset_notice: "You are using the frozen Legacy UI (V2). New features & updates ship on V3 only; V2 will be removed in an upcoming release."
+  legacy_sunset_cta: "Switch back to V3"

@@ -1,0 +1,205 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { Coins, Heart, HeartPulse, ShieldAlert, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import { errorMessage } from '@/api/client'
+import { gamesApi } from '@/api/endpoints'
+import type { PlayerSeat } from '@/api/types'
+import { useAppLocale } from '@/lib/i18n'
+import { localizeAttrKey } from '@/lib/ruleDisplay'
+import { useToastStore } from '@/stores/useToastStore'
+
+const props = defineProps<{
+  gameKey: string
+  player: PlayerSeat
+}>()
+
+const emit = defineEmits<{
+  applied: []
+}>()
+
+const { t } = useAppLocale()
+const toast = useToastStore()
+
+const ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const
+
+const busy = ref(false)
+const hp = ref(10)
+const maxHp = ref(10)
+const tempHp = ref(0)
+const gold = ref(0)
+const abilities = ref<Record<string, number>>({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 })
+const abilitiesDirty = ref(false)
+
+const canonical = computed<Record<string, unknown>>(() => {
+  const sheet = (props.player.character_sheet || {}) as Record<string, unknown>
+  return (sheet.ruleset_character && typeof sheet.ruleset_character === 'object'
+    ? (sheet.ruleset_character as Record<string, unknown>)
+    : {})
+})
+
+function syncFromPlayer() {
+  const sheet = (props.player.character_sheet || {}) as Record<string, unknown>
+  const res = (canonical.value.resources || {}) as Record<string, unknown>
+  const eq = (canonical.value.equipment || {}) as Record<string, unknown>
+  const ab = (canonical.value.abilities || sheet.attributes || {}) as Record<string, unknown>
+  hp.value = Number(res.hp ?? sheet.hp ?? 10)
+  maxHp.value = Math.max(1, Number(res.max_hp ?? sheet.max_hp ?? 10))
+  tempHp.value = Math.max(0, Number(res.temp_hp ?? sheet.temp_hp ?? 0))
+  gold.value = Math.max(0, Number(eq.coins_gp ?? sheet.gold ?? 0))
+  const nextAb: Record<string, number> = {}
+  for (const key of ABILITY_KEYS) {
+    nextAb[key] = Number(ab[key] ?? ab[key.toUpperCase()] ?? 10)
+  }
+  abilities.value = nextAb
+  abilitiesDirty.value = false
+}
+
+watch(() => props.player, syncFromPlayer, { immediate: true, deep: true })
+
+function bumpHp(delta: number) {
+  hp.value = Math.max(0, Math.min(maxHp.value, hp.value + delta))
+}
+
+async function applyAdjustment(fullHeal = false) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const payload: Record<string, unknown> = fullHeal
+      ? { full_heal: true }
+      : {
+          max_hp: Math.max(1, Math.round(Number(maxHp.value) || 1)),
+          hp: Math.max(0, Math.min(Math.max(1, Math.round(Number(maxHp.value) || 1)), Math.round(Number(hp.value) || 0))),
+          temp_hp: Math.max(0, Math.round(Number(tempHp.value) || 0)),
+          gold: Math.max(0, Math.round(Number(gold.value) || 0)),
+          ...(abilitiesDirty.value ? { abilities: { ...abilities.value } } : {}),
+        }
+    const res = await gamesApi.gmAdjustCharacter(props.gameKey, props.player.user_id, payload)
+    if (res?.ok === false) throw new Error(res.error || t('requestFailed'))
+    toast.success(t('gmAdjustSaved'))
+    emit('applied')
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <section
+    class="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/25 p-4 space-y-3.5"
+    data-testid="gm-authoritative-adjust-panel"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="space-y-0.5">
+        <strong class="text-xs font-bold text-[var(--accent-strong)] inline-flex items-center gap-1.5">
+          <ShieldAlert class="h-4 w-4" />
+          <span>{{ t('gmAdjustTitle') }}</span>
+        </strong>
+        <p class="text-[11px] text-[var(--text-secondary)]">{{ t('gmAdjustSubtitle') }}</p>
+      </div>
+      <DfButton size="xs" variant="outline" :loading="busy" @click="applyAdjustment(true)">
+        <HeartPulse class="h-3.5 w-3.5 text-[var(--success)]" />
+        <span>{{ t('gmAdjustFullHeal') }}</span>
+      </DfButton>
+    </div>
+
+    <!-- Vitals & Currency Grid -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+      <label class="space-y-1">
+        <span class="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
+          <Heart class="h-3 w-3 text-[var(--danger)]" />HP
+        </span>
+        <div class="flex items-center gap-1">
+          <input
+            v-model.number="hp"
+            type="number"
+            min="0"
+            :max="maxHp"
+            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+          >
+        </div>
+      </label>
+      <label class="space-y-1">
+        <span class="text-[11px] text-[var(--text-muted)]">{{ t('maxHpLabel') }}</span>
+        <input
+          v-model.number="maxHp"
+          type="number"
+          min="1"
+          max="9999"
+          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+        >
+      </label>
+      <label class="space-y-1">
+        <span class="text-[11px] text-[var(--text-muted)]">{{ t('dossierTempHp') }}</span>
+        <input
+          v-model.number="tempHp"
+          type="number"
+          min="0"
+          max="9999"
+          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+        >
+      </label>
+      <label class="space-y-1">
+        <span class="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
+          <Coins class="h-3 w-3 text-[var(--accent-strong)]" />{{ t('gmAdjustGold') }}
+        </span>
+        <input
+          v-model.number="gold"
+          type="number"
+          min="0"
+          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+        >
+      </label>
+    </div>
+
+    <!-- Quick HP Delta Chips -->
+    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <span class="text-[var(--text-muted)]">{{ t('gmAdjustQuickHp') }}</span>
+      <button
+        v-for="delta in [-10, -5, -1, 1, 5, 10]"
+        :key="delta"
+        type="button"
+        class="h-6 px-2 rounded-md border font-mono cursor-pointer transition-colors"
+        :class="delta < 0
+          ? 'border-[var(--danger)]/35 bg-[var(--danger-soft)]/50 text-[var(--danger)] hover:bg-[var(--danger-soft)]'
+          : 'border-[var(--success)]/35 bg-[var(--success-soft)]/50 text-[var(--success)] hover:bg-[var(--success-soft)]'"
+        @click="bumpHp(delta)"
+      >
+        {{ delta > 0 ? `+${delta}` : delta }}
+      </button>
+    </div>
+
+    <!-- Core Abilities Override (Engine recalculates derived stats on save) -->
+    <div class="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="font-semibold text-[var(--text-secondary)] inline-flex items-center gap-1">
+          <SlidersHorizontal class="h-3 w-3 text-[var(--accent-strong)]" />
+          {{ t('attributes') }}
+        </span>
+        <span class="text-[var(--text-muted)]">{{ t('gmAdjustDerivedHint') }}</span>
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+        <label v-for="key in ABILITY_KEYS" :key="key" class="space-y-1 text-center">
+          <span class="block text-[10.5px] font-medium text-[var(--text-muted)]">{{ localizeAttrKey(key, t) }}</span>
+          <input
+            v-model.number="abilities[key]"
+            type="number"
+            min="1"
+            max="30"
+            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1 text-center font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+            @input="abilitiesDirty = true"
+          >
+        </label>
+      </div>
+    </div>
+
+    <div class="flex justify-end">
+      <DfButton size="xs" variant="primary" :loading="busy" data-testid="gm-adjust-apply-btn" @click="applyAdjustment(false)">
+        <Sparkles class="h-3.5 w-3.5" />
+        <span>{{ t('gmAdjustApplyBtn') }}</span>
+      </DfButton>
+    </div>
+  </section>
+</template>

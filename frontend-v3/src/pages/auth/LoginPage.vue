@@ -7,6 +7,7 @@ import AccessPasswordHelp from './AccessPasswordHelp.vue'
 import { loginDoorCopy, type LoginDoorScene } from './loginDoorCopy'
 import {
   api,
+  backendUrlFromShareLink,
   currentBackendUrl,
   errorMessage,
   isStandaloneFrontend,
@@ -105,14 +106,21 @@ const serverNeedsPassword = ref(true)
 const serverBusy = ref(false)
 const serverError = ref('')
 
+function resolveRedirectPath(raw: unknown): string {
+  if (typeof raw !== 'string') return '/overview'
+  let target = raw.trim()
+  if (!target) return '/overview'
+  // Support `#/foo` and `/#/foo` hash redirect paths produced by standalone/v2 links
+  if (target.startsWith('/#/')) target = target.slice(2)
+  else if (target.startsWith('#/')) target = target.slice(1)
+  // Reject external / protocol-relative URLs (open-redirect defense)
+  if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/login')) return '/overview'
+  return target
+}
+
 async function navigateAfterLogin() {
   await settingsStore.load().catch(() => {})
-  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-  if (redirect && redirect.startsWith('/')) {
-    await router.replace(redirect)
-  } else {
-    await router.replace('/overview')
-  }
+  await router.replace(resolveRedirectPath(route.query.redirect))
 }
 
 async function connectServer() {
@@ -190,7 +198,15 @@ async function claimPairingFromQuery() {
 }
 
 onMounted(async () => {
-  if (standalone && serverUrl.value) await connectServer()
+  if (standalone) {
+    const queryServer = typeof route.query.server === 'string' ? normalizeBackendUrl(route.query.server) : ''
+    const linkServer = queryServer || backendUrlFromShareLink()
+    if (linkServer) {
+      setBackendUrl(linkServer)
+      serverUrl.value = linkServer
+    }
+    if (serverUrl.value) await connectServer()
+  }
   await claimPairingFromQuery()
 })
 </script>
@@ -199,42 +215,50 @@ onMounted(async () => {
   <main class="min-h-dvh w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
     <!-- Approved Folio Split-Screen Editorial Layout (Auto-detects browser language directly; 5-locale switcher below login form) -->
     <div class="min-h-dvh w-full grid grid-cols-1 lg:grid-cols-[minmax(0,1.38fr)_minmax(420px,0.82fr)]">
-      <!-- Left Full-Bleed Atmospheric Door Canvas -->
-      <aside class="df-on-media hidden lg:block relative overflow-hidden bg-[#090b10]">
-        <img
-          :key="activeDoor.image"
-          :src="activeDoor.image"
-          alt=""
-          class="w-full h-full object-cover block transition-opacity duration-500"
-          :style="{ objectPosition: activeDoor.focusPosition }"
-        />
+      <!-- Left Atmospheric Door Canvas (Seamless dark blend in dark mode; crisp framed editorial plate in light mode) -->
+      <aside
+        class="hidden lg:block relative"
+        :class="mode === 'dark' ? 'df-on-media overflow-hidden bg-[#090b10]' : 'p-4 pr-0 bg-[var(--bg-canvas)]'"
+      >
         <div
-          class="pointer-events-none absolute inset-0"
-          :style="mode === 'dark'
-            ? 'background: linear-gradient(180deg, rgba(10,12,18,0.16) 0%, transparent 26%, transparent 68%, rgba(10,12,18,0.74) 100%), linear-gradient(90deg, transparent 76%, color-mix(in srgb, var(--bg-canvas) 92%, transparent) 97%, var(--bg-canvas) 100%);'
-            : 'background: linear-gradient(180deg, rgba(10,12,18,0.12) 0%, transparent 28%, transparent 68%, rgba(10,12,18,0.68) 100%), linear-gradient(90deg, transparent 78%, color-mix(in srgb, var(--bg-canvas) 92%, transparent) 97%, var(--bg-canvas) 100%);'"
-        />
-        <!-- Bottom-Left Minimal Scene Door Switcher -->
-        <nav
-          class="absolute left-[clamp(28px,3.2vw,48px)] bottom-8 z-10 flex flex-wrap items-center gap-x-6 gap-y-2"
-          :aria-label="doorCopy.eyebrow"
+          class="df-on-media relative w-full h-full overflow-hidden bg-[#090b10]"
+          :class="mode === 'light' ? 'rounded-[22px] ring-1 ring-black/10 shadow-[0_22px_50px_-24px_rgba(24,20,14,0.42)]' : ''"
         >
-          <button
-            v-for="scene in scenes"
-            :key="scene.id"
-            type="button"
-            class="inline-flex items-center gap-2 py-1 text-xs font-medium cursor-pointer transition-colors"
-            :class="scene.id === activeDoor.id ? 'text-[#f8f4ec]' : 'text-[#f2efe9]/55 hover:text-white/90'"
-            @click="selectDoor(scene.id)"
+          <img
+            :key="activeDoor.image"
+            :src="activeDoor.image"
+            alt=""
+            class="w-full h-full object-cover block transition-opacity duration-500"
+            :style="{ objectPosition: activeDoor.focusPosition }"
+          />
+          <div
+            class="pointer-events-none absolute inset-0"
+            :style="mode === 'dark'
+              ? 'background: linear-gradient(180deg, rgba(10,12,18,0.16) 0%, transparent 26%, transparent 68%, rgba(10,12,18,0.74) 100%), linear-gradient(90deg, transparent 76%, color-mix(in srgb, var(--bg-canvas) 92%, transparent) 97%, var(--bg-canvas) 100%);'
+              : 'background: linear-gradient(180deg, rgba(10,12,18,0.10) 0%, transparent 28%, transparent 66%, rgba(10,12,18,0.68) 100%);'"
+          />
+          <!-- Bottom-Left Minimal Scene Door Switcher -->
+          <nav
+            class="absolute left-[clamp(24px,2.8vw,44px)] bottom-7 z-10 flex flex-wrap items-center gap-x-6 gap-y-2"
+            :aria-label="doorCopy.eyebrow"
           >
-            <i
-              class="block h-[2px] rounded-full transition-all duration-200"
-              :class="scene.id === activeDoor.id ? 'w-7 bg-[var(--accent)]' : 'w-[18px] bg-white/25'"
-              aria-hidden="true"
-            />
-            <span class="drop-shadow-[0_1px_8px_rgba(0,0,0,0.7)]">{{ scene.tag }}</span>
-          </button>
-        </nav>
+            <button
+              v-for="scene in scenes"
+              :key="scene.id"
+              type="button"
+              class="inline-flex items-center gap-2 py-1 text-xs font-medium cursor-pointer transition-colors"
+              :class="scene.id === activeDoor.id ? 'text-[#f8f4ec]' : 'text-[#f2efe9]/60 hover:text-white/95'"
+              @click="selectDoor(scene.id)"
+            >
+              <i
+                class="block h-[2px] rounded-full transition-all duration-200"
+                :class="scene.id === activeDoor.id ? 'w-7 bg-[var(--accent)]' : 'w-[18px] bg-white/30'"
+                aria-hidden="true"
+              />
+              <span class="drop-shadow-[0_1px_8px_rgba(0,0,0,0.75)]">{{ scene.tag }}</span>
+            </button>
+          </nav>
+        </div>
       </aside>
 
       <!-- Right Frameless Editorial Form Pane -->

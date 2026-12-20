@@ -1,15 +1,53 @@
 import { api } from '../client'
 
+export interface GeneratedWorldLoreEntry {
+  id?: string
+  name?: string
+  type?: string
+  keywords?: string[]
+  content?: string
+}
+
+export interface GeneratedWorldResponse {
+  ok?: boolean
+  world_id?: string
+  world_name?: string
+  description?: string
+  starter_scene?: string
+  lorebook_count?: number
+  world_description?: string
+  opening_prompt?: string
+  world?: Record<string, unknown>
+  draft?: {
+    world?: {
+      world_id?: string
+      name?: string
+      description?: string
+      default_rule?: string
+      fields?: {
+        world_setting?: string
+        starter_scene?: string
+        suggested_difficulty?: string
+      }
+    }
+    lorebook?: {
+      name?: string
+      entries?: GeneratedWorldLoreEntry[]
+    }
+  }
+  error?: string
+}
+
 export const generationApi = {
-  generateWorld: (prompt: string, language = 'zh-CN') =>
-    api<{ ok?: boolean; world_name?: string; world_description?: string; opening_prompt?: string; world?: Record<string, unknown> }>(
+  generateWorld: (prompt: string, language = 'zh-CN', ruleId = '') =>
+    api<GeneratedWorldResponse>(
       '/generate-world',
-      { method: 'POST', body: JSON.stringify({ prompt, language }) },
+      { method: 'POST', body: JSON.stringify({ prompt, language, ...(ruleId ? { rule_id: ruleId } : {}) }) },
     ),
-  generateRule: (prompt: string, language = 'zh-CN') =>
-    api<{ ok?: boolean; rule?: Record<string, unknown>; rule_id?: string }>('/generate-rule', {
+  generateRule: (prompt: string, language = 'zh-CN', sourceRuleId = '') =>
+    api<{ ok?: boolean; rule?: Record<string, unknown>; rule_id?: string; rule_name?: string; error?: string }>('/generate-rule', {
       method: 'POST',
-      body: JSON.stringify({ prompt, language }),
+      body: JSON.stringify({ prompt, language, ...(sourceRuleId ? { source_rule_id: sourceRuleId } : {}) }),
     }),
   generateCharacter: (prompt: string, ruleId = '') =>
     api<{ ok?: boolean; character?: Record<string, unknown>; character_name?: string }>('/generate-character', {

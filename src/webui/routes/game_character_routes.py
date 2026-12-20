@@ -104,6 +104,31 @@ async def api_ruleset_character_profile_update(request: web.Request) -> web.Resp
     return web.json_response(result, status=status)
 
 
+async def api_ruleset_character_gm_adjust(request: web.Request) -> web.Response:
+    """GM-only audited mechanical adjustment for a ruleset-authoritative character."""
+    gk = request.match_info["game_key"]
+    uid = request.match_info["user_id"]
+    api = _get_api(request)
+    inst = api.get_game_instance(gk)
+    if not inst:
+        return web.json_response(error_payload("webui.routes.game_character_routes.game_not_found", code="game_not_found"), status=404)
+    gm_authority = _has_sheet_authority(request, inst)
+    if not gm_authority:
+        return web.json_response(
+            error_payload("webui.routes.game_character_routes.forbidden_edit_character", code="gm_only"), status=403
+        )
+    body = await request.json()
+    result = await api.gm_adjust_ruleset_character(
+        gk, uid, body if isinstance(body, dict) else {}, gm_authority=True,
+    )
+    if result.get("ok"):
+        await _broadcast_ruleset_change(request, gk, inst)
+        return web.json_response(result)
+    code = str(result.get("error_code") or "")
+    status = 403 if code == "gm_only" else 409 if code == "REWRITE_IN_PROGRESS" else 404 if code == "CHARACTER_NOT_FOUND" else 422
+    return web.json_response(result, status=status)
+
+
 async def api_ruleset_character_adopt_card(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     uid = request.match_info["user_id"]

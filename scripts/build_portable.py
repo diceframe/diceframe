@@ -323,6 +323,7 @@ def validate_zip(output_zip: Path) -> None:
         "/python/python.exe",
         "/app/web_server.py",
         "/app/static-v2/index.html",
+        "/app/static-v3/index.html",
         "/app/launcher/webview2/Microsoft.Web.WebView2.Core.dll",
         "/app/launcher/webview2/Microsoft.Web.WebView2.WinForms.dll",
         "/app/launcher/webview2/WebView2Loader.dll",
@@ -340,7 +341,9 @@ def validate_zip(output_zip: Path) -> None:
         raise RuntimeError("Portable zip should not contain batch launchers")
     if not any("/app/static-v2/assets/" in name and name.endswith(".js") for name in names):
         raise RuntimeError("Portable zip is missing built frontend assets")
-    if any("/app/frontend-v2/" in name for name in names):
+    if not any("/app/static-v3/assets/" in name and name.endswith(".js") for name in names):
+        raise RuntimeError("Portable zip is missing built frontend-v3 assets")
+    if any("/app/frontend-v2/" in name or "/app/frontend-v3/" in name for name in names):
         raise RuntimeError("Portable zip should not contain frontend source files")
     build_release.validate_avatar_payload(infos, require_source=False)
     build_release.validate_background_payload(infos, require_source=False)
@@ -402,6 +405,7 @@ def main() -> int:
     (app_dir / "web_ui.bat").unlink(missing_ok=True)
     build_release.build_frontend(app_dir)
     remove_generated_tree(app_dir / "frontend-v2")
+    remove_generated_tree(app_dir / "frontend-v3")
     install_python_runtime(
         runtime_dir,
         args.python_version,

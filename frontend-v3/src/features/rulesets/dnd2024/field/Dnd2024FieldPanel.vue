@@ -1,0 +1,366 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { Backpack, Sparkles, Swords, Wand2 } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import { ApiError, errorMessage } from '@/api/client'
+import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
+import { useAppLocale } from '@/lib/i18n'
+import ItemSpellSelect from '../combat/ItemSpellSelect.vue'
+import {
+  intentId,
+  itemActivationPayload,
+  itemDockRef,
+  itemReadyToStage,
+  itemSpellFor,
+  itemSpellKey,
+  itemSpells,
+  itemTakesTarget,
+  itemTargetsFor,
+} from '../combat/combatSupport'
+import type { RulesetCombatAction, RulesetCombatSpell } from '../combat/types'
+
+const props = withDefaults(defineProps<{
+  gameKey: string
+  actorId: string
+  isGm?: boolean
+  refreshKey?: number
+}>(), {
+  isGm: false,
+  refreshKey: 0,
+})
+
+const emit = defineEmits<{
+  refresh: []
+  navigate: [tool: 'campaign' | 'combat']
+}>()
+
+const { t } = useAppLocale()
+type FieldMode = 'spell' | 'item' | 'capability'
+const FIELD_TYPES = new Set(['cast_spell', 'activate_item', 'class_capability'])
+
+const actorRef = computed(() => (
+  props.actorId.startsWith('player:') ? props.actorId : `player:${props.actorId}`
+))
+
+const actions = ref<RulesetCombatAction[]>([])
+const version = ref(0)
+const mode = ref<FieldMode>('spell')
+const busy = ref(false)
+const error = ref('')
+const needsEncounter = ref(false)
+
+const spellRef = ref('')
+const slotLevel = ref(0)
+const ritual = ref(false)
+const targetId = ref('')
+const itemKey = ref('')
+const itemTargetId = ref('')
+const itemSpellRef = ref('')
+const capabilityId = ref('')
+const capabilityPayloadVal = ref<string | number>('')
+
+function isFieldAction(action: RulesetCombatAction): boolean {
+  return FIELD_TYPES.has(String(action.type || ''))
+    && (!props.actorId || String(action.actor_id || '') === actorRef.value || props.isGm)
+}
+
+const spellAction = computed(() => actions.value.find(a => a.type === 'cast_spell') || null)
+const itemAction = computed(() => actions.value.find(a => a.type === 'activate_item') || null)
+const capabilityRows = computed(() => actions.value.filter(a => a.type === 'class_capability'))
+
+const spellRows = computed<RulesetCombatSpell[]>(() => spellAction.value?.spells || [])
+const itemRows = computed(() => itemAction.value?.items || [])
+const targets = computed(() => (
+  spellAction.value?.targets || itemAction.value?.targets || capabilityRows.value[0]?.targets || []
+))
+const selectedSpell = computed(() => spellRows.value.find(r => r.spell_ref === spellRef.value) || null)
+const selectedItem = computed(() => itemRows.value.find(r => itemDockRef(r) === itemKey.value) || null)
+const legalItemTargets = computed(() => itemTargetsFor(itemAction.value?.targets, selectedItem.value))
+const selectedItemSpells = computed(() => itemSpells(selectedItem.value))
+const selectedCapability = computed(() => (
+  capabilityRows.value.find(r => r.capability_id === capabilityId.value) || null
+))
+
+const capabilityOptions = computed<Array<{ value: string | number; label: string }>>(() => {
+  const payload = selectedCapability.value?.payload
+  if (!payload || !Array.isArray(payload.options)) return []
+  return payload.options.map(opt => {
+    if (opt && typeof opt === 'object') {
+      const rec = opt as JsonRecord
+      const val = String(rec.ref || rec.item_target || rec.item_ref || '')
+      return { value: val, label: String(rec.name || val) }
+    }
+    return { value: opt as string | number, label: String(opt) }
+  })
+})
+
+async function load(): Promise<void> {
+  if (!props.gameKey) return
+  try {
+    const res = await rulesetGameplayApi.availableActions(props.gameKey)
+    const gp = (res.gameplay && typeof res.gameplay === 'object' ? res.gameplay : res) as JsonRecord
+    version.value = Number(gp.state_version || 0)
+    const raw = (res.available_actions || gp.available_actions || []) as RulesetCombatAction[]
+    actions.value = raw.filter(isFieldAction)
+    if (!spellRows.value.some(s => s.spell_ref === spellRef.value)) {
+      spellRef.value = spellRows.value[0]?.spell_ref || ''
+    }
+    if (!itemRows.value.some(i => itemDockRef(i) === itemKey.value)) {
+      itemKey.value = itemDockRef(itemRows.value[0])
+    }
+    if (!capabilityRows.value.some(c => c.capability_id === capabilityId.value)) {
+      capabilityId.value = String(capabilityRows.value[0]?.capability_id || '')
+    }
+    if (mode.value === 'spell' && !spellAction.value) {
+      mode.value = itemAction.value ? 'item' : 'capability'
+    }
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
+}
+
+watch(() => [props.gameKey, props.actorId, props.refreshKey] as const, () => { void load() }, { immediate: true })
+watch(selectedSpell, spell => {
+  slotLevel.value = spell?.available_slot_levels?.[0] ?? 0
+  ritual.value = Boolean(spell?.ritual_only)
+})
+watch(selectedItem, item => {
+  const spells = itemSpells(item)
+  itemSpellRef.value = spells.length ? itemSpellKey(spells[0]!) : ''
+  itemTargetId.value = legalItemTargets.value[0]?.actor_id || ''
+})
+watch(capabilityOptions, opts => {
+  capabilityPayloadVal.value = opts[0]?.value ?? ''
+}, { immediate: true })
+
+const canSubmit = computed(() => {
+  if (busy.value) return false
+  if (mode.value === 'spell') {
+    if (!selectedSpell.value) return false
+    if (!selectedSpell.value.available_slot_levels.includes(slotLevel.value)) return false
+    if (selectedSpell.value.target_count && !targetId.value) return false
+    return true
+  }
+  if (mode.value === 'item') {
+    return itemReadyToStage(selectedItem.value, itemTargetId.value, itemSpellRef.value)
+  }
+  return Boolean(selectedCapability.value && (
+    !selectedCapability.value.requires_target
+    || !selectedCapability.value.targets?.length
+    || targetId.value
+  ))
+})
+
+async function submit(payload: JsonRecord): Promise<void> {
+  busy.value = true
+  error.value = ''
+  needsEncounter.value = false
+  try {
+    await rulesetGameplayApi.submitIntent(props.gameKey, {
+      ...payload,
+      intent_id: intentId(),
+      expected_version: version.value,
+    })
+    emit('refresh')
+    await load()
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.code === 'hostile_action_requires_combat') {
+      needsEncounter.value = true
+      error.value = t('fieldHostileNeedsEncounter')
+    } else {
+      error.value = errorMessage(cause)
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+function submitSpell(): void {
+  if (!spellAction.value || !selectedSpell.value) return
+  const asRitual = ritual.value && Boolean(selectedSpell.value.ritual)
+  void submit({
+    type: 'cast_spell',
+    actor_id: spellAction.value.actor_id,
+    spell_ref: selectedSpell.value.spell_ref,
+    slot_level: asRitual ? 0 : Number(slotLevel.value),
+    target_ids: targetId.value ? [targetId.value] : [],
+    ...(asRitual ? { ritual: true } : {}),
+  })
+}
+
+function submitItem(): void {
+  if (!itemAction.value || !selectedItem.value) return
+  const chosenSpell = itemSpellFor(selectedItem.value, itemSpellRef.value)
+  const payload = itemActivationPayload({
+    type: 'activate_item',
+    actorId: String(itemAction.value.actor_id || ''),
+    itemRef: itemDockRef(selectedItem.value),
+    needsTarget: itemTakesTarget(selectedItem.value),
+    targetId: itemTargetId.value,
+    spell: chosenSpell?.spell,
+    slotLevel: chosenSpell?.slot_level,
+  })
+  if (payload) void submit(payload)
+}
+
+function submitCapability(): void {
+  const cap = selectedCapability.value
+  if (!cap) return
+  const extra: JsonRecord = {}
+  if (cap.payload?.field && capabilityPayloadVal.value !== '') {
+    extra[cap.payload.field] = capabilityPayloadVal.value
+  }
+  void submit({
+    type: 'class_capability',
+    actor_id: cap.actor_id,
+    capability_id: cap.capability_id,
+    ...(targetId.value ? { target_id: targetId.value } : {}),
+    ...extra,
+  })
+}
+</script>
+
+<template>
+  <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-4 space-y-3" data-testid="field-actions">
+    <div class="space-y-0.5">
+      <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ t('fieldActionsTitle') }}</h3>
+      <p class="text-xs text-[var(--text-muted)]">{{ t('fieldActionsHint') }}</p>
+    </div>
+
+    <div v-if="error" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)] flex flex-wrap items-center justify-between gap-2" role="alert">
+      <span>{{ error }}</span>
+      <DfButton v-if="needsEncounter" size="xs" variant="primary" @click="emit('navigate', 'combat')">
+        <Swords class="h-3.5 w-3.5" />
+        <span>{{ t('fieldOpenEncounter') }}</span>
+      </DfButton>
+    </div>
+
+    <p v-if="!actions.length" class="text-xs text-[var(--text-muted)] py-4 text-center">
+      {{ t('fieldActionsEmpty') }}
+    </p>
+
+    <template v-else>
+      <div class="flex flex-wrap gap-1.5" role="tablist">
+        <button
+          v-if="spellAction"
+          type="button"
+          class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer"
+          :class="mode === 'spell' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border border-[var(--accent-border)]' : 'bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'"
+          @click="mode = 'spell'"
+        >
+          <Wand2 class="h-3.5 w-3.5" />
+          <span>{{ t('fieldActionSpell') }}</span>
+        </button>
+        <button
+          v-if="itemAction"
+          type="button"
+          class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer"
+          :class="mode === 'item' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border border-[var(--accent-border)]' : 'bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'"
+          @click="mode = 'item'"
+        >
+          <Backpack class="h-3.5 w-3.5" />
+          <span>{{ t('fieldActionItem') }}</span>
+        </button>
+        <button
+          v-if="capabilityRows.length"
+          type="button"
+          class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer"
+          :class="mode === 'capability' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] border border-[var(--accent-border)]' : 'bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'"
+          @click="mode = 'capability'"
+        >
+          <Sparkles class="h-3.5 w-3.5" />
+          <span>{{ t('fieldActionCapability') }}</span>
+        </button>
+      </div>
+
+      <!-- Field Spell -->
+      <div v-if="mode === 'spell' && spellAction" class="space-y-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label class="block text-xs text-[var(--text-muted)] space-y-1">
+            <span>{{ t('combatSpellLabel') }}</span>
+            <select v-model="spellRef" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+              <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }}</option>
+            </select>
+          </label>
+          <label v-if="selectedSpell?.available_slot_levels.length" class="block text-xs text-[var(--text-muted)] space-y-1">
+            <span>{{ t('combatSpellSlotLabel') }}</span>
+            <select v-model.number="slotLevel" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs font-mono">
+              <option v-for="lvl in selectedSpell.available_slot_levels" :key="lvl" :value="lvl">
+                {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <label v-if="selectedSpell?.ritual" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
+          <input v-model="ritual" type="checkbox" :disabled="Boolean(selectedSpell.ritual_only)">
+          <span>{{ t('fieldRitualCast') }}</span>
+        </label>
+        <label v-if="selectedSpell?.target_count" class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('rulesetSelectTarget') }}</span>
+          <select v-model="targetId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+            <option value="">{{ t('combatNone') }}</option>
+            <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
+          </select>
+        </label>
+        <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitSpell">
+          {{ t('rulesetExecuteAction') }}
+        </DfButton>
+      </div>
+
+      <!-- Field Magic Item -->
+      <div v-else-if="mode === 'item' && itemAction" class="space-y-2.5">
+        <label class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('combatItemSelectLabel') }}</span>
+          <select v-model="itemKey" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+            <option v-for="row in itemRows" :key="itemDockRef(row)" :value="itemDockRef(row)">
+              {{ row.name }}
+              <template v-if="row.charges !== undefined"> ({{ row.charges }}/{{ row.max_charges ?? row.charges }})</template>
+            </option>
+          </select>
+        </label>
+        <ItemSpellSelect v-if="selectedItemSpells.length" v-model:spell="itemSpellRef" :spells="selectedItemSpells" />
+        <label v-if="itemTakesTarget(selectedItem)" class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('rulesetSelectTarget') }}</span>
+          <select v-model="itemTargetId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+            <option value="">{{ t('combatNone') }}</option>
+            <option v-for="tg in legalItemTargets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
+          </select>
+        </label>
+        <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitItem">
+          {{ t('combatActivateItemBtn') }}
+        </DfButton>
+      </div>
+
+      <!-- Field Class Capability -->
+      <div v-else-if="capabilityRows.length" class="space-y-2.5">
+        <label class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('combatCapabilityLabel') }}</span>
+          <select v-model="capabilityId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+            <option v-for="row in capabilityRows" :key="String(row.capability_id)" :value="String(row.capability_id)">
+              {{ row.label || row.name || row.capability_id }}
+            </option>
+          </select>
+        </label>
+        <label v-if="capabilityOptions.length" class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('combatCapabilityOptionLabel') }}</span>
+          <select v-model="capabilityPayloadVal" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+            <option v-for="opt in capabilityOptions" :key="String(opt.value)" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </label>
+        <label v-if="selectedCapability?.requires_target && selectedCapability.targets?.length" class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('rulesetSelectTarget') }}</span>
+          <select v-model="targetId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
+            <option value="">{{ t('combatNone') }}</option>
+            <option v-for="tg in selectedCapability.targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
+          </select>
+        </label>
+        <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitCapability">
+          {{ t('rulesetExecuteAction') }}
+        </DfButton>
+      </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+</style>

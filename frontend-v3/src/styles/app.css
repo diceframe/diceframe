@@ -1,11 +1,40 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Tailwind v4 semantic token bridge (preserves runtime dark/light & genre skin switching) */
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface-1: var(--bg-surface-1);
+  --color-surface-2: var(--bg-surface-2);
+  --color-surface-3: var(--bg-surface-3);
+  --color-elevated: var(--bg-elevated);
+  --color-ink-primary: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-deep: var(--accent-deep);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
+  --color-accent-fg: var(--accent-fg);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+}
+
 /* DiceFrame v3 — Multi-Genre Flagship Tabletop Design System */
 :root {
   color-scheme: dark;
   --bg-canvas: #070a12;
   --bg-surface-1: #0f1523;
+  --bg-popover: #111827;
   --bg-surface-2: #161f33;
   --bg-surface-3: #202c46;
   --bg-elevated: #141c2e;
@@ -63,6 +92,7 @@ html.light {
   color-scheme: light;
   --bg-canvas: #f4f1ea;
   --bg-surface-1: #fcfbf7;
+  --bg-popover: #ffffff;
   --bg-surface-2: #f2eee4;
   --bg-surface-3: #e6dfd1;
   --bg-elevated: #ffffff;
@@ -275,21 +305,10 @@ html.light[data-skin="eldritch"] {
 
 html.theme-switching *,
 html.theme-switching *::before,
-html.theme-switching *::after {
-  transition: none !important;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html {
-  font-size: 16px;
-}
-
-html,
-body,
-#app {
+html.theme-switching *::after { transition: none !important; }
+* { box-sizing: border-box; }
+html { font-size: 16px; }
+html, body, #app {
   margin: 0;
   padding: 0;
   min-height: 100%;
@@ -300,42 +319,30 @@ body,
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
+body, #app { font-size: 15px; }
 
-body,
-#app {
-  font-size: 15px;
-}
-
-/* ============================================================================
-   Theme-Agnostic Luxury Visual Utilities
-   ============================================================================ */
-
-.df-display {
-  font-family: var(--font-display);
-  letter-spacing: 0.015em;
-}
-
+/* Theme-Agnostic Luxury Visual Utilities */
+.df-display { font-family: var(--font-display); letter-spacing: 0.015em; }
 .df-illuminated-text {
   background: var(--title-gradient);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
-
-.df-eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--accent-strong);
-}
+.df-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent-strong); }
 
 .df-glass-panel {
   background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--glass-shadow);
+  contain: layout style;
+}
+
+html.light .df-glass-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* iOS-style Liquid Glass — ONLY for floating top-level HUDs, modals, & chrome over artwork/canvas.
@@ -626,38 +633,16 @@ html.light .df-on-media .df-btn-luxury-primary {
 }
 
 /* Subtle native scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-default);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
-}
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-default); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 
 /* Prose markdown inside narrative passages & release notes */
-.df-prose {
-  color: var(--text-primary);
-  font-size: 15.5px;
-  line-height: 1.86;
-  word-break: break-word;
-}
-.df-prose p {
-  margin: 0 0 0.85em;
-}
-.df-prose p:last-child {
-  margin-bottom: 0;
-}
-.df-prose strong {
-  color: var(--text-primary);
-  font-weight: 600;
-}
+.df-prose { color: var(--text-primary); font-size: 15.5px; line-height: 1.86; word-break: break-word; }
+.df-prose p { margin: 0 0 0.85em; }
+.df-prose p:last-child { margin-bottom: 0; }
+.df-prose strong { color: var(--text-primary); font-weight: 600; }
 .df-prose blockquote {
   margin: 0.9em 0;
   padding: 0.55em 1.05em;
@@ -666,27 +651,9 @@ html.light .df-on-media .df-btn-luxury-primary {
   border-radius: 0 12px 12px 0;
   color: var(--text-secondary);
 }
-.df-prose code {
-  padding: 0.12em 0.4em;
-  border-radius: 6px;
-  background: var(--bg-surface-2);
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-}
-.df-prose ul,
-.df-prose ol {
-  margin: 0.55em 0;
-  padding-left: 1.4em;
-}
-.df-prose h1,
-.df-prose h2,
-.df-prose h3,
-.df-prose h4 {
-  margin: 1.05em 0 0.45em;
-  font-family: var(--font-display);
-  font-weight: 700;
-  color: var(--text-primary);
-}
+.df-prose code { padding: 0.12em 0.4em; border-radius: 6px; background: var(--bg-surface-2); font-family: var(--font-mono); font-size: 0.88em; }
+.df-prose ul, .df-prose ol { margin: 0.55em 0; padding-left: 1.4em; }
+.df-prose h1, .df-prose h2, .df-prose h3, .df-prose h4 { margin: 1.05em 0 0.45em; font-family: var(--font-display); font-weight: 700; color: var(--text-primary); }
 
 /* Pure-Frontend Visual Craft Controls (from ThemePanel & Settings) */
 html[data-ornaments="off"] .df-corner-ornaments::before,

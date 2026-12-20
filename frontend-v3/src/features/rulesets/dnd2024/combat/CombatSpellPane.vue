@@ -1,0 +1,282 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { Wand2 } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
+import { useAppLocale } from '@/lib/i18n'
+import CastOriginSelect from './CastOriginSelect.vue'
+import SpellPlacementPanel from './SpellPlacementPanel.vue'
+import { tokenAnchor, type BattleToken } from './battleView'
+import { formatCombatError, localizeCombatTerm } from './combatSupport'
+import { aimDegrees } from './spellAim'
+import { buildCastPayload, fallbackAnchorName } from './spellPayload'
+import type { GridCombat } from './useGridCombat'
+import { useSpellPreview } from './useSpellPreview'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from './types'
+
+const props = defineProps<{
+  gameKey: string
+  stateVersion: number
+  spellAction: RulesetCombatAction | null
+  currentActor: RulesetCombatActor | null
+  tokens: BattleToken[]
+  grid: GridCombat
+  busy?: boolean
+}>()
+
+const selectedSpellRef = defineModel<string>('spellRef', { required: true })
+const castOriginId = defineModel<string>('castOriginId', { required: true })
+
+const emit = defineEmits<{
+  stage: [payload: JsonRecord]
+  'preview-affected': [ids: string[]]
+}>()
+
+const { t } = useAppLocale()
+const selectedSlot = ref(0)
+const selectedTargets = ref<string[]>([''])
+const selectedTargetCount = ref(1)
+const selectedResistType = ref('')
+const teleportDistance = ref(30)
+const declareLuck = ref(false)
+const declareMaximize = ref(false)
+
+const spells = computed<RulesetCombatSpell[]>(() => props.spellAction?.spells || [])
+const unavailableSpells = computed(() => (
+  (props.spellAction?.unavailable_spells || []).filter(s => s.blocked_reason)
+))
+const selectedSpell = computed(() => (
+  spells.value.find(s => s.spell_ref === selectedSpellRef.value) || spells.value[0] || null
+))
+
+const spellTargetLimit = computed(() => {
+  const spell = selectedSpell.value
+  const base = Math.max(1, Number(spell?.target_count ?? 1))
+  const upcast = Math.max(0, Number(spell?.upcast_target_count ?? 0))
+  const slot = Number(selectedSlot.value)
+  const level = Number(spell?.level ?? 0)
+  return base + upcast * Math.max(0, slot - level)
+})
+
+const legalTargets = computed<RulesetCombatActor[]>(() => {
+  const all = props.spellAction?.targets || []
+  const spell = selectedSpell.value
+  if (!spell || !props.currentActor) return all
+  if (spell.target_scope === 'self') {
+    return all.filter(actor => actor.actor_id === props.currentActor?.actor_id)
+  }
+  const allied = (actor: RulesetCombatActor) => (
+    actor.side ? actor.side === 'party' : actor.kind === props.currentActor?.kind
+  )
+  if (spell.mode === 'revive') {
+    return all.filter(actor => allied(actor) && actor.kind === 'player' && actor.is_dead === true)
+  }
+  if (spell.target_side === 'ally') return all.filter(allied)
+  if (spell.target_side === 'enemy') return all.filter(actor => !allied(actor))
+  return all
+})
+
+const spellNeedsTargets = computed(() => {
+  const spell = selectedSpell.value
+  if (!spell) return false
+  if (spell.area_aim === 'angle') return false
+  if (spell.mode === 'area' && props.grid.originPoint && !spell.chosen_subject) return false
+  if (spell.mode === 'teleport' || spell.target_scope === 'self') return false
+  return legalTargets.value.length > 0
+})
+
+watch(selectedSpell, spell => {
+  if (!spell) return
+  if (selectedSpellRef.value !== spell.spell_ref) selectedSpellRef.value = spell.spell_ref
+  if (!spell.available_slot_levels.includes(selectedSlot.value)) {
+    selectedSlot.value = spell.available_slot_levels[0] ?? 0
+  }
+  selectedResistType.value = spell.resist_choice?.[0] || ''
+  const firstLegal = legalTargets.value[0]?.actor_id || ''
+  selectedTargetCount.value = 1
+  selectedTargets.value = [firstLegal]
+}, { immediate: true })
+
+watch(spellTargetLimit, limit => {
+  if (selectedTargetCount.value > limit) {
+    selectedTargetCount.value = limit
+    selectedTargets.value = selectedTargets.value.slice(0, limit)
+  }
+})
+
+const spellAimDegrees = computed<number | null>(() => {
+  if (selectedSpell.value?.area_aim !== 'angle') return null
+  const aimId = selectedTargets.value.find(Boolean) || ''
+  const aimed = props.tokens.find(tok => tok.id === aimId) || null
+  const deg = aimDegrees(props.grid.aimFrom, props.grid.originPoint ?? tokenAnchor(aimed))
+  if (deg !== null) return deg
+  return props.grid.aimFrom === null ? 0 : null
+})
+
+const spellTargetsValid = computed(() => {
+  const spell = selectedSpell.value
+  if (!spell) return false
+  const ids = selectedTargets.value.filter(Boolean)
+  if (ids.length > spellTargetLimit.value) return false
+  if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
+  if (spellNeedsTargets.value && !ids.length) return false
+  if (spell.area_aim === 'angle' && spell.chosen_subject) return false
+  if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
+  if (spell.resist_choice?.length && !selectedResistType.value) return false
+  return true
+})
+
+const castPayload = computed<JsonRecord | null>(() => {
+  const spell = selectedSpell.value
+  if (!spell || !props.spellAction || !spellTargetsValid.value) return null
+  return buildCastPayload({
+    actorId: String(props.spellAction.actor_id || ''),
+    spell,
+    slotLevel: selectedSlot.value,
+    targets: selectedTargets.value.filter(Boolean),
+    origin: props.grid.originPoint,
+    degrees: spellAimDegrees.value,
+    resistType: selectedResistType.value,
+    teleportDistance: teleportDistance.value,
+    spendLuck: declareLuck.value,
+    overchannel: declareMaximize.value,
+    originActorId: castOriginId.value,
+  })
+})
+
+const spellPreview = useSpellPreview({
+  gameKey: computed(() => props.gameKey),
+  payload: computed(() => (
+    props.grid.originPoint || (props.grid.canPlace && selectedTargets.value.some(Boolean))
+      ? castPayload.value
+      : null
+  )),
+  version: computed(() => props.stateVersion),
+  enabled: computed(() => !props.busy),
+  send: (gameKey, intent) => rulesetGameplayApi.previewIntent(gameKey, intent),
+  describeError: cause => formatCombatError(cause, t),
+})
+
+watch(() => spellPreview.affected, ids => emit('preview-affected', [...ids]), { deep: true, immediate: true })
+
+const nameOf = (id: string) => props.tokens.find(tok => tok.id === id)?.name || id
+const previewNames = computed(() => spellPreview.affected.map(nameOf))
+const anchorName = computed(() => fallbackAnchorName(
+  selectedSpell.value,
+  selectedTargets.value,
+  props.grid.originPoint,
+  props.grid.canPlace && selectedSpell.value?.area_aim !== 'angle',
+  nameOf,
+))
+
+function togglePlacement(): void {
+  if (props.grid.placingOrigin) props.grid.clearPlacement()
+  else props.grid.beginPlacement()
+}
+
+function stageSpell(): void {
+  if (castPayload.value) emit('stage', castPayload.value)
+}
+</script>
+
+<template>
+  <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-3">
+    <div v-if="spells.length" class="space-y-2.5">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <label class="sm:col-span-2 block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('combatSpellLabel') }}</span>
+          <select
+            v-model="selectedSpellRef"
+            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
+          >
+            <option v-for="s in spells" :key="s.spell_ref" :value="s.spell_ref">
+              {{ s.name }} (Lv.{{ s.level ?? 0 }})
+            </option>
+          </select>
+        </label>
+        <label v-if="selectedSpell?.available_slot_levels.length" class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('combatSpellSlotLabel') }}</span>
+          <select
+            v-model.number="selectedSlot"
+            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono text-[var(--text-primary)]"
+          >
+            <option v-for="lvl in selectedSpell.available_slot_levels" :key="lvl" :value="lvl">
+              {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
+            </option>
+          </select>
+        </label>
+      </div>
+
+      <!-- Borrowed Cast Origin -->
+      <CastOriginSelect
+        v-if="spellAction?.origins?.length"
+        v-model="castOriginId"
+        :origins="spellAction.origins"
+      />
+
+      <!-- AoE Placement & Multi-Target / Multi-Beam -->
+      <SpellPlacementPanel
+        v-model:targets="selectedTargets"
+        v-model:target-count="selectedTargetCount"
+        :can-place="grid.canPlace"
+        :placing="grid.placingOrigin"
+        :origin="grid.originPoint"
+        :aim-mode="selectedSpell?.area_aim === 'angle'"
+        :aim-degrees="spellAimDegrees"
+        :theater="Boolean(selectedSpell?.mode === 'area' && !grid.isGrid)"
+        :needs-chosen="Boolean(selectedSpell?.chosen_subject)"
+        :anchor-name="anchorName"
+        :affected-names="previewNames"
+        :preview-pending="spellPreview.loading"
+        :preview-error="spellPreview.error"
+        :target-limit="spellTargetLimit"
+        :repeat-targets="Boolean(selectedSpell?.repeat_targets)"
+        :needs-targets="spellNeedsTargets"
+        :legal-targets="legalTargets"
+        @toggle="togglePlacement"
+        @clear="grid.clearPlacement()"
+      />
+
+      <!-- Extra spell parameters: resist type, teleport distance, luck, overchannel -->
+      <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+        <label v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5">
+          <span>{{ t('combatSpellResistType') }}</span>
+          <select v-model="selectedResistType" class="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
+            <option v-for="rt in selectedSpell.resist_choice" :key="rt" :value="rt">
+              {{ localizeCombatTerm(rt, t) }}
+            </option>
+          </select>
+        </label>
+        <label v-if="selectedSpell?.mode === 'teleport'" class="inline-flex items-center gap-1.5">
+          <span>{{ t('combatSpellTeleportDist') }}</span>
+          <input v-model.number="teleportDistance" type="number" step="5" min="5" class="w-16 h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono text-xs">
+        </label>
+        <label v-if="spellAction?.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input v-model="declareLuck" type="checkbox">
+          <span>{{ t('combatSpendLuck') }}</span>
+        </label>
+        <label v-if="spellAction?.overchannel_available" class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input v-model="declareMaximize" type="checkbox">
+          <span>{{ t('combatSpellOverchannel') }}</span>
+        </label>
+      </div>
+
+      <DfButton size="xs" variant="primary" :disabled="!castPayload || busy" :loading="busy" @click="stageSpell">
+        <Wand2 class="h-3.5 w-3.5" />
+        <span>{{ t('combatCastBtn') }}</span>
+      </DfButton>
+    </div>
+
+    <!-- Unavailable Spells & Server Reasons -->
+    <div v-if="unavailableSpells.length" class="pt-2 border-t border-[var(--border-subtle)] space-y-1" data-testid="spell-availability">
+      <div class="text-[11px] font-semibold text-[var(--text-muted)]">{{ t('combatUnavailableSpells') }}</div>
+      <div v-for="s in unavailableSpells" :key="s.spell_ref" class="text-[11px] flex flex-wrap justify-between gap-1 text-[var(--text-secondary)]">
+        <strong>{{ s.name }}</strong>
+        <span class="text-[var(--text-muted)]">{{ s.blocked_reason }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+</style>

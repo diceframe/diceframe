@@ -1,35 +1,70 @@
 import { onBeforeUnmount, ref, type Ref } from 'vue'
-import { openGameEventSource } from '@/api/client'
+import { api, buildApiUrl, openGameEventSource } from '@/api/client'
+import type { StorySequence } from '@/api/types'
 import { activePeerGameClient } from '@/peer/game/bridge'
+import { isStorySequence } from '@/features/play/story/story'
+import {
+  gameSseEffect,
+  gameSseRefreshScope,
+  updatedGameSseCursor,
+  type GameRefreshScope,
+  type GameSsePayload,
+} from './gameSse'
 
 export interface UseGameStreamOptions {
   gameKey: Ref<string>
-  onRefresh: () => void
+  onRefresh: (scope?: GameRefreshScope[]) => void
+  onTacticalUpdate?: () => void
+  onAccessClosed?: () => void
+  onRoomPasswordRequired?: () => void
+  openSource?: (gameKey: string, cursor: string) => Promise<EventSource>
   debounceMs?: number
 }
 
+async function defaultOpenSource(gameKey: string, cursor: string): Promise<EventSource> {
+  if (!cursor) return openGameEventSource(gameKey)
+  const { ticket } = await api<{ ticket: string }>(`/games/${encodeURIComponent(gameKey)}/sse-ticket`, { method: 'POST' })
+  const params = new URLSearchParams({ ticket, cursor })
+  return new EventSource(buildApiUrl(`/games/${encodeURIComponent(gameKey)}/sse?${params.toString()}`), {
+    withCredentials: true,
+  })
+}
+
 /**
- * Manages live SSE / P2P game event streaming with narration delta streaming,
- * exponential backoff reconnection, epoch guards, and unmount cleanup.
+ * Manages live SSE / P2P game event streaming with narration delta (`payload.text`),
+ * live dialogue `story_update`, Last-Event-ID cursor tracking, narrow domain refresh scopes,
+ * revocation handling (`PLAYER_ACCESS_CLOSED` & `needs_room_password`), exponential backoff
+ * reconnection, epoch guards, and unmount cleanup.
  */
 export function useGameStream(options: UseGameStreamOptions) {
-  const debounceMs = options.debounceMs ?? 320
+  const debounceMs = options.debounceMs ?? 240
   const liveNarration = ref('')
+  const liveStory = ref<StorySequence | null>(null)
   const disconnected = ref(false)
+  const accessClosed = ref(false)
+  const needsRoomPassword = ref(false)
+  const eventCursor = ref('')
 
   let streamEpoch = 0
+  let activeGameKey = ''
   let eventSource: EventSource | null = null
   let unsubPeer: (() => void) | null = null
   let refreshTimer: number | null = null
   let reconnectTimer: number | null = null
   let retryCount = 0
+  let pendingRefresh: { scope?: GameRefreshScope[] } | null = null
 
-  function closeStream() {
-    streamEpoch += 1
+  function clearPendingRefresh() {
     if (refreshTimer !== null) {
       window.clearTimeout(refreshTimer)
       refreshTimer = null
     }
+    pendingRefresh = null
+  }
+
+  function closeStream() {
+    streamEpoch += 1
+    clearPendingRefresh()
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer)
       reconnectTimer = null
@@ -44,31 +79,60 @@ export function useGameStream(options: UseGameStreamOptions) {
     }
   }
 
+  function clearLiveNarration() {
+    liveNarration.value = ''
+    liveStory.value = null
+  }
+
   async function connectStream() {
     closeStream()
     const epoch = streamEpoch
     const key = options.gameKey.value
     if (!key) return
+    if (key !== activeGameKey) {
+      activeGameKey = key
+      eventCursor.value = ''
+      accessClosed.value = false
+      needsRoomPassword.value = false
+      clearLiveNarration()
+    }
+    if (accessClosed.value) return
 
-    const scheduleRefresh = () => {
+    const scheduleRefresh = (scope?: GameRefreshScope[] | null) => {
       if (epoch !== streamEpoch) return
-      liveNarration.value = ''
+      if (scope === null) return
+      // Keep liveNarration/liveStory visible until the log snapshot actually lands
+      // (caller invokes clearLiveNarration atomically on log update) so streaming text
+      // never vanishes into a blank gap or thinking skeleton during debounce/fetch.
+      if (pendingRefresh) {
+        if (pendingRefresh.scope && scope) {
+          pendingRefresh.scope = [...new Set([...pendingRefresh.scope, ...scope])]
+        } else {
+          pendingRefresh.scope = undefined
+        }
+      } else {
+        pendingRefresh = { scope }
+      }
       if (refreshTimer !== null) window.clearTimeout(refreshTimer)
       refreshTimer = window.setTimeout(() => {
         if (epoch !== streamEpoch) return
-        options.onRefresh()
+        const nextScope = pendingRefresh?.scope
+        pendingRefresh = null
+        refreshTimer = null
+        options.onRefresh(nextScope)
       }, debounceMs)
     }
 
     const peerClient = activePeerGameClient()
     if (peerClient && peerClient.handlesGamePath(`/games/${encodeURIComponent(key)}`)) {
       disconnected.value = false
-      unsubPeer = peerClient.subscribe(scheduleRefresh)
+      unsubPeer = peerClient.subscribe(() => scheduleRefresh(undefined))
       return
     }
 
     try {
-      const es = await openGameEventSource(key)
+      const opener = options.openSource || defaultOpenSource
+      const es = await opener(key, eventCursor.value)
       if (epoch !== streamEpoch) {
         es.close()
         return
@@ -78,12 +142,13 @@ export function useGameStream(options: UseGameStreamOptions) {
       retryCount = 0
 
       es.onopen = () => {
+        if (epoch !== streamEpoch) return
         disconnected.value = false
         retryCount = 0
       }
 
       es.onerror = () => {
-        if (epoch !== streamEpoch) return
+        if (epoch !== streamEpoch || accessClosed.value || needsRoomPassword.value) return
         disconnected.value = true
         es.close()
         eventSource = null
@@ -94,42 +159,118 @@ export function useGameStream(options: UseGameStreamOptions) {
       }
 
       es.onmessage = (ev) => {
+        if (epoch !== streamEpoch) return
+        disconnected.value = false
+        if (ev.lastEventId) {
+          eventCursor.value = updatedGameSseCursor(eventCursor.value, ev.lastEventId)
+        }
+        let payload: GameSsePayload | null
         try {
-          const data = JSON.parse(ev.data || '{}') as Record<string, unknown>
-          if (data.type === 'baseline' || data.type === 'heartbeat') return
-          if (data.type === 'narration_delta' && typeof data.delta === 'string') {
-            liveNarration.value += data.delta
-            return
+          payload = JSON.parse(ev.data || '{}') as GameSsePayload
+        } catch {
+          payload = null
+        }
+        const effect = gameSseEffect(payload)
+        if (effect === 'baseline') return
+        if (effect === 'narration-delta') {
+          if (typeof payload?.text === 'string') {
+            liveNarration.value += payload.text
           }
-          if (data.type === 'narration_reset') {
-            liveNarration.value = ''
-            return
+          return
+        }
+        if (effect === 'narration-reset') {
+          clearLiveNarration()
+          return
+        }
+        if (effect === 'story-update') {
+          if (isStorySequence(payload?.story)) {
+            liveStory.value = payload.story
           }
-        } catch { /* fallback refresh */ }
-        scheduleRefresh()
+          return
+        }
+        const type = String(payload?.type || '')
+        if (type === 'tactical_scene_updated') {
+          options.onTacticalUpdate?.()
+          return
+        }
+        const scope = gameSseRefreshScope(type)
+        if (scope === null) return
+        scheduleRefresh(scope)
       }
 
-      es.addEventListener('narration_delta', (ev) => {
+      es.addEventListener('revoked', (ev) => {
+        if (epoch !== streamEpoch) return
+        let payload: GameSsePayload | null
         try {
-          const data = JSON.parse((ev as MessageEvent).data || '{}') as Record<string, unknown>
-          if (typeof data.delta === 'string') liveNarration.value += data.delta
+          payload = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
+        } catch {
+          payload = null
+        }
+        if (payload?.error_code === 'PLAYER_ACCESS_CLOSED' || payload?.error_code === 'SEAT_TOKEN_INVALID') {
+          accessClosed.value = true
+          disconnected.value = false
+          closeStream()
+          options.onAccessClosed?.()
+          return
+        }
+        if (payload?.needs_room_password === true || payload?.error_code === 'ROOM_TOKEN_INVALID') {
+          needsRoomPassword.value = true
+          disconnected.value = false
+          closeStream()
+          options.onRoomPasswordRequired?.()
+        }
+      })
+
+      es.addEventListener('narration_delta', (ev) => {
+        if (epoch !== streamEpoch) return
+        try {
+          const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
+          if (typeof data.text === 'string') liveNarration.value += data.text
         } catch { /* ignore */ }
       })
       es.addEventListener('narration_reset', () => {
-        liveNarration.value = ''
+        if (epoch !== streamEpoch) return
+        clearLiveNarration()
       })
-      es.addEventListener('update', scheduleRefresh)
-      es.addEventListener('round', scheduleRefresh)
-      es.addEventListener('tactical_scene', scheduleRefresh)
-    } catch { /* ignore */ }
+      es.addEventListener('story_update', (ev) => {
+        if (epoch !== streamEpoch) return
+        try {
+          const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
+          if (isStorySequence(data.story)) liveStory.value = data.story
+        } catch { /* ignore */ }
+      })
+      es.addEventListener('update', () => scheduleRefresh(undefined))
+      es.addEventListener('round', () => scheduleRefresh(undefined))
+      es.addEventListener('tactical_scene', () => options.onTacticalUpdate?.())
+    } catch {
+      if (epoch !== streamEpoch) return
+      disconnected.value = true
+      const delay = Math.min(15000, 1500 * Math.pow(2, retryCount++))
+      reconnectTimer = window.setTimeout(() => {
+        if (epoch === streamEpoch) void connectStream()
+      }, delay)
+    }
+  }
+
+  function reconnectNow() {
+    accessClosed.value = false
+    needsRoomPassword.value = false
+    retryCount = 0
+    void connectStream()
   }
 
   onBeforeUnmount(closeStream)
 
   return {
     liveNarration,
+    liveStory,
     disconnected,
+    accessClosed,
+    needsRoomPassword,
+    eventCursor,
+    clearLiveNarration,
     connectStream,
     closeStream,
+    reconnectNow,
   }
 }

@@ -48,7 +48,6 @@ FILE_LINE_RATCHET: dict[str, int] = {
     "pages/play/PlayChronicle.vue": 624,
     "pages/play/PlayPage.vue": 805,
     "pages/play/PlaySidebar.vue": 727,
-    "pages/play/PlayTableHubModal.vue": 530,
     "pages/play/PlayToolsModals.vue": 574,
     "pages/play/TacticalBoardPanel.vue": 917,
     "pages/plugins/PluginsPage.vue": 658,

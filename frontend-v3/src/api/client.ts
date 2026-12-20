@@ -1,18 +1,36 @@
 import { i18n } from '@/lib/i18n'
 import { activePeerGameClient } from '@/peer/game/bridge'
+import { getStoredPlayerPassport } from '@/utils/localCardVault'
 
 const ACCESS_TOKEN_KEY = 'trpg_access_token'
 const CURRENT_GAME_KEY = 'trpg_current_game'
 const BACKEND_URL_KEY = 'trpg_backend_url'
 const HTTP_SCHEME_RE = /^https?:\/\//i
 
+export const SEAT_TOKEN_HEADER = 'X-Seat-Token'
+export const ROOM_TOKEN_HEADER = 'X-Room-Token'
+export const PASSPORT_HEADER = 'X-Player-Passport'
+export const ROOM_TOKEN_REJECTED_EVENT = 'trpg:room-token-rejected'
+
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
     public code?: string,
+    public retryAfter?: number,
   ) {
     super(message)
+  }
+}
+
+export async function retryOnRateLimit<T>(request: () => Promise<T>, maxWaitSeconds = 10): Promise<T> {
+  try {
+    return await request()
+  } catch (error: unknown) {
+    const wait = error instanceof ApiError && error.status === 429 ? Number(error.retryAfter || 0) : 0
+    if (!wait || wait > maxWaitSeconds) throw error
+    await new Promise(resolve => setTimeout(resolve, wait * 1000))
+    return await request()
   }
 }
 
@@ -35,8 +53,25 @@ export function normalizeBackendUrl(value: string): string {
   }
 }
 
+function hashQueryParams(): URLSearchParams {
+  if (typeof location === 'undefined') return new URLSearchParams()
+  return new URLSearchParams(location.hash.split('?')[1] || '')
+}
+
+export function backendUrlFromShareLink(): string {
+  const fromHash = normalizeBackendUrl(hashQueryParams().get('server') || '')
+  if (fromHash) return fromHash
+  if (typeof location === 'undefined') return ''
+  return normalizeBackendUrl(new URLSearchParams(location.search || '').get('server') || '')
+}
+
 export function currentBackendUrl(): string {
   if (!isStandaloneFrontend()) return ''
+  const fromShare = backendUrlFromShareLink()
+  if (fromShare) {
+    try { localStorage.setItem(BACKEND_URL_KEY, fromShare) } catch { /* ignore */ }
+    return fromShare
+  }
   try {
     return normalizeBackendUrl(localStorage.getItem(BACKEND_URL_KEY) || '')
   } catch {
@@ -48,6 +83,8 @@ export function setBackendUrl(value: string): string {
   const normalized = normalizeBackendUrl(value)
   if (!normalized) throw new Error('invalid-backend-url')
   localStorage.setItem(BACKEND_URL_KEY, normalized)
+  invalidateOwnerAccessCache()
+  invalidateApiCache()
   return normalized
 }
 
@@ -76,12 +113,37 @@ export function hasAccessToken(): boolean {
 
 let ownerCheckCache: { status: 'allowed' | 'login-required' | 'unavailable'; at: number } | null = null
 
+const GET_CACHE_RULES: Array<{ pattern: RegExp; ttlMs: number }> = [
+  { pattern: /^\/(?:modules|plugins)\/marketplace(?:\?|$)/, ttlMs: 90_000 },
+  { pattern: /^\/(?:rules|worlds|world-templates|adventures|gameplays|modules|plugins|character-cards|lorebook\/books)(?:\?|$)/, ttlMs: 30_000 },
+]
+const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>()
+const getInFlight = new Map<string, Promise<unknown>>()
+
+function cacheTtlForPath(path: string): number {
+  for (const rule of GET_CACHE_RULES) {
+    if (rule.pattern.test(path)) return rule.ttlMs
+  }
+  return 0
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    getResponseCache.clear()
+    return
+  }
+  for (const key of Array.from(getResponseCache.keys())) {
+    if (key.includes(prefix)) getResponseCache.delete(key)
+  }
+}
+
 export function invalidateOwnerAccessCache(): void {
   ownerCheckCache = null
 }
 
 export function setAccessToken(token: string): void {
   invalidateOwnerAccessCache()
+  invalidateApiCache()
   try {
     const key = accessTokenStorageKey()
     if (token) localStorage.setItem(key, token)
@@ -94,10 +156,13 @@ export function clearAccessToken(): void {
 }
 
 export function roomTokenKey(gameKey: string): string {
-  return `trpg_room_token_${gameKey}`
+  const backend = currentBackendUrl()
+  const base = `trpg_room_token_${gameKey}`
+  return backend ? `${base}@${encodeURIComponent(backend)}` : base
 }
 
 export function getRoomToken(gameKey: string): string {
+  if (!gameKey) return ''
   try {
     return localStorage.getItem(roomTokenKey(gameKey)) || ''
   } catch {
@@ -106,17 +171,25 @@ export function getRoomToken(gameKey: string): string {
 }
 
 export function storeRoomToken(gameKey: string, token: string): void {
+  if (!gameKey) return
   try {
     if (token) localStorage.setItem(roomTokenKey(gameKey), token)
     else localStorage.removeItem(roomTokenKey(gameKey))
   } catch { /* ignore */ }
 }
 
+export function clearRoomToken(gameKey: string): void {
+  storeRoomToken(gameKey, '')
+}
+
 export function seatTokenKey(gameKey: string): string {
-  return `trpg_seat_token_${gameKey}`
+  const backend = currentBackendUrl()
+  const base = `trpg_seat_token_${gameKey}`
+  return backend ? `${base}@${encodeURIComponent(backend)}` : base
 }
 
 export function getSeatToken(gameKey: string): string {
+  if (!gameKey) return ''
   try {
     return localStorage.getItem(seatTokenKey(gameKey)) || ''
   } catch {
@@ -125,10 +198,15 @@ export function getSeatToken(gameKey: string): string {
 }
 
 export function storeSeatToken(gameKey: string, token: string): void {
+  if (!gameKey) return
   try {
     if (token) localStorage.setItem(seatTokenKey(gameKey), token)
     else localStorage.removeItem(seatTokenKey(gameKey))
   } catch { /* ignore */ }
+}
+
+export function clearSeatToken(gameKey: string): void {
+  storeSeatToken(gameKey, '')
 }
 
 export function getCurrentGameKey(): string {
@@ -144,6 +222,14 @@ export function setCurrentGameKey(gameKey: string): void {
     if (gameKey) localStorage.setItem(CURRENT_GAME_KEY, gameKey)
     else localStorage.removeItem(CURRENT_GAME_KEY)
   } catch { /* ignore */ }
+}
+
+export function isPlayerShareLocation(): boolean {
+  if (typeof location === 'undefined') return false
+  if (location.hash.startsWith('#/join')) return true
+  const q = hashQueryParams()
+  const share = q.get('share')
+  return q.has('user') || share === '1' || share === 'true' || share === 'yes'
 }
 
 export function errorMessage(err: unknown): string {
@@ -166,40 +252,94 @@ function extractGameKeyFromPath(path: string): string {
   }
 }
 
+function isDelegateRequest(path: string): boolean {
+  return /[?&]delegate=(?:1|true|yes)(?:&|$)/u.test(path)
+}
+
 export function authHeaders(init?: HeadersInit, json = true, method?: string, path = ''): Headers {
   const headers = new Headers(init)
   if (json && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const token = getAccessToken()
-  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`)
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
+  } else if (!token && !headers.has(PASSPORT_HEADER)) {
+    const passport = getStoredPlayerPassport()
+    if (passport?.token) headers.set(PASSPORT_HEADER, passport.token)
+  }
   const gk = extractGameKeyFromPath(path)
   if (gk) {
     const rt = getRoomToken(gk)
-    if (rt && !headers.has('X-Room-Token')) headers.set('X-Room-Token', rt)
-    const st = getSeatToken(gk)
-    if (st && !headers.has('X-Seat-Token')) headers.set('X-Seat-Token', st)
+    if (rt && !headers.has(ROOM_TOKEN_HEADER)) headers.set(ROOM_TOKEN_HEADER, rt)
+    // Only attach X-Seat-Token on player share/join pages (never pollute owner or delegate requests).
+    if (isPlayerShareLocation() && !isDelegateRequest(path)) {
+      const st = getSeatToken(gk)
+      if (st && !headers.has(SEAT_TOKEN_HEADER)) headers.set(SEAT_TOKEN_HEADER, st)
+    }
   }
   if (!headers.has('Accept-Language')) headers.set('Accept-Language', String(i18n.global.locale.value || 'zh-CN'))
   if (method && method.toUpperCase() !== 'GET') headers.set('X-TRPG-Confirm', 'true')
   return headers
 }
 
-async function parseError(res: Response): Promise<ApiError> {
-  let msg = `HTTP ${res.status}`
+function parseErrorData(status: number, data: unknown): ApiError {
+  let msg = `HTTP ${status}`
   let code: string | undefined
-  try {
-    const data = await res.json()
-    if (data && typeof data === 'object') {
-      const d = data as Record<string, unknown>
-      msg = String(d.error || d.detail || d.message || msg)
-      if (typeof d.error_code === 'string') code = d.error_code
-      else if (typeof d.code === 'string') code = d.code
-    }
-  } catch { /* ignore */ }
-  return new ApiError(msg, res.status, code)
+  let retryAfter: number | undefined
+  if (data && typeof data === 'object') {
+    const d = data as Record<string, unknown>
+    if (d.error || d.detail || d.message) msg = String(d.error || d.detail || d.message)
+    if (typeof d.error_code === 'string' && d.error_code) code = d.error_code
+    else if (typeof d.code === 'string' && d.code) code = d.code
+    const sec = Number(d.retry_after)
+    if (Number.isFinite(sec) && sec > 0) retryAfter = Math.ceil(sec)
+  }
+  return new ApiError(msg, status, code, retryAfter)
 }
 
-function handleUnauthorized(url: string): void {
-  if (url.includes('/api/config') || url.includes('/api/login') || url.includes('/api/pairing/claim')) return
+function handleRejectedSeatToken(path: string, status: number, code?: string): boolean {
+  if (status !== 401 || code !== 'SEAT_TOKEN_INVALID') return false
+  const gk = extractGameKeyFromPath(path)
+  if (!gk) return true
+  clearSeatToken(gk)
+  if (hasAccessToken()) return true
+  try { localStorage.removeItem(`trpg_play_user_${gk}`) } catch { /* ignore */ }
+  if (typeof location !== 'undefined' && !location.hash.startsWith('#/join')) {
+    const params = new URLSearchParams({ game: gk, share: '1', notice: 'seat' })
+    location.hash = `/join?${params.toString()}`
+  }
+  return true
+}
+
+function handleRejectedRoomToken(path: string, status: number, data: unknown): boolean {
+  if (status !== 403 || hasAccessToken() || !isPlayerShareLocation()) return false
+  const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
+  if (payload.needs_room_password !== true) return false
+  const gk = extractGameKeyFromPath(path)
+  if (!gk) return true
+  clearRoomToken(gk)
+  if (typeof window !== 'undefined' && typeof location !== 'undefined') {
+    if (location.hash.startsWith('#/join')) {
+      window.dispatchEvent(new CustomEvent(ROOM_TOKEN_REJECTED_EVENT, { detail: { gameKey: gk } }))
+      return true
+    }
+    const params = new URLSearchParams({ game: gk, share: '1', notice: 'room' })
+    location.hash = `/join?${params.toString()}`
+  }
+  return true
+}
+
+function handleUnauthorized(url: string, path: string, code?: string): void {
+  if (code === 'SEAT_TOKEN_INVALID') return
+  if (
+    url.includes('/api/config')
+    || url.includes('/api/login')
+    || url.includes('/api/pairing/claim')
+    || url.includes('/api/player-passports/')
+    || path.includes('/player-passports/')
+    || isPlayerShareLocation()
+  ) {
+    return
+  }
   clearAccessToken()
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('df:auth-expired'))
@@ -214,16 +354,47 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   }
   const url = buildApiUrl(path)
   const isRaw = init.body instanceof FormData || init.body instanceof Blob
-  const method = init.method || 'GET'
-  const res = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
-  })
-  if (res.status === 401) handleUnauthorized(url)
-  if (!res.ok) throw await parseError(res)
-  if (res.status === 204) return {} as T
-  return (await res.json()) as T
+  const method = (init.method || 'GET').toUpperCase()
+  const cacheTtl = method === 'GET' && !init.signal ? cacheTtlForPath(path) : 0
+  const cacheKey = cacheTtl > 0 ? url : ''
+
+  if (method !== 'GET') {
+    invalidateApiCache()
+  } else if (cacheKey) {
+    const hit = getResponseCache.get(cacheKey)
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.value as T
+    }
+    const existing = getInFlight.get(cacheKey)
+    if (existing) return (await existing) as T
+  }
+
+  const runFetch = async (): Promise<T> => {
+    const res = await fetch(url, {
+      ...init,
+      credentials: 'include',
+      headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      const err = parseErrorData(res.status, data)
+      const seatHandled = handleRejectedSeatToken(path, res.status, err.code)
+      handleRejectedRoomToken(path, res.status, data)
+      if (res.status === 401 && !seatHandled) handleUnauthorized(url, path, err.code)
+      throw err
+    }
+    if (res.status === 204) return {} as T
+    const json = (await res.json()) as T
+    if (cacheKey) {
+      getResponseCache.set(cacheKey, { value: json, expiresAt: Date.now() + cacheTtl })
+    }
+    return json
+  }
+
+  if (!cacheKey) return runFetch()
+  const promise = runFetch().finally(() => { getInFlight.delete(cacheKey) })
+  getInFlight.set(cacheKey, promise)
+  return promise
 }
 
 export async function apiBlob(path: string, init: RequestInit = {}): Promise<Response> {
@@ -235,8 +406,14 @@ export async function apiBlob(path: string, init: RequestInit = {}): Promise<Res
     credentials: 'include',
     headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
   })
-  if (res.status === 401) handleUnauthorized(url)
-  if (!res.ok) throw await parseError(res)
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    const err = parseErrorData(res.status, data)
+    const seatHandled = handleRejectedSeatToken(path, res.status, err.code)
+    handleRejectedRoomToken(path, res.status, data)
+    if (res.status === 401 && !seatHandled) handleUnauthorized(url, path, err.code)
+    throw err
+  }
   return res
 }
 
@@ -248,11 +425,14 @@ export async function validateAccessToken(password: string): Promise<void> {
     headers,
     credentials: 'include',
   })
-  if (!res.ok) throw await parseError(res)
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw parseErrorData(res.status, data)
+  }
 }
 
 export async function checkOwnerAccess(force = false): Promise<'allowed' | 'login-required' | 'unavailable'> {
-  if (!force && ownerCheckCache && ownerCheckCache.status === 'allowed' && Date.now() - ownerCheckCache.at < 8000) {
+  if (!force && ownerCheckCache && ownerCheckCache.status === 'allowed' && Date.now() - ownerCheckCache.at < 60_000) {
     return ownerCheckCache.status
   }
   try {

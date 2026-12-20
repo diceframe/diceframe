@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Copy, Download, Eye, Globe, Heart, Lock, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { Copy, Download, Eye, Globe, Heart, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
-import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
-import DfQrCode from '@/components/common/DfQrCode.vue'
+import DevicePairingPanel from '@/components/common/DevicePairingPanel.vue'
 import AppUpdateCard from './AppUpdateCard.vue'
 import HonorsPane from './HonorsPane.vue'
+import HubPrivacyCard from './HubPrivacyCard.vue'
+import SecurityTlsCard from './SecurityTlsCard.vue'
 import UiBundleCard from './UiBundleCard.vue'
 import { configApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -17,6 +18,12 @@ import type { MirrorSource } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
+import {
+  isAboutSectionDirty,
+  isNetworkSectionDirty,
+  isSecuritySectionDirty,
+  isSharingSectionDirty,
+} from './settingsDirty'
 
 const props = defineProps<{
   section: 'network' | 'sharing' | 'security' | 'honors' | 'about'
@@ -30,7 +37,7 @@ const toast = useToastStore()
 const proxyUrlDraft = ref('')
 const proxyTestResult = ref<{ ok: boolean; text: string } | null>(null)
 const mirrors = ref<MirrorSource[]>([])
-const mirrorTestResults = ref<Record<string, unknown>>({})
+const mirrorTestResults = ref<Record<string, { ok: boolean; text: string }>>({})
 const newMirrorName = ref('')
 const newMirrorRaw = ref('')
 const newMirrorClone = ref('')
@@ -40,27 +47,12 @@ const busy = ref(false)
 const botToken = ref('')
 const tunnelInfo = ref<Record<string, unknown> | null>(null)
 
-// Security, Pairing, Transport TLS & Devices
+// Security, Pairing & Devices
 const newPass = ref('')
 const confirmPass = ref('')
 const loginHistory = ref<Array<{ at: string; ip: string; success: boolean }>>([])
 const loginPage = ref(1)
-const devices = ref<Array<Record<string, unknown>>>([])
-const securityTransport = ref<Record<string, unknown> | null>(null)
-const securityPreparedToken = ref('')
-const hubPrefs = ref<Record<string, unknown> | null>(null)
-const pairingCode = ref('')
-const pairingAddresses = ref<Array<{ url: string; label?: string }>>([])
-const pairingSelectedUrl = ref('')
-const pairingLeftSec = ref(0)
-let pairingTimer: number | null = null
-
-const pairingQrValue = computed(() => {
-  if (!pairingCode.value) return ''
-  const base = pairingSelectedUrl.value.trim().replace(/\/+$/, '')
-  if (!base) return pairingCode.value
-  return `${base}/#/login?pair=${encodeURIComponent(pairingCode.value)}`
-})
+const pairingPanelRef = ref<InstanceType<typeof DevicePairingPanel> | null>(null)
 
 // About & Updates & Logs
 const runtimeLogs = ref<{ retention_days: number; file_count: number; total_bytes: number } | null>(null)
@@ -70,13 +62,6 @@ const pagedLoginHistory = computed(() => {
   return loginHistory.value.slice(start, start + 10)
 })
 const loginTotalPages = computed(() => Math.max(1, Math.ceil(loginHistory.value.length / 10)))
-
-function clearPairingTimer() {
-  if (pairingTimer) {
-    window.clearInterval(pairingTimer)
-    pairingTimer = null
-  }
-}
 
 async function loadSubData() {
   if (props.section === 'network') {
@@ -90,26 +75,12 @@ async function loadSubData() {
     } catch { /* ignore */ }
   } else if (props.section === 'security') {
     try {
-      const [hist, dev, sec, net] = await Promise.allSettled([
-        configApi.loginHistory(),
-        systemApi.devices(),
-        systemApi.securityStatus(),
-        systemApi.networkAddresses(),
-      ])
-      if (hist.status === 'fulfilled') {
-        loginHistory.value = hist.value.entries || []
-        loginPage.value = 1
-      }
-      if (dev.status === 'fulfilled') devices.value = dev.value.devices || []
-      if (sec.status === 'fulfilled') securityTransport.value = sec.value
-      if (net.status === 'fulfilled') {
-        pairingAddresses.value = net.value.addresses || []
-        if (!pairingSelectedUrl.value && pairingAddresses.value.length) {
-          pairingSelectedUrl.value = pairingAddresses.value[0].url
-        }
-      }
-      if (!pairingSelectedUrl.value) pairingSelectedUrl.value = window.location.origin
+      const hist = await configApi.loginHistory()
+      loginHistory.value = hist.entries || []
+      loginPage.value = 1
     } catch { /* ignore */ }
+    await nextTick()
+    void pairingPanelRef.value?.initialize()
   } else if (props.section === 'about') {
     try {
       runtimeLogs.value = await systemApi.runtimeLogs()
@@ -117,7 +88,7 @@ async function loadSubData() {
   }
 }
 
-async function saveProxy() {
+async function saveProxy(): Promise<boolean> {
   busy.value = true
   try {
     const patch: Record<string, unknown> = { proxy_enabled: Boolean(store.config.proxy_enabled) }
@@ -125,7 +96,8 @@ async function saveProxy() {
     await store.savePatch(patch)
     proxyUrlDraft.value = ''
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
 
 async function testProxy() {
@@ -152,8 +124,8 @@ async function clearProxy() {
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
-async function addMirror() {
-  if (!newMirrorName.value.trim() || !newMirrorRaw.value.trim()) return
+async function addMirror(): Promise<boolean> {
+  if (!newMirrorName.value.trim() || !newMirrorRaw.value.trim()) return false
   busy.value = true
   try {
     await pluginsApi.addMirror({
@@ -167,7 +139,8 @@ async function addMirror() {
     newMirrorClone.value = ''
     await loadSubData()
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
 
 async function toggleMirrorEnabled(m: MirrorSource) {
@@ -182,8 +155,17 @@ async function testAllMirrors() {
   busy.value = true
   try {
     const res = await pluginsApi.testMirrors()
-    mirrorTestResults.value = res.results || {}
-    toast.success(t('testSucceeded'))
+    const next: Record<string, { ok: boolean; text: string }> = {}
+    for (const item of res.results || []) {
+      const id = String(item.mirror_id || '')
+      if (!id) continue
+      next[id] = item.ok
+        ? { ok: true, text: t('mirrorAvailable', { ms: item.elapsed_ms || 0 }) }
+        : { ok: false, text: t('mirrorFailed', { reason: item.error || item.status || t('requestFailed') }) }
+    }
+    mirrorTestResults.value = next
+    if (res.ok) toast.success(t('mirrorTestDone'))
+    else toast.error(res.error || t('allMirrorTestsFailed'))
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
@@ -198,7 +180,7 @@ async function removeMirror(m: MirrorSource) {
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
-async function saveSharing() {
+async function saveSharing(): Promise<boolean> {
   busy.value = true
   try {
     const patch: Record<string, unknown> = { public_base_url: store.config.public_base_url || '' }
@@ -207,7 +189,8 @@ async function saveSharing() {
     }
     await store.savePatch(patch)
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
 
 async function revealToken() {
@@ -233,17 +216,18 @@ async function copyToken() {
   if (await copyToClipboard(botToken.value)) toast.success(t('botApiTokenCopied'))
 }
 
-async function savePassword() {
-  if (newPass.value.length < 6) { toast.error(t('passwordTooShort')); return }
-  if (newPass.value !== confirmPass.value) { toast.error(t('passwordMismatch')); return }
+async function savePassword(): Promise<boolean> {
+  if (newPass.value.length < 6) { toast.error(t('passwordTooShort')); return false }
+  if (newPass.value !== confirmPass.value) { toast.error(t('passwordMismatch')); return false }
   try {
     await configApi.updateAccessPassword(newPass.value)
     newPass.value = confirmPass.value = ''
     toast.success(t('accessPasswordUpdated'))
-  } catch (err) { toast.error(errorMessage(err)) }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false }
 }
 
-async function saveMaintenanceSettings() {
+async function saveMaintenanceSettings(): Promise<boolean> {
   busy.value = true
   try {
     await store.savePatch({
@@ -251,8 +235,51 @@ async function saveMaintenanceSettings() {
       test_timeout_seconds: Number(store.config.test_timeout_seconds || 15),
     })
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
+
+const isDirty = computed(() => {
+  if (!store.loaded) return false
+  if (props.section === 'network') {
+    return isNetworkSectionDirty(store.config, store.savedConfig, {
+      proxyUrl: proxyUrlDraft.value,
+      mirrorName: newMirrorName.value,
+      mirrorRaw: newMirrorRaw.value,
+      mirrorClone: newMirrorClone.value,
+    })
+  }
+  if (props.section === 'sharing') return isSharingSectionDirty(store.config, store.savedConfig)
+  if (props.section === 'security') return isSecuritySectionDirty({ newPass: newPass.value, confirmPass: confirmPass.value })
+  if (props.section === 'about') return isAboutSectionDirty(store.config, store.savedConfig)
+  return false
+})
+
+async function save(): Promise<boolean> {
+  if (props.section === 'network') {
+    let ok = true
+    const proxyChanged = Boolean(store.config.proxy_enabled) !== Boolean(store.savedConfig.proxy_enabled) || Boolean(proxyUrlDraft.value.trim())
+    if (proxyChanged) ok = await saveProxy()
+    if (ok && newMirrorName.value.trim() && newMirrorRaw.value.trim()) ok = await addMirror()
+    return ok
+  }
+  if (props.section === 'sharing') return saveSharing()
+  if (props.section === 'security') return savePassword()
+  if (props.section === 'about') return saveMaintenanceSettings()
+  return true
+}
+
+function discard() {
+  store.revertConfig()
+  proxyUrlDraft.value = ''
+  newMirrorName.value = ''
+  newMirrorRaw.value = ''
+  newMirrorClone.value = ''
+  newPass.value = ''
+  confirmPass.value = ''
+}
+
+defineExpose({ isDirty, saving: busy, save, discard })
 
 async function toggleTunnel(publish: boolean) {
   busy.value = true
@@ -260,68 +287,6 @@ async function toggleTunnel(publish: boolean) {
     tunnelInfo.value = publish ? await systemApi.tunnelPublish() : await systemApi.tunnelRelease()
     toast.success(publish ? t('tunnelPublish') : t('tunnelRelease'))
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
-}
-
-async function createPairing() {
-  busy.value = true
-  try {
-    const res = await systemApi.createPairing()
-    pairingCode.value = String(res.code || res.url || '')
-    clearPairingTimer()
-    const sec = Number(res.expires_in || 300)
-    pairingLeftSec.value = sec
-    pairingTimer = window.setInterval(() => {
-      pairingLeftSec.value = Math.max(0, pairingLeftSec.value - 1)
-      if (pairingLeftSec.value === 0) {
-        pairingCode.value = ''
-        clearPairingTimer()
-      }
-    }, 1000)
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
-}
-
-async function revokeDevice(id: string, name: string) {
-  const ok = await toast.confirm({ title: t('delete'), content: name, danger: true })
-  if (!ok) return
-  try {
-    await systemApi.revokeDevice(id)
-    await loadSubData()
-    toast.success(t('deleted'))
-  } catch (err) { toast.error(errorMessage(err)) }
-}
-
-async function runSecurityAction(action: 'prepare' | 'activate' | 'disable' | 'regenerate') {
-  busy.value = true
-  try {
-    if (action === 'regenerate') {
-      securityTransport.value = await systemApi.regenerateSelfSigned()
-    } else if (action === 'prepare') {
-      const res = await systemApi.securityAction('prepare', { mode: 'self_signed' })
-      securityTransport.value = res
-      securityPreparedToken.value = String(res.token || (res.prepared as Record<string, unknown> | undefined)?.token || '')
-    } else if (action === 'activate') {
-      const tok = securityPreparedToken.value || String((securityTransport.value?.prepared as Record<string, unknown> | undefined)?.token || '')
-      securityTransport.value = await systemApi.securityAction('activate', tok ? { token: tok } : {})
-      securityPreparedToken.value = ''
-    } else {
-      securityTransport.value = await systemApi.securityAction('disable')
-    }
-    toast.success(t('settingsSaved'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
-}
-
-async function revokeAllDevices() {
-  const ok = await toast.confirm({ title: t('revokeAllDevices'), content: t('revokeAllDevices'), danger: true })
-  if (!ok) return
-  try {
-    await systemApi.revokeAllDevices()
-    await loadSubData()
-    toast.success(t('deleted'))
-  } catch (err) { toast.error(errorMessage(err)) }
 }
 
 async function clearLogs() {
@@ -349,7 +314,6 @@ function formatBytes(n = 0): string {
 
 watch(() => props.section, () => { void loadSubData() })
 onMounted(loadSubData)
-onUnmounted(clearPairingTimer)
 </script>
 
 <template>
@@ -398,8 +362,12 @@ onUnmounted(clearPairingTimer)
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <strong class="text-xs font-semibold truncate">{{ m.name }}</strong>
-              <span v-if="m.id && mirrorTestResults[m.id]" class="text-[10.5px] font-mono text-[var(--accent-strong)]">
-                {{ typeof mirrorTestResults[m.id] === 'object' ? JSON.stringify(mirrorTestResults[m.id]) : mirrorTestResults[m.id] }}
+              <span
+                v-if="m.id && mirrorTestResults[m.id]"
+                class="px-1.5 py-0.5 rounded text-[10.5px] font-mono"
+                :class="mirrorTestResults[m.id].ok ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--danger-soft)] text-[var(--danger)]'"
+              >
+                {{ mirrorTestResults[m.id].text }}
               </span>
             </div>
             <small class="block text-[11px] font-mono text-[var(--text-muted)] truncate">{{ m.raw_prefix || m.url }}</small>
@@ -498,95 +466,18 @@ onUnmounted(clearPairingTimer)
     </section>
 
     <!-- HTTPS / TLS Transport & Certificates -->
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
-      <header class="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold inline-flex items-center gap-2">
-          <Lock class="h-4 w-4 text-[var(--accent-strong)]" />
-          <span>{{ t('securityTransportTitle') }}</span>
-        </h3>
-        <span
-          class="px-2.5 py-0.5 rounded-full text-xs font-medium"
-          :class="securityTransport?.https_enabled || securityTransport?.active
-            ? 'bg-[var(--success-soft)] text-[var(--success)]'
-            : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
-        >
-          {{ securityTransport?.https_enabled || securityTransport?.active ? t('securityHttpsActive') : t('securityHttpOnly') }}
-        </span>
-      </header>
-      <div class="p-4 space-y-3">
-        <div v-if="securityTransport" class="flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
-          <span class="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)]">
-            {{ t('securityStatusLabel') }}: <strong class="font-mono text-[var(--text-primary)]">{{ securityTransport.mode || securityTransport.state || securityTransport.status || (securityTransport.https_enabled ? 'https' : 'http') }}</strong>
-          </span>
-          <span v-if="securityTransport.https_url || securityTransport.url" class="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] font-mono text-[var(--accent-strong)]">
-            {{ securityTransport.https_url || securityTransport.url }}
-          </span>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <DfButton size="xs" variant="outline" :loading="busy" @click="runSecurityAction('prepare')">{{ t('securityPrepare') }}</DfButton>
-          <DfButton size="xs" variant="primary" :loading="busy" @click="runSecurityAction('activate')">{{ t('securityActivate') }}</DfButton>
-          <DfButton size="xs" variant="outline" :loading="busy" @click="runSecurityAction('disable')">{{ t('securityDisable') }}</DfButton>
-          <DfButton size="xs" variant="outline" :loading="busy" @click="runSecurityAction('regenerate')">{{ t('securityRegenerateCert') }}</DfButton>
-        </div>
-      </div>
-    </section>
-
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
-      <header class="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold inline-flex items-center gap-2"><QrCode class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('devicePairingTitle') }}</h3>
-        <div class="flex items-center gap-2">
-          <DfButton size="xs" variant="primary" :loading="busy" @click="createPairing">{{ t('generatePairingCode') }}</DfButton>
-          <DfButton v-if="devices.length" size="xs" variant="danger" @click="revokeAllDevices">{{ t('revokeAllDevices') }}</DfButton>
-        </div>
-      </header>
-      <div class="p-4 space-y-2.5">
-        <div v-if="pairingAddresses.length" class="max-w-md space-y-1">
-          <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('pairingAddressLabel') }}</label>
-          <DfSelect v-model="pairingSelectedUrl" size="xs">
-            <option v-for="addr in pairingAddresses" :key="addr.url" :value="addr.url">
-              {{ addr.label ? `${addr.label} · ${addr.url}` : addr.url }}
-            </option>
-          </DfSelect>
-        </div>
-        <div v-if="pairingQrValue" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4 flex flex-col sm:flex-row items-center gap-4">
-          <DfQrCode :value="pairingQrValue" :size="168" />
-          <div class="min-w-0 flex-1 space-y-2 text-center sm:text-left">
-            <span class="block font-mono text-xs font-bold text-[var(--accent-strong)] break-all select-all">{{ pairingQrValue }}</span>
-            <span v-if="pairingLeftSec > 0" class="inline-block px-2 py-0.5 rounded bg-[var(--bg-surface-1)] text-xs font-mono text-[var(--text-secondary)]">
-              {{ pairingLeftSec }}s
-            </span>
-          </div>
-        </div>
-        <p v-if="!devices.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
-        <div v-for="(d, i) in devices" :key="String(d.id || d.device_id || i)" class="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface-2)] px-3 py-2 text-xs">
-          <div class="min-w-0">
-            <strong class="block text-[var(--text-primary)] truncate">{{ d.name || d.label || d.id || d.device_id }}</strong>
-            <small v-if="d.last_seen_at" class="text-[11px] text-[var(--text-muted)]">{{ new Date(String(d.last_seen_at)).toLocaleString() }}</small>
-          </div>
-          <DfButton size="xs" variant="danger" @click="revokeDevice(String(d.id || d.device_id), String(d.name || d.id || ''))"><Trash2 class="h-3 w-3" /></DfButton>
-        </div>
-      </div>
-    </section>
+    <SecurityTlsCard />
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
       <header class="px-4 py-3 flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold">{{ t('settingsHubPrivacyTitle') }}</h3>
-        <div class="flex gap-1.5">
-          <DfButton size="xs" variant="outline" @click="async () => { hubPrefs = await configApi.hubPreferences().catch(() => null) }">{{ t('refresh') }}</DfButton>
-          <DfButton
-            size="xs"
-            variant="danger"
-            :loading="busy"
-            @click="async () => { busy = true; try { await configApi.resetHubIdentity(); toast.success(t('settingsSaved')); hubPrefs = await configApi.hubPreferences().catch(() => null) } catch (e) { toast.error(errorMessage(e)) } finally { busy = false } }"
-          >
-            {{ t('settingsHubResetIdentity') }}
-          </DfButton>
-        </div>
+        <h3 class="text-sm font-semibold inline-flex items-center gap-2"><QrCode class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('devicePairingTitle') }}</h3>
       </header>
-      <div v-if="hubPrefs" class="p-4">
-        <pre class="text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-36">{{ JSON.stringify(hubPrefs, null, 2) }}</pre>
+      <div class="p-4">
+        <DevicePairingPanel ref="pairingPanelRef" :public-base-url="store.config.public_base_url || ''" />
       </div>
     </section>
+
+    <HubPrivacyCard />
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
       <header class="px-4 py-3 flex items-center justify-between">
@@ -682,7 +573,7 @@ onUnmounted(clearPairingTimer)
           <strong class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]"><Star class="h-4 w-4 text-[var(--accent-strong)]" />{{ t('starOnGithub') }}</strong>
           <small class="block text-xs text-[var(--text-muted)] mt-1">{{ t('starOnGithubHint') }}</small>
         </a>
-        <a href="https://afdian.com/a/Diceframe" target="_blank" rel="noopener" class="rounded-xl border border-[color-mix(in_srgb,var(--danger)_34%,transparent)] bg-[var(--danger-soft)] p-3.5 hover:brightness-110 transition-all">
+        <a href="https://afdian.com/a/EOEOY" target="_blank" rel="noopener" class="rounded-xl border border-[color-mix(in_srgb,var(--danger)_34%,transparent)] bg-[var(--danger-soft)] p-3.5 hover:brightness-110 transition-all">
           <strong class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]"><Heart class="h-4 w-4 text-[var(--danger)]" />{{ t('supportProject') }}</strong>
           <small class="block text-xs text-[var(--text-muted)] mt-1">{{ t('supportProjectText') }}</small>
         </a>

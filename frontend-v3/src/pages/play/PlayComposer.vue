@@ -11,8 +11,8 @@ import {
   Mic,
   MicOff,
   MoreHorizontal,
-  ScrollText,
   Send,
+  Settings2,
   Shield,
   Swords,
   Wrench,
@@ -21,43 +21,88 @@ import {
 import DfButton from '@/components/ui/DfButton.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
 import type { TableSurfaceProjection } from '@/api/types'
+import { rulesetsApi } from '@/features/rulesets/api'
+import { errorMessage } from '@/api/client'
+import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
+import {
+  classifyRecoveryCode,
+  useActionRecovery,
+  type ActionRecoveryIdentity,
+  type ActionRecoveryRecord,
+} from '@/features/play/recovery/useActionRecovery'
+import PlayPreviewBanner from './PlayPreviewBanner.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
+import { useToastStore } from '@/stores/useToastStore'
 
-const props = defineProps<{
+export interface ActionSubmitResult {
+  ok: boolean
+  code?: string
+  message?: string
+}
+
+const props = withDefaults(defineProps<{
   gameKey: string
+  runId?: string
+  actorId?: string
+  roundNumber?: number
   quickActions: Array<string | { label: string; text?: string; action?: string }>
   actionDeck?: NonNullable<TableSurfaceProjection['action_deck']>
   skills?: Array<{ name: string; value?: number }>
   directorArmed?: boolean
   directorText?: string
   gmTitle: string
+  isGm?: boolean
+  isPreview?: boolean
+  delegate?: boolean
   paused?: boolean
   submitting?: boolean
   boardOpen?: boolean
   showCombatBtn?: boolean
   combatActive?: boolean
-}>()
+  combatStateVersion?: number
+  submitHandler?: (text: string, selectedSkill?: string) => Promise<ActionSubmitResult>
+}>(), {
+  isGm: false,
+  isPreview: false,
+  delegate: false,
+  combatStateVersion: 0,
+})
 
 const emit = defineEmits<{
   submit: [text: string, selectedSkill?: string]
+  refresh: []
   'clear-director': []
   'free-roll': []
   'ask-gm': []
   'open-director': []
-  'open-recap': []
-  'open-hub': [tab: 'combat' | 'rest' | 'talk' | 'prefs']
   'open-ruleset': []
-  'open-workbench': []
-  'toggle-board': []
-  'toggle-pause': []
+  'open-preferences': []
+  'toggle-delegate': []
 }>()
 
 const { t } = useAppLocale()
+const toast = useToastStore()
 const draft = ref('')
 const selectedSkill = ref('')
 const showSuggestions = ref(true)
 const toolsOpen = ref(false)
+const localBusy = ref(false)
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
+
+const recoveryIdentity = computed<ActionRecoveryIdentity>(() => ({
+  gameKey: props.gameKey || '',
+  runId: String(props.runId || 'default'),
+  actorId: String(props.actorId || 'viewer'),
+  round: Math.max(0, Number(props.roundNumber || 0)),
+}))
+
+const { snapshot, save: saveRecovery, read: readRecovery, clear: clearRecovery } = useActionRecovery(recoveryIdentity)
+const recovery = computed(() => snapshot.value?.recovery || null)
+const requiresRefresh = computed(() => recovery.value?.kind === 'refresh')
+const readOnlyPreview = computed(() => Boolean(props.isPreview && !props.delegate))
+const isBusy = computed(() => Boolean(props.submitting || localBusy.value))
+const inputDisabled = computed(() => readOnlyPreview.value || isBusy.value || requiresRefresh.value)
 
 const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
@@ -68,10 +113,15 @@ function draftStorageKey(key: string): string {
 }
 
 watch(
-  () => props.gameKey,
-  (key) => {
+  () => [props.gameKey, props.actorId, props.roundNumber] as const,
+  ([key]) => {
     if (!key) {
       draft.value = ''
+      return
+    }
+    const snap = readRecovery()
+    if (snap?.draft) {
+      draft.value = snap.draft
       return
     }
     try {
@@ -89,6 +139,9 @@ watch(draft, (val) => {
     if (val) localStorage.setItem(draftStorageKey(props.gameKey), val)
     else localStorage.removeItem(draftStorageKey(props.gameKey))
   } catch { /* ignore */ }
+  if (recovery.value) {
+    saveRecovery(val, recovery.value)
+  }
 })
 
 interface HandCardItem {
@@ -129,15 +182,77 @@ const handCards = computed<HandCardItem[]>(() => {
   ]
 })
 
-function send() {
-  const val = draft.value.trim()
-  if (!val || props.submitting) return
-  emit('submit', val, selectedSkill.value || undefined)
+function clearDraftAndRecovery() {
   draft.value = ''
   selectedSkill.value = ''
+  clearRecovery()
+  if (props.gameKey) {
+    try { localStorage.removeItem(draftStorageKey(props.gameKey)) } catch { /* ignore */ }
+  }
+}
+
+async function send() {
+  const val = draft.value.trim()
+  if (!val || inputDisabled.value) return
+
+  // P1-08: Combat mode submits authoritative `combat.message` intent
+  if (props.combatActive) {
+    localBusy.value = true
+    try {
+      await rulesetsApi.submitIntent(props.gameKey, {
+        intent_id: globalThis.crypto?.randomUUID?.() || `combat-msg-${Date.now()}`,
+        type: 'combat.message',
+        expected_version: props.combatStateVersion,
+        text: val,
+      })
+      clearDraftAndRecovery()
+      emit('refresh')
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      localBusy.value = false
+    }
+    return
+  }
+
+  // P0-12: NEVER clear draft synchronously; clear ONLY after confirmed success!
+  if (props.submitHandler) {
+    localBusy.value = true
+    clearRecovery()
+    try {
+      const result = await props.submitHandler(val, selectedSkill.value || undefined)
+      if (result.ok) {
+        clearDraftAndRecovery()
+      } else {
+        const code = classifyRecoveryCode(result.code)
+        const rec: ActionRecoveryRecord = {
+          code,
+          message: result.message || t('requestFailed'),
+          kind: code === 'ROUND_PROCESSING_FAILED' || code === 'UNKNOWN' ? 'editable' : 'refresh',
+          createdAt: Date.now(),
+        }
+        saveRecovery(val, rec)
+      }
+    } finally {
+      localBusy.value = false
+    }
+    return
+  }
+
+  emit('submit', val, selectedSkill.value || undefined)
+}
+
+function handleRecoveryRefresh() {
+  clearRecovery()
+  emit('refresh')
+}
+
+function focusInput() {
+  textareaRef.value?.focus()
 }
 
 function useCard(text: string, skillKey = '') {
+  if (inputDisabled.value) return
   if (skillKey) selectedSkill.value = skillKey
   if (!draft.value.trim()) draft.value = text
   else if (!draft.value.includes(text)) draft.value = `${draft.value.trim()}；${text}`
@@ -146,7 +261,7 @@ function useCard(text: string, skillKey = '') {
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
-    send()
+    void send()
   }
 }
 </script>
@@ -154,9 +269,9 @@ function onKeydown(e: KeyboardEvent) {
 <template>
   <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 md:px-6 py-3">
     <div class="mx-auto w-full max-w-[840px] space-y-2.5">
-      <!-- Director Steer Armed Banner -->
+      <!-- Director Steer Armed Banner (GM-visible) -->
       <div
-        v-if="directorArmed"
+        v-if="isGm && directorArmed"
         class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-[var(--accent-strong)]"
       >
         <span class="inline-flex items-center gap-1.5 min-w-0 truncate">
@@ -174,11 +289,18 @@ function onKeydown(e: KeyboardEvent) {
         </button>
       </div>
 
-      <!-- Top Action Controls Bar -->
+      <!-- High-Frequency Turn Controls Bar (P0-10 clean toolbar) -->
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
+          <span
+            v-if="combatActive"
+            class="h-7 px-2.5 rounded-lg border border-[var(--danger)]/45 bg-[var(--danger-soft)] text-[11px] font-bold text-[var(--danger)] inline-flex items-center gap-1.5"
+          >
+            <Swords class="h-3.5 w-3.5" />
+            <span>{{ t('combatModeTitle') }}</span>
+          </span>
           <button
-            v-if="!combatActive"
+            v-else
             type="button"
             class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
             @click="showSuggestions = !showSuggestions"
@@ -229,6 +351,7 @@ function onKeydown(e: KeyboardEvent) {
             <span>{{ t('askGmWithTitle', { title: gmTitle }) }}</span>
           </button>
           <button
+            v-if="isGm"
             type="button"
             class="hidden sm:inline-flex h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] items-center gap-1.5 cursor-pointer"
             @click="emit('open-director')"
@@ -237,14 +360,13 @@ function onKeydown(e: KeyboardEvent) {
             <span>{{ t('directorSteer') }}</span>
           </button>
 
-          <DfPopover v-model:open="toolsOpen" side="top" align="end" content-class="w-52 space-y-0.5">
+          <DfPopover v-model:open="toolsOpen" side="top" align="end" content-class="w-48 space-y-0.5">
             <template #trigger>
               <button
                 type="button"
-                class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
+                class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
               >
                 <Wrench class="h-3.5 w-3.5" />
-                <span>{{ t('tools') }}</span>
                 <MoreHorizontal class="h-3 w-3" />
               </button>
             </template>
@@ -252,30 +374,22 @@ function onKeydown(e: KeyboardEvent) {
               <Swords class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
               <span>{{ t('playRulesetTools') }}</span>
             </button>
-            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-workbench')">
-              <Wrench class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span>{{ t('playDeepWorkbench') }}</span>
-            </button>
-            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-hub', 'talk')">
-              <MessageSquare class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span>{{ t('tabTableTalk') }}</span>
-            </button>
-            <button type="button" class="sm:hidden w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-director')">
+            <button v-if="isGm" type="button" class="sm:hidden w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-director')">
               <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
               <span>{{ t('directorSteer') }}</span>
             </button>
-            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-recap')">
-              <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span>{{ t('storyRecap') }}</span>
-            </button>
-            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('toggle-pause')">
-              <span>{{ paused ? t('resume') : t('pause') }}</span>
+            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-preferences')">
+              <Settings2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+              <span>{{ t('tabSessionPrefs') }}</span>
             </button>
           </DfPopover>
         </div>
       </div>
 
-      <!-- Single-Row Action Hand Deck / Quick Suggestions (auto-hidden during active combat) -->
+      <!-- Slot for Lane E's Authoritative Combat Action Toolbar -->
+      <slot v-if="combatActive" name="combat-toolbar" />
+
+      <!-- Single-Row Action Hand Deck / Quick Suggestions -->
       <div
         v-if="!combatActive && showSuggestions && handCards.length"
         class="flex items-center gap-1.5 overflow-x-auto pb-0.5"
@@ -284,7 +398,8 @@ function onKeydown(e: KeyboardEvent) {
           v-for="item in handCards"
           :key="item.id"
           type="button"
-          class="shrink-0 h-7 px-3 rounded-full border text-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+          :disabled="inputDisabled"
+          class="shrink-0 h-7 px-3 rounded-full border text-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           :class="item.tone === 'danger' || item.tone === 'combat'
             ? 'border-[color-mix(in_srgb,var(--danger)_40%,transparent)] bg-[var(--danger-soft)] text-[var(--danger)]'
             : item.tone === 'magic' || item.tone === 'accent'
@@ -298,22 +413,36 @@ function onKeydown(e: KeyboardEvent) {
         </button>
       </div>
 
-      <!-- Voice Error Notice -->
+      <!-- Owner Preview / Delegate Seat Banner (P0-11) -->
+      <PlayPreviewBanner v-if="isPreview" :delegate="delegate" @toggle-delegate="emit('toggle-delegate')" />
+
+      <!-- Action Recovery Banner (P0-12) -->
+      <ActionRecoveryBanner
+        v-if="recovery"
+        :message="recovery.message"
+        :requires-refresh="requiresRefresh"
+        @refresh="handleRecoveryRefresh"
+        @focus="focusInput"
+      />
+
       <p v-if="voice.error.value" class="text-[11px] text-[var(--danger)] px-1">{{ voice.error.value }}</p>
 
-      <!-- Clean Textarea + Voice Mic + Send Button -->
+      <!-- Textarea + Voice Mic + Send Button -->
       <div class="flex items-end gap-2 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-2)]/90 p-2 sm:p-2.5 focus-within:border-[var(--accent-strong)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] transition-all">
         <textarea
+          ref="textareaRef"
           v-model="draft"
           rows="2"
-          :placeholder="t('actionInputPlaceholder')"
-          class="flex-1 min-w-0 min-h-[44px] bg-transparent px-1.5 py-1 text-[13.5px] sm:text-[14px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none resize-none max-h-36"
+          :disabled="inputDisabled"
+          :placeholder="combatActive ? t('combatModePlaceholder') : t('actionInputPlaceholder')"
+          class="flex-1 min-w-0 min-h-[44px] bg-transparent px-1.5 py-1 text-[13.5px] sm:text-[14px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none resize-none max-h-36 disabled:opacity-60"
           @keydown="onKeydown"
         />
         <button
           type="button"
+          :disabled="inputDisabled && !voice.recording.value"
           :title="voice.recording.value ? t('voiceInputStop') : t('voiceInputStart')"
-          class="h-10 px-2.5 rounded-xl border transition-colors inline-flex items-center gap-1 text-xs cursor-pointer shrink-0"
+          class="h-10 px-2.5 rounded-xl border transition-colors inline-flex items-center gap-1 text-xs cursor-pointer shrink-0 disabled:opacity-50"
           :class="voice.recording.value
             ? 'border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]'
             : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-strong)]'"
@@ -324,9 +453,9 @@ function onKeydown(e: KeyboardEvent) {
           <span v-if="voice.recording.value" class="font-mono tabular-nums">{{ voice.seconds.value }}s</span>
           <span v-else-if="voice.transcribing.value">{{ t('voiceTranscribing') }}</span>
         </button>
-        <DfButton variant="primary" size="md" :loading="submitting" :disabled="!draft.trim()" @click="send">
+        <DfButton variant="primary" size="md" :loading="isBusy" :disabled="!draft.trim() || inputDisabled" @click="send">
           <Send class="h-4 w-4" />
-          <span>{{ t('actAction') }}</span>
+          <span>{{ combatActive ? t('send') : t('actAction') }}</span>
         </DfButton>
       </div>
     </div>

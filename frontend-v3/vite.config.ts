@@ -16,6 +16,15 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 }
 
+/**
+ * Shared public assets still served from `../frontend-v2/public` (copied into `static-v3/`
+ * on build and exposed at `/v2-assets/*` in Vite dev server; do NOT remove `frontend-v2/public`
+ * while frontend-v2 remains live):
+ * - `avatars/v3/<rule>/{realistic,anime}-<n>.jpg` (utils/portraits.ts, PortraitPickerModal.vue)
+ * - `ui/**` (scene covers, rule artwork, world map presets in api/sceneImages.ts, api/modules/map.ts, lib/theme.ts, loginDoorCopy.ts)
+ * - `town-assets/**` (town maps, spritesheets, props, hd2d rigs, manifests in features/town/**)
+ * - `favicon.svg`, `sponsor-wechat-qr.png`
+ */
 function serveV2PublicAssets(): Plugin {
   const publicRoot = resolve(__dirname, '../frontend-v2/public')
   return {
