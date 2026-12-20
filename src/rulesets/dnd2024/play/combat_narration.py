@@ -48,6 +48,15 @@ def _display_name(instance: Any, entity_id: str, enemies: Mapping[str, Any]) -> 
         if isinstance(enemy, Mapping):
             return str(enemy.get("name") or enemy_id)
         return enemy_id
+    if entity_id.startswith("companion:"):
+        companion_id = entity_id.removeprefix("companion:")
+        state = ruleset_runtime.read_state(instance)
+        party = state.get("party") if isinstance(state, Mapping) else None
+        companions = party.get("companions") if isinstance(party, Mapping) else None
+        companion = companions.get(companion_id) if isinstance(companions, Mapping) else None
+        if isinstance(companion, Mapping):
+            return str(companion.get("name") or companion_id)
+        return companion_id
     if entity_id.startswith("npc:"):
         npc_id = entity_id.removeprefix("npc:")
         npc = (getattr(instance, "npcs", {}) or {}).get(npc_id) or {}

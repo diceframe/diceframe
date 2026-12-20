@@ -369,6 +369,51 @@ def test_hidden_decision_damage_never_reaches_summary_or_handoff():
     assert "7 slashing damage" in summary
 
 
+def test_companion_facts_use_the_companions_display_name():
+    runtime = Dnd2024Runtime()
+    instance = GameInstance(
+        game_key=("test", "dnd2024-combat-narration-companion", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    instance.players["gm"] = {
+        "character_name": "Arden",
+        "character_sheet": {"ruleset_character": {"resources": {"hp": 12}}},
+    }
+    ruleset_runtime.replace_state(instance, {
+        "combat": {
+            "status": "ended", "outcome": "victory", "round": 2,
+            "enemies": {"goblin-1": {"name": "Goblin", "hp": 0}},
+        },
+        "party": {"companions": {
+            "mira": {"id": "mira", "name": "Mira", "active": True},
+        }},
+    })
+    start_batch = {"batch_id": "b0", "intent_type": "combat.start", "events": []}
+    ended_batch = {
+        "batch_id": "b1", "intent_id": "i1", "intent_type": "attack",
+        "events": [
+            {"type": "intent.submitted", "submitted_by": "gm", "actor_id": "companion:mira"},
+            {
+                "type": "check.resolved", "kind": "attack", "actor_id": "companion:mira",
+                "target_id": "enemy:goblin-1", "success": True, "critical": False,
+            },
+            {
+                "type": "resource.changed", "resource": "hp", "target_id": "enemy:goblin-1",
+                "delta": -7, "amount": 7, "damage_type": "slashing",
+            },
+            {"type": "dnd2024.combat.ended", "reason": "victory"},
+        ],
+    }
+    ruleset_runtime.replace_event_ledger(instance, [start_batch, ended_batch])
+
+    projection = runtime.combat_narrative_projection(instance, ended_batch, "en")
+
+    assert projection is not None
+    summary = projection["timeline_entry"]["gm_response"]
+    assert "Mira hits Goblin" in summary
+    assert "companion:" not in summary
+
+
 # ---------------------------------------------------------------- 6/7. completion hint (v2)
 
 def _install_v2_adventure(tmp_path: Path) -> AdventureResolver:
