@@ -37,8 +37,17 @@ export function validateProvidersPatch(patch: Record<string, unknown>): void {
   }
 }
 
+function cloneConfig(cfg: AppConfig): AppConfig {
+  try {
+    return JSON.parse(JSON.stringify(cfg || {})) as AppConfig
+  } catch {
+    return { ...(cfg || {}) }
+  }
+}
+
 export const useSettingsStore = defineStore('settings', () => {
   const config = ref<AppConfig>({})
+  const savedConfig = ref<AppConfig>({})
   const loading = ref(false)
   const loaded = ref(false)
   const error = ref('')
@@ -59,7 +68,9 @@ export const useSettingsStore = defineStore('settings', () => {
       const cfg = (res && typeof res === 'object' && 'config' in res && (res as { config?: AppConfig }).config)
         ? (res as { config: AppConfig }).config
         : res
-      config.value = cfg || {}
+      const next = cfg || {}
+      config.value = next
+      savedConfig.value = cloneConfig(next)
       loaded.value = true
     } catch (err) {
       error.value = errorMessage(err)
@@ -73,10 +84,15 @@ export const useSettingsStore = defineStore('settings', () => {
     const res = await configApi.save(patch)
     if (res?.config) {
       config.value = res.config
+      savedConfig.value = cloneConfig(res.config)
     } else {
       await load()
     }
     return res
+  }
+
+  function revertConfig() {
+    config.value = cloneConfig(savedConfig.value)
   }
 
   async function testProvider(payload: {
@@ -97,12 +113,14 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     config,
+    savedConfig,
     loading,
     loaded,
     error,
     hasConfiguredProvider,
     load,
     savePatch,
+    revertConfig,
     testProvider,
   }
 })

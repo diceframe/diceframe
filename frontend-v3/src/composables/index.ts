@@ -1,4 +1,5 @@
 export { useAsyncAction, type UseAsyncActionOptions, type UseAsyncActionReturn } from './useAsyncAction'
+export { useBeforeUnloadGuard } from './useBeforeUnloadGuard'
 export { useFormValidation, type ValidationRule, type ValidationSchema, type UseFormValidationReturn } from './useFormValidation'
 export { useGameAudio } from './useGameAudio'
 export { useGameStream, type UseGameStreamOptions } from './useGameStream'

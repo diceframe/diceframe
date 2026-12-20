@@ -13,6 +13,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { filterModelsByCapability, type ModelCapability } from '@/utils/providerModels'
+import { isModelsSectionDirty } from './settingsDirty'
 
 const { t } = useAppLocale()
 const store = useSettingsStore()
@@ -120,7 +121,9 @@ watch(() => store.config.llm_provider_ref, (next) => {
   if (next && list.length && store.config.model && !list.includes(store.config.model)) store.config.model = list[0]!
 })
 
-async function save() {
+const isDirty = computed(() => store.loaded && isModelsSectionDirty(store.config, store.savedConfig))
+
+async function save(): Promise<boolean> {
   saving.value = true
   try {
     const c = store.config
@@ -178,12 +181,20 @@ async function save() {
       text_gen_max_tokens: optNum(c.text_gen_max_tokens),
     })
     toast.success(t('settingsSaved'))
+    return true
   } catch (err) {
     toast.error(errorMessage(err))
+    return false
   } finally {
     saving.value = false
   }
 }
+
+function discard() {
+  store.revertConfig()
+}
+
+defineExpose({ isDirty, saving, save, discard })
 </script>
 
 <template>
@@ -210,10 +221,16 @@ async function save() {
       </article>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-4 py-2.5">
-      <span class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-        <CheckCircle2 v-if="store.config.llm_provider_ref && store.config.model" class="h-3.5 w-3.5 text-[var(--success)]" />
-        <span>{{ store.config.llm_provider_ref && store.config.model ? t('modelConfigSavedBadge') : t('modelRoutingHint') }}</span>
+    <div
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 transition-colors"
+      :class="isDirty
+        ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+        : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)]'"
+    >
+      <span class="inline-flex items-center gap-1.5 text-xs" :class="isDirty ? 'text-[var(--accent-strong)] font-medium' : 'text-[var(--text-secondary)]'">
+        <span v-if="isDirty" class="h-2 w-2 rounded-full bg-[var(--accent)] shrink-0" />
+        <CheckCircle2 v-else-if="store.config.llm_provider_ref && store.config.model" class="h-3.5 w-3.5 text-[var(--success)]" />
+        <span>{{ isDirty ? t('modelRoutingUnsaved') : (store.config.llm_provider_ref && store.config.model ? t('modelConfigSavedBadge') : t('modelRoutingHint')) }}</span>
       </span>
       <DfButton size="sm" variant="primary" :loading="saving" @click="save">
         <Check class="h-3.5 w-3.5" />

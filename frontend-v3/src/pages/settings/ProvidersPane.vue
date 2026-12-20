@@ -16,6 +16,7 @@ import {
   findProviderDependencies,
   MODEL_CAPABILITIES,
 } from '@/utils/providerModels'
+import { isProvidersDirty } from './settingsDirty'
 
 const { t } = useAppLocale()
 const store = useSettingsStore()
@@ -207,7 +208,7 @@ async function testConnection() {
   }
 }
 
-async function saveAll(setAsMain = false) {
+async function saveAll(setAsMain = false): Promise<boolean> {
   saving.value = true
   try {
     const patch: Record<string, unknown> = {
@@ -227,7 +228,7 @@ async function saveAll(setAsMain = false) {
       const chosen = primaryModelDraft.value
       if (!chosen || !activeChatModels.value.includes(chosen)) {
         toast.warning(t('modelRoutingChooseModel'))
-        return
+        return false
       }
       patch.llm_provider_ref = activeProvider.value.id
       patch.model = chosen
@@ -236,12 +237,28 @@ async function saveAll(setAsMain = false) {
     await store.savePatch(patch)
     secrets.value = {}
     toast.success(t('settingsSaved'))
+    return true
   } catch (err) {
     toast.error(errorMessage(err))
+    return false
   } finally {
     saving.value = false
   }
 }
+
+const isDirty = computed(() => store.loaded && isProvidersDirty(drafts.value, store.savedConfig.ai_providers, secrets.value))
+
+function discard() {
+  secrets.value = {}
+  syncFromConfig()
+}
+
+defineExpose({
+  isDirty,
+  saving,
+  save: () => saveAll(false),
+  discard,
+})
 </script>
 
 <template>

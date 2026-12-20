@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Image as ImageIcon, Mic, Moon, RotateCcw, Square, Sun, Upload, Volume2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -13,6 +13,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { type BackgroundSlot, type PluginThemeEntry, useThemeState } from '@/lib/theme'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
+import { isGameSectionDirty, isVoiceSectionDirty } from './settingsDirty'
 
 const props = defineProps<{
   section: 'game' | 'general' | 'appearance'
@@ -112,7 +113,7 @@ function setGameDefault(key: string, val: unknown) {
   store.config.game_defaults[key] = val
 }
 
-async function saveGameDefaults() {
+async function saveGameDefaults(): Promise<boolean> {
   saving.value = true
   try {
     await store.savePatch({
@@ -121,8 +122,10 @@ async function saveGameDefaults() {
       assistant_agent_task_max_tokens: Number(store.config.assistant_agent_task_max_tokens || 256000),
     })
     toast.success(t('settingsSaved'))
+    return true
   } catch (err) {
     toast.error(errorMessage(err))
+    return false
   } finally {
     saving.value = false
   }
@@ -182,7 +185,7 @@ async function toggleAsrRecordTest() {
   }
 }
 
-async function saveVoice() {
+async function saveVoice(): Promise<boolean> {
   saving.value = true
   try {
     await store.savePatch({
@@ -191,12 +194,33 @@ async function saveVoice() {
       tts_player_voice: store.config.tts_player_voice || '',
     })
     toast.success(t('settingsSaved'))
+    return true
   } catch (err) {
     toast.error(errorMessage(err))
+    return false
   } finally {
     saving.value = false
   }
 }
+
+const isDirty = computed(() => {
+  if (!store.loaded) return false
+  if (props.section === 'game') return isGameSectionDirty(store.config, store.savedConfig)
+  if (props.section === 'general') return isVoiceSectionDirty(store.config, store.savedConfig)
+  return false
+})
+
+async function save(): Promise<boolean> {
+  if (props.section === 'game') return saveGameDefaults()
+  if (props.section === 'general') return saveVoice()
+  return true
+}
+
+function discard() {
+  store.revertConfig()
+}
+
+defineExpose({ isDirty, saving, save, discard })
 
 async function onBgPick(slot: BackgroundSlot, e: Event) {
   const input = e.target as HTMLInputElement

@@ -18,6 +18,12 @@ import type { MirrorSource } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
+import {
+  isAboutSectionDirty,
+  isNetworkSectionDirty,
+  isSecuritySectionDirty,
+  isSharingSectionDirty,
+} from './settingsDirty'
 
 const props = defineProps<{
   section: 'network' | 'sharing' | 'security' | 'honors' | 'about'
@@ -82,7 +88,7 @@ async function loadSubData() {
   }
 }
 
-async function saveProxy() {
+async function saveProxy(): Promise<boolean> {
   busy.value = true
   try {
     const patch: Record<string, unknown> = { proxy_enabled: Boolean(store.config.proxy_enabled) }
@@ -90,7 +96,8 @@ async function saveProxy() {
     await store.savePatch(patch)
     proxyUrlDraft.value = ''
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
 
 async function testProxy() {
@@ -117,8 +124,8 @@ async function clearProxy() {
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
-async function addMirror() {
-  if (!newMirrorName.value.trim() || !newMirrorRaw.value.trim()) return
+async function addMirror(): Promise<boolean> {
+  if (!newMirrorName.value.trim() || !newMirrorRaw.value.trim()) return false
   busy.value = true
   try {
     await pluginsApi.addMirror({
@@ -132,7 +139,8 @@ async function addMirror() {
     newMirrorClone.value = ''
     await loadSubData()
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
 
 async function toggleMirrorEnabled(m: MirrorSource) {
@@ -172,7 +180,7 @@ async function removeMirror(m: MirrorSource) {
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
-async function saveSharing() {
+async function saveSharing(): Promise<boolean> {
   busy.value = true
   try {
     const patch: Record<string, unknown> = { public_base_url: store.config.public_base_url || '' }
@@ -181,7 +189,8 @@ async function saveSharing() {
     }
     await store.savePatch(patch)
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
 
 async function revealToken() {
@@ -207,17 +216,18 @@ async function copyToken() {
   if (await copyToClipboard(botToken.value)) toast.success(t('botApiTokenCopied'))
 }
 
-async function savePassword() {
-  if (newPass.value.length < 6) { toast.error(t('passwordTooShort')); return }
-  if (newPass.value !== confirmPass.value) { toast.error(t('passwordMismatch')); return }
+async function savePassword(): Promise<boolean> {
+  if (newPass.value.length < 6) { toast.error(t('passwordTooShort')); return false }
+  if (newPass.value !== confirmPass.value) { toast.error(t('passwordMismatch')); return false }
   try {
     await configApi.updateAccessPassword(newPass.value)
     newPass.value = confirmPass.value = ''
     toast.success(t('accessPasswordUpdated'))
-  } catch (err) { toast.error(errorMessage(err)) }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false }
 }
 
-async function saveMaintenanceSettings() {
+async function saveMaintenanceSettings(): Promise<boolean> {
   busy.value = true
   try {
     await store.savePatch({
@@ -225,8 +235,51 @@ async function saveMaintenanceSettings() {
       test_timeout_seconds: Number(store.config.test_timeout_seconds || 15),
     })
     toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
+    return true
+  } catch (err) { toast.error(errorMessage(err)); return false } finally { busy.value = false }
 }
+
+const isDirty = computed(() => {
+  if (!store.loaded) return false
+  if (props.section === 'network') {
+    return isNetworkSectionDirty(store.config, store.savedConfig, {
+      proxyUrl: proxyUrlDraft.value,
+      mirrorName: newMirrorName.value,
+      mirrorRaw: newMirrorRaw.value,
+      mirrorClone: newMirrorClone.value,
+    })
+  }
+  if (props.section === 'sharing') return isSharingSectionDirty(store.config, store.savedConfig)
+  if (props.section === 'security') return isSecuritySectionDirty({ newPass: newPass.value, confirmPass: confirmPass.value })
+  if (props.section === 'about') return isAboutSectionDirty(store.config, store.savedConfig)
+  return false
+})
+
+async function save(): Promise<boolean> {
+  if (props.section === 'network') {
+    let ok = true
+    const proxyChanged = Boolean(store.config.proxy_enabled) !== Boolean(store.savedConfig.proxy_enabled) || Boolean(proxyUrlDraft.value.trim())
+    if (proxyChanged) ok = await saveProxy()
+    if (ok && newMirrorName.value.trim() && newMirrorRaw.value.trim()) ok = await addMirror()
+    return ok
+  }
+  if (props.section === 'sharing') return saveSharing()
+  if (props.section === 'security') return savePassword()
+  if (props.section === 'about') return saveMaintenanceSettings()
+  return true
+}
+
+function discard() {
+  store.revertConfig()
+  proxyUrlDraft.value = ''
+  newMirrorName.value = ''
+  newMirrorRaw.value = ''
+  newMirrorClone.value = ''
+  newPass.value = ''
+  confirmPass.value = ''
+}
+
+defineExpose({ isDirty, saving: busy, save, discard })
 
 async function toggleTunnel(publish: boolean) {
   busy.value = true
