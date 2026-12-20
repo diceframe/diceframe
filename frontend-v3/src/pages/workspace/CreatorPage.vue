@@ -141,22 +141,27 @@ onMounted(load)
       <DfButton size="sm" variant="primary" @click="createOpen = true"><Plus class="h-4 w-4" /><span>{{ t('create') }}</span></DfButton>
     </template>
 
-    <!-- Hero Natural-Language Creator Bar with 5 Unified Scaffold Templates -->
+    <!-- Hero Natural-Language Creator Bar with Unified Starter Goals -->
     <section class="df-glass-panel rounded-2xl p-5 space-y-3">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-xs text-[var(--text-muted)] mr-1">{{ t('creatorKindLabel') }}:</span>
-        <button
-          v-for="opt in CREATOR_SCAFFOLD_KINDS"
-          :key="opt"
-          type="button"
-          class="h-7 px-3 rounded-lg border text-xs transition-colors cursor-pointer"
-          :class="quickKind === opt
-            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
-            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)]'"
-          @click="quickKind = opt"
-        >
-          {{ kindLabel(opt) }}
-        </button>
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-[var(--text-primary)]">{{ t('creatorStarterGoalTitle') }}</span>
+          <span class="text-[11px] text-[var(--text-muted)]">{{ t('creatorStarterGoalHint') }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+          <button
+            v-for="opt in CREATOR_SCAFFOLD_KINDS"
+            :key="opt"
+            type="button"
+            class="h-7 px-3 rounded-lg border text-xs transition-colors cursor-pointer"
+            :class="quickKind === opt
+              ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)]'"
+            @click="quickKind = opt"
+          >
+            {{ kindLabel(opt) }}
+          </button>
+        </div>
       </div>
       <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
         <DfInput v-model="quickPrompt" :placeholder="t('creatorPromptPlaceholder')" class="flex-1" @keydown.enter.prevent="createFromHeroPrompt" />
