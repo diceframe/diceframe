@@ -8,7 +8,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { gamesApi, systemApi } from '@/api/endpoints'
-import { errorMessage, getCurrentGameKey } from '@/api/client'
+import { ApiError, errorMessage, getCurrentGameKey, setCurrentGameKey } from '@/api/client'
 import { downloadBlob } from '@/lib/browser'
 import type { LogEntry, MemoryEntry, PrivateMessage } from '@/api/types'
 import { renderMarkdown } from '@/lib/markdown'
@@ -40,13 +40,29 @@ const logTotal = ref(0)
 const logPage = ref(1)
 const logPageSize = ref(20)
 const healthEvents = ref<Array<Record<string, unknown>>>([])
+const healthStatus = ref<Record<string, unknown>>({})
 const whispers = ref<PrivateMessage[]>([])
+const staleCleared = ref(false)
 
 // Legal state
 const legalTitle = ref('')
 const legalContent = ref('')
 
-const gameKey = computed(() => String(route.query.game || getCurrentGameKey() || ''))
+const gameKey = computed(() => staleCleared.value ? '' : String(route.query.game || getCurrentGameKey() || ''))
+const healthStatusChips = computed(() =>
+  Object.entries(healthStatus.value || {}).map(([key, val]) => ({ key, val: String(val) })),
+)
+
+function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404
+}
+
+function entryTagsSummary(entry: LogEntry): { hasTags: boolean; count: number; tags: string[] } {
+  const raw = (entry.tags_summary || {}) as { has_tags?: boolean; count?: number; tags?: unknown[] }
+  const tags = Array.isArray(raw.tags) ? raw.tags.map(v => String(v)) : []
+  const count = Number(raw.count ?? tags.length)
+  return { hasTags: Boolean(raw.has_tags || tags.length > 0), count, tags }
+}
 const memTotalPages = computed(() => Math.max(1, Math.ceil(memTotal.value / MEM_LIMIT)))
 const logTotalPages = computed(() => Math.max(1, Math.ceil(logTotal.value / logPageSize.value)))
 
@@ -71,6 +87,7 @@ async function load() {
       if (!gameKey.value) {
         logEntries.value = []
         healthEvents.value = []
+        healthStatus.value = {}
         whispers.value = []
         return
       }
@@ -79,11 +96,25 @@ async function load() {
         gamesApi.health(gameKey.value, true),
         gamesApi.privateLog(gameKey.value),
       ])
+      const rejected404 = [lg, hl, pl].some(r => r.status === 'rejected' && isNotFound(r.reason))
+      if (rejected404) {
+        setCurrentGameKey('')
+        staleCleared.value = true
+        logEntries.value = []
+        healthEvents.value = []
+        healthStatus.value = {}
+        whispers.value = []
+        return
+      }
       if (lg.status === 'fulfilled') {
         logEntries.value = lg.value.log || []
         logTotal.value = Number(lg.value.total ?? logEntries.value.length)
       }
-      if (hl.status === 'fulfilled') healthEvents.value = hl.value.events || []
+      if (hl.status === 'fulfilled') {
+        healthEvents.value = hl.value.events || []
+        const rawStatus = (hl.value as Record<string, unknown>).status
+        healthStatus.value = rawStatus && typeof rawStatus === 'object' ? (rawStatus as Record<string, unknown>) : {}
+      }
       if (pl.status === 'fulfilled') whispers.value = pl.value.messages || pl.value.private_log || pl.value.entries || []
     } else if (props.mode === 'legal') {
       const doc = props.document || 'terms'
@@ -92,6 +123,13 @@ async function load() {
       legalContent.value = res.markdown || res.content || ''
     }
   } catch (err) {
+    if (isNotFound(err) && gameKey.value) {
+      setCurrentGameKey('')
+      staleCleared.value = true
+      memories.value = []
+      logEntries.value = []
+      return
+    }
     toast.error(errorMessage(err))
   } finally {
     loading.value = false
@@ -123,6 +161,13 @@ async function saveMemoryEdit() {
     toast.success(t('settingsSaved'))
     await load()
   } catch (err) {
+    if (isNotFound(err) && gameKey.value) {
+      setCurrentGameKey('')
+      staleCleared.value = true
+      memories.value = []
+      logEntries.value = []
+      return
+    }
     toast.error(errorMessage(err))
   } finally {
     saving.value = false
@@ -142,6 +187,13 @@ async function deleteMemory(m: MemoryEntry) {
     toast.success(t('deleted'))
     await load()
   } catch (err) {
+    if (isNotFound(err) && gameKey.value) {
+      setCurrentGameKey('')
+      staleCleared.value = true
+      memories.value = []
+      logEntries.value = []
+      return
+    }
     toast.error(errorMessage(err))
   }
 }
@@ -319,13 +371,58 @@ onMounted(load)
         </div>
 
         <div v-else-if="logTab === 'processing'" class="space-y-2 font-mono text-xs">
-          <div v-for="(entry, i) in [...logEntries].reverse()" :key="entry.round || i" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 space-y-1">
-            <div class="text-[var(--accent-strong)] font-bold">R{{ entry.round ?? i + 1 }}</div>
-            <pre class="text-[11px] text-[var(--text-secondary)] overflow-auto">{{ JSON.stringify(entry.tags_summary || { state_changes: entry.state_changes?.length || 0 }, null, 2) }}</pre>
+          <div v-for="(entry, i) in [...logEntries].reverse()" :key="entry.round || i" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[var(--accent-strong)] font-bold">
+                {{ t('roundLabel', { round: entry.round ?? i + 1 }) }}
+              </span>
+              <span
+                class="px-2 py-0.5 rounded text-[10.5px] font-semibold"
+                :class="entryTagsSummary(entry).hasTags
+                  ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                  : 'bg-[var(--warning-soft)] text-[var(--warning)]'"
+              >
+                {{ entryTagsSummary(entry).hasTags
+                  ? t('logsTagsCount', { count: entryTagsSummary(entry).count })
+                  : t('logsNoStateTags') }}
+              </span>
+            </div>
+            <div v-if="entryTagsSummary(entry).tags.length" class="flex flex-wrap gap-1.5">
+              <span
+                v-for="(tag, ti) in entryTagsSummary(entry).tags"
+                :key="ti"
+                class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)] text-[11px] text-[var(--text-primary)]"
+              >
+                {{ tag }}
+              </span>
+            </div>
+            <div v-if="entry.state_changes?.length" class="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+              <span
+                v-for="(sc, k) in entry.state_changes"
+                :key="k"
+                class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[11px] text-[var(--accent-strong)] font-sans"
+              >
+                {{ sc }}
+              </span>
+            </div>
           </div>
+          <p v-if="!logEntries.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)] font-sans">{{ t('noLogs') }}</p>
         </div>
 
         <div v-else class="space-y-4">
+          <div v-if="healthStatusChips.length" class="df-glass-panel rounded-xl p-4 space-y-2">
+            <h3 class="text-xs font-bold text-[var(--accent-strong)]">{{ t('systemRecords') }}</h3>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="chip in healthStatusChips"
+                :key="chip.key"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] text-xs"
+              >
+                <strong class="text-[var(--text-primary)]">{{ chip.key }}</strong>
+                <span class="font-mono text-[var(--text-muted)]">{{ chip.val }}</span>
+              </span>
+            </div>
+          </div>
           <div class="df-glass-panel rounded-xl p-4 space-y-2">
             <h3 class="text-xs font-bold text-[var(--accent-strong)]">{{ t('healthEventsLabel') }} ({{ healthEvents.length }})</h3>
             <p v-if="!healthEvents.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>

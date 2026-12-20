@@ -4,12 +4,18 @@ import { CheckCircle2, CloudDownload, Eye, EyeOff, Plus, Search, Server, Trash2,
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import ProviderCatalogModal from './ProviderCatalogModal.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { AiProvider } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
+import {
+  filterModelsByCapability,
+  findProviderDependencies,
+  MODEL_CAPABILITIES,
+} from '@/utils/providerModels'
 
 const { t } = useAppLocale()
 const store = useSettingsStore()
@@ -36,8 +42,10 @@ const drafts = ref<AiProvider[]>([])
 const secrets = ref<Record<string, string>>({})
 const activeId = ref('')
 const search = ref('')
-const fetchedModels = ref<string[]>([])
+const fetchedModels = ref<Record<string, string[]>>({})
+const catalogOpen = ref(false)
 const customModel = ref('')
+const primaryModelDraft = ref('')
 const fetching = ref(false)
 const testing = ref(false)
 const saving = ref(false)
@@ -65,6 +73,24 @@ const filteredDrafts = computed(() => {
 
 const activeProvider = computed(() => drafts.value.find(p => p.id === activeId.value) || null)
 
+const activeChatModels = computed(() => filterModelsByCapability(activeProvider.value, 'chat'))
+
+const catalogModels = computed(() => {
+  const p = activeProvider.value
+  if (!p) return []
+  return [...new Set([...(fetchedModels.value[p.id] || []), ...p.models])]
+})
+
+watch([activeProvider, activeChatModels], ([p, chatModels]) => {
+  if (!p) { primaryModelDraft.value = ''; return }
+  if (primaryModelDraft.value && chatModels.includes(primaryModelDraft.value)) return
+  if (store.config.llm_provider_ref === p.id && store.config.model && chatModels.includes(store.config.model)) {
+    primaryModelDraft.value = store.config.model
+    return
+  }
+  primaryModelDraft.value = chatModels[0] || ''
+}, { immediate: true })
+
 function addProvider(preset?: ProviderPreset) {
   const baseId = preset ? preset.id : `provider_${Date.now().toString(36)}`
   const id = drafts.value.some(p => p.id === baseId) ? `${baseId}_${Date.now().toString(36).slice(-3)}` : baseId
@@ -77,14 +103,18 @@ function addProvider(preset?: ProviderPreset) {
     model_capabilities: {},
   })
   activeId.value = id
-  fetchedModels.value = []
   testMsg.value = null
 }
 
 async function removeActive() {
   if (!activeProvider.value) return
   const target = activeProvider.value
-  const ok = await toast.confirm({ title: t('delete'), content: target.name || target.id, danger: true })
+  const deps = findProviderDependencies(store.config, target.id)
+  const roleSummary = deps.map(d => t(d.roleLabelKey)).join(', ')
+  const content = deps.length
+    ? `${target.name || target.id}\n${t('providerDeleteDepsWarning', { roles: roleSummary })}`
+    : (target.name || target.id)
+  const ok = await toast.confirm({ title: t('providerRemove'), content, danger: true })
   if (!ok) return
   delete secrets.value[target.id]
   const idx = drafts.value.findIndex(p => p.id === target.id)
@@ -96,15 +126,42 @@ function toggleModel(model: string) {
   if (!activeProvider.value) return
   const list = activeProvider.value.models
   const i = list.indexOf(model)
-  if (i >= 0) list.splice(i, 1)
-  else list.push(model)
+  if (i >= 0) {
+    list.splice(i, 1)
+    if (activeProvider.value.model_capabilities) delete activeProvider.value.model_capabilities[model]
+  } else {
+    list.push(model)
+  }
 }
 
-function addCustomModel() {
-  const m = customModel.value.trim()
+function addAllCatalogModels(models: string[]) {
+  if (!activeProvider.value) return
+  activeProvider.value.models = [...new Set([...activeProvider.value.models, ...models])]
+}
+
+function addCustomModel(value?: string) {
+  const m = (value ?? customModel.value).trim()
   if (!m || !activeProvider.value) return
   if (!activeProvider.value.models.includes(m)) activeProvider.value.models.push(m)
-  customModel.value = ''
+  const id = activeProvider.value.id
+  fetchedModels.value[id] = [...new Set([...(fetchedModels.value[id] || []), m])]
+  if (value === undefined) customModel.value = ''
+}
+
+function setModelCap(model: string, cap: string) {
+  if (!activeProvider.value) return
+  if (!activeProvider.value.model_capabilities) activeProvider.value.model_capabilities = {}
+  if (cap === 'auto') delete activeProvider.value.model_capabilities[model]
+  else activeProvider.value.model_capabilities[model] = cap
+}
+
+async function openCatalog() {
+  const p = activeProvider.value
+  if (!p) return
+  catalogOpen.value = true
+  if (!fetchedModels.value[p.id]?.length && p.base_url.trim()) {
+    await fetchModels()
+  }
 }
 
 async function fetchModels() {
@@ -118,9 +175,10 @@ async function fetchModels() {
       api_format: p.api_format,
       api_key: secrets.value[p.id] || undefined,
     })
-    fetchedModels.value = res.models || []
-    if (!fetchedModels.value.length) toast.info(t('modelPickerEmpty'))
-    else toast.success(`${fetchedModels.value.length}`)
+    const list = (res.models || []).map(m => String(m).trim()).filter(Boolean)
+    fetchedModels.value[p.id] = [...new Set([...p.models, ...list])]
+    if (!list.length) toast.info(t('modelPickerEmpty'))
+    else toast.success(t('providerModelsFetched', { count: list.length }))
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -139,7 +197,7 @@ async function testConnection() {
       base_url: p.base_url,
       api_format: p.api_format,
       api_key: secrets.value[p.id] || undefined,
-      model: p.models[0] || store.config.model || '',
+      model: primaryModelDraft.value || p.models[0] || store.config.model || '',
     })
     testMsg.value = { ok: res.ok, text: res.message || res.error || (res.ok ? t('testSucceeded') : t('testFailed')) }
   } catch (err) {
@@ -166,12 +224,14 @@ async function saveAll(setAsMain = false) {
       if (key.trim()) patch[`ai_provider_key_${id}`] = key.trim()
     }
     if (setAsMain && activeProvider.value) {
-      if (!activeProvider.value.models.length) {
+      const chosen = primaryModelDraft.value
+      if (!chosen || !activeChatModels.value.includes(chosen)) {
         toast.warning(t('modelRoutingChooseModel'))
         return
       }
       patch.llm_provider_ref = activeProvider.value.id
-      patch.model = activeProvider.value.models[0]
+      patch.model = chosen
+      patch.model_reasoning_effort = ''
     }
     await store.savePatch(patch)
     secrets.value = {}
@@ -223,7 +283,7 @@ async function saveAll(setAsMain = false) {
             :class="activeId === p.id
               ? 'bg-[var(--bg-surface-2)] border-[var(--accent-border)] text-[var(--text-primary)]'
               : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'"
-            @click="activeId = p.id; fetchedModels = []; testMsg = null"
+            @click="activeId = p.id; testMsg = null"
           >
             <span class="h-7 w-7 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-strong)] font-bold text-xs grid place-items-center shrink-0">
               {{ (p.name || p.id).slice(0, 1).toUpperCase() }}
@@ -313,43 +373,43 @@ async function saveAll(setAsMain = false) {
               <h4 class="text-[13px] font-semibold text-[var(--text-primary)]">{{ t('providerModels') }}</h4>
               <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('providerModelsHint') }}</p>
             </div>
-            <DfButton size="xs" :loading="fetching" @click="fetchModels">
-              <CloudDownload class="h-3.5 w-3.5" />
-              <span>{{ t('providerRefreshCatalog') }}</span>
-            </DfButton>
+            <div class="flex items-center gap-1.5">
+              <DfButton size="xs" variant="outline" @click="openCatalog">
+                <Search class="h-3.5 w-3.5" />
+                <span>{{ t('providerSelectModels') }}</span>
+              </DfButton>
+              <DfButton size="xs" :loading="fetching" @click="fetchModels">
+                <CloudDownload class="h-3.5 w-3.5" />
+                <span>{{ t('providerRefreshCatalog') }}</span>
+              </DfButton>
+            </div>
           </div>
 
           <div class="flex gap-2">
-            <DfInput v-model="customModel" :placeholder="t('providerModelPlaceholder')" @keydown.enter.prevent="addCustomModel" />
-            <DfButton size="sm" @click="addCustomModel">{{ t('providerAddModel') }}</DfButton>
+            <DfInput v-model="customModel" :placeholder="t('providerModelPlaceholder')" @keydown.enter.prevent="addCustomModel()" />
+            <DfButton size="sm" @click="addCustomModel()">{{ t('providerAddModel') }}</DfButton>
           </div>
 
-          <!-- Selected Models -->
-          <div v-if="activeProvider.models.length" class="flex flex-wrap gap-1.5">
-            <span
+          <!-- Selected Models with Per-Model Capability Override -->
+          <div v-if="activeProvider.models.length" class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+            <div
               v-for="m in activeProvider.models"
               :key="m"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-xs font-mono text-[var(--accent-strong)]"
+              class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs"
             >
-              <span>{{ m }}</span>
-              <button type="button" class="hover:text-[var(--danger)] cursor-pointer" @click="toggleModel(m)">×</button>
-            </span>
-          </div>
-
-          <!-- Live Fetched Model Picker -->
-          <div v-if="fetchedModels.length" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 max-h-44 overflow-y-auto flex flex-wrap gap-1.5">
-            <button
-              v-for="m in fetchedModels"
-              :key="m"
-              type="button"
-              class="px-2 py-1 rounded-md text-[11.5px] font-mono border cursor-pointer transition-colors"
-              :class="activeProvider.models.includes(m)
-                ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
-              @click="toggleModel(m)"
-            >
-              {{ activeProvider.models.includes(m) ? '✓ ' : '+ ' }}{{ m }}
-            </button>
+              <span class="font-mono text-[var(--text-primary)] truncate flex-1">{{ m }}</span>
+              <select
+                :value="activeProvider.model_capabilities?.[m] || 'auto'"
+                class="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[11px] text-[var(--text-secondary)] outline-none"
+                @change="setModelCap(m, ($event.target as HTMLSelectElement).value)"
+              >
+                <option value="auto">{{ t('modelCapabilityAuto') }}</option>
+                <option v-for="cap in MODEL_CAPABILITIES" :key="cap" :value="cap">
+                  {{ t(`modelCapability${cap.charAt(0).toUpperCase()}${cap.slice(1)}`) }}
+                </option>
+              </select>
+              <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer px-1" @click="toggleModel(m)">×</button>
+            </div>
           </div>
         </div>
 
@@ -373,9 +433,14 @@ async function saveAll(setAsMain = false) {
             <DfButton size="sm" variant="primary" :loading="saving" @click="saveAll(false)">
               {{ t('providerSave') }}
             </DfButton>
-            <DfButton size="sm" variant="outline" :loading="saving" @click="saveAll(true)">
-              {{ t('saveAction') }} · {{ t('modelRoleMain') }}
-            </DfButton>
+            <div v-if="activeChatModels.length" class="flex items-center gap-1.5">
+              <DfSelect v-model="primaryModelDraft" size="xs" class="w-44">
+                <option v-for="m in activeChatModels" :key="m" :value="m">{{ m }}</option>
+              </DfSelect>
+              <DfButton size="sm" variant="outline" :loading="saving" :disabled="!primaryModelDraft" @click="saveAll(true)">
+                {{ t('providerSetMain') }}
+              </DfButton>
+            </div>
           </div>
           <DfButton size="sm" variant="danger" @click="removeActive">
             <Trash2 class="h-3.5 w-3.5" />
@@ -393,5 +458,17 @@ async function saveAll(setAsMain = false) {
         </div>
       </div>
     </div>
+
+    <ProviderCatalogModal
+      :open="catalogOpen"
+      :provider="activeProvider"
+      :models="catalogModels"
+      :loading="fetching"
+      @close="catalogOpen = false"
+      @refresh="fetchModels"
+      @toggle="toggleModel"
+      @add-custom="addCustomModel"
+      @add-all="addAllCatalogModels"
+    />
   </div>
 </template>

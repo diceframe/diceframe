@@ -19,6 +19,7 @@ import {
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import ModuleForkReviewModal from './ModuleForkReviewModal.vue'
 import { modulesFeatureApi, type ModuleDetail } from '@/features/modules/api'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -39,9 +40,9 @@ const busy = ref(false)
 
 // Readable Lorebook preview
 const lorebookPreview = ref<{ name: string; entries: Array<Record<string, unknown>>; hiddenCount: number } | null>(null)
-// Resource Reader & Fork modal
+// Resource Reader & Reviewed Fork modal
 const activeResource = ref<{ path: string; selector: unknown; kind?: string; content: string } | null>(null)
-const forkBusy = ref(false)
+const forkReviewSelector = ref<unknown | null>(null)
 
 const adventures = computed(() => detail.value?.adventures || [])
 const lorebooks = computed(() => detail.value?.lorebooks || [])
@@ -148,24 +149,10 @@ async function openResource(resItem: Record<string, unknown>) {
   }
 }
 
-async function forkActiveResource() {
+function openForkReview() {
   if (!activeResource.value) return
-  forkBusy.value = true
-  try {
-    const preview = await modulesFeatureApi.forkPreview(moduleId.value, activeResource.value.selector)
-    const draft = (preview.draft && typeof preview.draft === 'object' ? preview.draft : {}) as Record<string, unknown>
-    await modulesFeatureApi.forkCommit(moduleId.value, {
-      ...draft,
-      reviewed: true,
-      plan_digest: preview.plan_digest,
-    })
-    activeResource.value = null
-    toast.success(t('settingsSaved'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    forkBusy.value = false
-  }
+  forkReviewSelector.value = activeResource.value.selector
+  activeResource.value = null
 }
 
 onMounted(load)
@@ -305,8 +292,11 @@ onMounted(load)
         </button>
 
         <div v-if="lorebookPreview" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-3.5 space-y-2 text-xs max-h-64 overflow-y-auto">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <strong class="text-[var(--accent-strong)]">{{ lorebookPreview.name }} ({{ lorebookPreview.entries.length }})</strong>
+            <span v-if="lorebookPreview.hiddenCount > 0" class="px-2 py-0.5 rounded-full bg-[var(--warning-soft)] text-[var(--warning)] text-[10.5px] font-medium">
+              {{ t('modHiddenEntriesCount', { count: lorebookPreview.hiddenCount }) }}
+            </span>
           </div>
           <article v-for="(ent, idx) in lorebookPreview.entries.slice(0, 20)" :key="idx" class="rounded-lg bg-[var(--bg-surface-2)] p-2.5 space-y-0.5">
             <strong class="text-[var(--text-primary)]">{{ ent.title || ent.name || ent.id }}</strong>
@@ -341,11 +331,19 @@ onMounted(load)
       <pre v-if="activeResource" class="max-h-[55vh] overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/75 p-3.5 font-mono text-xs text-[var(--text-secondary)] whitespace-pre-wrap">{{ activeResource.content }}</pre>
       <template #footer>
         <DfButton variant="ghost" @click="activeResource = null">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" :loading="forkBusy" @click="forkActiveResource">
+        <DfButton variant="primary" @click="openForkReview">
           <Copy class="h-3.5 w-3.5" />
           <span>{{ t('modForkAction') }}</span>
         </DfButton>
       </template>
     </DfModal>
+
+    <ModuleForkReviewModal
+      :open="Boolean(forkReviewSelector)"
+      :module-id="moduleId"
+      :selector="forkReviewSelector"
+      @close="forkReviewSelector = null"
+      @saved="load"
+    />
   </DfPageShell>
 </template>

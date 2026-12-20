@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ArrowRight, CheckCircle2, FileText, Hammer, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { ArrowRight, CheckCircle2, FileText, Hammer, Package, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -8,22 +8,29 @@ import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import ContentTextReviewModal from '@/features/content-review/ContentTextReviewModal.vue'
+import CreatorPackageExportDialog from './CreatorPackageExportDialog.vue'
+import {
+  buildCreatorScaffold,
+  CREATOR_SCAFFOLD_KINDS,
+  type CreatorScaffoldKind,
+} from './creatorTemplates'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 
 const projects = ref<Array<Record<string, unknown>>>([])
 const loading = ref(false)
 const createOpen = ref(false)
+const exportOpen = ref(false)
 const reviewOpen = ref(false)
 const quickPrompt = ref('')
-const quickKind = ref<'manuscript' | 'adventure' | 'rule' | 'gameplay' | 'toolkit'>('adventure')
+const quickKind = ref<CreatorScaffoldKind>('adventure')
 const title = ref('')
-const kind = ref('adventure')
+const kind = ref<CreatorScaffoldKind>('adventure')
 
 function kindLabel(k: unknown): string {
   const s = String(k || 'adventure').toLowerCase()
@@ -54,13 +61,10 @@ async function createFromHeroPrompt() {
   if (!quickPrompt.value.trim()) return
   saving.value = true
   try {
+    const projectName = quickPrompt.value.trim().slice(0, 48)
     await catalogApi.createCreatorProject({
-      name: quickPrompt.value.trim().slice(0, 48),
-      source: {
-        kind: quickKind.value,
-        description: quickPrompt.value.trim(),
-        prompt: quickPrompt.value.trim(),
-      },
+      name: projectName,
+      source: buildCreatorScaffold(quickKind.value, projectName, quickPrompt.value.trim(), locale.value),
     })
     quickPrompt.value = ''
     toast.success(t('settingsSaved'))
@@ -76,12 +80,10 @@ async function createProject() {
   if (!title.value.trim()) return
   saving.value = true
   try {
+    const projectName = title.value.trim()
     await catalogApi.createCreatorProject({
-      name: title.value.trim(),
-      source: {
-        kind: kind.value,
-        description: description.value.trim(),
-      },
+      name: projectName,
+      source: buildCreatorScaffold(kind.value, projectName, description.value.trim(), locale.value),
     })
     title.value = ''
     description.value = ''
@@ -126,17 +128,18 @@ onMounted(load)
 <template>
   <DfPageShell eyebrow="CREATOR STUDIO" :title="t('creatorStudio')" :subtitle="`${t('contentLibrary')} · ${projects.length}`">
     <template #actions>
+      <DfButton size="sm" variant="outline" @click="exportOpen = true"><Package class="h-4 w-4" /><span>{{ t('creatorExportPackageBtn') }}</span></DfButton>
       <DfButton size="sm" variant="outline" @click="reviewOpen = true"><FileText class="h-4 w-4" /><span>{{ t('contentReviewTitle') }}</span></DfButton>
       <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
       <DfButton size="sm" variant="primary" @click="createOpen = true"><Plus class="h-4 w-4" /><span>{{ t('create') }}</span></DfButton>
     </template>
 
-    <!-- Hero Natural-Language Creator Bar with 5 Scaffold Templates -->
+    <!-- Hero Natural-Language Creator Bar with 5 Unified Scaffold Templates -->
     <section class="df-glass-panel rounded-2xl p-5 space-y-3">
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-xs text-[var(--text-muted)] mr-1">{{ t('creatorKindLabel') }}:</span>
         <button
-          v-for="opt in (['manuscript', 'adventure', 'rule', 'gameplay', 'toolkit'] as const)"
+          v-for="opt in CREATOR_SCAFFOLD_KINDS"
           :key="opt"
           type="button"
           class="h-7 px-3 rounded-lg border text-xs transition-colors cursor-pointer"
@@ -204,10 +207,7 @@ onMounted(load)
         <div class="space-y-1">
           <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('creatorKindLabel') }}</label>
           <DfSelect v-model="kind" size="sm">
-            <option value="content_pack">{{ t('creatorKindPack') }}</option>
-            <option value="ruleset">{{ t('creatorKindRuleset') }}</option>
-            <option value="adventure">{{ t('creatorKindAdventure') }}</option>
-            <option value="tool">{{ t('creatorKindTool') }}</option>
+            <option v-for="opt in CREATOR_SCAFFOLD_KINDS" :key="opt" :value="opt">{{ kindLabel(opt) }}</option>
           </DfSelect>
         </div>
         <div class="space-y-1">
@@ -220,6 +220,7 @@ onMounted(load)
         <DfButton variant="primary" :loading="saving" :disabled="!title.trim()" @click="createProject">{{ t('create') }}</DfButton>
       </template>
     </DfModal>
+    <CreatorPackageExportDialog :open="exportOpen" @close="exportOpen = false" />
     <ContentTextReviewModal v-model:open="reviewOpen" @committed="load" />
   </DfPageShell>
 </template>

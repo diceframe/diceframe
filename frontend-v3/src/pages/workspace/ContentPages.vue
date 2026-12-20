@@ -17,7 +17,7 @@ import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
 import { useToastStore } from '@/stores/useToastStore'
 
-const props = defineProps<{ mode: 'library' | 'worlds' | 'rules' | 'adventures' | 'modules' }>()
+const props = defineProps<{ mode: 'library' | 'worlds' | 'rules' | 'adventures' }>()
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const { resolveCoverUrl } = useThemeState()
@@ -62,9 +62,6 @@ const advDraft = ref<{ id?: string; title: string; description: string; opening_
 const advAiPrompt = ref('')
 const advAiBusy = ref(false)
 const advImportInput = ref<HTMLInputElement | null>(null)
-
-// Modules Import
-const modImportInput = ref<HTMLInputElement | null>(null)
 
 // Visual Rule Template Editor with JSON Sync
 const ruleModalOpen = ref(false)
@@ -143,7 +140,7 @@ async function load() {
     const needWorlds = m === 'library' || m === 'worlds'
     const needRules = m === 'rules'
     const needAdv = m === 'library' || m === 'adventures'
-    const needMod = m === 'library' || m === 'modules'
+    const needMod = m === 'library'
     const needLb = m === 'library'
     const [wTpl, wCustom, r, g, a, mod, lb] = await Promise.allSettled([
       needWorlds ? catalogApi.worlds() : Promise.resolve(null),
@@ -328,16 +325,14 @@ async function handleImportAdventure(e: Event) {
   } catch (err) { toast.error(errorMessage(err)) } finally { ;(e.target as HTMLInputElement).value = '' }
 }
 
-async function handleImportModule(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    await catalogApi.importModule(form)
-    toast.success(t('importSuccess'))
-    await load()
-  } catch (err) { toast.error(errorMessage(err)) } finally { ;(e.target as HTMLInputElement).value = '' }
+function launchWithAdventure(adv: Record<string, unknown>) {
+  const id = String(adv.id || adv.adventure_id || '')
+  void router.push(id ? { path: '/create', query: { adventure_id: id } } : { path: '/create' })
+}
+
+function launchWithWorld(w: WorldSummary) {
+  const id = String(w.id || w.world_id || '')
+  void router.push(id ? { path: '/create', query: { world_id: id } } : { path: '/create' })
 }
 
 function formatRuleAttrs(raw: unknown): string {
@@ -435,11 +430,10 @@ onMounted(load)
 
 <template>
   <DfPageShell
-    :eyebrow="props.mode === 'worlds' ? 'WORLD CHRONICLE' : props.mode === 'rules' ? 'RULESETS' : props.mode === 'adventures' ? 'ADVENTURES' : props.mode === 'modules' ? 'CONTENT PACKS' : 'SANCTUARY LIBRARY'"
-    :title="props.mode === 'worlds' ? t('worldsTitle') : props.mode === 'rules' ? t('navRules') : props.mode === 'adventures' ? t('adventuresLibrary') : props.mode === 'modules' ? t('modulesLibrary') : t('contentLibrary')"
+    :eyebrow="props.mode === 'worlds' ? 'WORLD CHRONICLE' : props.mode === 'rules' ? 'RULESETS' : props.mode === 'adventures' ? 'ADVENTURES' : 'SANCTUARY LIBRARY'"
+    :title="props.mode === 'worlds' ? t('worldsTitle') : props.mode === 'rules' ? t('navRules') : props.mode === 'adventures' ? t('adventuresLibrary') : t('contentLibrary')"
   >
     <input ref="advImportInput" type="file" accept=".json,.zip,application/json,application/zip" class="hidden" @change="handleImportAdventure" />
-    <input ref="modImportInput" type="file" accept=".zip,.json,application/zip,application/json" class="hidden" @change="handleImportModule" />
 
     <template #actions>
       <template v-if="props.mode === 'worlds'">
@@ -449,9 +443,6 @@ onMounted(load)
         <DfButton size="sm" variant="outline" @click="advScriptImportOpen = true"><BookOpen class="h-4 w-4" /><span>{{ t('advScriptImportTitle') }}</span></DfButton>
         <DfButton size="sm" variant="outline" @click="advImportInput?.click()"><Upload class="h-4 w-4" /><span>{{ t('importAdventure') }}</span></DfButton>
         <DfButton size="sm" variant="primary" @click="openAdvModal()"><Plus class="h-4 w-4" /><span>{{ t('createAdventure') }}</span></DfButton>
-      </template>
-      <template v-else-if="props.mode === 'modules'">
-        <DfButton size="sm" variant="primary" @click="modImportInput?.click()"><Upload class="h-4 w-4" /><span>{{ t('import') }}</span></DfButton>
       </template>
       <template v-else-if="props.mode === 'rules'">
         <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>
@@ -503,7 +494,7 @@ onMounted(load)
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <article v-for="adv in filteredAdventures.slice(0, 6)" :key="String(adv.id || adv.adventure_id)" class="df-glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3">
             <div><strong class="block text-sm font-bold">{{ adv.title || adv.name || adv.id }}</strong><p class="text-xs text-[var(--text-muted)] line-clamp-2 mt-1">{{ adv.description || adv.summary }}</p></div>
-            <DfButton size="xs" variant="primary" @click="router.push('/create')"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+            <DfButton size="xs" variant="primary" @click="launchWithAdventure(adv)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
           </article>
         </div>
       </section>
@@ -518,7 +509,7 @@ onMounted(load)
             </div>
             <div class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
               <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-[11.5px] font-medium text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
-              <DfButton size="xs" variant="accent-soft" @click="router.push('/create')"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+              <DfButton size="xs" variant="accent-soft" @click="launchWithWorld(w)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
             </div>
           </article>
         </div>
@@ -552,7 +543,10 @@ onMounted(load)
             <DfButton size="xs" variant="ghost" @click="cloneWorld(String(w.id || w.world_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
             <DfButton size="xs" variant="ghost" @click="deleteWorld(String(w.id || w.world_id), String(w.name || w.id))"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
           </div>
-          <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-xs font-semibold text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
+          <div class="flex items-center gap-2">
+            <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-xs font-semibold text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
+            <DfButton size="xs" variant="accent-soft" @click="launchWithWorld(w)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+          </div>
         </div>
       </article>
     </div>
@@ -575,18 +569,6 @@ onMounted(load)
           </div>
         </div>
       </article>
-    </div>
-
-    <!-- CONTENT MODULES DIRECTORY -->
-    <div v-else-if="props.mode === 'modules'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      <div v-if="!loading && !filteredModules.length" class="col-span-full df-glass-panel rounded-2xl py-16 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</div>
-      <RouterLink v-for="mod in filteredModules" :key="String(mod.id || mod.module_id)" :to="{ name: 'module-detail', params: { moduleId: String(mod.id || mod.module_id) } }" class="df-glass-panel rounded-2xl p-5 space-y-2.5 hover:border-[var(--accent-border)] transition-colors block">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="df-display text-base font-bold text-[var(--text-primary)] truncate">{{ mod.name || mod.title || mod.id }}</h3>
-          <span v-if="mod.version" class="text-[11px] font-mono text-[var(--accent-strong)]">v{{ mod.version }}</span>
-        </div>
-        <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ mod.description || t('noDescription') }}</p>
-      </RouterLink>
     </div>
 
     <!-- RULES & GAMEPLAY MODES DIRECTORY -->
