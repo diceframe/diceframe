@@ -2540,41 +2540,22 @@ class WebAPI:
     # ---- 角色管理 ----
 
     def list_characters(self, game_key: str, *, viewer_is_gm: bool) -> dict[str, Any]:
-        return characters.list_characters(
-            self._character_dependencies, game_key, viewer_is_gm=viewer_is_gm,
-        )
+        return characters.list_characters(self._character_dependencies, game_key, viewer_is_gm=viewer_is_gm)
 
     def character_schema(self, rule_id: str, language: str = "") -> dict[str, Any]:
-        return characters.character_schema(
-            self._character_dependencies, rule_id, language,
-        )
+        return characters.character_schema(self._character_dependencies, rule_id, language)
 
     def get_character(self, game_key: str, user_id: str) -> dict[str, Any] | None:
-        return characters.get_character(
-            self._character_dependencies, game_key, user_id,
-        )
+        return characters.get_character(self._character_dependencies, game_key, user_id)
 
-    async def update_character(
-        self, game_key: str, user_id: str, updates: dict, *, gm_authority: bool = False,
-    ) -> dict[str, Any]:
-        return await characters.update_character(
-            self._character_dependencies, game_key, user_id, updates,
-            gm_authority=gm_authority,
-        )
+    async def update_character(self, game_key: str, user_id: str, updates: dict, *, gm_authority: bool = False) -> dict[str, Any]:
+        return await characters.update_character(self._character_dependencies, game_key, user_id, updates, gm_authority=gm_authority)
 
-    async def update_ruleset_character_profile(
-        self, game_key: str, user_id: str, patch: dict[str, Any],
-    ) -> dict[str, Any]:
-        return await ruleset_characters.update_live_character_profile(
-            self._ruleset_character_dependencies, game_key, user_id, patch,
-        )
+    async def update_ruleset_character_profile(self, game_key: str, user_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        return await ruleset_characters.update_live_character_profile(self._ruleset_character_dependencies, game_key, user_id, patch)
 
-    async def gm_adjust_ruleset_character(
-        self, game_key: str, user_id: str, patch: dict[str, Any], *, gm_authority: bool,
-    ) -> dict[str, Any]:
-        return await ruleset_characters.gm_adjust_live_character(
-            self._ruleset_character_dependencies, game_key, user_id, patch, gm_authority=gm_authority,
-        )
+    async def gm_adjust_ruleset_character(self, game_key: str, user_id: str, patch: dict[str, Any], *, gm_authority: bool) -> dict[str, Any]:
+        return await ruleset_characters.gm_adjust_live_character(self._ruleset_character_dependencies, game_key, user_id, patch, gm_authority=gm_authority)
 
     async def adopt_ruleset_character_card(
         self, game_key: str, user_id: str, card_id: str, *, gm_authority: bool,

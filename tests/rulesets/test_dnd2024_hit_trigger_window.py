@@ -415,7 +415,7 @@ def test_a_pending_window_offers_decisions_and_no_cast_spell(bundle) -> None:
     assert [row["kind"] for row in _pending(instance)] == ["hit_trigger"]
     intents = engine.available_intents(instance, "gm")
     assert [item["type"] for item in intents] == [
-        "combat.message", "decision.resolve",
+        "combat.message", "decision.resolve", "combat.end",
     ]
     decisions = intents[1]["decisions"]
     assert [row["kind"] for row in decisions] == ["hit_trigger"]
