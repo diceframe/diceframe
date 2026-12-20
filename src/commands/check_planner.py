@@ -48,6 +48,12 @@ from src.engine.intent.locale_messages import locale_message
 from src.engine.language import localized_text
 from src.engine.modules import economy_state, progression_state, ruleset_runtime
 from src.engine.modules.check_modes import apply_grant
+from src.engine.state_mutation_legality import (
+    MAX_MUTATION_QTY,
+    MAX_RESOURCE_DELTA,
+    MAX_STATE_MUTATIONS,
+    MUTATION_KINDS,
+)
 from src.engine.world_events import MAX_ADVANCE_MINUTES
 from src.engine.world_legality import (
     MAX_ROUTE_HOPS,
@@ -861,6 +867,7 @@ async def plan_round_checks(
         include_companions=bool(_companion_roster(instance)),
         include_idea_roll=bool(rule and rule.idea_roll_attribute),
         include_difficulty_levels=bool(rule and rule.percentile_difficulty_levels),
+        include_state_mutations=not economy_only,
         economy_only=economy_only,
     )
     response = await llm_client.call_tools(
@@ -887,6 +894,7 @@ async def plan_round_checks(
     overreach_notes: list[dict[str, str]] = []
     world_requirements: list[dict[str, Any]] = []
     world_time_advance: dict[str, Any] | None = None
+    state_mutations: list[dict[str, Any]] = []
     # economy_actions 与 checks/overreach 独立解析：畸形/缺失只影响报价本身。
     try:
         economy = arguments.get("economy_actions")
@@ -961,6 +969,44 @@ async def plan_round_checks(
             "world_time_advance 解析失败，已忽略 (round=%d)",
             progression_state.round_value(instance), exc_info=True,
         )
+    # state_mutations 与 checks 独立解析：形状与花名册校验在此完成，真实背包/资源上下限由
+    # server 侧 state_mutation_legality 判定。畸形/缺失绝不波及检定规划。
+    try:
+        raw_mutations = arguments.get("state_mutations")
+        if isinstance(raw_mutations, list):
+            for item in raw_mutations[:MAX_STATE_MUTATIONS]:
+                if len(state_mutations) >= MAX_STATE_MUTATIONS:
+                    break
+                if not isinstance(item, dict):
+                    continue
+                uid = _match_player(instance, item.get("player"))
+                kind = str(item.get("kind") or "").strip()
+                if not uid or kind not in MUTATION_KINDS:
+                    continue
+                entry: dict[str, Any] = {"player": uid, "kind": kind}
+                note = str(item.get("reason") or "").strip()[:160]
+                if note:
+                    entry["reason"] = note
+                if kind in ("inventory_consume", "inventory_add"):
+                    item_name = str(item.get("item") or "").strip()[:120]
+                    qty = item.get("quantity", 1)
+                    if not item_name or isinstance(qty, bool) or not isinstance(qty, int) or not (1 <= qty <= MAX_MUTATION_QTY):
+                        continue
+                    entry["item"] = item_name
+                    entry["quantity"] = qty
+                else:
+                    resource = str(item.get("resource") or "").strip()[:64]
+                    delta = item.get("delta")
+                    if not resource or isinstance(delta, bool) or not isinstance(delta, int) or delta == 0 or abs(delta) > MAX_RESOURCE_DELTA:
+                        continue
+                    entry["resource"] = resource
+                    entry["delta"] = delta
+                state_mutations.append(entry)
+    except Exception:
+        logger.warning(
+            "state_mutations parse skipped (round=%d)",
+            progression_state.round_value(instance), exc_info=True,
+        )
     planned = _merge_safety_net_checks(instance, rule, planned)
     planned = _apply_d20_assistance(instance, rule, planned)
     planned = _apply_granted_advantage_modes(instance, rule, planned)
@@ -974,6 +1020,7 @@ async def plan_round_checks(
         overreach_notes = []
         world_requirements = []
         world_time_advance = None
+        state_mutations = []
     economy_offers, economy_intents_unpriced, economy_errors = normalize_economy_actions(
         instance, raw_economy_actions, rule,
     )
@@ -1055,6 +1102,7 @@ async def plan_round_checks(
         "world_requirements": world_requirements,
         # 本轮经过的逻辑时间（模型提议，server 推进并结算到期事件）。
         "world_time_advance": world_time_advance,
+        "state_mutations": state_mutations,
         # 由调用方在过时检查通过后落库；这里不直接改动经济状态，
         # 否则创建提案推进的 revision 会让本轮规划被误判为过期。
         "economy_offers": economy_offers,

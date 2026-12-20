@@ -378,6 +378,7 @@ async def test_plan_round_checks_uses_single_batched_tool_call() -> None:
         "overreach": [],
         "world_requirements": [],
         "world_time_advance": None,
+        "state_mutations": [],
         "economy_offers": [],
         "unpriced_purchase_intents": [],
     }

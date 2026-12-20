@@ -21,6 +21,7 @@ def fresh() -> dict[str, Any]:
         "last_overreach": [],
         "last_world_legality": [],
         "last_world_events": [],
+        "last_state_mutations": [],
     }
 
 
@@ -29,7 +30,7 @@ def ensure(raw: Any) -> dict[str, Any]:
         return fresh()
     if raw.get("schema_version") != SCHEMA_VERSION:
         return raw
-    for key in ("last_overreach", "last_world_legality", "last_world_events"):
+    for key in ("last_overreach", "last_world_legality", "last_world_events", "last_state_mutations"):
         if not isinstance(raw.get(key), list):
             raw[key] = []
     return raw
@@ -63,6 +64,7 @@ _REPORTS = {
     module_hooks.OVERREACH: "last_overreach",
     module_hooks.WORLD_LEGALITY: "last_world_legality",
     module_hooks.WORLD_EVENTS: "last_world_events",
+    module_hooks.STATE_MUTATIONS: "last_state_mutations",
 }
 
 

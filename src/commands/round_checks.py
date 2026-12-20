@@ -34,6 +34,7 @@ from src.engine.economy import (
 )
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.modules import adventure_runtime_state, checks, progression_state, session_stats
+from src.engine.state_mutation_legality import apply_planned_state_mutations
 from src.engine.world_events import advance_game_time
 from src.engine.world_legality import evaluate_world_requirements
 from src.llm.client import LLMToolCallError
@@ -288,6 +289,13 @@ async def _prepare_round_checks_ai(
         module_hooks.record(
             instance, module_hooks.WORLD_LEGALITY, list(world_result.get("notes") or []),
         )
+        mutation_receipts = apply_planned_state_mutations(
+            instance,
+            metadata.get("state_mutations") or [],
+            economy_offers=metadata.get("economy_offers") or [],
+            unpriced_intents=metadata.get("unpriced_purchase_intents") or [],
+        )
+        module_hooks.record(instance, module_hooks.STATE_MUTATIONS, mutation_receipts)
         # 逻辑世界时间：模型只报告本轮经过的时间，server 推进时钟并确定性
         # 结算到期事件（无后台 tick、无独立 scheduler）。
         time_advance = metadata.get("world_time_advance")
