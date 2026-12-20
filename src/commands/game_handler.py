@@ -389,6 +389,7 @@ class GameHandler:
     async def fill_ai_player_actions(
         self, instance: GameInstance, *,
         requires_structured_intent: StructuredIntentRequirement = False,
+        structured_exploration: Any = None,
     ) -> list[dict]:
         """让 AI 托管席位在真人交齐后，走同一行动管线声明本轮行动。"""
         return await fill_ai_player_actions(
@@ -397,6 +398,7 @@ class GameHandler:
             prompt_composer=self._prompt,
             requires_structured_intent=requires_structured_intent,
             seat_runtime=getattr(self, "ai_seat_runtime", None),
+            structured_exploration=structured_exploration,
         )
 
     async def _process_round_impl(self, instance: GameInstance, *, on_delta=None, on_reset=None) -> tuple[str, dict | None]:

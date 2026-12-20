@@ -6,6 +6,7 @@
     "id": "healers_kit"
   },
   "fields": {
-    "name": "Healer's Kit"
+    "name": "Healer's Kit",
+    "description": "Healer's Kit: basic supplies for stabilizing wounds."
   }
 }

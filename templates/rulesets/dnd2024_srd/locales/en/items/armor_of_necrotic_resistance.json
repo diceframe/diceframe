@@ -6,6 +6,7 @@
     "id": "armor_of_necrotic_resistance"
   },
   "fields": {
-    "name": "Armor of Necrotic Resistance"
+    "name": "Armor of Necrotic Resistance",
+    "description": "Armor of Necrotic Resistance: an armor enchantment whose wearer has Resistance to necrotic damage; requires attunement."
   }
 }

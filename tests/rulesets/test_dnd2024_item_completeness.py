@@ -103,6 +103,7 @@ def test_every_magic_item_declares_a_mechanism_channel(bundle) -> None:
             "worn": bool(item.get("worn")),
             "activation": item.get("activation") is not None,
             "ac_bonus": "ac_bonus" in item,
+            "permanent_effect": item.get("permanent_effect") is not None,
             "reference": item.get("automation_level") == "reference",
         }
         assert any(channels.values()), item["id"]
@@ -243,7 +244,8 @@ def test_every_srd_book_sourced_magic_item_declares_srd_scope(bundle) -> None:
     ]
     # 14 件黄金集 + I0-A 的 32 件 deterministic SRD 魔法物品
     # + IT-9 的 16 个通用附魔层（护甲 +1/+2/+3、抗性护甲 ×10、武器 +1/+2/+3）
-    assert len(scoped) == 62
+    # + IT-10 的 6 本手册/宝典（永久属性修正）
+    assert len(scoped) == 68
     for item in scoped:
         scope = item.get("srd_scope")
         assert isinstance(scope, str) and SRD_SCOPE_RE.fullmatch(scope), item["id"]

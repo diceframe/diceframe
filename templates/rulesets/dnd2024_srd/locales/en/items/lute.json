@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "lute"
+  },
+  "fields": {
+    "name": "Lute",
+    "description": "Lute: a plucked string instrument with a rounded body and neck."
+  }
+}

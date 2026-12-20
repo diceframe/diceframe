@@ -6,6 +6,7 @@
     "id": "armor_of_force_resistance"
   },
   "fields": {
-    "name": "力场抗性护甲"
+    "name": "力场抗性护甲",
+    "description": "力场抗性护甲：为一件护甲附加抗性层，穿戴者获得力场伤害抗性；需同调。"
   }
 }

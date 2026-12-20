@@ -6,6 +6,7 @@
     "id": "periapt_of_proof_against_poison"
   },
   "fields": {
-    "name": "Periapt of Proof against Poison"
+    "name": "Periapt of Proof against Poison",
+    "description": "Periapt of Proof against Poison: grants immunity to poison damage and the Poisoned condition; requires attunement."
   }
 }

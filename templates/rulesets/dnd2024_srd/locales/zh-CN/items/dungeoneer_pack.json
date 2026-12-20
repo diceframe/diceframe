@@ -6,6 +6,7 @@
     "id": "dungeoneer_pack"
   },
   "fields": {
-    "name": "地城套组"
+    "name": "地城套组",
+    "description": "地城套组：为深入地下城探险准备的补给与工具。"
   }
 }

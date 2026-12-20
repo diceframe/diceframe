@@ -34,6 +34,9 @@ Boundaries:
   waiting action so the table cannot remain permanently pending.
 - A seat that already declared an action this round is never filled again: a seat
   the GM only *later* handed to the AI keeps the action its human already made.
+- A seat whose character is unconscious (0 HP, including stable) or dead never
+  calls the model; on a pure-AI narrative table it writes a deterministic
+  placeholder so the ready barrier still advances.
 - A control handover while a call is in flight discards the result: the seat must
   still be ``ai``, in the same run and round, with the same control revision and
   at the same phase, or nothing at all is written.
@@ -41,21 +44,26 @@ Boundaries:
 
 from __future__ import annotations
 
+import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any
 
 from src.engine import progression
 from src.engine.action_gate import (
     AI_SEAT_POLICY, GateRequest, SOURCE_AI_SEAT, StructuredIntentRequirement, evaluate,
 )
+from src.engine.character_utils import is_conscious
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.language import DEFAULT_LANGUAGE, localized_text
 from src.engine.player_control import ai_controlled_players, get_control
 from src.engine.roleplay_profile import format_roleplay_profile_prompt
 from src.engine.modules import room_access
 from src.llm.context_builder import build_player_safe_context
+from src.localization.messages import t
 from src.llm.failure import safe_failure_reason
 from src.llm.parser import sanitize_narration
 from src.llm.seat_policy import SeatRuntime
@@ -73,6 +81,20 @@ DISCARD_MARKER = "AI_ACTION_DISCARDED"
 MAX_AI_ACTION_CHARS = 1000
 DEFAULT_MAX_TOKENS = 768
 DEFAULT_TEMPERATURE = 0.8
+
+
+@dataclass(frozen=True)
+class StructuredExplorationBridge:
+    """Server-validated exploration casts offered to one AI seat.
+
+    ``options(instance, uid)`` returns candidate rows whose ``intent`` payload
+    already passed the ruleset's real validation; ``submit(instance, uid,
+    intent)`` runs the chosen one through the same authoritative intent
+    boundary a human seat uses. The model only picks among validated rows.
+    """
+
+    options: Callable[[GameInstance, str], Awaitable[list[dict[str, Any]]]]
+    submit: Callable[[GameInstance, str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 _ACTION_PROMPT = {
     "zh-CN": (
@@ -275,6 +297,7 @@ async def fill_ai_player_actions(
     temperature: float = DEFAULT_TEMPERATURE,
     requires_structured_intent: StructuredIntentRequirement = False,
     seat_runtime: SeatRuntime | None = None,
+    structured_exploration: StructuredExplorationBridge | None = None,
 ) -> list[dict[str, Any]]:
     """Let every AI-hosted seat declare one action for the current round.
 
@@ -304,6 +327,7 @@ async def fill_ai_player_actions(
                 style_prompt=generation.style_prompt if generation is not None else "",
                 unavailable_reason=generation.reason if generation is not None else "client_unavailable",
                 admission_check=generation.admission_check if generation is not None else None,
+                structured_exploration=structured_exploration,
             )
         finally:
             if generation is not None:
@@ -361,6 +385,7 @@ async def _fill_one(
     style_prompt: str = "",
     unavailable_reason: str = "client_unavailable",
     admission_check: Callable[[], str] | None = None,
+    structured_exploration: StructuredExplorationBridge | None = None,
 ) -> dict[str, Any]:
     if not instance.is_alive(uid):
         # 死亡席位不能行动（add_action 也会拒绝），不必浪费一次模型调用。
@@ -376,6 +401,17 @@ async def _fill_one(
         return _outcome(uid, "duplicate", "already_declared")
     run_id = str(getattr(instance, "run_id", "") or "")
     control = get_control(instance, uid)
+
+    if not is_conscious(instance.get_character_sheet(uid)):
+        # 0 HP / 昏迷（含稳定）的席位不能声明行动：绝不调用模型。纯 AI 桌仍写一条
+        # 确定性占位，免得 ready barrier 被一个无法行动的席位卡住。
+        return await _fallback_or_skip(
+            instance, uid, "unconscious", tokens=0,
+            run_id=run_id, round_number=round_number, control=control,
+            requires_structured_intent=requires_structured_intent,
+            admission_check=admission_check,
+            action_text=_unconscious_action_text(instance),
+        )
 
     if llm_client is None or not hasattr(llm_client, "call"):
         return await _fallback_or_skip(
@@ -400,12 +436,24 @@ async def _fill_one(
         if code:
             return _skip(uid, code)
 
+    options: list[dict[str, Any]] = []
+    if structured_exploration is not None and not _structured_required(requires_structured_intent):
+        try:
+            offered = await structured_exploration.options(instance, uid)
+        except Exception:
+            logger.exception("AI exploration casting options failed: uid=%s", uid)
+            offered = []
+        for row in list(offered or [])[:24]:
+            if isinstance(row, dict) and isinstance(row.get("intent"), dict):
+                options.append({**row, "choice_id": f"e{len(options)}"})
     system_prompt = build_ai_player_prompt(instance, uid)
     if style_prompt:
         system_prompt += (
             "\n\nExpression preference (subordinate to the character sheet, knowledge boundaries "
             "and all constraints above; never changes rules or permissions): " + style_prompt
         )
+    if options:
+        system_prompt += "\n\n" + _exploration_options_prompt(instance, options)
     request = build_ai_player_request(instance, uid)
     tokens = 0
     try:
@@ -427,6 +475,16 @@ async def _fill_one(
         )
     tokens = int(getattr(response, "total_tokens", 0) or 0)
     instance.record_llm_usage(tokens, calls=1)
+
+    if options and structured_exploration is not None:
+        choice = _structured_choice(response, options)
+        if choice is not None:
+            return await _commit_exploration_choice(
+                instance, uid, choice, bridge=structured_exploration, tokens=tokens,
+                run_id=run_id, round_number=round_number, control=control,
+                requires_structured_intent=requires_structured_intent,
+                admission_check=admission_check,
+            )
 
     text = _action_text(response)
     if not text:
@@ -480,13 +538,15 @@ async def _fallback_or_skip(
     control: dict[str, Any],
     requires_structured_intent: StructuredIntentRequirement,
     admission_check: Callable[[], str] | None = None,
+    action_text: str | None = None,
 ) -> dict[str, Any]:
-    """Keep a pure-AI narrative table moving after a provider failure.
+    """Keep a pure-AI narrative table moving when a seat cannot speak for itself.
 
-    A structured ruleset has its own deterministic action/fallback path, so a
-    failed free-text generation must never manufacture text for it.  Ordinary
-    narrative rounds have no mechanical result to fabricate; the safe fallback
-    is a real, explicit wait declaration through the same atomic AI seam.
+    A structured ruleset has its own deterministic action/fallback path, so free
+    text must never be manufactured for it.  Ordinary narrative rounds have no
+    mechanical result to fabricate; the safe fallback is a real, explicit wait
+    declaration through the same atomic AI seam.  ``action_text`` overrides the
+    wait declaration for a seat that cannot act at all (an unconscious character).
     """
 
     if admission_check is not None and admission_check():
@@ -510,7 +570,7 @@ async def _fallback_or_skip(
     }
     outcome = await instance.commit_ai_player_action(
         uid,
-        _fallback_action_text(instance),
+        action_text or _fallback_action_text(instance),
         source=AI_ACTION_SOURCE,
         expected_run_id=run_id,
         expected_round_number=round_number,
@@ -554,6 +614,116 @@ async def _build_player_context(
     return await build_player_safe_context(
         instance, system_prompt, [], request, uid, provider_name=provider_name,
     )
+
+
+def _structured_required(requirement: StructuredIntentRequirement) -> bool:
+    if callable(requirement):
+        try:
+            return bool(requirement())
+        except Exception:
+            return True
+    return bool(requirement)
+
+
+def _exploration_options_prompt(
+    instance: GameInstance, options: list[dict[str, Any]],
+) -> str:
+    language = getattr(instance, "language", DEFAULT_LANGUAGE)
+    lines = [
+        t("commands.ai_player.exploration_choices_heading", language),
+        t("commands.ai_player.exploration_choices_rules", language),
+    ]
+    for row in options:
+        lines.append("- " + json.dumps({
+            "choice_id": row["choice_id"],
+            "spell": row.get("spell_name", ""),
+            "slot_level": row.get("slot_level", 0),
+            "target": row.get("target_name", ""),
+        }, ensure_ascii=False))
+    return "\n".join(lines)
+
+
+def _structured_choice(
+    response: Any, options: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    raw = str(getattr(response, "content", None) or getattr(response, "narration", None) or "").strip()
+    if not (0 < len(raw) <= 256):
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or set(value) != {"choice_id"}:
+        return None
+    return next((row for row in options if row.get("choice_id") == value["choice_id"]), None)
+
+
+async def _commit_exploration_choice(
+    instance: GameInstance,
+    uid: str,
+    choice: dict[str, Any],
+    *,
+    bridge: StructuredExplorationBridge,
+    tokens: int,
+    run_id: str,
+    round_number: int,
+    control: dict[str, Any],
+    requires_structured_intent: StructuredIntentRequirement,
+    admission_check: Callable[[], str] | None,
+) -> dict[str, Any]:
+    if admission_check is not None and admission_check():
+        return _outcome(uid, "discarded", "ai_config_changed", tokens=tokens)
+    if instance.ai_player_action_stale_reason(
+        uid, expected_run_id=run_id, expected_round_number=round_number,
+        expected_control_revision=int(control["revision"]),
+    ):
+        return _outcome(uid, "discarded", "stale_before_intent", tokens=tokens)
+    try:
+        submitted = await bridge.submit(instance, uid, deepcopy(dict(choice["intent"])))
+    except Exception:
+        logger.exception("AI exploration cast submission failed: uid=%s", uid)
+        submitted = None
+    if not isinstance(submitted, dict) or not submitted.get("ok"):
+        reason = "intent_rejected"
+        if isinstance(submitted, dict):
+            reason = str(submitted.get("code") or submitted.get("error_code") or reason)
+        logger.warning("%s uid=%s reason=%s", SKIP_MARKER, uid, reason)
+        return await _fallback_or_skip(
+            instance, uid, reason, tokens=tokens, run_id=run_id,
+            round_number=round_number, control=control,
+            requires_structured_intent=requires_structured_intent,
+            admission_check=admission_check,
+        )
+    metadata = {
+        "source": AI_ACTION_SOURCE,
+        "control_revision": int(control["revision"]),
+        "generated_for_round": round_number,
+        "resolved_intent_type": str(choice["intent"].get("type") or ""),
+    }
+    language = getattr(instance, "language", DEFAULT_LANGUAGE)
+    text = t(
+        "commands.ai_player.exploration_cast_action", language,
+        spell=str(choice.get("spell_name") or ""),
+        target=str(choice.get("target_name") or ""),
+    )
+    outcome = await instance.commit_ai_player_action(
+        uid, text, source=AI_ACTION_SOURCE,
+        expected_run_id=run_id, expected_round_number=round_number,
+        expected_control_revision=int(control["revision"]),
+        action_metadata=metadata,
+        requires_structured_intent=requires_structured_intent,
+        admission_check=admission_check,
+    )
+    if not outcome:
+        return _outcome(uid, "added", "", tokens=tokens)
+    if outcome == "duplicate":
+        return _outcome(uid, "duplicate", "already_declared", tokens=tokens)
+    if outcome == "action_rejected":
+        return _skip(uid, "action_rejected", tokens=tokens)
+    logger.warning(
+        "%s uid=%s round=%s reason=%s", DISCARD_MARKER, uid, round_number, outcome,
+    )
+    return _outcome(uid, "discarded", outcome, tokens=tokens)
 
 
 def _existing_ai_action(
@@ -618,6 +788,10 @@ def _fallback_action_text(instance: GameInstance) -> str:
     })
 
 
+def _unconscious_action_text(instance: GameInstance) -> str:
+    return t("commands.ai_player.unconscious_action", instance.language)
+
+
 def _outcome(uid: str, status: str, reason: str, *, tokens: int = 0) -> dict[str, Any]:
     return {"uid": uid, "status": status, "reason": reason, "tokens": tokens}
 
@@ -629,6 +803,7 @@ __all__ = [
     "DISCARD_MARKER",
     "MAX_AI_ACTION_CHARS",
     "SKIP_MARKER",
+    "StructuredExplorationBridge",
     "build_ai_player_prompt",
     "build_ai_player_request",
     "character_name",

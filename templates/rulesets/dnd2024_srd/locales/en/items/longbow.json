@@ -6,6 +6,7 @@
     "id": "longbow"
   },
   "fields": {
-    "name": "Longbow"
+    "name": "Longbow",
+    "description": "Longbow: a martial ranged weapon with a range of 150/600 feet, dealing 1d8 piercing damage; Two-Handed and Heavy, using arrows."
   }
 }

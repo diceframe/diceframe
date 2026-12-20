@@ -6,6 +6,7 @@
     "id": "lance"
   },
   "fields": {
-    "name": "Lance"
+    "name": "Lance",
+    "description": "Lance: a martial melee weapon dealing 1d10 piercing damage; it needs two hands on foot but one when mounted, Heavy with a 10-foot reach."
   }
 }

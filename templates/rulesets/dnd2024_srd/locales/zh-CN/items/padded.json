@@ -6,6 +6,7 @@
     "id": "padded"
   },
   "fields": {
-    "name": "布甲"
+    "name": "布甲",
+    "description": "布甲：轻型护甲，AC 11 + 敏捷调整值；隐匿检定具有劣势。"
   }
 }

@@ -6,6 +6,7 @@
     "id": "chain_mail"
   },
   "fields": {
-    "name": "链甲"
+    "name": "链甲",
+    "description": "链甲：重型护甲，AC 16，不叠加敏捷调整值；需力量 13，隐匿检定具有劣势。"
   }
 }

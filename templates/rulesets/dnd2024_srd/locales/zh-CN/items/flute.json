@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "flute"
+  },
+  "fields": {
+    "name": "长笛",
+    "description": "长笛：靠吹气振动发声的管乐器。"
+  }
+}

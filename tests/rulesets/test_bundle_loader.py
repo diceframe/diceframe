@@ -257,7 +257,9 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # 余下九种、十种抗性戒指余下九种、+2/+3 盾牌）
         # + IT-9 的 16 个通用附魔层条目（护甲 +1/+2/+3、武器 +1/+2/+3、
         # 十种抗性护甲——只声明附魔层，实例以 base_item_ref 指向基础物品）
-        "item": 177,
+        # + IT-10 的 6 本手册/宝典（强身/健身/迅捷行动手册、明晰思维/统御
+        # 影响力/洞察宝典，永久属性 +2 上限 30，研读 48 小时）
+        "item": 183,
         "tool": 32,
         "quick_character_preset": 6,
     }

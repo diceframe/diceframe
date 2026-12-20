@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "carpenters_tools"
+  },
+  "fields": {
+    "name": "Carpenter's Tools",
+    "description": "Carpenter's Tools: saws and chisels for shaping wood."
+  }
+}

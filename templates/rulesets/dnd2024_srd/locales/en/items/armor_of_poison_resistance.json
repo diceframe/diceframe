@@ -6,6 +6,7 @@
     "id": "armor_of_poison_resistance"
   },
   "fields": {
-    "name": "Armor of Poison Resistance"
+    "name": "Armor of Poison Resistance",
+    "description": "Armor of Poison Resistance: an armor enchantment whose wearer has Resistance to poison damage; requires attunement."
   }
 }

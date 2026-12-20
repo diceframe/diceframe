@@ -6,6 +6,7 @@
     "id": "belt_of_giant_strength_fire"
   },
   "fields": {
-    "name": "巨人力量腰带（火巨人）"
+    "name": "巨人力量腰带（火巨人）",
+    "description": "巨人力量腰带（火巨人）：佩戴时力量值变为 25（若原本已不低于 25 则无效）；需同调。"
   }
 }

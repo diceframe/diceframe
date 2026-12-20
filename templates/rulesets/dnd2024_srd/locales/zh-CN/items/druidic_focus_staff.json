@@ -6,6 +6,7 @@
     "id": "druidic_focus_staff"
   },
   "fields": {
-    "name": "德鲁伊法器（木杖）"
+    "name": "德鲁伊法器（木杖）",
+    "description": "德鲁伊法器（木杖）：德鲁伊持用的法器，可用于满足法术的材料成分需求。"
   }
 }

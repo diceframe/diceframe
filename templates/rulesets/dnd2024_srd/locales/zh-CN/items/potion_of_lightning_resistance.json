@@ -6,6 +6,7 @@
     "id": "potion_of_lightning_resistance"
   },
   "fields": {
-    "name": "闪电抗性药水"
+    "name": "闪电抗性药水",
+    "description": "闪电抗性药水：以附赠动作饮用，获得闪电伤害抗性，持续 1 小时。"
   }
 }

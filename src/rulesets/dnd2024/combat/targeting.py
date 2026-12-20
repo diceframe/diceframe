@@ -16,6 +16,7 @@ This is deliberately not an optimizer; the task book records why (§8.6).
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Any, Iterator, Mapping, Sequence
@@ -23,6 +24,8 @@ from typing import Any, Iterator, Mapping, Sequence
 from . import apex, spatial
 from .apex import AIM_DIRECTIONS
 from .area_settlement import anchored_on_target, spares_caster
+
+_targeting_logger = logging.getLogger("trpg")
 
 
 @dataclass(frozen=True)
@@ -380,6 +383,58 @@ def _snap_half(value: float) -> float:
     """
 
     return math.floor(value * 2 + 0.5) / 2
+
+
+def safe_area_candidates(
+    combat: Mapping[str, Any],
+    actor_id: str,
+    effect: Mapping[str, Any],
+    hostiles: Sequence[str],
+    allies: Sequence[str],
+) -> list[AreaCandidate]:
+    """Safe area-placement candidates on a grid, swallowing missing-position gaps."""
+
+    area = {
+        "shape": str(effect.get("shape") or "sphere"),
+        "size_ft": int(effect.get("size_ft") or 0),
+        "length_ft": int(effect.get("length_ft") or 0),
+        "width_ft": int(effect.get("width_ft") or 0),
+        "origin_mode": str(effect.get("origin_mode") or "center"),
+        "settlements": effect.get("settlements") or (),
+    }
+    try:
+        candidates = area_candidates(
+            combat, area, hostiles=hostiles, allies=allies, caster_id=actor_id,
+        )
+    except spatial.SpatialError:
+        _targeting_logger.warning("area candidates skipped: no usable grid position", exc_info=True)
+        return []
+    return [candidate for candidate in candidates if candidate.safe]
+
+
+def area_placements_for_effect(
+    combat: Mapping[str, Any],
+    actor_id: str,
+    effect: Mapping[str, Any],
+    all_targets: Sequence[Mapping[str, Any]],
+    caster_side: str,
+) -> list[dict[str, Any]] | None:
+    """Return safe placement options for an area spell, or ``None`` when non-placeable."""
+
+    if (
+        takes_chosen_targets(effect)
+        or not (anchored_on_target(effect) or apex.needs_direction(effect))
+        or not spatial.is_grid(combat)
+    ):
+        return None
+    hostiles, allies = area_sides(all_targets, caster_side, actor_id)
+    if len(hostiles) < 2:
+        return []
+    return [
+        placement_fields(candidate, effect)
+        for candidate in safe_area_candidates(combat, actor_id, effect, hostiles, allies)
+        if candidate.hostile_hits
+    ]
 
 
 def _distance(

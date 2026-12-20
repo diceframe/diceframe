@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "horn"
+  },
+  "fields": {
+    "name": "号角",
+    "description": "号角：以号声传递信号或伴奏的铜管乐器。"
+  }
+}

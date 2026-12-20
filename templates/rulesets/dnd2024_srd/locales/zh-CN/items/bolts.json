@@ -6,6 +6,7 @@
     "id": "bolts"
   },
   "fields": {
-    "name": "弩矢"
+    "name": "弩矢",
+    "description": "弩矢：供弩类远程武器使用的弹药。"
   }
 }

@@ -6,6 +6,7 @@
     "id": "holy_symbol"
   },
   "fields": {
-    "name": "Holy Symbol"
+    "name": "Holy Symbol",
+    "description": "Holy Symbol: a sacred focus that serves as a spell's material component."
   }
 }

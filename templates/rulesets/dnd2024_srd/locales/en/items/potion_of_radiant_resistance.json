@@ -6,6 +6,7 @@
     "id": "potion_of_radiant_resistance"
   },
   "fields": {
-    "name": "Potion of Radiant Resistance"
+    "name": "Potion of Radiant Resistance",
+    "description": "Potion of Radiant Resistance: drink as a Bonus Action to gain Resistance to radiant damage for 1 hour."
   }
 }

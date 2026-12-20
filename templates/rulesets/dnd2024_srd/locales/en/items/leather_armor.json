@@ -6,6 +6,7 @@
     "id": "leather_armor"
   },
   "fields": {
-    "name": "Leather Armor"
+    "name": "Leather Armor",
+    "description": "Leather Armor: light armor with AC 11 plus your Dexterity modifier."
   }
 }

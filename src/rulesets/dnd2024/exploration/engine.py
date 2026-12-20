@@ -15,6 +15,7 @@ from json import dumps
 from typing import Any, Mapping
 
 from src.engine.modules import ruleset_runtime
+from src.engine.player_control import is_ai_controlled
 from src.engine.staged_transaction import fork_domain_state
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
@@ -503,14 +504,17 @@ class Dnd2024ExplorationEngine:
                 "travel is player-only in this phase" if travelling
                 else "exploration casting is player-only in this phase"
             )
-        if travelling and str(intent.get("submitted_by") or "") == str(
-            getattr(instance, "gm_uid", "") or ""
-        ):
+        submitted_by = str(intent.get("submitted_by") or "")
+        gm_uid = str(getattr(instance, "gm_uid", "") or "")
+        if travelling and submitted_by == gm_uid:
             # GM 替某个座位走是批准，不是越权：GM 本来就决定谁在什么位置。
-            # 玩家仍然只能替自己——这条对施法也一样，所以只放行 travel。
             self._validate_travel(instance, intent)
             return
-        if str(intent.get("submitted_by") or "") != uid:
+        if submitted_by != uid and not (
+            submitted_by == gm_uid and is_ai_controlled(instance, uid)
+        ):
+            # 真人只能替自己；AI 托管席位没有人类玩家，由 GM/server automation
+            # authority 代为提交（与战斗侧同一权威模型）。
             raise ExplorationIntentError(
                 "a player can only travel for their own character" if travelling
                 else "a player can only cast for their own character"

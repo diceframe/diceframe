@@ -6,6 +6,7 @@
     "id": "robe"
   },
   "fields": {
-    "name": "Robe"
+    "name": "Robe",
+    "description": "Robe: a loose garment often worn by scholars and spellcasters."
   }
 }

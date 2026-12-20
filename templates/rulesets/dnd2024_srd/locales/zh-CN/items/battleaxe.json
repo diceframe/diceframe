@@ -6,6 +6,7 @@
     "id": "battleaxe"
   },
   "fields": {
-    "name": "战斧"
+    "name": "战斧",
+    "description": "战斧：军用近战武器，伤害 1d8 挥砍；可双手握持，此时伤害 1d10。"
   }
 }

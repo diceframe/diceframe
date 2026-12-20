@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "leatherworkers_tools"
+  },
+  "fields": {
+    "name": "皮匠工具",
+    "description": "皮匠工具：用于裁剪、缝合与鞣制皮革的器具。"
+  }
+}

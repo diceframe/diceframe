@@ -6,6 +6,7 @@
     "id": "breastplate"
   },
   "fields": {
-    "name": "Breastplate"
+    "name": "Breastplate",
+    "description": "Breastplate: medium armor with AC 14 plus your Dexterity modifier (maximum +2)."
   }
 }

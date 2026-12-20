@@ -40,6 +40,7 @@ from .feat_parameters import (
     two_handed_melee_damage_die_minimum,
     weapon_damage_rerolls_per_turn,
 )
+from .feature_summaries import feature_summary
 from .models import (
     ClassFeatureDefinition,
     ClassFeatureError,
@@ -1400,7 +1401,9 @@ class Dnd2024ClassFeatureResolver:
                 id=definition.id,
                 owner=definition.owner,
                 name=self.catalog.label(definition.id, _humanize(definition.id)),
-                summary=definition.summary,
+                summary=feature_summary(
+                    self.bundle, definition.owner, definition.id, definition.summary,
+                ),
                 source_ref=definition.source_ref,
                 minimum_level=definition.minimum_level,
                 values=values,

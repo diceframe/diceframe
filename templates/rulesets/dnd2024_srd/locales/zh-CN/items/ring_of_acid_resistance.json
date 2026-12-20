@@ -6,6 +6,7 @@
     "id": "ring_of_acid_resistance"
   },
   "fields": {
-    "name": "强酸抗性戒指"
+    "name": "强酸抗性戒指",
+    "description": "强酸抗性戒指：佩戴时获得强酸伤害抗性。"
   }
 }

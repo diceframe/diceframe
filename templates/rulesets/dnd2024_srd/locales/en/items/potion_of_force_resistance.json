@@ -6,6 +6,7 @@
     "id": "potion_of_force_resistance"
   },
   "fields": {
-    "name": "Potion of Force Resistance"
+    "name": "Potion of Force Resistance",
+    "description": "Potion of Force Resistance: drink as a Bonus Action to gain Resistance to force damage for 1 hour."
   }
 }

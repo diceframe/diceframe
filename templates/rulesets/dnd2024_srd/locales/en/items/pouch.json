@@ -6,6 +6,7 @@
     "id": "pouch"
   },
   "fields": {
-    "name": "Pouch"
+    "name": "Pouch",
+    "description": "Pouch: a small belt pouch for coins and trinkets."
   }
 }

@@ -6,6 +6,7 @@
     "id": "thieves_tools"
   },
   "fields": {
-    "name": "Thieves' Tools"
+    "name": "Thieves' Tools",
+    "description": "Thieves' Tools: picks and tools for locks, traps, and sleight of hand."
   }
 }

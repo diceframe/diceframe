@@ -6,6 +6,7 @@
     "id": "boon_of_spell_recall"
   },
   "fields": {
-    "name": "Boon of Spell Recall"
+    "name": "Boon of Spell Recall",
+    "summary": "Increase Intelligence, Wisdom, or Charisma by 1, to a maximum of 30. When you cast a spell with a level 1–4 slot, roll 1d4; if the roll matches the slot's level, the slot is not expended (not automated in this build)."
   }
 }

@@ -6,6 +6,7 @@
     "id": "flail"
   },
   "fields": {
-    "name": "Flail"
+    "name": "Flail",
+    "description": "Flail: a martial melee weapon dealing 1d8 bludgeoning damage."
   }
 }

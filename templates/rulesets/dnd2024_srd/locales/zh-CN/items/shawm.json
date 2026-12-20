@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "shawm"
+  },
+  "fields": {
+    "name": "肖姆管",
+    "description": "肖姆管：带双簧片的木管乐器。"
+  }
+}

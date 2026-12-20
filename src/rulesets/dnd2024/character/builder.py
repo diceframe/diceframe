@@ -13,10 +13,14 @@ from src.rulesets.dnd2024.features import (
     FeatureChoice,
 )
 from src.rulesets.dnd2024.features.feat_models import FeatDefinition, load_feat_definitions
+from src.rulesets.dnd2024.features.feature_summaries import feature_summary
 
 
 from src.rulesets.dnd2024.features import option_pool
 from .derivation import CharacterDerivationMixin, plan_feature_choices
+from .item_descriptions import item_description
+from .permanent_modifiers import permanent_modifier_projection
+from .species_traits import species_trait_rows
 from .primitives import (
     ABILITY_IDS,
     POINT_BUY_COSTS,
@@ -85,6 +89,7 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                         "ref": item_ref,
                         "name": item.get("name", item_id),
                         "quantity": quantity,
+                        "description": item_description(self.bundle, item_ref) or "",
                     })
                 result["items"] = details
                 coins = int(entity.get("coins_gp", 0) or 0)
@@ -179,7 +184,13 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 },
             ],
             "classes": [present(item, "class") for item in self.bundle.list("class")],
-            "species": [present(item, "species") for item in self.bundle.list("species")],
+            "species": [
+                {
+                    **present(item, "species"),
+                    "traits": species_trait_rows(self.bundle, f"species:{item['id']}"),
+                }
+                for item in self.bundle.list("species")
+            ],
             "backgrounds": [present(item, "background") for item in self.bundle.list("background")],
             "skills": [present(item, "skill") for item in self.bundle.list("skill")],
             # 建卡只能选 Standard：SRD p20 把罕见语言留在 DM 手里，秘密语言
@@ -703,7 +714,9 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                     "name": str(
                         features.catalog.labels.get(option_id) or _humanize_id(option_id)
                     ),
-                    "summary": option.summary,
+                    "summary": feature_summary(
+                        self.bundle, option.owner, option.id, option.summary,
+                    ),
                     "source_ref": option.source_ref,
                     "available": True,
                     "unavailable_reasons": [],
@@ -1049,6 +1062,9 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             # ruleset_character.resources.class 为唯一权威，这里只做展示。
             # 投影形状由 feature boundary 定义一次，live equipment reconcile 复用同一份。
             **resolver.projection_fields(character),
+            # 永久修正的来源账本（手册/宝典研读等）；数值仍在 canonical.abilities，
+            # 这里只投影给角色卡展示「这条加成从哪来」。无记录时不发这个键。
+            **permanent_modifier_projection(self.bundle, character),
         }
 
     def _validate_choice_refs(

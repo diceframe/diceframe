@@ -6,6 +6,7 @@
     "id": "musical_instrument"
   },
   "fields": {
-    "name": "乐器"
+    "name": "乐器",
+    "description": "乐器：演奏音乐所用的通用乐器类别。"
   }
 }

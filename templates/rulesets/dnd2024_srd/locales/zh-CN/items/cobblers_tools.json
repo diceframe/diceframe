@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cobblers_tools"
+  },
+  "fields": {
+    "name": "鞋匠工具",
+    "description": "鞋匠工具：用于制作与修补鞋靴的器具。"
+  }
+}

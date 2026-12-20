@@ -1,0 +1,8 @@
+# Platzhalter-Aktionstext für einen bewusstlosen KI-Charakter (src/commands/ai_player.py).
+# Exploration-cast system prompt lines and committed action text (src/commands/ai_player.py).
+"de":
+  unconscious_action: "(Bewusstlos und nicht handlungsfähig.)"
+  exploration_choices_heading: "## Optionale serverseitig geprüfte Zauberwirkung"
+  exploration_choices_rules: |-
+    Wenn diese Figur in dieser Runde einen der unten stehenden Zauber wirkt, gib nur ein JSON-Objekt wie {"choice_id":"e0"} und keinen weiteren Text aus; der Server verbraucht den Zauberplatz und rechnet die Wirkung ab. Andernfalls ignoriere diesen Abschnitt und antworte nur mit dem Aktionstext wie oben beschrieben.
+  exploration_cast_action: "Ich wirke %{spell} auf %{target}."

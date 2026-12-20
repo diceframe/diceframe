@@ -6,6 +6,7 @@
     "id": "entertainer_pack"
   },
   "fields": {
-    "name": "Entertainer's Pack"
+    "name": "Entertainer's Pack",
+    "description": "Entertainer's Pack: props and gear for performing."
   }
 }

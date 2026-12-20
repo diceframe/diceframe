@@ -6,6 +6,7 @@
     "id": "half_plate"
   },
   "fields": {
-    "name": "Half Plate Armor"
+    "name": "Half Plate Armor",
+    "description": "Half Plate Armor: medium armor with AC 15 plus your Dexterity modifier (maximum +2); imposes Disadvantage on Stealth checks."
   }
 }

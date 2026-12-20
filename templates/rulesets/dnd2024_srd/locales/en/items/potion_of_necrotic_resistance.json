@@ -6,6 +6,7 @@
     "id": "potion_of_necrotic_resistance"
   },
   "fields": {
-    "name": "Potion of Necrotic Resistance"
+    "name": "Potion of Necrotic Resistance",
+    "description": "Potion of Necrotic Resistance: drink as a Bonus Action to gain Resistance to necrotic damage for 1 hour."
   }
 }

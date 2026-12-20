@@ -399,3 +399,28 @@ async def test_legacy_round_still_rolls_death_saves(monkeypatch) -> None:
     cs = instance.get_character_sheet("a")
     assert cs["status"] == "downed"
     assert cs["death_saves"] == {"success": 1, "failure": 0}
+
+
+def test_zero_hp_is_unconscious_even_when_display_status_is_stale_active() -> None:
+    cs = {
+        "hp": 0,
+        "max_hp": 10,
+        "status": "active",
+        "ruleset_character": {
+            "resources": {"hp": 0, "max_hp": 10},
+            "conditions": {"unconscious": {"source": "zero_hp"}},
+        },
+    }
+    assert not is_conscious(cs)
+    # 没有 canonical / status 的旧显示副本：hp == 0 同样不能行动。
+    assert not is_conscious({"hp": 0, "max_hp": 10})
+
+
+def test_canonical_hp_overrides_a_stale_display_copy() -> None:
+    cs = {
+        "hp": 0,
+        "max_hp": 10,
+        "status": "active",
+        "ruleset_character": {"resources": {"hp": 5, "max_hp": 10}},
+    }
+    assert is_conscious(cs)

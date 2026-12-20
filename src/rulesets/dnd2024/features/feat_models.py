@@ -174,6 +174,9 @@ class FeatDefinition:
     # 能力/选项的显示名。实体布局写在自己的文件里，catalog 布局写在行内；
     # 投影需要它，而 class feature 的 labels 不在同一张表里。
     labels: Mapping[str, str] = field(default_factory=dict)
+    # 展示用的一句话摘要（locale overlay 注入，或旧实体自带的英文 summary）。
+    # 空串表示没有摘要；它从不参与机制判定，只进选项行的 description。
+    summary: str = ""
     minimum_level: int = 1
     repeatable: bool = False
     parameters: Mapping[str, Any] = field(default_factory=dict)
@@ -275,6 +278,14 @@ def parse_feat(raw: Mapping[str, Any]) -> FeatDefinition:
     except ClassFeatureError as exc:
         raise FeatDefinitionError(str(exc)) from exc
 
+    raw_summary = raw.get("summary")
+    if raw_summary is None:
+        summary = ""
+    elif not isinstance(raw_summary, str):
+        raise FeatDefinitionError(f"{feat_id}.summary must be a string")
+    else:
+        summary = raw_summary.strip()
+
     legacy = {
         str(key): raw[key] for key in sorted(LEGACY_FEAT_FIELDS) if key in raw
     }
@@ -285,6 +296,7 @@ def parse_feat(raw: Mapping[str, Any]) -> FeatDefinition:
         automation_level=automation,
         content_pack=_parse_content_pack(feat_id, raw.get("content_pack")),
         labels=_parse_labels(raw.get("labels")),
+        summary=summary,
         minimum_level=minimum_level,
         repeatable=repeatable,
         parameters=parameters,

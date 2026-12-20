@@ -1035,6 +1035,7 @@ class AdvancementChoicesMixin:
                 "value": f"feat:{feat_id}",
                 "name": self.advancement_feat_labels[feat_id],
                 "source_ref": feat.source_ref,
+                "description": feat.summary,
                 "available": not unavailable_reasons,
                 "unavailable_reasons": unavailable_reasons,
                 # 每个选项自己的档位：选 Grappler 是"1 点、力或敏"，选 ASI 是

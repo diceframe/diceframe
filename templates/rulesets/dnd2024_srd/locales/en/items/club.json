@@ -6,6 +6,7 @@
     "id": "club"
   },
   "fields": {
-    "name": "Club"
+    "name": "Club",
+    "description": "Club: a simple melee weapon dealing 1d4 bludgeoning damage; it has the Light property."
   }
 }

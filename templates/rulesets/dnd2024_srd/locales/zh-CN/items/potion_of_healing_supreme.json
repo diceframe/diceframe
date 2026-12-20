@@ -6,6 +6,7 @@
     "id": "potion_of_healing_supreme"
   },
   "fields": {
-    "name": "治疗药水（特效）"
+    "name": "治疗药水（特效）",
+    "description": "治疗药水（特效）：以附赠动作对一名盟友使用，恢复 10d4+20 生命值；一次性消耗。"
   }
 }

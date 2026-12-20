@@ -7,6 +7,16 @@
   },
   "fields": {
     "name": "Orc",
-    "summary": "Dash as a Bonus Action for Temporary Hit Points and refuse to fall once when reduced to 0 HP."
+    "summary": "Dash as a Bonus Action for Temporary Hit Points and refuse to fall once when reduced to 0 HP.",
+    "labels": {
+      "adrenaline_rush": "Adrenaline Rush",
+      "darkvision_120": "Darkvision",
+      "relentless_endurance": "Relentless Endurance"
+    },
+    "descriptions": {
+      "adrenaline_rush": "You can take the Dash action as a Bonus Action and gain Temporary Hit Points equal to your Proficiency Bonus. Uses equal your Proficiency Bonus, regained on a Short or Long Rest.",
+      "darkvision_120": "You have Darkvision out to 120 feet: within that range, Dim Light counts as Bright Light and Darkness as Dim Light, seen in shades of gray.",
+      "relentless_endurance": "When you drop to 0 Hit Points without dying outright, you can drop to 1 instead. Once used, this trait returns after a Long Rest."
+    }
   }
 }

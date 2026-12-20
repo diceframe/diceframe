@@ -6,6 +6,7 @@
     "id": "arcane_focus_staff"
   },
   "fields": {
-    "name": "Arcane Focus (Staff)"
+    "name": "Arcane Focus (Staff)",
+    "description": "Arcane Focus (Staff): a focus held by arcane casters that serves as a spell's material component."
   }
 }

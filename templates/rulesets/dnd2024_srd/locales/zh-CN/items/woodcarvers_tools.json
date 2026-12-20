@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "woodcarvers_tools"
+  },
+  "fields": {
+    "name": "木雕工具",
+    "description": "木雕工具：用于雕刻与修饰木料的刀具。"
+  }
+}

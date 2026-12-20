@@ -6,6 +6,7 @@
     "id": "ability_score_improvement"
   },
   "fields": {
-    "name": "Ability Score Improvement"
+    "name": "Ability Score Improvement",
+    "summary": "Increase one ability score by 2, or two ability scores by 1 each, to a maximum of 20. This feat is repeatable."
   }
 }

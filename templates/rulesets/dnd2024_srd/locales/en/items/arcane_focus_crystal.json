@@ -6,6 +6,7 @@
     "id": "arcane_focus_crystal"
   },
   "fields": {
-    "name": "Arcane Focus (Crystal)"
+    "name": "Arcane Focus (Crystal)",
+    "description": "Arcane Focus (Crystal): a focus held by arcane casters that serves as a spell's material component."
   }
 }

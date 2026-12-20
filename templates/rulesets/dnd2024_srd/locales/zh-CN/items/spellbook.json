@@ -6,6 +6,7 @@
     "id": "spellbook"
   },
   "fields": {
-    "name": "法术书"
+    "name": "法术书",
+    "description": "法术书：法师用来记录法术的册子。"
   }
 }
