@@ -437,6 +437,30 @@ def test_a_magical_restraint_is_not_auto_escaped(sheet) -> None:
     assert _combat(instance)["economy"]["action"] == 0
 
 
+def test_auto_escape_is_offered_for_a_gm_applied_grapple_without_a_dc(sheet) -> None:
+    """A nonmagical restraint need not carry an escape DC for the spell to free it."""
+
+    engine, instance = _freedom_combat(sheet)
+    _gm_condition(engine, instance, "grappled")
+    assert "escape_dc" not in _conditions(instance)["grappled"]
+
+    action = _escape_action(engine, instance)
+    assert action["condition"] == "grappled"
+    assert action["cost"] == "movement"
+    assert action["movement_cost"] == 5
+    assert action["auto_escape"] == "freedom_of_movement"
+    assert "escape_dc" not in action
+
+    before = _combat(instance)["economy"]["movement"]
+    resolved = engine.resolve_intent(instance, _intent(
+        instance, type="escape", condition="grappled",
+    ), SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    _apply(engine, instance, resolved)
+    assert "grappled" not in _conditions(instance)
+    assert _combat(instance)["economy"]["movement"] == before - 5
+
+
 def test_auto_escape_needs_the_movement_to_pay_it(sheet) -> None:
     engine, instance = _freedom_combat(sheet)
     assert _move(engine, instance, 30)["ok"] is True

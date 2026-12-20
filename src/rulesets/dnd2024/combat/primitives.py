@@ -824,7 +824,10 @@ def condition_escapes(
 
     A declaration without ``escape_dc`` on the instance is *not* listed: an
     attempt whose DC nobody declared cannot be made, and inventing one here
-    would be the engine deciding a number the stat block never printed.
+    would be the engine deciding a number the stat block never printed.  The
+    one exception is an application a carried state lets its holder leave for
+    movement alone (``auto_escape``): that path never rolls against the DC, so
+    the row is listed with ``escape_dc: None``.
     """
 
     found: list[dict[str, Any]] = []
@@ -835,7 +838,9 @@ def condition_escapes(
             continue
         dc = instance.get("escape_dc")
         if isinstance(dc, bool) or not isinstance(dc, int) or dc <= 0:
-            continue
+            if auto_escape_for(registry, conditions, str(condition_id), instance) is None:
+                continue
+            dc = None
         found.append({
             "condition": str(condition_id),
             "cost": declared["cost"],

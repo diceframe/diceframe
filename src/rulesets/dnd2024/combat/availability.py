@@ -712,11 +712,12 @@ class CombatAvailabilityMixin:
                 "type": "escape", "label": "Escape", "actor_id": current,
                 "expected_version": version,
                 "condition": escape["condition"],
-                "escape_dc": escape["escape_dc"],
                 "checks": escape["checks"],
                 "cost": escape["cost"],
                 "available": int(economy.get(escape["cost"], 0) or 0) > 0,
             }
+            if escape["escape_dc"] is not None:
+                action["escape_dc"] = escape["escape_dc"]
             grant = auto_escape_for(
                 self.catalog.conditions, actor["conditions"],
                 escape["condition"], actor["conditions"].get(escape["condition"]),
