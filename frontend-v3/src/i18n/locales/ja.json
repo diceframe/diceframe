@@ -5894,5 +5894,7 @@
   "select": "選択",
   "selected": "選択済み",
   "undo": "元に戻す",
-  "redo": "やり直す"
+  "redo": "やり直す",
+  "combatFogToggle": "戦場の霧・視線マスク切替",
+  "combatReactionEcon": "リアクション"
 }

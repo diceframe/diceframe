@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Crosshair, Maximize2, Minus, Plus } from 'lucide-vue-next'
+import { Crosshair, Eye, EyeOff, Maximize2, Minus, Plus } from 'lucide-vue-next'
 import { useAppLocale } from '@/lib/i18n'
 import BoardCellLayer from './BoardCellLayer.vue'
 import GridBoardTokenLayer from './GridBoardTokenLayer.vue'
+import GridFogLayer from './GridFogLayer.vue'
 import GridTerrainLayer from './GridTerrainLayer.vue'
 import GridTeleportLayer from './GridTeleportLayer.vue'
+import { buildMoveFootprints } from './fogOfWar'
 import { defaultBattlemapForRule } from './battlemapAssets'
 import { useGridBoardCamera, useGridBoardLighting } from './useGridBoardView'
 import {
@@ -25,10 +27,8 @@ import { useTokenPortraitUrls } from './useTokenPortraitUrls'
 import type { RulesetGridBoard } from './types'
 
 const props = defineProps<{
-  gameKey?: string
-  ruleId?: string
-  fullscreen?: boolean
-  board: RulesetGridBoard
+  gameKey?: string; ruleId?: string; fullscreen?: boolean; isGm?: boolean
+  board: RulesetGridBoard & { visible_cells?: Array<string | [number, number]> }
   tokens: BattleToken[]
   floaters?: Floater[]
   movementRemaining: number
@@ -146,6 +146,7 @@ const coordRows = computed(() => {
 })
 
 const walls = computed(() => props.board.walls || [])
+const fogEnabled = ref(Boolean((props.board.walls?.length || 0) > 0 || (props.board.visible_cells?.length || 0) > 0))
 const previewIds = computed(() => new Set(props.previewAffected || []))
 
 function tokenHue(token: BattleToken): number {
@@ -297,7 +298,8 @@ const movePreview = computed(() => {
   const to = tokenBox({ ...currentToken.value, coord: { x: dest.x, y: dest.y } })
   if (Math.hypot(to.cx - from.cx, to.cy - from.cy) < 2) return null
   const dist = movePriceFt(currentToken.value.coord, dest, props.board.cell_size || 5, props.diagonal || {})
-  return { x1: from.cx, y1: from.cy, x2: to.cx, y2: to.cy, mx: (from.cx + to.cx) / 2, my: (from.cy + to.cy) / 2, label: `${dist} ${t('combatFeetUnit')}` }
+  const footprints = buildMoveFootprints({ x: currentToken.value.coord.x, y: currentToken.value.coord.y ?? 0 }, dest).map(c => ({ cx: (c.x + 0.5) * CELL, cy: (c.y + 0.5) * CELL }))
+  return { x1: from.cx, y1: from.cy, x2: to.cx, y2: to.cy, mx: (from.cx + to.cx) / 2, my: (from.cy + to.cy) / 2, footprints, label: `${dist} ${t('combatFeetUnit')}` }
 })
 const targetLine = computed(() => {
   const fromTok = currentToken.value
@@ -398,7 +400,7 @@ const targetLine = computed(() => {
 
         <g v-if="movePreview" pointer-events="none" data-testid="grid-move-preview">
           <line :x1="movePreview.x1" :y1="movePreview.y1" :x2="movePreview.x2" :y2="movePreview.y2" class="grid-move-line" />
-          <circle :cx="movePreview.x2" :cy="movePreview.y2" r="3.5" fill="#f5d896" />
+          <circle v-for="(fp, i) in movePreview.footprints" :key="i" :cx="fp.cx" :cy="fp.cy" :r="i === movePreview.footprints.length - 1 ? 4.5 : 2.6" fill="#f5d896" :opacity="i === movePreview.footprints.length - 1 ? 0.95 : 0.72" />
           <g :transform="`translate(${movePreview.mx}, ${movePreview.my})`">
             <rect x="-22" y="-8.5" width="44" height="17" rx="8.5" class="grid-move-badge-bg" />
             <text text-anchor="middle" dominant-baseline="central" class="grid-move-badge-text">{{ movePreview.label }}</text>
@@ -426,6 +428,7 @@ const targetLine = computed(() => {
           @select-token="emit('selectToken', $event)"
         />
 
+        <GridFogLayer :board="board" :tokens="tokens" :cell-size="CELL" :enabled="fogEnabled" :is-gm="isGm" />
         <GridTeleportLayer
           v-if="teleportCells"
           :cell-size="CELL"
@@ -442,6 +445,7 @@ const targetLine = computed(() => {
         <button type="button" :title="t('combatGridZoomOut')" data-testid="grid-zoom-out" @click="zoomBy(0.8)"><Minus class="h-3.5 w-3.5" /></button>
         <span class="text-[11px] font-mono px-1">{{ zoomPercent }}</span>
         <button type="button" :title="t('combatGridZoomIn')" data-testid="grid-zoom-in" @click="zoomBy(1.25)"><Plus class="h-3.5 w-3.5" /></button>
+        <button type="button" :title="t('combatFogToggle')" :class="fogEnabled ? 'text-amber-300' : 'opacity-65'" data-testid="grid-toggle-fog" @click="fogEnabled = !fogEnabled"><EyeOff v-if="fogEnabled" class="h-3.5 w-3.5" /><Eye v-else class="h-3.5 w-3.5" /></button>
         <button v-if="currentToken" type="button" :title="t('combatGridCenterActive')" data-testid="grid-center-active" @click="centerOnCurrent"><Crosshair class="h-3.5 w-3.5" /></button>
         <button v-if="zoom > 1" type="button" :title="t('combatGridResetView')" data-testid="grid-reset-view" @click="resetCamera"><Maximize2 class="h-3.5 w-3.5" /></button>
       </div>

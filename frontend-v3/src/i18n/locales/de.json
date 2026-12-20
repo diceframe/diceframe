@@ -5894,5 +5894,7 @@
   "select": "Auswählen",
   "selected": "Ausgewählt",
   "undo": "Rückgängig",
-  "redo": "Wiederholen"
+  "redo": "Wiederholen",
+  "combatFogToggle": "Kriegsnebel & Sichtlinie umschalten",
+  "combatReactionEcon": "Reaktion"
 }
