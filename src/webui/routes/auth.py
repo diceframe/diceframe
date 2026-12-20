@@ -57,7 +57,7 @@ async def api_me(request: web.Request) -> web.Response:
 async def api_first_run_status(request: web.Request) -> web.Response:
     service = request.app.get(FIRST_RUN_SETUP_KEY)
     eligible = bool(service and service.is_eligible(request))
-    return web.json_response({"eligible": eligible}, headers={"Cache-Control": "no-store"})
+    return web.json_response({"ok": True, "eligible": eligible}, headers={"Cache-Control": "no-store"})
 
 
 async def api_first_run_setup(request: web.Request) -> web.Response:
