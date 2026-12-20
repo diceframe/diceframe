@@ -62,6 +62,7 @@ const emit = defineEmits<{
   'open-map-page': []
   traveled: []
   'open-edit-char': [player: PlayerSeat]
+  'open-dossier': [player: PlayerSeat]
   'toggle-party-split': []
   'toggle-pause': []
   'advance-round': []
@@ -212,7 +213,7 @@ watch(
           :scene-backdrop-url="sceneBackdropUrl"
           :seat-chip="activePlayer.user_id === activeUserId ? t('dossierYouChip') : undefined"
           @edit="emit('open-edit-char', $event)"
-          @expand="emit('open-characters')"
+          @expand="emit('open-dossier', $event)"
         />
 
         <!-- Accordions: Skills / Quests & Plot / Perceptions / World Map / Items / Pinned Memories -->

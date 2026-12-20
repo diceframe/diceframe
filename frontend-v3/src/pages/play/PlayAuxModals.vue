@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { GameDetail, LogEntry, PlayerSeat } from '@/api/types'
+import CharacterFullDossierModal from './CharacterFullDossierModal.vue'
 import CurrentRoundImageModal from './CurrentRoundImageModal.vue'
 import GameLorebookSelectionModal from './GameLorebookSelectionModal.vue'
 import ManualRollsPanel from './ManualRollsPanel.vue'
@@ -8,9 +10,10 @@ import PlayPreferencesModal from './PlayPreferencesModal.vue'
 import RoomPasswordDialog from './RoomPasswordDialog.vue'
 import StoryPortraitsModal from './StoryPortraitsModal.vue'
 
-defineProps<{
+const props = defineProps<{
   gameKey: string
   game: GameDetail | null
+  ruleAttrs?: Array<Record<string, unknown>>
   log: LogEntry[]
   players: PlayerSeat[]
   activeUserId: string
@@ -31,6 +34,12 @@ const storyboardOpen = defineModel<boolean>('storyboardOpen', { required: true }
 const manualRollsOpen = defineModel<boolean>('manualRollsOpen', { required: true })
 const storyPortraitsOpen = defineModel<boolean>('storyPortraitsOpen', { required: true })
 const editingPlayer = defineModel<PlayerSeat | null>('editingPlayer', { required: true })
+const dossierPlayer = defineModel<PlayerSeat | null>('dossierPlayer', { required: true })
+const liveDossierPlayer = computed(() => {
+  const cur = dossierPlayer.value
+  if (!cur) return null
+  return props.players.find(p => p.user_id === cur.user_id) || cur
+})
 </script>
 
 <template>
@@ -86,6 +95,19 @@ const editingPlayer = defineModel<PlayerSeat | null>('editingPlayer', { required
     :player="editingPlayer"
     :is-gm="isGm"
     @close="editingPlayer = null"
+    @refresh="emit('refresh')"
+  />
+
+  <CharacterFullDossierModal
+    :open="Boolean(liveDossierPlayer)"
+    :game-key="gameKey"
+    :game="game"
+    :player="liveDossierPlayer"
+    :rule-attrs="ruleAttrs"
+    :active-user-id="activeUserId"
+    :is-gm="isGm"
+    @close="dossierPlayer = null"
+    @edit="(p) => { dossierPlayer = null; editingPlayer = p }"
     @refresh="emit('refresh')"
   />
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Coins, Footprints, Heart, Maximize2, Pencil, Shield, Star, Zap } from 'lucide-vue-next'
+import { BookOpen, Coins, Footprints, Heart, Maximize2, Pencil, Shield, Star, Zap } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
@@ -301,6 +301,16 @@ const FACT_ICONS = {
           </div>
         </div>
       </template>
+
+      <button
+        type="button"
+        class="mt-1 w-full h-8 rounded-lg border border-[var(--accent-border)]/65 bg-[var(--accent-soft)]/35 hover:bg-[var(--accent-soft)]/60 text-[11.5px] font-semibold text-[var(--accent-strong)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+        data-testid="dossier-open-full-btn"
+        @click="emit('expand', player)"
+      >
+        <BookOpen class="h-3.5 w-3.5 shrink-0" />
+        <span>{{ t('dossierOpenFullSheet') }}</span>
+      </button>
     </div>
   </article>
 </template>
