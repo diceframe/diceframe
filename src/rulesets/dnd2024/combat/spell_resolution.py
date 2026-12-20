@@ -55,6 +55,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from . import invocation_effects
 from . import spell_overchannel
 from .teleport import cast_teleport_events
+from .polymorph import form_cast_events
 from .area_settlement import cast_area_events, move_entry_events, zone_created_event
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
@@ -1109,6 +1110,8 @@ class CombatSpellResolutionMixin:
                     forced = "success"
                 elif heightened and str(heightened) == target_id:
                     forced = "disadvantage"
+                elif shape.form_target and target.get("side") == actor.get("side"):
+                    forced = "failure"  # 同阵营按“自愿”近似（S4）
                 check_event = self._saving_throw_check(
                     instance, combat, target, target_id, save_ability,
                     spell_dc, actor_id, events, rng,
@@ -1217,6 +1220,7 @@ class CombatSpellResolutionMixin:
                             events.extend(self._enemy_zero_hp_feature_events(
                                 instance, combat, actor_id, target, total_dealt,
                             ))
+                events.extend(form_cast_events(self, instance, combat, actor_id, target_id, intent, effect, spell, slot_level, metamagic_plan) if shape.form_target and not succeeded else [])
             elif mode == "automatic_damage":
                 damage_node = damage_node_for(
                     damage_item(effect_items, spell_ref),

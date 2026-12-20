@@ -64,12 +64,13 @@ WILD_SHAPE_POLICY: dict[str, str] = {
     "attacks": "replace",
 }
 
-#: Polymorph (SRD 5.2.1 p153): 游戏统计**全部**换成形态的，只保留性格与阵营，
-#: 且不能施法、不能说话。所以除类型外一律 replace。
+#: Polymorph (SRD 5.2.1 p153): 游戏统计换成形态的，但原文保留阵营、性格、
+#: **生物类型、当前 HP 与 HP 骰**（形态另给等于形态 HP 的临时 HP）；且不能施法、
+#: 不能说话。HP / HP 骰 / 生物类型因此是 keep，其余 replace。
 POLYMORPH_POLICY: dict[str, str] = {
-    "hp": "replace",
-    "hit_dice": "replace",
-    "creature_type": "replace",
+    "hp": "keep",
+    "hit_dice": "keep",
+    "creature_type": "keep",
     "languages": "replace",
     "abilities.str": "replace",
     "abilities.dex": "replace",

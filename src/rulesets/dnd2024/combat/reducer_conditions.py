@@ -71,9 +71,14 @@ def _reduce_form_change(
     # 跨遭遇、跨存档。写进 combat 会在下一场战斗里凭空变回原形。
     event_type = str(event["type"])
     kind, raw_id = _actor_kind(str(event["actor_id"]))
-    if kind != "player" or raw_id not in snapshot["characters"]:
+    if kind == "player":
+        if raw_id not in snapshot["characters"]:
+            raise EventBatchError("only an existing player can change shape")
+    elif kind != "companion":
         raise EventBatchError("only an existing player can change shape")
-    character = snapshot["characters"][raw_id]
+    # 形态落在 party 角色（player 与 companion）的 canonical 上：Polymorph 可
+    # 以对伙伴施放，不能因为容器只认玩家就把它写成"没人变形"。
+    character = canonical_actor_character(snapshot, kind, raw_id)
     forms = character.get("forms")
     if not isinstance(forms, dict):
         forms = {}
@@ -246,6 +251,29 @@ def _reduce_concentration_ended(
             "concentration"
         ] = None
     ctx.remove_concentration_conditions(snapshot, combat, owner)
+    # 专注结束即回原形：形态的来源（`source_actor_id`）记在 active 上，所以
+    # 回滚也在这里按来源扫一遍，而不是靠事件流再补一条（旧存档 / 多来源同批
+    # 结束都能覆盖）。只清 active，保留 known 等角色级选择。
+    party_characters = list((snapshot.get("characters") or {}).values())
+    companions = (
+        ((snapshot.get("ruleset_state") or {}).get("party") or {}).get("companions") or {}
+    )
+    party_characters.extend(
+        companion.get("ruleset_character")
+        for companion in companions.values()
+        if isinstance(companion, dict)
+        and isinstance(companion.get("ruleset_character"), dict)
+    )
+    for character in party_characters:
+        forms = character.get("forms")
+        active = forms.get("active") if isinstance(forms, dict) else None
+        if not isinstance(active, dict):
+            continue
+        if str(active.get("source_actor_id") or "") != owner:
+            continue
+        forms.pop("active", None)
+        if not forms:
+            character.pop("forms", None)
 
 
 CONDITION_HANDLERS: dict[str, EventHandler] = {

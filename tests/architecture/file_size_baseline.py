@@ -35,10 +35,6 @@ SIZE_BASELINE: dict[str, int] = {
     # it as 1676 would have bought a fresh 100.)
     "src/rulesets/dnd2024/combat/availability.py": 1608,
     "src/rulesets/dnd2024/combat/resolution.py": 1862,
-    # Crossed 1500 when the dnd2024 area/spell batch and the dice-entropy
-    # refactor merged together (#1053 + #1059, each under the slack on its
-    # own); extraction is tracked.
-    "src/rulesets/dnd2024/combat/engine.py": 1506,
     # Split into validation_multiattack.py: the stat-block Multiattack /
     # save-action grammar no longer lives in the generic intent validator.
     "src/rulesets/dnd2024/combat/validation.py": 1619,

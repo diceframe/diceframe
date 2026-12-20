@@ -26,6 +26,7 @@ from ..spells.casting import free_cast_resource
 from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 from .teleport import has_teleport_passengers, validate_teleport_cast
+from .polymorph import carries_form_ref, validate_form_target
 
 
 class CombatValidationSpellsMixin:
@@ -99,7 +100,7 @@ class CombatValidationSpellsMixin:
 
     def _validate_item_spell_target(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-        target_id: str, entry: dict[str, Any],
+        target_id: str, entry: dict[str, Any], intent: dict[str, Any] | None = None,
     ) -> None:
         """An item casting a spell reaches as far as the spell, not as a hand.
 
@@ -118,7 +119,7 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("this spell declares no range")
         self._validate_spell_target_row(
             instance, combat, actor, target_id, automation, shape_of(automation),
-            maximum=maximum,
+            maximum=maximum, intent=intent,
         )
 
     def _validate_spell_target_row(
@@ -126,6 +127,7 @@ class CombatValidationSpellsMixin:
         target_id: str, effect: dict[str, Any], shape: Any, *,
         maximum: int | None, space_id: str = "",
         observer: dict[str, Any] | None = None,
+        intent: dict[str, Any] | None = None,
     ) -> None:
         """Every per-target rule of a spell, shared by ``cast_spell`` and items.
 
@@ -186,6 +188,10 @@ class CombatValidationSpellsMixin:
             # 只有"你能看见的一个生物"才能被标记；不可见目标在 30 尺内
             # 被 Blindsight 覆盖时算看得见，这正是 Feral Senses 的作用点。
             raise CombatIntentError("you cannot see the creature you are marking")
+        if shape.form_target:
+            validate_form_target(
+                self, instance, combat, actor, target_id, effect, intent or {},
+            )
 
     def _validate_metamagic(
         self, intent: dict[str, Any], actor: dict[str, Any],
@@ -598,7 +604,7 @@ class CombatValidationSpellsMixin:
             self._validate_spell_target_row(
                 instance, combat, actor, target_id, effect, shape,
                 maximum=maximum, space_id=origin.space_id,
-                observer=origin.observer,
+                observer=origin.observer, intent=intent,
             )
         self._validate_cantrip_temp_hp_target(instance, combat, intent, actor, spell, effect)
         damage_choices = effect.get("damage_type_choice")
@@ -651,6 +657,8 @@ class CombatValidationSpellsMixin:
                 )
             except ClassFeatureError as exc:
                 raise CombatIntentError(str(exc)) from exc
+        if carries_form_ref(intent) and not shape.form_target:
+            raise CombatIntentError("this spell does not change shape")
         if effect["mode"] == "teleport":
             # One plan answers validation and settlement: destination/range,
             # companions and the blocked-landing rule cannot drift apart.
