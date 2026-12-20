@@ -784,6 +784,7 @@ onBeforeUnmount(() => {
       :active-user-id="activeUserId"
       :is-gm="isGm"
       :run-id="game?.run_id || ''"
+      :world-name="String(game?.world_name || '')" :scene-name="String(game?.scene || game?.world_name || '')"
       @gameplay-updated="applyGameplayPayload"
       @open-fullscreen="boardOpen = false; openCombatFullscreen()"
       @refresh="loadGame()"
