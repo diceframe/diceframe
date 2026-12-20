@@ -119,7 +119,7 @@ watch(() => props.open, (isOpen) => {
           class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2"
         >
           <div class="flex items-center gap-3">
-            <PortraitImage :portrait="item.portrait" :rule-id="ruleId" :seed="item.id" :name="item.name" :size="42" />
+            <PortraitImage :portrait="item.portrait" :rule-id="ruleId" :seed="item.id" :name="item.name" :size="42" fallback-mode="silhouette" />
             <div class="min-w-0 flex-1">
               <strong class="block text-[var(--text-primary)] truncate">{{ item.name }}</strong>
               <span class="font-mono text-[10.5px] text-[var(--text-muted)]">

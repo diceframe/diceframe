@@ -146,10 +146,16 @@ describe('useGameStream', () => {
     expect(onTacticalUpdate).toHaveBeenCalledTimes(1)
 
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'table_talk_changed' }) })
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_delta', text: 'Still streaming...' }) })
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration', round: 3 }) })
+    // Live narration must NOT flash away before caller finishes refreshing log and calls clearLiveNarration
+    expect(streamApi.liveNarration.value).toBe('Still streaming...')
     vi.advanceTimersByTime(100)
     expect(onRefresh).toHaveBeenCalledTimes(2)
     expect(onRefresh).toHaveBeenLastCalledWith(undefined)
+    expect(streamApi.liveNarration.value).toBe('Still streaming...')
+    streamApi.clearLiveNarration()
+    expect(streamApi.liveNarration.value).toBe('')
 
     wrapper.unmount()
   })

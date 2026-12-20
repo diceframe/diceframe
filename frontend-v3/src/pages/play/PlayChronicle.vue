@@ -6,6 +6,8 @@ import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
 import PlayInlineProposals from './PlayInlineProposals.vue'
 import type { CharacterPortrait, CheckResult, GameDetail, LogEntry, PlayerSeat, StorySequence } from '@/api/types'
 import type { JsonRecord } from '@/features/rulesets/api'
+import { usePlayChronicleMotion } from './usePlayChronicleMotion'
+import './playChronicle.css'
 import { copyToClipboard } from '@/lib/browser'
 import { renderMarkdown } from '@/lib/markdown'
 import { stripNarrativeTags } from '@/lib/ruleDisplay'
@@ -17,10 +19,12 @@ const props = withDefaults(defineProps<{
   game?: GameDetail | null
   log: LogEntry[]
   players?: PlayerSeat[]
+  npcs?: Array<Record<string, unknown>>
   ruleId?: string
   actorId?: string
   isGm?: boolean
   readonly?: boolean
+  optimisticAction?: { user_id: string; character_name?: string; text: string } | null
   submittedActions?: Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }>
   gmTitle: string
   compact?: boolean
@@ -80,6 +84,35 @@ const guidedPresets = computed(() => [
 
 const hiddenCount = computed(() => Math.max(0, props.log.length - visibleCount.value))
 const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visibleCount.value) : props.log))
+
+const {
+  smoothLiveNarration, isLiveProseTyping, flushLiveProse,
+  smoothLiveSegText, isLiveSegTyping, flushLiveSeg,
+  freshRevealRound, smoothFreshText, isFreshTyping, flushFreshRound,
+  isCheckAnimated, activeGmBodyFor,
+} = usePlayChronicleMotion({
+  gameKey: computed(() => props.gameKey),
+  log: computed(() => props.log),
+  liveNarration: computed(() => props.liveNarration),
+  liveStory: computed(() => props.liveStory),
+  gmTextOf,
+})
+
+function npcGenderOf(speakerName?: string, speakerId?: string): string {
+  const name = String(speakerName || '').trim()
+  const id = String(speakerId || '').trim()
+  const matched = (props.npcs || []).find(n => (id && String(n.id || n.npc_id || '').trim() === id) || (name && String(n.name || n.character_name || '').trim() === name))
+  return String(matched?.gender || matched?.sex || '')
+}
+
+// Merge immediate optimistic action with server submitted_actions (deduplicated)
+const pendingRoundActions = computed(() => {
+  const serverList = props.submittedActions || []
+  const opt = props.optimisticAction
+  if (!opt || !opt.text.trim()) return serverList
+  const dup = serverList.some(sa => (opt.user_id && sa.user_id === opt.user_id) || sa.text.trim() === opt.text.trim())
+  return dup ? serverList : [...serverList, { ...opt, revision_count: 0 }]
+})
 
 function roundNum(entry: LogEntry, idx: number): number {
   return Number(entry.round ?? (hiddenCount.value + idx + 1))
@@ -251,22 +284,20 @@ function saveEdit(round: number) {
   editingRound.value = null
 }
 
-async function autoScrollIfNearBottom() {
+async function autoScrollIfNearBottom(smooth = true) {
   await nextTick()
-  if (!showBackToBottom.value) scrollToBottom(false)
+  if (!showBackToBottom.value) scrollToBottom(smooth)
 }
 
 onMounted(() => { void nextTick(() => scrollToBottom(false)) })
 
 watch(
-  () => [
-    props.log.length,
-    props.liveNarration?.length || 0,
-    props.liveStory?.segments?.length || 0,
-    props.submittedActions?.length || 0,
-    props.busy,
-  ],
-  () => { void autoScrollIfNearBottom() },
+  () => [props.log.length, pendingRoundActions.value.length, props.liveStory?.segments?.length || 0, props.busy],
+  () => { void autoScrollIfNearBottom(true) },
+)
+watch(
+  () => [smoothLiveNarration.value.length, smoothLiveSegText.value.length, smoothFreshText.value.length],
+  () => { void autoScrollIfNearBottom(false) },
 )
 </script>
 
@@ -289,7 +320,7 @@ watch(
       </div>
 
       <div
-        v-if="!visibleLog.length && !(submittedActions?.length) && !liveNarration && !liveStory"
+        v-if="!visibleLog.length && !pendingRoundActions.length && !liveNarration && !liveStory"
         class="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-2.5 text-[var(--text-muted)]"
       >
         <p class="df-display text-lg font-bold text-[var(--text-primary)]">{{ t('storyBeginsHere') }}</p>
@@ -315,7 +346,7 @@ watch(
         </div>
 
         <!-- Player Actions in This Round -->
-        <div v-for="(act, aIdx) in normalizedActions(entry)" :key="aIdx" class="rounded-2xl border border-[var(--accent-border)]/45 bg-[var(--bg-surface-2)]/80 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3">
+        <div v-for="(act, aIdx) in normalizedActions(entry)" :key="aIdx" class="df-chronicle-enter rounded-2xl border border-[var(--accent-border)]/45 bg-[var(--bg-surface-2)]/80 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3">
           <PortraitImage :portrait="portraitOf(act.uid || act.speaker)" :rule-id="ruleId" :seed="act.uid || act.speaker" :name="act.speaker" :size="40" class="mt-0.5 ring-1 ring-[var(--accent-border)]/60" />
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
@@ -327,7 +358,7 @@ watch(
         </div>
 
         <!-- 3D Dice Engine CheckRevealCard List (P1-31) -->
-        <div v-if="entry.check_results?.length" class="space-y-2">
+        <div v-if="entry.check_results?.length" class="space-y-2 df-chronicle-enter">
           <CheckRevealCard
             v-for="(chk, cIdx) in entry.check_results"
             :key="chk.check_id || cIdx"
@@ -338,6 +369,7 @@ watch(
             :actor-id="actorId"
             :is-gm="isGm"
             :readonly="readonly"
+            :animate="isCheckAnimated(chk, roundNum(entry, idx), cIdx)"
             :busy="busy"
             :click-mode="diceRevealMode === 'click'"
             :reveal="revealRecordFor(chk)"
@@ -352,7 +384,7 @@ watch(
         <!-- Ornate GM Narrative Passage -->
         <article
           v-if="gmTextOf(entry) || entry.story?.segments?.length"
-          class="group relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4.5 transition-colors hover:border-[var(--accent-border)]/70 space-y-3 shadow-sm"
+          class="df-chronicle-enter group relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4.5 transition-colors hover:border-[var(--accent-border)]/70 space-y-3 shadow-sm"
         >
           <span class="pointer-events-none absolute left-0 top-4 bottom-4 w-[2.5px] rounded-r-full bg-gradient-to-b from-transparent via-[var(--accent-strong)]/80 to-transparent" />
 
@@ -445,6 +477,8 @@ watch(
                 :rule-id="ruleId"
                 :seed="seg.speaker_id || seg.speaker_name"
                 :name="seg.speaker_name || gmTitle"
+                :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)"
+                fallback-mode="silhouette"
                 :size="36"
                 class="mt-0.5 shrink-0"
               />
@@ -461,8 +495,11 @@ watch(
             </div>
           </div>
 
-          <!-- Prose Narrative Markdown Body -->
-          <div v-else class="df-prose" v-html="renderMarkdown(gmTextOf(entry))" />
+          <!-- Prose Narrative Markdown Body (click to finish typewriter immediately if revealing) -->
+          <div v-else class="df-prose" @click="isFreshTyping && freshRevealRound === roundNum(entry, idx) && flushFreshRound()">
+            <span v-html="renderMarkdown(activeGmBodyFor(entry, roundNum(entry, idx)))" />
+            <span v-if="isFreshTyping && freshRevealRound === roundNum(entry, idx)" class="df-stream-caret" aria-hidden="true" />
+          </div>
 
           <!-- Inline Round Generated Illustrations -->
           <div v-if="roundImages?.[roundNum(entry, idx)]?.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
@@ -494,8 +531,22 @@ watch(
         </article>
       </section>
 
-      <!-- Live Streaming Story (Dialogue Mode) & Narration Card (P0-22) -->
-      <article v-if="liveStory?.segments?.length || liveNarration" class="mx-auto w-full rounded-2xl border border-[var(--accent-border)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4 space-y-3 shadow-sm" :class="compact ? 'max-w-full' : 'max-w-[820px]'">
+      <!-- Active Round Player Bubbles (STRICTLY ABOVE GM Thinking & Live Streaming!) -->
+      <div v-if="pendingRoundActions.length" class="mx-auto w-full space-y-2" :class="compact ? 'max-w-full' : 'max-w-[820px]'">
+        <div v-for="(sa, sIdx) in pendingRoundActions" :key="`${sa.user_id}-${sIdx}`" class="df-chronicle-enter rounded-2xl border border-[var(--accent-border)]/65 bg-[var(--bg-surface-2)]/85 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3">
+          <PortraitImage :portrait="portraitOf(sa.user_id || sa.character_name || '')" :rule-id="ruleId" :seed="sa.user_id || sa.character_name" :name="sa.character_name || sa.user_id" :size="40" class="mt-0.5 ring-1 ring-[var(--accent-border)]/60" />
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center justify-between text-[11.5px] text-[var(--accent-strong)]">
+              <strong class="truncate">{{ sa.character_name || sa.user_id }}</strong>
+              <span v-if="sa.revision_count" class="font-mono shrink-0">{{ sa.revision_count }}/3</span>
+            </div>
+            <p class="text-[14px] text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">{{ sa.text }}</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Streaming Story (Dialogue Mode) & Smooth Typewriter Narration Card (P0-22) -->
+      <article v-if="liveStory?.segments?.length || liveNarration" class="df-chronicle-enter mx-auto w-full rounded-2xl border border-[var(--accent-border)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4 space-y-3 shadow-sm" :class="compact ? 'max-w-full' : 'max-w-[820px]'" @click="flushLiveProse(); flushLiveSeg()">
         <div class="flex items-center gap-2.5 text-xs text-[var(--accent-strong)] font-semibold">
           <span class="df-medallion h-7 w-7 rounded-full grid place-items-center text-[10.5px] font-bold shrink-0">{{ gmTitle.slice(0, 2) }}</span>
           <Sparkles class="h-3.5 w-3.5 animate-pulse" />
@@ -503,22 +554,29 @@ watch(
         </div>
         <div v-if="liveStory?.segments?.length" class="space-y-2.5">
           <div
-            v-for="seg in liveStory.segments"
+            v-for="(seg, sIdx) in liveStory.segments"
             :key="seg.id"
+            class="df-chronicle-enter"
             :class="seg.kind === 'dialogue' ? 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-4 py-3 flex items-start gap-3' : 'df-prose'"
           >
-            <PortraitImage v-if="seg.kind === 'dialogue'" :portrait="seg.portrait" :rule-id="ruleId" :seed="seg.speaker_id || seg.speaker_name" :name="seg.speaker_name || gmTitle" :size="34" class="mt-0.5 shrink-0" />
+            <PortraitImage v-if="seg.kind === 'dialogue'" :portrait="seg.portrait" :rule-id="ruleId" :seed="seg.speaker_id || seg.speaker_name" :name="seg.speaker_name || gmTitle" :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)" fallback-mode="silhouette" :size="34" class="mt-0.5 shrink-0" />
             <div class="min-w-0 flex-1 space-y-1">
               <strong v-if="seg.kind === 'dialogue'" class="block text-xs font-bold text-[var(--accent-strong)]">{{ seg.speaker_name || gmTitle }}</strong>
-              <div class="df-prose" v-html="renderMarkdown(seg.text)" />
+              <div class="df-prose">
+                <span v-html="renderMarkdown(sIdx === liveStory.segments.length - 1 ? smoothLiveSegText : seg.text)" />
+                <span v-if="sIdx === liveStory.segments.length - 1 && isLiveSegTyping" class="df-stream-caret" aria-hidden="true" />
+              </div>
             </div>
           </div>
         </div>
-        <div v-else class="df-prose" v-html="renderMarkdown(liveNarration || '')" />
+        <div v-else class="df-prose">
+          <span v-html="renderMarkdown(smoothLiveNarration)" />
+          <span v-if="isLiveProseTyping || busy" class="df-stream-caret" aria-hidden="true" />
+        </div>
       </article>
 
       <!-- GM Thinking Placeholder Card (P1-11) -->
-      <article v-else-if="busy" class="mx-auto w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 py-4 space-y-2.5" :class="compact ? 'max-w-full' : 'max-w-[820px]'" data-testid="gm-thinking-card">
+      <article v-else-if="busy" class="df-chronicle-enter mx-auto w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 py-4 space-y-2.5" :class="compact ? 'max-w-full' : 'max-w-[820px]'" data-testid="gm-thinking-card">
         <div class="flex items-center gap-2.5 text-xs text-[var(--accent-strong)] font-semibold">
           <span class="df-medallion h-7 w-7 rounded-full grid place-items-center text-[10.5px] font-bold shrink-0 animate-pulse">{{ gmTitle.slice(0, 2) }}</span>
           <Sparkles class="h-3.5 w-3.5 animate-pulse" />
@@ -529,20 +587,6 @@ watch(
           <div class="h-3 w-3/5 rounded bg-[var(--bg-surface-3)]/55" />
         </div>
       </article>
-
-      <!-- Live Unresolved Multiplayer Submitted Actions -->
-      <div v-if="submittedActions?.length" class="mx-auto w-full space-y-2" :class="compact ? 'max-w-full' : 'max-w-[820px]'">
-        <div v-for="(sa, sIdx) in submittedActions" :key="`${sa.user_id}-${sIdx}`" class="rounded-2xl border border-dashed border-[var(--accent-border)] bg-[var(--accent-soft)]/35 px-4 py-3 flex items-start gap-3">
-          <PortraitImage :portrait="portraitOf(sa.user_id || sa.character_name || '')" :rule-id="ruleId" :seed="sa.user_id || sa.character_name" :name="sa.character_name || sa.user_id" :size="36" class="mt-0.5 ring-1 ring-[var(--accent-border)]/60" />
-          <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex items-center justify-between text-[11.5px] text-[var(--accent-strong)]">
-              <strong class="truncate">{{ sa.character_name || sa.user_id }}</strong>
-              <span v-if="sa.revision_count" class="font-mono shrink-0">{{ sa.revision_count }}/3</span>
-            </div>
-            <p class="text-[13.5px] text-[var(--text-primary)] whitespace-pre-wrap">{{ sa.text }}</p>
-          </div>
-        </div>
-      </div>
 
       <!-- Inline Economy, Adventure Choice, & Director Proposals (P1-09) -->
       <div v-if="gameKey" class="mx-auto w-full" :class="compact ? 'max-w-full' : 'max-w-[820px]'">

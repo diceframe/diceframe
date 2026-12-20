@@ -58,6 +58,7 @@ const sceneBackdropUrl = ref(previews.atmosphere)
 const loading = ref(false)
 const loadError = ref('')
 const submitting = ref(false)
+const optimisticAction = ref<{ user_id: string; character_name: string; text: string } | null>(null)
 const chronicleRef = ref<{ scrollToRound?: (r: number) => void } | null>(null)
 const mobileDrawerOpen = ref(false)
 
@@ -134,22 +135,11 @@ let loadEpoch = 0
 
 const { speakingKey, speak: handleSpeak } = useGameAudio(gameKey)
 const {
-  scenesList,
-  activeScene,
-  creatingBoard,
-  loadTacticalScene,
-  createQuickBattle,
-  selectScene: handleSelectScene,
-  importScene: handleImportScene,
-  deleteScene: handleDeleteScene,
-  moveToken: handleMoveToken,
-  updateToken: handleUpdateToken,
-  addWall: handleAddWall,
-  addLight: handleAddLight,
-  updateScene: handleUpdateScene,
-  addToken: handleAddToken,
-  deleteToken: handleDeleteToken,
-  addEncounter: handleAddEncounter,
+  scenesList, activeScene, creatingBoard, loadTacticalScene, createQuickBattle,
+  selectScene: handleSelectScene, importScene: handleImportScene, deleteScene: handleDeleteScene,
+  moveToken: handleMoveToken, updateToken: handleUpdateToken, addWall: handleAddWall,
+  addLight: handleAddLight, updateScene: handleUpdateScene, addToken: handleAddToken,
+  deleteToken: handleDeleteToken, addEncounter: handleAddEncounter,
 } = useTacticalSceneState(gameKey, () => loadGame())
 
 const {
@@ -157,6 +147,7 @@ const {
   liveStory,
   disconnected: sseDisconnected,
   accessClosed,
+  clearLiveNarration,
   connectStream,
   reconnectNow,
 } = useGameStream({
@@ -222,7 +213,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
   const epoch = full ? ++loadEpoch : loadEpoch
   const targetKey = gameKey.value
   setCurrentGameKey(targetKey)
-  if (full) {
+  if (full && !game.value) {
     loading.value = true
     loadError.value = ''
   }
@@ -268,6 +259,8 @@ async function loadGame(scope?: GameRefreshScope[]) {
       gameLog.value = lg.log || []
       checkReveals.value = lg.check_reveals || {}
       logDiceRevealMode.value = String(lg.dice_reveal_mode || '')
+      clearLiveNarration()
+      optimisticAction.value = null
     }
     if (pl) {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
@@ -325,6 +318,8 @@ async function onSceneCombatStarted() {
 
 async function submitAction(text: string, selectedSkill?: string): Promise<ActionSubmitResult> {
   if (!gameKey.value) return { ok: false, message: t('requestFailed') }
+  const curPlayer = players.value.find(p => p.user_id === activeUserId.value) || players.value[0]
+  optimisticAction.value = { user_id: activeUserId.value || curPlayer?.user_id || '', character_name: String(curPlayer?.character_name || curPlayer?.name || t('player')), text }
   submitting.value = true
   try {
     const ent = sampleGestureEntropy()
@@ -335,9 +330,10 @@ async function submitAction(text: string, selectedSkill?: string): Promise<Actio
       ...(selectedSkill ? { selected_skill: selectedSkill } : {}),
       ...(ent ? { entropy: ent.entropy, entropy_source: ent.entropySource } : {}),
     }, viewerQuery.value)
-    await loadGame()
+    await loadGame(['detail', 'players', 'log'])
     return { ok: true }
   } catch (err) {
+    optimisticAction.value = null
     const msg = errorMessage(err)
     toast.error(msg)
     return { ok: false, code: err instanceof ApiError ? err.code : undefined, message: msg }
@@ -630,10 +626,12 @@ onBeforeUnmount(() => {
               :game="game"
               :log="gameLog"
               :players="players"
+              :npcs="npcs"
               :rule-id="String(game?.rule_id || '')"
               :actor-id="activeUserId"
               :is-gm="isGm"
               :readonly="viewerReadonly"
+              :optimistic-action="optimisticAction"
               :submitted-actions="game?.multiplayer?.submitted_actions || []"
               :gm-title="gmTitle"
               :compact="boardOpen || (combatSplitActive && combatActive)"

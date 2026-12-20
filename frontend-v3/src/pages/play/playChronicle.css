@@ -1,0 +1,35 @@
+@keyframes df-chronicle-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes df-caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.df-chronicle-enter {
+  animation: df-chronicle-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.df-stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  border-radius: 1px;
+  background: var(--accent-strong);
+  animation: df-caret-blink 900ms steps(1, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-chronicle-enter { animation: none; }
+  .df-stream-caret { animation: none; }
+}

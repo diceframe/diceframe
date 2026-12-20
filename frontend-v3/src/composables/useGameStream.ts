@@ -101,9 +101,9 @@ export function useGameStream(options: UseGameStreamOptions) {
     const scheduleRefresh = (scope?: GameRefreshScope[] | null) => {
       if (epoch !== streamEpoch) return
       if (scope === null) return
-      if (scope === undefined || scope.includes('log')) {
-        clearLiveNarration()
-      }
+      // Keep liveNarration/liveStory visible until the log snapshot actually lands
+      // (caller invokes clearLiveNarration atomically on log update) so streaming text
+      // never vanishes into a blank gap or thinking skeleton during debounce/fetch.
       if (pendingRefresh) {
         if (pendingRefresh.scope && scope) {
           pendingRefresh.scope = [...new Set([...pendingRefresh.scope, ...scope])]
@@ -268,6 +268,7 @@ export function useGameStream(options: UseGameStreamOptions) {
     accessClosed,
     needsRoomPassword,
     eventCursor,
+    clearLiveNarration,
     connectStream,
     closeStream,
     reconnectNow,

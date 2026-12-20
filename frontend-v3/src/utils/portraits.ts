@@ -83,3 +83,27 @@ export function initials(name?: string): string {
   }
   return chars.slice(0, 2).join('').toUpperCase() || '?'
 }
+
+export type SilhouetteGender = 'male' | 'female'
+
+const FEMALE_HINT_RE = /小姐|女士|姑娘|夫人|太太|奶奶|婆婆|少女|圣女|女巫|女仆|修女|姐姐|妹妹|公主|女王|王后|老板娘|师姐|师妹|女侠|女爵|莉莉|玛丽|艾莉|苏菲|克莱尔|伊丽莎白|夏洛特|安娜|\b(?:ms|mrs|miss|lady|queen|princess|duchess|sister|maid|witch|madam|madame|alice|anna|claire|elena|emily|lily|mary|sophie|victoria)\b/i
+const MALE_HINT_RE = /先生|大叔|老爷|老爹|爷爷|老头|大汉|小哥|少年|壮汉|骑士|船长|局长|警长|神父|国王|王子|公爵|执事|管家|老板|掌柜|师兄|师弟|大侠|少侠|爵士|博士|教授|\b(?:mr|sir|lord|king|prince|duke|father|captain|butler|sheriff|detective|arthur|edward|henry|jack|james|john|thomas|william)\b/i
+
+/**
+ * Determine whether an unassigned NPC avatar should render the default male or female
+ * bust silhouette: checks explicit metadata gender first, then honorific/name hints,
+ * and falls back deterministically by seed hash.
+ */
+export function inferSilhouetteGender(name?: string, explicitGender?: string, seed?: string): SilhouetteGender {
+  const rawGender = String(explicitGender || '').trim().toLowerCase()
+  if (rawGender) {
+    if (/^(f|female|woman|girl|女|女性)$/.test(rawGender) || rawGender.includes('女') || rawGender.includes('female')) return 'female'
+    if (/^(m|male|man|boy|男|男性)$/.test(rawGender) || rawGender.includes('男') || rawGender.includes('male')) return 'male'
+  }
+  const text = String(name || '').trim()
+  if (text) {
+    if (FEMALE_HINT_RE.test(text)) return 'female'
+    if (MALE_HINT_RE.test(text)) return 'male'
+  }
+  return hash(seed || text || 'npc') % 2 === 0 ? 'male' : 'female'
+}
