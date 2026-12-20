@@ -26,11 +26,13 @@ const props = withDefaults(defineProps<{
   subtitle?: string
   width?: string
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+  dismissible?: boolean
 }>(), {
   title: '',
   subtitle: '',
   width: '',
   size: 'md',
+  dismissible: true,
 })
 
 const emit = defineEmits<{
@@ -39,8 +41,13 @@ const emit = defineEmits<{
 }>()
 
 function onOpenChange(next: boolean) {
+  if (!next && !props.dismissible) return
   emit('update:open', next)
   if (!next) emit('close')
+}
+
+function preventIfLocked(event: Event) {
+  if (!props.dismissible) event.preventDefault()
 }
 
 const isCssLength = computed(() => Boolean(props.width && !props.width.startsWith('max-w-')))
@@ -59,6 +66,9 @@ const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width }
         class="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] df-liquid-glass rounded-2xl overflow-hidden flex flex-col max-h-[88vh] outline-none"
         :class="widthClass"
         :style="widthStyle"
+        @escape-key-down="preventIfLocked"
+        @pointer-down-outside="preventIfLocked"
+        @interact-outside="preventIfLocked"
       >
         <header v-if="title" class="flex items-start justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-subtle)]">
           <div class="min-w-0">
@@ -73,6 +83,7 @@ const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width }
             </VisuallyHidden>
           </div>
           <DialogClose
+            v-if="dismissible"
             type="button"
             class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
             aria-label="Close"

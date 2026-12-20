@@ -7,7 +7,7 @@ import DfInput from '@/components/ui/DfInput.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
-import { useSettingsStore } from '@/stores/useSettingsStore'
+import { isValidProviderBaseUrl, useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 
 defineProps<{ open?: boolean; inline?: boolean }>()
@@ -66,10 +66,9 @@ const isCustom = computed(() => currentPreset.value?.custom === true)
 
 const filteredModels = computed(() => {
   const q = modelFilter.value.trim().toLowerCase()
+  if (q) return fetchedModels.value.filter(m => m.toLowerCase().includes(q))
   const chatOnly = fetchedModels.value.filter(m => !NON_CHAT_RE.test(m))
-  const pool = chatOnly.length ? chatOnly : fetchedModels.value
-  if (!q) return pool
-  return pool.filter(m => m.toLowerCase().includes(q))
+  return chatOnly.length ? chatOnly : fetchedModels.value
 })
 
 function switchTab(next: 'cloud' | 'local') {
@@ -104,11 +103,15 @@ watch(apiKey, (val) => {
 })
 
 async function fetchModels() {
-  if (!baseUrl.value.trim()) return
+  const url = baseUrl.value.trim()
+  if (!isValidProviderBaseUrl(url)) {
+    toast.warning(t('invalidBaseUrl'))
+    return
+  }
   fetching.value = true
   try {
     const res = await configApi.fetchProviderModels({
-      base_url: baseUrl.value.trim(),
+      base_url: url,
       api_format: format.value,
       api_key: apiKey.value.trim() || undefined,
     })
@@ -123,15 +126,24 @@ async function fetchModels() {
 }
 
 async function testConnection() {
-  if (!baseUrl.value.trim()) return
+  const url = baseUrl.value.trim()
+  if (!isValidProviderBaseUrl(url)) {
+    testResult.value = { ok: false, text: t('invalidBaseUrl') }
+    return
+  }
+  const chosenModel = model.value.trim()
+  if (!chosenModel) {
+    testResult.value = { ok: false, text: t('modelRequiredBeforeTest') }
+    return
+  }
   testing.value = true
   testResult.value = null
   try {
-    const res = await configApi.testProvider({
-      base_url: baseUrl.value.trim(),
+    const res = await store.testProvider({
+      base_url: url,
       api_format: format.value,
       api_key: apiKey.value.trim() || undefined,
-      model: model.value.trim(),
+      model: chosenModel,
     })
     testResult.value = { ok: res.ok, text: res.message || res.error || (res.ok ? t('testSucceeded') : t('testFailed')) }
   } catch (err) {
@@ -142,7 +154,13 @@ async function testConnection() {
 }
 
 async function saveAndActivate() {
-  if (!baseUrl.value.trim() || !model.value.trim()) return
+  const url = baseUrl.value.trim()
+  if (!isValidProviderBaseUrl(url)) {
+    toast.error(t('invalidBaseUrl'))
+    return
+  }
+  const chosen = model.value.trim()
+  if (!chosen) return
   saving.value = true
   try {
     const existing = store.config.ai_providers || []
@@ -152,8 +170,9 @@ async function saveAndActivate() {
     while (existing.some(p => p.id === pid)) {
       pid = `${baseSlug}_${suffix++}`
     }
-    const chosen = model.value.trim()
-    const discovered = [chosen, ...filteredModels.value.filter(m => m !== chosen)].slice(0, 12)
+    const chatPool = fetchedModels.value.filter(m => !NON_CHAT_RE.test(m))
+    const catalogPool = chatPool.length ? chatPool : fetchedModels.value
+    const discovered = [chosen, ...catalogPool.filter(m => m !== chosen)].slice(0, 12)
     const capabilities: Record<string, string> = {}
     for (const m of discovered) capabilities[m] = 'chat'
 
@@ -162,7 +181,7 @@ async function saveAndActivate() {
       {
         id: pid,
         name: name.value.trim() || pid,
-        base_url: baseUrl.value.trim(),
+        base_url: url,
         api_format: format.value,
         models: discovered,
         model_capabilities: capabilities,

@@ -90,6 +90,28 @@ const customFlags = reactive<Record<BackgroundSlot, boolean>>(
 const objectUrls = new Map<BackgroundSlot, string>()
 let bgInitialized = false
 
+export interface ThemePreferenceMutation {
+  ornaments?: boolean
+  effects?: VisualEffects
+  iconStyle?: IconStyle
+}
+
+type ThemePreferenceListener = (mutation: ThemePreferenceMutation) => void
+const preferenceListeners = new Set<ThemePreferenceListener>()
+
+export function onThemePreferenceChange(listener: ThemePreferenceListener): () => void {
+  preferenceListeners.add(listener)
+  return () => { preferenceListeners.delete(listener) }
+}
+
+function notifyPreferenceListeners(mutation: ThemePreferenceMutation) {
+  for (const listener of preferenceListeners) {
+    try {
+      listener(mutation)
+    } catch { /* ignore listener errors */ }
+  }
+}
+
 function applyDomTheme() {
   if (typeof document === 'undefined') return
   const root = document.documentElement
@@ -118,22 +140,25 @@ export function initTheme() {
   void initBackgrounds()
 }
 
-export function setIconStyle(next: IconStyle) {
+export function setIconStyle(next: IconStyle, options?: { silent?: boolean }) {
   iconStyle.value = next
   try { localStorage.setItem('diceframe_icon_style', next) } catch { /* ignore */ }
   applyDomTheme()
+  if (!options?.silent) notifyPreferenceListeners({ iconStyle: next })
 }
 
-export function setOrnaments(next: boolean) {
+export function setOrnaments(next: boolean, options?: { silent?: boolean }) {
   ornaments.value = next
   try { localStorage.setItem('diceframe_ornaments', next ? 'on' : 'off') } catch { /* ignore */ }
   applyDomTheme()
+  if (!options?.silent) notifyPreferenceListeners({ ornaments: next })
 }
 
-export function setEffects(next: VisualEffects) {
+export function setEffects(next: VisualEffects, options?: { silent?: boolean }) {
   effects.value = next
   try { localStorage.setItem('diceframe_effects', next) } catch { /* ignore */ }
   applyDomTheme()
+  if (!options?.silent) notifyPreferenceListeners({ effects: next })
 }
 
 export function setThemeMode(next: ThemeMode) {

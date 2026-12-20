@@ -4721,5 +4721,9 @@
   "worldsVerbosityDetailed": "Ausführlich",
   "worldsVerbosityNormal": "Standard",
   "writeFormToJson": "Formular ins JSON schreiben",
-  "you": "Du"
+  "you": "Du",
+  "invalidBaseUrl": "Bitte gib eine gültige http://- oder https://-Basis-URL ein.",
+  "modelRequiredBeforeTest": "Bitte gib vor dem Verbindungstest ein Modell ein oder wähle eines aus.",
+  "pairingCopyCode": "Code kopieren",
+  "pairingAddressRefresh": "Adressen aktualisieren"
 }

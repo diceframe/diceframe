@@ -4721,5 +4721,9 @@
   "worldsVerbosityDetailed": "Подробно",
   "worldsVerbosityNormal": "По умолчанию",
   "writeFormToJson": "Записать форму в JSON",
-  "you": "Вы"
+  "you": "Вы",
+  "invalidBaseUrl": "Введите корректный базовый URL с http:// или https://.",
+  "modelRequiredBeforeTest": "Перед проверкой подключения введите или выберите модель.",
+  "pairingCopyCode": "Копировать код",
+  "pairingAddressRefresh": "Обновить адреса"
 }

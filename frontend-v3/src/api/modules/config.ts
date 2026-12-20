@@ -1,6 +1,18 @@
 import { api, apiBlob, setAccessToken } from '../client'
 import type { AppConfig } from '../types'
 
+export interface HubPreferences {
+  ok?: boolean
+  available?: boolean
+  telemetry_enabled: boolean
+  choice_made: boolean
+  identity_created?: boolean
+  legal_version?: string
+  legal_documents?: Record<string, unknown> | null
+  legal_accepted: boolean
+  [key: string]: unknown
+}
+
 export const configApi = {
   get: () => api<AppConfig>('/config'),
   save: (patch: Record<string, unknown>) =>
@@ -58,9 +70,10 @@ export const configApi = {
       method: 'POST',
       body: JSON.stringify({ prompt }),
     }),
-  hubPreferences: () => api<Record<string, unknown>>('/hub/preferences'),
+  hubPreferences: (language = 'zh-CN') =>
+    api<HubPreferences>(`/hub/preferences?lang=${encodeURIComponent(language)}`),
   updateHubPreferences: (patch: Record<string, unknown>) =>
-    api<Record<string, unknown>>('/hub/preferences', { method: 'PATCH', body: JSON.stringify(patch) }),
+    api<HubPreferences>('/hub/preferences', { method: 'PATCH', body: JSON.stringify(patch) }),
   resetHubIdentity: () => api<{ ok?: boolean }>('/hub/identity', { method: 'DELETE' }),
   ttsProfiles: () => api<{ profiles?: Array<Record<string, unknown>> }>('/tts/profiles'),
   createTtsProfile: (payload: Record<string, unknown>) =>

@@ -184,7 +184,7 @@ onMounted(() => {
       </aside>
 
       <!-- Clean Right Content Pane -->
-      <div class="min-w-0 max-w-[1080px] space-y-6">
+      <div class="w-full min-w-0 max-w-[1080px] space-y-6">
         <header class="space-y-4">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div class="min-w-0">

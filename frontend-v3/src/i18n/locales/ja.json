@@ -4721,5 +4721,9 @@
   "worldsVerbosityDetailed": "詳細",
   "worldsVerbosityNormal": "標準",
   "writeFormToJson": "フォームを JSON へ書き込み",
-  "you": "あなた"
+  "you": "あなた",
+  "invalidBaseUrl": "有効な http:// または https:// のベース URL を入力してください。",
+  "modelRequiredBeforeTest": "接続テストの前にモデルを入力または選択してください。",
+  "pairingCopyCode": "コードをコピー",
+  "pairingAddressRefresh": "アドレスを更新"
 }
