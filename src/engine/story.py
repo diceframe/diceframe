@@ -217,9 +217,14 @@ def _extract_structured_story_rows(source: str) -> tuple[list[dict[str, Any]], b
 
         if json_buf:
             json_buf.append(raw_line)
-            # Attempt flushing once braces balance or end of object line is seen.
             if stripped.endswith("}") or stripped.endswith("},"):
-                flush_json_buf()
+                probe = "\n".join(json_buf).rstrip(",").strip()
+                try:
+                    json.loads(probe)
+                except (ValueError, TypeError):
+                    pass
+                else:
+                    flush_json_buf()
             continue
 
         # JSON syntax fragments / metadata lines must never be surfaced as narration.

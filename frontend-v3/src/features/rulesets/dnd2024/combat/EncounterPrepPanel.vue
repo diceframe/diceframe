@@ -205,6 +205,19 @@ const surpriseTargets = computed<SurpriseTargetOption[]>(() => {
   return rows
 })
 
+watch(surpriseTargets, list => {
+  const valid = new Set(list.map(item => item.id))
+  const filtered = surpriseActorIds.value.filter(id => valid.has(id))
+  if (filtered.length !== surpriseActorIds.value.length) {
+    surpriseActorIds.value = filtered
+  }
+})
+
+function resetSurprise(): void {
+  surpriseActorIds.value = []
+  surpriseReason.value = ''
+}
+
 function attachSurprise(payload: JsonRecord): boolean {
   if (!surpriseActorIds.value.length) return true
   const reason = surpriseReason.value.trim()
@@ -275,6 +288,7 @@ async function startPreset(): Promise<void> {
   if (!attachSurprise(payload)) return
   const gridOpts = await resolveGridLaunchOptions()
   emit('submit', { ...payload, ...gridOpts })
+  resetSurprise()
 }
 
 async function confirmWildernessEncounter(): Promise<void> {
@@ -290,6 +304,7 @@ async function confirmWildernessEncounter(): Promise<void> {
   if (!attachSurprise(payload)) return
   const gridOpts = await resolveGridLaunchOptions()
   emit('submit', { ...payload, ...gridOpts })
+  resetSurprise()
 }
 
 async function confirmAiEncounter(): Promise<void> {
@@ -307,6 +322,7 @@ async function confirmAiEncounter(): Promise<void> {
   emit('submit', { ...payload, ...gridOpts })
   aiProposal.value = null
   aiDraft.value = []
+  resetSurprise()
 }
 
 function toggleReady(): void {

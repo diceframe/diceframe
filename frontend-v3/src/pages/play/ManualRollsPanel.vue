@@ -126,6 +126,10 @@ async function createRequest() {
     toast.error(t('manualRollChooseTarget'))
     return
   }
+  if (purpose.value === 'check' && (target.value === null || !Number.isFinite(target.value))) {
+    toast.error(t('apiErrors.manual_rolls_target_required'))
+    return
+  }
   const advantage = splitSources(checkAdvantage.value)
   const disadvantage = splitSources(checkDisadvantage.value)
   const structuredCheck = usesStructuredCheck.value && target.value !== null
@@ -202,6 +206,11 @@ async function cancelRoll(req: ManualRollItem) {
 watch(() => props.open, (isOpen) => {
   if (isOpen) {
     targetUids.value = props.players.map(p => p.user_id)
+    checkAbility.value = ''
+    checkSkill.value = ''
+    checkAdvantage.value = ''
+    checkDisadvantage.value = ''
+    checkPassive.value = false
     void loadRequests()
   }
 })
