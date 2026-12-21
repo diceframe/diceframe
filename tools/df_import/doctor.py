@@ -1736,8 +1736,14 @@ def doctor(
         item for item in plan_issues if item.get("code") == "open_question_blocking"
     ]
     checks["open_questions"] = not blocking_questions
+    # Always surface plan warnings in doctor reports; the node provenance warning is
+    # superseded by doctor's own provenance_missing check below, so skip only that one
+    # to avoid duplicate warnings for the same missing field.
+    issues.extend(
+        item for item in plan_issues
+        if item.get("code") != "plan_source_pages_missing"
+    )
     if plan_blockers:
-        issues.extend(plan_issues)
         return _finalize(
             issues, checks, plan=None, build_path=build_path,
             smoke_result=skipped_smoke, smoke_required=False,

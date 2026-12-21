@@ -87,6 +87,8 @@
 | `package_archive_invalid` | `package` | 打好的 zip 未通过 `validate_package_archive`；重新 `build` 后再打包。 |
 | `doctor_report_missing` | `report` | 还没跑 `doctor` 或报告路径不对；先 `doctor <run_dir>`。 |
 | `doctor_not_ok` | `report` | doctor 有 blocker 或 smoke 失败；先修到 `ok: true` 再出报告。 |
+| `doctor_smoke_required` | `report` | doctor 报告没有通过的 smoke（例如用了 `--no-smoke`）；重跑完整 `doctor <run_dir>`。 |
+| `doctor_report_stale` | `report` | `plan.json` 或 build 目录在 doctor 之后改过（`plan_digest`/`package_digest` 不匹配）；重新 `build` 并跑完整 `doctor`。 |
 | `report_contains_spoiler` | `report` | 报告扫描命中剧透词；未写出 `report.json`，按 §6 同名码处理。 |
 | `lookup_kind_unsupported` | `catalog-lookup` | 只支持 `--kind monster`。 |
 | `lookup_name_required` | `catalog-lookup` | 缺 `--name`。 |

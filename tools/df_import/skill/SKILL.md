@@ -73,7 +73,7 @@ python scripts/df_import.py report "$RUN"
 - 数值核对：遇到 SRD 常见怪物可只读查询参考值 `python scripts/df_import.py catalog-lookup --kind monster --name <name>`；它只给原始 SRD 条目，不替你改数值，也不代表模组原文与 SRD 一致。
 - 只想单独重跑装配 + 战斗 smoke：`python scripts/df_import.py smoke "$RUN"`（只输出 smoke 结果、不生成 doctor 报告；交付前仍必须跑完整 `doctor`）。
 - `doctor` 返回 `ok: false`：按 `issues[].fix` 回到 `plan.json` 修；改完从 `plan-check`（或直接 `build`）重来。`doctor` 的每条 issue 都带 `path`/`expected`/`actual`/`fix`，码表见 `references/issue-codes.md`。不要把 smoke 失败当成构建环境问题绕过——`doctor --no-smoke` 只用于开发期排查，交付前必须跑完整 `doctor`。
-- `report` 若返回 `report_contains_spoiler` 或 `doctor_not_ok`：不交付，先清理/修 blocker。
+- `report` 要求 doctor 报告是完整通过的（`smoke.ok=true`，且 `plan_digest`/`package_digest` 与当前 `plan.json`/build 目录一致）；否则返回 `doctor_not_ok` / `doctor_smoke_required` / `doctor_report_stale`。若返回 `report_contains_spoiler` 或 `doctor_not_ok`：不交付，先清理/修 blocker。
 
 ## 3. Plan 骨架
 

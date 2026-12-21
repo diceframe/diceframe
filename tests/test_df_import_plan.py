@@ -156,3 +156,63 @@ def test_plan_digest_is_canonical_and_sensitive() -> None:
     changed = mutated_plan(verification={"smoke_encounters": ["cellar_rats"]})
     assert plan_digest(plan) != plan_digest(changed)
     assert plan_digest(plan).startswith("sha256:")
+
+
+def test_plan_version_rejects_boolean_true() -> None:
+    plan = sample_plan()
+    plan["plan_version"] = True
+    issues = check_plan(plan)
+    assert _codes(issues) == {"plan_version_unsupported"}
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda plan: plan["adventure"].__setitem__("nodes", 5),
+        lambda plan: plan["adventure"].__setitem__("start_node_ids", 5),
+        lambda plan: plan["adventure"].__setitem__("objectives", 5),
+        lambda plan: plan["adventure"].__setitem__("milestones", 5),
+        lambda plan: plan["adventure"]["world_seed"].__setitem__("facts", 5),
+        lambda plan: node_by_id(plan, "arrival").__setitem__("transitions", 5),
+        lambda plan: node_by_id(plan, "arrival").__setitem__("on_complete", 5),
+        lambda plan: plan["adventure"].__setitem__("chapters", 5),
+        lambda plan: plan["catalogs"].__setitem__("encounters", 5),
+    ],
+)
+def test_check_plan_reports_non_list_fields_without_crashing(mutate) -> None:
+    plan = sample_plan()
+    mutate(plan)
+    issues = check_plan(plan)
+    assert any(item["code"] == "plan_field_invalid" for item in issues)
+    assert all(item["severity"] in ("blocker", "warning") for item in issues)
+    with pytest.raises(PlanError):
+        require_valid_plan(plan)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("chapter_dir", "../../escaped_chapter"),
+        ("chapter_dir", "a/b"),
+        ("chapter_dir", ".."),
+        ("book_id", "../../escaped_book"),
+        ("book_id", "a/b"),
+        ("book_id", ".."),
+    ],
+)
+def test_plan_rejects_path_like_resource_ids(field: str, value: str) -> None:
+    plan = sample_plan()
+    if field == "chapter_dir":
+        plan["module"]["chapter_dir"] = value
+        expected_path = "module.chapter_dir"
+    else:
+        plan["world"]["book"]["id"] = value
+        expected_path = "world.book.id"
+    issues = check_plan(plan)
+    matching = [
+        item for item in issues
+        if item["code"] == "plan_id_rule_invalid" and item["path"] == expected_path
+    ]
+    assert matching, issues
+    with pytest.raises(PlanError):
+        require_valid_plan(plan)

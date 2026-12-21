@@ -33,7 +33,7 @@
 | `world_policy` | 否 | 默认 `fixed`；可选 `fixed` / `portable` / `agnostic` | 导入模组用 `fixed`（build 会同步写 `recommended_world_id`） |
 | `source_policy` | 否 | 对象，默认见 §2.1 | 内容裁剪政策 |
 | `description` | 否 | 默认 `""` | 模块说明；不要写剧透，不进必需报告字段 |
-| `chapter_dir` | 否 | 默认取 `adventure.chapters[0].id`，再退回 `chapter` | 冒险目录名/章节标识，保持 ASCII 短 slug |
+| `chapter_dir` | 否 | 默认取 `adventure.chapters[0].id`，再退回 `chapter` | 冒险目录名/章节标识；必须是单个 ASCII 路径段 `^[a-z0-9][a-z0-9_.-]*$`（禁止 `/`、`\`、`..`） |
 
 ### 2.1 `module.source_policy`
 
@@ -72,7 +72,7 @@
 
 ### 4.2 `world.book` 与条目
 
-`book`: `{id, name, entries}`。`id` 非空（默认 `module-notes`，ASCII slug，通常是 `gm-notes`）；`name` 非空；`entries` 至少 1 条。条目键：
+`book`: `{id, name, entries}`。`id` 非空且必须匹配 `^[a-z0-9][a-z0-9_.-]*$`（默认 `module-notes`，常用 `gm-notes`；禁止路径分隔符与 `..`）；`name` 非空；`entries` 至少 1 条。条目键：
 
 | 键 | 必填 | 说明 |
 |---|---|---|

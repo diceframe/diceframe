@@ -28,6 +28,8 @@ CLI_ERRORS = {
     "package_archive_invalid",
     "doctor_report_missing",
     "doctor_not_ok",
+    "doctor_smoke_required",
+    "doctor_report_stale",
     "report_contains_spoiler",
     "lookup_kind_unsupported",
     "lookup_name_required",

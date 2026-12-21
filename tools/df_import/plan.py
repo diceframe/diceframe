@@ -174,7 +174,7 @@ def normalize_plan(plan: dict[str, Any]) -> dict[str, Any]:
     if isinstance(seed, dict):
         for field in _SEED_KEYS:
             seed.setdefault(field, [])
-    for node in adventure.get("nodes") or []:
+    for node in _items(adventure.get("nodes")):
         if not isinstance(node, dict):
             continue
         node.setdefault("visibility", "public")
@@ -183,7 +183,7 @@ def normalize_plan(plan: dict[str, Any]) -> dict[str, Any]:
         node.setdefault("on_complete", [])
         if first_chapter and "chapter_id" not in node:
             node["chapter_id"] = first_chapter
-    for item in list(adventure.get("objectives") or []) + list(adventure.get("milestones") or []):
+    for item in _items(adventure.get("objectives")) + _items(adventure.get("milestones")):
         if isinstance(item, dict):
             item.setdefault("visibility", "public")
 
@@ -225,10 +225,10 @@ def _fill_derived_ids(plan: dict[str, Any]) -> None:
 def _fill_refs(plan: dict[str, Any]) -> None:
     raw_catalogs = plan.get("catalogs")
     catalogs: dict[str, Any] = raw_catalogs if isinstance(raw_catalogs, dict) else {}
-    for encounter in catalogs.get("encounters") or []:
+    for encounter in _items(catalogs.get("encounters")):
         if not isinstance(encounter, dict):
             continue
-        for enemy in encounter.get("enemies") or []:
+        for enemy in _items(encounter.get("enemies")):
             if not isinstance(enemy, dict):
                 continue
             ref = str(enemy.get("ref") or "")
@@ -249,7 +249,7 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
     _check_keys(raw, _TOP_KEYS, "$", issues)
 
     version = raw.get("plan_version")
-    if version != PLAN_VERSION:
+    if isinstance(version, bool) or not isinstance(version, int) or version != PLAN_VERSION:
         issues.append(issue(
             "plan_version_unsupported", "blocker", "plan_version",
             "unsupported plan_version", expected=str(PLAN_VERSION), actual=repr(version),
@@ -278,6 +278,14 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
             ))
         _text(module.get("name"), "module.name", issues, required=True)
         _text(module.get("version"), "module.version", issues, required=True)
+        chapter_dir = _text(module.get("chapter_dir"), "module.chapter_dir", issues, required=False)
+        if chapter_dir and not ID_RE.fullmatch(chapter_dir):
+            issues.append(issue(
+                "plan_id_rule_invalid", "blocker", "module.chapter_dir",
+                "chapter_dir must be a single ASCII path segment",
+                expected="^[a-z0-9][a-z0-9_.-]*$", actual=chapter_dir,
+                fix="use a lowercase ASCII directory name without slashes or dots-only segments",
+            ))
         language = _text(module.get("language"), "module.language", issues, required=True)
         if language and not LOCALE_RE.fullmatch(language):
             issues.append(issue(
@@ -380,7 +388,14 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
         book = _obj(world.get("book"), "world.book", issues, required=False)
         if book:
             _check_keys(book, _BOOK_KEYS, "world.book", issues)
-            _text(book.get("id"), "world.book.id", issues, required=True)
+            book_id = _text(book.get("id"), "world.book.id", issues, required=True)
+            if book_id and not ID_RE.fullmatch(book_id):
+                issues.append(issue(
+                    "plan_id_rule_invalid", "blocker", "world.book.id",
+                    "book id must be a single ASCII path segment",
+                    expected="^[a-z0-9][a-z0-9_.-]*$", actual=book_id,
+                    fix="use a lowercase ASCII resource id without slashes or '..'",
+                ))
             _text(book.get("name"), "world.book.name", issues, required=True)
             seen_entries: set[str] = set()
             entries = _list(book.get("entries"), "world.book.entries", issues)
@@ -630,7 +645,7 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
             for field in _SEED_KEYS:
                 _list(seed.get(field), f"adventure.world_seed.{field}", issues)
             seen_facts: set[str] = set()
-            for index, fact in enumerate(seed.get("facts") or []):
+            for index, fact in enumerate(_items(seed.get("facts"))):
                 path = f"adventure.world_seed.facts[{index}]"
                 if not isinstance(fact, dict):
                     issues.append(issue("plan_field_invalid", "blocker", path, "fact must be an object"))
@@ -656,48 +671,45 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
 
     # ---- cross references once nodes are known ----
     if adventure:
-        for node in adventure.get("nodes") or []:
+        for node in _items(adventure.get("nodes")):
             if not isinstance(node, dict):
                 continue
             node_id = str(node.get("id") or "")
-            for t_index, transition in enumerate(node.get("transitions") or []):
+            for t_index, transition in enumerate(_items(node.get("transitions"))):
                 if not isinstance(transition, dict):
                     continue
                 target = str(transition.get("to") or "")
                 if target and target not in node_ids:
                     issues.append(issue(
                         "plan_reference_unresolved", "blocker",
-                        f"adventure.nodes[{_index_of(adventure['nodes'], node)}].transitions[{t_index}].to",
+                        f"adventure.nodes[{_index_of(_items(adventure.get('nodes')), node)}].transitions[{t_index}].to",
                         "transition target node does not exist", actual=target,
                         fix="point the transition at a declared node id",
                     ))
-        for index, start in enumerate(adventure.get("start_node_ids") or []):
+        for index, start in enumerate(_items(adventure.get("start_node_ids"))):
             if not isinstance(start, str) or start not in node_ids:
                 issues.append(issue(
                     "plan_reference_unresolved", "blocker", f"adventure.start_node_ids[{index}]",
                     "start node does not exist", actual=repr(start),
                 ))
         for field in ("objectives", "milestones"):
-            for index, item in enumerate(adventure.get(field) or []):
+            for index, item in enumerate(_items(adventure.get(field))):
                 if not isinstance(item, dict):
                     continue
-                for n_index, node_id in enumerate(item.get("node_ids") or []):
+                for n_index, node_id in enumerate(_items(item.get("node_ids"))):
                     if node_id not in node_ids:
                         issues.append(issue(
                             "plan_reference_unresolved", "blocker",
                             f"adventure.{field}[{index}].node_ids[{n_index}]",
                             "objective/milestone references an undeclared node", actual=str(node_id),
                         ))
-            for index, item in enumerate(adventure.get(field) or []):
-                if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]:
-                    pass
         # progress events must point at declared objectives/milestones
-        objectives = {str(item.get("id")) for item in adventure.get("objectives") or [] if isinstance(item, dict)}
-        milestones = {str(item.get("id")) for item in adventure.get("milestones") or [] if isinstance(item, dict)}
-        for index, node in enumerate(adventure.get("nodes") or []):
+        objectives = {str(item.get("id")) for item in _items(adventure.get("objectives")) if isinstance(item, dict)}
+        milestones = {str(item.get("id")) for item in _items(adventure.get("milestones")) if isinstance(item, dict)}
+        for index, node in enumerate(_items(adventure.get("nodes"))):
             if not isinstance(node, dict):
                 continue
-            for o_index, outcome in enumerate(node.get("on_complete") or []):
+            for o_index, outcome in enumerate(_items(node.get("on_complete"))):
                 if not isinstance(outcome, dict) or outcome.get("type") != "progress_event":
                     continue
                 if outcome.get("kind") == "objective_completed" and outcome.get("id") not in objectives:
@@ -907,7 +919,7 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
 
     if adventure and catalogs:
         # encounter nodes must resolve to a declared encounter profile
-        for index, node in enumerate(adventure.get("nodes") or []):
+        for index, node in enumerate(_items(adventure.get("nodes"))):
             if not isinstance(node, dict) or node.get("type") != "encounter":
                 continue
             ref = str(node.get("encounter_ref") or "")
@@ -919,7 +931,7 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                 ))
     # provenance warnings
     if isinstance(adventure, dict):
-        for index, node in enumerate(adventure.get("nodes") or []):
+        for index, node in enumerate(_items(adventure.get("nodes"))):
             if isinstance(node, dict) and not node.get("source_pages"):
                 issues.append(issue(
                     "plan_source_pages_missing", "warning", f"adventure.nodes[{index}].source_pages",
@@ -1007,6 +1019,12 @@ def _list(value: Any, path: str, issues: list[dict[str, str]]) -> list[Any]:
     return value
 
 
+def _items(value: Any) -> list[Any]:
+    """Return ``value`` when it is a list, else an empty list (no duplicate issues)."""
+
+    return value if isinstance(value, list) else []
+
+
 def _text(value: Any, path: str, issues: list[dict[str, str]], *, required: bool) -> str:
     if value is None:
         if required:
@@ -1056,7 +1074,7 @@ def _index_of(items: list[Any], target: Any) -> int:
 
 
 def _find_node(adventure: dict[str, Any], node_id: str) -> dict[str, Any] | None:
-    for node in adventure.get("nodes") or []:
+    for node in _items(adventure.get("nodes")):
         if isinstance(node, dict) and node.get("id") == node_id:
             return node
     return None

@@ -219,6 +219,11 @@ def test_cli_end_to_end_flow(tmp_path, capsys) -> None:
     assert (run_dir / "doctor_report.json").is_file()
     assert (run_dir / "issues.json").is_file()
 
+    code, refused = _run_json(capsys, ["report", str(run_dir)])
+    assert code == 1
+    assert refused["error"] == "doctor_smoke_required"
+    assert not (run_dir / "report.json").exists()
+
     dist_dir = run_dir / "dist"
     code, package_payload = _run_json(capsys, [
         "package", str(build_dir), "--out", str(dist_dir),
@@ -230,6 +235,13 @@ def test_cli_end_to_end_flow(tmp_path, capsys) -> None:
     assert package_payload["sha256"] == digest
     sidecar = archive.with_name(archive.name + ".sha256")
     assert sidecar.read_text(encoding="utf-8").startswith(digest)
+
+    # Lightweight unit flow: mark the smoke result as passed; real assembly/combat
+    # smoke is covered by test_df_import_smoke.py.
+    doctor_file = run_dir / "doctor_report.json"
+    doctor_doc = _read(doctor_file)
+    doctor_doc["smoke"] = {"ok": True, "skipped": False, "assembly": {"ok": True, "steps": []}, "combat": [], "errors": []}
+    _write(doctor_file, doctor_doc)
 
     code, report_payload = _run_json(capsys, ["report", str(run_dir)])
     assert code == 0
@@ -370,3 +382,53 @@ def test_doctor_api_skips_smoke_flag(tmp_path) -> None:
     assert report["ok"] is True
     assert "assembly" not in report["checks"]
     assert report["smoke"]["skipped"] is True
+
+
+def test_cli_plan_check_reports_non_list_fields_as_json(tmp_path, capsys) -> None:
+    plan = sample_plan()
+    plan["adventure"]["nodes"] = 5
+    plan_path = tmp_path / "plan.json"
+    _write(plan_path, plan)
+    code, payload = _run_json(capsys, ["plan-check", str(plan_path)])
+    assert code == 1
+    assert payload["ok"] is False
+    assert any(
+        item["code"] == "plan_field_invalid" and item["path"] == "adventure.nodes"
+        for item in payload["issues"]
+    )
+
+
+def test_cli_report_rejects_stale_doctor_report(tmp_path, capsys) -> None:
+    run_dir = tmp_path / "run"
+    plan = sample_plan()
+    _write(run_dir / "plan.json", plan)
+    build_dir = build_sample(run_dir, plan)
+    code, _ = _run_json(capsys, ["doctor", str(run_dir), "--no-smoke"])
+    assert code == 0
+    doctor_file = run_dir / "doctor_report.json"
+    doctor_doc = _read(doctor_file)
+    doctor_doc["smoke"] = {"ok": True, "skipped": False, "assembly": {"ok": True, "steps": []}, "combat": [], "errors": []}
+    _write(doctor_file, doctor_doc)
+
+    # Change the plan after doctor ran.
+    changed = _read(run_dir / "plan.json")
+    changed["module"]["description"] = "changed after doctor"
+    _write(run_dir / "plan.json", changed)
+    code, payload = _run_json(capsys, ["report", str(run_dir)])
+    assert code == 1
+    assert payload["error"] == "doctor_report_stale"
+    assert payload["mismatches"] == ["plan_digest"]
+    assert not (run_dir / "report.json").exists()
+
+    # Restore the plan digest, then tamper with the built package instead.
+    _write(run_dir / "plan.json", plan)
+    plugin_file = build_dir / "plugin.json"
+    plugin_doc = _read(plugin_file)
+    plugin_doc["description"] = "tampered after doctor"
+    _write(plugin_file, plugin_doc)
+    code, payload = _run_json(capsys, ["report", str(run_dir)])
+    assert code == 1
+    assert payload["error"] == "doctor_report_stale"
+    assert payload["mismatches"] == ["package_digest"]
+    assert not (run_dir / "report.json").exists()
+    assert not (run_dir / "private" / "import_record.json").exists()

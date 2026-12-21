@@ -421,3 +421,42 @@ def test_doctor_reports_rejected_world_seed(tmp_path) -> None:
     assert seed_issues, report["issues"]
     assert "world seed ops were rejected" in seed_issues[0]["message"]
     assert report["checks"]["chapter_progress"] is False
+
+
+def test_build_refuses_traversal_ids_without_writing_outside_out(tmp_path) -> None:
+    plan = sample_plan()
+    plan["module"]["chapter_dir"] = "../../escaped_chapter"
+    target = tmp_path / "build" / "demo-isle-ch1"
+    with pytest.raises(PlanError):
+        build(plan, target)
+    assert not (tmp_path / "escaped_chapter").exists()
+    assert not target.exists()
+
+    plan = sample_plan()
+    plan["world"]["book"]["id"] = "../../escaped_book"
+    with pytest.raises(PlanError):
+        build(plan, target)
+    assert not (tmp_path / "escaped_book.json").exists()
+    assert not target.exists()
+
+
+def test_doctor_includes_plan_warnings(tmp_path) -> None:
+    plan = sample_plan()
+    node_by_id(plan, "arrival")["encounter_ref"] = "encounter_profile:cellar_rats"
+    report = _without_smoke(plan, build_sample(tmp_path, plan))
+    assert report["ok"] is True
+    matching = [
+        item for item in report["issues"]
+        if item["code"] == "plan_field_invalid" and item["path"] == "adventure.nodes[0].encounter_ref"
+    ]
+    assert matching
+    assert matching[0]["severity"] == "warning"
+
+
+def test_doctor_does_not_duplicate_missing_source_pages_warning(tmp_path) -> None:
+    plan = sample_plan()
+    node_by_id(plan, "arrival").pop("source_pages")
+    report = _without_smoke(plan, build_sample(tmp_path, plan))
+    codes = [item["code"] for item in report["issues"]]
+    assert codes.count("provenance_missing") == 1
+    assert "plan_source_pages_missing" not in codes

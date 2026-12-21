@@ -38,7 +38,7 @@ from scripts.validate_content_module import validate_module, validate_package_ar
 
 from tools.df_import.build import build  # noqa: E402
 from tools.df_import.catalog_lookup import lookup as catalog_lookup  # noqa: E402
-from tools.df_import.doctor import doctor  # noqa: E402
+from tools.df_import.doctor import doctor, package_digest  # noqa: E402
 from tools.df_import.extract import extract  # noqa: E402
 from tools.df_import.plan import (  # noqa: E402
     PlanError,
@@ -298,6 +298,38 @@ def cmd_report(args: argparse.Namespace) -> int:
             "blockers": len(blockers),
             "codes": sorted({str(item.get("code") or "") for item in blockers}),
             "message": "doctor reported blockers or failed smoke checks; fix them before writing a report",
+        })
+        return 1
+    raw_smoke = doctor_report.get("smoke")
+    smoke: dict[str, Any] = raw_smoke if isinstance(raw_smoke, dict) else {}
+    if smoke.get("ok") is not True:
+        _print({
+            "ok": False,
+            "error": "doctor_smoke_required",
+            "message": "doctor report has no passing smoke run; run df-import doctor without --no-smoke",
+        })
+        return 1
+    current_plan_digest = plan_digest(plan)
+    current_package_digest = package_digest(build_path)
+    mismatches: list[str] = []
+    if doctor_report.get("plan_digest") != current_plan_digest:
+        mismatches.append("plan_digest")
+    if doctor_report.get("package_digest") != current_package_digest:
+        mismatches.append("package_digest")
+    if mismatches:
+        _print({
+            "ok": False,
+            "error": "doctor_report_stale",
+            "mismatches": mismatches,
+            "expected": {
+                "plan_digest": current_plan_digest,
+                "package_digest": current_package_digest,
+            },
+            "actual": {
+                "plan_digest": doctor_report.get("plan_digest"),
+                "package_digest": doctor_report.get("package_digest"),
+            },
+            "message": "plan.json or the build directory changed after doctor ran; rerun build and doctor",
         })
         return 1
     artifacts: list[dict[str, Any]] = []

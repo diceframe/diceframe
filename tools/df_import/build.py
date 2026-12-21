@@ -49,8 +49,13 @@ def build(plan: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
     target = Path(out_dir)
     _prepare_target(target, str(normalized["module"]["plugin_id"]))
     files = render_plugin_files(normalized)
+    root = target.resolve()
     for relative, payload in files.items():
-        path = target / relative
+        path = (target / relative).resolve()
+        try:
+            path.relative_to(root)
+        except ValueError as exc:
+            raise PlanError(f"refusing to write outside --out: {relative}") from exc
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(_dumps(payload), encoding="utf-8", newline="\n")
     return {
