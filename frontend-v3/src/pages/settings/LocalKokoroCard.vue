@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RefreshCw, Upload, Volume2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import CustomMirrorDisclosure from './CustomMirrorDisclosure.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAudioPreview } from '@/composables/useAudioPreview'
 import { useAppLocale } from '@/lib/i18n'
+import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -20,6 +22,7 @@ const { locale, t } = useAppLocale()
 const { playBlob } = useAudioPreview()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
+const installTasks = useInstallTaskStore()
 
 type LocalModelInfo = {
   id?: string
@@ -37,9 +40,14 @@ type LocalModelInfo = {
 }
 
 const modelInfo = ref<LocalModelInfo | null>(null)
-const busy = ref<'load' | 'test' | 'runtime' | 'model' | 'archive' | 'uninstall' | ''>('')
+const busy = ref<'load' | 'test' | 'archive' | 'uninstall' | ''>('')
 const errorText = ref('')
 const zipInput = ref<HTMLInputElement | null>(null)
+const KOKORO_RUNTIME_KEY = 'kokoro-runtime'
+const KOKORO_MODEL_KEY = 'kokoro-model'
+const runtimeInstalling = computed(() => installTasks.isRunning(KOKORO_RUNTIME_KEY))
+const modelInstalling = computed(() => installTasks.isRunning(KOKORO_MODEL_KEY))
+const anyBusy = computed(() => Boolean(busy.value) || runtimeInstalling.value || modelInstalling.value)
 
 const statusBadge = computed(() => {
   if (!modelInfo.value) return { label: '—', tone: 'muted' as const }
@@ -72,24 +80,42 @@ async function refresh() {
 async function runOp(op: 'runtime' | 'model' | 'uninstall') {
   if (op === 'uninstall') {
     const ok = await toast.confirm({ title: t('delete'), content: t('ttsLocalUninstall'), danger: true })
-    if (!ok) return
+    if (!ok || anyBusy.value) return
+    busy.value = 'uninstall'
+    errorText.value = ''
+    try {
+      await configApi.ttsLocalUninstallModel()
+      toast.success(t('settingsSaved'))
+      await refresh()
+    } catch (err) {
+      errorText.value = errorMessage(err)
+      toast.error(errorText.value)
+    } finally {
+      busy.value = ''
+    }
+    return
   }
-  busy.value = op
+  if (op === 'runtime') {
+    if (installTasks.isRunning(KOKORO_RUNTIME_KEY)) return
+    errorText.value = ''
+    try {
+      await installTasks.start(KOKORO_RUNTIME_KEY, { kind: 'kokoro-runtime', id: 'runtime', label: t('ttsLocalRuntimeInstall') }, () => configApi.ttsLocalInstallRuntime())
+      toast.success(t('settingsSaved'))
+    } catch (err) {
+      errorText.value = errorMessage(err)
+      toast.error(errorText.value)
+    }
+    return
+  }
+  if (installTasks.isRunning(KOKORO_MODEL_KEY)) return
   errorText.value = ''
   try {
-    if (op === 'runtime') await configApi.ttsLocalInstallRuntime()
-    else if (op === 'model') {
-      const customMirror = String(settingsStore.config.kokoro_custom_mirror_url || '').trim()
-      await configApi.ttsLocalInstallModel(customMirror || undefined)
-    }
-    else await configApi.ttsLocalUninstallModel()
+    const customMirror = String(settingsStore.config.kokoro_custom_mirror_url || '').trim()
+    await installTasks.start(KOKORO_MODEL_KEY, { kind: 'kokoro-model', id: 'model', label: t('ttsLocalDownloadInstall') }, () => configApi.ttsLocalInstallModel(customMirror || undefined))
     toast.success(t('settingsSaved'))
-    await refresh()
   } catch (err) {
     errorText.value = errorMessage(err)
     toast.error(errorText.value)
-  } finally {
-    busy.value = ''
   }
 }
 
@@ -134,6 +160,7 @@ async function testTts() {
 }
 
 onMounted(() => { void refresh() })
+watch(() => installTasks.completionTick, () => { if (!installTasks.hasRunning(['kokoro-runtime', 'kokoro-model'])) void refresh() })
 </script>
 
 <template>
@@ -181,8 +208,8 @@ onMounted(() => { void refresh() })
         <DfButton
           size="xs"
           variant="primary"
-          :loading="busy === 'runtime'"
-          :disabled="Boolean(busy) || modelInfo.runtime_installable === false"
+          :loading="runtimeInstalling"
+          :disabled="anyBusy || modelInfo.runtime_installable === false"
           @click="runOp('runtime')"
         >
           {{ t('ttsLocalRuntimeInstall') }}
@@ -196,21 +223,30 @@ onMounted(() => { void refresh() })
     <p v-if="errorText" class="text-xs text-[var(--danger)]">{{ errorText }}</p>
 
     <div class="flex flex-wrap items-center gap-2">
-      <DfButton size="xs" variant="outline" :loading="busy === 'test'" :disabled="Boolean(busy)" @click="testTts">
+      <DfButton size="xs" variant="outline" :loading="busy === 'test'" :disabled="anyBusy" @click="testTts">
         <Volume2 class="h-3.5 w-3.5" />
         <span>{{ t('settingsTtsTest') }}</span>
       </DfButton>
-      <DfButton size="xs" variant="primary" :loading="busy === 'model'" :disabled="Boolean(busy)" @click="runOp('model')">
+      <DfButton size="xs" variant="primary" :loading="modelInstalling" :disabled="anyBusy" @click="runOp('model')">
         {{ modelInfo?.installed ? t('ttsLocalReinstall') : t('ttsLocalDownloadInstall') }}
       </DfButton>
       <input ref="zipInput" type="file" accept=".zip,application/zip" class="hidden" @change="uploadArchive" />
-      <DfButton size="xs" variant="outline" :loading="busy === 'archive'" :disabled="Boolean(busy)" @click="zipInput?.click()">
+      <DfButton size="xs" variant="outline" :loading="busy === 'archive'" :disabled="anyBusy" @click="zipInput?.click()">
         <Upload class="h-3.5 w-3.5" />
         <span>{{ t('ttsLocalInstallArchive') }}</span>
       </DfButton>
-      <DfButton v-if="modelInfo?.installed" size="xs" variant="danger" :loading="busy === 'uninstall'" :disabled="Boolean(busy)" @click="runOp('uninstall')">
+      <DfButton v-if="modelInfo?.installed" size="xs" variant="danger" :loading="busy === 'uninstall'" :disabled="anyBusy" @click="runOp('uninstall')">
         {{ t('ttsLocalUninstall') }}
       </DfButton>
+    </div>
+
+    <div v-if="runtimeInstalling" class="space-y-1">
+      <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t('ttsLocalRuntimeInstalling') }}</span>
+      <DfProgressBar :label="t('ttsLocalRuntimeInstalling')" />
+    </div>
+    <div v-if="modelInstalling" class="space-y-1">
+      <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t('ttsLocalModelDownloading') }}</span>
+      <DfProgressBar :label="t('ttsLocalModelDownloading')" />
     </div>
   </section>
 </template>

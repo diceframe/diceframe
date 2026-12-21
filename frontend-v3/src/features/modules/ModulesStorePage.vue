@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
@@ -19,12 +19,14 @@ import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
+import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useAppLocale()
 const toast = useToastStore()
+const installTasks = useInstallTaskStore()
 
 const cachedInstalled = peekApiCache<{ modules?: ModuleSummary[] }>('/modules')
 const cachedMarket = peekApiCache<{ modules?: ModuleMarketItem[]; items?: ModuleMarketItem[] }>('/modules/marketplace')
@@ -34,7 +36,6 @@ const market = ref<ModuleMarketItem[]>(cachedMarket?.modules || cachedMarket?.it
 const loading = ref(!(cachedInstalled || cachedMarket))
 const loaded = ref(Boolean(cachedInstalled || cachedMarket))
 const loadError = ref('')
-const busyId = ref('')
 const search = ref('')
 const filterKind = ref<'all' | 'adventure' | 'rules' | 'pack' | 'official'>('all')
 const filterRuleset = ref('all')
@@ -56,6 +57,8 @@ const compendiumOpen = ref(false)
 const recoveryGame = computed(() => String(route.query.game || ''))
 const recoveryAdventure = computed(() => String(route.query.adventure || ''))
 const updatableCount = computed(() => market.value.filter(m => m.installed && m.update_available).length)
+const moduleRunningIds = computed(() => installTasks.runningTasks(['module-install', 'module-update']).map(task => task.id))
+const modulesBusy = computed(() => installTasks.hasRunning(['module-install', 'module-update']))
 
 function shortRuleset(target: string): string {
   const s = String(target || '').trim()
@@ -194,42 +197,47 @@ async function loadAll() {
   } finally { loading.value = false }
 }
 
+function moduleTaskKey(id: string, updating: boolean): string {
+  return `${updating ? 'module-update' : 'module-install'}:${id}`
+}
+
 async function installOrUpdate(item: ModuleMarketItem) {
-  busyId.value = item.id
+  const updating = Boolean(item.installed && item.update_available)
+  const key = moduleTaskKey(item.id, updating)
+  if (installTasks.isRunning(key)) return
+  const meta = { kind: updating ? 'module-update' as const : 'module-install' as const, id: item.id, label: String(item.name || item.id) }
   try {
-    if (item.installed && item.update_available) {
-      await modulesFeatureApi.update(item.id)
+    if (updating) {
+      await installTasks.start(key, meta, () => modulesFeatureApi.update(item.id))
       toast.success(t('settingsSaved'))
     } else {
-      const res = await modulesFeatureApi.installMarket(item.id, false)
+      const res = await installTasks.start(key, meta, () => modulesFeatureApi.installMarket(item.id, false))
       if (res.enabled === false) {
         const enableNow = await toast.confirm({ title: item.name, content: t('modInstallEnablePrompt', { name: item.name }) })
-        if (enableNow) await modulesFeatureApi.enable(item.id)
+        if (enableNow) {
+          await modulesFeatureApi.enable(item.id)
+          await loadAll()
+        }
       }
       toast.success(t('installed'))
     }
     detailItem.value = null
-    await loadAll()
   } catch (err) {
     toast.error(errorMessage(err))
-  } finally {
-    busyId.value = ''
   }
 }
 
 async function updateAll() {
-  const targets = market.value.filter(m => m.installed && m.update_available)
+  const targets = market.value.filter(m => m.installed && m.update_available && !installTasks.isRunning(moduleTaskKey(m.id, true)))
   if (!targets.length) return
-  busyId.value = '__all__'
-  try {
-    const results = await Promise.allSettled(targets.map(item => modulesFeatureApi.update(item.id)))
-    const failed = results.filter(r => r.status === 'rejected').length
-    if (failed) toast.warning(`${results.length - failed}/${results.length}`)
-    else toast.success(t('settingsSaved'))
-    await loadAll()
-  } finally {
-    busyId.value = ''
-  }
+  const results = await Promise.allSettled(targets.map(item => installTasks.start(
+    moduleTaskKey(item.id, true),
+    { kind: 'module-update', id: item.id, label: String(item.name || item.id) },
+    () => modulesFeatureApi.update(item.id),
+  )))
+  const failed = results.filter(r => r.status === 'rejected').length
+  if (failed) toast.warning(`${results.length - failed}/${results.length}`)
+  else toast.success(t('settingsSaved'))
 }
 
 async function onPickPackage(file: File | null) {
@@ -273,12 +281,13 @@ async function commitLocalPackage() {
 }
 
 onMounted(loadAll)
+watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
 
 <template>
   <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('pluginContentPackBoundary')">
     <template #actions>
-      <DfButton v-if="updatableCount > 0" size="sm" variant="accent-soft" :loading="busyId === '__all__'" @click="updateAll">
+      <DfButton v-if="updatableCount > 0" size="sm" variant="accent-soft" :loading="modulesBusy" @click="updateAll">
         <CloudDownload class="h-4 w-4" />
         <span>{{ t('modUpdateAll') }} ({{ updatableCount }})</span>
       </DfButton>
@@ -362,7 +371,7 @@ onMounted(loadAll)
           <span>{{ t('modShuffleSpotlight') }}</span>
         </DfButton>
         <DfButton size="sm" variant="outline" @click="detailItem = featuredPack">{{ t('details') }}</DfButton>
-        <DfButton size="md" variant="primary" :loading="busyId === featuredPack.id" @click="installOrUpdate(featuredPack)">
+        <DfButton size="md" variant="primary" :loading="moduleRunningIds.includes(featuredPack.id)" @click="installOrUpdate(featuredPack)">
           <CloudDownload class="h-4 w-4" />
           <span>{{ featuredPack.installed ? (featuredPack.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
         </DfButton>
@@ -456,11 +465,11 @@ onMounted(loadAll)
     </div>
 
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
-      <ModuleStoreCardGrid v-if="activeTab === 'store'" :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-id="busyId" @detail="detailItem = $event" @install="installOrUpdate" />
+      <ModuleStoreCardGrid v-if="activeTab === 'store'" :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-ids="moduleRunningIds" @detail="detailItem = $event" @install="installOrUpdate" />
       <ModuleInstalledGrid v-else :items="filteredInstalled" :cover-urls="coverUrls" :loading="loading" />
     </DfLoadingState>
 
-    <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && busyId === detailItem.id)" @close="detailItem = null" @install="installOrUpdate" />
+    <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && moduleRunningIds.includes(detailItem.id))" @close="detailItem = null" @install="installOrUpdate" />
 
     <!-- Local 2-Step .dfplugin Import Modal -->
     <DfModal :open="importOpen" :title="t('import')" width="max-w-md" @close="importOpen = false">
