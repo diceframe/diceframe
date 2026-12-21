@@ -19,6 +19,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -70,6 +71,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -428,6 +430,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -469,6 +472,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -849,6 +853,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -961,6 +966,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -1086,6 +1092,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -1104,6 +1111,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -1196,6 +1204,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -1214,6 +1223,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -1245,6 +1255,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -1276,6 +1287,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]
@@ -1294,6 +1306,7 @@
         "healing",
         "revive",
         "stabilize",
+        "summon",
         "teleport",
         "temp_hp"
       ]

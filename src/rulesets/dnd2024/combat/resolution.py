@@ -44,6 +44,7 @@ from .obscurement import (
     zone_speed_halved,
 )
 from . import spatial
+from . import summon_presence
 from . import terrain as terrain_rules
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
@@ -372,9 +373,12 @@ class CombatResolutionMixin(
                 "modifier": initiative_modifier, **initiative,
             })
             positions[actor_id] = int(raw.get("position", 30) or 30)
+        summons = self._active_summons(instance)
+        summon_presence.start_initiative(summons, rng, intent, initiatives, positions)
         initiatives.sort(key=lambda row: (-int(row["total"]), row["kind"] != "player", row["actor_id"]))
         order = [row["actor_id"] for row in initiatives]
         slots = self._turn_slots(instance, initiatives, enemies, companions)
+        summon_presence.insert_linked_slots(slots, summons, initiatives)
         # Preserve the slots for explicit revival during the encounter.
         first_index = next(i for i, slot in enumerate(slots) if slot["actor_id"] not in dead_actor_ids)
         first = self._actor_view_from_data(instance, enemies, slots[first_index]["actor_id"], companions)
@@ -430,6 +434,7 @@ class CombatResolutionMixin(
         grid_input = spatial.start_input(intent)
         if grid_input is not None:
             board, grid_positions = grid_input
+            summon_presence.place_grid_summons(summons, board, grid_positions)
             missing = [actor for actor in order if actor not in grid_positions]
             if missing:
                 raise CombatIntentError(
@@ -615,7 +620,9 @@ class CombatResolutionMixin(
                 "slot_id": f"{row['actor_id']}#1", "actor_id": str(row["actor_id"]),
                 "initiative_total": int(row["total"]), "kind": "normal",
             }
-            for row in initiatives
+            # 链式召唤物的槽由 `insert_linked_slots` 紧跟在主人后插入，
+            # 不参与普通排序（否则会得到一普通一链式两个槽）。
+            for row in initiatives if not row.get("linked")
         ]
         for row in initiatives:
             actor_id = str(row["actor_id"])
@@ -1595,6 +1602,9 @@ class CombatResolutionMixin(
             if next_index == 0:
                 wraps += 1
             slot = slots[next_index]
+            if slot.get("retired"):
+                # 退场的召唤物槽保留占位（不 splice），跳过它。
+                continue
             # 只在前一轮有效的 slot（Thief 的第二回合）在第二轮直接跳过，
             # 不能让它把轮次预算或先攻顺序改掉。
             rounds = slot.get("rounds")
@@ -1602,7 +1612,7 @@ class CombatResolutionMixin(
                 continue
             candidate = self._actor_view(instance, combat, str(slot["actor_id"]))
             # 失能单位跳过回合：敌人/队友 HP 归零即跳过；玩家 0 HP 走死亡豁免。
-            if candidate["kind"] in {"enemy", "companion"} and candidate["hp"] <= 0:
+            if candidate["kind"] in {"enemy", "companion", "summon"} and candidate["hp"] <= 0:
                 continue
             conditions = player_conditions.get(candidate["actor_id"], candidate["conditions"])
             if "dead" in conditions or "stable" in conditions:
@@ -1900,14 +1910,14 @@ class CombatResolutionMixin(
                 melee_attacks = [
                     attack for attack in self._available_attacks(threat)
                     if int(attack.get("range") or 0) <= 5
-                ]
+                ] if threat.get("can_attack") is not False else []
                 # 反应只有一次：用平均伤害最高的近战档案（稳定排序，同分保持原顺序），
                 # 而不是列表里的第一把（游荡者会拿匕首而不是短剑）。
                 melee_attacks.sort(
                     key=lambda attack: -self._opportunity_attack_average(threat, attack),
                 )
                 if melee_attacks:
-                    if threat["kind"] == "enemy":
+                    if threat["kind"] in {"enemy", "summon"}:
                         attack_intent["attack_id"] = str(melee_attacks[0]["id"])
                     else:
                         attack_intent["weapon_ref"] = str(melee_attacks[0]["weapon_ref"])

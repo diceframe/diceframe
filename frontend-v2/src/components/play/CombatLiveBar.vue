@@ -14,7 +14,7 @@ const props = defineProps<{
   embedded?: boolean
 }>()
 const emit = defineEmits<{ openCombat: [] }>()
-const { locale, t } = useLocale()
+const { locale } = useLocale()
 const historyOpen = ref(false)
 const changed = ref(false)
 const presentedBatchId = ref('')
@@ -29,10 +29,6 @@ const zh = computed(() => locale.value.startsWith('zh'))
 const combat = computed(() => props.gameplay.combat)
 const pending = computed(() => props.gameplay.encounter_request?.status === 'pending')
 const events = computed(() => props.gameplay.recent_combat_events || [])
-const transcriptLines = computed(() => [...(props.gameplay.combat_transcript || [])]
-  .filter(row => row.kind !== 'speech')
-  .sort((left, right) => left.seq - right.seq)
-  .slice(-12))
 // The server projection follows the authoritative ledger order. Do not infer a
 // second chronology from round/turn fields here: several events in one intent
 // legitimately share those values.
@@ -154,16 +150,11 @@ function eventText(event?: RulesetCombatEvent): string {
     const amount = Math.abs(Number(event.delta || event.amount || 0))
     const healing = Boolean((event as RulesetCombatEvent & { healing?: boolean }).healing) || Number(event.delta || 0) > 0
     const critical = Boolean(event.critical)
-    if (healing) return zh.value ? `${target}恢复 ${amount} 点生命` : `${target} recovers ${amount} HP`
-    const base = zh.value
-      ? `${target}受到 ${amount} 点伤害${critical ? '（暴击）' : ''}`
-      : `${target} takes ${amount} damage${critical ? ' (critical)' : ''}`
-    const resistance = String(event.resistance || '')
-    if (!resistance) return base
-    let defenseKey: 'defenseImmune' | 'defenseVulnerable' | 'defenseResisted' = 'defenseResisted'
-    if (resistance.startsWith('statblock:immune') || resistance.startsWith('item_immunity:')) defenseKey = 'defenseImmune'
-    else if (resistance.startsWith('statblock:vulnerable')) defenseKey = 'defenseVulnerable'
-    return `${base} · ${t(defenseKey)}`
+    return healing
+      ? (zh.value ? `${target}恢复 ${amount} 点生命` : `${target} recovers ${amount} HP`)
+      : (zh.value
+        ? `${target}受到 ${amount} 点伤害${critical ? '（暴击）' : ''}`
+        : `${target} takes ${amount} damage${critical ? ' (critical)' : ''}`)
   }
   if (event.type === 'dnd2024.position.changed') {
     return zh.value ? `${actor}移动 ${Math.abs(Number(event.distance || 0))} 尺` : `${actor} moves ${Math.abs(Number(event.distance || 0))} ft`
@@ -340,13 +331,6 @@ onBeforeUnmount(() => {
     <div class="combat-live-copy">
       <strong>{{ title }} <em v-if="changed" class="combat-live-updated">{{ zh ? '刚刚更新' : 'Updated just now' }}</em></strong>
       <span>{{ eventText(lastResult) }}</span>
-      <div v-if="transcriptLines.length" class="combat-live-transcript" role="log">
-        <span
-          v-for="row in transcriptLines"
-          :key="row.seq"
-          :class="['combat-live-line', row.kind]"
-        >{{ t('combatTranscriptLine', { speaker: row.speaker_name, text: row.text }) }}</span>
-      </div>
       <div v-if="showDeathSaves" class="combat-death-saves" role="status">
         <b>{{ zh ? '死亡豁免' : 'Death saves' }}</b>
         <span class="save-pips success-pips"><small>{{ zh ? '成功' : 'Success' }}</small><i v-for="slot in 3" :key="`success-${slot}`" :class="{ filled: slot <= deathSaveSuccesses }" /></span>
@@ -404,9 +388,6 @@ onBeforeUnmount(() => {
 .combat-live-copy strong { font-size: 14px; }
 .combat-live-updated { display: inline-block; margin-left: 6px; padding: 2px 6px; border: 1px solid #e4b75e; border-radius: 999px; color: #ffe4a0; background: rgb(228 183 94 / 16%); font-size: 10px; font-style: normal; font-weight: 700; vertical-align: middle; }
 .combat-live-copy span { color: #c4d0d6; font-size: 12px; }
-.combat-live-transcript { display: grid; gap: 2px; min-width: 0; }
-.combat-live-copy .combat-live-line { color: #d6e6ef; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.combat-live-copy .combat-live-line.gm_narration { color: #f0d9a5; font-style: italic; }
 .combat-live-impact { display: grid; grid-template-columns: auto auto auto; align-items: baseline; gap: 5px; padding: 7px 10px; border: 1px solid #ad4d56; border-radius: 9px; background: #4b1f25; white-space: nowrap; }
 .combat-live-impact small { color: #ffc8cc; font-size: 10px; grid-column: 1 / -1; }
 .combat-live-impact strong { color: #ffe8e9; font-size: 22px; line-height: 1; }

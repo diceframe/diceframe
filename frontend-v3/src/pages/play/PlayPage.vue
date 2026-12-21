@@ -154,13 +154,8 @@ const {
 } = useTacticalSceneState(gameKey, () => loadGame())
 
 const {
-  liveNarration,
-  liveStory,
-  disconnected: sseDisconnected,
-  accessClosed,
-  clearLiveNarration,
-  connectStream,
-  reconnectNow,
+  liveNarration, liveStory, streamResetReason, disconnected: sseDisconnected,
+  accessClosed, clearLiveNarration, connectStream, reconnectNow,
 } = useGameStream({
   gameKey,
   onRefresh: (scope) => { void loadGame(scope) },
@@ -659,8 +654,7 @@ onBeforeUnmount(() => {
               :dice-reveal-mode="logDiceRevealMode || String((game as unknown as Record<string, unknown>)?.dice_reveal_mode || '')"
               :check-reveals="checkReveals"
               :manual-rolls="(game?.manual_rolls || []) as Array<Record<string, unknown>>"
-              :live-narration="liveNarration"
-              :live-story="liveStory"
+              :live-narration="liveNarration" :live-story="liveStory" :stream-reset-reason="streamResetReason"
               :round-images="roundImages"
               :adventure-choices="adventureChoice"
               :director-proposal="directorProposal"

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import {
   cleaveIntent,
+  defenseLabelKey,
   explorationItemPayload,
   formatCombatError,
+  formatCombatEventSummary,
   formatSpellBlockedReason,
   itemActivationPayload,
   itemReadyToStage,
@@ -177,6 +179,62 @@ describe('formatSpellBlockedReason', () => {
         expect(i18n.global.te(key, locale), `${locale}:${key}`).toBe(true)
         expect(String(i18n.global.t(key, {}, { locale })).trim().length, `${locale}:${key}`).toBeGreaterThan(0)
       }
+    },
+  )
+})
+
+const DEFENSE_RESISTANCE_CASES: Array<[string, string]> = [
+  ['statblock:immune', 'defenseImmune'],
+  ['item_immunity:ring_of_fire', 'defenseImmune'],
+  ['statblock:vulnerable', 'defenseVulnerable'],
+  ['statblock:resist', 'defenseResisted'],
+  ['item_resistance:cloak_of_cold', 'defenseResisted'],
+  ['fiendish_resilience', 'defenseResisted'],
+]
+
+describe('combat event defenses', () => {
+  it('maps every resistance source tag to its defense label key', () => {
+    for (const [resistance, key] of DEFENSE_RESISTANCE_CASES) {
+      expect(defenseLabelKey(resistance), resistance).toBe(key)
+    }
+    expect(defenseLabelKey('')).toBeNull()
+    expect(defenseLabelKey(undefined)).toBeNull()
+  })
+
+  it('labels hp loss from resource.changed and leaves ordinary or healing events unchanged', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const damage = (resistance?: string) => formatCombatEventSummary({
+      type: 'resource.changed', resource: 'hp', target_id: 'player:ally',
+      delta: -4, amount: 4, ...(resistance ? { resisted: true, resistance } : {}),
+    }, t)
+    expect(damage('statblock:immune')).toBe('资源变更 · -4 HP · 完全无效（免疫）')
+    expect(damage('statblock:vulnerable')).toBe('资源变更 · -4 HP · 效果拔群（易伤）')
+    expect(damage('statblock:resist')).toBe('资源变更 · -4 HP · 效果不佳（抗性）')
+    expect(damage('rage')).toBe('资源变更 · -4 HP · 效果不佳（抗性）')
+    expect(damage()).toBe('资源变更 · -4 HP')
+    expect(formatCombatEventSummary({ type: 'resource.changed', resource: 'hp', delta: 5, amount: 5, healing: true }, t))
+      .toBe('资源变更')
+    expect(formatCombatEventSummary({ type: 'resource.changed', resource: 'spell_slot', delta: -1 }, t))
+      .toBe('资源变更')
+  })
+
+  it('labels damage.applied events from the same resistance tag', () => {
+    i18n.global.locale.value = 'zh-CN'
+    expect(formatCombatEventSummary({
+      type: 'dnd2024.damage.applied', amount: 7, resisted: true, resistance: 'statblock:resist',
+    }, t)).toBe('受到伤害 · -7 HP · 效果不佳（抗性）')
+  })
+
+  it.each(['zh-CN', 'en', 'ja', 'de', 'ru'] as const)(
+    'gives every defense label and transcript template non-empty copy in %s',
+    (locale) => {
+      for (const key of ['defenseImmune', 'defenseResisted', 'defenseVulnerable']) {
+        expect(i18n.global.te(key, locale), `${locale}:${key}`).toBe(true)
+        expect(String(i18n.global.t(key, {}, { locale })).trim().length, `${locale}:${key}`).toBeGreaterThan(0)
+      }
+      const line = String(i18n.global.t('combatTranscriptLine', { speaker: 'A', text: 'B' }, { locale }))
+      expect(line, locale).toContain('A')
+      expect(line, locale).toContain('B')
     },
   )
 })

@@ -164,6 +164,9 @@ def _reduce_combat_ended(
         canonical = companion.get("ruleset_character") if isinstance(companion, dict) else None
         if isinstance(canonical, dict):
             party.append(canonical)
+    for record in ((state.get("party") or {}).get("summons") or {}).values():
+        if isinstance(record, dict):
+            party.append(record)
     for character in party:
         conditions = character.get("conditions") or {}
         for condition_id in [

@@ -1,0 +1,140 @@
+/* GitHub-grade Prose Markdown inside narrative passages, announcements, release notes & plugin docs.
+   Declared in @layer components so Tailwind text-xs / text-[13px] / text-sm utilities scale it cleanly. */
+@layer components {
+  .df-prose {
+    color: var(--text-primary);
+    font-size: 15.5px;
+    line-height: 1.8;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .df-prose > :first-child { margin-top: 0; }
+  .df-prose > :last-child { margin-bottom: 0; }
+  .df-prose h1,
+  .df-prose h2,
+  .df-prose h3,
+  .df-prose h4,
+  .df-prose h5,
+  .df-prose h6 {
+    margin: 1.25em 0 0.55em;
+    line-height: 1.35;
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+  .df-prose h1 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-subtle); }
+  .df-prose h2 { font-size: 1.3em; padding-bottom: 0.25em; border-bottom: 1px solid var(--border-subtle); }
+  .df-prose h3 { font-size: 1.15em; }
+  .df-prose h4 { font-size: 1.05em; }
+  .df-prose h5,
+  .df-prose h6 { font-size: 0.96em; color: var(--text-secondary); }
+  .df-prose p { margin: 0 0 0.75em; }
+  .df-prose p:last-child { margin-bottom: 0; }
+  .df-prose strong { color: var(--text-primary); font-weight: 600; }
+  .df-prose em { font-style: italic; }
+  .df-prose del { color: var(--text-muted); text-decoration: line-through; }
+  .df-prose a {
+    color: var(--accent-strong);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--accent-strong) 45%, transparent);
+    text-underline-offset: 2px;
+    transition: color 0.15s ease, text-decoration-color 0.15s ease;
+  }
+  .df-prose a:hover {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
+  .df-prose ul,
+  .df-prose ol {
+    margin: 0.55em 0 0.75em;
+    padding-left: 1.55em;
+  }
+  .df-prose ul { list-style-type: disc; }
+  .df-prose ul ul { list-style-type: circle; }
+  .df-prose ul ul ul { list-style-type: square; }
+  .df-prose ol { list-style-type: decimal; }
+  .df-prose li { margin: 0.28em 0; }
+  .df-prose li > p { margin: 0.25em 0; }
+  .df-prose li > ul,
+  .df-prose li > ol { margin: 0.25em 0; }
+  .df-prose blockquote {
+    margin: 0.85em 0;
+    padding: 0.5em 1em;
+    border-left: 3px solid var(--accent-strong);
+    background: color-mix(in srgb, var(--accent-soft) 48%, var(--bg-surface-2));
+    border-radius: 0 10px 10px 0;
+    color: var(--text-secondary);
+  }
+  .df-prose blockquote > :first-child { margin-top: 0; }
+  .df-prose blockquote > :last-child { margin-bottom: 0; }
+  .df-prose code {
+    padding: 0.14em 0.42em;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--text-primary) 9%, var(--bg-surface-2));
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    color: var(--accent-strong);
+  }
+  .df-prose pre {
+    margin: 0.8em 0;
+    padding: 0.85em 1em;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    background: var(--bg-surface-2);
+    overflow-x: auto;
+    line-height: 1.6;
+  }
+  .df-prose pre code {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.9em;
+  }
+  .df-prose table {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    margin: 0.85em 0;
+    border-collapse: collapse;
+    overflow-x: auto;
+    font-size: 0.92em;
+  }
+  .df-prose th,
+  .df-prose td {
+    padding: 0.45em 0.85em;
+    border: 1px solid var(--border-subtle);
+    text-align: left;
+  }
+  .df-prose th {
+    background: var(--bg-surface-2);
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .df-prose tr:nth-child(2n) td {
+    background: color-mix(in srgb, var(--bg-surface-2) 45%, transparent);
+  }
+  .df-prose hr {
+    height: 1px;
+    margin: 1.25em 0;
+    border: none;
+    background: var(--border-subtle);
+  }
+  .df-prose img {
+    max-width: 100%;
+    height: auto;
+    margin: 0.65em 0;
+    border-radius: 10px;
+    border: 1px solid var(--border-subtle);
+  }
+  .df-prose kbd {
+    padding: 0.1em 0.45em;
+    border: 1px solid var(--border-default);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    background: var(--bg-surface-2);
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+  }
+}

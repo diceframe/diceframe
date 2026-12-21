@@ -40,6 +40,9 @@ const { t } = useAppLocale()
         <span>{{ hasBuiltChar ? t('createSeatRebuildWithRule') : t('createSeatRuleBuilder') }}</span>
       </DfButton>
     </div>
+    <p v-if="hasAuthoritativeBuilder && !hasBuiltChar" class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+      {{ selectedPresetId ? t('partySeatPresetReady') : t('partySeatAuthMissingHint') }}
+    </p>
     <div v-if="quickPresets.length && !hasBuiltChar" class="flex flex-wrap gap-1.5">
       <button
         v-for="preset in quickPresets"

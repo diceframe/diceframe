@@ -638,22 +638,7 @@ html.light .df-on-media .df-btn-luxury-primary {
 ::-webkit-scrollbar-thumb { background: var(--border-default); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 
-/* Prose markdown inside narrative passages & release notes */
-.df-prose { color: var(--text-primary); font-size: 15.5px; line-height: 1.86; word-break: break-word; }
-.df-prose p { margin: 0 0 0.85em; }
-.df-prose p:last-child { margin-bottom: 0; }
-.df-prose strong { color: var(--text-primary); font-weight: 600; }
-.df-prose blockquote {
-  margin: 0.9em 0;
-  padding: 0.55em 1.05em;
-  border-left: 2px solid var(--accent-strong);
-  background: color-mix(in srgb, var(--accent-soft) 50%, var(--bg-surface-2));
-  border-radius: 0 12px 12px 0;
-  color: var(--text-secondary);
-}
-.df-prose code { padding: 0.12em 0.4em; border-radius: 6px; background: var(--bg-surface-2); font-family: var(--font-mono); font-size: 0.88em; }
-.df-prose ul, .df-prose ol { margin: 0.55em 0; padding-left: 1.4em; }
-.df-prose h1, .df-prose h2, .df-prose h3, .df-prose h4 { margin: 1.05em 0 0.45em; font-family: var(--font-display); font-weight: 700; color: var(--text-primary); }
+/* Prose markdown styles live in ./markdown.css (imported from main.ts) */
 
 /* Pure-Frontend Visual Craft Controls (from ThemePanel & Settings) */
 html[data-ornaments="off"] .df-corner-ornaments::before,

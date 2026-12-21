@@ -27,6 +27,7 @@ from .invocation_effects import cast_route_refusal
 from . import apex, spatial
 from .teleport import has_teleport_passengers, validate_teleport_cast
 from .polymorph import carries_form_ref, validate_form_target
+from .summoning import has_summon_cast_input, validate_summon_cast
 
 
 class CombatValidationSpellsMixin:
@@ -191,6 +192,15 @@ class CombatValidationSpellsMixin:
         if shape.form_target:
             validate_form_target(
                 self, instance, combat, actor, target_id, effect, intent or {},
+            )
+        if shape.summon_target:
+            validate_summon_cast(
+                self, instance, combat, actor, effect, intent or {},
+                range_ft=int(effect.get("range") or 0),
+            )
+        if "temp_hp" in effect and target.get("kind") in {"summon"}:
+            raise CombatIntentError(
+                "a summoned creature cannot gain temporary hit points"
             )
 
     def _validate_metamagic(
@@ -657,7 +667,7 @@ class CombatValidationSpellsMixin:
                 )
             except ClassFeatureError as exc:
                 raise CombatIntentError(str(exc)) from exc
-        if carries_form_ref(intent) and not shape.form_target:
+        if carries_form_ref(intent) and not (shape.form_target or shape.summon_target):
             raise CombatIntentError("this spell does not change shape")
         if effect["mode"] == "teleport":
             # One plan answers validation and settlement: destination/range,
@@ -675,6 +685,8 @@ class CombatValidationSpellsMixin:
             raise CombatIntentError("teleport distance is not valid for this spell")
         elif has_teleport_passengers(intent):
             raise CombatIntentError("teleport passengers is not valid for this spell")
+        if has_summon_cast_input(intent) and not shape.summon_target:
+            raise CombatIntentError("this spell does not summon")
 
     def _spell_target_visible(
         self, instance: Any, combat: dict[str, Any],

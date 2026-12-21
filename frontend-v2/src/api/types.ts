@@ -2167,18 +2167,6 @@ export interface RulesetCombatEvent extends JsonObject {
   damage_type?: string
   distance?: number
   reason?: string
-  resisted?: boolean
-  resistance?: string
-  ability?: string
-}
-
-export interface RulesetCombatTranscriptEntry {
-  seq: number
-  speaker_id: string
-  speaker_name: string
-  kind: 'speech' | 'ally_line' | 'gm_narration'
-  text: string
-  round: number
 }
 
 export interface RulesetPartyDecision extends JsonObject {
@@ -2318,7 +2306,6 @@ export interface RulesetGameplayView {
    */
   scene?: RulesetGameplayScene | null
   recent_combat_events?: RulesetCombatEvent[]
-  combat_transcript?: RulesetCombatTranscriptEntry[]
   director?: { context?: JsonObject; proposal?: RulesetDirectorProposal }
   campaign?: RulesetCampaignView
   /**

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import {
   AlertTriangle,
   ArrowLeft,
   Compass,
+  HelpCircle,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -15,6 +17,7 @@ import {
   VolumeX,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -51,6 +54,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+const playbookOpen = ref(false)
 </script>
 
 <template>
@@ -133,6 +137,9 @@ const { t } = useAppLocale()
         <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
         <PanelLeft v-else class="h-4 w-4" />
       </DfButton>
+      <DfButton size="icon" variant="ghost" :title="t('playbookTitle')" @click="playbookOpen = true">
+        <HelpCircle class="h-4 w-4" />
+      </DfButton>
       <DfButton size="icon" variant="ghost" @click="emit('toggle-theme')">
         <Sun v-if="mode === 'dark'" class="h-4 w-4" />
         <Moon v-else class="h-4 w-4" />
@@ -174,4 +181,5 @@ const { t } = useAppLocale()
       </span>
     </div>
   </div>
+  <PlaybookGuideModal :open="playbookOpen" @close="playbookOpen = false" />
 </template>

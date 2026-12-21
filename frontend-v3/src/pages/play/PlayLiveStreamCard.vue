@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { StorySequence } from '@/api/types'
@@ -14,6 +15,7 @@ const props = defineProps<{
   busy?: boolean
   liveStory?: StorySequence | null
   liveNarration?: string
+  streamResetReason?: string
   smoothLiveNarration: string
   isLiveProseTyping: boolean
   smoothLiveSegText: string
@@ -26,6 +28,18 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGender(props.npcs, speakerName, speakerId)
+
+const RETRY_LABEL_KEYS: Record<string, string> = {
+  length_retry: 'streamRetryLength',
+  story_retry: 'streamRetryStory',
+  protocol_retry: 'streamRetryProtocol',
+  dice_retry: 'streamRetryDice',
+  quality_retry: 'streamRetryQuality',
+}
+const busyStatusLabel = computed(() => {
+  const key = props.streamResetReason ? RETRY_LABEL_KEYS[props.streamResetReason] : ''
+  return key ? t(key) : t('gmThinking')
+})
 </script>
 
 <template>
@@ -85,7 +99,7 @@ const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGend
     <div class="flex items-center gap-2.5 text-xs text-[var(--accent-strong)] font-semibold">
       <span class="df-medallion h-7 w-7 rounded-full grid place-items-center text-[10.5px] font-bold shrink-0 animate-pulse">{{ gmTitle.slice(0, 2) }}</span>
       <Sparkles class="h-3.5 w-3.5 animate-pulse" />
-      <span>{{ gmTitle }} · {{ t('gmThinking') }}</span>
+      <span>{{ gmTitle }} · {{ busyStatusLabel }}</span>
     </div>
     <div class="space-y-2 animate-pulse">
       <div class="h-3 w-4/5 rounded bg-[var(--bg-surface-3)]/70" />

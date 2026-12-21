@@ -21,7 +21,7 @@ describe('adventure scene images', () => {
     await expect(resolveSceneImageUrl({ kind: 'builtin', id: 'freeform_coc' }))
       .resolves.toBe('/v2-assets/ui/rules/rule-freeform-coc.webp')
     await expect(resolveSceneImageUrl({ kind: 'builtin', id: 'ashen_throne' }))
-      .resolves.toBe('/v2-assets/ui/dnd-ashen-throne.png')
+      .resolves.toBe('/v2-assets/ui/dnd-ashen-throne.webp')
     await expect(resolveSceneImageUrl({ kind: 'builtin', id: 'unknown_variant' }, 'freeform_coc'))
       .resolves.toBe('/v2-assets/ui/rules/rule-freeform-coc.webp')
     expect(sceneImageStyle('/cover"quoted.webp')).toEqual({

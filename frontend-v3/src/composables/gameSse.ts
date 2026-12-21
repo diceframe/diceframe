@@ -1,6 +1,7 @@
 export interface GameSsePayload {
   type?: string
   text?: string
+  reason?: string
   story?: unknown
   state_version?: number
   error_code?: string

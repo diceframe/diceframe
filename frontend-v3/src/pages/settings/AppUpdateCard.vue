@@ -8,16 +8,21 @@ import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
+import { selectReleaseNotes } from '@/lib/releaseNotes'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
 const updateStore = useUpdateStore()
+
+const releaseNotesHtml = computed(() =>
+  renderMarkdown(selectReleaseNotes(updateStore.appReleaseNotes, locale.value).text, { images: false }),
+)
 
 const cardEl = ref<HTMLElement | null>(null)
 const actionBusy = ref(false)
@@ -189,9 +194,9 @@ watch(() => route.query.focus, () => {
     <p v-else-if="!canSelfUpdate && selfUpdateHint" class="text-xs text-[var(--text-muted)]">{{ selfUpdateHint }}</p>
 
     <div
-      v-if="updateStore.appReleaseNotes"
-      class="df-prose rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs max-h-48 overflow-y-auto"
-      v-html="renderMarkdown(updateStore.appReleaseNotes)"
+      v-if="releaseNotesHtml"
+      class="df-prose rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3.5 text-xs max-h-56 overflow-y-auto"
+      v-html="releaseNotesHtml"
     />
   </div>
 </template>

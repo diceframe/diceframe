@@ -468,6 +468,13 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # S0-MV S4：形态类型与临时 HP 退出归 form 项位置（结算由
         # `polymorph.form_cast_events` 读）。
         "form_creature_type": "form", "form_ends_on_temp_hp": "form",
+        # S0-SUMMON S1：九个 summon_* 声明键由 summon 项位置接住（v2 只画
+        # kind，其余由 `summoning.summon_plan` 读）。
+        "summon_kind": "summon", "summon_form_pool": "summon",
+        "summon_template": "summon", "summon_creature_types": "summon",
+        "summon_initiative": "summon", "summon_can_attack": "summon",
+        "summon_dismiss_on": "summon", "summon_replaces": "summon",
+        "summon_shares_resist": "summon",
         # 自愈由伤害派生：它随一次伤害发生，所以归宿是 damage 项的位置。
         "heal_self_fraction": "damage",
         "duration_rounds": "lifetime",
@@ -718,7 +725,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
         "grant", "zone", "dispel", "revive", "area", "end_concentration",
-        "form",
+        "form", "summon",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 

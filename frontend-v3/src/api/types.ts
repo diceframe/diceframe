@@ -427,7 +427,7 @@ export interface RuleSummary {
   ruleset_runtime?: {
     id?: string
     version?: string
-    capabilities?: Record<string, boolean>
+    capabilities?: Record<string, unknown>
   } | null
   [key: string]: unknown
 }

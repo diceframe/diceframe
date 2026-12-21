@@ -3,32 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { prefetchRouteByName } from '@/router'
 import {
-  Bell,
-  BookOpen,
-  Brain,
-  ChevronDown,
-  Compass,
-  FileText,
-  FolderKanban,
-  Gamepad2,
-  Hammer,
-  LayoutGrid,
-  Menu,
-  Package,
-  Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Puzzle,
-  QrCode,
-  Search,
-  Settings,
-  Shield,
-  Users,
-  X,
+  Bell, BookOpen, Brain, ChevronDown, Compass, FileText, FolderKanban, Gamepad2,
+  Hammer, HelpCircle, LayoutGrid, Menu, Package, Palette, PanelLeftClose,
+  PanelLeftOpen, Plus, Puzzle, QrCode, Search, Settings, Shield, Users, X,
 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
+import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
@@ -62,6 +43,7 @@ const paletteOpen = ref(false)
 const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
 const pairingModalOpen = ref(false)
+const playbookOpen = ref(false)
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
@@ -69,16 +51,9 @@ const aiReady = computed(() => settingsStore.hasConfiguredProvider)
 const recentGames = computed(() => gamesStore.games.slice(0, 10))
 
 const {
-  updatePromptEnabled,
-  announcementsOpen,
-  announcementMarkdown,
-  announcementStale,
-  hasUnreadAnnouncement,
-  onPrivacySettled,
-  onUpdateSettled,
-  fetchAnnouncement,
-  openAnnouncements,
-  closeAnnouncements,
+  updatePromptEnabled, announcementsOpen, announcementMarkdown, announcementStale,
+  hasUnreadAnnouncement, onPrivacySettled, onUpdateSettled, fetchAnnouncement,
+  openAnnouncements, closeAnnouncements,
 } = useStartupFlow({ locale, routeName })
 
 try {
@@ -256,7 +231,7 @@ onBeforeUnmount(() => {
           >
             <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" />
             <span v-if="!collapsed" class="truncate">{{ item.label }}</span>
-            <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0" />
+            <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" :class="collapsed ? 'absolute top-2 right-2.5' : 'ml-auto'" />
           </RouterLink>
         </div>
       </nav>
@@ -363,6 +338,7 @@ onBeforeUnmount(() => {
               >
                 <component :is="item.icon" class="h-4 w-4 shrink-0" />
                 <span>{{ item.label }}</span>
+                <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
               </RouterLink>
             </div>
           </nav>
@@ -379,10 +355,11 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
-            class="md:hidden h-9 w-9 shrink-0 rounded-xl grid place-items-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            class="relative md:hidden h-9 w-9 shrink-0 rounded-xl grid place-items-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             @click="mobileOpen = true"
           >
             <Menu class="h-5 w-5" />
+            <span v-if="updateStore.hasAnyUpdate || hasUnreadAnnouncement" class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
           </button>
           <button
             type="button"
@@ -424,6 +401,10 @@ onBeforeUnmount(() => {
           <DfButton variant="outline" size="sm" class="hidden sm:inline-flex" @click="router.push('/town')">
             <Compass class="h-4 w-4 text-[var(--accent-strong)]" />
             <span>{{ t('navTownWorlds') }}</span>
+          </DfButton>
+
+          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" :title="t('playbookTitle')" @click="playbookOpen = true">
+            <HelpCircle class="h-4 w-4" />
           </DfButton>
 
           <DfButton variant="outline" size="icon" class="relative hidden sm:inline-flex" :title="t('announcementsTitle')" @click="openAnnouncements">
@@ -468,6 +449,7 @@ onBeforeUnmount(() => {
     <UpdatePromptModal :enabled="updatePromptEnabled" @settled="onUpdateSettled" />
     <V3UpgradeNoticeModal :enabled="updatePromptEnabled && !announcementsOpen" />
     <DevicePairingModal :open="pairingModalOpen" @close="pairingModalOpen = false" />
+    <PlaybookGuideModal :open="playbookOpen" @close="playbookOpen = false" />
     <DfAgentShell v-if="route.name !== 'creator-studio'" />
 
     <!-- Announcements Modal (Real Markdown + Stale Badge) -->

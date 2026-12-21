@@ -11,8 +11,8 @@
       "personality_en": "Erudite and enigmatic, obsessed with ancient tomes and celestial omens.",
       "greeting": "星轨在此处交汇，这座小镇藏着比传闻更古老的秘密。",
       "greeting_en": "The ley lines converge here—this town hides older secrets than rumor tells.",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_mage/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_mage/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_mage/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_mage/spritesheet.webp",
       "accentColor": "#818cf8"
     },
     {
@@ -25,8 +25,8 @@
       "personality_en": "Steadfast and honorable, sworn to uphold justice when trouble strikes.",
       "greeting": "只要我的剑还在鞘中，就不容宵小在镇上作乱。",
       "greeting_en": "While my blade remains drawn in duty, no malice shall go unanswered.",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_knight/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_knight/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_knight/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_knight/spritesheet.webp",
       "accentColor": "#60a5fa"
     },
     {
@@ -39,8 +39,8 @@
       "personality_en": "Bold and fiery, impatient with hollow pleasantries and timid half-measures.",
       "greeting": "真相就像暗室里的火种，只需一点火星就能照亮全场。",
       "greeting_en": "Truth is like tinder in the dark—one spark reveals everything.",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_pyromancer/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_pyromancer/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_pyromancer/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_pyromancer/spritesheet.webp",
       "accentColor": "#f97316"
     },
     {
@@ -53,8 +53,8 @@
       "personality_en": "Cool-headed and analytical, dissecting every contradiction with icy calm.",
       "greeting": "情绪会蒙蔽双眼，让我先看看冷静的证据吧。",
       "greeting_en": "Emotion clouds judgment; let us examine the cold facts first.",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_frost_mage/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_frost_mage/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_frost_mage/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_frost_mage/spritesheet.webp",
       "accentColor": "#38bdf8"
     },
     {
@@ -67,8 +67,8 @@
       "personality_en": "Taciturn and formidable, carrying the weight of an unspoken oath.",
       "greeting": "别靠太近——黑夜里的影子，往往比你想的更敏锐。",
       "greeting_en": "Keep your distance—shadows in the dark see more than you think.",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_dark_knight/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_dark_knight/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_dark_knight/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_dark_knight/spritesheet.webp",
       "accentColor": "#f43f5e"
     },
     {
@@ -81,8 +81,8 @@
       "personality_en": "Razor-sharp and dry-witted, catching lies from the smallest slip of the tongue.",
       "greeting": "每个人都在隐瞒点什么，问题只在于谁隐瞒得最拙劣。",
       "greeting_en": "Everyone hides something; the trick is spotting the clumsiest lie.",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_detective/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_detective/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_detective/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_detective/spritesheet.webp",
       "accentColor": "#d97706"
     },
     {
@@ -95,8 +95,8 @@
       "personality_en": "Alert and nimble, skilled in tracking footprints and reading the wilds.",
       "greeting": "风向变了，镇外林子里刚才有人经过。",
       "greeting_en": "The wind shifted—someone moved through the treeline just moments ago.",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_ranger/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_ranger/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_ranger/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_ranger/spritesheet.webp",
       "accentColor": "#22c55e"
     },
     {
@@ -109,8 +109,8 @@
       "personality_en": "Boisterous and daring, full of tall tales from distant ports and sharp bargains.",
       "greeting": "哈哈，只要价码合适，没有我打听不到的消息！",
       "greeting_en": "Hah! For the right coin, there is no secret harbor I cannot chart!",
-      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_corsair/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_corsair/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_corsair/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/universal/characters/uni_corsair/spritesheet.webp",
       "accentColor": "#0ea5e9"
     }
   ]

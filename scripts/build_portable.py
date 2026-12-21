@@ -324,6 +324,7 @@ def validate_zip(output_zip: Path) -> None:
         "/app/web_server.py",
         "/app/static-v2/index.html",
         "/app/static-v3/index.html",
+        "/app/static-shared/favicon.svg",
         "/app/launcher/webview2/Microsoft.Web.WebView2.Core.dll",
         "/app/launcher/webview2/Microsoft.Web.WebView2.WinForms.dll",
         "/app/launcher/webview2/WebView2Loader.dll",

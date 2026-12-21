@@ -17,22 +17,22 @@ import { getWorldMapConfig } from './worldMaps'
 
 const FALLBACK_SHEETS_BY_WORLD: Record<string, string[]> = {
   qingyun: [
-    '/v2-assets/town-assets/worlds/qingyun/characters/shen_shuang/spritesheet.png',
-    '/v2-assets/town-assets/worlds/qingyun/characters/hua_niang/spritesheet.png',
-    '/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.png',
-    '/v2-assets/town-assets/worlds/qingyun/characters/gu_qing/spritesheet.png',
-    '/v2-assets/town-assets/worlds/qingyun/characters/lu_weng/spritesheet.png',
-    '/v2-assets/town-assets/worlds/qingyun/characters/a_zhu/spritesheet.png',
-    '/v2-assets/town-assets/worlds/qingyun/characters/liu_shan/spritesheet.png',
+    '/v2-assets/town-assets/worlds/qingyun/characters/shen_shuang/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/qingyun/characters/hua_niang/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/qingyun/characters/gu_qing/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/qingyun/characters/lu_weng/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/qingyun/characters/a_zhu/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/qingyun/characters/liu_shan/spritesheet.webp',
   ],
   mistbrook: [
-    '/v2-assets/town-assets/worlds/mistbrook/characters/aelin/spritesheet.png',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/maeve/spritesheet.png',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/orik/spritesheet.png',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/clara/spritesheet.png',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/bram/spritesheet.png',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/finn/spritesheet.png',
-    '/v2-assets/town-assets/worlds/mistbrook/characters/raven/spritesheet.png',
+    '/v2-assets/town-assets/worlds/mistbrook/characters/aelin/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/mistbrook/characters/maeve/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/mistbrook/characters/orik/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/mistbrook/characters/clara/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/mistbrook/characters/bram/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/mistbrook/characters/finn/spritesheet.webp',
+    '/v2-assets/town-assets/worlds/mistbrook/characters/raven/spritesheet.webp',
   ],
 }
 
@@ -906,11 +906,11 @@ export class TownScene extends Phaser.Scene {
 
     // 0. World Props placed via World Forge (Built-in Transparent PNG Sprite First + Vector Fallback + Night Glow)
     const BUILTIN_PROP_URLS: Record<string, string> = {
-      bench: '/v2-assets/town-assets/props/bench.png',
-      campfire: '/v2-assets/town-assets/props/campfire.png',
-      stall: '/v2-assets/town-assets/props/stall.png',
-      noticeboard: '/v2-assets/town-assets/props/noticeboard.png',
-      lantern_post: '/v2-assets/town-assets/props/lantern_post.png',
+      bench: '/v2-assets/town-assets/props/bench.webp',
+      campfire: '/v2-assets/town-assets/props/campfire.webp',
+      stall: '/v2-assets/town-assets/props/stall.webp',
+      noticeboard: '/v2-assets/town-assets/props/noticeboard.webp',
+      lantern_post: '/v2-assets/town-assets/props/lantern_post.webp',
     }
     this.propGfx.clear()
     const activeZone = town?.activeZoneId || 'main'
