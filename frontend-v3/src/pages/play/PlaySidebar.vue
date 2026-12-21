@@ -80,6 +80,7 @@ const emit = defineEmits<{
   'open-manual-rolls': []
   'open-story-portraits': []
   'generate-scene-art': []
+  'open-scene-image': []
   'open-memory': []
   'open-lorebook': []
   'open-characters': []
@@ -442,6 +443,17 @@ watch(
           <h3 class="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent-strong)]">{{ t('currentScene') }}</h3>
           <p class="text-[13px] text-[var(--text-primary)] leading-relaxed">{{ game.scene || game.world_name }}</p>
         </div>
+
+        <button
+          v-if="isGm"
+          type="button"
+          :disabled="busy"
+          class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50"
+          @click="emit('open-scene-image')"
+        >
+          <ImagePlus class="h-4 w-4 text-[var(--accent-strong)]" />
+          <span>{{ t('sceneImageManage') }}</span>
+        </button>
 
         <SceneCard
           v-if="openScene && !combatActive"

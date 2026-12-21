@@ -11,6 +11,7 @@ import PlayEmptyState from './PlayEmptyState.vue'
 import PlayHeaderBar from './PlayHeaderBar.vue'
 import PlayOppositePartyDock from './PlayOppositePartyDock.vue'
 import PlayPendingBanner from './PlayPendingBanner.vue'
+import PlaySceneImageModal from './PlaySceneImageModal.vue'
 import PlaySidebar from './PlaySidebar.vue'
 import PlayToolsModals from './PlayToolsModals.vue'
 import TacticalBoardPanel from './TacticalBoardPanel.vue'
@@ -23,7 +24,7 @@ import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, peekApiCache, setCurrentGameKey } from '@/api/client'
 import { activePeerGameClient } from '@/peer/game/bridge'
-import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
+import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary, SceneImageRef } from '@/api/types'
 import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
 import type { GameRefreshScope } from '@/composables/gameSse'
 import { useAppLocale } from '@/lib/i18n'
@@ -126,6 +127,13 @@ const lorebookSelectOpen = ref(false)
 const storyboardModalOpen = ref(false)
 const manualRollsOpen = ref(false)
 const storyPortraitsOpen = ref(false)
+const sceneImageModalOpen = ref(false)
+
+function onSceneImageSaved(ref: SceneImageRef) {
+  if (!game.value) return
+  game.value = { ...game.value, scene_image: ref }
+  loadSceneBackdropUrl(gameKey.value, game.value, (url) => { sceneBackdropUrl.value = url })
+}
 const roomPasswordOpen = ref(false)
 const roomPasswordMode = ref<'verify' | 'manage'>('verify')
 const rulesetDrawerOpen = ref(false)
@@ -533,6 +541,7 @@ onBeforeUnmount(() => {
             @open-manual-rolls="mobileDrawerOpen = false; manualRollsOpen = true"
             @open-story-portraits="mobileDrawerOpen = false; storyPortraitsOpen = true"
             @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey, String(game?.scene || game?.world_name || '')), 'generateSceneArt')"
+            @open-scene-image="mobileDrawerOpen = false; sceneImageModalOpen = true"
             @open-memory="router.push({ name: 'memory', query: { game: gameKey } })"
             @open-lorebook="router.push({ name: 'lorebook', query: { game: gameKey } })"
             @open-characters="router.push({ name: 'characters', query: { game: gameKey } })"
@@ -782,6 +791,14 @@ onBeforeUnmount(() => {
       @gameplay-updated="applyGameplayPayload"
       @open-fullscreen="boardOpen = false; openCombatFullscreen()"
       @refresh="loadGame()"
+    />
+
+    <PlaySceneImageModal
+      :open="sceneImageModalOpen"
+      :game="game"
+      :preview-url="playBackdropUrl"
+      @close="sceneImageModalOpen = false"
+      @saved="onSceneImageSaved"
     />
 
     <PlayDeepPanelsModal
