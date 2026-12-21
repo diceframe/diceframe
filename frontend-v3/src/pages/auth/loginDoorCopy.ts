@@ -252,3 +252,5 @@ const COPY: Record<string, LoginDoorCopy> = { 'zh-CN': zhCN, en, ja, de, ru }
 export function loginDoorCopy(locale: string): LoginDoorCopy {
   return COPY[locale] || en
 }
+
+export const LOGIN_DOOR_FALLBACK_IMAGE = '/v2-assets/ui/campaign-mountain-city.jpg'
