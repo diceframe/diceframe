@@ -300,7 +300,7 @@ def _evaluate_creation(
         raw_errors = runtime.validate_character(rule, draft)
     except Exception as exc:
         raw_errors = [str(exc)]
-    seen_keys: set[tuple[str, str | None, str]] = {
+    seen_keys: set[tuple[str, str | None, str | None]] = {
         (iss.code, iss.field, iss.message) for iss in issues
     }
     for raw in raw_errors or []:
@@ -666,7 +666,7 @@ def _commit_creation(
         raw_errors = runtime.validate_character(rule, draft)
     except Exception as exc:
         raw_errors = [str(exc)]
-    seen_keys: set[tuple[str, str | None, str]] = {
+    seen_keys: set[tuple[str, str | None, str | None]] = {
         (iss.code, iss.field, iss.message) for iss in issues
     }
     for raw in raw_errors or []:
