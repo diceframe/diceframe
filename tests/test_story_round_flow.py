@@ -92,6 +92,21 @@ async def test_bad_story_format_retries_then_degrades_to_public_narration():
     assert response.narration == "普通正文。"
     assert fallback.calls == 2
 
+    # Callers that accept a reset reason receive explicit retry taxonomy while
+    # zero-arg sinks (above) remain backwards compatible.
+    reasons: list[str] = []
+
+    async def on_reset_with_reason(reason: str = "") -> None:
+        reasons.append(reason)
+
+    quoted_prose = Model(['"小心！前面有陷阱！"\n"快退后！"\n---\nNONE', wire()])
+    response, _ = await call_llm_with_tag_retry(
+        quoted_prose, instance, "GM", "context", "narrative", "", 1024,
+        on_delta=sink, on_reset=on_reset_with_reason,
+    )
+    assert response.story["segments"][0]["kind"] == "dialogue"
+    assert "story_retry" in reasons
+
 
 @pytest.mark.asyncio
 async def test_regular_multi_beat_story_is_kept_whole_without_resetting_the_stream():

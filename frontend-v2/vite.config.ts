@@ -1,16 +1,51 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
-import { resolve } from 'node:path'
+import { createReadStream, existsSync, statSync } from 'node:fs'
+import { extname, resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
+
+const SHARED_MIME: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.tmj': 'application/json',
+  '.json': 'application/json',
+}
+
+function serveSharedAssets(): Plugin {
+  const sharedRoot = resolve(__dirname, '../static-shared')
+  return {
+    name: 'serve-shared-assets-v2',
+    configureServer(server) {
+      server.middlewares.use('/v2-assets', (req, res, next) => {
+        const clean = (req.url || '/').split('?')[0].replace(/^\/+/, '')
+        let full = resolve(sharedRoot, clean)
+        if (full.startsWith(sharedRoot) && !existsSync(full) && clean.toLowerCase().endsWith('.png')) {
+          const webp = resolve(sharedRoot, clean.replace(/\.png$/i, '.webp'))
+          if (webp.startsWith(sharedRoot) && existsSync(webp)) full = webp
+        }
+        if (!full.startsWith(sharedRoot) || !existsSync(full) || !statSync(full).isFile()) {
+          next()
+          return
+        }
+        res.setHeader('Content-Type', SHARED_MIME[extname(full).toLowerCase()] || 'application/octet-stream')
+        createReadStream(full).pipe(res)
+      })
+    },
+  }
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const standalone = mode === 'standalone' || env.VITE_DICEFRAME_STANDALONE === 'true'
   return {
-    plugins: [tailwindcss(), vue()],
+    plugins: [serveSharedAssets(), tailwindcss(), vue()],
     define: { __DF_STANDALONE__: JSON.stringify(standalone) },
     base: '/v2-assets/',
+    publicDir: standalone ? resolve(__dirname, '../static-shared') : false,
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     build: {
       outDir: resolve(__dirname, standalone ? 'dist' : '../static-v2'),

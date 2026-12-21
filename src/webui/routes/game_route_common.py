@@ -35,8 +35,11 @@ def _narration_callbacks(request: web.Request, game_key: str):
     if pool is None:
         return None, None
 
-    async def on_reset() -> None:
-        await pool.broadcast(game_key, {"type": "narration_reset"})
+    async def on_reset(reason: str = "") -> None:
+        event = {"type": "narration_reset"}
+        if reason:
+            event["reason"] = reason
+        await pool.broadcast(game_key, event)
 
     return _NarrationBroadcaster(pool, game_key), on_reset
 

@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { createReadStream, existsSync, statSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { extname, resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 
 const MIME_TYPES: Record<string, string> = {
@@ -17,44 +17,48 @@ const MIME_TYPES: Record<string, string> = {
 }
 
 /**
- * Shared public assets still served from `../frontend-v2/public` (copied into `static-v3/`
- * on build and exposed at `/v2-assets/*` in Vite dev server; do NOT remove `frontend-v2/public`
- * while frontend-v2 remains live):
- * - `avatars/v3/<rule>/{realistic,anime}-<n>.jpg` (utils/portraits.ts, PortraitPickerModal.vue)
- * - `ui/**` (scene covers, rule artwork, world map presets in api/sceneImages.ts, api/modules/map.ts, lib/theme.ts, loginDoorCopy.ts)
- * - `town-assets/**` (town maps, spritesheets, props, hd2d rigs, manifests in features/town/**)
- * - `favicon.svg`, `sponsor-wechat-qr.png`
+ * Shared public assets live in the single canonical `../static-shared` directory
+ * (served by the backend under `/v2-assets/*` and `/shared-assets/*`, never copied
+ * into `static-v3/` so releases and ADR-0018 UI hot-update bundles stay slim).
  */
-function serveV2PublicAssets(): Plugin {
-  const publicRoot = resolve(__dirname, '../frontend-v2/public')
+function serveSharedPublicAssets(): Plugin {
+  const publicRoot = resolve(__dirname, '../static-shared')
+  const handler = (req: { url?: string }, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
+    const cleanPath = (req.url || '/').split('?')[0].replace(/^\/+/, '')
+    let fullPath = resolve(publicRoot, cleanPath)
+    if (fullPath.startsWith(publicRoot) && !existsSync(fullPath) && cleanPath.toLowerCase().endsWith('.png')) {
+      const webpCandidate = resolve(publicRoot, cleanPath.replace(/\.png$/i, '.webp'))
+      if (webpCandidate.startsWith(publicRoot) && existsSync(webpCandidate)) {
+        fullPath = webpCandidate
+      }
+    }
+    if (!fullPath.startsWith(publicRoot) || !existsSync(fullPath) || !statSync(fullPath).isFile()) {
+      next()
+      return
+    }
+    const mime = MIME_TYPES[extname(fullPath).toLowerCase()] || 'application/octet-stream'
+    res.setHeader('Content-Type', mime)
+    res.setHeader('Cache-Control', 'public, max-age=3600')
+    createReadStream(fullPath).pipe(res as unknown as NodeJS.WritableStream)
+  }
   return {
-    name: 'serve-v2-public-assets',
+    name: 'serve-shared-public-assets',
     configureServer(server) {
-      server.middlewares.use('/v2-assets', (req, res, next) => {
-        const cleanPath = (req.url || '/').split('?')[0].replace(/^\/+/, '')
-        const fullPath = resolve(publicRoot, cleanPath)
-        if (!fullPath.startsWith(publicRoot) || !existsSync(fullPath) || !statSync(fullPath).isFile()) {
-          next()
-          return
-        }
-        const mime = MIME_TYPES[extname(fullPath).toLowerCase()] || 'application/octet-stream'
-        res.setHeader('Content-Type', mime)
-        res.setHeader('Cache-Control', 'public, max-age=3600')
-        createReadStream(fullPath).pipe(res)
-      })
+      server.middlewares.use('/v2-assets', handler)
+      server.middlewares.use('/shared-assets', handler)
     },
   }
 }
 
 export default defineConfig({
   base: './',
-  plugins: [serveV2PublicAssets(), tailwindcss(), vue()],
+  plugins: [serveSharedPublicAssets(), tailwindcss(), vue()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-  publicDir: join(__dirname, '../frontend-v2/public'),
+  publicDir: false,
   build: {
     outDir: resolve(__dirname, '../static-v3'),
     emptyOutDir: true,

@@ -63,6 +63,29 @@ def _replace_narration_in_content(content: str, narration: str) -> str:
     return f"{narration.strip()}\n---{content.split('---', 1)[1]}"
 
 
+async def invoke_on_reset(on_reset: Any, reason: str = "") -> None:
+    """Invoke an optional narration-reset callback, forwarding ``reason`` when accepted."""
+    if on_reset is None:
+        return
+    try:
+        params = list(inspect.signature(on_reset).parameters.values())
+    except (TypeError, ValueError):
+        await on_reset()
+        return
+    accepts_arg = any(
+        p.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.VAR_POSITIONAL,
+        )
+        for p in params
+    )
+    if accepts_arg:
+        await on_reset(reason)
+    else:
+        await on_reset()
+
+
 _THINK_OPEN_TAG = "<think>"
 _THINK_CLOSE_TAG = "</think>"
 
@@ -619,8 +642,7 @@ async def _call_stream_with_length_retry(
                 progression_state.round_value(instance),
                 int((time.perf_counter() - attempt_started) * 1000),
             )
-            if on_reset:
-                await on_reset()
+            await invoke_on_reset(on_reset, "length_retry")
 
 
 async def call_llm_with_tag_retry(
@@ -727,8 +749,7 @@ async def call_llm_with_tag_retry(
                 progression_state.round_value(instance),
                 int((time.perf_counter() - attempt_started) * 1000),
             )
-            if on_reset:
-                await on_reset()
+            await invoke_on_reset(on_reset, "protocol_retry")
             continue
         response.content = normalize_tag_protocol(response.content)
 
@@ -748,8 +769,7 @@ async def call_llm_with_tag_retry(
                 _record_discarded_attempt(response)
                 story_retry_used = True
                 retry_kind = "story"
-                if on_reset:
-                    await on_reset()
+                await invoke_on_reset(on_reset, "story_retry")
                 continue
         if not data.get("state_update") and not data.get("plot_update"):
             try:
@@ -798,8 +818,7 @@ async def call_llm_with_tag_retry(
                 progression_state.round_value(instance),
                 int((time.perf_counter() - attempt_started) * 1000),
             )
-            if on_reset:
-                await on_reset()
+            await invoke_on_reset(on_reset, "dice_retry")
             continue
         if dice_conflict:
             # 骰子矛盾到第二次就接受，但质量门不能一并跳过：规则集的状态过滤、
@@ -825,8 +844,7 @@ async def call_llm_with_tag_retry(
                     "叙事质量门拒绝输出，进行一次修复重写 (round=%d issues=%s)",
                     progression_state.round_value(instance), quality_issues,
                 )
-                if on_reset:
-                    await on_reset()
+                await invoke_on_reset(on_reset, "quality_retry")
                 continue
         break
 
@@ -838,8 +856,7 @@ async def call_llm_with_tag_retry(
     if dialogue:
         bound_story_response(response, data, limit=story_limit(instance.language))
         if stream and streamed_story != response.story:
-            if on_reset:
-                await on_reset()
+            await invoke_on_reset(on_reset, "story_sync")
             await on_delta(response.narration)
             if isinstance(on_delta, StorySink):
                 await on_delta.story_update(response.story)

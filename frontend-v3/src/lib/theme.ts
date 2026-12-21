@@ -46,7 +46,7 @@ export const BACKGROUND_OPTIONS: ReadonlyArray<{ id: BackgroundSlot; titleKey: s
 const DEFAULT_URLS: Record<BackgroundSlot, string> = {
   atmosphere: '/v2-assets/ui/dark-fantasy-atmosphere.jpg',
   login: '/v2-assets/ui/campaign-mountain-city.jpg',
-  'scene-dnd5e': '/v2-assets/ui/dnd-ashen-throne.png',
+  'scene-dnd5e': '/v2-assets/ui/dnd-ashen-throne.webp',
   'scene-freeform-fantasy': '/v2-assets/ui/rules/rule-freeform-fantasy.webp',
   'scene-freeform-coc': '/v2-assets/ui/rules/rule-freeform-coc.webp',
   'scene-freeform-cyberpunk': '/v2-assets/ui/rules/rule-freeform-cyberpunk.webp',
@@ -57,7 +57,7 @@ const DEFAULT_URLS: Record<BackgroundSlot, string> = {
 
 const BUILTIN_SCENE_URLS: Record<string, string> = {
   dnd5e: '/v2-assets/ui/campaign-mountain-city.jpg',
-  ashen_throne: '/v2-assets/ui/dnd-ashen-throne.png',
+  ashen_throne: '/v2-assets/ui/dnd-ashen-throne.webp',
   mountain_city: '/v2-assets/ui/campaign-mountain-city.jpg',
   moonlit_ruins: '/v2-assets/ui/campaign-moonlit-ruins.jpg',
   dark_fantasy: '/v2-assets/ui/dark-fantasy-atmosphere.jpg',

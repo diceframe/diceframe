@@ -47,13 +47,17 @@ from src.commands.narrative_application import (
 )
 from src.commands.narrative_quality import (
     BufferedNarrativeStream,
+    NarrativeQualityError,
     build_quality_gate,
     quality_repair_instruction as build_quality_repair_instruction,
 )
 from src.commands.round_llm import (
     append_multistep_analysis,
     call_llm_with_tag_retry,
+    invoke_on_reset,
 )
+from src.engine.story import StoryFormatError
+from src.llm.client import OutputTruncatedError
 from src.commands.round_actions import (
     build_dice_constraint_block,
     collect_actions_text,
@@ -191,6 +195,52 @@ class RoundNotProcessed(RuntimeError):
         self.reason = reason
 
 
+def classify_round_failure(exc: BaseException) -> str:
+    """Classify an unexpected round failure into a safe, non-leaking reason code."""
+    if isinstance(exc, RoundProcessingFailure):
+        return exc.failure_reason
+    if isinstance(exc, OutputTruncatedError):
+        return "output_truncated"
+    if isinstance(exc, StoryFormatError):
+        return "story_format"
+    if isinstance(exc, NarrativeQualityError):
+        return "quality_gate"
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return "llm_timeout"
+
+    msg = str(exc or "").lower()
+    if "finish_reason=length" in msg or "output_truncated" in msg:
+        return "output_truncated"
+    if "429" in msg or "rate limit" in msg or "rate_limit" in msg or "too many requests" in msg:
+        return "llm_rate_limit"
+    if (
+        "401" in msg
+        or "403" in msg
+        or "unauthorized" in msg
+        or "invalid api key" in msg
+        or "invalid_api_key" in msg
+        or "authentication" in msg
+    ):
+        return "llm_auth"
+    if "timed out" in msg or "timeout" in msg:
+        return "llm_timeout"
+    try:
+        import aiohttp
+        is_client_err = isinstance(exc, aiohttp.ClientError)
+    except Exception:
+        is_client_err = False
+    if (
+        is_client_err
+        or isinstance(exc, (ConnectionError, OSError))
+        or "cannot connect" in msg
+        or "connection refused" in msg
+        or "connection reset" in msg
+        or "network" in msg
+    ):
+        return "llm_network"
+    return ""
+
+
 class RoundProcessingFailure(RuntimeError):
     """本轮判定执行中失败；``rolled_back`` 表示实例是否已退回行动阶段。
 
@@ -199,9 +249,10 @@ class RoundProcessingFailure(RuntimeError):
     ``ACTIVE_JUDGMENT``。
     """
 
-    def __init__(self, message: str, *, rolled_back: bool) -> None:
+    def __init__(self, message: str, *, rolled_back: bool, failure_reason: str = "") -> None:
         super().__init__(message)
         self.rolled_back = rolled_back
+        self.failure_reason = failure_reason
 
 
 class RoundProcessor:
@@ -471,7 +522,9 @@ class RoundProcessor:
             logger.exception("回合处理失败，回滚到行动阶段: game=%s", instance.game_key)
             rolled_back = await self._recover_failed_round(instance, on_reset=on_reset)
             raise RoundProcessingFailure(
-                str(exc) or exc.__class__.__name__, rolled_back=rolled_back,
+                str(exc) or exc.__class__.__name__,
+                rolled_back=rolled_back,
+                failure_reason=classify_round_failure(exc),
             ) from exc
 
     async def _recover_failed_round(self, instance: GameInstance, *, on_reset=None) -> bool:
@@ -487,7 +540,7 @@ class RoundProcessor:
         try:
             rolled_back = bool(await instance.abort_round_processing())
             if rolled_back and on_reset is not None:
-                await on_reset()
+                await invoke_on_reset(on_reset, "rollback")
             await self.registry.save(instance)
             return rolled_back
         except Exception:

@@ -6048,5 +6048,10 @@
   "defenseImmune": "Immun",
   "defenseVulnerable": "Verwundbar",
   "itemAttunementRequired": "Einstimmung",
-  "itemAttunedBadge": "Eingestimmt"
+  "itemAttunedBadge": "Eingestimmt",
+  "streamRetryDice": "Abweichung vom Probenergebnis erkannt, Erzählung wird neu erstellt…",
+  "streamRetryLength": "Ausgabelimit erreicht, Budget wird erhöht und neu versucht…",
+  "streamRetryProtocol": "Formatabweichung erkannt, wird sauber neu generiert…",
+  "streamRetryQuality": "Konsistenzprüfung fehlgeschlagen, Erzählung wird neu geschrieben…",
+  "streamRetryStory": "Dialogformat wird korrigiert und neu generiert…"
 }

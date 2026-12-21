@@ -6048,5 +6048,10 @@
   "defenseImmune": "完全無効（免疫）",
   "defenseVulnerable": "脆弱（倍増）",
   "itemAttunementRequired": "同調必須",
-  "itemAttunedBadge": "同調済"
+  "itemAttunedBadge": "同調済",
+  "streamRetryDice": "判定結果の不一致を検出、物語を自動で書き直しています…",
+  "streamRetryLength": "出力上限に達したため、上限を拡張して再生成しています…",
+  "streamRetryProtocol": "フォーマットの乱れを検出、自動で補正して再生成しています…",
+  "streamRetryQuality": "整合性チェック未通過のため、物語を自動で書き直しています…",
+  "streamRetryStory": "会話フォーマットを調整して再生成しています…"
 }

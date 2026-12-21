@@ -311,3 +311,36 @@ async def test_stream_buffers_split_json_and_never_forwards_private_model_fields
     assert "秘密" not in json.dumps(updates, ensure_ascii=False)
     assert "new:" not in "".join(texts)
     assert updates[-1] == parse_story(instance, raw)
+
+
+def test_quoted_prose_lines_survive_dialogue_fallback_without_dropping():
+    instance = game()
+    quoted = '"小心！前面有陷阱！"\n"快退后！"'
+    with pytest.raises(StoryFormatError):
+        parse_story(instance, quoted, strict=True)
+    story = parse_story(instance, quoted, strict=False)
+    public = public_story(instance, story)
+    assert public is not None
+    assert public["segments"][0]["kind"] == "narration"
+    assert "小心！前面有陷阱！" in public["segments"][0]["text"]
+    assert "快退后！" in public["segments"][0]["text"]
+
+
+def test_broken_json_salvages_closed_text_only_and_never_leaks_metadata():
+    instance = game()
+    broken = (
+        '{\n'
+        '  "kind": "dialogue",\n'
+        '  "speaker": "new:traveler",\n'
+        '  "name": "旅人",\n'
+        '  "text": "雾气正在逼近。",\n'
+        '  "private_note": "secret_traitor_001"\n'
+    )
+    with pytest.raises(StoryFormatError):
+        parse_story(instance, broken, strict=True)
+    story = parse_story(instance, broken, strict=False)
+    public = public_story(instance, story)
+    assert public is not None
+    assert story_text(public) == "雾气正在逼近。"
+    assert "secret_traitor_001" not in json.dumps(public, ensure_ascii=False)
+    assert "private_note" not in json.dumps(public, ensure_ascii=False)

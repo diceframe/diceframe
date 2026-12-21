@@ -89,6 +89,8 @@ async def test_failed_round_rolls_back_then_retry_succeeds(web_api, monkeypatch)
 
     assert failed["status"] == 502
     assert failed["payload"]["error_code"] == "ROUND_PROCESSING_FAILED"
+    assert failed["payload"]["failure_reason"] == "output_truncated"
+    assert "长度上限" in failed["payload"]["error"]
     assert failed["payload"]["rolled_back"] is True
     # 关键回归：不能留在判定阶段。
     assert instance.state == GameState.ACTIVE_ACTION
@@ -257,3 +259,29 @@ async def test_cancel_round_processing_needs_an_in_flight_task() -> None:
         assert instance.round_processing_in_flight() is True
         assert await instance.cancel_round_processing() is False
     assert instance.round_processing_in_flight() is False
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_reason", "expected_snippet"),
+    [
+        (TimeoutError("request timed out"), "llm_timeout", "超时"),
+        (RuntimeError("HTTP 429 Too Many Requests"), "llm_rate_limit", "速率限制"),
+        (RuntimeError("HTTP 401 unauthorized invalid api key"), "llm_auth", "鉴权失败"),
+        (ConnectionError("cannot connect to host"), "llm_network", "网络"),
+    ],
+)
+def test_round_failure_classification_returns_safe_localized_messages(
+    exc: Exception, expected_reason: str, expected_snippet: str,
+) -> None:
+    from src.commands.round_processor import classify_round_failure
+    from src.webui.services.turns import _round_failure_result
+
+    reason = classify_round_failure(exc)
+    assert reason == expected_reason
+    instance = GameInstance(game_key=("web", "classify", "bot"))
+    result = _round_failure_result(instance, rolled_back=True, failure_reason=reason)
+    assert result["status"] == 502
+    assert result["payload"]["error_code"] == "ROUND_PROCESSING_FAILED"
+    assert result["payload"]["failure_reason"] == expected_reason
+    assert expected_snippet in result["payload"]["error"]
+    assert "api key" not in result["payload"]["error"].lower()

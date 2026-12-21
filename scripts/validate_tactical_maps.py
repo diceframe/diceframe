@@ -37,9 +37,9 @@ from src.rulesets.dnd2024.maps import (  # noqa: E402
     validate_tactical_maps,
 )
 
-#: URL prefix the frontend serves ``frontend-v2/public`` under.
+#: URL prefix the frontend serves ``static-shared`` under.
 ASSET_PREFIX = "/v2-assets/"
-PUBLIC_ROOT = ROOT / "frontend-v2" / "public"
+PUBLIC_ROOT = ROOT / "static-shared"
 
 
 def _bundle(locale: str):

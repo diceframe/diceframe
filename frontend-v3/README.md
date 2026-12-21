@@ -60,7 +60,7 @@ frontend-v3/
     └── styles/               # tokens.css 语义变量 + app.css（禁止在 SFC 写非 scoped 样式）
 ```
 
-> 关于静态资源：`vite.config.ts` 的 `publicDir` 复用 `../frontend-v2/public` 以避免在 Git 中重复存放大体积图集与音频；**业务源码与 i18n 已与 `frontend-v2` 完全解耦**。
+> 关于静态资源：公共图集、立绘与小镇资源统一存放于仓库根目录 `static-shared/`，由后端 `/v2-assets/` 与 `/shared-assets/` 单份提供（`vite.config.ts` 中 `publicDir: false`，不向 `static-v3/` 重复复制，确保热更新包与安装包精简且后续下线 V2 零耦合）；**业务源码与 i18n 已与 `frontend-v2` 完全解耦**。
 
 ---
 

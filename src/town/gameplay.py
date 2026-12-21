@@ -93,8 +93,8 @@ def build_default_building_plots(town: dict[str, Any]) -> list[dict[str, Any]]:
 def build_default_zones(town: dict[str, Any]) -> list[dict[str, Any]]:
     """Initialize a Multi-Zone Atlas: Main Overworld + Indoor Sanctuary / Custom Chamber."""
     theme_id = str(town.get("themeId") or "mistbrook")
-    main_map = str(town.get("mapUrl") or f"/town-assets/worlds/{theme_id}/background.png")
-    main_tmj = str(town.get("tmjUrl") or f"/town-assets/worlds/{theme_id}/map.tmj")
+    main_map = str(town.get("mapUrl") or f"/v2-assets/town-assets/worlds/{theme_id}/background.webp")
+    main_tmj = str(town.get("tmjUrl") or f"/v2-assets/town-assets/worlds/{theme_id}/map.tmj")
     return [
         {
             "id": "main",

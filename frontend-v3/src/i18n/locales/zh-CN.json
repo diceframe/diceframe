@@ -6048,5 +6048,10 @@
   "defenseImmune": "完全无效（免疫）",
   "defenseVulnerable": "效果拔群（易伤）",
   "itemAttunementRequired": "需同调",
-  "itemAttunedBadge": "已同调"
+  "itemAttunedBadge": "已同调",
+  "streamRetryDice": "检定结果存在偏差，正在自动重写本轮叙事…",
+  "streamRetryLength": "输出触及长度上限，正在自动扩容重试…",
+  "streamRetryProtocol": "检测到格式偏差，正在自动校正重新生成…",
+  "streamRetryQuality": "叙事未通过一致性校验，正在自动重写…",
+  "streamRetryStory": "对话格式待校正，正在自动重新排版…"
 }

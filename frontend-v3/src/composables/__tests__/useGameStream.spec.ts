@@ -119,10 +119,21 @@ describe('useGameStream', () => {
     fakeEs.onmessage?.({ data: JSON.stringify({ type: 'story_update', story: validStory }) })
     expect(streamApi.liveStory.value).toEqual(validStory)
 
-    // narration_reset clears both narration and story
-    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset' }) })
+    // narration_reset with retry reason sets streamResetReason until next stream event or clear
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset', reason: 'story_retry' }) })
     expect(streamApi.liveNarration.value).toBe('')
     expect(streamApi.liveStory.value).toBeNull()
+    expect(streamApi.streamResetReason.value).toBe('story_retry')
+
+    // Next narration_delta clears streamResetReason
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_delta', text: 'Rewritten.' }) })
+    expect(streamApi.streamResetReason.value).toBe('')
+    expect(streamApi.liveNarration.value).toBe('Rewritten.')
+
+    // narration_reset with rollback clears narration and keeps streamResetReason empty
+    fakeEs.onmessage?.({ data: JSON.stringify({ type: 'narration_reset', reason: 'rollback' }) })
+    expect(streamApi.liveNarration.value).toBe('')
+    expect(streamApi.streamResetReason.value).toBe('')
 
     wrapper.unmount()
     expect(fakeEs.closed).toBe(true)
