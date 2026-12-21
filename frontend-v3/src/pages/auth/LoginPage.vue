@@ -5,7 +5,7 @@ import { Eye, EyeOff, Moon, Sun } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import AccessPasswordHelp from './AccessPasswordHelp.vue'
 import FirstRunSetupForm from './FirstRunSetupForm.vue'
-import { loginDoorCopy, type LoginDoorScene } from './loginDoorCopy'
+import { LOGIN_DOOR_FALLBACK_IMAGE, loginDoorCopy, type LoginDoorScene } from './loginDoorCopy'
 import { configApi } from '@/api/endpoints'
 import {
   api,
@@ -20,6 +20,7 @@ import {
 } from '@/api/client'
 import type { AppConfig } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { useLoginDoorCarousel } from '@/composables/useLoginDoorCarousel'
 import { useThemeState } from '@/lib/theme'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 
@@ -84,15 +85,39 @@ watch(
 
 const activeDoor = computed(() => scenes.value.find(s => s.id === activeSceneId.value) || scenes.value[0]!)
 
-function selectDoor(sceneId: string) {
-  userPickedScene.value = true
-  activeSceneId.value = sceneId
+const failedSceneIds = ref<Record<string, boolean>>({})
+function sceneImage(scene: LoginDoorScene): string {
+  return failedSceneIds.value[scene.id] ? LOGIN_DOOR_FALLBACK_IMAGE : scene.image
+}
+function onSceneImageError(scene: LoginDoorScene) {
+  if (scene.image === LOGIN_DOOR_FALLBACK_IMAGE || failedSceneIds.value[scene.id]) return
+  failedSceneIds.value = { ...failedSceneIds.value, [scene.id]: true }
+}
+
+function persistDoorIndex(sceneId: string) {
   const builtinIdx = doorCopy.value.scenes.findIndex(s => s.id === sceneId)
   if (builtinIdx >= 0) {
     try {
       localStorage.setItem(DOOR_INDEX_KEY, String(builtinIdx))
     } catch { /* ignore */ }
   }
+}
+
+const {
+  pausedByHover: scenesHovered,
+  pausedByFocus: scenesFocused,
+  stop: stopAutoRotate,
+} = useLoginDoorCarousel({
+  builtinScenes: () => doorCopy.value.scenes,
+  activeSceneId,
+  onAdvance: persistDoorIndex,
+})
+
+function selectDoor(sceneId: string) {
+  stopAutoRotate()
+  userPickedScene.value = true
+  activeSceneId.value = sceneId
+  persistDoorIndex(sceneId)
 }
 
 const password = ref('')
@@ -239,17 +264,25 @@ onMounted(async () => {
       <aside
         class="hidden lg:block relative"
         :class="mode === 'dark' ? 'df-on-media overflow-hidden bg-[#090b10]' : 'p-4 pr-0 bg-[var(--bg-canvas)]'"
+        @mouseenter="scenesHovered = true"
+        @mouseleave="scenesHovered = false"
+        @focusin="scenesFocused = true"
+        @focusout="scenesFocused = false"
       >
         <div
           class="df-on-media relative w-full h-full overflow-hidden bg-[#090b10]"
           :class="mode === 'light' ? 'rounded-[22px] ring-1 ring-black/10 shadow-[0_22px_50px_-24px_rgba(24,20,14,0.42)]' : ''"
         >
           <img
-            :key="activeDoor.image"
-            :src="activeDoor.image"
+            v-for="scene in scenes"
+            :key="scene.id"
+            :src="sceneImage(scene)"
             alt=""
-            class="w-full h-full object-cover block transition-opacity duration-500"
-            :style="{ objectPosition: activeDoor.focusPosition }"
+            class="absolute inset-0 w-full h-full object-cover block select-none transition-opacity duration-700 ease-out motion-reduce:transition-none"
+            :class="scene.id === activeDoor.id ? 'opacity-100' : 'opacity-0'"
+            :style="{ objectPosition: scene.focusPosition }"
+            :aria-hidden="scene.id === activeDoor.id ? undefined : 'true'"
+            @error="onSceneImageError(scene)"
           />
           <div
             class="pointer-events-none absolute inset-0"
@@ -268,6 +301,7 @@ onMounted(async () => {
               type="button"
               class="inline-flex items-center gap-2 py-1 text-xs font-medium cursor-pointer transition-colors"
               :class="scene.id === activeDoor.id ? 'text-[#f8f4ec]' : 'text-[#f2efe9]/60 hover:text-white/95'"
+              :aria-current="scene.id === activeDoor.id ? 'true' : undefined"
               @click="selectDoor(scene.id)"
             >
               <i
