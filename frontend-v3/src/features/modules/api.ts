@@ -46,6 +46,7 @@ export interface ModuleMarketItem {
   name: string
   version: string
   latest_version?: string
+  published_at?: string
   description: string
   content_profile?: string
   adventure_count?: number

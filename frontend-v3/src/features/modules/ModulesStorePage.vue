@@ -16,6 +16,7 @@ import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
+import { sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -41,7 +42,7 @@ const filterKind = ref<'all' | 'adventure' | 'rules' | 'pack' | 'official'>('all
 const filterRuleset = ref('all')
 const filterLanguage = ref('all')
 const filterTag = ref('all')
-const sortMode = ref<'recommended' | 'downloads' | 'likes' | 'rating' | 'name'>('recommended')
+const sortMode = ref<ModuleSortMode>('recommended')
 const showAdvancedFilters = ref(false)
 const detailItem = ref<ModuleMarketItem | null>(null)
 const spotlightIndex = ref(0)
@@ -140,15 +141,7 @@ const filteredMarket = computed(() => {
     if (!q) return true
     return `${m.name} ${m.id} ${m.description} ${m.author || ''} ${(m.tags || []).join(' ')}`.toLowerCase().includes(q)
   })
-  return [...list].sort((a, b) => {
-    if (sortMode.value === 'downloads') return (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)
-    if (sortMode.value === 'likes') return (b.stats?.likes || 0) - (a.stats?.likes || 0)
-    if (sortMode.value === 'rating') return (b.stats?.rating_average || b.stars || 0) - (a.stats?.rating_average || a.stars || 0)
-    if (sortMode.value === 'name') return a.name.localeCompare(b.name)
-    const ta = a.trust_level === 'official' ? 2 : a.trust_level === 'verified' ? 1 : 0
-    const tb = b.trust_level === 'official' ? 2 : b.trust_level === 'verified' ? 1 : 0
-    return tb - ta || (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)
-  })
+  return sortModuleMarketItems(list, sortMode.value)
 })
 
 const featuredCoverUrl = computed(() => {
@@ -400,6 +393,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
             <div class="w-36 shrink-0">
               <DfSelect v-model="sortMode" size="sm">
                 <option value="recommended">{{ t('modSortRecommended') }}</option>
+                <option value="newest">{{ t('modSortNewest') }}</option>
                 <option value="downloads">{{ t('modSortDownloads') }}</option>
                 <option value="likes">{{ t('modSortLikes') }}</option>
                 <option value="rating">{{ t('modSortStars') }}</option>
