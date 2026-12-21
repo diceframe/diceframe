@@ -762,6 +762,42 @@ def teleport_target_cell(
     return {"x": target["x"], "y": target["y"]}
 
 
+def summon_space_cell(
+    combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
+    *, range_ft: int, footprint: Mapping[str, Any] | None = None,
+) -> dict[str, int]:
+    """Validate a grid ``target_cell`` where a summon arrives.
+
+    A summon is placed by its caster: the cell must be inside the board, within
+    the spell's range of the caster and free of every creature -- the caster
+    included (a summon does not land on its own summoner).
+    """
+
+    board = combat.get("board") or {}
+    if not isinstance(board, Mapping) or "cell_size" not in board:
+        raise SpatialError("INVALID_BOARD", "grid combat has no board")
+    raw = require_target_cell(payload)
+    shape = footprint or {"w": 1, "h": 1}
+    target = normalize_position({**raw, "footprint": shape}, board)
+    caster = position_of(combat, actor_id)
+    distance = distance_ft(board, caster, target)
+    if distance > int(range_ft or 0):
+        raise SpatialError(
+            "GRID_SUMMON_OUT_OF_RANGE",
+            f"summon cell is {distance} feet away, range is {range_ft}",
+        )
+    caster_cells = occupied_cells(caster)
+    if caster_cells & occupied_cells(target):
+        raise SpatialError(
+            "GRID_SUMMON_CELL_OCCUPIED", "the summoner occupies that cell",
+        )
+    if _occupied_by_other(combat, actor_id, target):
+        raise SpatialError(
+            "GRID_SUMMON_CELL_OCCUPIED", "another creature occupies that cell",
+        )
+    return {"x": target["x"], "y": target["y"]}
+
+
 def automatic_move_target(
     combat: Mapping[str, Any], actor_id: str, target_id: str, budget_ft: int,
     *, diagonal_mode: str = FLAT, diagonal_taken: int = 0,

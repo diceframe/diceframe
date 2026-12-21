@@ -15,6 +15,7 @@ from ..character.item_targets import (
 from .action_adapter import validate_damage_formula
 from . import spatial
 from . import terrain as terrain_rules
+from .summoning import validate_summon_actor_intent, validate_summon_command
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, SELECTION_KEY,
     STUNNING_STRIKE, declaration_value, selection_error, validate_cunning_strike,
@@ -1011,9 +1012,13 @@ class CombatValidationMixin(
                 raise CombatIntentError("companions do not make death saves")
         if kind == "enemy" and submitted_by != gm_uid:
             raise CombatIntentError("only the GM can submit enemy intents")
+        if kind == "summon":
+            validate_summon_command(instance, raw_id, submitted_by, gm_uid)
         if intent_type == "land_aid":
             self._validate_land_feature(instance, intent, state)
         actor = self._actor_view(instance, combat, actor_id)
+        if kind == "summon":
+            validate_summon_actor_intent(actor, intent_type)
         if "dead" in actor["conditions"]:
             if intent_type == "end_turn":
                 return

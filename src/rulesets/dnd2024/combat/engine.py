@@ -70,7 +70,7 @@ from .primitives import (
     canonical as _canonical,
     current_turn_slot as _current_turn_slot,
     enemy_actor as _enemy_actor,
-    player_actor as _player_actor,
+    player_actor as _player_actor, summon_actor as _summon_actor,
 )
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
@@ -176,11 +176,12 @@ class Dnd2024CombatEngine(
         state.setdefault("combat_history", [])
         # AI 队友的权威角色资源挂在 DND 自己的 party 状态下（不进 instance.players）；
         # 旧存档缺省自动补齐，行为不变。
-        state.setdefault("party", {"companions": {}})
+        state.setdefault("party", {"companions": {}, "summons": {}})
         if isinstance(state.get("party"), dict):
             state["party"].setdefault("companions", {})
+            state["party"].setdefault("summons", {})
         else:
-            state["party"] = {"companions": {}}
+            state["party"] = {"companions": {}, "summons": {}}
         state.setdefault("combat", {
             "status": "none", "round": 0, "turn_index": 0,
             "initiative": [], "enemies": {}, "positions": {},
@@ -552,13 +553,12 @@ class Dnd2024CombatEngine(
             _player_actor(str(uid))
             for uid in sorted(getattr(instance, "players", {}) or {})
         ]
-        party = (
-            ruleset_runtime.read_state(instance).get("ruleset_state", {}) or {}
-        ).get("party", {}) or {}
+        party = (ruleset_runtime.read_state(instance) or {}).get("party", {}) or {}
         ids.extend(
             _companion_actor(str(companion_id))
             for companion_id in sorted(party.get("companions", {}) or {})
         )
+        ids.extend(_summon_actor(str(sid)) for sid in sorted(party.get("summons", {}) or {}))
         ids.extend(
             _enemy_actor(str(enemy_id))
             for enemy_id in sorted((combat.get("enemies") or {}))
@@ -1461,6 +1461,9 @@ class Dnd2024CombatEngine(
             return companion.setdefault("conditions", {})
         if kind == "enemy":
             return combat["enemies"][raw_id].setdefault("conditions", {})
+        if kind == "summon":
+            summons = snapshot["ruleset_state"].setdefault("party", {}).setdefault("summons", {})
+            return summons[raw_id].setdefault("conditions", {})
         raise EventBatchError("condition target actor is invalid")
 
     def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:

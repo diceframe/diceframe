@@ -37,6 +37,7 @@ from .reducer_health import (
 from .reducer_resources import MAX_TEMPORARY_SLOT_LEVEL, RESOURCE_HANDLERS
 from .reducer_spatial import SPATIAL_HANDLERS
 from .reducer_spatial import position_delta as _position_delta
+from .reducer_summons import SUMMON_HANDLERS
 from .reducer_turn import TURN_HANDLERS
 
 if TYPE_CHECKING:
@@ -115,6 +116,7 @@ EVENT_HANDLERS: dict[str, EventHandler] = _build_dispatch_table(
     CONDITION_HANDLERS,
     SPATIAL_HANDLERS,
     HEALTH_HANDLERS,
+    SUMMON_HANDLERS,
 )
 
 __all__ = [
