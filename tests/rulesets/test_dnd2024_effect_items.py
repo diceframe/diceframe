@@ -453,6 +453,8 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # S0-GEO6：墙的哪一侧热。与长宽同层——它是形状事实，由 `area` 载荷
         # 带过去（`AREA_GEOMETRY_KEYS` 已登记），不是某个 item 的键。
         "wall_side": "area",
+        # S0-GEO15：墙的三个通道事实也是区域声明，由 `area` 载荷接住。
+        "blocks_movement": "area", "blocks_sight": "area", "blocks_light": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
         # S0-SP8：重复豁免的时点。它与 `save_repeat` 同层（维护方式的一部分），

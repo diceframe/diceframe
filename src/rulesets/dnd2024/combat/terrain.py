@@ -60,6 +60,7 @@ from .spatial import move_cost_ft as spatial_move_cost_ft
 from .obscurement import zone_contains_cell
 from .primitives import actor_kind
 from .statblock import movement_mode
+from .zone_walls import combat_zone_walls
 
 __all__ = [
     "DIAGONAL_OPTION",
@@ -674,6 +675,7 @@ def reachable_cells(
     ]
     walking = movement_mode_of(combat, str(actor_id)) == "walk"
     doors = door_overrides(combat)
+    zone_walls = combat_zone_walls(combat)
     # Parsed once, not once per candidate cell: this loop asks "is it
     # difficult" for every neighbour it expands.  A mover that ignores
     # difficult terrain has no mud to parse: nothing it enters is priced.
@@ -707,7 +709,10 @@ def reachable_cells(
                 occupied in claimed for occupied in occupied_cells(candidate)
             ):
                 continue
-            if wall_blocks(board, here, candidate, channel="move", doors=doors):
+            if wall_blocks(
+                board, here, candidate, channel="move", doors=doors,
+                extra_walls=zone_walls,
+            ):
                 continue
             if _approaches_source(board, here, candidate, sources, positions):
                 continue

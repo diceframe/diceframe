@@ -454,6 +454,7 @@ def _declaration(**overrides) -> dict:
     effect = {
         "mode": "area", "shape": "wall", "length_ft": 60, "width_ft": 1,
         "range": 120, "wall_side": "right",
+        "blocks_movement": False, "blocks_sight": True, "blocks_light": True,
         "settlements": [{
             "at": "holder_turn_end", "subject": "all", "save": "none",
             "wall_side_reach_ft": 10,

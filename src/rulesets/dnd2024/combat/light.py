@@ -37,6 +37,7 @@ from .spatial_walls import (
     point_as_position,
     wall_blocks,
 )
+from .zone_walls import combat_zone_walls
 
 #: The closed field set of one board light.  A key outside it is refused rather
 #: than dropped: a typo such as ``bright_radius_ft`` would otherwise become a
@@ -202,10 +203,13 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
     Inputs are the board frozen at ``combat.start`` -- ``board.lights`` (GEO9)
     and ``board.walls`` -- plus the doors opened during this combat
     (``combat["doors"]``), so a door opened mid-fight lets light through the
-    same way it lets a sword through.  ``ambient``, zones and ``provides_vision``
-    are deliberately out of scope: this function names only what the lamps
-    themselves reach, while ``obscurement.cell_obscurement`` folds ambient and
-    lamps into a level and GEO11 owns what a creature can see.
+    same way it lets a sword through.  Wall-shaped zones (``zone_walls``)
+    contribute their centre line on the same ``light`` channel: a wall of
+    fire blocks a lamp's glow, a wall of force does not.  ``ambient`` and
+    ``provides_vision`` are deliberately out of scope: this function names
+    only what the lamps themselves reach, while
+    ``obscurement.cell_obscurement`` folds ambient and lamps into a level and
+    GEO11 owns what a creature can see.
 
     Geometry rules (each one is a decision, not an accident):
 
@@ -219,7 +223,8 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
       on the ``light`` wall channel -- not ``sight`` and not ``move``.
     * A lamp standing exactly on a wall segment is mounted on that wall: the
       wall it stands on does not block its own glow, or a sconce drawn on the
-      wall line would light nothing at all.  Every other wall still does.
+      wall line would light nothing at all.  Every other wall still does; the
+      rule is applied to zone wall segments too.
     * A light whose ``angle`` is below 360 is treated as a full circle.  The
       board carries the aperture but no heading (the scene's ``rotation`` was
       not projected), and guessing a direction would be worse than stating the
@@ -237,6 +242,7 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
     walls = tuple(
         wall for wall in (board.get("walls") or ()) if isinstance(wall, Mapping)
     )
+    zone_walls = combat_zone_walls(combat)
     cells: dict[tuple[int, int], str] = {}
     for light in board.get("lights") or ():
         if not isinstance(light, Mapping):
@@ -250,7 +256,7 @@ def lit_cells(combat: Mapping[str, Any]) -> dict[tuple[int, int], str]:
         # Only the walls that can actually stop this lamp: a light that ignores
         # walls and the wall it is mounted on are filtered once, not per cell.
         blocking = (
-            _walls_clear_of_light(walls, lx, ly)
+            _walls_clear_of_light((*walls, *zone_walls), lx, ly)
             if light.get("blocked_by_walls") else ()
         )
         ray_board = {"walls": blocking}
