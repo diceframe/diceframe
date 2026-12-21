@@ -247,7 +247,7 @@ export function stepForIssueField(field?: string | null, requirementId?: string 
   if (
     key.includes('skill') || key.includes('spell') || key.includes('cantrip') || key.includes('equipment')
     || key.includes('tool') || key.includes('feat') || key.includes('species_') || key.includes('language')
-    || key.includes('invocation') || key.includes('feature_choice')
+    || key.includes('invocation') || key.includes('feature_choice') || key.includes('known_form')
   ) {
     return 3
   }

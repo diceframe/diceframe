@@ -7,7 +7,7 @@ from aiohttp import web
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.plugin_host.runtime_protocol import PluginInvocationError, PluginProtocolError
 from src.webui.errors import error_payload
-from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.routes._common import _get_api, _require_confirmed_request, content_disposition_attachment
 from src.webui.services.modules import ModuleInUse
 from src.localization.messages import t
 from src.webui.viewer import viewer_for
@@ -383,7 +383,7 @@ async def api_plugin_export(request: web.Request) -> web.Response:
     return web.Response(
         body=result["payload"],
         content_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition_attachment(filename, fallback="content-pack.dfplugin")},
     )
 
 _PLUGIN_ASSET_CONTENT_TYPES = {

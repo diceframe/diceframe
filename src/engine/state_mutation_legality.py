@@ -26,11 +26,17 @@ from typing import Any
 
 from src.engine import module_hooks
 from src.engine.character_utils import apply_hp_delta
+from src.engine.difficulty import EASY as EASY_DIFFICULTY, HARD as HARD_DIFFICULTY
+from src.engine.modules import game_config, progression_state
 
 MAX_STATE_MUTATIONS = 8
 MAX_MUTATION_QTY = 20
 MAX_RESOURCE_DELTA = 200
-MUTATION_KINDS = ("inventory_consume", "inventory_add", "resource_delta")
+PLAYER_MUTATION_KINDS = ("inventory_consume", "inventory_add", "resource_delta")
+WORLD_MUTATION_KINDS = ("scene_change", "quest_update", "npc_upsert", "memory_note")
+MUTATION_KINDS = (*PLAYER_MUTATION_KINDS, *WORLD_MUTATION_KINDS)
+_VALID_QUEST_STATUSES = frozenset({"active", "completed", "failed"})
+_VALID_NPC_RELATIONS = frozenset({"friendly", "neutral", "hostile", "boss"})
 
 _TOP_LEVEL_RESOURCES = {
     "mp": ("mp", "max_mp"),
@@ -144,8 +150,7 @@ def apply_planned_state_mutations(
         return []
 
     players = getattr(instance, "players", None)
-    if not isinstance(players, Mapping):
-        return []
+    players_map = players if isinstance(players, Mapping) else {}
 
     blocked_purchases: set[tuple[str, str]] = set()
     for group in (economy_offers or (), unpriced_intents or ()):
@@ -161,18 +166,126 @@ def apply_planned_state_mutations(
     for raw in list(mutations)[:MAX_STATE_MUTATIONS]:
         if not isinstance(raw, Mapping):
             continue
-        uid = str(raw.get("player") or "").strip()
         kind = str(raw.get("kind") or "").strip()
-        if uid not in players or kind not in MUTATION_KINDS:
+        if kind not in MUTATION_KINDS:
             continue
-        player = players[uid]
+        reason = str(raw.get("reason") or "").strip()[:160]
+
+        if kind in WORLD_MUTATION_KINDS:
+            if kind == "scene_change":
+                scene = str(raw.get("scene") or "").strip()[:200]
+                if not scene:
+                    continue
+                set_scene = getattr(instance, "set_scene", None)
+                if callable(set_scene):
+                    set_scene(scene)
+                receipts.append({
+                    "kind": kind,
+                    "scene": scene,
+                    "status": "applied",
+                    "reason": reason,
+                })
+            elif kind == "quest_update":
+                qname = str(raw.get("quest_name") or "").strip()[:120]
+                qstatus = str(raw.get("quest_status") or "active").strip().lower()
+                if not qname or qstatus not in _VALID_QUEST_STATUSES:
+                    continue
+                qdesc = str(raw.get("quest_description") or "").strip()[:240]
+                tracker = getattr(instance, "plot_tracker", None)
+                if tracker is None and hasattr(instance, "plot_tracker"):
+                    from src.engine.plot_tracker import PlotTracker
+
+                    tracker = PlotTracker()
+                    instance.plot_tracker = tracker
+                if tracker is not None and callable(getattr(tracker, "apply_update", None)):
+                    quest_payload: dict[str, Any] = {
+                        "id": qname,
+                        "title": qname,
+                        "status": qstatus,
+                    }
+                    if qdesc:
+                        quest_payload["description"] = qdesc
+                    tracker.apply_update(
+                        {"quests": [quest_payload]},
+                        progression_state.round_value(instance),
+                    )
+                receipts.append({
+                    "kind": kind,
+                    "quest_name": qname,
+                    "quest_status": qstatus,
+                    "quest_description": qdesc,
+                    "status": "applied",
+                    "reason": reason,
+                })
+            elif kind == "npc_upsert":
+                npc_name = str(raw.get("npc_name") or "").strip()[:80]
+                npc_rel = str(raw.get("npc_relation") or "neutral").strip().lower()
+                if not npc_name or npc_rel not in _VALID_NPC_RELATIONS:
+                    continue
+                if not module_hooks.ask(module_hooks.NPC_ADMISSION, instance, npc_name, default=True):
+                    receipts.append({
+                        "kind": kind,
+                        "npc_name": npc_name,
+                        "npc_relation": npc_rel,
+                        "status": "rejected",
+                        "code": "NPC_ADMISSION_DENIED",
+                        "reason": reason,
+                    })
+                    continue
+                npc_desc = str(raw.get("npc_description") or "").strip()[:240]
+                npcs = getattr(instance, "npcs", None)
+                if isinstance(npcs, dict):
+                    patch: dict[str, Any] = {"name": npc_name, "tier": npc_rel, "relation": npc_rel}
+                    if npc_desc:
+                        patch["description"] = npc_desc
+                    if npc_name in npcs and isinstance(npcs[npc_name], dict):
+                        npcs[npc_name].update(patch)
+                    else:
+                        diff = game_config.difficulty_code(instance)
+                        base_hp = {"friendly": 15, "neutral": 20, "hostile": 30, "boss": 60}.get(npc_rel, 20)
+                        if diff == HARD_DIFFICULTY:
+                            base_hp = int(base_hp * 1.3)
+                        elif diff == EASY_DIFFICULTY:
+                            base_hp = int(base_hp * 0.7)
+                        base_armor = {"friendly": 0, "neutral": 1, "hostile": 2, "boss": 5}.get(npc_rel, 1)
+                        npcs[npc_name] = {
+                            "name": npc_name,
+                            "character_name": npc_name,
+                            "first_seen_round": progression_state.round_value(instance),
+                            "hp": base_hp,
+                            "max_hp": base_hp,
+                            "armor": base_armor,
+                            **patch,
+                        }
+                receipts.append({
+                    "kind": kind,
+                    "npc_name": npc_name,
+                    "npc_relation": npc_rel,
+                    "status": "applied",
+                    "reason": reason,
+                })
+            elif kind == "memory_note":
+                content = str(raw.get("memory_content") or "").strip()[:240]
+                if not content:
+                    continue
+                receipts.append({
+                    "kind": kind,
+                    "memory_content": content,
+                    "status": "applied",
+                    "reason": reason,
+                })
+            continue
+
+        uid = str(raw.get("player") or "").strip()
+        if uid not in players_map:
+            continue
+        player = players_map[uid]
         if not isinstance(player, Mapping):
             continue
         sheet = player.get("character_sheet")
         if not isinstance(sheet, dict):
             continue
         char_name = str(player.get("character_name") or uid)
-        reason = str(raw.get("reason") or "").strip()[:160]
 
         if kind == "inventory_consume":
             item_name = str(raw.get("item") or "").strip()[:120]
@@ -295,6 +408,24 @@ def apply_planned_state_mutations(
     return receipts
 
 
+def collect_planned_memory_notes(instance: Any) -> list[str]:
+    """Return deduplicated memory_note entries settled in the planner phase for this round."""
+    receipts = module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []
+    if not isinstance(receipts, list):
+        return []
+    notes: list[str] = []
+    seen: set[str] = set()
+    for r in receipts:
+        if not isinstance(r, Mapping):
+            continue
+        if r.get("kind") == "memory_note" and r.get("status") == "applied":
+            content = str(r.get("memory_content") or "").strip()
+            if content and content not in seen:
+                seen.add(content)
+                notes.append(content)
+    return notes
+
+
 def format_state_mutations_block(instance: Any) -> str:
     """Format server-settled state mutation receipts for the GM narration prompt."""
     receipts = module_hooks.read(instance, module_hooks.STATE_MUTATIONS) or []
@@ -303,8 +434,8 @@ def format_state_mutations_block(instance: Any) -> str:
 
     lines = [
         "[SERVER-SETTLED STATE MUTATIONS (AUTHORITATIVE)]",
-        "The server has already validated and applied or rejected the following character state changes for this round.",
-        "Honor every line faithfully. Do NOT emit duplicate USE:/LOOT:/HP: protocol tags for items or resources already marked APPLIED below.",
+        "The server has already validated and applied or rejected the following state changes for this round.",
+        "Honor every line faithfully. Do NOT emit duplicate USE:/LOOT:/HP:/SCENE:/QUEST:/NPC:/MEMORY: protocol tags for items or world updates already marked APPLIED below.",
     ]
     for r in receipts:
         if not isinstance(r, Mapping):
@@ -325,12 +456,24 @@ def format_state_mutations_block(instance: Any) -> str:
                 lines.append(
                     f"- APPLIED: {actor} {r.get('resource')} changed {r.get('before')} -> {r.get('after')}."
                 )
+            elif kind == "scene_change":
+                lines.append(f"- APPLIED: Current scene changed to '{r.get('scene')}'.")
+            elif kind == "quest_update":
+                lines.append(
+                    f"- APPLIED: Quest '{r.get('quest_name')}' updated to status={r.get('quest_status')}."
+                )
+            elif kind == "npc_upsert":
+                lines.append(
+                    f"- APPLIED: NPC '{r.get('npc_name')}' registered/updated (relation={r.get('npc_relation')})."
+                )
+            elif kind == "memory_note":
+                lines.append(f"- APPLIED: Long-term memory queued: '{r.get('memory_content')}'.")
         elif status == "rejected":
             code = str(r.get("code") or "REJECTED")
-            subject = str(r.get("item") or r.get("resource") or "")
+            subject = str(r.get("item") or r.get("resource") or r.get("npc_name") or "")
             extra = f" (available: {r.get('available')})" if "available" in r else ""
             lines.append(
-                f"- REJECTED [{code}]: {actor} cannot apply {kind} on {subject}{extra}; narrate that the character lacks the required item/resource."
+                f"- REJECTED [{code}]: {actor or 'world'} cannot apply {kind} on {subject}{extra}; honor this refusal faithfully in narration."
             )
     return "\n".join(lines) if len(lines) > 3 else ""
 
@@ -340,6 +483,9 @@ __all__ = [
     "MAX_RESOURCE_DELTA",
     "MAX_STATE_MUTATIONS",
     "MUTATION_KINDS",
+    "PLAYER_MUTATION_KINDS",
+    "WORLD_MUTATION_KINDS",
     "apply_planned_state_mutations",
+    "collect_planned_memory_notes",
     "format_state_mutations_block",
 ]

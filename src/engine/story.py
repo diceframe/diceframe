@@ -126,6 +126,118 @@ def _introduced_npcs(instance: Any, registrations: Mapping[str, Any] | None) -> 
     return {name: ref for name, ref in stable.items() if ref}
 
 
+_BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+_JSON_KEY_PAIR_RE = re.compile(r'"[A-Za-z0-9_-]{1,40}"\s*:')
+
+
+def _decode_json_objects_from_text(chunk: str) -> tuple[list[dict[str, Any]], bool]:
+    """Extract consecutive complete JSON objects via raw_decode; never surface partial JSON fragments."""
+    decoder = json.JSONDecoder()
+    pos = 0
+    length = len(chunk)
+    rows: list[dict[str, Any]] = []
+    had_noise = False
+    while pos < length:
+        while pos < length and chunk[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= length:
+            break
+        if chunk[pos] != "{":
+            next_brace = chunk.find("{", pos)
+            if next_brace < 0:
+                had_noise = True
+                break
+            had_noise = True
+            pos = next_brace
+        try:
+            obj, end = decoder.raw_decode(chunk, pos)
+        except (ValueError, TypeError):
+            had_noise = True
+            break
+        if isinstance(obj, dict):
+            rows.append(obj)
+        else:
+            had_noise = True
+        pos = end
+    return rows, had_noise
+
+
+def _extract_structured_story_rows(source: str) -> tuple[list[dict[str, Any]], bool]:
+    """Tolerantly decode NDJSON, concatenated JSON objects, bullet-wrapped JSON, and interleaved plain prose."""
+    try:
+        document = json.loads(source)
+    except (ValueError, TypeError):
+        document = None
+    if isinstance(document, dict):
+        return [document], False
+    if isinstance(document, list):
+        dicts = [row for row in document if isinstance(row, dict)]
+        return dicts, len(dicts) != len(document)
+
+    rows: list[dict[str, Any]] = []
+    malformed = False
+    json_buf: list[str] = []
+
+    def flush_json_buf() -> None:
+        nonlocal malformed
+        if not json_buf:
+            return
+        chunk = "\n".join(json_buf)
+        json_buf.clear()
+        extracted, had_noise = _decode_json_objects_from_text(chunk)
+        rows.extend(extracted)
+        if had_noise or not extracted:
+            malformed = True
+
+    for raw_line in source.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("```"):
+            flush_json_buf()
+            continue
+        cleaned_line = _BULLET_PREFIX_RE.sub("", stripped)
+        candidate = cleaned_line.rstrip(",").strip()
+        if not json_buf and candidate.startswith("{"):
+            try:
+                parsed = json.loads(candidate)
+            except (ValueError, TypeError):
+                parsed = None
+            if isinstance(parsed, dict):
+                if cleaned_line != stripped or candidate != cleaned_line:
+                    malformed = True
+                rows.append(parsed)
+                continue
+            # Single line containing multiple glued JSON objects like {...}{...}
+            extracted, had_noise = _decode_json_objects_from_text(cleaned_line)
+            if extracted:
+                malformed = True
+                rows.extend(extracted)
+                continue
+            json_buf.append(cleaned_line)
+            continue
+
+        if json_buf:
+            json_buf.append(raw_line)
+            # Attempt flushing once braces balance or end of object line is seen.
+            if stripped.endswith("}") or stripped.endswith("},"):
+                flush_json_buf()
+            continue
+
+        # JSON syntax fragments / metadata lines must never be surfaced as narration.
+        if stripped.startswith(("{", "}", "[", "]", '"')) or _JSON_KEY_PAIR_RE.search(stripped):
+            malformed = True
+            continue
+
+        # Plain narrative prose interleaved between valid NDJSON lines: keep as narration beat
+        # instead of discarding every valid dialogue bubble in the turn.
+        malformed = True
+        clean = _segment_text(stripped)
+        if clean:
+            rows.append({"kind": "narration", "text": clean})
+
+    flush_json_buf()
+    return rows, malformed
+
+
 def parse_story(
     instance: Any, text: str, *, round_number: int | None = None,
     revision: int = 0, history: list[dict] | None = None, strict: bool = False,
@@ -152,33 +264,28 @@ def parse_story(
     if source.startswith("```"):
         source = re.sub(r"^```(?:jsonl|ndjson|json)?\s*\n?", "", source)
         source = re.sub(r"\n?```\s*$", "", source)
-    lines = source.splitlines()
-    structured = any(line.lstrip().startswith(("{", "}", "[", "]", '"')) for line in lines)
+    raw_lines = source.splitlines()
+    structured = any(
+        _BULLET_PREFIX_RE.sub("", line).lstrip().startswith(("{", "}", "[", "]", '"'))
+        for line in raw_lines
+    )
+    decoded_rows: list[Any]
     if structured:
-        # Formatting repair may return a pretty-printed object or array. Read
-        # its schema as a whole; never treat its individual metadata lines as
-        # public prose, even while the object is incomplete during streaming.
-        try:
-            document = json.loads(source)
-        except (ValueError, TypeError):
-            document = None
-        if isinstance(document, dict):
-            lines = [json.dumps(document, ensure_ascii=False)]
-        elif isinstance(document, list):
-            lines = [json.dumps(row, ensure_ascii=False) for row in document]
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except (ValueError, TypeError):
+        decoded_rows, structured_malformed = _extract_structured_story_rows(source)
+        if structured_malformed:
             malformed = True
-            # JSON fragments may contain private references. Never display them.
-            if not structured and not line.lstrip().startswith("```"):
+    else:
+        decoded_rows = []
+        for line in raw_lines:
+            if not line.strip():
+                continue
+            malformed = True
+            if not line.lstrip().startswith("```"):
                 clean = _segment_text(line)
                 if clean:
-                    segments.append({"id": f"beat_{len(segments)}", "kind": "narration", "text": clean})
-            continue
+                    decoded_rows.append({"kind": "narration", "text": clean})
+
+    for row in decoded_rows:
         if not isinstance(row, dict):
             malformed = True
             continue

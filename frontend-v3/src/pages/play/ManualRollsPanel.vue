@@ -8,7 +8,33 @@ import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { localizeAttrKey } from '@/lib/ruleDisplay'
 import { useToastStore } from '@/stores/useToastStore'
+
+const CHECK_ABILITY_IDS = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const
+const CHECK_SKILL_IDS = [
+  'acrobatics', 'animal_handling', 'arcana', 'athletics', 'deception', 'history',
+  'insight', 'intimidation', 'investigation', 'medicine', 'nature', 'perception',
+  'performance', 'persuasion', 'religion', 'sleight_of_hand', 'stealth', 'survival',
+] as const
+
+interface ManualRollCheckSpec {
+  ability?: string
+  skill?: string
+  dc?: number
+  advantage_sources?: string[]
+  disadvantage_sources?: string[]
+  passive?: boolean
+}
+
+interface ManualRollResultItem {
+  total: number
+  target?: number | null
+  verdict?: string
+  passive?: boolean
+  advantage_sources?: string[]
+  disadvantage_sources?: string[]
+}
 
 interface ManualRollItem {
   id: string
@@ -18,9 +44,10 @@ interface ManualRollItem {
   status?: string
   visibility?: string
   target?: number | null
+  check?: ManualRollCheckSpec
   target_uids?: string[]
   target_names?: Record<string, string>
-  results?: Record<string, { total: number; target?: number | null; verdict?: string }>
+  results?: Record<string, ManualRollResultItem>
 }
 
 const props = defineProps<{
@@ -53,6 +80,25 @@ const comparison = ref<'auto' | 'at_least' | 'at_most'>('auto')
 const visibility = ref<'party' | 'private'>('party')
 const includeInAi = ref(true)
 const targetUids = ref<string[]>([])
+const checkAbility = ref('')
+const checkSkill = ref('')
+const checkAdvantage = ref('')
+const checkDisadvantage = ref('')
+const checkPassive = ref(false)
+
+function splitSources(text: string): string[] {
+  return text.split(/[,，\n]/).map(item => item.trim()).filter(Boolean).slice(0, 8)
+}
+
+const usesStructuredCheck = computed(() => (
+  purpose.value === 'check' && Boolean(checkAbility.value || checkSkill.value)
+))
+
+function localizedSkillLabel(id: string): string {
+  const key = `dndSkill_${id}`
+  const translated = t(key)
+  return translated !== key ? translated : id.replace(/_/g, ' ')
+}
 
 const sortedRequests = computed(() => [...requests.value].reverse())
 
@@ -80,6 +126,18 @@ async function createRequest() {
     toast.error(t('manualRollChooseTarget'))
     return
   }
+  const advantage = splitSources(checkAdvantage.value)
+  const disadvantage = splitSources(checkDisadvantage.value)
+  const structuredCheck = usesStructuredCheck.value && target.value !== null
+    ? {
+        ability: checkAbility.value,
+        skill: checkSkill.value,
+        dc: Number(target.value),
+        ...(advantage.length ? { advantage_sources: advantage } : {}),
+        ...(disadvantage.length ? { disadvantage_sources: disadvantage } : {}),
+        ...(checkPassive.value ? { passive: true } : {}),
+      }
+    : undefined
   busy.value = true
   try {
     await gamesApi.createRollRequest(props.gameKey, {
@@ -89,11 +147,15 @@ async function createRequest() {
       label: label.value.trim(),
       purpose: purpose.value,
       ...(purpose.value === 'check' && target.value !== null ? { target: target.value, comparison: comparison.value } : {}),
+      ...(structuredCheck ? { check: structuredCheck } : {}),
       ...(purpose.value === 'free' ? { include_in_ai_context: includeInAi.value } : {}),
       target_uids: targetUids.value,
       visibility: visibility.value,
     })
     label.value = ''
+    checkAdvantage.value = ''
+    checkDisadvantage.value = ''
+    checkPassive.value = false
     toast.success(t('manualRollCreated'))
     await loadRequests()
     emit('refresh')
@@ -186,18 +248,53 @@ watch(() => props.open, (isOpen) => {
           </div>
         </div>
 
-        <div v-if="purpose === 'check'" class="grid grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[var(--text-muted)]">DC / Target</label>
-            <input v-model.number="target" type="number" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 font-mono text-xs text-[var(--text-primary)]">
+        <div v-if="purpose === 'check'" class="space-y-2.5">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="space-y-1">
+              <label class="text-[var(--text-muted)]">{{ t('manualRollDcTarget') }}</label>
+              <input v-model.number="target" type="number" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 font-mono text-xs text-[var(--text-primary)]">
+            </div>
+            <div class="space-y-1">
+              <label class="text-[var(--text-muted)]">{{ t('manualRollComparison') }}</label>
+              <select v-model="comparison" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
+                <option value="auto">{{ t('manualRollComparisonAuto') }}</option>
+                <option value="at_least">&gt;=</option>
+                <option value="at_most">&lt;=</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label class="text-[var(--text-muted)]">{{ t('manualRollAbilityLabel') }}</label>
+              <select v-model="checkAbility" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
+                <option value="">{{ t('manualRollUseFormulaOnly') }}</option>
+                <option v-for="ab in CHECK_ABILITY_IDS" :key="ab" :value="ab">
+                  {{ localizeAttrKey(ab, t) }}
+                </option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label class="text-[var(--text-muted)]">{{ t('manualRollSkillLabel') }}</label>
+              <select v-model="checkSkill" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
+                <option value="">{{ t('none') }}</option>
+                <option v-for="sk in CHECK_SKILL_IDS" :key="sk" :value="sk">
+                  {{ localizedSkillLabel(sk) }}
+                </option>
+              </select>
+            </div>
           </div>
-          <div class="space-y-1">
-            <label class="text-[var(--text-muted)]">{{ t('manualRollComparison') }}</label>
-            <select v-model="comparison" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
-              <option value="auto">Auto</option>
-              <option value="at_least">&gt;=</option>
-              <option value="at_most">&lt;=</option>
-            </select>
+
+          <div v-if="usesStructuredCheck" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/60 p-2.5">
+            <div class="space-y-1">
+              <label class="text-[11px] text-[var(--text-muted)]">{{ t('manualRollAdvantageSources') }}</label>
+              <DfInput v-model="checkAdvantage" :placeholder="t('manualRollSourcesPlaceholder')" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] text-[var(--text-muted)]">{{ t('manualRollDisadvantageSources') }}</label>
+              <DfInput v-model="checkDisadvantage" :placeholder="t('manualRollSourcesPlaceholder')" />
+            </div>
+            <label class="sm:col-span-2 inline-flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+              <input v-model="checkPassive" type="checkbox" class="accent-[var(--accent)]" data-testid="manual-roll-passive">
+              <span>{{ t('manualRollPassiveCheck') }}</span>
+            </label>
           </div>
         </div>
 
@@ -241,10 +338,30 @@ watch(() => props.open, (isOpen) => {
               {{ req.formula }} · {{ req.status || 'pending' }}
             </span>
           </div>
+          <div v-if="req.check?.passive || req.check?.advantage_sources?.length || req.check?.disadvantage_sources?.length" class="flex flex-wrap gap-1 text-[10.5px]">
+            <span v-if="req.check?.passive" class="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-medium">
+              {{ t('manualRollPassiveBadge') }}
+            </span>
+            <span
+              v-for="src in (req.check?.advantage_sources || [])"
+              :key="`adv-${src}`"
+              class="px-1.5 py-0.5 rounded bg-[var(--success-soft)] text-[var(--success)]"
+            >
+              + {{ src }}
+            </span>
+            <span
+              v-for="src in (req.check?.disadvantage_sources || [])"
+              :key="`dis-${src}`"
+              class="px-1.5 py-0.5 rounded bg-[var(--danger-soft)] text-[var(--danger)]"
+            >
+              - {{ src }}
+            </span>
+          </div>
           <div v-if="req.results && Object.keys(req.results).length" class="space-y-1 text-[11px] font-mono text-[var(--text-secondary)]">
             <div v-for="(res, uid) in req.results" :key="uid">
               {{ req.target_names?.[uid] || uid }}: <strong class="text-[var(--accent-strong)]">{{ res.total }}</strong>
               <span v-if="res.target != null"> / {{ res.target }}</span>
+              <span v-if="res.passive" class="ml-1 text-[var(--accent-strong)]">[{{ t('manualRollPassiveBadge') }}]</span>
               <span v-if="res.verdict"> · {{ res.verdict }}</span>
             </div>
           </div>

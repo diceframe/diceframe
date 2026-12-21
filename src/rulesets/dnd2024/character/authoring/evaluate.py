@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import re
 from typing import Any
 
 from pydantic import ValidationError
@@ -32,6 +33,114 @@ class WorkbenchRequestError(ValueError):
 
 def _text(key: str, locale: str, **params: Any) -> str:
     return t(f"{_AUTHORING_NS}.{key}", locale, **params)
+
+
+_CLASS_SKILL_COUNT_RE = re.compile(r"^class requires exactly (\d+) skill choices$")
+_LABEL_COUNT_RE = re.compile(r"^(species skill|species feat|class tool) requires exactly (\d+) different choices$")
+
+
+def issue_from_validation_error(raw: str, locale: str) -> Issue:
+    """Map a builder validation string to a structured Issue with target field and localized copy."""
+    text = str(raw or "").strip()
+    low = text.lower()
+    field: str | None = None
+    msg = text
+
+    if text == "character name is required":
+        field, msg = "name", _text("draft_error.name_required", locale)
+    elif "character name must not exceed" in low:
+        field, msg = "name", _text("draft_error.name_too_long", locale)
+    elif "character creation currently supports level 1" in low:
+        field, msg = "level", _text("draft_error.level_creation_only", locale)
+    elif low.startswith("class_ref must use") or low.startswith("unknown class reference"):
+        field, msg = "class_ref", _text("draft_error.class_required", locale)
+    elif low.startswith("species_ref must use") or low.startswith("unknown species reference"):
+        field, msg = "species_ref", _text("draft_error.species_required", locale)
+    elif low.startswith("background_ref must use") or low.startswith("unknown background reference"):
+        field, msg = "background_ref", _text("draft_error.background_required", locale)
+    elif low.startswith("alignment "):
+        field, msg = "alignment", _text("draft_error.alignment_invalid", locale)
+    elif low.startswith("base_abilities"):
+        field, msg = "base_abilities", _text("draft_error.base_abilities_incomplete", locale)
+    elif low.startswith("standard_array abilities"):
+        field, msg = "base_abilities", _text("draft_error.standard_array_invalid", locale)
+    elif "point_buy abilities must each be from" in low:
+        field, msg = "base_abilities", _text("draft_error.point_buy_range", locale)
+    elif "point_buy abilities must spend exactly" in low:
+        field, msg = "base_abilities", _text("draft_error.point_buy_total", locale)
+    elif low.startswith("rolled abilities"):
+        field, msg = "base_abilities", _text("draft_error.rolled_range", locale)
+    elif low.startswith("base ability ") or low.startswith("ability_method"):
+        field, msg = "base_abilities", _text("draft_error.ability_out_of_range", locale)
+    elif low.startswith("final ability "):
+        field, msg = "background_ability_bonuses", _text("draft_error.ability_over_20", locale)
+    elif "background ability bonuses contain" in low:
+        field, msg = "background_ability_bonuses", _text("draft_error.background_bonus_not_allowed", locale)
+    elif low.startswith("background_ability_bonuses") or "background ability bonuses must be" in low:
+        field, msg = "background_ability_bonuses", _text("draft_error.background_bonus_pattern", locale)
+    elif (m := _CLASS_SKILL_COUNT_RE.match(low)):
+        field, msg = "class_skill_refs", _text("draft_error.class_skills_count", locale, count=int(m.group(1)))
+    elif "class skill choices must not contain duplicates" in low:
+        field, msg = "class_skill_refs", _text("draft_error.class_skills_duplicate", locale)
+    elif "class skill choice is not allowed" in low or low.startswith("class_skill_refs"):
+        field, msg = "class_skill_refs", _text("draft_error.class_skills_not_allowed", locale)
+    elif "class skill choices must not duplicate background" in low:
+        field, msg = "class_skill_refs", _text("draft_error.class_skills_overlap_background", locale)
+    elif low.startswith("equipment_package_ref must use") or low.startswith("unknown equipment_package"):
+        field, msg = "equipment_package_ref", _text("draft_error.equipment_package_required", locale)
+    elif "equipment package is not allowed by the class" in low:
+        field, msg = "equipment_package_ref", _text("draft_error.equipment_package_not_allowed", locale)
+    elif "equipment package is not allowed by the background" in low:
+        field, msg = "background_equipment_package_ref", _text("draft_error.background_equipment_not_allowed", locale)
+    elif low.startswith("species_size"):
+        field, msg = "species_size", _text("draft_error.species_size_required", locale)
+    elif low.startswith("species choice") or low.startswith("species_choice_answers"):
+        field, msg = "species_choice_answers", _text("draft_error.species_choice_required", locale)
+    elif (m := _LABEL_COUNT_RE.match(low)):
+        kind_label, count = m.group(1), int(m.group(2))
+        if kind_label == "species skill":
+            field, msg = "species_skill_refs", _text("draft_error.species_skill_count", locale, count=count)
+        elif kind_label == "species feat":
+            field, msg = "species_feat_refs", _text("draft_error.species_feat_count", locale, count=count)
+        else:
+            field, msg = "class_tool_refs", _text("draft_error.class_tool_count", locale, count=count)
+    elif "species skill choices must not duplicate" in low:
+        field, msg = "species_skill_refs", _text("draft_error.species_skill_overlap", locale)
+    elif low.startswith("species skill"):
+        field, msg = "species_skill_refs", text
+    elif low.startswith("species feat"):
+        field, msg = "species_feat_refs", text
+    elif low.startswith("class tool"):
+        field, msg = "class_tool_refs", text
+    elif low.startswith("feat_choice_answers") or (low.startswith("feat ") and "choice" in low):
+        field, msg = "feat_choice_answers", _text("draft_error.feat_choice_required", locale)
+    elif "fighting style" in low or low.startswith("class_feature_feat_choices"):
+        field, msg = "class_feature_feat_choices", _text("draft_error.fighting_style_invalid", locale)
+    elif "choose exactly three different languages" in low or low.startswith("language_refs"):
+        field, msg = "language_refs", _text("draft_error.languages_count", locale)
+    elif "all characters must know common" in low:
+        field, msg = "language_refs", _text("draft_error.languages_require_common", locale)
+    elif "language choice is not" in low or low.startswith("language_ref") or low.startswith("unknown language"):
+        field, msg = "language_refs", _text("draft_error.languages_standard_only", locale)
+    elif any(tok in low for tok in ("cantrip", "spellbook", "prepared spell", "spell choice", "class_spell")):
+        field, msg = "class_spell_choices", _text("draft_error.spells_incomplete", locale)
+    elif "wild shape" in low or "known_form" in low or "beast form" in low:
+        field, msg = "known_form_refs", _text("draft_error.wild_shape_incomplete", locale)
+    elif "feature choice" in low:
+        field = "feature_choice_answers"
+    elif "skill" in low:
+        field = "class_skill_refs"
+    elif "feat" in low:
+        field = "feat_choice_answers"
+    elif "equipment" in low or "item" in low:
+        field = "equipment_package_ref"
+
+    return Issue(
+        code="draft_invalid",
+        severity=IssueSeverity.ERROR,
+        field=field,
+        message=msg,
+    )
 
 
 def validation_error_text(exc: ValidationError) -> str:

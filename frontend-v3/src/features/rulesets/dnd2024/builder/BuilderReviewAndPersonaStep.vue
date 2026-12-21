@@ -34,6 +34,14 @@ const suggestions = computed(() => props.personaRequirement?.persona?.suggestion
 function suggestionsFor(key: PersonaSlotKey) {
   return suggestions.value.filter(s => s.slot === key)
 }
+
+function stepLabelFor(iss: Issue): string {
+  const step = stepForIssueField(iss.field, iss.requirement_id)
+  if (step === 1) return t('builderStepIdentity')
+  if (step === 2) return t('builderStepAbilities')
+  if (step === 3) return t('builderStepProficiencies')
+  return t('builderStepReview')
+}
 </script>
 
 <template>
@@ -52,12 +60,17 @@ function suggestionsFor(key: PersonaSlotKey) {
       <div v-if="issues.length" class="space-y-1">
         <button
           v-for="(iss, idx) in issues"
-          :key="idx"
+          :key="`${iss.code}-${iss.field || ''}-${iss.message || idx}`"
           type="button"
           class="w-full text-left rounded-lg px-2.5 py-1.5 text-xs bg-[var(--bg-surface-1)]/75 hover:bg-[var(--bg-surface-1)] text-[var(--text-primary)] flex items-center justify-between gap-2 cursor-pointer"
           @click="emit('jump-step', stepForIssueField(iss.field, iss.requirement_id))"
         >
-          <span>• {{ formatWorkbenchIssue(t, iss) }}</span>
+          <span class="min-w-0 flex items-center gap-2">
+            <span class="px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] text-[10px] font-semibold shrink-0">
+              {{ stepLabelFor(iss) }}
+            </span>
+            <span class="truncate">{{ formatWorkbenchIssue(t, iss) }}</span>
+          </span>
           <span class="text-[11px] text-[var(--accent-strong)] shrink-0">{{ t('builderJumpToFix') }} →</span>
         </button>
       </div>

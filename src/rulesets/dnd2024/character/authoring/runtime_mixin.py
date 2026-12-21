@@ -269,6 +269,7 @@ def _evaluate_creation(
         extract_plan_inputs,
     )
     from .evaluate import (
+        issue_from_validation_error,
         validate_ability_roll,
         validate_persona,
         validation_error_text,
@@ -299,12 +300,15 @@ def _evaluate_creation(
         raw_errors = runtime.validate_character(rule, draft)
     except Exception as exc:
         raw_errors = [str(exc)]
+    seen_keys: set[tuple[str, str | None, str]] = {
+        (iss.code, iss.field, iss.message) for iss in issues
+    }
     for raw in raw_errors or []:
-        issues.append(Issue(
-            code="draft_invalid",
-            severity=IssueSeverity.ERROR,
-            message=str(raw),
-        ))
+        mapped = issue_from_validation_error(str(raw), locale)
+        dedupe_key = (mapped.code, mapped.field, mapped.message)
+        if dedupe_key not in seen_keys:
+            seen_keys.add(dedupe_key)
+            issues.append(mapped)
     has_error = any(issue.severity == IssueSeverity.ERROR for issue in issues)
     canonical: dict[str, Any] | None = None
     if not has_error:
@@ -622,6 +626,7 @@ def _commit_creation(
     from .evaluate import (
         commit_creation_canonical,
         commit_creation_character,
+        issue_from_validation_error,
         validate_ability_roll,
         validate_persona,
     )
@@ -661,12 +666,15 @@ def _commit_creation(
         raw_errors = runtime.validate_character(rule, draft)
     except Exception as exc:
         raw_errors = [str(exc)]
+    seen_keys: set[tuple[str, str | None, str]] = {
+        (iss.code, iss.field, iss.message) for iss in issues
+    }
     for raw in raw_errors or []:
-        issues.append(Issue(
-            code="draft_invalid",
-            severity=IssueSeverity.ERROR,
-            message=str(raw),
-        ))
+        mapped = issue_from_validation_error(str(raw), locale)
+        dedupe_key = (mapped.code, mapped.field, mapped.message)
+        if dedupe_key not in seen_keys:
+            seen_keys.add(dedupe_key)
+            issues.append(mapped)
     canonical: dict[str, Any] | None = None
     if not any(issue.severity == IssueSeverity.ERROR for issue in issues):
         try:

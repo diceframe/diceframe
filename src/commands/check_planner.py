@@ -969,8 +969,8 @@ async def plan_round_checks(
             "world_time_advance 解析失败，已忽略 (round=%d)",
             progression_state.round_value(instance), exc_info=True,
         )
-    # state_mutations 与 checks 独立解析：形状与花名册校验在此完成，真实背包/资源上下限由
-    # server 侧 state_mutation_legality 判定。畸形/缺失绝不波及检定规划。
+    # state_mutations 与 checks 独立解析：形状与花名册校验在此完成，真实背包/资源上下限与
+    # NPC 准入由 server 侧 state_mutation_legality 判定。畸形/缺失绝不波及检定规划。
     try:
         raw_mutations = arguments.get("state_mutations")
         if isinstance(raw_mutations, list):
@@ -979,28 +979,61 @@ async def plan_round_checks(
                     break
                 if not isinstance(item, dict):
                     continue
-                uid = _match_player(instance, item.get("player"))
                 kind = str(item.get("kind") or "").strip()
-                if not uid or kind not in MUTATION_KINDS:
+                if kind not in MUTATION_KINDS:
                     continue
-                entry: dict[str, Any] = {"player": uid, "kind": kind}
+                entry: dict[str, Any] = {"kind": kind}
                 note = str(item.get("reason") or "").strip()[:160]
                 if note:
                     entry["reason"] = note
                 if kind in ("inventory_consume", "inventory_add"):
+                    uid = _match_player(instance, item.get("player"))
                     item_name = str(item.get("item") or "").strip()[:120]
                     qty = item.get("quantity", 1)
-                    if not item_name or isinstance(qty, bool) or not isinstance(qty, int) or not (1 <= qty <= MAX_MUTATION_QTY):
+                    if not uid or not item_name or isinstance(qty, bool) or not isinstance(qty, int) or not (1 <= qty <= MAX_MUTATION_QTY):
                         continue
+                    entry["player"] = uid
                     entry["item"] = item_name
                     entry["quantity"] = qty
-                else:
+                elif kind == "resource_delta":
+                    uid = _match_player(instance, item.get("player"))
                     resource = str(item.get("resource") or "").strip()[:64]
                     delta = item.get("delta")
-                    if not resource or isinstance(delta, bool) or not isinstance(delta, int) or delta == 0 or abs(delta) > MAX_RESOURCE_DELTA:
+                    if not uid or not resource or isinstance(delta, bool) or not isinstance(delta, int) or delta == 0 or abs(delta) > MAX_RESOURCE_DELTA:
                         continue
+                    entry["player"] = uid
                     entry["resource"] = resource
                     entry["delta"] = delta
+                elif kind == "scene_change":
+                    scene = str(item.get("scene") or "").strip()[:200]
+                    if not scene:
+                        continue
+                    entry["scene"] = scene
+                elif kind == "quest_update":
+                    qname = str(item.get("quest_name") or "").strip()[:120]
+                    qstatus = str(item.get("quest_status") or "active").strip().lower()
+                    if not qname or qstatus not in ("active", "completed", "failed"):
+                        continue
+                    entry["quest_name"] = qname
+                    entry["quest_status"] = qstatus
+                    qdesc = str(item.get("quest_description") or "").strip()[:240]
+                    if qdesc:
+                        entry["quest_description"] = qdesc
+                elif kind == "npc_upsert":
+                    npc_name = str(item.get("npc_name") or "").strip()[:80]
+                    npc_rel = str(item.get("npc_relation") or "neutral").strip().lower()
+                    if not npc_name or npc_rel not in ("friendly", "neutral", "hostile", "boss"):
+                        continue
+                    entry["npc_name"] = npc_name
+                    entry["npc_relation"] = npc_rel
+                    npc_desc = str(item.get("npc_description") or "").strip()[:240]
+                    if npc_desc:
+                        entry["npc_description"] = npc_desc
+                elif kind == "memory_note":
+                    mem = str(item.get("memory_content") or "").strip()[:240]
+                    if not mem:
+                        continue
+                    entry["memory_content"] = mem
                 state_mutations.append(entry)
     except Exception:
         logger.warning(

@@ -7,7 +7,7 @@ import logging
 from aiohttp import web
 
 from src.webui.errors import error_payload
-from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.routes._common import _get_api, _require_confirmed_request, content_disposition_attachment
 from src.webui.services import creator_playtest
 
 logger = logging.getLogger("trpg")
@@ -227,8 +227,8 @@ async def api_creator_project_build(request: web.Request) -> web.StreamResponse:
     return web.Response(
         body=result["payload"],
         content_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{result["filename"]}"'},
-        )
+        headers={"Content-Disposition": content_disposition_attachment(str(result.get("filename") or "creator-pack.dfplugin"), fallback="creator-pack.dfplugin")},
+    )
 
 
 async def api_creator_project_install(request: web.Request) -> web.Response:

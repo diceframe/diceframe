@@ -8,7 +8,7 @@ from typing import Any
 from aiohttp import web
 
 from src.localization.messages import t as _t
-from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.routes._common import _get_api, _require_confirmed_request, content_disposition_attachment
 from src.webui.access_control import PAIRED_DEVICE_ID_KEY
 from src.webui.player_passports import PASSPORT_HEADER, PlayerPassportStore, is_passport_scope
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
@@ -349,7 +349,7 @@ async def api_character_card_export(request: web.Request) -> web.Response:
     return web.Response(
         body=result["payload"],
         content_type=result.get("content_type", "application/json"),
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition_attachment(filename, fallback="characters.json")},
     )
 
 
