@@ -2220,7 +2220,7 @@
   "firstRunGenerateRandom": "随机生成",
   "firstRunNewPasswordLabel": "设置管理员访问密码",
   "firstRunNewPasswordPlaceholder": "至少 6 位密码（可自拟或点上方随机生成）",
-  "firstRunSetupDesc": "首次在本机启动 DiceFrame，无需翻找控制台随机码，直接设一个你自己的访问密码即可进入。",
+  "firstRunSetupDesc": "首次启动 DiceFrame，请为本机设置一个管理访问密码即可开始使用。",
   "firstRunSetupTitle": "欢迎使用 DiceFrame · 首次设密",
   "firstRunSubmitAction": "设置密码并进入",
   "firstRunSwitchToLogin": "已有密码？切回常规登录",

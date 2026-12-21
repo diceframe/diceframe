@@ -2220,7 +2220,7 @@
   "firstRunGenerateRandom": "Zufällig erzeugen",
   "firstRunNewPasswordLabel": "Zugangspasswort festlegen",
   "firstRunNewPasswordPlaceholder": "Mindestens 6 Zeichen (eigenes oder zufälliges Passwort)",
-  "firstRunSetupDesc": "Erster lokaler Start erkannt — lege dein Zugangspasswort direkt hier fest, ohne im Konsolenlog zu suchen.",
+  "firstRunSetupDesc": "Willkommen bei DiceFrame. Lege ein Zugangspasswort für diesen Host fest, um zu starten.",
   "firstRunSetupTitle": "Willkommen bei DiceFrame · Ersteinrichtung",
   "firstRunSubmitAction": "Passwort setzen & starten",
   "firstRunSwitchToLogin": "Bereits ein Passwort? Normal anmelden",

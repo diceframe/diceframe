@@ -2220,7 +2220,7 @@
   "firstRunGenerateRandom": "Generate random",
   "firstRunNewPasswordLabel": "Create access password",
   "firstRunNewPasswordPlaceholder": "At least 6 characters (custom or generated)",
-  "firstRunSetupDesc": "First local launch detected — set your own access password directly without digging through console logs.",
+  "firstRunSetupDesc": "Welcome to DiceFrame. Set an access password for this host to get started.",
   "firstRunSetupTitle": "Welcome to DiceFrame · First-Run Setup",
   "firstRunSubmitAction": "Set Password & Enter",
   "firstRunSwitchToLogin": "Already have a password? Sign in normally",
