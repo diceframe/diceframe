@@ -701,8 +701,9 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     # black_tentacles +3 → 87；spirit_guardians +1 → 88；S0-MV S1 速度词汇与贯通
     # （fly）+1 → 89；S0-MV S2 的 haste / slow +2 → 91；S0-MV S1 tail
     # freedom_of_movement +1 → 92；S0-MV S3 dimension_door +1 → 93；S0-MV S4
-    # polymorph +1 → 94。每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
-    assert len(catalog.spell_effects) == 94
+    # polymorph +1 → 94；S0-SUMMON S1 的 find_familiar / find_steed /
+    # summon_dragon +3 → 97。每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
+    assert len(catalog.spell_effects) == 97
     assert catalog.effects[FAVORED]["hit_extra_damage"] == {
         "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
     }

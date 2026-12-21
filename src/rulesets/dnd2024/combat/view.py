@@ -31,6 +31,7 @@ from src.rulesets.dnd2024.features.resources import (
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
 from . import statblock
+from .statblock_view import statblock_actor_view
 from .action_adapter import spell_target_limit
 from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
@@ -189,6 +190,25 @@ class CombatViewMixin(CombatFormViewMixin):
             if isinstance(companion, dict) and companion.get("active", True)
         }
 
+    def _summon(self, instance: Any, raw_id: str) -> dict[str, Any]:
+        """从 ruleset_state.party.summons 读取一个活跃的召唤物记录。"""
+        record = self._active_summons(instance).get(raw_id)
+        if not isinstance(record, dict):
+            raise CombatIntentError("summon actor does not exist")
+        return record
+
+    def _active_summons(self, instance: Any) -> dict[str, dict[str, Any]]:
+        state = ruleset_runtime.read_state(instance)
+        party = state.get("party") if isinstance(state, dict) else None
+        summons = party.get("summons") if isinstance(party, dict) else None
+        if not isinstance(summons, dict):
+            return {}
+        return {
+            summon_id: record
+            for summon_id, record in summons.items()
+            if isinstance(record, dict)
+        }
+
     def _build_base_actor_view(
         self, instance: Any, combat: dict[str, Any], actor_id: str,
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -220,73 +240,31 @@ class CombatViewMixin(CombatFormViewMixin):
             view = self._with_hands(combat, view)
             view = self._shaped_view(view, character)
             return view, character
+        if kind == "summon":
+            record = self._summon(instance, raw_id)
+            entry = {
+                **deepcopy(record.get("derived") or {}),
+                "hp": int(record.get("hp", 0) or 0),
+                "max_hp": int(record.get("max_hp", 0) or 0),
+                "conditions": record.get("conditions") or {},
+                "usage": record.get("usage") or {},
+            }
+            view = statblock_actor_view(
+                actor_id, kind="summon", side="party", entry=entry,
+            )
+            view["summon_id"] = raw_id
+            view["name"] = str((record.get("derived") or {}).get("name") or raw_id)
+            view["owner_actor_id"] = str(record.get("owner_actor_id") or "")
+            view["summon_kind"] = str(record.get("summon_kind") or "")
+            view["can_attack"] = bool(record.get("can_attack", True))
+            return view, None
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)
             if not isinstance(enemy, dict):
                 raise CombatIntentError("enemy actor does not exist")
-            # S0-MM9B：当前形态覆盖尺寸与速度。形态是这一场战斗里的状态，
-            # 与 Wild Shape 那种角色级变形不是一回事（见 enemy_forms.py）。
-            form = enemy.get("form")
-            form = form if isinstance(form, dict) else {}
-            view = {
-                "actor_id": actor_id, "kind": "enemy", "id": raw_id, "side": "enemy",
-                "hp": int(enemy.get("hp", 0) or 0),
-                "max_hp": int(enemy.get("max_hp", 0) or 0),
-                "armor_class": int(enemy.get("armor_class", 10) or 10),
-                "speed": int(enemy.get("speed", 30) or 30),
-                "abilities": deepcopy(enemy.get("abilities") or {}),
-                "saving_throws": deepcopy(enemy.get("saving_throws") or {}),
-                "attacks": deepcopy(enemy.get("attacks") or []),
-                # S0-MM3b：动作容器随 stat block 一起投影——Multiattack 不是
-                # 攻击，但它的每一下都引用上面的攻击表。
-                "actions": deepcopy(enemy.get("actions") or []),
-                # S0-MM3c：动作的使用账要能读回——recharge 与 per_day 的可用性
-                # 不是可以现算的事实，它由 reducer 记账。
-                "usage": deepcopy(enemy.get("usage") or {}),
-                # S0-MM3d：特质随 stat block 投影，消费者（豁免优势、集群
-                # 战术、传奇抗性、飞行经过）都从这一份读，不各自解析文本。
-                "traits": deepcopy(enemy.get("traits") or []),
-                **({"reactions": deepcopy(enemy["reactions"])}
-                   if enemy.get("reactions") else {}),
-                "conditions": deepcopy(enemy.get("conditions") or {}),
-                "death_saves": {}, "equipment_refs": [], "spell_refs": [], "slots": {},
-                "weapon_category_refs": [],
-                "proficiency_bonus": int(enemy.get("proficiency_bonus") or 0),
-                "creature_type": str(enemy.get("creature_type") or ""),
-                "counterspell_dc": int(enemy.get("counterspell_dc", 0) or 0),
-                # S0-MM1：stat block 的事实必须能被读回。缺省一律"未知/空"，
-                # 不猜一个 medium 或 30 尺——消费方对未知 fail closed。
-                "size": str(form.get("size") or enemy.get("size") or ""),
-                "speeds": deepcopy(
-                    {**(
-                        enemy.get("speeds")
-                        or {"walk": int(enemy.get("speed", 30) or 30)}
-                    ), **(form.get("speeds") or {})}
-                ),
-                "senses": deepcopy(enemy.get("senses") or {}),
-                "resist_damage_types": list(enemy.get("resist_damage_types") or []),
-                "immune_damage_types": list(enemy.get("immune_damage_types") or []),
-                "vulnerable_damage_types": list(
-                    enemy.get("vulnerable_damage_types") or []
-                ),
-                "condition_immunities": list(enemy.get("condition_immunities") or []),
-                "cr": str(enemy.get("cr") or ""),
-                "xp": int(enemy.get("xp", 0) or 0),
-                # S0-MM2：技能的生效值来自 stat block（声明即覆盖），六个
-                # 非特质字段一并投影，避免"校验过了、视图读不到"。
-                "skill_values": deepcopy(enemy.get("skills") or {}),
-                "skill_refs": [], "concentration": None,
-                "languages": list(enemy.get("languages") or []),
-                "subtype": str(enemy.get("subtype") or ""),
-                "hit_dice": str(enemy.get("hit_dice") or ""),
-                "passive_perception": int(enemy.get("passive_perception") or 0),
-                **({"form": deepcopy(form)} if form else {}),
-            }
-            if form.get("speeds"):
-                # `speed` 是移动结算读的那一个值；形态改了速度就得同步，否则
-                # 视图说 20 尺、回合预算还是 30 尺。口径与敌人生成一致：步行
-                # 与飞行取高者，攀爬/游泳不参与（见 statblock.movement_budget）。
-                view["speed"] = statblock.movement_budget(form["speeds"]) or view["speed"]
+            return statblock_actor_view(
+                actor_id, kind="enemy", side="enemy", entry=enemy,
+            ), None
             return view, None
         raise CombatIntentError("actor_id is invalid")
 
@@ -310,6 +288,12 @@ class CombatViewMixin(CombatFormViewMixin):
         views.extend(
             self._base_actor_view(instance, combat, _companion_actor(companion_id))
             for companion_id in sorted(self._active_companions(instance))
+        )
+        views.extend(
+            self._base_actor_view(
+                instance, combat, str(self._active_summons(instance)[summon_id]["actor_id"]),
+            )
+            for summon_id in sorted(self._active_summons(instance))
         )
         return views
 
@@ -348,6 +332,18 @@ class CombatViewMixin(CombatFormViewMixin):
             view["actor_id"] = _companion_actor(raw_id)
             view["kind"] = "companion"
             return view
+        if kind == "summon":
+            record = self._active_summons(instance).get(raw_id)
+            if not isinstance(record, dict):
+                raise CombatIntentError("summon actor does not exist")
+            derived = record.get("derived") or {}
+            return {
+                "actor_id": actor_id, "kind": "summon",
+                "hp": int(record.get("hp", 0) or 0),
+                "speed": int(derived.get("speed", 30) or 30),
+                "conditions": deepcopy(record.get("conditions") or {}),
+                "build": {},
+            }
         enemy = enemies[raw_id]
         return {
             "actor_id": actor_id, "kind": "enemy", "hp": enemy["hp"],
@@ -738,7 +734,7 @@ class CombatViewMixin(CombatFormViewMixin):
         and only for the refs the feature boundary reported as benefiting.
         """
 
-        if actor["kind"] == "enemy":
+        if actor["kind"] in {"enemy", "summon"}:
             return deepcopy(actor["attacks"])
         if actor.get("form_ref"):
             # 野兽形态的攻击来自 stat block：命中加值、伤害段、射程都在里面，
@@ -924,7 +920,7 @@ class CombatViewMixin(CombatFormViewMixin):
         declare a profile the actor does not actually have.
         """
 
-        if actor["kind"] == "enemy":
+        if actor["kind"] in {"enemy", "summon"}:
             attack_id = str(intent.get("attack_id") or "")
             return next(
                 (deepcopy(item) for item in actor["attacks"] if item.get("id") == attack_id),
@@ -1339,6 +1335,16 @@ class CombatViewMixin(CombatFormViewMixin):
                 "actor_id": view["actor_id"], "kind": "companion", "side": "party", "hp": view["hp"],
                 "max_hp": view["max_hp"], "position": self._position(combat, view["actor_id"]),
                 "name": str(self._companion(instance, companion_id).get("name") or companion_id),
+                "is_dead": "dead" in view.get("conditions", {}),
+            })
+        for summon_id in sorted(self._active_summons(instance)):
+            actor_id = str(self._active_summons(instance)[summon_id]["actor_id"])
+            view = self._actor_view(instance, combat, actor_id)
+            targets.append({
+                "actor_id": view["actor_id"], "kind": "summon", "side": "party",
+                "hp": view["hp"], "max_hp": view["max_hp"],
+                "position": self._position(combat, view["actor_id"]),
+                "name": str(view.get("name") or summon_id),
                 "is_dead": "dead" in view.get("conditions", {}),
             })
         for enemy_id in combat.get("enemies", {}):

@@ -15,6 +15,7 @@ from .primitives import trait_ids, RELENTLESS_RAGE_DECISION
 from .primitives import actor_kind as _actor_kind
 from .primitives import actor_side as _actor_side
 from .reducer_common import EventHandler, ReduceContext, canonical_actor_character
+from .reducer_summons import dismiss_owned, dismiss_summon
 
 
 def damage_ends_condition(meta: dict[str, Any], event: dict[str, Any]) -> bool:
@@ -192,6 +193,10 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
                     clear_attunement_on_death(character)
                     clear_pact_weapon(character)
                     clear_book_of_shadows(character)
+                    dismiss_owned(
+                        snapshot, snapshot["ruleset_state"].get("combat"),
+                        target_id, "caster_death",
+                    )
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -212,6 +217,18 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
         )
         if enemy["hp"] <= 0:
             enemy.setdefault("conditions", {})["defeated"] = {"source": "zero_hp"}
+    elif kind == "summon":
+        party = snapshot["ruleset_state"].setdefault("party", {})
+        record = (party.setdefault("summons", {}) or {}).get(raw_id)
+        if not isinstance(record, dict):
+            raise EventBatchError("HP target actor is invalid")
+        before_hp = int(record.get("hp", 0) or 0)
+        record["hp"] = max(0, min(int(record.get("max_hp", 0) or 0), before_hp + delta))
+        end_damage_conditions(
+            record.setdefault("conditions", {}), before_hp, int(record["hp"]), event,
+        )
+        if int(record["hp"]) <= 0:
+            dismiss_summon(snapshot, snapshot["ruleset_state"].get("combat"), raw_id)
     else:
         raise EventBatchError("HP target actor is invalid")
 
@@ -287,6 +304,10 @@ def _reduce_death_save_resolved(
         clear_attunement_on_death(character)
         clear_pact_weapon(character)
         clear_book_of_shadows(character)
+        dismiss_owned(
+            snapshot, snapshot["ruleset_state"].get("combat"),
+            str(event["actor_id"]), "caster_death",
+        )
 
 
 HEALTH_HANDLERS: dict[str, EventHandler] = {

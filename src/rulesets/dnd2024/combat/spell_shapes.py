@@ -115,7 +115,7 @@ class ModeShape:
     """
 
     keys: frozenset[str]
-    #: 怎么定结果。**没有默认值**：16 条必须逐条显式写明，否则"新加一个 mode
+    #: 怎么定结果。**没有默认值**：17 条必须逐条显式写明，否则"新加一个 mode
     #: 却忘了归类"会悄悄落进某个默认分辨率——那正是本片要消灭的那种静默。
     resolution: Resolution
     required: frozenset[str] = frozenset()
@@ -133,9 +133,13 @@ class ModeShape:
     #: 由 `form_creature_type` 声明）。不是 effect 键：不进 `keys`/`required`；
     #: 消费者读它分派，不比较 mode 字符串（S0-MV S4）。只有 ``form`` 为真。
     form_target: bool = False
+    #: 这个 mode 造一个友方 stat-block 演员并让它参战（S0-SUMMON S1）。不是
+    #: effect 键：不进 `keys`/`required`；消费者读它分派，不比较 mode 字符串。
+    #: 只有 ``summon`` 为真。
+    summon_target: bool = False
 
 
-#: 16 个 mode 各能携带的键。
+#: 17 个 mode 各能携带的键。
 #:
 #: 为什么是一张表而不是散在装载期的一段段 ``if effect["mode"] == ...``：
 #: 原来只有**被踩过的**那几种串味被挡住了（``half_on_miss`` 只在攻击法术、
@@ -296,6 +300,25 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "condition", "condition_duration", "armor_class_bonus",
         }),
         required=frozenset({"trigger", "armor_class_bonus", "condition"}),
+    ),
+    # 召唤（S0-SUMMON S1）：造一个友方 stat-block 演员并让它参战。九键全由
+    # `summon_declarations.validate_summon_declaration` 读，`resist_choice` 复用通用抗性
+    # 选择；分派读 `summon_target`，不比较 mode 字符串。
+    "summon": ModeShape(
+        resolution=Resolution.AUTOMATIC,
+        side=Side.ALLY,
+        summon_target=True,
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_count", "target_scope",
+            "concentration", "condition_duration", "resist_choice",
+            "summon_kind", "summon_form_pool", "summon_template",
+            "summon_creature_types", "summon_initiative", "summon_can_attack",
+            "summon_dismiss_on", "summon_replaces", "summon_shares_resist",
+        }),
+        required=frozenset({
+            "summon_kind", "summon_creature_types", "summon_initiative",
+            "summon_dismiss_on", "summon_replaces",
+        }),
     ),
     # 以下四个 mode 的参数全在施放上下文里（解除几环、复活多少血、传多远），
     # 目录里没有任何载荷键——所以它们的表就是射程与目标三项。

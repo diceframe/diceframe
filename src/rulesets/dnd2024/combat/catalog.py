@@ -39,6 +39,7 @@ from .condition_rules import (
 )
 from .spatial import WALL_SIDES
 from .teleport import validate_teleport_declaration
+from .summon_declarations import validate_summon_declaration, validate_template_catalog
 from .spell_condition_refs import first_undeclared_spell_condition
 from .spell_scaling import spell_scaling_error
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
@@ -126,6 +127,8 @@ SPELL_MODES = frozenset({
     "area",
     # 变形（S0-MV S4）：目标豁免失败后整块换成另一个 stat block。
     "form",
+    # 召唤（S0-SUMMON S1）：造一个友方 stat-block 演员并让它参战。
+    "summon",
 })
 #: Re-exported from ``condition_rules`` for the lazy importers in validation.
 #: 生物类型的全集（规则词汇，不是某条法术的适用对象）。怪物目录实测的取值正好
@@ -177,6 +180,8 @@ class Dnd2024CombatCatalog:
     # 是效应自己的目录（反查来源用）。
     effects: dict[str, dict[str, Any]] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
+    #: 召唤模板目录（`summon_template_catalog`）：随环阶派生的 stat block。
+    summon_templates: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def gm_appliable_conditions(self) -> dict[str, dict[str, Any]]:
         """The states a GM may hand out, i.e. the rulebook conditions.
@@ -243,6 +248,7 @@ class Dnd2024CombatCatalog:
         raw = bundle.get("combat_catalog", "srd_combat_core")
         if raw is None:
             raise CombatCatalogError("D&D 2024 combat catalog is missing")
+        summon_templates = validate_template_catalog(bundle)
         weapons = raw.get("weapons")
         effects = raw.get("spell_effects")
         if not isinstance(weapons, dict) or not isinstance(effects, dict):
@@ -315,6 +321,7 @@ class Dnd2024CombatCatalog:
             # S0-MV S3：teleport 的同行者与失败落点（`companions` /
             # `failed_arrival`）是嵌套声明，形状表只能管键名，值在这里校验。
             validate_teleport_declaration(effect, spell_id)
+            validate_summon_declaration(effect, spell_id, summon_templates)
             # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
             # 不再参与机制判定，缺键不能靠猜默认值补上。
             range_kind = effect.get("range_kind")
@@ -602,6 +609,7 @@ class Dnd2024CombatCatalog:
             conditions=deepcopy(conditions),
             effects=deepcopy(condition_effects),
             labels={str(key): str(value) for key, value in labels.items()},
+            summon_templates=deepcopy(summon_templates),
         )
 
     #: 区域效果允许的形状。锥与线要旋转求交，那个几何在 S0-GEO1 步 3 已经落地

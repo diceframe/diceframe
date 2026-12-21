@@ -137,14 +137,22 @@ def _reduce_enemy_action_used(
     # 直到持有者回合开始时掷回；per_day 动作扣次数，用尽即不可用。
     combat = snapshot["ruleset_state"]["combat"]
     actor_id = str(event["actor_id"])
-    _kind, enemy_id = _actor_kind(actor_id)
-    enemy = combat.get("enemies", {}).get(enemy_id)
-    if not isinstance(enemy, dict):
-        raise EventBatchError("action usage needs an enemy actor")
+    kind, enemy_id = _actor_kind(actor_id)
+    if kind == "summon":
+        # 召唤物的 stat block 动作（如 Multiattack 里的 Breath Weapon）同样
+        # 记账；账挂在 `party.summons` 记录的 `usage` 上，不建敌人条目。
+        party = snapshot["ruleset_state"].get("party") or {}
+        holder = (party.get("summons") or {}).get(enemy_id)
+        if not isinstance(holder, dict):
+            raise EventBatchError("action usage needs a summon record")
+    else:
+        holder = combat.get("enemies", {}).get(enemy_id)
+        if not isinstance(holder, dict):
+            raise EventBatchError("action usage needs an enemy actor")
     action_id = str(event["action_id"])
     limits = event.get("usage_limits")
     limits = limits if isinstance(limits, dict) else {}
-    row = enemy.setdefault("usage", {}).setdefault(
+    row = holder.setdefault("usage", {}).setdefault(
         action_id, {"used": 0, "available": True},
     )
     row["used"] = int(row.get("used", 0) or 0) + 1

@@ -486,6 +486,10 @@ def enemy_actor(enemy_id: str) -> str:
     return f"enemy:{enemy_id}"
 
 
+def summon_actor(summon_id: str) -> str:
+    return f"summon:{summon_id}"
+
+
 def actor_kind(actor_id: str) -> tuple[str, str]:
     if actor_id.startswith("player:"):
         return "player", actor_id.removeprefix("player:")
@@ -493,12 +497,17 @@ def actor_kind(actor_id: str) -> tuple[str, str]:
         return "companion", actor_id.removeprefix("companion:")
     if actor_id.startswith("enemy:"):
         return "enemy", actor_id.removeprefix("enemy:")
+    if actor_id.startswith("summon:"):
+        return "summon", actor_id.removeprefix("summon:")
     return "", ""
 
 
 def actor_side(kind: str) -> str:
     """kind → 阵营的统一入口；敌我判断必须基于 side，而不是 kind。"""
-    return {"player": "party", "companion": "party", "enemy": "enemy"}.get(kind, "")
+    return {
+        "player": "party", "companion": "party", "summon": "party",
+        "enemy": "enemy",
+    }.get(kind, "")
 
 
 def roll(formula: str, rng: Any, *, critical: bool = False) -> tuple[int, list[int]]:
