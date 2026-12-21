@@ -965,7 +965,9 @@ def test_a2_catalog_load_validates_the_summon_declaration() -> None:
 
 def test_a3_shipped_templates_are_loaded() -> None:
     catalog = _catalog()
-    assert sorted(catalog.summon_templates) == ["draconic_spirit", "otherworldly_steed"]
+    assert sorted(catalog.summon_templates) == [
+        "draconic_spirit", "giant_insect", "otherworldly_steed",
+    ]
     steed = catalog.summon_templates["otherworldly_steed"]
     dragon = catalog.summon_templates["draconic_spirit"]
     assert template_needs_resist_type(steed) is False
