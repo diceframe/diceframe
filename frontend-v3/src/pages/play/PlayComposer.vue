@@ -14,6 +14,7 @@ import {
   Send,
   Settings2,
   Shield,
+  Sparkles,
   Swords,
   Wrench,
   X,
@@ -81,6 +82,7 @@ const emit = defineEmits<{
   'toggle-delegate': []
 }>()
 
+const FIRST_TURN_KEY = 'diceframe:onboarding:first-turn:v1'
 const { t } = useAppLocale()
 const toast = useToastStore()
 const draft = ref('')
@@ -88,6 +90,15 @@ const selectedSkill = ref('')
 const showSuggestions = ref(true)
 const toolsOpen = ref(false)
 const localBusy = ref(false)
+const firstTurnDone = ref(false)
+try { firstTurnDone.value = localStorage.getItem(FIRST_TURN_KEY) === 'done' } catch { /* ignore */ }
+const showFirstTurnTip = computed(() =>
+  !firstTurnDone.value && !readOnlyPreview.value && !props.combatActive && Number(props.roundNumber || 1) <= 1,
+)
+function dismissFirstTurnTip() {
+  firstTurnDone.value = true
+  try { localStorage.setItem(FIRST_TURN_KEY, 'done') } catch { /* ignore */ }
+}
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 
 const recoveryIdentity = computed<ActionRecoveryIdentity>(() => ({
@@ -222,6 +233,7 @@ async function send() {
     try {
       const result = await props.submitHandler(val, selectedSkill.value || undefined)
       if (result.ok) {
+        dismissFirstTurnTip()
         clearDraftAndRecovery()
       } else {
         const code = classifyRecoveryCode(result.code)
@@ -239,6 +251,7 @@ async function send() {
     return
   }
 
+  dismissFirstTurnTip()
   emit('submit', val, selectedSkill.value || undefined)
 }
 
@@ -389,6 +402,26 @@ function onKeydown(e: KeyboardEvent) {
       <!-- Slot for Lane E's Authoritative Combat Action Toolbar -->
       <slot v-if="combatActive" name="combat-toolbar" />
 
+      <!-- Non-blocking First-Turn Newcomer Tip (auto-dismissed permanently on first message) -->
+      <div
+        v-if="showFirstTurnTip"
+        data-testid="first-turn-tip"
+        class="rounded-xl border border-[var(--accent-border)]/70 bg-[var(--accent-soft)]/35 px-3 py-1.5 flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-secondary)]"
+      >
+        <span class="inline-flex items-center gap-1.5 min-w-0">
+          <Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
+          <span class="truncate">{{ t('firstTurnQuickTip') }}</span>
+        </span>
+        <button
+          type="button"
+          class="shrink-0 h-5 w-5 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          :title="t('close')"
+          @click="dismissFirstTurnTip"
+        >
+          <X class="h-3 w-3" />
+        </button>
+      </div>
+
       <!-- Single-Row Action Hand Deck / Quick Suggestions -->
       <div
         v-if="!combatActive && showSuggestions && handCards.length"
@@ -434,7 +467,7 @@ function onKeydown(e: KeyboardEvent) {
           v-model="draft"
           rows="2"
           :disabled="inputDisabled"
-          :placeholder="combatActive ? t('combatModePlaceholder') : t('actionInputPlaceholder')"
+          :placeholder="combatActive ? t('combatModePlaceholder') : (showFirstTurnTip ? t('firstTurnActionPlaceholder') : t('actionInputPlaceholder'))"
           class="flex-1 min-w-0 min-h-[44px] bg-transparent px-1.5 py-1 text-[13.5px] sm:text-[14px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none resize-none max-h-36 disabled:opacity-60"
           @keydown="onKeydown"
         />

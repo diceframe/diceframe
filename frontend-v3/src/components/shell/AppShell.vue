@@ -12,6 +12,7 @@ import {
   FolderKanban,
   Gamepad2,
   Hammer,
+  HelpCircle,
   LayoutGrid,
   Menu,
   Package,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
+import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
@@ -62,6 +64,7 @@ const paletteOpen = ref(false)
 const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
 const pairingModalOpen = ref(false)
+const playbookOpen = ref(false)
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
@@ -438,6 +441,10 @@ onBeforeUnmount(() => {
             <span>{{ t('navTownWorlds') }}</span>
           </DfButton>
 
+          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" :title="t('playbookTitle')" @click="playbookOpen = true">
+            <HelpCircle class="h-4 w-4" />
+          </DfButton>
+
           <DfButton variant="outline" size="icon" class="relative hidden sm:inline-flex" :title="t('announcementsTitle')" @click="openAnnouncements">
             <Bell class="h-4 w-4" />
             <span v-if="hasUnreadAnnouncement" class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
@@ -480,6 +487,7 @@ onBeforeUnmount(() => {
     <UpdatePromptModal :enabled="updatePromptEnabled" @settled="onUpdateSettled" />
     <V3UpgradeNoticeModal :enabled="updatePromptEnabled && !announcementsOpen" />
     <DevicePairingModal :open="pairingModalOpen" @close="pairingModalOpen = false" />
+    <PlaybookGuideModal :open="playbookOpen" @close="playbookOpen = false" />
     <DfAgentShell v-if="route.name !== 'creator-studio'" />
 
     <!-- Announcements Modal (Real Markdown + Stale Badge) -->

@@ -1,43 +1,28 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { CheckCircle2, CloudDownload, Eye, EyeOff, Plus, Search, Server, Trash2, Zap } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { CheckCircle2, CloudDownload, Eye, EyeOff, Play, Plus, Search, Server, Trash2, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import ApiKeyGuideDrawer from '@/pages/overview/ApiKeyGuideDrawer.vue'
 import ProviderCatalogModal from './ProviderCatalogModal.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { AiProvider } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { useGamesStore } from '@/stores/useGamesStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
-import {
-  filterModelsByCapability,
-  findProviderDependencies,
-  MODEL_CAPABILITIES,
-} from '@/utils/providerModels'
+import { filterModelsByCapability, findProviderDependencies, MODEL_CAPABILITIES } from '@/utils/providerModels'
+import { SETTINGS_PROVIDER_PRESETS as PRESETS, type ProviderPreset } from '@/utils/providerPresets'
 import { isProvidersDirty } from './settingsDirty'
 
+const router = useRouter()
 const { t } = useAppLocale()
+const gamesStore = useGamesStore()
 const store = useSettingsStore()
 const toast = useToastStore()
-
-interface ProviderPreset {
-  id: string
-  name: string
-  baseUrl: string
-  format: 'openai' | 'anthropic'
-  local?: boolean
-}
-
-const PRESETS: ProviderPreset[] = [
-  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', format: 'openai' },
-  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', format: 'openai' },
-  { id: 'anthropic', name: 'Anthropic', baseUrl: 'https://api.anthropic.com', format: 'anthropic' },
-  { id: 'siliconflow', name: 'SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1', format: 'openai' },
-  { id: 'zhipu', name: 'Zhipu AI', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', format: 'openai' },
-  { id: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', format: 'openai', local: true },
-]
 
 const drafts = ref<AiProvider[]>([])
 const secrets = ref<Record<string, string>>({})
@@ -51,7 +36,13 @@ const fetching = ref(false)
 const testing = ref(false)
 const saving = ref(false)
 const showSecret = ref(false)
+const showFirstStartCta = ref(false)
 const testMsg = ref<{ ok: boolean; text: string } | null>(null)
+const activePresetMeta = computed(() => {
+  const cur = activeProvider.value
+  if (!cur) return null
+  return PRESETS.find(p => cur.id === p.id || cur.id.startsWith(`${p.id}_`) || (p.baseUrl && cur.base_url.startsWith(p.baseUrl))) || null
+})
 
 function syncFromConfig() {
   drafts.value = (store.config.ai_providers || []).map(p => ({
@@ -100,8 +91,8 @@ function addProvider(preset?: ProviderPreset) {
     name: preset?.name || t('providerNamePlaceholder'),
     base_url: preset?.baseUrl || '',
     api_format: preset?.format || 'openai',
-    models: [],
-    model_capabilities: {},
+    models: preset?.defaultModel ? [preset.defaultModel] : [],
+    model_capabilities: preset?.defaultModel ? { [preset.defaultModel]: 'chat' } : {},
   })
   activeId.value = id
   testMsg.value = null
@@ -209,6 +200,7 @@ async function testConnection() {
 }
 
 async function saveAll(setAsMain = false): Promise<boolean> {
+  const wasUnconfigured = !store.hasConfiguredProvider
   saving.value = true
   try {
     const patch: Record<string, unknown> = {
@@ -233,10 +225,14 @@ async function saveAll(setAsMain = false): Promise<boolean> {
       patch.llm_provider_ref = activeProvider.value.id
       patch.model = chosen
       patch.model_reasoning_effort = ''
+    } else if (wasUnconfigured && activeProvider.value && activeChatModels.value.length && !store.config.llm_provider_ref) {
+      patch.llm_provider_ref = activeProvider.value.id
+      patch.model = primaryModelDraft.value || activeChatModels.value[0]
     }
     await store.savePatch(patch)
     secrets.value = {}
     toast.success(t('settingsSaved'))
+    if (wasUnconfigured && gamesStore.games.length === 0) showFirstStartCta.value = true
     return true
   } catch (err) {
     toast.error(errorMessage(err))
@@ -381,6 +377,9 @@ defineExpose({
               </button>
             </div>
           </div>
+          <div class="sm:col-span-2">
+            <ApiKeyGuideDrawer :provider-id="activePresetMeta?.id || activeProvider.id" :provider-name="activePresetMeta?.name || activeProvider.name" :console-url="activePresetMeta?.consoleUrl" :is-local="Boolean(activePresetMeta?.local)" :default-open="!store.hasConfiguredProvider" />
+          </div>
         </div>
 
         <!-- Models Section -->
@@ -428,6 +427,11 @@ defineExpose({
               <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer px-1" @click="toggleModel(m)">×</button>
             </div>
           </div>
+        </div>
+
+        <div v-if="showFirstStartCta && gamesStore.games.length === 0" class="rounded-xl border border-[color-mix(in_srgb,var(--success)_40%,transparent)] bg-[var(--success-soft)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="inline-flex items-center gap-2 font-medium text-[var(--success)]"><CheckCircle2 class="h-4 w-4 shrink-0" /><span>{{ t('quickAiSavedReady') }}</span></span>
+          <DfButton size="xs" variant="primary" @click="router.push('/create')"><Play class="h-3.5 w-3.5" /><span>{{ t('startFirstAdventureCta') }}</span></DfButton>
         </div>
 
         <p

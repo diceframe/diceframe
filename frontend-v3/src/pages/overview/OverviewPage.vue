@@ -34,6 +34,7 @@ import JoinFriendModal from '@/components/common/JoinFriendModal.vue'
 import GameCoverModal from './GameCoverModal.vue'
 import QuickAiSetupModal from './QuickAiSetupModal.vue'
 import SetupChecklistBanner from './SetupChecklistBanner.vue'
+import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
 import type { GameSummary } from '@/api/types'
 import { useOverviewWorkspace, usePeerEntryVisibility } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
@@ -78,6 +79,9 @@ function dismissStandaloneSetup() {
 
 const standaloneSetupMode = computed(
   () => settingsStore.loaded && !settingsStore.hasConfiguredProvider && !gamesStore.loading && gamesStore.games.length === 0 && !setupDismissed.value,
+)
+const showOverviewStarters = computed(
+  () => settingsStore.loaded && settingsStore.hasConfiguredProvider && !gamesStore.loading && gamesStore.games.length === 0,
 )
 
 const quickPortals = computed(() => [
@@ -152,6 +156,8 @@ onActivated(refreshOverview)
         @create="router.push('/create')"
         @join="joinFriendOpen = true"
       />
+
+      <QuickStarterCards v-if="showOverviewStarters" auto-load show-custom-link @open-custom="router.push('/create')" />
 
       <!-- Cinematic Full-Bleed Hero Banner (Adaptive Dark Obsidian / Light Luminous Parchment) -->
       <section

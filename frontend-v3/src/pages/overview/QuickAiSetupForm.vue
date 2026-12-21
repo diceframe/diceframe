@@ -3,11 +3,17 @@ import { computed, ref, watch } from 'vue'
 import { CheckCircle2, CloudDownload, Play, Search, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import ApiKeyGuideDrawer from './ApiKeyGuideDrawer.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { isValidProviderBaseUrl, useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
+import {
+  CLOUD_PROVIDER_PRESETS as CLOUD_PRESETS,
+  LOCAL_PROVIDER_PRESETS as LOCAL_PRESETS,
+  type ProviderPreset as Preset,
+} from '@/utils/providerPresets'
 
 defineProps<{ showActions?: boolean }>()
 const emit = defineEmits<{ saved: []; startAdventure: [] }>()
@@ -15,32 +21,6 @@ const emit = defineEmits<{ saved: []; startAdventure: [] }>()
 const { t } = useAppLocale()
 const store = useSettingsStore()
 const toast = useToastStore()
-
-interface Preset {
-  id: string
-  name: string
-  baseUrl: string
-  format: 'openai' | 'anthropic'
-  local?: boolean
-  custom?: boolean
-}
-
-const CLOUD_PRESETS: Preset[] = [
-  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', format: 'openai' },
-  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', format: 'openai' },
-  { id: 'anthropic', name: 'Anthropic', baseUrl: 'https://api.anthropic.com', format: 'anthropic' },
-  { id: 'gemini', name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', format: 'openai' },
-  { id: 'siliconflow', name: 'SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1', format: 'openai' },
-  { id: 'zhipu', name: 'Zhipu AI', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', format: 'openai' },
-  { id: 'custom-cloud', name: 'Custom Cloud', baseUrl: '', format: 'openai', custom: true },
-]
-
-const LOCAL_PRESETS: Preset[] = [
-  { id: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', format: 'openai', local: true },
-  { id: 'lmstudio', name: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', format: 'openai', local: true },
-  { id: 'llamacpp', name: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1', format: 'openai', local: true },
-  { id: 'custom-local', name: 'Custom Local', baseUrl: 'http://127.0.0.1:8000/v1', format: 'openai', local: true, custom: true },
-]
 
 const NON_CHAT_RE = /(embed|embedding|whisper|tts|speech|dall-e|imagen|flux|rerank|moderation|transcribe|audio-preview)/i
 
@@ -50,7 +30,7 @@ const name = ref('DeepSeek')
 const baseUrl = ref('https://api.deepseek.com/v1')
 const format = ref<'openai' | 'anthropic'>('openai')
 const apiKey = ref('')
-const model = ref('')
+const model = ref('deepseek-chat')
 const modelFilter = ref('')
 const fetchedModels = ref<string[]>([])
 const fetching = ref(false)
@@ -85,7 +65,7 @@ function pickPreset(p: Preset) {
   format.value = p.format
   fetchedModels.value = []
   modelFilter.value = ''
-  model.value = ''
+  model.value = p.defaultModel || ''
   testResult.value = null
   savedReady.value = false
 }
@@ -267,6 +247,14 @@ defineExpose({ testing, saving, savedReady, canSave, testConnection, saveAndActi
       </label>
       <DfInput v-model="apiKey" type="password" placeholder="sk-..." />
     </div>
+
+    <ApiKeyGuideDrawer
+      :provider-id="selectedId"
+      :provider-name="currentPreset?.name || name"
+      :console-url="currentPreset?.consoleUrl"
+      :is-local="isLocal"
+      :default-open="!store.hasConfiguredProvider"
+    />
 
     <details :open="isCustom" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 px-3.5 py-2.5">
       <summary class="text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none flex items-center justify-between gap-2">

@@ -11,6 +11,7 @@ import CreatePartyStep, { type PartyDraft } from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
 import CreateStep1World, { type GeneratedWorldPreview, type LaunchMode } from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
+import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
 import { errorMessage } from '@/api/client'
 import { catalogApi, charactersApi, gamesApi, generationApi, lorebookApi } from '@/api/endpoints'
 import { mapBackgroundSelection, uploadMapBackground, validateMapBackgroundFile } from '@/api/mapBackgrounds'
@@ -47,6 +48,9 @@ const cards = ref<CharacterCard[]>([])
 const loading = ref(false)
 const catalogueReady = ref(false)
 const hasSavedDraft = ref(false)
+const starterOpen = ref(false)
+const isNewcomer = computed(() => gamesStore.games.length === 0)
+const showStarterSection = computed(() => starterOpen.value || (isNewcomer.value && !hasSavedDraft.value && !route.query.adventure))
 const creating = ref(false)
 const craftingWorld = ref(false)
 const craftingRule = ref(false)
@@ -632,48 +636,30 @@ onBeforeUnmount(() => { revokeCoverPreview() })
       <DfButton size="xs" variant="primary" @click="router.push('/settings')">{{ t('quickAiSetup') }}</DfButton>
     </div>
 
+    <QuickStarterCards v-if="showStarterSection && aiConfigured && worlds.length && rules.length" :worlds="worlds" :rules="rules" show-custom-link @open-custom="starterOpen = false; hasSavedDraft = true" />
+    <div v-else-if="aiConfigured && worlds.length && rules.length" class="flex justify-end">
+      <DfButton size="xs" variant="ghost" @click="starterOpen = true"><Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('quickStarterShowBtn') }}</span></DfButton>
+    </div>
+
     <div class="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-5 items-start">
       <CreateWizardRail
-        :step="step"
-        :launch-mode="launchMode"
-        :seed-code="seedCode"
-        :active-world-name="activeWorldName"
-        :active-rule-display-name="activeRuleDisplayName"
-        :lore-summary-label="loreSummaryLabel"
-        :solo-mode="soloMode"
-        :party-count="party.length"
-        :creating="creating || creatingFromSeed"
-        :can-launch="canAdvanceStep1"
-        @select-step="$event === 1 || canAdvanceStep1 ? (step = $event) : goNextStep()"
-        @launch="createGame"
+        :step="step" :launch-mode="launchMode" :seed-code="seedCode"
+        :active-world-name="activeWorldName" :active-rule-display-name="activeRuleDisplayName" :lore-summary-label="loreSummaryLabel"
+        :solo-mode="soloMode" :party-count="party.length" :creating="creating || creatingFromSeed" :can-launch="canAdvanceStep1"
+        @select-step="$event === 1 || canAdvanceStep1 ? (step = $event) : goNextStep()" @launch="createGame"
       />
 
       <section class="df-glass-panel rounded-2xl p-5 md:p-6 space-y-6">
         <CreateStep1World
           v-if="step === 1"
-          :launch-mode="launchMode"
-          :seed-code="seedCode"
-          :creating-from-seed="creatingFromSeed"
-          :worlds="worlds"
-          :selected-world-id="activeWorldId"
-          :has-world-default-lore="hasWorldDefaultLore"
-          :rules="rules"
-          :selected-rule-id="selectedRuleId"
-          :displayed-lorebooks="displayedLorebooks"
-          :selected-lorebook-ids="selectedLorebookIds"
-          :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
-          :lorebook-policy="lorebookPolicy"
-          :active-world-name="activeWorldName"
-          :active-world-desc="activeWorldDesc"
-          :ai-seed="aiSeed"
-          :crafting-world="craftingWorld"
-          :crafting-rule="craftingRule"
-          :generated-world-preview="generatedWorldPreview"
-          :adventure-catalogue="adventureCatalogue"
-          :adventure-selected-key="adventureSelectedKey"
-          :selected-adventure="selectedAdventure"
-          :adventure-issue="adventureIssue"
-          :adventure-loading="adventureLoading"
+          :launch-mode="launchMode" :is-newcomer="isNewcomer" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
+          :worlds="worlds" :selected-world-id="activeWorldId" :has-world-default-lore="hasWorldDefaultLore"
+          :rules="rules" :selected-rule-id="selectedRuleId" :displayed-lorebooks="displayedLorebooks"
+          :selected-lorebook-ids="selectedLorebookIds" :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
+          :lorebook-policy="lorebookPolicy" :active-world-name="activeWorldName" :active-world-desc="activeWorldDesc"
+          :ai-seed="aiSeed" :crafting-world="craftingWorld" :crafting-rule="craftingRule" :generated-world-preview="generatedWorldPreview"
+          :adventure-catalogue="adventureCatalogue" :adventure-selected-key="adventureSelectedKey"
+          :selected-adventure="selectedAdventure" :adventure-issue="adventureIssue" :adventure-loading="adventureLoading"
           @switch-mode="switchLaunchMode"
           @update:seed-code="seedCode = $event"
           @create-from-seed="createFromSeed"
