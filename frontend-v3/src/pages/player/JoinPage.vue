@@ -129,7 +129,12 @@ async function loadRoom() {
     }
     const storedUid = localStorage.getItem(`trpg_play_user_${key}`) || ''
     returningUserId.value = storedUid && (isStoredPlayerMember(detail, storedUid) || party.value.some(p => p.user_id === storedUid)) ? storedUid : ''
-    if (detail.rule_id) ruleBuilder.value = await discoverRuleBuilder(detail.rule_id, locale.value)
+    if (detail.rule_id) {
+      ruleBuilder.value = await discoverRuleBuilder(detail.rule_id, locale.value)
+      if (hasAuthoritativeBuilder.value && !builtAuthoritativeChar.value && !selectedCardId.value && !selectedPresetId.value && ruleBuilder.value.quickPresets.length) {
+        selectedPresetId.value = ruleBuilder.value.quickPresets[0]!.id
+      }
+    }
   } catch (err) { errMsg.value = errorMessage(err) } finally { loading.value = false }
 }
 
@@ -256,8 +261,9 @@ async function joinTable() {
       }
     } else {
       const matchedCard = selectedCardId.value ? allCards.value.find(c => cardKeyOf(c) === selectedCardId.value) : null
-      const hasAuth = cardHasCompatibleAuth(matchedCard, ruleId.value)
-      if (ruleBuilder.value.supported && selectedCardId.value && !hasAuth && !cardConversionDecision.value) {
+      const hasAuth = Boolean(builtAuthoritativeChar.value && !selectedCardId.value) || cardHasCompatibleAuth(matchedCard, ruleId.value)
+      const hasPresetPath = Boolean(selectedPresetId.value) && (!selectedCardId.value || cardConversionDecision.value === 'preset')
+      if ((ruleBuilder.value.supported && selectedCardId.value && !hasAuth && !cardConversionDecision.value) || (hasAuthoritativeBuilder.value && !hasAuth && !hasPresetPath)) {
         reviewSourceRule.value = String(matchedCard?.rule_name || matchedCard?.rule_id || t('unboundRule'))
         reviewPendingJoin.value = true
         reviewModalOpen.value = true
@@ -484,8 +490,10 @@ onBeforeUnmount(() => {
       :target-rule-name="ruleDisplayName"
       :presets="ruleBuilder.quickPresets"
       :initial-preset-id="selectedPresetId"
+      :require-authoritative="hasAuthoritativeBuilder"
       @convert="onReviewConvert"
       @keep="onReviewKeep"
+      @open-builder="reviewModalOpen = false; authBuilderOpen = true"
       @cancel="reviewModalOpen = false"
     />
   </div>

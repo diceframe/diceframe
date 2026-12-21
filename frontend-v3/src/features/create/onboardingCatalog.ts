@@ -45,7 +45,14 @@ const COMBAT_RE = /(dnd|d20|combat|tactical|dungeon|wuxia|battle|战斗|战棋|�
 export function classifyRuleExperience(rule: RuleSummary): RuleExperienceMeta {
   const dice = String(rule.dice_system || '').toLowerCase().trim()
   const caps = (rule.ruleset_runtime?.capabilities || {}) as Record<string, unknown>
-  const hasTacticalEngine = Boolean(caps.authoritative_combat || caps.character_builder || caps.authoritative_intents)
+  const hasTacticalEngine = Boolean(
+    caps.deterministic_combat
+    || caps.authoritative_combat
+    || caps.authoritative_intents
+    || caps.character_workbench
+    || caps.character_builder === 'professional'
+    || caps.character_builder === true,
+  )
   const hay = [
     rule.rule_id,
     rule.name,

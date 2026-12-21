@@ -76,8 +76,16 @@ function openSeatEditor(idx: number, tab: 'sheet' | 'builder' = 'sheet') {
   editorState.value = { open: true, seatIndex: idx, tab }
 }
 
+defineExpose({ openSeatEditor })
+
+const requiresAuthoritative = computed(() => Boolean(props.ruleBuilder.supported && !props.ruleBuilder.genericChoices))
+
 function seatHasCompatibleAuth(seat: PartyDraft): boolean {
   return canonicalHasCompatibleRule(seat.ruleset_character, props.activeRuleId)
+}
+
+function seatNeedsAuthoritativeSetup(seat: PartyDraft): boolean {
+  return requiresAuthoritative.value && !seatHasCompatibleAuth(seat) && !seat.preset_id
 }
 
 function seatAttrChips(seat: PartyDraft): Array<{ label: string; value: number }> {
@@ -184,6 +192,18 @@ function onPickSt(e: Event) {
       </div>
     </div>
 
+    <!-- Authoritative Rule Builder Guide Banner -->
+    <div
+      v-if="requiresAuthoritative"
+      class="rounded-xl border border-[var(--accent-border)]/65 bg-[var(--accent-soft)]/30 p-3.5 flex items-start gap-2.5 text-xs"
+    >
+      <Sparkles class="h-4 w-4 text-[var(--accent-strong)] shrink-0 mt-0.5" />
+      <div class="space-y-1 text-[var(--text-secondary)] leading-relaxed">
+        <strong class="block text-[var(--text-primary)]">{{ t('partyAuthRuleGuideTitle') }}</strong>
+        <p>{{ t('partyAuthRuleGuideDesc') }}</p>
+      </div>
+    </div>
+
     <!-- Roster Toolbar -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('party') }} ({{ party.length }})</h3>
@@ -249,6 +269,12 @@ function onPickSt(e: Event) {
             >
               <ShieldCheck class="h-3 w-3" /><span>{{ t('createSeatAuthoritativeReady') }}</span>
             </span>
+            <span
+              v-else-if="requiresAuthoritative && seat.preset_id"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--accent-soft)] text-[11px] font-medium text-[var(--accent-strong)]"
+            >
+              <Sparkles class="h-3 w-3" /><span>{{ t('partySeatPresetReady') }}</span>
+            </span>
             <button
               v-if="seatNeedsReviewBadge(seat)"
               type="button"
@@ -293,6 +319,29 @@ function onPickSt(e: Event) {
             >
               <Trash2 class="h-3.5 w-3.5" />
             </button>
+          </div>
+        </div>
+        <!-- Actionable Guidance Strip when Authoritative Seat Has Neither Build Nor Preset -->
+        <div
+          v-if="seatNeedsAuthoritativeSetup(seat)"
+          class="rounded-lg border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
+        >
+          <span class="inline-flex items-center gap-1.5 text-[var(--warning)] font-medium">
+            <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ t('partySeatAuthMissingHint') }}</span>
+          </span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <DfButton
+              v-if="ruleBuilder.quickPresets.length"
+              size="xs"
+              variant="outline"
+              @click="seat.preset_id = ruleBuilder.quickPresets[0]!.id; seat.conversionDecision = seat.card_id ? 'preset' : undefined"
+            >
+              <Sparkles class="h-3 w-3" /><span>{{ t('partySeatApplyQuickPreset') }}</span>
+            </DfButton>
+            <DfButton size="xs" variant="primary" @click="openSeatEditor(idx, 'builder')">
+              <Sparkles class="h-3 w-3" /><span>{{ t('createSeatRuleBuilder') }}</span>
+            </DfButton>
           </div>
         </div>
         <!-- Live Stat & Skill Summary Strip -->

@@ -19,8 +19,8 @@ def professional_character_validation_error(exc: ValueError) -> tuple[str, str]:
     code = str(getattr(exc, "error_code", "") or "")
     if code == "PROFESSIONAL_CHARACTER_BLUEPRINT_REQUIRED":
         return code, (
-            "专业角色缺少可重建的规则数据，请使用当前规则的专业建卡器完成后再创建或加入。"
-            "旧角色卡不能仅凭展示属性安全转换。"
+            "该角色缺少当前进阶规则所需的完整建卡数据，请先选择一个快速预设或打开「规则建卡」后再创建/加入"
+            "（通用旧角色卡无法直接沿用）。"
         )
     return "INVALID_PROFESSIONAL_CHARACTER", str(exc)
 

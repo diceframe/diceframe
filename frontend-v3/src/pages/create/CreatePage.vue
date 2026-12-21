@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, ArrowLeft, ArrowRight, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -104,6 +104,8 @@ const mapBackgroundFileName = ref('')
 
 const generatedPasswordModal = ref({ open: false, password: '', gameKey: '' })
 const reviewModal = ref({ open: false, seatIndex: -1, sourceRuleName: '', pendingCreate: false })
+const partyStepRef = ref<InstanceType<typeof CreatePartyStep> | null>(null)
+const requiresAuthoritativeRule = computed(() => Boolean(ruleBuilder.value.supported && !ruleBuilder.value.genericChoices))
 
 const isGalRule = computed(() => selectedRuleId.value === GAL_RULE_ID)
 const selectedRule = computed(() => rules.value.find(r => r.rule_id === selectedRuleId.value) || null)
@@ -221,9 +223,13 @@ async function syncRuleBuilder() {
   if (!selectedRuleId.value) { ruleBuilder.value = { supported: false, quickPresets: [], genericChoices: null }; return }
   ruleBuilder.value = await discoverRuleBuilderCached(selectedRuleId.value, gameLanguage.value)
   const validPresetIds = new Set(ruleBuilder.value.quickPresets.map(p => p.id))
+  const defaultPreset = !ruleBuilder.value.genericChoices ? ruleBuilder.value.quickPresets[0]?.id : undefined
   for (const seat of party.value) {
     if (seat.preset_id && !validPresetIds.has(seat.preset_id)) seat.preset_id = undefined
     if (seat.card_id) seat.conversionDecision = undefined
+    if (defaultPreset && !seat.card_id && !seat.preset_id && !canonicalHasCompatibleRule(seat.ruleset_character, selectedRuleId.value)) {
+      seat.preset_id = defaultPreset
+    }
   }
 }
 
@@ -337,7 +343,8 @@ async function aiCraftRule() {
 }
 
 function addSeat() {
-  party.value.push({ id: `seat-${Date.now().toString(36)}`, character_name: '', race: '', class: '', background: '', control: defaultCardControl(party.value.length) })
+  const preset_id = requiresAuthoritativeRule.value ? ruleBuilder.value.quickPresets[0]?.id : undefined
+  party.value.push({ id: `seat-${Date.now().toString(36)}`, character_name: '', race: '', class: '', background: '', ...(preset_id ? { preset_id } : {}), control: defaultCardControl(party.value.length) })
   syncPartyControls()
 }
 
@@ -388,6 +395,14 @@ function onReviewKeep() {
   if (pendingCreate) void createGame()
 }
 
+async function onReviewOpenBuilder() {
+  const idx = reviewModal.value.seatIndex
+  reviewModal.value.open = false
+  step.value = 2
+  await nextTick()
+  if (idx >= 0) partyStepRef.value?.openSeatEditor(idx, 'builder')
+}
+
 async function handleImportStCard(file: File) {
   try {
     const res = await charactersApi.importCards({
@@ -435,11 +450,19 @@ async function buildPlayersPayload(disc: RuleBuilderDiscovery): Promise<Array<Re
     const charName = p.character_name.trim() || `${t('player')} ${idx + 1}`
     const matchedCard = p.card_id ? cards.value.find(c => String(c.card_id || c.id) === p.card_id) : null
     const hasAuth = canonicalHasCompatibleRule(p.ruleset_character, selectedRuleId.value) || cardHasCompatibleAuth(matchedCard, selectedRuleId.value)
+    const requiresAuth = disc.supported && !disc.genericChoices
+    const hasPresetPath = Boolean(p.preset_id) && (!p.card_id || p.conversionDecision === 'preset')
     if (p.card_id && !hasAuth && disc.supported && !p.conversionDecision) {
       const partyIdx = party.value.findIndex(item => item.id === p.id)
       if (partyIdx >= 0) { step.value = 2; openReviewForSeat(partyIdx, true); return null }
     }
-    const shouldFinalize = disc.supported && Boolean(p.preset_id) && !canonicalHasCompatibleRule(p.ruleset_character, selectedRuleId.value) && (!p.card_id || p.conversionDecision === 'preset')
+    if (requiresAuth && !hasAuth && !hasPresetPath) {
+      const partyIdx = Math.max(0, party.value.findIndex(item => item.id === p.id))
+      step.value = 2
+      openReviewForSeat(partyIdx, true)
+      return null
+    }
+    const shouldFinalize = disc.supported && hasPresetPath && !canonicalHasCompatibleRule(p.ruleset_character, selectedRuleId.value)
     if (shouldFinalize && p.preset_id) {
       const finalized = await finalizeAuthoritativeCharacter(selectedRuleId.value, disc, { presetId: p.preset_id, name: charName, background: p.background.trim(), language: gameLanguage.value })
       if (finalized) { out.push({ ...finalized, character_name: charName, ...(p.portrait ? { portrait: p.portrait } : {}), control }); continue }
@@ -680,28 +703,15 @@ onBeforeUnmount(() => { revokeCoverPreview() })
 
         <CreatePartyStep
           v-else-if="step === 2"
-          :party="party"
-          :cards="cards"
-          :rule-builder="ruleBuilder"
-          :solo-mode="soloMode"
-          :open-room="openRoom"
-          :room-password="roomPassword"
-          :is-gal-rule="isGalRule"
-          :active-rule-id="selectedRuleId"
-          :game-language="gameLanguage"
-          :import-embedded-lore="importEmbeddedLore"
-          @update:solo-mode="soloMode = $event"
-          @update:open-room="openRoom = $event"
-          @update:room-password="roomPassword = $event"
-          @update:import-embedded-lore="importEmbeddedLore = $event"
-          @add-seat="addSeat"
-          @remove-seat="removeSeat"
-          @cycle-control="cycleSeatControl"
-          @apply-card="applyCardToSeat"
-          @update-seat="updateSeat"
-          @refresh-cards="refreshCardsList"
-          @review-seat="openReviewForSeat($event, false)"
-          @import-st="handleImportStCard"
+          ref="partyStepRef"
+          :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
+          :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
+          :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
+          @update:solo-mode="soloMode = $event" @update:open-room="openRoom = $event"
+          @update:room-password="roomPassword = $event" @update:import-embedded-lore="importEmbeddedLore = $event"
+          @add-seat="addSeat" @remove-seat="removeSeat" @cycle-control="cycleSeatControl"
+          @apply-card="applyCardToSeat" @update-seat="updateSeat" @refresh-cards="refreshCardsList"
+          @review-seat="openReviewForSeat($event, false)" @import-st="handleImportStCard"
         />
 
         <CreatePrefsStep
@@ -759,8 +769,10 @@ onBeforeUnmount(() => { revokeCoverPreview() })
       :target-rule-name="activeRuleDisplayName"
       :presets="ruleBuilder.quickPresets"
       :initial-preset-id="reviewSeat?.preset_id"
+      :require-authoritative="requiresAuthoritativeRule"
       @convert="onReviewConvert"
       @keep="onReviewKeep"
+      @open-builder="onReviewOpenBuilder"
       @cancel="reviewModal.open = false"
     />
   </DfPageShell>

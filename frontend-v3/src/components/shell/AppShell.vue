@@ -3,30 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { prefetchRouteByName } from '@/router'
 import {
-  Bell,
-  BookOpen,
-  Brain,
-  ChevronDown,
-  Compass,
-  FileText,
-  FolderKanban,
-  Gamepad2,
-  Hammer,
-  HelpCircle,
-  LayoutGrid,
-  Menu,
-  Package,
-  Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Puzzle,
-  QrCode,
-  Search,
-  Settings,
-  Shield,
-  Users,
-  X,
+  Bell, BookOpen, Brain, ChevronDown, Compass, FileText, FolderKanban, Gamepad2,
+  Hammer, HelpCircle, LayoutGrid, Menu, Package, Palette, PanelLeftClose,
+  PanelLeftOpen, Plus, Puzzle, QrCode, Search, Settings, Shield, Users, X,
 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
@@ -72,16 +51,9 @@ const aiReady = computed(() => settingsStore.hasConfiguredProvider)
 const recentGames = computed(() => gamesStore.games.slice(0, 10))
 
 const {
-  updatePromptEnabled,
-  announcementsOpen,
-  announcementMarkdown,
-  announcementStale,
-  hasUnreadAnnouncement,
-  onPrivacySettled,
-  onUpdateSettled,
-  fetchAnnouncement,
-  openAnnouncements,
-  closeAnnouncements,
+  updatePromptEnabled, announcementsOpen, announcementMarkdown, announcementStale,
+  hasUnreadAnnouncement, onPrivacySettled, onUpdateSettled, fetchAnnouncement,
+  openAnnouncements, closeAnnouncements,
 } = useStartupFlow({ locale, routeName })
 
 try {
@@ -259,11 +231,7 @@ onBeforeUnmount(() => {
           >
             <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" />
             <span v-if="!collapsed" class="truncate">{{ item.label }}</span>
-            <span
-              v-if="item.name === 'settings' && updateStore.hasAnyUpdate"
-              class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0"
-              :class="collapsed ? 'absolute top-2 right-2.5' : 'ml-auto'"
-            />
+            <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" :class="collapsed ? 'absolute top-2 right-2.5' : 'ml-auto'" />
           </RouterLink>
         </div>
       </nav>
@@ -370,10 +338,7 @@ onBeforeUnmount(() => {
               >
                 <component :is="item.icon" class="h-4 w-4 shrink-0" />
                 <span>{{ item.label }}</span>
-                <span
-                  v-if="item.name === 'settings' && updateStore.hasAnyUpdate"
-                  class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0"
-                />
+                <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
               </RouterLink>
             </div>
           </nav>
@@ -394,10 +359,7 @@ onBeforeUnmount(() => {
             @click="mobileOpen = true"
           >
             <Menu class="h-5 w-5" />
-            <span
-              v-if="updateStore.hasAnyUpdate || hasUnreadAnnouncement"
-              class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]"
-            />
+            <span v-if="updateStore.hasAnyUpdate || hasUnreadAnnouncement" class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
           </button>
           <button
             type="button"

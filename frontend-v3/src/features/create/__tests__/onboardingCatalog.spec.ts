@@ -3,20 +3,43 @@ import type { RuleSummary, WorldSummary } from '@/api/types'
 import { classifyRuleExperience, resolveQuickStarters } from '../onboardingCatalog'
 
 describe('onboardingCatalog', () => {
-  it('classifies tactical, classic d20, d100 investigation, and freeform story rules from metadata', () => {
+  it('classifies tactical, classic d20, d100 investigation, and freeform story rules from real server capabilities', () => {
     const tactical = classifyRuleExperience({
       rule_id: 'dnd2024_srd',
       dice_system: 'd20',
-      ruleset_runtime: { capabilities: { authoritative_combat: true, character_builder: true } },
+      ruleset_runtime: {
+        capabilities: {
+          character_builder: 'professional',
+          deterministic_combat: true,
+          authoritative_intents: true,
+          character_workbench: true,
+        },
+      },
     })
     expect(tactical.tier).toBe('tactical')
     expect(tactical.playstyle).toBe('combat')
     expect(tactical.diceHintKey).toBe('ruleDiceHintD20')
     expect(tactical.cautionKey).toBeUndefined()
 
+    const legacyClassic = classifyRuleExperience({
+      rule_id: 'freeform_fantasy',
+      dice_system: 'd20',
+      ruleset_runtime: {
+        capabilities: {
+          character_builder: 'legacy',
+          deterministic_combat: false,
+          authoritative_intents: false,
+          character_workbench: false,
+        },
+      },
+    })
+    expect(legacyClassic.tier).toBe('classic')
+    expect(legacyClassic.diceHintKey).toBe('ruleDiceHintD20')
+
     const d100 = classifyRuleExperience({
-      rule_id: 'coc7',
+      rule_id: 'freeform_coc',
       dice_system: 'd100',
+      ruleset_runtime: { capabilities: { character_builder: 'legacy', deterministic_combat: false } },
       tags: ['investigation', 'horror'],
     })
     expect(d100.tier).toBe('classic')
@@ -25,10 +48,12 @@ describe('onboardingCatalog', () => {
     expect(d100.cautionKey).toBe('ruleCautionInvestigation')
 
     const freeform = classifyRuleExperience({
-      rule_id: 'freeform_fantasy',
+      rule_id: 'tavern_free',
       dice_system: 'none',
+      ruleset_runtime: { capabilities: { character_builder: 'legacy', deterministic_combat: false } },
     })
     expect(freeform.tier).toBe('story')
+    expect(freeform.playstyle).toBe('story')
     expect(freeform.diceHintKey).toBe('ruleDiceHintNone')
   })
 
