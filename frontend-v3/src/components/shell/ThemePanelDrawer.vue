@@ -11,7 +11,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
 const { t } = useAppLocale()
-const { mode, skin, iconStyle, ornaments, effects, skins, setThemeMode, setSkin, setIconStyle, setOrnaments, setEffects } = useThemeState()
+const { mode, skin, ornaments, effects, skins, setThemeMode, setSkin, setOrnaments, setEffects } = useThemeState()
 
 function onKey(e: KeyboardEvent) {
   if (props.open && e.key === 'Escape') emit('close')
@@ -72,13 +72,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <div class="flex items-center justify-between text-xs">
               <span class="font-medium text-[var(--text-secondary)]">{{ t('ornamentsLabel') }}</span>
               <DfSwitch :model-value="ornaments" @update:model-value="setOrnaments" />
-            </div>
-            <div class="space-y-1.5">
-              <span class="block text-xs font-medium text-[var(--text-secondary)]">{{ t('iconStyleLabel') }}</span>
-              <div class="grid grid-cols-2 gap-1.5">
-                <button type="button" class="h-8 rounded-lg border text-xs cursor-pointer" :class="iconStyle === 'etched' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'" @click="setIconStyle('etched')">{{ t('iconEtched') }}</button>
-                <button type="button" class="h-8 rounded-lg border text-xs cursor-pointer" :class="iconStyle === 'painterly' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'" @click="setIconStyle('painterly')">{{ t('iconPainterly') }}</button>
-              </div>
             </div>
             <div class="space-y-1.5">
               <span class="block text-xs font-medium text-[var(--text-secondary)]">{{ t('effectsLabel') }}</span>

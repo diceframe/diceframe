@@ -501,6 +501,7 @@ async def module_marketplace(
             "name": str(item.get("name") or ""),
             "version": str(item.get("version") or ""),
             "latest_version": latest_version,
+            "published_at": str(latest.get("published_at") or item.get("published_at") or ""),
             "description": str(item.get("description") or ""),
             "content_profile": profile,
             "content_delivery_mode": str(item.get("content_delivery_mode") or ""),

@@ -89,7 +89,10 @@ let playerLoadSeq = 0
 async function loadSelectedPlayers(gameKey: string) {
   const seq = ++playerLoadSeq
   selectedPlayers.value = []
-  if (!gameKey) return
+  if (!gameKey) {
+    playersLoading.value = false
+    return
+  }
   playersLoading.value = true
   try {
     const res = await gamesApi.characters(gameKey)

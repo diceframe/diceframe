@@ -118,6 +118,8 @@ export function useLorebookWorkspace() {
   )
 
   let loadSeq = 0
+  let booksSeq = 0
+  let entriesSeq = 0
 
   async function confirmDiscardUnsaved(): Promise<boolean> {
     if (!entryDirty.value) return true
@@ -142,26 +144,30 @@ export function useLorebookWorkspace() {
   }
 
   async function loadEntries() {
+    const seq = ++entriesSeq
+    const bookId = selectedBookId.value
     selectedEntryIds.value = []
-    if (!selectedBookId.value) {
+    if (!bookId) {
       entries.value = []
       return
     }
     try {
-      const res = await lorebookApi.entries(selectedBookId.value)
+      const res = await lorebookApi.entries(bookId)
+      if (seq !== entriesSeq || bookId !== selectedBookId.value) return
       entries.value = res.entries || []
       if (!entries.value.some(e => e.id === selectedEntryId.value)) {
         selectedEntryId.value = entries.value[0]?.id || ''
       }
     } catch (err) {
-      toast.error(errorMessage(err))
+      if (seq === entriesSeq) toast.error(errorMessage(err))
     }
   }
 
   async function loadBooksForWorld() {
-    const seq = ++loadSeq
-    const bRes = await lorebookApi.books(selectedWorldId.value || undefined)
-    if (seq !== loadSeq) return
+    const seq = ++booksSeq
+    const worldId = selectedWorldId.value
+    const bRes = await lorebookApi.books(worldId || undefined)
+    if (seq !== booksSeq || worldId !== selectedWorldId.value) return
     books.value = bRes.books || bRes.lorebooks || []
     selectedBookId.value = books.value.some(b => b.id === selectedBookId.value)
       ? selectedBookId.value
@@ -188,6 +194,7 @@ export function useLorebookWorkspace() {
           ? String(preferred.id || preferred.world_id)
           : String(pool[0]?.id || pool[0]?.world_id || '')
       }
+      if (seq !== loadSeq) return
       await loadBooksForWorld()
       if (seq === loadSeq) loaded.value = true
     } catch (err) {
@@ -226,6 +233,11 @@ export function useLorebookWorkspace() {
     editing.value = null
     initialDraftSnapshot.value = ''
     selectedWorldId.value = nextWorldId
+    try {
+      await loadBooksForWorld()
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
   }
 
   async function selectBookSafe(nextBookId: string) {
@@ -234,6 +246,7 @@ export function useLorebookWorkspace() {
     editing.value = null
     initialDraftSnapshot.value = ''
     selectedBookId.value = nextBookId
+    await loadEntries()
   }
 
   async function startNew() {
@@ -410,8 +423,6 @@ export function useLorebookWorkspace() {
   }
 
   watch(contentLang, () => { selectedWorldId.value = ''; void loadWorldsAndBooks() })
-  watch(selectedWorldId, () => { void loadBooksForWorld() })
-  watch(selectedBookId, () => { editing.value = null; initialDraftSnapshot.value = ''; void loadEntries() })
   onMounted(() => {
     window.addEventListener('beforeunload', onBeforeUnload)
     void loadWorldsAndBooks()

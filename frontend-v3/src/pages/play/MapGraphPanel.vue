@@ -118,6 +118,7 @@ async function loadMap() {
   if (!key) {
     revokeMapBackgroundAsset(mapData.value)
     mapData.value = null
+    loading.value = false
     return
   }
   loading.value = true

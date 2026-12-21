@@ -5,7 +5,6 @@ export interface UiPreferencesPayload {
   dock_width?: number
   ornaments_enabled?: boolean
   motion_level?: 'full' | 'low'
-  badge_style?: 'emblem' | 'illustrated'
   completed_tours?: string[]
   setup_wizard_done_at?: string
 }

@@ -1,7 +1,7 @@
 """Lightweight owner UI preference persistence (data/ui_preferences.json).
 
 Stores purely visual / ergonomics preferences (dock side, ornaments, motion
-level, badge style, completed tour IDs, setup timestamp). Never affects game
+level, completed tour IDs, setup timestamp). Never affects game
 mechanics or AI provider credentials.
 """
 
@@ -16,7 +16,6 @@ logger = logging.getLogger("trpg")
 
 _VALID_DOCK_SIDES = frozenset({"left", "right"})
 _VALID_MOTION_LEVELS = frozenset({"full", "low"})
-_VALID_BADGE_STYLES = frozenset({"emblem", "illustrated"})
 _DOCK_WIDTH_MIN = 280
 _DOCK_WIDTH_MAX = 560
 
@@ -25,7 +24,6 @@ DEFAULT_UI_PREFERENCES: dict[str, Any] = {
     "dock_width": 340,
     "ornaments_enabled": True,
     "motion_level": "full",
-    "badge_style": "emblem",
     "completed_tours": [],
     "setup_wizard_done_at": "",
 }
@@ -83,11 +81,6 @@ def validate_ui_preferences_patch(raw: Any) -> dict[str, Any]:
         if val not in _VALID_MOTION_LEVELS:
             raise ValueError("motion_level must be 'full' or 'low'")
         patch["motion_level"] = val
-    if "badge_style" in raw:
-        val = raw["badge_style"]
-        if val not in _VALID_BADGE_STYLES:
-            raise ValueError("badge_style must be 'emblem' or 'illustrated'")
-        patch["badge_style"] = val
     if "completed_tours" in raw:
         patch["completed_tours"] = _sanitize_completed_tours(raw["completed_tours"])
     if "setup_wizard_done_at" in raw:
