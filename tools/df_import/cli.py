@@ -1,0 +1,350 @@
+"""``df-import`` command line entry point.
+
+Run from the repository root as ``python scripts/df_import.py <command>`` (or
+``python -m tools.df_import <command>``).
+
+Deterministic, model-free, network-free.  Write operations only touch the
+directories the caller passes (``--out`` / run dir); nothing is written inside
+the repository unless the caller points there explicitly.
+
+Commands::
+
+    df-import extract <src.pdf> --out <run_dir>
+    df-import plan-check <plan.json> [--out <normalized.json>]
+    df-import build <plan.json> --out <plugin_dir>
+    df-import doctor <run_dir> [--build-dir <dir>] [--out <report.json>]
+    df-import smoke <run_dir> [--build-dir <dir>] [--out <smoke.json>]
+    df-import package <module_dir> --out <dist_dir>
+    df-import report <run_dir> [--doctor <doctor_report.json>] [--package <zip>]
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.package_plugin import make_zip  # noqa: E402
+from scripts.validate_content_module import validate_module, validate_package_archive  # noqa: E402
+
+from tools.df_import.build import build  # noqa: E402
+from tools.df_import.doctor import doctor  # noqa: E402
+from tools.df_import.extract import extract  # noqa: E402
+from tools.df_import.plan import (  # noqa: E402
+    PlanError,
+    blocker_issues,
+    check_plan,
+    load_plan,
+    normalize_plan,
+    plan_digest,
+    require_valid_plan,
+)
+from tools.df_import.report import (  # noqa: E402
+    artifact_entry,
+    build_import_record,
+    build_report,
+    scan_report_payload,
+    write_json,
+)
+from tools.df_import.smoke import run_smoke  # noqa: E402
+
+
+def _print(payload: Any) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def _load_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _resolve_run(run_dir: str, build_dir: str | None) -> tuple[Path, Path, dict[str, Any]]:
+    run_path = Path(run_dir)
+    raw = load_plan(run_path / "plan.json")
+    module = raw.get("module") if isinstance(raw.get("module"), dict) else {}
+    plugin_id = str(module.get("plugin_id") or "plugin")
+    target = Path(build_dir) if build_dir else run_path / "build" / plugin_id
+    return run_path, target, raw
+
+
+def cmd_extract(args: argparse.Namespace) -> int:
+    result = extract(args.source, args.out)
+    _print(result)
+    return 0 if result.get("ok") else 1
+
+
+def cmd_plan_check(args: argparse.Namespace) -> int:
+    raw = load_plan(args.plan)
+    issues = check_plan(raw)
+    blockers = blocker_issues(issues)
+    normalized: dict[str, Any] | None = None
+    if not blockers:
+        normalized = normalize_plan(raw)
+    summary: dict[str, Any] = {
+        "ok": not blockers,
+        "plan_digest": plan_digest(normalized) if normalized is not None else "",
+        "blockers": len(blockers),
+        "warnings": len(issues) - len(blockers),
+        "issues": issues,
+    }
+    if args.out and normalized is not None:
+        write_json(args.out, normalized)
+        summary["normalized_plan"] = str(Path(args.out))
+    _print(summary)
+    return 0 if not blockers else 1
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    plan = require_valid_plan(load_plan(args.plan))
+    result = build(plan, args.out)
+    _print(result)
+    return 0 if result.get("ok") else 1
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
+    result = doctor(
+        raw,
+        build_path,
+        work_root=run_path,
+        run_dir=run_path,
+        run_smoke_checks=not args.no_smoke,
+    )
+    report_path = Path(args.out) if args.out else run_path / "doctor_report.json"
+    issues_path = run_path / "issues.json"
+    write_json(report_path, result)
+    write_json(issues_path, {
+        "ok": result["ok"],
+        "issues": result["issues"],
+        "checks": result["checks"],
+    })
+    issues = result.get("issues") or []
+    blockers = [item for item in issues if item.get("severity") == "blocker"]
+    warnings = [item for item in issues if item.get("severity") == "warning"]
+    smoke = result.get("smoke") or {}
+    combat = [
+        {
+            "preset_id": record.get("preset_id"),
+            "outcome": record.get("outcome"),
+            "rounds": record.get("rounds"),
+            "steps": record.get("steps"),
+        }
+        for record in smoke.get("combat") or []
+        if isinstance(record, dict)
+    ]
+    _print({
+        "ok": result["ok"],
+        "blockers": len(blockers),
+        "warnings": len(warnings),
+        "codes": sorted({str(item.get("code") or "") for item in issues}),
+        "checks": result.get("checks") or {},
+        "report": str(report_path),
+        "issues": str(issues_path),
+        "smoke": {"ok": smoke.get("ok"), "combat": combat},
+    })
+    return 0 if result["ok"] else 1
+
+
+def cmd_smoke(args: argparse.Namespace) -> int:
+    run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
+    plan = require_valid_plan(raw)
+    result = run_smoke(plan, build_path, run_path)
+    if args.out:
+        write_json(args.out, result)
+    _print(result)
+    return 0 if result.get("ok") else 1
+
+
+def cmd_package(args: argparse.Namespace) -> int:
+    module_dir = Path(args.module_dir).resolve()
+    manifest = _load_json(module_dir / "plugin.json")
+    if not isinstance(manifest, dict):
+        _print({"ok": False, "error": "package_invalid", "message": f"missing or invalid plugin.json in {module_dir}"})
+        return 1
+    plugin_id = str(manifest.get("id") or "")
+    version = str(manifest.get("version") or "0.0.0").strip() or "0.0.0"
+    if module_dir.name != plugin_id:
+        _print({
+            "ok": False,
+            "error": "package_invalid",
+            "message": f"plugin directory name must equal plugin id: expected {plugin_id}, got {module_dir.name}",
+        })
+        return 1
+    report = validate_module(module_dir)
+    if not report.get("ok"):
+        _print({"ok": False, "error": "package_invalid", "errors": report.get("errors") or []})
+        return 1
+    out_dir = Path(args.out) if args.out else module_dir.parent / "dist"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / f"{plugin_id}-{version}.dfplugin"
+    try:
+        make_zip(module_dir, zip_path, overwrite=True)
+    except (SystemExit, OSError) as exc:
+        _print({"ok": False, "error": "package_failed", "message": str(exc)})
+        return 1
+    archive_report = validate_package_archive(zip_path)
+    if not archive_report.get("ok"):
+        _print({
+            "ok": False,
+            "error": "package_archive_invalid",
+            "errors": archive_report.get("errors") or [],
+            "package": str(zip_path),
+        })
+        return 1
+    payload = zip_path.read_bytes()
+    digest = hashlib.sha256(payload).hexdigest()
+    sidecar = zip_path.with_name(zip_path.name + ".sha256")
+    sidecar.write_text(f"{digest}  {zip_path.name}\n", encoding="utf-8", newline="\n")
+    _print({
+        "ok": True,
+        "plugin_id": plugin_id,
+        "version": version,
+        "package": str(zip_path),
+        "bytes": len(payload),
+        "sha256": digest,
+        "sha256_file": str(sidecar),
+        "validated": True,
+    })
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    run_path, build_path, raw = _resolve_run(args.run_dir, args.build_dir)
+    plan = require_valid_plan(raw)
+    doctor_path = Path(args.doctor) if args.doctor else run_path / "doctor_report.json"
+    doctor_report = _load_json(doctor_path)
+    if not isinstance(doctor_report, dict):
+        _print({
+            "ok": False,
+            "error": "doctor_report_missing",
+            "message": f"run df-import doctor first: {doctor_path}",
+        })
+        return 1
+    if not doctor_report.get("ok"):
+        blockers = [
+            item for item in doctor_report.get("issues") or []
+            if isinstance(item, dict) and item.get("severity") == "blocker"
+        ]
+        _print({
+            "ok": False,
+            "error": "doctor_not_ok",
+            "blockers": len(blockers),
+            "codes": sorted({str(item.get("code") or "") for item in blockers}),
+            "message": "doctor reported blockers or failed smoke checks; fix them before writing a report",
+        })
+        return 1
+    artifacts: list[dict[str, Any]] = []
+    package_path = Path(args.package) if args.package else None
+    if package_path is None:
+        dist_dir = run_path / "dist"
+        candidates = sorted(dist_dir.glob("*.dfplugin")) if dist_dir.is_dir() else []
+        if candidates:
+            package_path = candidates[-1]
+    if package_path is not None:
+        entry = artifact_entry("plugin_package", package_path)
+        if entry is not None:
+            artifacts.append(entry)
+    doctor_entry = artifact_entry("doctor_report", doctor_path)
+    if doctor_entry is not None:
+        artifacts.append(doctor_entry)
+    report = build_report(plan, doctor_report=doctor_report, artifacts=artifacts)
+    found = scan_report_payload(report, plan)
+    if found:
+        _print({
+            "ok": False,
+            "error": "report_contains_spoiler",
+            "findings": len(found),
+            "note": "report.json was not written; remove the leaking wording first",
+        })
+        return 1
+    report_path = Path(args.out) if args.out else run_path / "report.json"
+    write_json(report_path, report)
+    record = build_import_record(plan, doctor_report=doctor_report, artifacts=artifacts)
+    record_path = run_path / "private" / "import_record.json"
+    write_json(record_path, record)
+    _print({
+        "ok": True,
+        "report": str(report_path),
+        "import_record": str(record_path),
+        "counts": report.get("counts") or {},
+        "doctor_ok": (report.get("doctor") or {}).get("ok"),
+        "package_digest": (report.get("doctor") or {}).get("package_digest"),
+    })
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="df-import",
+        description="Deterministic adventure-module importer CLI (no model, no network).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_extract = sub.add_parser("extract", help="extract text pages + media manifest from a source PDF")
+    p_extract.add_argument("source")
+    p_extract.add_argument("--out", required=True)
+    p_extract.set_defaults(handler=cmd_extract)
+
+    p_plan = sub.add_parser("plan-check", help="validate a plan.json without running the engine")
+    p_plan.add_argument("plan")
+    p_plan.add_argument("--out", default="")
+    p_plan.set_defaults(handler=cmd_plan_check)
+
+    p_build = sub.add_parser("build", help="build the plugin directory from a plan.json")
+    p_build.add_argument("plan")
+    p_build.add_argument("--out", required=True)
+    p_build.set_defaults(handler=cmd_build)
+
+    p_doctor = sub.add_parser("doctor", help="run the delivery gate on a run directory")
+    p_doctor.add_argument("run_dir")
+    p_doctor.add_argument("--build-dir", default="")
+    p_doctor.add_argument("--out", default="")
+    p_doctor.add_argument("--no-smoke", action="store_true", help="skip assembly + combat smoke (development only)")
+    p_doctor.set_defaults(handler=cmd_doctor)
+
+    p_smoke = sub.add_parser("smoke", help="run assembly + combat smoke only")
+    p_smoke.add_argument("run_dir")
+    p_smoke.add_argument("--build-dir", default="")
+    p_smoke.add_argument("--out", default="")
+    p_smoke.set_defaults(handler=cmd_smoke)
+
+    p_package = sub.add_parser("package", help="validate a module directory and pack it as .dfplugin")
+    p_package.add_argument("module_dir")
+    p_package.add_argument("--out", required=True)
+    p_package.set_defaults(handler=cmd_package)
+
+    p_report = sub.add_parser("report", help="write report.json (zero spoiler) + private/import_record.json")
+    p_report.add_argument("run_dir")
+    p_report.add_argument("--doctor", default="")
+    p_report.add_argument("--package", default="")
+    p_report.add_argument("--build-dir", default="")
+    p_report.add_argument("--out", default="")
+    p_report.set_defaults(handler=cmd_report)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.handler(args))
+    except PlanError as exc:
+        _print({"ok": False, "error": "plan_invalid", "message": str(exc)})
+        return 1
+    except FileNotFoundError as exc:
+        _print({"ok": False, "error": "file_not_found", "message": str(exc)})
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
