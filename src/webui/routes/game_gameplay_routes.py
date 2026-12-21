@@ -817,18 +817,25 @@ async def api_say(request: web.Request) -> web.Response:
             error_payload(f"{_NS}.preview_mode_forbidden", code="preview_mode_forbidden"),
             status=403,
         )
+    actor_uid = str(request.get("user_id", "") or "")
+    if bool(request.get("owner_authenticated", False)):
+        inst = api.get_game_instance(game_key)
+        players = getattr(inst, "players", None) if inst is not None else None
+        if isinstance(players, dict) and actor_uid not in players:
+            requested_uid = str(body.get("user_id", "") or "").strip()
+            if requested_uid in players:
+                actor_uid = requested_uid
     result = await api.say_at_table(
         game_key,
-        str(request.get("user_id", "") or ""),
+        actor_uid,
         str(body.get("text", "") or ""),
         str(body.get("mode", "") or "in_character"),
         str(body.get("audience", "") or "table"),
     )
-    # No broadcast yet on purpose. The client's SSE map has no
-    # `table_speech_changed` entry, and an unmapped event type falls back to a
-    # full refresh — every spoken line would refetch the whole game. The
-    # broadcast and its client-side scope entry must land together, in the PR
-    # that actually renders speech.
+    if result["status"] == 200 and result["payload"].get("ok"):
+        pool = request.app.get("connection_pool")
+        if pool is not None:
+            await pool.broadcast(game_key, {"type": "table_speech_changed"})
     return web.json_response(result["payload"], status=result["status"])
 
 

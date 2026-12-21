@@ -22,6 +22,7 @@ import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
 import { gamesApi } from '@/api/endpoints'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
+import type { PlayViewerQuery } from '@/api/modules/games'
 import type { GameDetail, PlayerSeat, PrivateMessage, TacticalSceneProjection } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 
@@ -35,6 +36,7 @@ const props = withDefaults(defineProps<{
   activeSceneId?: string
   sceneBackdropUrl?: string
   activeUserId?: string
+  viewerQuery?: PlayViewerQuery
   gameKey: string
   activeTab: 'character' | 'party' | 'scene' | 'gm'
   partySplitOpposite: boolean
@@ -413,6 +415,8 @@ watch(
         :private-messages="privateMessages"
         :gm-title="gmTitle"
         :is-gm="isGm"
+        :active-user-id="activeUserId"
+        :viewer-query="viewerQuery"
         :readonly="readonly"
         :refresh-version="tableTalkVersion"
         @refresh="emit('refresh')"

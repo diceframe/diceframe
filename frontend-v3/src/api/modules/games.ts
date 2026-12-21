@@ -382,19 +382,19 @@ export const gamesApi = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
-  tableSpeech: (gameKey: string) =>
-    api<{ lines?: Array<{ id?: string; speaker?: string; speaker_name?: string; user_id?: string; text?: string; at?: string; created_at?: string }>; entries?: Array<{ id?: string; speaker?: string; text?: string; at?: string }> }>(
-      `/games/${encodeURIComponent(gameKey)}/speech`,
+  tableSpeech: (gameKey: string, viewer?: PlayViewerQuery) =>
+    api<{ ok?: boolean; utterances?: Array<{ id?: string; actor_uid?: string; actor_name?: string; text?: string; mode?: string; audience?: string; round?: number; created_at?: string }>; cursor?: number }>(
+      withViewerQuery(`/games/${encodeURIComponent(gameKey)}/speech`, viewer),
     ),
-  tableTalk: (gameKey: string) =>
-    api<{ exchanges?: Array<{ id?: string; speaker?: string; user_id?: string; text?: string; reply?: string; at?: string }>; messages?: Array<{ id?: string; speaker?: string; text?: string; at?: string }> }>(
-      `/games/${encodeURIComponent(gameKey)}/table-talk`,
+  tableTalk: (gameKey: string, viewer?: PlayViewerQuery) =>
+    api<{ ok?: boolean; exchanges?: Array<{ id?: string; actor_uid?: string; actor_name?: string; question?: string; answer?: string; created_at?: string }> }>(
+      withViewerQuery(`/games/${encodeURIComponent(gameKey)}/table-talk`, viewer),
     ),
-  say: (gameKey: string, text: string) =>
-    api<{ ok?: boolean }>(`/games/${encodeURIComponent(gameKey)}/say`, {
-      method: 'POST',
-      body: JSON.stringify({ text }),
-    }),
+  say: (gameKey: string, text: string, options?: { mode?: 'in_character' | 'out_of_character'; audience?: string; userId?: string }, viewer?: PlayViewerQuery) =>
+    api<{ ok?: boolean; utterance?: { id?: string; actor_uid?: string; actor_name?: string; text?: string; mode?: string; audience?: string; round?: number; created_at?: string } }>(
+      withViewerQuery(`/games/${encodeURIComponent(gameKey)}/say`, viewer),
+      { method: 'POST', body: JSON.stringify({ text, ...(options?.mode ? { mode: options.mode } : {}), ...(options?.audience ? { audience: options.audience } : {}), ...(options?.userId ? { user_id: options.userId } : {}) }) },
+    ),
   privateLog: (gameKey: string) =>
     api<{ messages?: PrivateMessage[]; private_log?: PrivateMessage[]; entries?: PrivateMessage[] }>(
       `/games/${encodeURIComponent(gameKey)}/private-log`,

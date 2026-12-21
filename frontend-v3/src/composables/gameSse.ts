@@ -34,6 +34,7 @@ export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'table
 // require a core play-state refetch (e.g. tactical_scene_updated, heartbeat).
 const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
   table_talk_changed: ['tableTalk'],
+  table_speech_changed: ['tableTalk'],
   check_revealed: ['log'],
   manual_roll_requests_changed: ['detail', 'log'],
   table_settings_changed: ['detail', 'players', 'log'],

@@ -494,6 +494,7 @@ onBeforeUnmount(() => {
             :active-scene-id="activeScene?.canonical_id"
             :scene-backdrop-url="sceneBackdropUrl"
             :active-user-id="activeUserId"
+            :viewer-query="viewerQuery"
             :game-key="gameKey"
             :active-tab="activeTab"
             :party-split-opposite="partySplitOpposite"

@@ -50,6 +50,7 @@ describe('gameSse helpers', () => {
     expect(updatedGameSseCursor('r1.p0.a0', '')).toBe('r1.p0.a0')
     expect(updatedGameSseCursor('r1.p0.a0', 'r2.p1.a0')).toBe('r2.p1.a0')
     expect(gameSseRefreshScope('table_talk_changed')).toEqual(['tableTalk'])
+    expect(gameSseRefreshScope('table_speech_changed')).toEqual(['tableTalk'])
     expect(gameSseRefreshScope('check_revealed')).toEqual(['log'])
     expect(gameSseRefreshScope('heartbeat')).toBeNull()
     expect(gameSseRefreshScope('tactical_scene_updated')).toBeNull()

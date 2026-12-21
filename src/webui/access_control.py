@@ -656,6 +656,7 @@ class WebAccessControl:
             "log",
             "private-log",
             "table-talk",
+            "speech",
             "multiplayer",
             "sse",
             "map",
@@ -672,6 +673,7 @@ class WebAccessControl:
         if request.method == "POST" and tail in {
             "players",
             "action",
+            "say",
             "kp-question",
             "intents",
             "decisions",
