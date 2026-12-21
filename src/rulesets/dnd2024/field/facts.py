@@ -21,6 +21,7 @@ from .facts_schema import (
     SceneFactError,
     normalize_scene_action,
 )
+from .facts_read import check_suggestions, merged_light_sources
 
 def validate_scene_intent(
     instance: Any, intent: Any, *, submitted_by: str, gm_uid: str,
@@ -230,6 +231,8 @@ __all__ = [
     "DICT_FACT_KINDS",
     "SCENE_INTENT_TYPES",
     "SceneFactError",
+    "check_suggestions",
+    "merged_light_sources",
     "reduce_scene_event",
     "scene_fact_expiry_events",
     "scene_facts_view",
