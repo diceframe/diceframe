@@ -52,7 +52,7 @@
 - 更精致的人物卡片与角色卷宗、默认头像和统一的页面布局；设置页交互重做（#1192 / #1205 / #1226）。
 - 公告与更新内容显示、插件说明页 `[object Object]`、移动端交互、弹窗遮挡、设置页重复刷新和新版界面细节等修复（#1199 / #1200 / #1202 / #1212 / #1218 / #1226）。
 - 回复生成中断时会更稳地重试与兜底，减少「本轮处理失败」（#1216）。
-- 「支持作者」入口改为爱发电页面（#1109）；更新下载的证书校验更严格（#1084）。
+- 更新下载的证书校验更严格（#1084）。
 
 ### 升级说明
 - 本版本是 4.5.0 的公开测试版：Docker 镜像只发布 `4.5.0-beta.1` 版本标签，不会替换 `latest`；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。
@@ -113,7 +113,7 @@
 - Nicer character cards and dossiers, default avatars and a consistent layout; rebuilt Settings interactions (#1192 / #1205 / #1226).
 - Fixes for announcement and changelog display, `[object Object]` on plugin READMEs, mobile interactions, overlapping dialogs, duplicate Settings refreshes and many new-interface details (#1199 / #1200 / #1202 / #1212 / #1218 / #1226).
 - Interrupted replies retry and fall back more reliably, reducing "round failed" messages (#1216).
-- "Support the Project" now opens the Afdian page (#1109), and certificate checks for update downloads are stricter (#1084).
+- Certificate checks for update downloads are stricter (#1084).
 
 ### Upgrade notes
 - This is the public beta of 4.5.0: Docker images publish only the `4.5.0-beta.1` tag and do not replace `latest`; the Windows installer, portable package, source package and Docker update package are still published.
