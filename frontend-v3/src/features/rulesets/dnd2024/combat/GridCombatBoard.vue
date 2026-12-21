@@ -31,7 +31,7 @@ import type { RulesetGridBoard, RulesetGridZone } from './types'
 
 const props = defineProps<{
   gameKey?: string; ruleId?: string; fullscreen?: boolean; isGm?: boolean
-  board: RulesetGridBoard & { visible_cells?: Array<string | [number, number]> }
+  board: RulesetGridBoard
   zones?: RulesetGridZone[]
   tokens: BattleToken[]
   floaters?: Floater[]
@@ -150,8 +150,8 @@ const coordRows = computed(() => {
 })
 
 const walls = computed(() => props.board.walls || [])
-const fogEnabled = ref(Boolean((props.board.walls?.length || 0) > 0 || (props.board.visible_cells?.length || 0) > 0))
-watch(() => props.board.id, () => { fogEnabled.value = Boolean((props.board.walls?.length || 0) > 0 || (props.board.visible_cells?.length || 0) > 0) })
+const fogEnabled = ref(Array.isArray(props.board.visible_cells))
+watch(() => props.board.id, () => { fogEnabled.value = Array.isArray(props.board.visible_cells) })
 const previewIds = computed(() => new Set(props.previewAffected || []))
 
 const { urlFor } = useTokenPortraitUrls(() => props.tokens)
@@ -422,7 +422,7 @@ const targetLine = computed(() => {
           @select-token="emit('selectToken', $event)"
         />
 
-        <GridFogLayer :board="board" :tokens="tokens" :cell-size="CELL" :enabled="fogEnabled" :is-gm="isGm" />
+        <GridFogLayer :board="board" :cell-size="CELL" :enabled="fogEnabled" :is-gm="isGm" />
         <GridTeleportLayer
           v-if="teleportCells"
           :cell-size="CELL"
