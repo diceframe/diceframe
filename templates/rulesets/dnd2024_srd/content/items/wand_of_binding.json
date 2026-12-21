@@ -8,15 +8,38 @@
   "item_type": "wand",
   "rarity": "rare",
   "requires_attunement": true,
-  "charges": { "max": 7 },
-  "recharge": { "on": "dawn", "amount": "1d6+1" },
-  "destroy_on_empty": { "die": "1d20", "threshold": 1 },
+  "charges": {
+    "max": 7
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+1"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
   "activation": {
     "cost": "action",
     "spells": [
-      { "spell": "hold_monster", "charge_cost": 5 },
-      { "spell": "hold_person", "charge_cost": 2 }
+      {
+        "spell": "hold_monster",
+        "charge_cost": 5
+      },
+      {
+        "spell": "hold_person",
+        "charge_cost": 2
+      }
     ],
-    "cast_fixed": { "save_dc": 17 }
+    "cast_fixed": {
+      "save_dc": 17
+    }
+  },
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "spellcaster"
+      }
+    ]
   }
 }

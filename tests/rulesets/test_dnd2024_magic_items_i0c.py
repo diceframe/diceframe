@@ -4,15 +4,20 @@ These are the B-bucket rows whose only gap was ``item_spell_fixed_bonus``:
 Circlet of Blasting (+5 to hit), Eyes of Charming (DC 13, three upcast tiers)
 and Wand of Binding (DC 17, two spells, destroy on last charge).  They are the
 first packaged data to use ``activation.cast_fixed``, so the tests pin both the
-declarations and that a non-spellcaster's activation resolves with the item's
-numbers and names their source as ``item``.
+declarations and that a caster's activation resolves with the item's numbers
+(overriding the character's own spellcasting values) and names their source as
+``item``.
 """
 
 from __future__ import annotations
 
 import pytest
 
+from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.character.reconciliation import (
+    Dnd2024CharacterStateReconciler,
+)
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from tests.rulesets.test_dnd2024_item_embedded_spell import (
     SequenceRng,
@@ -20,11 +25,18 @@ from tests.rulesets.test_dnd2024_item_embedded_spell import (
     _canonical,
     _carry,
     _charge,
+    _character,
     _event,
     _goblin,
     _in_combat,
     _instance_key,
     _party,
+)
+from tests.rulesets.test_dnd2024_magic_items_i0b import (
+    _attunement_events,
+    _hold,
+    _sheet,
+    _short_rest,
 )
 
 
@@ -38,6 +50,21 @@ def _attune(instance, item_ref: str) -> None:
     _canonical(instance, "gm")["attunement"] = {
         "refs": [f"{item_ref}@{key}"],
     }
+
+
+def _spellcaster_party() -> tuple[Dnd2024Runtime, GameInstance]:
+    runtime = Dnd2024Runtime()
+    hero = _character(runtime, "curious_arcanist", "Mira")
+    instance = GameInstance(
+        game_key=("test", "dnd2024-item-i0c-spellcaster", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    instance.players["gm"] = {"character_name": "Mira", "character_sheet": hero}
+    assert instance.bind_ruleset_runtime(hero["rule_binding"])
+    Dnd2024CharacterStateReconciler(runtime.load_bundle("en")).reconcile(
+        hero, frozenset({"equipment"}),
+    )
+    return runtime, instance
 
 
 def _activate(
@@ -118,6 +145,7 @@ def test_three_items_declare_the_printed_cast_fixed_and_charges(runtime) -> None
             "item_type": "wand",
             "rarity": "rare",
             "requires_attunement": True,
+            "attunement_requirement": {"any_of": [{"kind": "spellcaster"}]},
             "charges": {"max": 7},
             "recharge": {"on": "dawn", "amount": "1d6+1"},
             "destroy_on_empty": {"die": "1d20", "threshold": 1},
@@ -149,6 +177,20 @@ def test_names_are_localized_in_both_packaged_locales(runtime) -> None:
     for item_id, (en_name, zh_name) in expected.items():
         assert en.get("item", item_id)["name"] == en_name, item_id
         assert zh.get("item", item_id)["name"] == zh_name, item_id
+
+
+def test_wand_of_binding_requires_spellcaster_attunement(runtime) -> None:
+    fighter = _sheet(runtime, "stalwart_guardian")
+    _hold(fighter, "item:wand_of_binding")
+    rejected = _short_rest(runtime, fighter, {"attune": "item:wand_of_binding"})
+    events = _attunement_events(rejected)
+    assert [event["type"] for event in events] == ["attunement_rejected"]
+    assert "a spellcaster" in events[0]["reason"]
+
+    wizard = _sheet(runtime, "curious_arcanist")
+    _hold(wizard, "item:wand_of_binding")
+    accepted = _short_rest(runtime, wizard, {"attune": "item:wand_of_binding"})
+    assert [event["type"] for event in _attunement_events(accepted)] == ["attune_item"]
 
 
 # --------------------------------------------------------------------------
@@ -204,7 +246,7 @@ def test_the_dock_exposes_cast_fixed_for_the_three_real_items() -> None:
 # --------------------------------------------------------------------------
 
 def test_wand_of_binding_casts_hold_monster_with_the_item_dc_17() -> None:
-    runtime, instance = _party()
+    runtime, instance = _spellcaster_party()
     ref = "item:wand_of_binding"
     _carry(runtime, instance, "gm", {ref: 1})
     _attune(instance, ref)
