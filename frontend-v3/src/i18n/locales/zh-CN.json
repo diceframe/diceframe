@@ -2054,6 +2054,7 @@
   "economyApprovalRecorded": "已记录你的确认，等待其他队员",
   "economyApproveReward": "批准奖励",
   "economyPendingAction": "待确认结算 · {count}",
+  "economyPayerConfirmOnlyHint": "这是付款人确认的支付/购买提案，GM 只能拒绝，不能代付款角色同意；请让付款角色本人确认。",
   "economyPersonalPurchaseHelp": "确认前不会扣款或获得商品；你可以继续游戏，稍后从顶部待处理入口重新打开。",
   "economyPostpone": "稍后处理",
   "economyRewardApproved": "奖励已批准",

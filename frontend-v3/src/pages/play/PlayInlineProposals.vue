@@ -7,7 +7,7 @@ import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/a
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
-import { economyProposalActions } from './playActionPermissions'
+import { economyProposalActions, isPayerConfirmedProposal } from './playActionPermissions'
 
 const props = defineProps<{
   gameKey: string
@@ -41,6 +41,11 @@ const actorId = computed(() => String(props.actorId || ''))
 
 function paymentActions(pay: JsonRecord) {
   return economyProposalActions(pay, actorId.value, gmUid.value)
+}
+
+function gmCannotConfirm(pay: JsonRecord): boolean {
+  const actions = paymentActions(pay)
+  return isPayerConfirmedProposal(pay) && actions.reject && !actions.approve
 }
 
 const pendingPayments = computed<JsonRecord[]>(() => {
@@ -118,6 +123,7 @@ const hasAny = computed(() =>
           <strong class="font-mono text-[var(--accent-strong)]">{{ pay.amount }} {{ pay.currency || '' }}</strong>
           <span v-if="pay.reason" class="text-[var(--text-secondary)]"> — {{ pay.reason }}</span>
         </p>
+        <p v-if="gmCannotConfirm(pay)" class="text-[11px] text-[var(--text-muted)]">{{ t('economyPayerConfirmOnlyHint') }}</p>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <DfButton

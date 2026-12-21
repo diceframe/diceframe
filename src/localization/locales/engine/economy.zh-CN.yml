@@ -8,6 +8,7 @@
   insufficient_balance_for_remainder: "尾款余额不足：需要 %{charge_amount}，当前 %{current}"
   item_recipient_missing: "物品接收角色不存在"
   item_reward_no_channel: "物品奖励缺少发放通道"
+  payer_confirm_only: "这项支付提案需要付款人本人确认；主持人只能拒绝或取消，不能代为同意"
   not_allowed: "无权处理这项经济提案"
   payer_missing: "付款角色不存在"
   payment_terms_amount_invalid: "支付条款金额无效"

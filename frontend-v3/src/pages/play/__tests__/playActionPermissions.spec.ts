@@ -3,6 +3,7 @@ import {
   canDecideLuckCheck,
   canResolveManualRoll,
   economyProposalActions,
+  isPayerConfirmedProposal,
   manualRollTargetFor,
   pushDecisionPermissions,
 } from '../playActionPermissions'
@@ -20,6 +21,10 @@ describe('play action permissions', () => {
 
     const systemProposal = { status: 'pending', payer_uid: 'p1', approval_policy: 'system' }
     expect(economyProposalActions(systemProposal, 'gm', 'gm').actionable).toBe(false)
+
+    expect(isPayerConfirmedProposal(proposal)).toBe(true)
+    expect(isPayerConfirmedProposal(gmProposal)).toBe(false)
+    expect(isPayerConfirmedProposal(systemProposal)).toBe(false)
   })
 
   it('gates luck decisions to the check owner or the GM', () => {

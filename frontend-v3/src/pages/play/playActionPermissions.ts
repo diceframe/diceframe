@@ -4,6 +4,11 @@ export interface EconomyProposalActions {
   actionable: boolean
 }
 
+export function isPayerConfirmedProposal(proposal: Record<string, unknown>): boolean {
+  const policy = String(proposal.approval_policy || 'payer')
+  return policy !== 'gm' && policy !== 'system' && policy !== 'payer_or_gm_legacy'
+}
+
 export function economyProposalActions(
   proposal: Record<string, unknown>,
   actorId: string,

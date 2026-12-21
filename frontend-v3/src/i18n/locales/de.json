@@ -2054,6 +2054,7 @@
   "economyApprovalRecorded": "Deine Genehmigung wurde erfasst; wartet auf die Gruppe",
   "economyApproveReward": "Belohnung genehmigen",
   "economyPendingAction": "Ausstehende Abrechnung · {count}",
+  "economyPayerConfirmOnlyHint": "Dieser Zahlungs-/Kaufvorschlag muss vom zahlenden Charakter bestätigt werden. Der GM kann ablehnen, aber nicht stellvertretend zustimmen.",
   "economyPersonalPurchaseHelp": "Nichts wird belastet oder gewährt, bis du bestätigst. Du kannst weiterspielen und es aus der Warteliste erneut öffnen.",
   "economyPostpone": "Später erledigen",
   "economyRewardApproved": "Belohnung genehmigt",
