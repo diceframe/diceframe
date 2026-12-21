@@ -259,10 +259,20 @@ export const gamesApi = {
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/multiplayer`),
   aiSeats: (gameKey: string) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/ai-seats`),
+  updateAiSeatDefaults: (gameKey: string, payload: Record<string, unknown>) =>
+    api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/ai-seats/defaults`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   updateAiSeat: (gameKey: string, userId: string, payload: Record<string, unknown>) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/ai-seats/seats/${encodeURIComponent(userId)}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
+    }),
+  retryAiSeat: (gameKey: string, userId: string) =>
+    api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/ai-seats/seats/${encodeURIComponent(userId)}/retry`, {
+      method: 'POST',
+      body: '{}',
     }),
   setPlayerAway: (gameKey: string, userId: string, away: boolean) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/players/${encodeURIComponent(userId)}/away`, {
