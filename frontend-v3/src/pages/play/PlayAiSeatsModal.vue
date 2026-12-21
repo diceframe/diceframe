@@ -115,7 +115,7 @@ function stopPolling() {
 function startPolling() {
   stopPolling()
   pollTimer = window.setInterval(() => {
-    if (!props.open || busy.value || editorOpen.value) return
+    if (!props.open || busy.value) return
     void refresh()
   }, 4000)
 }
@@ -162,6 +162,12 @@ function openEditor(uid?: string) {
 function onProviderChange(value: string | number) {
   provider.value = String(value)
   model.value = ''
+}
+
+async function reloadEditor() {
+  const uid = editedUid.value
+  await refresh()
+  if (state.value) openEditor(uid)
 }
 
 async function save() {
@@ -409,7 +415,7 @@ onBeforeUnmount(() => {
             <DfButton type="button" size="sm" variant="ghost" :disabled="busy" @click="editorOpen = false">
               {{ t('aiSeat_cancel') }}
             </DfButton>
-            <DfButton type="button" size="sm" variant="outline" :disabled="busy" @click="openEditor(editedUid)">
+            <DfButton type="button" size="sm" variant="outline" :disabled="busy" @click="reloadEditor">
               {{ t('aiSeat_reload') }}
             </DfButton>
             <DfButton type="submit" size="sm" variant="primary" :loading="busy" :disabled="busy">
