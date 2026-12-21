@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Crystal Ball of True Seeing",
-    "guided_choice": "player: resolve Scrying and track the 120-foot Truesight at the sensor by hand"
+    "guided_choice": "player: resolve Scrying and track the 120-foot Truesight at the sensor by hand",
+    "description": "Crystal Ball of True Seeing: while touching it, you can take an action to cast Scrying (save DC 17); you have Truesight with a range of 120 feet centered on the sensor, tracked by hand; requires attunement."
   }
 }

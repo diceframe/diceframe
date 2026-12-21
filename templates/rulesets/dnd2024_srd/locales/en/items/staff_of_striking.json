@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Staff of Striking",
-    "guided_choice": "player: track the 10 charges and the expend-up-to-3-charges extra 1d6 Force damage by hand"
+    "guided_choice": "player: track the 10 charges and the expend-up-to-3-charges extra 1d6 Force damage by hand",
+    "description": "Staff of Striking: +3 magic weapon; requires attunement; has 10 charges (regains 1d6+4 at dawn). When you hit with a melee attack, you can expend up to 3 charges, each adding 1d6 Force damage to the attack, tracked by hand."
   }
 }

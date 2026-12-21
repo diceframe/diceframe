@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Holy Avenger",
-    "guided_choice": "player: apply the extra 2d10 Radiant damage and the 10/30-foot aura by hand"
+    "guided_choice": "player: apply the extra 2d10 Radiant damage and the 10/30-foot aura by hand",
+    "description": "Holy Avenger: +3 magic weapon; when you hit a Fiend or an Undead with it, the target takes an extra 2d10 Radiant damage; while held, you and friendly creatures within 10 feet (30 feet for a Paladin) have Advantage on saves against spells and other magical effects, handled by hand; requires attunement (Paladin)."
   }
 }

@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Ring of Animal Influence",
-    "guided_choice": "player: resolve Animal Friendship, Fear (Beasts only), and Speak with Animals (save DC 13) and recharge 1d3 charges at dawn by hand"
+    "guided_choice": "player: resolve Animal Friendship, Fear (Beasts only), and Speak with Animals (save DC 13) and recharge 1d3 charges at dawn by hand",
+    "description": "Ring of Animal Influence: has 3 charges (regains 1d3 at dawn); while wearing it, you can take an action and spend 1 charge to cast Animal Friendship, Fear (Beasts only), or Speak with Animals (save DC 13), resolved by hand; no attunement required."
   }
 }

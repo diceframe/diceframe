@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Shield of the Cavalier",
-    "guided_choice": "player: track Forceful Bash and the Protective Field Emanation by hand"
+    "guided_choice": "player: track Forceful Bash and the Protective Field Emanation by hand",
+    "description": "Shield of the Cavalier: while held, grants a +4 bonus to Armor Class; its Forceful Bash and Protective Field Emanation properties are handled by hand; requires attunement."
   }
 }

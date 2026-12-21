@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Oil of Slipperiness",
-    "guided_choice": "player: resolve Freedom of Movement for 8 hours (or the ground-slick alternative) by hand"
+    "guided_choice": "player: resolve Freedom of Movement for 8 hours (or the ground-slick alternative) by hand",
+    "description": "Oil of Slipperiness: applying the oil takes 10 minutes and can cover one Medium or smaller creature, granting the effect of Freedom of Movement for 8 hours; alternatively it can be poured on the ground as a 5-foot square of slippery oil for 8 hours; resolved by hand; consumable; no attunement required."
   }
 }

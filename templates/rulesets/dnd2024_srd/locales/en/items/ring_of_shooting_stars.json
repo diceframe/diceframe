@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Ring of Shooting Stars",
-    "guided_choice": "player: resolve Dancing Lights, Light, Faerie Fire, Lightning Spheres, and Shooting Stars by hand"
+    "guided_choice": "player: resolve Dancing Lights, Light, Faerie Fire, Lightning Spheres, and Shooting Stars by hand",
+    "description": "Ring of Shooting Stars: requires attunement; has 6 charges (regains 1d6 at dawn). While wearing it, you can cast Dancing Lights and Light at will and spend 1 charge to cast Faerie Fire (save DC 13); you can also expend charges for Lightning Spheres and Shooting Stars; all spells and effects are resolved by hand."
   }
 }

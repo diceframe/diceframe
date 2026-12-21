@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Giant Slayer",
-    "guided_choice": "player: apply the extra 2d6 damage and the Prone save against Giants by hand"
+    "guided_choice": "player: apply the extra 2d6 damage and the Prone save against Giants by hand",
+    "description": "Giant Slayer: magic weapon with a +1 bonus to attack and damage rolls; when you hit a Giant with it, the target takes an extra 2d6 damage and must succeed on a DC 15 Strength save or fall Prone, handled by hand; no attunement required."
   }
 }

@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Potion of Clairvoyance",
-    "guided_choice": "player: resolve Clairvoyance by hand"
+    "guided_choice": "player: resolve Clairvoyance by hand",
+    "description": "Potion of Clairvoyance: when you drink this potion, you gain the effect of Clairvoyance, resolved by hand; consumable; no attunement required."
   }
 }

@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Boots of the Winterlands",
-    "guided_choice": "player: ignore Difficult Terrain from ice or snow and tolerate extreme cold by hand"
+    "guided_choice": "player: ignore Difficult Terrain from ice or snow and tolerate extreme cold by hand",
+    "description": "Boots of the Winterlands: while wearing them, you have Resistance to Cold damage, ignore Difficult Terrain created by ice or snow, and can tolerate temperatures as low as −45°C (−50°F); requires attunement."
   }
 }

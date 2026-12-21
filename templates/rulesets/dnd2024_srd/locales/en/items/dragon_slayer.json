@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Dragon Slayer",
-    "guided_choice": "player: apply the extra 3d6 damage against Dragons by hand"
+    "guided_choice": "player: apply the extra 3d6 damage against Dragons by hand",
+    "description": "Dragon Slayer: magic weapon with a +1 bonus to attack and damage rolls; when you hit a Dragon with it, the target takes an extra 3d6 damage of the weapon's type, handled by hand; no attunement required."
   }
 }

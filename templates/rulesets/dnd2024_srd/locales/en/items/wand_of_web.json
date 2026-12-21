@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Wand of Web",
-    "guided_choice": "player: resolve Web (save DC 13) by hand"
+    "guided_choice": "player: resolve Web (save DC 13) by hand",
+    "description": "Wand of Web: requires attunement (Spellcaster); has 7 charges (regains 1d6+1 at dawn). You can take an action and spend 1 charge to cast Web (save DC 13), resolved by hand. If you expend the last charge, roll 1d20: on a 1 the wand is destroyed."
   }
 }

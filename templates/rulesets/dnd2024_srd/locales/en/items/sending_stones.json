@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Sending Stones",
-    "guided_choice": "player: resolve Sending to the bearer of the paired stone once per dawn by hand"
+    "guided_choice": "player: resolve Sending to the bearer of the paired stone once per dawn by hand",
+    "description": "Sending Stones: these stones come in pairs; while touching one stone, you can take an action to cast Sending to the creature carrying the paired stone (regains 1 charge at dawn), resolved by hand; no attunement required."
   }
 }

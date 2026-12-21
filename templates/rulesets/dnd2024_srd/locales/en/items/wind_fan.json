@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Wind Fan",
-    "guided_choice": "player: resolve Gust of Wind (save DC 13) and track the cumulative 20% failure chance by hand"
+    "guided_choice": "player: resolve Gust of Wind (save DC 13) and track the cumulative 20% failure chance by hand",
+    "description": "Wind Fan: while holding it, you can take an action to cast Gust of Wind (save DC 13), resolved by hand; using it again before the next dawn has a cumulative 20% chance to fail and tear the fan into nonmagical tatters; no attunement required."
   }
 }

@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Scarab of Protection",
-    "guided_choice": "player: track the 12-charge save conversion and Advantage on saves against spells by hand"
+    "guided_choice": "player: track the 12-charge save conversion and Advantage on saves against spells by hand",
+    "description": "Scarab of Protection: requires attunement; while held, grants a +1 bonus to Armor Class and Advantage on saves against spells; it has 12 charges, and when you fail a save against a Necromancy spell or a harmful effect from an Undead, you can take a Reaction and spend 1 charge to turn the failure into a success; it crumbles to powder when the last charge is spent; tracked by hand."
   }
 }

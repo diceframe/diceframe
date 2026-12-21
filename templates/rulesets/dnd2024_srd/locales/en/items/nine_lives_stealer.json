@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Nine Lives Stealer",
-    "guided_choice": "player: track the random 1d8+1 charges and the DC 15 slay-on-20 by hand"
+    "guided_choice": "player: track the random 1d8+1 charges and the DC 15 slay-on-20 by hand",
+    "description": "Nine Lives Stealer: +2 magic weapon with 1d8+1 charges; when you roll a 20 on an attack roll against a creature with fewer than 100 Hit Points, it must succeed on a DC 15 Constitution save or be slain instantly; each slaying expends 1 charge and the property is lost when none remain, tracked by hand; requires attunement."
   }
 }

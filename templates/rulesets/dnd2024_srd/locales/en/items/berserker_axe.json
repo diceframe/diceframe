@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Berserker Axe",
-    "guided_choice": "player: track the +1 Hit Point maximum per level and the curse (berserk save, Disadvantage with other weapons) by hand"
+    "guided_choice": "player: track the +1 Hit Point maximum per level and the curse (berserk save, Disadvantage with other weapons) by hand",
+    "description": "Berserker Axe: magic weapon with a +1 bonus to attack and damage rolls; while attuned, your Hit Point maximum increases by 1 per level. Curse: when you enter combat you must succeed on a DC 15 Wisdom save or go berserk and attack the nearest creature, and you have Disadvantage on attack rolls with other weapons, tracked by hand; requires attunement."
   }
 }

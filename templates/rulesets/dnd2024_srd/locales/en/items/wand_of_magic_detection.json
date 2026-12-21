@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Wand of Magic Detection",
-    "guided_choice": "player: resolve Detect Magic and recharge 1d3 charges at dawn by hand"
+    "guided_choice": "player: resolve Detect Magic and recharge 1d3 charges at dawn by hand",
+    "description": "Wand of Magic Detection: has 3 charges (regains 1d3 at dawn). You can take an action and spend 1 charge to cast Detect Magic, resolved by hand; no attunement required."
   }
 }

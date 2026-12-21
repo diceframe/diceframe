@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Sun Blade",
-    "guided_choice": "player: track the blade form, Radiant damage, extra 1d8 vs Undead, and sunlight by hand"
+    "guided_choice": "player: track the blade form, Radiant damage, extra 1d8 vs Undead, and sunlight by hand",
+    "description": "Sun Blade: +2 magic weapon that deals Radiant damage instead of Slashing damage; you can take a Bonus Action to make the glowing blade appear or disappear; while the blade exists, it sheds sunlight and hits against Undead deal an extra 1d8 Radiant damage, tracked by hand; requires attunement."
   }
 }

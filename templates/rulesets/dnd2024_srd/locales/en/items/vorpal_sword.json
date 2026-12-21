@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Vorpal Sword",
-    "guided_choice": "player: apply the Slashing Resistance bypass, decapitation/extra 30 damage on a 20, and Legendary Resistance escape by hand"
+    "guided_choice": "player: apply the Slashing Resistance bypass, decapitation/extra 30 damage on a 20, and Legendary Resistance escape by hand",
+    "description": "Vorpal Sword: +3 magic weapon; it ignores Resistance to Slashing damage; when you attack a creature with at least one head with it and roll a 20 on the attack roll, you cut off one of its heads (or it takes an extra 30 damage if it can't survive without that head; Legendary Resistance can escape this), handled by hand; requires attunement."
   }
 }

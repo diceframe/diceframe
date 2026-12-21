@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Ring of Water Walking",
-    "guided_choice": "player: resolve Water Walk (self only) by hand"
+    "guided_choice": "player: resolve Water Walk (self only) by hand",
+    "description": "Ring of Water Walking: while wearing it, you can cast Water Walk on yourself, letting you stand on and move across any liquid surface as if it were solid ground, resolved by hand; no attunement required."
   }
 }

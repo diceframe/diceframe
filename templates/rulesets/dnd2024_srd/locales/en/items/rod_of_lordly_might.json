@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Rod of Lordly Might",
-    "guided_choice": "player: track the six button transformations, Drain Life, Paralyze, and Terrify by hand"
+    "guided_choice": "player: track the six button transformations, Drain Life, Paralyze, and Terrify by hand",
+    "description": "Rod of Lordly Might: +3 magic mace; six buttons let you take a Bonus Action to change its form (including a flame blade and a lightning rod); it also has the Drain Life, Paralyze, and Terrify properties (save DC 17), all tracked by hand; requires attunement."
   }
 }

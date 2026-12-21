@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Dagger of Venom",
-    "guided_choice": "player: track the once-per-dawn poison coating and its DC 15 save by hand"
+    "guided_choice": "player: track the once-per-dawn poison coating and its DC 15 save by hand",
+    "description": "Dagger of Venom: magic weapon with a +1 bonus to attack and damage rolls; once per dawn, you can take a Bonus Action to coat the blade with poison, which lasts for 1 minute or until you hit with it. A creature hit by the coated blade must succeed on a DC 15 Constitution save or take 2d10 Poison damage and have the Poisoned condition for 1 minute, tracked by hand; no attunement required."
   }
 }

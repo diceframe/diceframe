@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "念力戒指",
-    "guided_choice": "玩家：手工结算念力术"
+    "guided_choice": "玩家：手工结算念力术",
+    "description": "念力戒指：佩戴时可以随意施放心灵遥控，法术需手工结算；需同调。"
   }
 }

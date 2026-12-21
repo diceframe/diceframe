@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Ring of Jumping",
-    "guided_choice": "player: cast Jump on yourself by hand"
+    "guided_choice": "player: cast Jump on yourself by hand",
+    "description": "Ring of Jumping: while wearing it, you can take an action to cast Jump on yourself at will, resolved by hand; requires attunement."
   }
 }

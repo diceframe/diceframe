@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Staff of Swarming Insects",
-    "guided_choice": "player: track the Insect Cloud and resolve Giant Insect and Insect Plague by hand"
+    "guided_choice": "player: track the Insect Cloud and resolve Giant Insect and Insect Plague by hand",
+    "description": "Staff of Swarming Insects: requires attunement (Bard, Cleric, Druid, Sorcerer, Warlock, or Wizard); has 10 charges (regains 1d6+4 at dawn). You can take an action and spend 4 charges to cast Giant Insect or 5 charges to cast Insect Plague; it also has the Insect Cloud property; resolved by hand. If you expend the last charge, roll 1d20: on a 1 the staff is destroyed."
   }
 }

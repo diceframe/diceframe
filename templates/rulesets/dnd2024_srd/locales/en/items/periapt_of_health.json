@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Periapt of Health",
-    "guided_choice": "player: apply Advantage on saves to avoid or end the Poisoned condition by hand"
+    "guided_choice": "player: apply Advantage on saves to avoid or end the Poisoned condition by hand",
+    "description": "Periapt of Health: requires attunement; you can take an action and spend 1 charge to regain 2d4+2 Hit Points (regains 1 charge at dawn); you have Advantage on saves to avoid or end the Poisoned condition, tracked by hand."
   }
 }

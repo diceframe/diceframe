@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Staff of the Woodlands",
-    "guided_choice": "player: resolve the spell list and Tree Form by hand"
+    "guided_choice": "player: resolve the spell list and Tree Form by hand",
+    "description": "Staff of the Woodlands: requires attunement (Druid); functions as a +2 quarterstaff and grants a +2 bonus to spell attack rolls; has 6 charges (regains 1d6 at dawn). You can take an action and spend 1 charge to cast Animal Friendship or Speak with Animals, 2 charges to cast Barkskin, Locate Animals or Plants, or Pass without Trace, 3 charges to cast Speak with Plants, 5 charges to cast Awaken, or 6 charges to cast Wall of Thorns; it also has Tree Form; resolved by hand."
   }
 }

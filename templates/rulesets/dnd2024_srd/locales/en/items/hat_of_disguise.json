@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Hat of Disguise",
-    "guided_choice": "player: resolve Disguise Self by hand"
+    "guided_choice": "player: resolve Disguise Self by hand",
+    "description": "Hat of Disguise: while wearing it, you can cast Disguise Self at will, resolved by hand; requires attunement."
   }
 }

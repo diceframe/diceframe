@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Talisman of Ultimate Evil",
-    "guided_choice": "player: track the Holy Symbol use, 8d6 Necrotic touch damage, and Ultimate End by hand"
+    "guided_choice": "player: track the Holy Symbol use, 8d6 Necrotic touch damage, and Ultimate End by hand",
+    "description": "Talisman of Ultimate Evil: requires attunement; it can be used as a Holy Symbol and grants a +2 bonus to spell attack rolls; touching a creature with it deals 8d6 Necrotic damage, and it has the Ultimate End property, both resolved by hand."
   }
 }

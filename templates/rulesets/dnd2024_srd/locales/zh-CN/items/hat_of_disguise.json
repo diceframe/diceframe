@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "易容帽",
-    "guided_choice": "玩家：手工结算易容术"
+    "guided_choice": "玩家：手工结算易容术",
+    "description": "易容帽：佩戴时可以随意施放易容术，法术需手工结算；需同调。"
   }
 }

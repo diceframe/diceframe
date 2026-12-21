@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Ring of Telekinesis",
-    "guided_choice": "player: resolve Telekinesis by hand"
+    "guided_choice": "player: resolve Telekinesis by hand",
+    "description": "Ring of Telekinesis: while wearing it, you can cast Telekinesis at will, resolved by hand; requires attunement."
   }
 }

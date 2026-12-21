@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "水晶球",
-    "guided_choice": "玩家：手工结算探知术"
+    "guided_choice": "玩家：手工结算探知术",
+    "description": "水晶球：触摸时可以动作施放探知（豁免 DC 17），法术需手工结算；需同调。"
   }
 }

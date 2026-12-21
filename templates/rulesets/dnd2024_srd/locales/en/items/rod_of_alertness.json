@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Rod of Alertness",
-    "guided_choice": "player: track Advantage on Perception/Initiative and the 10-minute protective aura, and resolve the detection spells by hand"
+    "guided_choice": "player: track Advantage on Perception/Initiative and the 10-minute protective aura, and resolve the detection spells by hand",
+    "description": "Rod of Alertness: requires attunement; while held, grants Advantage on Wisdom (Perception) checks and Initiative rolls; you can take an action to cast Detect Evil and Good, Detect Magic, Detect Poison and Disease, or See Invisibility, and an action to plant the rod and create a 10-minute protective aura; resolved by hand."
   }
 }

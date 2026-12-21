@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Plate Armor of Etherealness",
-    "guided_choice": "player: resolve Etherealness by hand"
+    "guided_choice": "player: resolve Etherealness by hand",
+    "description": "Plate Armor of Etherealness: plate armor (AC 18, Strength 15, Stealth Disadvantage); once per dawn, you can take an action and spend 1 charge to cast Etherealness (regains 1 charge at dawn), resolved by hand; requires attunement."
   }
 }

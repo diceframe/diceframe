@@ -7,6 +7,7 @@
   },
   "fields": {
     "name": "Potion of Gaseous Form",
-    "guided_choice": "player: resolve Gaseous Form for 1 hour by hand"
+    "guided_choice": "player: resolve Gaseous Form for 1 hour by hand",
+    "description": "Potion of Gaseous Form: when you drink this potion, you gain the effect of Gaseous Form for 1 hour (no Concentration required) or until you end it as a Bonus Action, resolved by hand; consumable; no attunement required."
   }
 }
