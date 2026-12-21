@@ -13,6 +13,7 @@ import type { DiceSoundOutcome } from '@/features/play/dice/sound'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { canResolveManualRoll, manualRollTargetFor } from './playActionPermissions'
 
 interface RollResultEntry { id: number; formula: string; reason: string; rolls: number[]; sides: number; total: number; outcome: DiceSoundOutcome; visibility: 'party' | 'private' }
 
@@ -51,7 +52,17 @@ const includeInAi = ref(true)
 const rollBusy = ref(false)
 const latestRoll = ref<RollResultEntry | null>(null)
 const rollHistory = ref<RollResultEntry[]>([])
-const pendingRolls = ref<Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; status?: string }>>([])
+interface PendingRollRequest {
+  id: string
+  label?: string
+  formula?: string
+  skill?: string
+  reason?: string
+  status?: string
+  target_uids?: string[]
+  results?: Record<string, unknown>
+}
+const pendingRolls = ref<PendingRollRequest[]>([])
 
 watch(() => props.gameKey, () => { latestRoll.value = null; rollHistory.value = []; pendingRolls.value = []; askGmAnswer.value = ''; recapText.value = '' })
 
@@ -151,11 +162,21 @@ async function doFreeRoll(overrideFormula?: string, overrideReason?: string) {
   }
 }
 
-async function resolvePending(id: string) {
+function pendingRollTarget(req: PendingRollRequest): string {
+  return manualRollTargetFor(req, props.activeUserId || '', Boolean(props.isGm))
+}
+
+function canRollPending(req: PendingRollRequest): boolean {
+  return canResolveManualRoll(req, props.activeUserId || '', Boolean(props.isGm))
+}
+
+async function resolvePending(req: PendingRollRequest) {
+  const targetUid = pendingRollTarget(req)
+  if (!targetUid) return
   try {
-    await gamesApi.resolveRoll(props.gameKey, id, {
+    await gamesApi.resolveRoll(props.gameKey, req.id, {
       ...(props.runId ? { run_id: props.runId } : {}),
-      ...(props.activeUserId ? { target_uid: props.activeUserId } : {}),
+      target_uid: targetUid,
     })
     await loadPendingRolls()
     emit('refresh')
@@ -310,10 +331,11 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
             <span v-if="req.reason" class="text-[11px] text-[var(--text-muted)]">{{ req.reason }}</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <DfButton size="xs" variant="primary" @click="resolvePending(req.id)">
+            <DfButton v-if="canRollPending(req)" size="xs" variant="primary" @click="resolvePending(req)">
               <Dices class="h-3.5 w-3.5" />
               <span>{{ t('rollAction') }}</span>
             </DfButton>
+            <span v-else class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
             <button v-if="isGm" type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="cancelPending(req.id)">
               <X class="h-3.5 w-3.5" />
             </button>

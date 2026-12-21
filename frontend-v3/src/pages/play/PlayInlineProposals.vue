@@ -7,11 +7,13 @@ import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/a
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { economyProposalActions } from './playActionPermissions'
 
 const props = defineProps<{
   gameKey: string
   game: GameDetail | null
   players: PlayerSeat[]
+  actorId?: string
   isGm: boolean
   adventureChoices?: {
     nodeId: string
@@ -34,10 +36,19 @@ const busyKey = ref('')
 
 const rawGame = computed(() => (props.game || {}) as unknown as JsonRecord)
 
+const gmUid = computed(() => String(rawGame.value.gm_uid || ''))
+const actorId = computed(() => String(props.actorId || ''))
+
+function paymentActions(pay: JsonRecord) {
+  return economyProposalActions(pay, actorId.value, gmUid.value)
+}
+
 const pendingPayments = computed<JsonRecord[]>(() => {
   const list = rawGame.value.economy_proposals || rawGame.value.pending_payments || rawGame.value.payments
   if (!Array.isArray(list)) return []
-  return (list as JsonRecord[]).filter(item => !item.status || item.status === 'pending')
+  return (list as JsonRecord[])
+    .filter(item => !item.status || item.status === 'pending')
+    .filter(item => paymentActions(item).actionable)
 })
 
 function playerName(uid?: unknown): string {
@@ -110,6 +121,7 @@ const hasAny = computed(() =>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <DfButton
+          v-if="paymentActions(pay).approve"
           size="xs"
           variant="primary"
           :loading="busyKey === `pay:${String(pay.id || pay.payment_id)}`"
@@ -119,6 +131,7 @@ const hasAny = computed(() =>
           <span>{{ t('approve') }}</span>
         </DfButton>
         <DfButton
+          v-if="paymentActions(pay).reject"
           size="xs"
           variant="danger"
           :loading="busyKey === `pay:${String(pay.id || pay.payment_id)}`"
