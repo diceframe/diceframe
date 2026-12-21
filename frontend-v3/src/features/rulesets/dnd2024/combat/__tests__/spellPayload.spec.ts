@@ -74,6 +74,46 @@ describe('spellAim & spellPayload', () => {
     })
   })
 
+  it('builds summon payloads with form and theater/grid placement', () => {
+    const spell = {
+      spell_ref: 'spell:giant_insect',
+      mode: 'summon',
+      range: 60,
+      summon_forms: [{ id: 'spider', name: 'Giant Spider' }],
+    }
+    const base = {
+      actorId: 'player:wiz',
+      spell,
+      slotLevel: 4,
+      targets: ['player:wiz'],
+      origin: null,
+      degrees: null,
+      resistType: '',
+      teleportDistance: 0,
+      spendLuck: false,
+      overchannel: false,
+    }
+    expect(buildCastPayload({ ...base, summonForm: '', summonDistance: 10 })).toBeNull()
+    expect(buildCastPayload({ ...base, summonForm: 'dragonfly', summonDistance: 10 })).toBeNull()
+    expect(buildCastPayload({ ...base, summonForm: 'spider', summonDistance: 0 })).toBeNull()
+    expect(buildCastPayload({ ...base, summonForm: 'spider', summonDistance: 65 })).toBeNull()
+
+    const theater = buildCastPayload({ ...base, summonForm: 'spider', summonDistance: 15 })
+    expect(theater).toMatchObject({
+      type: 'cast_spell',
+      actor_id: 'player:wiz',
+      spell_ref: 'spell:giant_insect',
+      slot_level: 4,
+      summon_form: 'spider',
+      summon_distance: 15,
+    })
+
+    expect(buildCastPayload({ ...base, grid: true, summonForm: 'spider', summonCell: null })).toBeNull()
+    const grid = buildCastPayload({ ...base, grid: true, summonForm: 'spider', summonCell: { x: 2, y: 3 } })
+    expect(grid).toMatchObject({ target_cell: { x: 2, y: 3 }, summon_form: 'spider' })
+    expect(grid?.summon_distance).toBeUndefined()
+  })
+
   it('resolves borrowed origin range scopes and fallback anchor names', () => {
     const spell = {
       spell_ref: 'spell:fireball',

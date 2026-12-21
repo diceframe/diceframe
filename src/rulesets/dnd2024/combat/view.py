@@ -1228,6 +1228,19 @@ class CombatViewMixin(CombatFormViewMixin):
                     "upcast_target_count": int(effect.get("upcast_target_count", 0) or 0),
                     "repeat_targets": bool(effect.get("repeat_targets", False)),
                 }
+                if effect.get("mode") == "summon":
+                    row["summon_kind"] = str(effect.get("summon_kind") or "")
+                    template_id = str(effect.get("summon_template") or "")
+                    template = (
+                        (self.catalog.summon_templates or {}).get(template_id)
+                        if template_id else None
+                    )
+                    forms = template.get("forms") if isinstance(template, Mapping) else None
+                    if isinstance(forms, list) and forms:
+                        row["summon_forms"] = [
+                            {"id": str(item.get("id") or ""), "name": str(item.get("name") or "")}
+                            for item in forms if isinstance(item, Mapping)
+                        ]
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
                 elif not spell_slot_route(actor, ref):

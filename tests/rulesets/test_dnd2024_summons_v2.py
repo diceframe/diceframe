@@ -749,6 +749,11 @@ def test_a3_template_rejects_bad_save_action_shapes() -> None:
     ) == "summon template giant_insect venomous_spew save action condition is invalid"
     assert _template_error(
         lambda entry: entry["actions"][1].__setitem__(
+            "area", {"shape": "sphere", "size_ft": 10},
+        ),
+    ) == "summon template giant_insect venomous_spew save action condition cannot declare area"
+    assert _template_error(
+        lambda entry: entry["actions"][1].__setitem__(
             "condition", {"condition": "Bad-Condition", "duration": "combat"},
         ),
     ) == "summon template giant_insect venomous_spew save action condition code is invalid"
@@ -1677,3 +1682,30 @@ def test_d6_automatic_intent_and_available_intents_for_summon_forms() -> None:
     spider_view = _view(spider_engine, spider_instance, SUMMON)
     assert spider_view["can_attack"] is True
     assert spider_view["form_id"] == "spider"
+
+
+def test_e6_available_spells_exposes_summon_form_choices() -> None:
+    engine, instance = _wizard_combat()
+    rows = [
+        row
+        for action in engine.available_intents(instance, "gm")
+        if action.get("type") == "cast_spell"
+        for row in action.get("spells") or []
+    ]
+    insect = next(row for row in rows if row.get("spell_ref") == "spell:giant_insect")
+    assert insect["summon_kind"] == "template"
+    assert insect["summon_forms"] == [
+        {"id": "centipede", "name": "Giant Centipede"},
+        {"id": "spider", "name": "Giant Spider"},
+        {"id": "wasp", "name": "Giant Wasp"},
+    ]
+
+
+def test_e7_condition_save_action_description_humanizes_condition_code() -> None:
+    template = _template("giant_insect")
+    template["actions"][1]["condition"]["condition"] = "web_bolt_slowed"
+    derived = derive_template_statblock(
+        template, slot_level=4, caster=WIZARD_FACTORS,
+        creature_type="beast", form_id="centipede",
+    )
+    assert "Web Bolt Slowed condition" in derived["actions"][1]["description"]

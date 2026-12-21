@@ -159,6 +159,9 @@ export interface RulesetCombatSpell {
   failed_arrival?: { damage: string; damage_type: string }
   /** Server-projected ids that may ride along right now (same predicates as validation). */
   teleport_companions?: string[]
+  /** Summon declarations: template kind and selectable forms (when the template has forms). */
+  summon_kind?: string
+  summon_forms?: Array<{ id: string; name: string }>
 }
 
 export interface ItemSpellRow {

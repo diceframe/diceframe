@@ -281,6 +281,8 @@ def _validate_save_action_declaration(
             f"{label} save action needs exactly one of damage or condition"
         )
     if condition is not None:
+        if "area" in raw:
+            raise CombatCatalogError(f"{label} save action condition cannot declare area")
         _validate_action_condition(condition, label)
         return
     if not isinstance(damage, Mapping) or set(damage) != {

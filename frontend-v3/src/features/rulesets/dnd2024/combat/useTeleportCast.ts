@@ -39,6 +39,7 @@ export interface TeleportCastOptions {
  */
 export function useTeleportCast(options: TeleportCastOptions) {
   const isTeleport = computed(() => options.spell.value?.mode === 'teleport')
+  const isSummon = computed(() => options.spell.value?.mode === 'summon')
   const armedState = ref<'caster' | string>('caster')
   const cell = ref<GridCell | null>(null)
   const distance = ref<number | string>('')
@@ -89,7 +90,7 @@ export function useTeleportCast(options: TeleportCastOptions) {
     return usablePassengers.value.some(item => item.actorId === current) ? current : 'caster'
   })
   const valid = computed(() => {
-    if (!isTeleport.value) return false
+    if (!isTeleport.value && !isSummon.value) return false
     if (options.grid.value) {
       return usableCell.value !== null
         && usablePassengers.value.every(item => item.cell !== null)
@@ -100,7 +101,7 @@ export function useTeleportCast(options: TeleportCastOptions) {
   })
 
   function pick(target: GridCell): boolean {
-    if (!isTeleport.value || !options.grid.value) return false
+    if ((!isTeleport.value && !isSummon.value) || !options.grid.value) return false
     const key = gridCellKey(target.x, target.y)
     if (armed.value === 'caster') {
       const allowed = rangeCells.value
@@ -158,6 +159,7 @@ export function useTeleportCast(options: TeleportCastOptions) {
   // `teleport.usableCell` directly in script and template without `.value`.
   return reactive({
     isTeleport,
+    isSummon,
     armed,
     cell,
     distance,

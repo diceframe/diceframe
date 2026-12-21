@@ -179,7 +179,7 @@ def _condition_save_action(
         contact = f", one creature within {int(raw['range_ft'])} ft"
     action["description"] = (
         f"{ability.upper()} Saving Throw: DC {dc}{contact}. "
-        f"Failure: The target has the {code.title()} condition {phrase}."
+        f"Failure: The target has the {code.replace('_', ' ').title()} condition {phrase}."
     )
     return action
 
