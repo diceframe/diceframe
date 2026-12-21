@@ -333,6 +333,20 @@ export function tokenInitials(name: string): string {
   return trimmed.slice(0, 2).toUpperCase()
 }
 
+/** Stable per-token hue: enemies warm, allies cool; display only. */
+export function tokenHue(token: BattleToken): number {
+  let hash = 0
+  for (const char of token.name) hash = (hash * 31 + char.codePointAt(0)!) % 360
+  const hue = token.side === 'enemy' ? 352 + (hash % 20) - 10 : 196 + (hash % 64)
+  return ((hue % 360) + 360) % 360
+}
+
+/** Short label under a token medallion (first 9 chars + ellipsis). */
+export function shortName(name: string): string {
+  const trimmed = name.trim()
+  return trimmed.length > 10 ? `${trimmed.slice(0, 9)}…` : trimmed
+}
+
 /** Threshold color for a token HP bar. */
 export function hpBarColor(ratio: number): string {
   if (ratio > 0.55) return '#3ea875'

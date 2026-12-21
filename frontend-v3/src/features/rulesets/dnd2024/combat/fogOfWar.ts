@@ -25,6 +25,7 @@ export function hasLineOfSight(
   const bx = to.x + 0.5
   const by = to.y + 0.5
   for (const wall of walls) {
+    if (wall.blocks_sight === false) continue
     if (wall.door && wall.door_state === 'open') continue
     if (segmentsIntersect(ax, ay, bx, by, wall.x0, wall.y0, wall.x1, wall.y1)) {
       return false

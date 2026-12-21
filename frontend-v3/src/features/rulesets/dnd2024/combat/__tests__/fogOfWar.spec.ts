@@ -13,6 +13,13 @@ describe('tactical combat fog of war & footprint pathing', () => {
     expect(hasLineOfSight({ x: 1, y: 2 }, { x: 3, y: 2 }, openDoor)).toBe(true)
   })
 
+  it('lets line of sight pass a wall whose blocks_sight channel is false', () => {
+    const sightWindow = [{ x0: 2, y0: 0, x1: 2, y1: 5, blocks_sight: false, blocks_light: true }]
+    expect(hasLineOfSight({ x: 1, y: 2 }, { x: 3, y: 2 }, sightWindow)).toBe(true)
+    const solid = [{ x0: 2, y0: 0, x1: 2, y1: 5, blocks_sight: true }]
+    expect(hasLineOfSight({ x: 1, y: 2 }, { x: 3, y: 2 }, solid)).toBe(false)
+  })
+
   it('computes visible cells from allied tokens and respects server visible_cells override', () => {
     const board: RulesetGridBoard & { visible_cells?: string[] } = {
       id: 'b1',

@@ -46,6 +46,7 @@ from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch
 
 
 from .effect_items import ORDER_GM, EffectSource, render_effect
+from .grid_view import tactical_view
 from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
@@ -846,9 +847,12 @@ class Dnd2024CombatEngine(
         combat = state["combat"]
         grid = spatial.is_grid(combat)
         actors: list[dict[str, Any]] = []
+        party_views: list[dict[str, Any]] = []
         if combat.get("status") == "active":
             for target in self._all_targets(instance, combat):
                 view = self._actor_view(instance, combat, str(target["actor_id"]))
+                if view.get("side") == "party":
+                    party_views.append(view)
                 actors.append({
                     **target,
                     "armor_class": view["armor_class"],
@@ -922,7 +926,7 @@ class Dnd2024CombatEngine(
                    if viewer_is_gm else {}),
                 "actors": actors,
                 # grid 才出现；theater 视图保持原有键集合不变。
-                **(spatial.view(combat) if grid else {}),
+                **(tactical_view(combat, party_views) if grid else {}),
                 # 同一条"grid 才出现"：没有可达格时整条键都不出现，不留空壳
                 # （空对象仍在说"这里本来有东西"）。
                 **({"reachable": reachable} if reachable else {}),

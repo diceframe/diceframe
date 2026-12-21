@@ -246,6 +246,7 @@ function rollTreasure(): void {
         :rule-id="ruleId" :is-gm="isGm"
         fullscreen
         :board="grid.board"
+        :zones="combat?.zones"
         :tokens="tokens" :floaters="floaters"
         :movement-remaining="Number(moveAction?.movement_remaining || 0)"
         :target-id="selectedTargetId"
@@ -419,6 +420,7 @@ function rollTreasure(): void {
       :game-key="gameKey"
       :rule-id="ruleId" :is-gm="isGm"
       :board="grid.board"
+      :zones="combat?.zones"
       :tokens="tokens" :floaters="floaters"
       :movement-remaining="Number(moveAction?.movement_remaining || 0)"
       :target-id="selectedTargetId"
