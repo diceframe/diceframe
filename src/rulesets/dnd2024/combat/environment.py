@@ -29,6 +29,7 @@ from .obscurement import (
     zone_projection,
 )
 from .primitives import SMITE_OF_PROTECTION_CONDITION, world_minutes
+from .zone_walls import combat_zone_walls
 
 if TYPE_CHECKING:
     from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
@@ -327,6 +328,7 @@ def wall_cover_row(
         position_of(combat, target_id),
         channel="sight",
         doors=door_overrides(combat),
+        extra_walls=combat_zone_walls(combat),
     )
     if wall is None:
         return None

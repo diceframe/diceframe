@@ -4,7 +4,6 @@ import type { RulesetCombatAction, RulesetCombatState, RulesetRangeScope } from 
 import {
   areaOverlay,
   gridCellKey,
-  gridReachableCells,
   movePriceFt,
   tokenAnchor,
   turnedApex,
@@ -48,7 +47,6 @@ export function useGridCombat(options: GridCombatOptions) {
   const {
     combat,
     moveAction,
-    tokens,
     currentToken,
     isOwnTurn,
     placeable: placeableSpell,
@@ -72,17 +70,9 @@ export function useGridCombat(options: GridCombatOptions) {
 
   const reachable = computed<Set<string>>(() => {
     if (!canMove.value || !board.value) return new Set<string>()
-    const fromServer = combat.value?.reachable
-    if (fromServer && fromServer.cells) {
-      return new Set(Object.keys(fromServer.cells))
-    }
-    return gridReachableCells(
-      board.value,
-      tokens.value,
-      String(combat.value?.current_actor_id || ''),
-      Number(moveAction.value?.movement_remaining || 0),
-      diagonalRule.value,
-    )
+    // Server-authoritative click gate (S0-GEO13): never approximate locally.
+    const cells = combat.value?.reachable?.cells
+    return cells ? new Set(Object.keys(cells)) : new Set<string>()
   })
 
   const moveCost = computed(() => {

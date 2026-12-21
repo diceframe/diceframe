@@ -43,9 +43,8 @@ from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 import src.rulesets.dnd2024.projections as projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
-
-
 from .effect_items import ORDER_GM, EffectSource, render_effect
+from .grid_view import tactical_view
 from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
@@ -845,10 +844,12 @@ class Dnd2024CombatEngine(
         state = self.read_state(instance)
         combat = state["combat"]
         grid = spatial.is_grid(combat)
-        actors: list[dict[str, Any]] = []
+        actors: list[dict[str, Any]] = []; party_views: list[dict[str, Any]] = []
         if combat.get("status") == "active":
             for target in self._all_targets(instance, combat):
                 view = self._actor_view(instance, combat, str(target["actor_id"]))
+                if view.get("side") == "party":
+                    party_views.append(view)
                 actors.append({
                     **target,
                     "armor_class": view["armor_class"],
@@ -856,9 +857,7 @@ class Dnd2024CombatEngine(
                     "conditions": deepcopy(view["conditions"]),
                     "concentration": deepcopy(view.get("concentration")),
                     "death_saves": deepcopy(view.get("death_saves") or {}),
-                    # 职业资源投影永远是一张列表（player / companion 视图给出角色
-                    # 真实条目，enemy 视图没有职业资源，就是空列表）。这里绝不能
-                    # 退回 ``{}``：同一个字段出现两种形状会让客户端把对象当数组用。
+                    # 职业资源投影恒为列表（enemy 无职业资源为空列表，禁止退回 {}）。
                     "class_resources": deepcopy(view.get("class_resources") or []),
                     "spells": self._spell_statuses(instance, view, combat.get("economy", {}), is_current=view["actor_id"] == self._current_actor(combat)),
                     # 坐标 authority 只来自 combat state；场景侧 Token 由应用层
@@ -922,7 +921,7 @@ class Dnd2024CombatEngine(
                    if viewer_is_gm else {}),
                 "actors": actors,
                 # grid 才出现；theater 视图保持原有键集合不变。
-                **(spatial.view(combat) if grid else {}),
+                **(tactical_view(combat, party_views) if grid else {}),
                 # 同一条"grid 才出现"：没有可达格时整条键都不出现，不留空壳
                 # （空对象仍在说"这里本来有东西"）。
                 **({"reachable": reachable} if reachable else {}),

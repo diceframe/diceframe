@@ -31,8 +31,10 @@ from .effect_items import (
     duration_of,
     render_effect,
 )
+from .line_of_effect import within_line_of_effect
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
 from .primitives import combat_turn_slots, designated_unaffected
+from .zone_walls import zone_channel_fields
 from .spell_damage import damage_node_for
 from ..character.primitives import alignment_ethics
 
@@ -297,7 +299,9 @@ def zone_settlement_events(
             # 候选按**规则**算，不再整 zone 算一次：同一条墙的 `enter` 只认墙内，
             # 而 `holder_turn_end` 可以在选定侧多要 10 尺（`wall_side_reach_ft`）。
             # 一个 zone 一块几何回答不了"这条规则要哪块地"。
-            candidates = _candidates(combat, zone, trigger, holder_id, rule)
+            candidates = _candidates(
+                combat, zone, trigger, holder_id, rule, zone_id=zone_id,
+            )
             if not candidates:
                 continue
             # 声明了 `once_per_turn` 的区域（cloudkill / black_tentacles 原文：
@@ -344,7 +348,7 @@ def _settled_event(
 
 def _candidates(
     combat: dict[str, Any], zone: dict[str, Any], trigger: str, holder_id: str,
-    rule: dict[str, Any] | None = None,
+    rule: dict[str, Any] | None = None, *, zone_id: str = "",
 ) -> list[str]:
     """Who this rule can reach at all, before the rule's subject filter.
 
@@ -362,7 +366,9 @@ def _candidates(
 
     Being inside the template and being reachable from its origin are then
     two different questions, and only the second one decides whether the
-    settlement happens: see :func:`_within_line_of_effect`.
+    settlement happens: see :func:`line_of_effect.within_line_of_effect`.
+    ``zone_id`` names the zone being settled so its own wall does not block
+    its own effect; an instantaneous area has no stored zone to exclude.
     """
 
     reach = 0
@@ -380,49 +386,7 @@ def _candidates(
         picked = members
     else:
         return []
-    return _within_line_of_effect(combat, zone, picked)
-
-
-def _within_line_of_effect(
-    combat: dict[str, Any], zone: dict[str, Any], candidates: list[str],
-) -> list[str]:
-    """Who the area's effect can actually reach from its origin.
-
-    XPHB: an effect expands from its origin in straight lines, and a location
-    no unblocked line reaches is not part of the area.  The obstacle that
-    blocks such a line is one that grants Total Cover -- and E2 settled that,
-    in this engine, "blocks sight" *is* "grants Total Cover".  So this asks the
-    sight channel of the same ``first_blocking_wall``, rather than inventing a
-    second obstacle model that would eventually disagree with the first.
-
-    A sphere overlaps the far side of a wall; the effect does not spread there.
-    The line is drawn to the token's centre, the same point cover and range
-    already use: an engine that judged a large creature's edge here but its
-    centre there would answer "hittable but not covered" about one wall.
-
-    Without a board or an origin there is nothing to draw a line with.
-    ``area_intersects_position`` already refuses a grid area that has no
-    origin, so the guard is a guard and not a second rule -- and it leans the
-    same way as the rest of this function: unanswerable is never "nobody is
-    affected".
-    """
-
-    if not candidates or not spatial.is_grid(combat):
-        return candidates
-    board = combat.get("board")
-    origin = zone.get("origin_point")
-    if not isinstance(board, Mapping) or not isinstance(origin, Mapping):
-        return candidates
-    doors = spatial.door_overrides(combat)
-    start = spatial.point_as_position(origin)
-    return [
-        actor_id
-        for actor_id in candidates
-        if spatial.first_blocking_wall(
-            board, start, spatial.position_of(combat, actor_id),
-            channel="sight", doors=doors,
-        ) is None
-    ]
+    return within_line_of_effect(combat, zone, picked, exclude_id=zone_id)
 
 
 def _settled_before(
@@ -975,7 +939,7 @@ def settle_area_on_create(
     rules = [rule for rule in settlements or [] if isinstance(rule, dict)]
     if not any(str(rule.get("at")) == "on_create" for rule in rules):
         return []
-    candidates = _candidates(combat, area, "on_create", "")
+    candidates = _candidates(combat, area, "on_create", "", zone_id=zone_id)
     place = SettlementBoundary.of_combat(combat)
     events: list[dict[str, Any]] = []
     for rule in rules:
@@ -1452,6 +1416,9 @@ def zone_created_event(
         "slot_level": slot_level,
         "expires_at_round": expires_at_round,
         "expires_at_minute": expires_at_minute,
+        # S0-GEO15 / GEO6 W2：墙的三个通道事实随区域落盘；非墙区域不写，
+        # 旧法术的事件形状逐字不变（旧墙事件缺键按 legacy 默认读）。
+        **zone_channel_fields(effect),
     }
     if area is not None:
         apply_area_fields(payload, area)

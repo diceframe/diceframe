@@ -88,7 +88,7 @@ ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical", "darkness"})
 AREA_ORDER = (
     *AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain", "level",
     "anchor", "self_driven_ft", "once_per_turn", "speed_halved",
-    "designates_unaffected",
+    "designates_unaffected", "blocks_movement", "blocks_sight", "blocks_light",
 )
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
@@ -955,7 +955,7 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # S0-SP zone_cells S5（spirit_guardians）：区域内的他人速度减半
     # （`speed_halved`），以及"施放时指定不受影响的生物"（`designates_unaffected`
     # 声明 + 意图的 `unaffected_ids`）。两者都是区域事实，不再是结算载荷。
-    "speed_halved", "designates_unaffected", "companions", "failed_arrival", "form_creature_type", "form_ends_on_temp_hp",  # S0-MV S3 teleport / S4 form
+    "speed_halved", "designates_unaffected", "companions", "failed_arrival", "form_creature_type", "form_ends_on_temp_hp", "blocks_movement", "blocks_sight", "blocks_light",  # S0-MV S3 teleport / S4 form / S0-GEO15 wall channels
     # S0-SUMMON S1：召唤声明。九键全由 `summon_declarations.validate_summon_declaration`
     # 读取；归一只收 `summon_kind` 成一个 `summon` 载荷。
     "summon_kind", "summon_form_pool", "summon_template", "summon_creature_types",

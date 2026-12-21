@@ -38,6 +38,7 @@ from .condition_rules import (
     validate_suppression_targets,
 )
 from .spatial import WALL_SIDES
+from .zone_walls import WALL_CHANNEL_FIELDS
 from .teleport import validate_teleport_declaration
 from .summon_declarations import validate_summon_declaration, validate_template_catalog
 from .spell_condition_refs import first_undeclared_spell_condition
@@ -686,6 +687,19 @@ class Dnd2024CombatCatalog:
             if str(wall_side) not in WALL_SIDES:
                 raise CombatCatalogError(
                     f"combat area wall_side is invalid: {spell_id}"
+                )
+        # S0-GEO15 / GEO6 W2：墙的三个通道事实（挡不挡路/视线/光）。只有墙有，
+        # 而且必须三个布尔都显式写：缺一个或多个都会在运行时退化成猜测；非墙
+        # 形状写了则是"声明了没人读"的又一次静默失效。
+        for key in WALL_CHANNEL_FIELDS:
+            if shape != "wall":
+                if key in effect:
+                    raise CombatCatalogError(
+                        f"combat area {key} only applies to a wall: {spell_id}"
+                    )
+            elif not isinstance(effect.get(key), bool):
+                raise CombatCatalogError(
+                    f"combat area wall needs a boolean {key}: {spell_id}"
                 )
         rules = effect.get("settlements")
         if not isinstance(rules, list) or not rules:

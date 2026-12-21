@@ -9,6 +9,7 @@ from src.rulesets.events import EventBatchError
 
 from . import spatial
 from .reducer_common import EventHandler, ReduceContext
+from .zone_walls import WALL_CHANNEL_FIELDS
 # ``position_delta`` 是几何读法（feet + away_from 与 positions 的关系），所以它
 # 住在 spatial；这里保留原名导出，旧的导入点不必改。
 from .spatial import position_delta
@@ -205,6 +206,12 @@ def _reduce_zone_created(
     # 含义是"没选定侧"，几何会就此停止外扩，伤害静默地少算一侧。
     if event.get("wall_side"):
         zones[zone_id]["wall_side"] = str(event["wall_side"])
+    # S0-GEO15 / GEO6 W2：墙的三个通道事实。只落事件真的带了的键；旧墙事件
+    # 没有这三个键，不补写，读取时按 legacy 默认（不挡路、挡视线/光）解释。
+    if zones[zone_id]["shape"] == "wall":
+        for key in WALL_CHANNEL_FIELDS:
+            if isinstance(event.get(key), bool):
+                zones[zone_id][key] = event[key]
 
 
 def _reduce_zone_removed(
