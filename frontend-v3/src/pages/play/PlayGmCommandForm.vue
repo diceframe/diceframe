@@ -45,10 +45,20 @@ function onEnter(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="flex gap-2">
-    <DfInput v-model="command" :placeholder="t('gmCommandPlaceholder')" :disabled="disabled || busy" @keydown.enter="onEnter" />
-    <DfButton size="md" variant="outline" :loading="busy" :disabled="disabled || busy || !command.trim()" @click="run">
-      {{ t('gmCommandRun') }}
-    </DfButton>
+  <div class="space-y-1.5">
+    <div class="flex gap-2">
+      <DfInput
+        v-model="command"
+        :placeholder="t('gmCommandPlaceholder')"
+        :aria-label="t('gmGroupHostCommand')"
+        :disabled="disabled || busy"
+        class="placeholder:text-[var(--text-secondary)]"
+        @keydown.enter="onEnter"
+      />
+      <DfButton size="md" variant="outline" :loading="busy" :disabled="disabled || busy || !command.trim()" @click="run">
+        {{ t('gmCommandRun') }}
+      </DfButton>
+    </div>
+    <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]">{{ t('gmCommandHint') }}</p>
   </div>
 </template>

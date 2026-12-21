@@ -2329,6 +2329,7 @@
   "gmAdjustSubtitle": "GMはHP・所持金・基本能力値を直接調整できます。保存後に派生値と戦闘状態が自動同期されます。",
   "gmAdjustTitle": "GM 権威調整",
   "gmCommandPlaceholder": "GM コマンド / セーブ救済操作",
+  "gmCommandHint": "/pause・/resume・/scene などのホストコマンドに対応。Enter で実行します。",
   "gmCommandRun": "Run",
   "gmConsole": "GM コンソール",
   "gmContinueAsFailure": "Continue as failure",

@@ -2329,6 +2329,7 @@
   "gmAdjustSubtitle": "Мастер может напрямую менять ОЗ, золото и характеристики; производные значения пересчитываются автоматически.",
   "gmAdjustTitle": "Авторитетная правка мастера",
   "gmCommandPlaceholder": "Команда ведущего / аварийное действие",
+  "gmCommandHint": "Поддерживаются команды ведущего вроде /pause, /resume, /scene и другие. Enter — выполнить.",
   "gmCommandRun": "Run",
   "gmConsole": "Консоль ведущего",
   "gmContinueAsFailure": "Continue as failure",

@@ -2329,6 +2329,7 @@
   "gmAdjustSubtitle": "管理员可直接调整生命值、金币与基础属性；保存后由规则引擎自动重算派生值并同步战场。",
   "gmAdjustTitle": "主持人权威调整",
   "gmCommandPlaceholder": "输入主持人指令（如 /pause、/resume、/scene ...）",
+  "gmCommandHint": "支持 /pause 暂停、/resume 继续、/scene <场景> 等主持人指令；按 Enter 执行。",
   "gmCommandRun": "执行指令",
   "gmConsole": "GM 控台",
   "gmContinueAsFailure": "按失败继续",
