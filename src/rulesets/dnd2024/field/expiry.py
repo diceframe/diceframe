@@ -18,6 +18,7 @@ from src.rulesets.events import stable_batch_id
 from ..combat.check_modes import condition_flags
 from ..combat.primitives import CombatIntentError
 from ..spells import duration as spell_duration
+from .facts import scene_fact_expiry_events
 from ..timeunits import duration_code_to_minutes, rounds_to_minutes_ceil
 
 #: Effect modes that leave a standing state behind.  Healing / instantaneous
@@ -174,6 +175,9 @@ def field_expiry_events(
     events.extend(engine._timed_condition_expiry_events(instance, combat))
     events.extend(engine._shape_exit_events(instance, combat, events))
     events.extend(field_concentration_expiry_events(engine, instance, combat))
+    events.extend(scene_fact_expiry_events(
+        ruleset_runtime.read_state(instance), engine._logical_minutes(instance),
+    ))
     return events
 
 

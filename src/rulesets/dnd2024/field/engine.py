@@ -64,6 +64,8 @@ from .expiry import (
     needs_deadline,
     stamp_field_expiry,
 )
+from .facts import reduce_scene_event, scene_intent_events, validate_scene_intent
+from .facts_schema import SCENE_INTENT_TYPES, SceneFactError
 from .revive import UNSUPPORTED_MESSAGE, is_fully_implemented, revive_definition, revive_events
 from .scope import (
     FIELD_ACTION_UNSUPPORTED,
@@ -264,6 +266,18 @@ class Dnd2024FieldMixin:
         return decision
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
+        if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
+            try:
+                validate_scene_intent(
+                    instance, intent,
+                    submitted_by=str(intent.get("submitted_by") or ""),
+                    gm_uid=str(getattr(instance, "gm_uid", "") or ""),
+                )
+            except SceneFactError as exc:
+                return {"ok": False, "code": exc.code, "error": str(exc)}
+            except CombatIntentError as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+            return {"ok": True}
         state = self.read_state(instance)
         if self._field_combat_active(state):
             return super().validate_intent(instance, intent)
@@ -283,6 +297,8 @@ class Dnd2024FieldMixin:
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        if isinstance(intent, dict) and str(intent.get("type") or "") in SCENE_INTENT_TYPES:
+            return self._resolve_field_intent(instance, intent, rng)
         state = self.read_state(instance)
         if self._field_combat_active(state):
             return super().resolve_intent(instance, intent, rng)
@@ -618,9 +634,14 @@ class Dnd2024FieldMixin:
             "context": "field",
         }]
         normalized = _field_normalized_intent(intent, actor_id)
-        time_cost_seconds = SECONDS_PER_ROUND
+        time_cost_seconds: int | None = SECONDS_PER_ROUND
         clock_offset_minutes = 0
-        if intent_type == "cast_spell":
+        if intent_type in SCENE_INTENT_TYPES:
+            events.extend(scene_intent_events(
+                instance, normalized, clock_minutes=self._logical_minutes(instance),
+            ))
+            time_cost_seconds = None
+        elif intent_type == "cast_spell":
             spell_ref = str(normalized.get("spell_ref") or "")
             spell = self.spells.get(spell_ref) or {}
             ritual = bool(normalized.get("ritual"))
@@ -673,7 +694,9 @@ class Dnd2024FieldMixin:
             "ok": True,
             "event_batch": batch,
             "pending_decision": None,
-            "time_cost_seconds": int(time_cost_seconds),
+            "time_cost_seconds": (
+                None if time_cost_seconds is None else int(time_cost_seconds)
+            ),
         }
 
     def _field_narrative_events(
@@ -768,6 +791,8 @@ class Dnd2024FieldMixin:
 
     def _reduce_event(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
         event_type = str(event.get("type") or "")
+        if event_type.startswith("dnd2024.scene.") and reduce_scene_event(snapshot, event):
+            return
         if event_type == "dnd2024.spell.narrative":
             return
         if (
