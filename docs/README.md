@@ -53,8 +53,10 @@ QQ 交流群：1060613588
 .
 ├── web_server.py          # WebUI 服务入口
 ├── scripts/               # 维护检查和开发调试脚本
-├── frontend-v2/           # Vue 3 + TypeScript 前端源码
-├── static-v2/             # 前端构建输出入口
+├── frontend-v3/           # Vue 3 + TypeScript 默认前端源码（V3）
+├── static-v3/             # 默认前端构建输出目录（/）
+├── frontend-v2/           # 旧版前端冻结源码（/legacy/ 临时兼容）
+├── static-v2/             # 旧版前端构建输出目录（/legacy/）
 ├── src/
 │   ├── engine/            # 游戏状态、骰子、战斗、剧情追踪
 │   ├── commands/          # 回合处理、标签解析、状态应用

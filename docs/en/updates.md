@@ -2,7 +2,7 @@
 
 [中文](../zh/updates.md) | English
 
-This page explains how to update DiceFrame itself. Plugins are updated separately through the Market under **Manage → Extension Hub → Market**.
+This page explains how to update DiceFrame itself. Plugins are updated separately through the Market under **System → Plugins → Market**, and frontend-only UI bundles can be checked or rolled back under **System → Settings → About & Maintenance → Frontend UI Bundle (Hot Update)**.
 
 ## Upgrading existing data
 
@@ -31,6 +31,8 @@ Main/fallback models, embedding, images and OpenAI-compatible/GPT-SoVITS speech 
 | Managed Docker / NAS | Download, apply, and automatically roll back from Settings |
 | Legacy Docker image or base-runtime update | Pull the latest image and recreate the container |
 
+> **Frontend UI Bundle (Hot Update) & legacy V2 fallback**: In addition to full application updates, signed frontend UI bundles can download and apply silently without restarting the backend under **System → Settings → About & Maintenance → Frontend UI Bundle (Hot Update)**, with one-click rollback to the bundled UI. That section also offers the temporary fallback link to the frozen legacy V2 interface (`/legacy/`).
+
 Updating the application does not delete saves or settings. Backing up the complete `data/` folder before an upgrade is still recommended.
 
 ## Direct Docker upgrades and retained data
@@ -57,23 +59,23 @@ Migration 47→48 adds a reader fence for affection rollback snapshots. Older sa
 
 ## Windows Portable
 
-Open **Manage → Settings → About**, then use the Version Update section to download and apply the update. DiceFrame restarts automatically and refreshes the page when the update finishes.
+Open **System → Settings → About & Maintenance**, then use the Version Update section to download and apply the update. DiceFrame restarts automatically and refreshes the page when the update finishes.
 
 You can also upgrade manually, for example on a slow network: close DiceFrame, extract the new portable archive, copy the contents of its top-level folder (`app/`, `python/`, `DiceFrame.exe`) over the existing installation, then run `DiceFrame.exe`. When the launcher finds a newer version unpacked over the installation root, it treats it as an update: it moves it into `versions/`, starts it with the same health check and probation period as an in-app update, and returns to the version you were running if that fails. `data/` stays where it is and does not need to be copied. Copying over the installation also replaces `DiceFrame.exe` with the new launcher, so existing installations can upgrade this way too.
 
 If the new version cannot start correctly, the launcher attempts to return to the previous program. That cannot undo migrated data; use the matching backup at a data-format boundary as described above. Downloaded packages and older unused versions are removed after a successful update.
 
-When a previous payload is available, **Manage → Settings → General → System maintenance** shows **Restore previous version**. Version checks, download, installation, and the update channel remain under **About**. After confirmation, the launcher stops the current server, starts the previous payload with the same health check and probation period, and swaps the current/previous pointers. Both payloads remain available so the switch can be reversed. The action only switches application files and does not delete `data/`; backing up data is still recommended.
+When a previous payload is available, **System → Settings → About & Maintenance** shows **Restore previous version** alongside version checks, downloads, update channel, and maintenance controls. After confirmation, the launcher stops the current server, starts the previous payload with the same health check and probation period, and swaps the current/previous pointers. Both payloads remain available so the switch can be reversed. The action only switches application files and does not delete `data/`; backing up data is still recommended.
 
 Portable installations keep at most two application payloads. The root-level `app/` and `python/` directories from the original archive count as the first payload and remain as the rollback copy after the first update. After the second and later successful updates, only the current and previous payloads under `versions/` are kept, and the legacy root-level `app/` and `python/` directories are removed. `data/`, `logs/`, and the root launcher are not version payloads and are never removed by this cleanup. User-installed plugin source code lives under `data/plugin-packages/` and is preserved with `data/` across versions; `app/plugins/` holds only built-in and example plugins and is cleared with old version payloads. If the current payload is unavailable, the launcher uses the version pointer to try the previous payload.
 
-DiceFrame keeps console output while also writing persistent runtime logs. Windows portable installations use the root-level `logs/` directory, managed Docker uses persistent `data/logs/`, and source runs default to the project-root `logs/` directory. Logs rotate daily and retain the latest 30 days. They can also be removed from **Manage → Settings → General → Runtime logs**. Runtime logs are independent from game history, chat history, and saves.
+DiceFrame keeps console output while also writing persistent runtime logs. Windows portable installations use the root-level `logs/` directory, managed Docker uses persistent `data/logs/`, and source runs default to the project-root `logs/` directory. Logs rotate daily and retain the latest 30 days. They can also be exported or cleared from **System → Settings → About & Maintenance → Runtime logs**. Runtime logs are independent from game history, chat history, and saves.
 
-If Settings shows a new version but no Apply button, manually download the latest portable package from GitHub Releases once. Later updates can then be applied from Settings.
+If Settings shows a new version but no Apply button, manually download the latest portable package from GitHub Releases once. Later updates can then be applied from **System → Settings → About & Maintenance**.
 
 ## Source Release
 
-A source package downloaded and extracted from GitHub Releases can be updated from Settings. Restart DiceFrame manually when prompted.
+A source package downloaded and extracted from GitHub Releases can be updated from **System → Settings → About & Maintenance**. Restart DiceFrame manually when prompted.
 
 DiceFrame backs up the previous application files and attempts to restore them if the update fails. Only the latest backup is kept after a successful update, and saves and settings are not overwritten.
 
@@ -81,9 +83,9 @@ If you use a Git checkout, continue updating it with `git pull`.
 
 ## Docker and NAS
 
-Docker users must manually pull one baseline image that supports managed updates. Its stable launcher manages the current and previous application payloads under `data/_updater/docker-versions/`. After that migration, ordinary DiceFrame application releases can be downloaded and applied from the Version Update section under **Manage → Settings → About**. The container ID stays unchanged, and a candidate is committed only after its health check and probation period succeed; otherwise the launcher returns to the previous version.
+Docker users must manually pull one baseline image that supports managed updates. Its stable launcher manages the current and previous application payloads under `data/_updater/docker-versions/`. After that migration, ordinary DiceFrame application releases can be downloaded and applied from the Version Update section under **System → Settings → About & Maintenance**. The container ID stays unchanged, and a candidate is committed only after its health check and probation period succeed; otherwise the launcher returns to the previous version.
 
-Managed Docker also exposes **Restore previous version** under **Manage → Settings → General → System maintenance**. The stable launcher performs the health check and probation period, then swaps the `current.json` pointers while keeping both application payloads. This is available only for payloads that pass the existing `data_rollback_safe: true` contract.
+Managed Docker also exposes **Restore previous version** under **System → Settings → About & Maintenance**. The stable launcher performs the health check and probation period, then swaps the `current.json` pointers while keeping both application payloads. This is available only for payloads that pass the existing `data_rollback_safe: true` contract.
 
 Docker Update manifests still require `data_rollback_safe: true` and a matching runtime API/Python ABI. Packages using `data_mode: versioned-copy-v1` preserve the previous program’s dataset instead of requiring it to read the candidate’s new format. The bootstrap and declared data schemas are validated. Legacy compatible packages retain their existing contract. Shared host settings/security must remain backward compatible; a change to that shared contract needs a separate transition.
 

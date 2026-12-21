@@ -14,7 +14,7 @@ This boundary lets D&D, CoC, cyberpunk, wuxia, and custom content packs share on
 | CoC 7e-inspired Investigation | d100 at or below the skill/attribute threshold | 1 is a critical success; fumbles follow the CoC 7e threshold; regular, hard, and extreme success levels are supported | Bonus dice keep the lower final candidate and penalty dice keep the higher one; `00 + 0` is correctly treated as 100 |
 | Freeform narrative | No automatic check | None | None |
 
-The 5E 2024 SRD advanced ruleset provides the character center, authoritative combat, spell slots and class resources. D&D 5e-inspired Lite and CoC remain lightweight, natural-language-friendly assisted rules, not complete reproductions of commercial rulebooks. Individual rules and house rules may add further constraints for attacks, spells, and class abilities.
+The 5E 2024 SRD advanced ruleset provides the unified professional character builder, Full Character Dossier, default 2D Grid authoritative combat (with line-of-sight Fog of War), Surprise initiative, spell slots, attunement requirements, and class resources. D&D 5e-inspired Lite and CoC remain lightweight, natural-language-friendly assisted rules, not complete reproductions of commercial rulebooks. Individual rules and house rules may add further constraints for attacks, spells, and class abilities.
 
 ## When to roll
 
@@ -90,7 +90,7 @@ Combat is a traditional fixed turn order by default. If a rule needs **action sp
 
 ## Check policy, Push and spell availability
 
-Check mode is a game policy constrained by the active rule runtime. Requested checks and GM grants use the authoritative check flow. CoC Push is linked to an eligible failed result and any required GM consent; it does not replace the original result or grant arbitrary rerolls.
+Check mode is a game policy constrained by the active rule runtime. Requested checks and GM grants use the authoritative check flow. For rulesets such as D&D 2024, the Play page Host Workbench manual-roll panel supports selecting abilities/skills, explicit advantage and disadvantage sources, and passive checks, while encounter prep supports configuring Surprise initiative and default 2D grid combat. World-scoped state updates (scene changes, quest updates, NPC upserts, and memory notes) are also proposed via stage-1 structured tool calling (`state_mutations`) and server-validated before commit, leaving legacy trailing prose tags as a fallback for models without tool calling. CoC Push is linked to an eligible failed result and any required GM consent; it does not replace the original result or grant arbitrary rerolls.
 
 D&D 2024 spells appear only when prepared/granted and usable in the current combat state. Divine Smite follows a qualifying melee hit and consumes the declared bonus action and slot/free use. A level 2+ Paladin gains Paladin's Smite, including a Long Rest free use. These are 2024 semantics, not an automatic conversion of 2014 mechanics. See [content and play](content-and-play.md) for the player workflow.
 

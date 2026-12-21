@@ -47,7 +47,7 @@ Normal source development therefore still needs only:
 ```powershell
 python web_server.py
 
-cd frontend-v2
+cd frontend-v3
 npm run dev
 ```
 
@@ -56,17 +56,16 @@ Developing local Web UI, LAN play, bots, rules, or content packs does not requir
 The code boundary is intentionally narrow:
 
 - Backend Hub routes only obtain rendezvous configuration and create temporary rooms.
-- Frontend protocol, session, and game bridge code is grouped under `frontend-v2/src/peer/`.
-- `frontend-v2/src/api/client.ts` contains one nullable request interception point; without an active peer client it immediately falls back to the normal network request.
+- Frontend protocol, session, and game bridge code is grouped under `frontend-v3/src/peer/` (UI entry `PeerConnectPage.vue`).
+- `frontend-v3/src/api/client.ts` contains one nullable request interception point; without an active peer client it immediately falls back to the normal network request.
 - The host bridge calls the existing local game API instead of duplicating the dice or rules engine.
 
 ## Developer regression tests
 
 ```powershell
-cd frontend-v2
-npm run test
-npm run typecheck
+cd frontend-v3
+npm run check
 npm run build
 ```
 
-Direct-connect protocol, invitations, game-operation whitelists, identity recovery, and inactive-peer HTTP fallback have focused tests. Run `npm run test:e2e` as well when changing connection UI or real browser collaboration.
+Direct-connect protocol, invitations, game-operation whitelists, identity recovery, and inactive-peer HTTP fallback have focused tests.

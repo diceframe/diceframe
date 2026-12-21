@@ -6,13 +6,13 @@ Choose an installation below, then follow [First game](content-and-play.md#first
 
 ## Windows Portable
 
-Download the latest `DiceFrame-vX.Y.Z-windows-portable.zip` from [Releases](https://github.com/diceframe/diceframe/releases/latest), extract it, and run `DiceFrame.exe`. Open **Manage → Settings → Model API**, then add an AI provider with its name, API format, Base URL, API key, and model catalog. Use **Manage → Settings → Model Routing** to assign the main model, fallbacks, embedding, TTS, ASR, and image-generation roles.
+Download the latest `DiceFrame-vX.Y.Z-windows-portable.zip` from [Releases](https://github.com/diceframe/diceframe/releases/latest), extract it, and run `DiceFrame.exe`. Open **System → Settings → Model API**, pick a built-in preset or add an AI provider with its name, API format, Base URL, API key, and model catalog, then open **System → Settings → Model Routing** to assign the main model, check planner, fallbacks, embedding, TTS, ASR, and image-generation roles.
 
-Windows x64 installer and portable releases, and official linux/amd64 Docker releases, include CPU inference for local embeddings. In the embedding card in **Model Routing**, select **DiceFrame local model** and click **Download and enable**. DiceFrame tests inference before switching to the model.
+Windows x64 installer and portable releases, and official linux/amd64 Docker releases, include CPU inference for local embeddings. In the embedding card under **System → Settings → Model Routing**, select **DiceFrame local model** and click **Download and enable** (a **Custom model mirror / download URL** field is available when the default host is unreachable; every file is still verified against official SHA-256 hashes). DiceFrame tests inference before switching to the model.
 
-Local Kokoro speech weights (about 180 MB) and the sherpa-onnx runtime are not bundled in installers or images. Under **Manage → Settings → Model Routing**, switch the TTS role to Local Offline Multi-Voice (Kokoro · On-Demand) and download the model first. If Runtime needed appears afterwards, select Install offline runtime. The button works in Windows installer, portable, and managed Docker builds, where the runtime is installed into the container runtime; source installs can instead run `pip install sherpa-onnx` in the matching Python environment as shown in the card. See [Optional voice features](https://github.com/diceframe/diceframe-content/blob/main/docs/en/voice.md) for the full steps. If the model cannot be downloaded directly, zip the official files (`model.int8.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us-en.txt`, `lexicon-zh.txt`, and the whole `espeak-ng-data/` directory) and select **Install from local ZIP** on the local voice card. Files may sit at the archive root or under a single folder; the server verifies the pinned SHA-256 for every file before replacing the existing model atomically.
+Local Kokoro speech weights (about 180 MB) and the sherpa-onnx runtime are not bundled in installers or images. Under **System → Settings → Model Routing** (or **System → Settings → Voice & Narration**), switch the TTS role to Local Offline Multi-Voice (Kokoro · On-Demand) and download the model first (custom mirror / GitHub Release base URLs are supported). If Runtime needed appears afterwards, select Install offline runtime. The button works in Windows installer, portable, and managed Docker builds, where the runtime is installed into the container runtime; source installs can instead run `pip install sherpa-onnx` in the matching Python environment as shown in the card. See [Optional voice features](https://github.com/diceframe/diceframe-content/blob/main/docs/en/voice.md) for the full steps. If the model cannot be downloaded directly, zip the official files (`model.int8.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us-en.txt`, `lexicon-zh.txt`, and the whole `espeak-ng-data/` directory) and select **Install from local ZIP** on the local voice card. Files may sit at the archive root or under a single folder; the server verifies the pinned SHA-256 for every file before replacing the existing model atomically.
 
-Windows portable builds can check for and apply updates from the Version Update section under **Manage → Settings → About**.
+Windows portable builds can check for and apply updates (as well as frontend UI bundle hot updates) from **System → Settings → About & Maintenance**.
 
 You can also download the installer, `DiceFrame-vX.Y.Z-windows-setup.exe`. It installs for the current user into `%LOCALAPPDATA%\Programs\DiceFrame` without administrator rights, creates Start menu and desktop shortcuts, and can be removed from **Settings → Apps** (saves and settings are kept by default). On a fresh install it looks for an existing portable copy on the desktop and in Downloads and Documents, and can copy that copy's `data` folder; the portable copy is left untouched. The installed and portable versions are the same program and update the same way; running a newer setup over the installation upgrades it too. The installer is not code-signed, so Windows may show "Windows protected your PC" the first time; choose **More info → Run anyway**.
 
@@ -32,12 +32,12 @@ Clone the repository first, or extract a source release:
 git clone https://github.com/diceframe/diceframe.git
 ```
 
-From source:
+From source (builds the default V3 frontend into `static-v3/`):
 
 ```bash
 cd diceframe
 
-cd frontend-v2
+cd frontend-v3
 npm ci
 npm run build
 cd ..
@@ -50,19 +50,22 @@ Use a virtualenv for these dependencies: `py -3 -m venv .venv` then `.venv\Scrip
 
 For local embeddings in a source install, run `python -m pip install --only-binary=:all: -r requirements-embedding.txt` in the server's virtual environment. `web_ui.bat` can install these components in a supported virtual environment. The source launcher currently checks CPython 3.11–3.14 on Windows x64, Linux x64/ARM64 with glibc 2.28+, and macOS 14+ ARM64.
 
-Open:
+Once ready, `web_server.py` prints a prominent ready-URL banner at the bottom of the terminal and automatically opens your default browser on standalone desktops (pass `--no-browser` or set `TRPG_NO_BROWSER=1` to disable; Docker, SSH, CI, and headless Linux skip auto-open). The default address is:
 
 ```text
 http://localhost:18000
 ```
 
-On first launch, add the endpoint and model catalog under **Manage → Settings → Model API → AI Providers**, then assign the main model, fallbacks, and optional AI roles under **Model Routing**.
+- **First-run password setup on localhost**: When opening a fresh instance via `http://localhost:18000` (or `127.0.0.1` without proxy forwarding headers) and no `TRPG_ACCESS_TOKEN` is set, the login screen guides you to set your own access password immediately instead of looking up a random token. Remote first access still uses `data/access_token.txt` or `TRPG_ACCESS_TOKEN`.
+- **TUN / Fake-IP proxy compatibility**: Public HTTPS domains resolved to `198.18.0.0/15` (RFC 2544 Fake-IP under Clash/Mihomo TUN mode) are handled safely during remote update and mirror checks.
 
-On Windows, `web_ui.bat` can start the Web UI. It checks Python runtime dependencies and, if `static-v2/` is missing, runs `npm ci` and `npm run build` inside `frontend-v2/` before starting `web_server.py`.
+On first launch, add the endpoint and model catalog under **System → Settings → Model API → AI Providers**, then assign the main model, check planner, fallbacks, and optional AI roles under **Model Routing**.
+
+On Windows, `web_ui.bat` can start the Web UI. It checks Python runtime dependencies and automatically builds missing frontend assets before starting `web_server.py`.
 
 ## Offline TTS runtime (optional)
 
-Local Kokoro speech (`local-kokoro`) needs the optional sherpa-onnx runtime in addition to the model weights. Use **Install offline runtime** on the local voice card in **Model Routing → Speech**: a pinned version is installed into `data/runtime/tts/` (`/app/data/runtime/tts` in Docker, inside the data volume, kept across updates), probed, and then switched in atomically. A failed attempt leaves the previous runtime untouched.
+Local Kokoro speech (`local-kokoro`) needs the optional sherpa-onnx runtime in addition to the model weights. Use **Install offline runtime** on the local voice card in **System → Settings → Model Routing** (or **Voice & Narration**): a pinned version is installed into `data/runtime/tts/` (`/app/data/runtime/tts` in Docker, inside the data volume, kept across updates), probed, and then switched in atomically. A failed attempt leaves the previous runtime untouched.
 
 - Only that dedicated directory is written; system Python, the bundled Python's `site-packages`, and existing dependencies are never modified.
 - PyPI must be reachable and the running Python needs a usable `pip`. The Windows portable package ships an embedded Python without `pip`, so the button explains the limitation; use Edge TTS, or a source/virtualenv deployment with `pip install sherpa-onnx==1.13.8`.

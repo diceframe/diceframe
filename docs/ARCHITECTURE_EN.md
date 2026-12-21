@@ -108,13 +108,16 @@ All of these can appear to work in the short term, but they create a second auth
 | Adventure Bundle | `src/adventures/` | ruleset adventure binding | Adventure package |
 | Plugins | `src/plugin_host/host.py` | descriptors / capabilities | PluginHost |
 | Bot | `src/bots/bridge_core/` | DiceFrame HTTP API | Server API |
-| Web login / Access | `src/webui/access_control.py` | middleware / session | Web Access |
+| Web login / Access / First-run setup | `src/webui/access_control.py` / `src/webui/first_run_setup.py` | middleware / session / loopback setup | Web Access |
 | Mobile QR sign-in | `src/webui/pairing.py` | routes / device token | Access Control |
-| WebUI startup | `web_server.py` | composition / application / bootstrap | Composition Root |
+| WebUI startup / ready banner / browser launch | `web_server.py` / `src/webui/startup_presentation.py` | composition / application / bootstrap | Composition Root |
+| Frontend UI Bundle hot update | `src/webui/ui_bundles.py` | `static-v3/` / `data/ui-bundles/` | UI Bundle service |
 | Runtime config reload | `src/webui/config_controller.py` | RuntimeConfig / composition | ConfigStore |
-| Frontend room creation | `frontend-v2/src/features/create/CreateView.vue` | API / server validation | Server |
-| Frontend main play view | `frontend-v2/src/features/play/PlayView.vue` | play components / ruleset UI | Projection only |
-| D&D combat frontend | `frontend-v2/src/features/rulesets/dnd2024/combat/` | gameplay projection | Server projection |
+| Stage-1 structured state mutation legality | `src/engine/state_mutation_legality.py` | `RoundProcessor` / `NPC_ADMISSION` / `PlotTracker` | Server + WorldState |
+| D&D 2024 advantage/passive checks & surprise | `src/rulesets/dnd2024/checks.py` / `surprise.py` | `runtime.py` / `combat/` | D&D Runtime |
+| Frontend room creation (V3 default) | `frontend-v3/src/pages/create/CreatePage.vue` | API / server validation | Server |
+| Frontend main play view (V3 default) | `frontend-v3/src/pages/play/PlayPage.vue` | play / dossier / workbench / tactical-scene | Projection only |
+| D&D builder & combat frontend (V3 default) | `frontend-v3/src/features/rulesets/` | gameplay projection / builder API | Server projection |
 | Image generation | `src/imagegen/` | generated image service / assets | Image service |
 | TTS / ASR | `src/tts/` / `src/asr/` | webui services | Media service |
 | Updater | updater service | launcher / docker launcher | Deployment boundary |
@@ -640,33 +643,28 @@ The architecture intent is: **routes own HTTP shape, services own use cases, Web
 
 ## 3.3 Frontend Structure
 
-The current frontend lives under `frontend-v2/` and follows a feature-oriented Vue/TypeScript structure:
+The default frontend lives under `frontend-v3/` (built to `static-v3/`, served at `/`, and supporting signed frontend hot-update bundles via `src/webui/ui_bundles.py` and [ADR-0018](adr/0018-frontend-bundle-hot-update.md)). The legacy `frontend-v2/` codebase (`static-v2/`) is retained as a frozen compatibility snapshot at `/legacy/` and receives no new features.
+
+`frontend-v3/` uses Vue 3 + TypeScript + Tailwind CSS + `reka-ui` primitives with independent five-locale catalogs (no `@v2-i18n` coupling):
 
 ```text
-frontend-v2/src/
-├─ api/                 backend API client
-├─ components/          shared UI
-├─ composables/         reusable state / behavior
-├─ features/
-│  ├─ admin/
-│  ├─ auth/
-│  ├─ create/
-│  ├─ legal/
-│  ├─ lorebook/
-│  ├─ overview/
-│  ├─ peer/
-│  ├─ play/
-│  ├─ player/
-│  ├─ plugins/
-│  ├─ rulesets/
-│  └─ worlds/
-├─ i18n/
-├─ navigation/
-├─ peer/
-├─ router/
+frontend-v3/src/
+├─ api/                 backend API client & shared types (with nullable P2P hook)
+├─ components/          reka-ui based primitives (DfModal/DfSwitch/DfPopover/DfTabs, etc.)
+├─ composables/         lifecycle-safe side effects & cross-page reactive logic
+├─ features/            cross-page domain modules (create / rulesets / tactical-scene / creator / df-agent, etc.)
+├─ i18n/locales/        independent five-locale JSON catalogs (zh-CN / en / ja / de / ru)
+├─ layout/              AppShell (3-group left sidebar + top bar tools)
+├─ pages/               route pages (overview / create / play / join / characters / lorebook / library / modules / rules / creator / memory / logs / plugins / settings / town / peer)
+├─ peer/                experimental WebRTC player direct-connect protocol & host bridge
+├─ stores/              Pinia stores
+├─ styles/              design tokens & base styles
+├─ router/              navigation guards & unsaved-changes protection
 ├─ App.vue
 └─ main.ts
 ```
+
+See [frontend-v3/README.md](../frontend-v3/README.md) and [FRONTEND_V3_COLLABORATION_SPEC.md](FRONTEND_V3_COLLABORATION_SPEC.md).
 
 Frontend rules:
 
@@ -675,6 +673,8 @@ Frontend rules:
 - Use backend `ruleset capabilities / available_intents` for professional-rules capabilities;
 - Do not treat whether a button is visible as authorization;
 - UI capability gating is an experience layer only; the server must validate again.
+
+> **Frozen legacy note (`frontend-v2/` at `/legacy/`)**: The `frontend-v2/` internal paths noted immediately below (`useRulesetGameplay.ts`, `useGame.ts`, `FriendJoinPanel.vue`, `styles/index.css`) document the frozen `/legacy/` snapshot; all new UI work and fixes land in `frontend-v3/` and must pass `cd frontend-v3 && npm run check`.
 
 Ruleset gameplay projections are owned by `features/play/useRulesetGameplay.ts`, sharing one available-actions response for declarative panels and the action catalogue. Fetching requires only the backend's `authoritative_intents` capability, not `deterministic_combat` or sequential/composite actions; combat tools retain their separate capability gate. A game, viewer, GM-role or runtime switch immediately clears the projection and invalidates old requests. Rounds, ruleset-state signals and visible-page polling refresh it.
 

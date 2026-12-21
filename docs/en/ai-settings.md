@@ -2,34 +2,20 @@
 
 English | [简体中文](../zh/ai-settings.md)
 
-The sidebar is ordered **Models and AI, Connection and integrations,
-Security and privacy, General**. The General page combines interface language,
-speech playback and recognition, DF Agent and system maintenance in one view.
-Voice, Agent and maintenance no longer have separate sidebar pages. Appearance
-and About remain available under the General group, alongside the separate Game page. Previous `section=voice`,
-`section=agent` and `section=system` links open General at the relevant area;
-search results also locate settings within the combined page.
-The interface language is shared with the header and saved on this browser.
-Models and AI contains providers and model routing.
-Search sits at the top of the sidebar on desktop and phone, with a short “Search” placeholder. It uses
-setting names and synonyms, opens the relevant details and preserves
-unsaved fields when switching sections. It never indexes credentials or prompt text.
+The default V3 settings sidebar is organized into **Models & AI, General, Network & Security, and System** across **10 flat sections**.
+Search sits at the top of the sidebar on desktop and phone, locating matching cards by name or synonym without indexing credentials or prompt text. Editing any section displays a floating save/discard bar, and leaving a dirty section or route prompts for confirmation so edits are never silently lost.
+Legacy deep links (such as `?section=voice`, `?section=agent`, `?section=system`, and `?section=honors`) remain mapped to their V3 sections.
 
-Open **Manage → Settings**, then choose a page in the sidebar:
+Open **System → Settings**, then choose a section in the sidebar:
 
-| Group | Pages and common tasks |
+| Group | Sections and common tasks |
 | --- | --- |
-| Models and AI | **Model API**: save providers and credentials. **Model Routing**: assign providers/models to capabilities; expand Advanced generation settings for sampling and context. |
-| Connection and integrations | Network Proxy, Share Address and Bot API; Backend Connection is available in the standalone frontend. |
-| Security and privacy | Access Password; **Security** includes DiceFrame Hub and privacy. |
-| General | **General**: interface language, speech, DF Agent and maintenance. **Game**: defaults for new games. **Appearance**: theme and backgrounds. **Honors Hall**: community badges. **About**: version updates, project links and restart controls. |
+| Models & AI | **Model API** (`api`): save providers and credentials (with built-in presets for DeepSeek, OpenAI, Anthropic, SiliconFlow, Zhipu AI, and Ollama). **Model Routing** (`models`): assign providers/models to capabilities, manage local embedding/Kokoro downloads with optional custom mirrors, and expand Advanced generation settings for sampling, context, and reasoning effort. |
+| General | **Gameplay & Assistant** (`game`): defaults for new games and DF Agent budgets. **Voice & Narration** (`general`): TTS voices, voice profiles, offline Kokoro, and ASR recording tests. **Appearance & Language** (`appearance`): UI language, light/dark mode, built-in skins, plugin themes, and main/login custom backgrounds. |
+| Network & Security | **Network & Mirrors** (`network`): proxy and GitHub/plugin mirror latency checks. **Online & Integrations** (`sharing`): share URL, standalone frontend CORS allowlist, Bot API, and tunnel status. **Security & Privacy** (`security`): access password, HTTPS/TLS, device QR pairing, DiceFrame Hub & privacy, and login history. |
+| System | **Honors** (`honors`): community badges. **About & Maintenance** (`about`): version updates, rollback, restart, test timeout, runtime log export/cleanup, **Frontend UI Bundle (Hot Update)**, and the temporary fallback link to the frozen legacy V2 interface (`/legacy/`). |
 
-General, Game, Appearance, Honors Hall and About are sibling pages, not nested pages.
-Only the active settings pane occupies the content area. Navigation scrolls
-independently on desktop, bounded by the viewport rather than editor length.
-Navigation and the editor have separate surfaces with space between them; on
-phones the section list can fold beneath search. Manage's log menu follows
-the same vertical layout, with processing logs and export reachable in short windows.
+The interface language stays synchronized with the top-bar language switcher and is stored in the current browser. Sidebar navigation and the active editor scroll independently on desktop and fold cleanly on phones. **System → Dialogue Archive** provides dedicated views for game, dialogue, and processing logs.
 
 ## OpenAI GPT-6.2
 
@@ -119,7 +105,7 @@ levels are collapsed or rejected by the provider).
 
 ## DF Agent budget
 
-**The DF Agent area on the General page** contains visibility, launcher-position recovery and its independent
+**System → Settings → Gameplay & Assistant** contains DF Agent visibility, launcher-position recovery and its independent
 per-request output budget (`assistant_agent_max_tokens`, default 8192). This is
 not a total task spending limit. Generation tools retain their own output budgets.
 Provider context and account limits still apply. Reasoning models share this one

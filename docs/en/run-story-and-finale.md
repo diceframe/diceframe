@@ -2,7 +2,7 @@
 
 ## A plan for a free game
 
-Open **Play → GM workspace → Scene → Story plan**. Write a theme, party goal,
+Open **Play → Host Workbench → Deep Workbench → Scene → Story plan**. Write a theme, party goal,
 scenes, exit conditions, successors and alternative clues, or consent to token
 usage and request an AI original draft. Generation is cancellable; consumed
 usage cannot be undone. Review and explicitly adopt the draft. Historical games

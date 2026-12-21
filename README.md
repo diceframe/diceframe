@@ -27,7 +27,7 @@ DiceFrame is a self-hostable **AI tabletop RPG engine** supporting **D&D / CoC /
 <summary>Windows portable</summary>
 
 Download the installer `DiceFrame-vX.Y.Z-windows-setup.exe` (no administrator rights needed) or the portable `DiceFrame-vX.Y.Z-windows-portable.zip` (extract it and run `DiceFrame.exe`) from [Releases](https://github.com/diceframe/diceframe/releases/latest).
-Add a provider under **Manage → Settings → Model API**, then assign the main model under **Model Routing**. [Installation details](docs/en/install.md#windows-portable) · [First game](docs/en/content-and-play.md#first-game)
+Add a provider under **System → Settings → Model API**, then assign the main model under **Model Routing**. [Installation details](docs/en/install.md#windows-portable) · [First game](docs/en/content-and-play.md#first-game)
 
 </details>
 <details>
@@ -52,7 +52,7 @@ Requires Python 3.10+, Node.js 20.19+ or 22.12+, and an OpenAI-compatible Chat C
 
 ```bash
 git clone https://github.com/diceframe/diceframe.git
-cd diceframe/frontend-v2
+cd diceframe/frontend-v3
 npm ci && npm run build
 cd ..
 pip install -r requirements.txt

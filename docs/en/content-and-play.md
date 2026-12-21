@@ -12,10 +12,10 @@ It brings the Web UI, character sheets, lorebooks, dice checks, state changes, c
 
 ### What It Does
 
-- A Web UI organized around Overview, Play, Characters, Content, and Manage. Content contains World lore, Content library, Workshop, Content packages, and Rules; Manage contains Memory, Logs, Extension Hub, and Settings. The world gallery, adventure workbench and script import open from the content library.
+- A default V3 Web UI with a collapsible 3-group left sidebar (**Play**: Overview, Play; **Content**: Character Management, Lorebook, Library, Content Packs, Rules & Gameplay, Creator Studio; **System**: Memory Vault, Dialogue Archive, Plugins, Settings) plus a top bar for `Ctrl/Cmd+K` command palette, quick table switching, World Chronicles, announcements, QR pairing, language switcher, and appearance drawer. The world gallery, adventure workbench and script import open from the Library; the frozen legacy V2 interface remains temporarily accessible at `/legacy/`.
 - English and Simplified Chinese core UI and documentation; Japanese, German and Russian community translations with English fallback.
-- Solo and multiplayer play, with invite links, waiting states, away players, GM force-advance, SSE updates, and experimental WebRTC player direct connect through one-time link codes.
-- Layered resolution for D&D 5e-inspired Lite, the 5E 2024 SRD advanced ruleset (character center and authoritative combat), custom d20, CoC 7e-inspired d100, and no-dice narrative rules, including rule-declared advantage/disadvantage, CoC bonus/penalty dice, HP, gold, items, XP, death, revival, and scene changes.
+- Solo and multiplayer play, with invite links, one-click browser rejoin, Table Talk bubbles, waiting states, away players, GM force-advance, SSE updates, and experimental WebRTC player direct connect through one-time link codes.
+- Layered resolution for D&D 5e-inspired Lite, the 5E 2024 SRD advanced ruleset (unified professional builder, Full Character Dossier, and default 2D Grid Combat with Fog of War), custom d20, CoC 7e-inspired d100, and no-dice narrative rules, including advantage/disadvantage sources, passive checks, surprise initiative, CoC bonus/penalty dice, stage-1 structured tool-call state mutations, and HP, gold, items, XP, death, revival, and scene changes.
 - A compact content library for worlds, lorebooks and adventures; per-game book selection, source tracking and owner-private recovery history.
 - Adventure creation and local script/PDF/Foundry/Fantasy Grounds imports with validation; optional AI organization with progress, cancellation and token consent.
 - Reusable character cards, game-specific characters, the character center (profile, build, rest and spells), AI-hosted seats, the local card vault and player passports, check policies and linked CoC Push; D&D 2024 spells and triggered Divine Smite within the declared automation boundary.
@@ -28,14 +28,13 @@ It brings the Web UI, character sheets, lorebooks, dice checks, state changes, c
 
 ## First Game
 
-1. Open the Web UI.
-2. Add an AI provider and assign the main model in **Manage → Settings**.
-3. Open **Overview → Create Adventure**. The create page has four steps: play mode and world, game settings, party and seats, then confirmation.
-4. Choose Free adventure or Adventure module, then a template, custom or AI world; adjust rules and the game language under the expanded options.
-5. Set solo/multiplayer, difficulty, narrative perspective, story mode and GM style, then assemble or import the party.
-6. Review the confirmation step and enter Play.
-7. Submit actions in natural language.
-8. If an action triggers a check, the system adjudicates and rolls once automatically; the GM narration then resumes.
+1. Open the Web UI (standalone desktop starts open your default browser automatically, and fresh localhost opens prompt you to set your own password directly).
+2. Add an AI provider and assign the main model under **System → Settings → Model API** and **Model Routing**.
+3. Click **Create Adventure** at the top of the sidebar (or in **Overview**). The create page follows a **three-step wizard** with a live summary rail:
+   - **Step 1 (World, rules & lore)**: pick a template, custom/AI-drafted world, adventure module, or seed restore; choose rules and lorebook bindings (with optional per-session exclusions from world defaults).
+   - **Step 2 (Party & seats)**: pick solo or multiplayer, build seats from scratch or from the shared library / local vault, import cards, or add AI-controlled / unclaimed seats (authoritative rulesets launch the unified professional builder).
+   - **Step 3 (Preferences & launch)**: set game language, difficulty, narrative perspective, story mode, GM tone, advancement mode, and header scene image, then start **Play**.
+4. Submit actions in natural language. If an action triggers a check, the system adjudicates via structured tool calling and rolls once automatically; GM narration then streams from the fixed result.
 
 For worlds, lorebooks, module imports, invitations, spells and the DF Agent, read [Content, characters and play](content-and-play.md).
 
@@ -43,15 +42,13 @@ More player-facing help is in the [DiceFrame user guide](https://github.com/dice
 
 ## Find the right workspace
 
-| Navigation | What opens there |
-| --- | --- |
-| Overview | Create an adventure or resume a save. |
-| Play | Current game, actions, party and GM workspace. |
-| Characters | Reusable character card library and this game's characters. |
-| Content | World lore, Content library, Workshop, Content packages and Rules. |
-| Manage | Memory, Logs, Extension Hub and Settings. |
+| Sidebar group | Pages | What opens there |
+| --- | --- | --- |
+| Play | **Overview**, **Play** | Resume recent saves, launch **Create Adventure**, and run the immersive full-screen tabletop with Full Character Dossier, Party, Scene, and Host Workbench. |
+| Content | **Character Management**, **Lorebook**, **Library**, **Content Packs**, **Rules & Gameplay**, **Creator Studio** | Shared character library (with multiplayer sharing and batch ZIP export/import), world lorebooks, content library, data-only content packs, rules browser, and visual Creator Studio. |
+| System | **Memory Vault**, **Dialogue Archive**, **Plugins**, **Settings** | Long-term memory, game/dialogue/processing logs, runtime extension plugins & market, and global settings (4 groups / 10 sections). |
 
-In **Content → Content library**, use the toolbar for the world gallery, adventure workbench, script import and source management. Worlds and adventures are library tools, not additional top-level navigation tabs. The library's search and content-language filter help narrow its cards. Player invitation pages expose the player's permitted controls rather than all owner workspaces.
+The top bar also provides `Ctrl/Cmd+K` command search, quick table switching, **World Chronicles**, announcements, QR pairing, language switcher, and the appearance drawer. In **Content → Library**, use the toolbar for the world gallery, adventure workbench, script import and source management. Player invitation pages expose only the player's permitted controls.
 
 ## Worlds, lorebooks, rules and adventures
 
@@ -71,7 +68,7 @@ Lorebook cards keep the book's own title and identify its associated worlds. A p
 
 In **World notes**, lorebook choices follow the current world/game scope and selected content language. A direct link can add its exact independent book, without adding the whole catalogue. Choosing another world, including through the language filter, clears the previous book and entry targets without changing the active game's saved state.
 
-**Settings → General → Interface language** shares the header's language selection and stores it on this device. **Settings → General → DF Agent** independently sets the maximum output tokens per Agent model request (default 8192). The Agent uses the main model; generation tools keep their own budgets. This setting is not a total task token or spending limit. See [AI and interface settings](ai-settings.md) for context limits, sampling and the independent check model.
+**System → Settings → Appearance & Language** shares the top-bar language selection and stores it on this device. **System → Settings → Gameplay & Assistant** independently sets the maximum output tokens per DF Agent model request (default 8192). The Agent uses the main model; generation tools keep their own budgets. This setting is not a total task token or spending limit. See [AI and interface settings](ai-settings.md) for context limits, sampling and the independent check model.
 
 During game creation, choose a template, custom world or AI-generated draft. The compact view keeps the common choices visible; expandable settings retain language, seed, additional background and game-specific lorebook selection. Choosing books for this game changes only its bindings. Editing a shared source book can affect other games that reference it; use a personal copy when you need independent content.
 
@@ -110,13 +107,13 @@ The text marker `@choice label -> scene_id` defines a graph connection. Several 
 
 ## Character cards, invitations and AI seats
 
-**Character card library** stores reusable cards; **This game's characters** manages participants in the active game. Applying a card to a character that has already acted requires GM authority. The reusable card and a character's current game state serve different purposes.
+**Content → Character Management** organizes **Shared Character Library**, **Current Game**, and **Local Card Vault**:
 
-Rules with professional sheets open the character center: Basic information, Profile, Build & growth, Rest & recovery, and Spells for spellcasting classes. Profile fields only change narrative data and never recalculate abilities, equipment, HP or spells; build fields are read-only, and leveling goes through class advancement. Short and long rests roll Hit Dice on the server and settle spell slots and class resources.
+- **Multiplayer sharing & batch management**: host-created cards default to private; toggle sharing per card or use **Batch Select** to bulk-share/unshare cards for multiplayer joins (plugin cards are shared automatically). Batch export writes single cards as `.json` and multiple cards as a lossless `.zip` bundle (preserving portable portraits, authoritative build data, and UTF-8 filenames); import accepts `.json`, Tavern/SillyTavern `.png` cards, and DiceFrame `.zip` bundles.
+- **Unified builder & Full Character Dossier**: rules with authoritative sheets (such as D&D 2024) reuse the same professional builder across Create, Character Management, and Join, with actionable issue hints linking straight to incomplete steps. During play, open **Full Character Dossier** (**Overview & Stats / Build & Equipment including attunement requirements / Spellbook / Rest & Level Up / Persona & Background**); narrative persona fields edit freely while rests, leveling, and attunement settle authoritatively on the server. Applying a card to a character that has already acted requires GM authority.
+- **Local card vault & player passport**: cards can also be saved to the **local card vault**, which lives only in the current browser and can be exported or brought to a seat without uploading. A **player passport** (`dfp_...`) claims your own character when you change devices or rejoin on the same server; it is not vault sync and cannot move cards between servers.
 
-Cards can also be saved to the **local card vault**, which lives only in the current browser and can be exported or brought to a seat without uploading. A **player passport** (`dfp_...`) claims your own character when you change devices or rejoin on the same server; it is not vault sync and cannot move cards between servers.
-
-On the play page, use **Invite friends** beneath the party list. Share the actual invitation URL and let the player open it, or paste it into **Join friends** on the homepage. Players do not need to extract or type `web|room|host` from a link. The invitation dialog's **Multiplayer help** button opens the official guide. Invitations and seat credentials follow the server's access policy; a bare legacy player ID is not a credential. If an old link no longer authenticates, the GM should issue a new invitation.
+On the Play page, use **Invite friends** from the Party panel or Host Workbench to share the invitation URL (converting a solo save to multiplayer upon confirmation if needed). Players open it directly or paste it into **Join friends** on the homepage; returning on the same browser shows a **one-click rejoin** card at the top of the Join page, and new joiners can pick from the combined **Shared Library + Local Vault** selector. Invitations and seat credentials follow the server's access policy; a bare legacy player ID is not a credential. If an old link no longer authenticates, the GM should issue a new invitation.
 
 The GM can open **⋯ Member actions** on the right of each member card for control links, editing, away/return, AI control and removal. Available actions follow the member's current state. Kick appears after a divider in a danger color and requires confirmation; the host and current actor cannot be kicked. The workbench player list retains status and rest notices, while member management uses this menu.
 
@@ -138,30 +135,27 @@ post-commit failure also resets it; an unconfirmed draft retains its choice for 
 or retry. The section folds after
 selection to keep the conversation visible on phones.
 
-New games default to automatic dice reveal. In Play, open **GM workspace → Rules →
-Check flow → Dice reveal** to choose automatic or shared click-to-reveal.
+New games default to automatic dice reveal. In Play, open **Host Workbench → Deep Workbench → Rules** to choose automatic or shared click-to-reveal.
 Explicit choices survive reload and restart; upgrading preserves an existing
 game's recorded choice. Revealing changes presentation, never the server's roll.
 
-**Settings → Game**, directly below General, stores new-game defaults for dice reveal,
+**System → Settings → Gameplay & Assistant** stores new-game defaults for dice reveal,
 Push, quick action suggestions, Luck decision timeout, narrative perspective/presentation/style, and supported
 advancement policies. Creation copies these defaults; explicit creation choices win.
 Changing defaults never edits existing or imported saves. Reset, restart and seed
 recreation retain the source table's preferences. Following the world keeps its style.
 
-Each player can hide or show fixed and generated action suggestions using **Suggestions**
-beside the action panel title. The browser remembers this device's choice per game and
+Each player can hide or show fixed and generated action suggestions near the action composer. The browser remembers this device's choice per game and
 character across reloads, rounds and new runs. It does not affect other players or stop
 suggestion generation. Free-form action input and skill selection remain available.
 
-**GM workspace → Settings → Action panel → Show quick action suggestions by default**
-sets the table's initial visibility. **Settings → Game → Action panel** sets the new-game
+**Host Workbench → Deep Workbench → Settings** sets the table's initial quick-action suggestion visibility; **System → Settings → Gameplay & Assistant** sets the new-game
 default. Both start enabled, including old saves without the field. A player's explicit
 choice takes priority over later GM changes. If the running backend has not loaded the
 new field, the default switch requests a server restart instead of submitting an
 unsupported field; personal hide/show controls remain available.
 
-**GM workspace → Rules → Check flow → Allow Push** starts enabled for rulesets that
+**Host Workbench → Deep Workbench → Rules → Allow Push** starts enabled for rulesets that
 support it. Disabling prevents new Push choices and closes unfinished ones using the
 original result, retaining an explanation. Completed rerolls remain unchanged, and
 reenabling never reopens old choices. Luck remains independent. Finishing the last
@@ -169,7 +163,7 @@ blocking choice attempts to resume the existing round flow; a later generation f
 does not undo saved settings, and the UI reports that continuation needs attention.
 
 Server owners can **save this game's preferences as defaults** or **apply current defaults**
-under **GM workspace → Settings → Game preferences**. Only preferences are copied, never
+under **Host Workbench → Deep Workbench → Settings**. Only preferences are copied, never
 passwords, characters, reward ledgers or immediate actions. Unsupported rule preferences
 do not overwrite other rules' defaults when saving a table profile. Generation in flight
 blocks changes; a pending judgment allows disabling Push but not changing story presentation.
@@ -195,7 +189,7 @@ Combat, rest, saving and reloading read the same ruleset health state.
 
 ## Tactical scenes and battle maps
 
-Open this game's tactical scenes from **Scenes → Tactical boards** on the Play page. Zoom, pan and reset the view, and toggle grid, lights, walls, labels and measuring; hex grids are display-only and never executed. **Quick Battle** places the party and encounter tokens and activates the scene.
+Open this game's tactical scenes from **Scene → Tactical boards** on the Play page (authoritative combat rulesets such as D&D 2024 enable **2D Grid Combat** by default during encounter prep and support configuring Surprise initiative). Zoom, pan and reset the view, and toggle grid, lights, walls, labels, measuring, and line-of-sight **2D Fog of War** (unexplored / explored / currently visible; translucent overview for the GM, line-of-sight obscured for players); hex grids are display-only and never executed. **Quick Battle** places the party and encounter tokens and activates the scene, while the live combat bar displays action economy, in-combat transcript lines (ally chatter and GM beat narration), and immunity/resistance/vulnerability badges.
 
 The host can create scenes, upload backgrounds, place tokens, walls and lights, and adjust grid, darkness, layers and object properties in the scene editor. Unsaved changes can be discarded; if the scene changed elsewhere, reload or explicitly overwrite it. A token must be bound to a player, enemy or companion before it can join grid combat; unimported Foundry actors show only the token's own data, and attributes are never guessed.
 
@@ -203,7 +197,7 @@ The scene page imports Foundry VTT scene JSON (v14 primary, v13 best-effort) and
 
 ## Honors and clients
 
-**Manage → Settings → Honors Hall** lights community badges with a `DFB1.` claim code redeemed on the website. The cabinet shows owned badges and lets you set a featured badge to wear on the Play page; one plaque is shown per device, and pasting another plaque's code switches the display while the old code remains reusable. The community honors wall shows event winners and contributors, or this device's records when offline. The minimum mobile client version is 0.7.0; installers are on [diceframe-mobile Releases](https://github.com/diceframe/diceframe-mobile/releases).
+**System → Settings → Honors** lights community badges with a `DFB1.` claim code redeemed on the website. The cabinet shows owned badges and lets you set a featured badge to wear on the Play page; one plaque is shown per device, and pasting another plaque's code switches the display while the old code remains reusable. The community honors wall shows event winners and contributors, or this device's records when offline. The minimum mobile client version is 0.7.0; installers are on [diceframe-mobile Releases](https://github.com/diceframe/diceframe-mobile/releases).
 
 ## DF Agent and recovery
 
@@ -216,7 +210,7 @@ Operations use the live tool catalog and current application state. Help is retr
 
 On phones, **Game tools** groups character information, scene maps and the party; the GM workspace retains its own top entry. The compact character status strip also opens the character drawer. When the character panel is not docked or open, the left-edge **Character Status** button provides another way to reopen it; the party has its own edge control.
 
-The DF Agent task workspace can fold to leave more room for conversation on phones. If its draggable launcher becomes hard to find, use **Manage → Settings → General → DF Agent** to reset the launcher position.
+The DF Agent task workspace can fold to leave more room for conversation on phones. If its draggable launcher becomes hard to find, use **System → Settings → Gameplay & Assistant** to reset the launcher position.
 The party rail is ordered **Party members → Party actions → Rules recap**.
 Each member shows their submitted, waiting-for-roll or away status. Rulesets
 with a registered rest interface offer **Party rest**, opening the character

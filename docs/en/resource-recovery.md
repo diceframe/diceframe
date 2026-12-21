@@ -4,7 +4,7 @@ This page describes DiceFrame's lightweight recovery and intermission features. 
 
 ## Open the panel
 
-During Play, open **Recovery / rest** from the character rail. When the
+During Play, open **Full Character Dossier → Rest & Level Up** (or the quick **Recovery / rest** entry in the character sidebar). When the
 `resource_recovery` declaration is absent, the entry is hidden and the feature
 is disabled. When a declaration is present but malformed or unsupported, the
 entry remains available and the panel reports a server validation error; it
