@@ -65,13 +65,12 @@ def _offline_configuration_answer(question: str, language: str) -> str:
         return (
             "The model API is not configured yet, so this setup guide is built into DiceFrame "
             "and does not call an external model.\n\n"
-            "1. Open **Settings → Model API** and add an entry in the shared **Providers** catalog.\n"
-            "2. Select **OpenAI-compatible** or **Anthropic**, and enter that provider's **Base URL** and **API Key**.\n"
-            "3. Select that provider for **Main Model**, then enter the exact **Model** name.\n"
+            "1. Use **Quick AI Setup** on **Overview**, or open **Settings → Model API** and add an entry in the **Providers** catalog.\n"
+            "2. Select a preset (such as **DeepSeek**) or choose **OpenAI-compatible** / **Anthropic**, then enter the **Base URL** and **API Key**.\n"
+            "3. Pick your main model directly or in **Settings → Model Routing**.\n"
             "4. Select **Save**, then **Test Connection**. A successful test means DF Agent and "
             "adventure generation can use that model.\n\n"
-            "For DeepSeek, use the help button beside **Main Model API** for an example. Never send "
-            "your API Key to another player."
+            "Never send your API Key to another player."
         )
 
     if german:
@@ -88,13 +87,12 @@ def _offline_configuration_answer(question: str, language: str) -> str:
         return (
             "Die Modell-API ist noch nicht konfiguriert, daher ist diese Anleitung fest in DiceFrame "
             "eingebaut und ruft kein externes Modell auf.\n\n"
-            "1. Öffne **Einstellungen → Modell-API** und füge einen Eintrag im gemeinsamen **Anbieterkatalog** hinzu.\n"
-            "2. Wähle **OpenAI-kompatibel** oder **Anthropic**, und trage **Base-URL** und **API-Schlüssel** des Anbieters ein.\n"
-            "3. Wähle diesen Anbieter für das **Hauptmodell** und gib den exakten **Modellnamen** ein.\n"
+            "1. Nutze **Schnelle KI-Einrichtung** in der **Übersicht** oder öffne **Einstellungen → Modell-API** und füge einen Anbieter hinzu.\n"
+            "2. Wähle eine Vorlage (z. B. **DeepSeek**) oder **OpenAI-kompatibel** / **Anthropic** und trage **Base-URL** und **API-Schlüssel** ein.\n"
+            "3. Wähle das Hauptmodell direkt oder unter **Einstellungen → Modell-Routing**.\n"
             "4. Klicke **Speichern**, dann **Verbindung testen**. Danach können DF Agent "
             "und die Abenteuer-Generierung dieses Modell nutzen.\n\n"
-            "Für DeepSeek nutze den Hilfe-Button neben **Haupt-Modell-API** für ein Beispiel. Gib deinen "
-            "API-Schlüssel niemals an andere Spieler weiter."
+            "Gib deinen API-Schlüssel niemals an andere Spieler weiter."
         )
 
     is_setup_question = any(word in normalized for word in ("api", "模型", "接口", "密钥", "key", "接入", "配置"))
@@ -105,12 +103,11 @@ def _offline_configuration_answer(question: str, language: str) -> str:
         )
     return (
         "当前还没有配置模型 API，所以这份说明是 DiceFrame 自带的离线指引，不会调用外部模型。\n\n"
-        "1. 打开 **设置 → 模型接口**，在共享**服务商目录**中新增服务商。\n"
-        "2. 按服务商说明选择 **OpenAI 兼容** 或 **Anthropic** 格式，填写该服务商的 **Base URL** 和 **API Key**。\n"
-        "3. 在**主模型**能力中选择刚才的服务商，填写准确的**模型名称**。\n"
+        "1. 直接在 **总览** 点击 **快速配置 AI**，或打开左侧边栏 **设置 → 模型接口** 新增服务商。\n"
+        "2. 选择预设（如 **DeepSeek**）或手动选择 **OpenAI 兼容** / **Anthropic** 格式，填写 **Base URL** 和 **API Key**。\n"
+        "3. 选择主模型（也可在 **设置 → 模型配置** 中细调各能力模型）。\n"
         "4. 先点 **保存**，再点 **测试连接**；测试成功后，DF Agent 和冒险生成功能就能使用这个模型。\n\n"
-        "如果使用 DeepSeek，可以点“主模型接口”旁的帮助按钮查看填写示例。API Key 只保存在自己的 "
-        "DiceFrame 中，不要发给玩家。"
+        "API Key 只保存在你自己的 DiceFrame 中，不要发给其他玩家。"
     )
 
 
