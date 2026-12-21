@@ -1228,7 +1228,7 @@ class CombatViewMixin(CombatFormViewMixin):
                     "upcast_target_count": int(effect.get("upcast_target_count", 0) or 0),
                     "repeat_targets": bool(effect.get("repeat_targets", False)),
                 }
-                if effect.get("mode") == "summon":
+                if "summon_kind" in effect:
                     row["summon_kind"] = str(effect.get("summon_kind") or "")
                     template_id = str(effect.get("summon_template") or "")
                     template = (
