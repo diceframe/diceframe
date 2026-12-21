@@ -702,8 +702,9 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     # （fly）+1 → 89；S0-MV S2 的 haste / slow +2 → 91；S0-MV S1 tail
     # freedom_of_movement +1 → 92；S0-MV S3 dimension_door +1 → 93；S0-MV S4
     # polymorph +1 → 94；S0-SUMMON S1 的 find_familiar / find_steed /
-    # summon_dragon +3 → 97。每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
-    assert len(catalog.spell_effects) == 97
+    # summon_dragon +3 → 97；S0-SUMMON S2 的 giant_insect +1 → 98。
+    # 每落一条法术都要跟着抬（`S0SP_PLAN.md` §3）。
+    assert len(catalog.spell_effects) == 98
     assert catalog.effects[FAVORED]["hit_extra_damage"] == {
         "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
     }

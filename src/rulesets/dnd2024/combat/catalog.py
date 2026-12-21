@@ -41,7 +41,10 @@ from .spatial import WALL_SIDES
 from .zone_walls import WALL_CHANNEL_FIELDS
 from .teleport import validate_teleport_declaration
 from .summon_declarations import validate_summon_declaration, validate_template_catalog
-from .spell_condition_refs import first_undeclared_spell_condition
+from .spell_condition_refs import (
+    first_undeclared_spell_condition,
+    first_undeclared_template_condition,
+)
 from .spell_scaling import spell_scaling_error
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
@@ -598,6 +601,11 @@ class Dnd2024CombatCatalog:
         if undeclared:
             raise CombatCatalogError(
                 f"combat spell condition is not declared: {undeclared}"
+            )
+        undeclared_template = first_undeclared_template_condition(summon_templates, conditions)
+        if undeclared_template:
+            raise CombatCatalogError(
+                f"summon template condition is not declared: {undeclared_template}"
             )
         labels = raw.get("labels") or {}
         if not isinstance(labels, dict):

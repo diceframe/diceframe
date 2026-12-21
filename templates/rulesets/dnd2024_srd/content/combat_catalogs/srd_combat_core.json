@@ -221,7 +221,8 @@
     "polymorph": {"mode": "form", "save": "wis", "form_creature_type": "beast", "form_ends_on_temp_hp": true, "range_kind": "feet", "range": 60, "target_count": 1, "concentration": true, "condition_duration": "concentration"},
     "find_familiar": {"mode": "summon", "summon_kind": "statblock", "summon_form_pool": {"creature_type": "beast", "cr": "0"}, "summon_creature_types": ["celestial", "fey", "fiend"], "summon_initiative": "own", "summon_can_attack": false, "summon_dismiss_on": ["zero_hp"], "summon_replaces": true, "range_kind": "feet", "range": 10, "target_count": 1, "target_scope": "self"},
     "find_steed": {"mode": "summon", "summon_kind": "template", "summon_template": "otherworldly_steed", "summon_creature_types": ["celestial", "fey", "fiend"], "summon_initiative": "linked_same_count", "summon_dismiss_on": ["zero_hp", "caster_death"], "summon_replaces": true, "range_kind": "feet", "range": 30, "target_count": 1, "target_scope": "self"},
-    "summon_dragon": {"mode": "summon", "summon_kind": "template", "summon_template": "draconic_spirit", "summon_creature_types": ["dragon"], "summon_initiative": "linked_after", "summon_dismiss_on": ["zero_hp", "spell_end"], "summon_replaces": true, "summon_shares_resist": true, "resist_choice": ["acid", "cold", "fire", "lightning", "poison"], "range_kind": "feet", "range": 60, "target_count": 1, "target_scope": "self", "concentration": true, "condition_duration": "concentration"}
+    "summon_dragon": {"mode": "summon", "summon_kind": "template", "summon_template": "draconic_spirit", "summon_creature_types": ["dragon"], "summon_initiative": "linked_after", "summon_dismiss_on": ["zero_hp", "spell_end"], "summon_replaces": true, "summon_shares_resist": true, "resist_choice": ["acid", "cold", "fire", "lightning", "poison"], "range_kind": "feet", "range": 60, "target_count": 1, "target_scope": "self", "concentration": true, "condition_duration": "concentration"},
+    "giant_insect": {"mode": "summon", "summon_kind": "template", "summon_template": "giant_insect", "summon_creature_types": ["beast"], "summon_initiative": "linked_after", "summon_dismiss_on": ["zero_hp", "spell_end"], "summon_replaces": true, "range_kind": "feet", "range": 60, "target_count": 1, "target_scope": "self", "concentration": true, "condition_duration": "concentration"}
   },
   "conditions": {
     "invisible": {"kind": "condition", "initiative_advantage": true, "attack_modes": [{"side": "target", "mode": "disadvantage", "negated_by": ["see_invisibility", "truesight", "blindsight"]}, {"side": "actor", "mode": "advantage", "negated_by": ["see_invisibility", "truesight", "blindsight"]}]},
@@ -249,6 +250,7 @@
   },
   "condition_effects": {
     "steady_aim_slow": {"kind": "effect", "source_ref": "feature:steady_aim", "speed_zero": true},
+    "web_bolt_slowed": {"kind": "effect", "source_ref": "spell:giant_insect", "speed_zero": true},
     "blessed": {"kind": "effect", "source_ref": "spell:bless", "check_bonus_dice": [{"die": 4, "kinds": ["attack", "saving_throw"]}]},
     "next_attack_advantage": {"kind": "effect", "source_ref": "mastery:vex", "attack_modes": [{"side": "target", "mode": "advantage", "consume_on": "attack_resolved"}]},
     "next_attack_disadvantage": {"kind": "effect", "source_ref": "mastery:sap", "attack_modes": [{"side": "actor", "mode": "disadvantage", "consume_on": "attack_resolved"}]},

@@ -586,6 +586,14 @@ class CombatConditionsMixin:
                     "companions", {},
                 )
             ),
+            *(
+                f"summon:{summon_id}"
+                for summon_id in (
+                    (snapshot["ruleset_state"].get("party", {}) or {}).get(
+                        "summons", {},
+                    ) or {}
+                )
+            ),
             *(_enemy_actor(enemy_id) for enemy_id in combat.get("enemies", {})),
         ]
         for target_id in all_actor_ids:

@@ -246,8 +246,9 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     #   的状态，施放零效果），补成 `condition_effects` 条目后 25 → 26。
     # + S0-MV S1 的两条：fly（速度授予）与 shield_of_faith（AC 平加值，从状态名
     #   硬编码搬进声明）→ 28。
-    # + S0-MV S2 的两条：hasted / slowed → 30。
-    assert len(catalog.effects) == 31
+    # + S0-MV S2 的两条：hasted / slowed → 30；S0-SUMMON S2 的
+    #   web_bolt_slowed（速度归零）→ 32。
+    assert len(catalog.effects) == 32
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id

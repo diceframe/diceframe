@@ -257,6 +257,8 @@ class CombatViewMixin(CombatFormViewMixin):
             view["owner_actor_id"] = str(record.get("owner_actor_id") or "")
             view["summon_kind"] = str(record.get("summon_kind") or "")
             view["can_attack"] = bool(record.get("can_attack", True))
+            if "form_id" in record:
+                view["form_id"] = str(record["form_id"])
             return view, None
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)
@@ -1226,6 +1228,19 @@ class CombatViewMixin(CombatFormViewMixin):
                     "upcast_target_count": int(effect.get("upcast_target_count", 0) or 0),
                     "repeat_targets": bool(effect.get("repeat_targets", False)),
                 }
+                if "summon_kind" in effect:
+                    row["summon_kind"] = str(effect.get("summon_kind") or "")
+                    template_id = str(effect.get("summon_template") or "")
+                    template = (
+                        (self.catalog.summon_templates or {}).get(template_id)
+                        if template_id else None
+                    )
+                    forms = template.get("forms") if isinstance(template, Mapping) else None
+                    if isinstance(forms, list) and forms:
+                        row["summon_forms"] = [
+                            {"id": str(item.get("id") or ""), "name": str(item.get("name") or "")}
+                            for item in forms if isinstance(item, Mapping)
+                        ]
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
                 elif not spell_slot_route(actor, ref):

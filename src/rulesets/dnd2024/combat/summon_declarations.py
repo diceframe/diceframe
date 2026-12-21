@@ -10,6 +10,7 @@ Derivation and settlement stay in ``summon_templates`` and ``summoning``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -19,7 +20,9 @@ from ..content.contracts import CREATURE_TYPES
 from .catalog_errors import CombatCatalogError
 from .condition_rules import SAVE_ABILITIES
 from .primitives import (
+    ACTION_COSTS,
     DICE_RE,
+    RIDER_DURATIONS,
     SAVE_ACTION_AREA_SHAPES,
     SIZE_CODES,
 )
@@ -37,22 +40,38 @@ SUMMON_DECLARATION_KEYS = (
     "summon_replaces", "summon_shares_resist",
 )
 
-#: Keys a template entry must declare, and the only optional one.
+#: Keys a template entry must declare, and the only optional ones.
 TEMPLATE_REQUIRED = frozenset({
     "id", "name", "size", "creature_types", "abilities", "saving_throws",
     "senses", "languages", "resist_damage_types", "immune_damage_types",
     "condition_immunities", "armor_class", "hp", "speeds", "attacks",
     "actions", "traits",
 })
-TEMPLATE_OPTIONAL = frozenset({"skills"})
+TEMPLATE_OPTIONAL = frozenset({"skills", "forms"})
+#: A template may declare 2-6 selectable forms; entries tag which form sees them.
+MIN_TEMPLATE_FORMS = 2
+MAX_TEMPLATE_FORMS = 6
+FORM_ID_RE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
+#: A condition code a template attack rider or save-action outcome names.
+CONDITION_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 #: Linear formula keys; ``hp`` adds ``hit_die``.
 LINEAR_KEYS = frozenset({"base", "per_level", "from_level"})
 HP_KEYS = LINEAR_KEYS | {"hit_die"}
 ATTACK_KEYS = frozenset({
-    "id", "name", "kind", "reach_ft", "attack_bonus", "damage",
+    "id", "name", "kind", "attack_bonus", "damage",
 })
+#: The distance field each attack kind requires (and the only one it accepts).
+ATTACK_RANGE_KEYS = {"melee": "reach_ft", "ranged": "range_ft"}
+ATTACK_RANGE_LIMITS = {"melee": (5, 120), "ranged": (5, 300)}
+ATTACK_OPTIONAL_KEYS = frozenset({"forms", "riders"})
 ATTACK_DAMAGE_KEYS = frozenset({
     "dice", "type", "type_by_creature_type", "flat", "plus_slot_level",
+})
+MAX_RIDERS = 3
+RIDER_KEYS = frozenset({"kind", "condition", "duration"})
+SAVE_ACTION_REQUIRED = frozenset({"id", "name", "kind", "ability", "dc"})
+SAVE_ACTION_OPTIONAL = frozenset({
+    "forms", "cost", "range_ft", "requires_sight", "area", "damage", "condition",
 })
 ACTION_KINDS = frozenset({"multiattack", "save_action"})
 #: The four speed keys a template may declare.  ``walk`` is always a plain
@@ -89,19 +108,69 @@ def _validate_linear(raw: Any, label: str, *, keys: frozenset[str], minimum: int
         raise CombatCatalogError(f"{label} from_level must be an integer >= {minimum}")
 
 
-def _validate_speed_entry(value: Any, label: str) -> None:
+def _validate_forms_tag(raw: Any, label: str, form_ids: set[str]) -> None:
+    """A ``forms`` tag on an entry: non-empty, unique, all declared ids."""
+
+    if not form_ids:
+        raise CombatCatalogError(f"{label} forms tag needs a template forms list")
+    if (
+        not isinstance(raw, list) or not raw
+        or any(not isinstance(item, str) for item in raw)
+        or len(set(raw)) != len(raw)
+    ):
+        raise CombatCatalogError(f"{label} forms tag is invalid")
+    for item in raw:
+        if item not in form_ids:
+            raise CombatCatalogError(f"{label} forms tag names an unknown form: {item}")
+
+
+def _validate_speed_entry(value: Any, label: str, form_ids: set[str]) -> None:
     if _is_int(value):
         if not 0 <= value <= 300:
             raise CombatCatalogError(f"{label} speed is out of range")
         return
-    if not isinstance(value, Mapping) or set(value) != {"feet", "min_slot_level"}:
+    if (
+        not isinstance(value, Mapping)
+        or set(value) - {"feet", "min_slot_level", "forms"}
+        or "feet" not in value
+    ):
         raise CombatCatalogError(f"{label} speed is invalid")
     feet = value.get("feet")
-    start = value.get("min_slot_level")
     if not _is_int(feet) or not 0 <= feet <= 300:
         raise CombatCatalogError(f"{label} speed feet is out of range")
-    if not _is_int(start) or not 1 <= start <= 20:
-        raise CombatCatalogError(f"{label} speed min_slot_level is out of range")
+    if "min_slot_level" in value:
+        start = value.get("min_slot_level")
+        if not _is_int(start) or not 1 <= start <= 20:
+            raise CombatCatalogError(f"{label} speed min_slot_level is out of range")
+    if "forms" in value:
+        _validate_forms_tag(value["forms"], label, form_ids)
+
+
+def _valid_condition_code(value: Any) -> bool:
+    return isinstance(value, str) and CONDITION_CODE_RE.fullmatch(value) is not None
+
+
+def _validate_attack_riders(raw: Any, label: str) -> None:
+    if not isinstance(raw, list) or len(raw) > MAX_RIDERS:
+        raise CombatCatalogError(f"{label} riders must list 0 to 3 entries")
+    for rider in raw:
+        if not isinstance(rider, Mapping) or set(rider) != RIDER_KEYS:
+            raise CombatCatalogError(f"{label} rider fields are invalid")
+        if str(rider.get("kind") or "") != "condition":
+            raise CombatCatalogError(f"{label} rider kind must be condition")
+        if not _valid_condition_code(rider.get("condition")):
+            raise CombatCatalogError(f"{label} rider condition is invalid")
+        if str(rider.get("duration") or "") not in RIDER_DURATIONS:
+            raise CombatCatalogError(f"{label} rider duration is invalid")
+
+
+def _validate_action_condition(raw: Any, label: str) -> None:
+    if not isinstance(raw, Mapping) or set(raw) != {"condition", "duration"}:
+        raise CombatCatalogError(f"{label} save action condition is invalid")
+    if not _valid_condition_code(raw.get("condition")):
+        raise CombatCatalogError(f"{label} save action condition code is invalid")
+    if str(raw.get("duration") or "") not in RIDER_DURATIONS:
+        raise CombatCatalogError(f"{label} save action condition duration is invalid")
 
 
 def _validate_attack_damage(raw: Any, label: str, creature_types: list[str]) -> None:
@@ -168,14 +237,28 @@ def _validate_multiattack_parts(
             )
 
 
-def _validate_save_action_declaration(raw: Mapping[str, Any], label: str) -> None:
-    keys = {"id", "name", "kind", "ability", "dc", "area", "damage"}
-    if set(raw) - keys or not keys - {"area"} <= set(raw):
+def _validate_save_action_declaration(
+    raw: Mapping[str, Any], label: str, form_ids: set[str],
+) -> None:
+    if (
+        set(raw) - SAVE_ACTION_REQUIRED - SAVE_ACTION_OPTIONAL
+        or not SAVE_ACTION_REQUIRED <= set(raw)
+    ):
         raise CombatCatalogError(f"{label} save action fields are invalid")
     if str(raw.get("dc")) != "spell_save_dc":
         raise CombatCatalogError(f"{label} save action dc must be spell_save_dc")
     if str(raw.get("ability")) not in SAVE_ABILITIES:
         raise CombatCatalogError(f"{label} save action ability is invalid")
+    if "forms" in raw:
+        _validate_forms_tag(raw["forms"], label, form_ids)
+    if "cost" in raw and str(raw.get("cost") or "") not in ACTION_COSTS:
+        raise CombatCatalogError(f"{label} save action cost is invalid")
+    if "range_ft" in raw and (
+        not _is_int(raw.get("range_ft")) or not 5 <= int(raw["range_ft"]) <= 120
+    ):
+        raise CombatCatalogError(f"{label} save action range_ft is invalid")
+    if "requires_sight" in raw and not isinstance(raw.get("requires_sight"), bool):
+        raise CombatCatalogError(f"{label} save action requires_sight is invalid")
     area = raw.get("area")
     if area is not None:
         if not isinstance(area, Mapping) or set(area) - {
@@ -192,6 +275,16 @@ def _validate_save_action_declaration(raw: Mapping[str, Any], label: str) -> Non
             if value is not None and (not _is_int(value) or not low <= value <= high):
                 raise CombatCatalogError(f"{label} save action area {key} is invalid")
     damage = raw.get("damage")
+    condition = raw.get("condition")
+    if (damage is None) == (condition is None):
+        raise CombatCatalogError(
+            f"{label} save action needs exactly one of damage or condition"
+        )
+    if condition is not None:
+        if "area" in raw:
+            raise CombatCatalogError(f"{label} save action condition cannot declare area")
+        _validate_action_condition(condition, label)
+        return
     if not isinstance(damage, Mapping) or set(damage) != {
         "dice", "type", "half_on_success",
     }:
@@ -222,6 +315,41 @@ def template_needs_resist_type(template: Mapping[str, Any]) -> bool:
     return False
 
 
+def _validate_form_visibility(
+    attacks: list[Any], actions: list[Any], form_ids: set[str], label: str,
+) -> None:
+    """Each visible form's multiattack may only reference entries it can see."""
+
+    if not form_ids:
+        return
+    attack_forms = {
+        str(item["id"]): (set(item["forms"]) if "forms" in item else form_ids)
+        for item in attacks
+    }
+    action_forms = {
+        str(item["id"]): (set(item["forms"]) if "forms" in item else form_ids)
+        for item in actions
+    }
+    for action in actions:
+        if str(action.get("kind") or "") != "multiattack":
+            continue
+        action_id = str(action["id"])
+        visible = set(action["forms"]) if "forms" in action else form_ids
+        for form_id in sorted(visible):
+            for part in action.get("parts") or []:
+                if "attack_id" in part:
+                    target_id = str(part["attack_id"])
+                    target_visible = attack_forms.get(target_id, set())
+                else:
+                    target_id = str(part["action_id"])
+                    target_visible = action_forms.get(target_id, set())
+                if form_id not in target_visible:
+                    raise CombatCatalogError(
+                        f"{label} {action_id} multiattack references {target_id} "
+                        f"outside form {form_id}"
+                    )
+
+
 def validate_template(entry: Any, label: str = "summon template") -> None:
     """Reject anything the derivation or the engine could not honour."""
 
@@ -239,6 +367,28 @@ def validate_template(entry: Any, label: str = "summon template") -> None:
         # Bundle reference validation rewrites keys ending in `_ref` / `_refs`
         # as entity references; a template field must never look like one.
         raise CombatCatalogError(f"{label} field names must not look like references")
+    form_ids: set[str] = set()
+    if "forms" in entry:
+        forms = entry.get("forms")
+        if (
+            not isinstance(forms, list)
+            or not MIN_TEMPLATE_FORMS <= len(forms) <= MAX_TEMPLATE_FORMS
+        ):
+            raise CombatCatalogError(f"{label} forms must list 2 to 6 choices")
+        for form in forms:
+            if not isinstance(form, Mapping) or set(form) != {"id", "name"}:
+                raise CombatCatalogError(f"{label} form fields are invalid")
+            form_id = form.get("id")
+            if (
+                not isinstance(form_id, str)
+                or FORM_ID_RE.fullmatch(form_id) is None
+                or form_id.endswith(("_ref", "_refs"))
+            ):
+                raise CombatCatalogError(f"{label} form id is invalid")
+            if form_id in form_ids:
+                raise CombatCatalogError(f"{label} form id is duplicated: {form_id}")
+            _require_text(form.get("name"), f"{label} form {form_id} name")
+            form_ids.add(form_id)
     if str(entry.get("size") or "") not in SIZE_CODES:
         raise CombatCatalogError(f"{label} size is invalid")
     creature_types = entry.get("creature_types")
@@ -297,25 +447,36 @@ def validate_template(entry: Any, label: str = "summon template") -> None:
     if not _is_int(speeds["walk"]):
         raise CombatCatalogError(f"{label} walk speed must be a plain number")
     for key, value in speeds.items():
-        _validate_speed_entry(value, f"{label} {key}")
+        _validate_speed_entry(value, f"{label} {key}", form_ids)
 
     attacks = entry.get("attacks")
     if not isinstance(attacks, list) or len(attacks) > 4:
         raise CombatCatalogError(f"{label} attacks must list 0 to 4 entries")
     attack_ids: set[str] = set()
     for attack in attacks:
-        if not isinstance(attack, Mapping) or set(attack) != ATTACK_KEYS:
+        if not isinstance(attack, Mapping):
             raise CombatCatalogError(f"{label} attack fields are invalid")
         attack_id = _require_text(attack.get("id"), f"{label} attack id")
         if attack_id in attack_ids:
             raise CombatCatalogError(f"{label} attack id is duplicated: {attack_id}")
         attack_ids.add(attack_id)
         _require_text(attack.get("name"), f"{label} {attack_id} name")
-        if str(attack.get("kind") or "") != "melee":
-            raise CombatCatalogError(f"{label} {attack_id} kind must be melee")
-        reach = attack.get("reach_ft")
-        if not _is_int(reach) or not 5 <= reach <= 120:
-            raise CombatCatalogError(f"{label} {attack_id} reach_ft is invalid")
+        kind = str(attack.get("kind") or "")
+        if kind not in ATTACK_RANGE_KEYS:
+            raise CombatCatalogError(
+                f"{label} {attack_id} kind must be melee or ranged"
+            )
+        distance_key = ATTACK_RANGE_KEYS[kind]
+        if set(attack) - ATTACK_KEYS - {distance_key} - ATTACK_OPTIONAL_KEYS:
+            raise CombatCatalogError(f"{label} {attack_id} fields are invalid")
+        low, high = ATTACK_RANGE_LIMITS[kind]
+        distance = attack.get(distance_key)
+        if not _is_int(distance) or not low <= distance <= high:
+            raise CombatCatalogError(f"{label} {attack_id} {distance_key} is invalid")
+        if "forms" in attack:
+            _validate_forms_tag(attack["forms"], f"{label} {attack_id}", form_ids)
+        if "riders" in attack:
+            _validate_attack_riders(attack["riders"], f"{label} {attack_id}")
         if str(attack.get("attack_bonus") or "") != "spell_attack":
             raise CombatCatalogError(f"{label} {attack_id} attack_bonus must be spell_attack")
         damage = attack.get("damage")
@@ -343,8 +504,14 @@ def validate_template(entry: Any, label: str = "summon template") -> None:
         if kind not in ACTION_KINDS:
             raise CombatCatalogError(f"{label} {action_id} action kind is not supported")
         if kind == "multiattack":
-            if set(action) != {"id", "name", "kind", "parts"}:
+            multiattack_keys = {"id", "name", "kind", "parts"}
+            if (
+                not multiattack_keys <= set(action)
+                or set(action) - multiattack_keys - {"forms"}
+            ):
                 raise CombatCatalogError(f"{label} {action_id} multiattack fields are invalid")
+            if "forms" in action:
+                _validate_forms_tag(action["forms"], f"{label} {action_id}", form_ids)
             save_action_ids.update(
                 str(row.get("id"))
                 for row in actions
@@ -354,8 +521,9 @@ def validate_template(entry: Any, label: str = "summon template") -> None:
                 action.get("parts"), f"{label} {action_id}", attack_ids, save_action_ids,
             )
         else:
-            _validate_save_action_declaration(action, f"{label} {action_id}")
+            _validate_save_action_declaration(action, f"{label} {action_id}", form_ids)
             save_action_ids.add(action_id)
+    _validate_form_visibility(attacks, actions, form_ids, label)
     traits = entry.get("traits")
     if traits is not None and (not isinstance(traits, list) or traits):
         # 未实现机制不写进数据：写了就是假承诺（任务书 §2.2）。
