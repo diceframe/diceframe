@@ -3034,4 +3034,8 @@ pluginWorkspaceSubtitle: 'Erweitere DiceFrame um Funktionen und Laufzeitdienste;
   dndCastOrigin: 'Zauberursprung',
   dndCastOriginSelf: 'Du',
   dndCastOriginBlocked: '{name}: {reason}',
+  combatTranscriptLine: '{speaker}: {text}',
+  defenseResisted: 'Widerstand',
+  defenseImmune: 'Immun',
+  defenseVulnerable: 'Verwundbar',
 } as const
