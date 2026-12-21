@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Sparkles } from 'lucide-vue-next'
+import { HelpCircle, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfPopover from '@/components/ui/DfPopover.vue'
 import type { CheckResult } from '@/api/types'
 import { playDeepApi } from '@/features/rulesets/api'
 import { errorMessage } from '@/api/client'
@@ -153,7 +154,8 @@ const mathParts = computed(() => {
       roll: `${chk.dice || 'd100'}=${chk.roll ?? ''}`,
       modifier: '',
       total: '',
-      target: ` / ${chk.threshold}`,
+      target: ` (≤ ${chk.threshold})`,
+      isLowWins: true,
     }
   }
   const modifier = Number(chk.modifier || 0)
@@ -163,7 +165,8 @@ const mathParts = computed(() => {
     roll: `${chk.dice || 'd20'}=${chk.roll ?? ''}`,
     modifier: modifierText,
     total,
-    target: typeof chk.dc === 'number' ? ` / DC ${chk.dc}` : '',
+    target: typeof chk.dc === 'number' ? ` vs DC ${chk.dc}` : '',
+    isLowWins: false,
   }
 })
 
@@ -282,18 +285,38 @@ onBeforeUnmount(stopTimers)
         </div>
       </div>
 
-      <span
-        class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap"
-        :class="revealed && status === 'critical'
-          ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-          : revealed && status === 'success'
-            ? 'border-[var(--success)]/50 bg-[var(--success-soft)] text-[var(--success)]'
-            : revealed && (status === 'failure' || status === 'fumble')
-              ? 'border-[var(--danger)]/50 bg-[var(--danger-soft)] text-[var(--danger)]'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
-      >
-        {{ revealed ? statusLabel : (pendingClickReveal ? t('checkRevealPending') : t('diceRolling')) }}
-      </span>
+      <div class="shrink-0 flex items-center gap-1.5">
+        <DfPopover v-if="revealed" align="end" width="w-64">
+          <template #trigger>
+            <button
+              type="button"
+              class="h-6 w-6 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              :title="t('checkExplainTitle')"
+            >
+              <HelpCircle class="h-3.5 w-3.5" />
+            </button>
+          </template>
+          <div class="space-y-1.5 text-[11.5px] leading-relaxed">
+            <strong class="block text-[var(--text-primary)]">{{ t('checkExplainTitle') }}</strong>
+            <p class="text-[var(--text-secondary)]">
+              {{ mathParts.isLowWins ? t('checkExplainLowWins') : t('checkExplainHighWins') }}
+            </p>
+            <p class="text-[11px] text-[var(--accent-strong)]">{{ t('playbookDiceTip') }}</p>
+          </div>
+        </DfPopover>
+        <span
+          class="px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap"
+          :class="revealed && status === 'critical'
+            ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+            : revealed && status === 'success'
+              ? 'border-[var(--success)]/50 bg-[var(--success-soft)] text-[var(--success)]'
+              : revealed && (status === 'failure' || status === 'fumble')
+                ? 'border-[var(--danger)]/50 bg-[var(--danger-soft)] text-[var(--danger)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)]'"
+        >
+          {{ revealed ? statusLabel : (pendingClickReveal ? t('checkRevealPending') : t('diceRolling')) }}
+        </span>
+      </div>
     </div>
 
     <div v-show="showTray">
