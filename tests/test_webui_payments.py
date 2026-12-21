@@ -352,3 +352,39 @@ async def test_apply_state_update_caps_loot_per_round(web_api):
     assert {f"物品{i}" for i in range(20)} <= names
     assert not names & {f"物品{i}" for i in range(20, 25)}
 
+
+
+@pytest.mark.asyncio
+async def test_gm_cannot_confirm_payer_proposal_but_can_cancel(web_api):
+    api, _lorebook, registry, _fake_llm, _worlds_dir = web_api
+    result = await api.create_game(
+        "template_world",
+        "GM 与付款人分工",
+        players=[
+            {"character_name": "付款人", "attributes": {"str": 12}, "gold": 30},
+            {"character_name": "主持人", "attributes": {"str": 12}, "gold": 0},
+        ],
+    )
+    gk = result["game_key"]
+    inst = registry.get(api._parse_key(gk))
+    payer_uid, gm_uid = list(inst.players)
+    inst.gm_uid = gm_uid
+    proposal = queue_proposal(
+        inst,
+        kind="payment",
+        payer_uid=payer_uid,
+        recipient_uid=payer_uid,
+        amount=10,
+        reason="购买装备",
+        approval_policy="payer",
+    )
+
+    blocked = await api.resolve_payment(gk, proposal["id"], True, gm_uid)
+    assert blocked["ok"] is False
+    assert blocked["code"] == "FORBIDDEN"
+    assert "付款人" in blocked["error"]
+    assert inst.players[payer_uid]["character_sheet"]["gold"] == 30
+
+    cancelled = await api.resolve_payment(gk, proposal["id"], False, gm_uid)
+    assert cancelled["ok"] is True
+    assert inst.players[payer_uid]["character_sheet"]["gold"] == 30

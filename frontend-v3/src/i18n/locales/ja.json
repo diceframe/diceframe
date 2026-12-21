@@ -2054,6 +2054,7 @@
   "economyApprovalRecorded": "承認を記録しました。ほかのメンバーを待っています",
   "economyApproveReward": "報酬を承認",
   "economyPendingAction": "未確認の精算 · {count}",
+  "economyPayerConfirmOnlyHint": "この支払い・購入提案は支払者キャラクター本人の確認が必要です。GM は拒否できますが、代わりに承認することはできません。",
   "economyPersonalPurchaseHelp": "確認するまで支払いもアイテム付与もありません。ゲームを続け、保留一覧から後で開けます。",
   "economyPostpone": "後で処理",
   "economyRewardApproved": "報酬を承認しました",

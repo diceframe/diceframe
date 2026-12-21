@@ -1157,6 +1157,8 @@ def resolve_proposal(
     else:
         allowed = actor_uid == payer_uid or (not accepted and is_gm)
     if not allowed:
+        if is_gm and accepted and policy == "payer":
+            return {"ok": False, "code": "FORBIDDEN", "error": t("engine.economy.payer_confirm_only")}
         return {"ok": False, "code": "FORBIDDEN", "error": t("engine.economy.not_allowed")}
 
     now = datetime.now(timezone.utc).isoformat()

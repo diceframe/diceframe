@@ -8,11 +8,14 @@ import type { GameDetail } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { playDeepApi } from '@/features/rulesets/api'
+import { canDecideLuckCheck, pushDecisionPermissions } from './playActionPermissions'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   gameKey: string
   game: GameDetail | null
-}>()
+  actorId?: string
+  isGm?: boolean
+}>(), { actorId: '', isGm: false })
 
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useAppLocale()
@@ -43,6 +46,14 @@ const hasAny = computed(() =>
 
 function pushObj(chk: Record<string, unknown>): Record<string, unknown> {
   return (chk.push && typeof chk.push === 'object' ? chk.push : {}) as Record<string, unknown>
+}
+
+function canDecideLuck(chk: Record<string, unknown>): boolean {
+  return canDecideLuckCheck(chk, props.actorId || '', Boolean(props.isGm))
+}
+
+function pushPerms(chk: Record<string, unknown>) {
+  return pushDecisionPermissions(chk, props.actorId || '', Boolean(props.isGm))
 }
 
 async function handleLuck(checkId: string, spend: boolean) {
@@ -116,13 +127,16 @@ async function handleDecision(decisionId: string, choice: unknown) {
           <span v-if="chk.prompt || chk.summary" class="text-[var(--text-secondary)] truncate">{{ chk.prompt || chk.summary }}</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <DfButton size="xs" variant="primary" :loading="busyId === String(chk.check_id || chk.id)" @click="handleLuck(String(chk.check_id || chk.id), true)">
-            <Sparkles class="h-3.5 w-3.5" />
-            <span>{{ t('spendLuck') }}</span>
-          </DfButton>
-          <DfButton size="xs" variant="ghost" @click="handleLuck(String(chk.check_id || chk.id), false)">
-            {{ t('skipLuck') }}
-          </DfButton>
+          <template v-if="canDecideLuck(chk)">
+            <DfButton size="xs" variant="primary" :loading="busyId === String(chk.check_id || chk.id)" @click="handleLuck(String(chk.check_id || chk.id), true)">
+              <Sparkles class="h-3.5 w-3.5" />
+              <span>{{ t('spendLuck') }}</span>
+            </DfButton>
+            <DfButton size="xs" variant="ghost" @click="handleLuck(String(chk.check_id || chk.id), false)">
+              {{ t('skipLuck') }}
+            </DfButton>
+          </template>
+          <span v-else class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
         </div>
       </div>
 
@@ -158,6 +172,7 @@ async function handleDecision(decisionId: string, choice: unknown) {
 
         <div v-if="['pending', 'requested', 'offered'].includes(String(pushObj(chk).status || 'pending'))" class="space-y-2">
           <input
+            v-if="pushPerms(chk).canDraft"
             v-model="pushDrafts[String(chk.check_id || chk.id || idx)]"
             type="text"
             :placeholder="pushObj(chk).status === 'pending' ? t('pushReasonLabel') : t('pushRiskLabel')"
@@ -165,7 +180,7 @@ async function handleDecision(decisionId: string, choice: unknown) {
           >
           <div class="flex flex-wrap items-center gap-1.5">
             <DfButton
-              v-if="String(pushObj(chk).status || 'pending') === 'pending'"
+              v-if="pushPerms(chk).canRequest"
               size="xs"
               variant="primary"
               :loading="busyId === String(chk.check_id || chk.id)"
@@ -173,26 +188,26 @@ async function handleDecision(decisionId: string, choice: unknown) {
             >
               {{ t('pushRequestBtn') }}
             </DfButton>
-            <template v-if="['requested', 'offered'].includes(String(pushObj(chk).status))">
-              <DfButton
-                size="xs"
-                variant="outline"
-                :loading="busyId === String(chk.check_id || chk.id)"
-                @click="handlePushOp(chk, 'offer')"
-              >
-                {{ t('pushOfferBtn') }}
-              </DfButton>
-              <DfButton
-                size="xs"
-                variant="danger"
-                :loading="busyId === String(chk.check_id || chk.id)"
-                @click="handlePushOp(chk, 'reject')"
-              >
-                {{ t('pushRejectBtn') }}
-              </DfButton>
-            </template>
             <DfButton
-              v-if="String(pushObj(chk).status) === 'offered'"
+              v-if="pushPerms(chk).canOffer"
+              size="xs"
+              variant="outline"
+              :loading="busyId === String(chk.check_id || chk.id)"
+              @click="handlePushOp(chk, 'offer')"
+            >
+              {{ t('pushOfferBtn') }}
+            </DfButton>
+            <DfButton
+              v-if="pushPerms(chk).canReject"
+              size="xs"
+              variant="danger"
+              :loading="busyId === String(chk.check_id || chk.id)"
+              @click="handlePushOp(chk, 'reject')"
+            >
+              {{ t('pushRejectBtn') }}
+            </DfButton>
+            <DfButton
+              v-if="pushPerms(chk).canConfirm"
               size="xs"
               variant="primary"
               :loading="busyId === String(chk.check_id || chk.id)"
@@ -201,6 +216,7 @@ async function handleDecision(decisionId: string, choice: unknown) {
               {{ t('pushConfirmBtn') }}
             </DfButton>
             <DfButton
+              v-if="pushPerms(chk).canDecline"
               size="xs"
               variant="ghost"
               :loading="busyId === String(chk.check_id || chk.id)"
@@ -208,6 +224,7 @@ async function handleDecision(decisionId: string, choice: unknown) {
             >
               {{ t('pushDeclineBtn') }}
             </DfButton>
+            <span v-if="!pushPerms(chk).actionable" class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
           </div>
         </div>
       </div>

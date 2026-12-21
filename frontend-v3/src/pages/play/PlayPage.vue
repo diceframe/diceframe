@@ -692,7 +692,7 @@ onBeforeUnmount(() => {
           @open-combat="rulesetDrawerOpen = true" @toggle-split="toggleCombatSplit"
           @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
         />
-        <PlayPendingBanner :game-key="gameKey" :game="game" @refresh="loadGame()" />
+        <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" @refresh="loadGame()" />
 
         <PlayComposer
           :game-key="gameKey"

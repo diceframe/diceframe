@@ -2054,6 +2054,7 @@
   "economyApprovalRecorded": "Your approval was recorded; waiting for the party",
   "economyApproveReward": "Approve Reward",
   "economyPendingAction": "Pending settlement · {count}",
+  "economyPayerConfirmOnlyHint": "This payment/purchase needs the payer character to confirm. The GM may reject it but cannot approve on the payer’s behalf.",
   "economyPersonalPurchaseHelp": "Nothing is charged or granted until you confirm. You can continue playing and reopen it from the pending list.",
   "economyPostpone": "Handle later",
   "economyRewardApproved": "Reward approved",

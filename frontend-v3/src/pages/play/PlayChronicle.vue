@@ -584,6 +584,7 @@ watch(
           :game-key="gameKey"
           :game="game || null"
           :players="players || []"
+          :actor-id="actorId"
           :is-gm="isGm"
           :adventure-choices="adventureChoices"
           :director-proposal="directorProposal"

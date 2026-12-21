@@ -10,6 +10,7 @@ import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/api'
+import { economyProposalActions, isPayerConfirmedProposal } from '@/pages/play/playActionPermissions'
 import AdventureWorkbenchTab from './AdventureWorkbenchTab.vue'
 import MediaWorkbenchTab from './MediaWorkbenchTab.vue'
 import RecoveryCheckModesTab from './RecoveryCheckModesTab.vue'
@@ -54,6 +55,16 @@ const healthData = ref<JsonRecord | null>(null)
 const travelData = ref<JsonRecord | null>(null)
 
 const rawGame = computed(() => (props.game || {}) as unknown as JsonRecord)
+const gmUid = computed(() => String(rawGame.value.gm_uid || ''))
+
+function paymentActions(pay: JsonRecord) {
+  return economyProposalActions(pay, String(props.activeUserId || ''), gmUid.value)
+}
+
+function gmCannotConfirm(pay: JsonRecord): boolean {
+  const actions = paymentActions(pay)
+  return isPayerConfirmedProposal(pay) && actions.reject && !actions.approve
+}
 
 const pendingPayments = computed<JsonRecord[]>(() => {
   const list = rawGame.value.economy_proposals || rawGame.value.pending_payments || rawGame.value.payments
@@ -270,10 +281,12 @@ watch(activeTab, () => {
             <div>
               <strong class="text-[var(--text-primary)]">{{ pay.reason || pay.title || pay.id }}</strong>
               <span class="ml-2 font-mono text-[var(--accent-strong)]">{{ pay.amount }} {{ pay.currency || '' }}</span>
+              <p v-if="gmCannotConfirm(pay)" class="mt-1 text-[11px] text-[var(--text-muted)]">{{ t('economyPayerConfirmOnlyHint') }}</p>
             </div>
-            <div class="flex gap-1.5">
-              <DfButton size="xs" variant="primary" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: true }))">{{ t('paymentApprove') }}</DfButton>
-              <DfButton size="xs" variant="danger" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: false }))">{{ t('paymentReject') }}</DfButton>
+            <div class="flex items-center gap-1.5">
+              <DfButton v-if="paymentActions(pay).approve" size="xs" variant="primary" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: true }))">{{ t('paymentApprove') }}</DfButton>
+              <DfButton v-if="paymentActions(pay).reject" size="xs" variant="danger" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: false }))">{{ t('paymentReject') }}</DfButton>
+              <span v-if="!paymentActions(pay).actionable" class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
             </div>
           </div>
         </div>
