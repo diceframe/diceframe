@@ -3037,8 +3037,4 @@ pluginWorkspaceSubtitle: 'DiceFrame の機能とランタイムを拡張しま�
   dndCastOrigin: '発動起点',
   dndCastOriginSelf: '自分',
   dndCastOriginBlocked: '{name}：{reason}',
-  combatTranscriptLine: '{speaker}：{text}',
-  defenseResisted: '耐性（効果減）',
-  defenseImmune: '無効（免疫）',
-  defenseVulnerable: '弱点（大ダメージ）',
 } as const
