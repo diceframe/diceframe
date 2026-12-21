@@ -22,7 +22,8 @@ from typing import Any
 
 from .attunement import (
     attuned_refs, attuned_targets, attunement_capacity,
-    attunement_state_for_projection, pending_attunement_refs,
+    attunement_requirement_text, attunement_state_for_projection,
+    normalise_attunement_requirement, pending_attunement_refs,
 )
 from .item_targets import (
     ItemTargetError, ensure_live_item_ids, equipped_item_refs,
@@ -499,6 +500,20 @@ class Dnd2024CharacterStateReconciler:
         if row.get("requires_attunement") is not requires_attunement:
             row["requires_attunement"] = requires_attunement
             changed = True
+        requirement = normalise_attunement_requirement(item)
+        if requirement is None:
+            for stale_key in ("attunement_requirement", "attunement_requirement_text"):
+                if stale_key in row:
+                    row.pop(stale_key, None)
+                    changed = True
+        else:
+            if row.get("attunement_requirement") != requirement:
+                row["attunement_requirement"] = requirement
+                changed = True
+            requirement_text = attunement_requirement_text(self.bundle, requirement)
+            if row.get("attunement_requirement_text") != requirement_text:
+                row["attunement_requirement_text"] = requirement_text
+                changed = True
         return changed
 
     def prepare_owned_rows(

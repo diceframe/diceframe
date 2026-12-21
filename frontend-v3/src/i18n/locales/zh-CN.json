@@ -5505,6 +5505,50 @@
   "wizardRandomAttrs": "随机合法分配",
   "wizardRollByRule": "按规则掷骰生成属性",
   "wizardSummaryTitle": "角色卡提交前总览",
+  "workbenchAbility": {
+    "abandonRecord": "放弃掷骰记录（改为手动）",
+    "adjustedHint": "当前分配与掷骰结果不同，将按手动调整记录。",
+    "historyCount": "{count} 条记录",
+    "historyTitle": "掷骰历史",
+    "manualEntry": "手动录入",
+    "manualInvalid": "请输入六项合法范围内的整数。",
+    "method": {
+      "point_buy": "购点",
+      "rolled": "掷骰",
+      "standard_array": "标准数组"
+    },
+    "methodLabel": "属性生成方式",
+    "overBudget": "超出预算",
+    "pointBuyRemaining": "剩余购点：{remaining} / {budget}",
+    "poolHint": "把骰池中的数值分配给六项属性。",
+    "recommendedAssign": "使用推荐分配",
+    "reroll": "重新掷骰",
+    "rerollConfirmBody": "重新掷骰会生成新的骰池，在你重新分配之前当前六维保持不变。",
+    "rerollConfirmTitle": "覆盖已调整的属性？",
+    "roll": "掷骰生成",
+    "rolling": "掷骰中…",
+    "status": {
+      "manual": "手动录入",
+      "not_applicable": "不适用",
+      "unverified": "未验证",
+      "verified": "掷骰已记录"
+    }
+  },
+  "workbenchAutomation": {
+    "deterministic": "自动结算",
+    "guided": "引导选择",
+    "reference": "仅参考"
+  },
+  "workbenchDepth": {
+    "full": "完整",
+    "guided": "引导",
+    "label": "展示深度",
+    "workshop": "工坊"
+  },
+  "workbenchDrawer": {
+    "source": "来源",
+    "title": "详情"
+  },
   "workbenchErrors": {
     "ability_roll_unsupported": "当前规则集不支持服务端掷骰。",
     "aborted": "请求已取消。",
@@ -5534,6 +5578,67 @@
     "persona_invalid": "这一项人设内容格式不正确，已忽略。",
     "persona_over_limit": "这一段超过建议长度（最多 {limit} 字，当前 {actual} 字），超出部分不会进入 GM 摘要。",
     "unknown": "这一项还有需要处理的问题。"
+  },
+  "workbenchPages": {
+    "equipment": "装备",
+    "features": "特性",
+    "overview": "概览",
+    "persona": "人设",
+    "spells": "法术"
+  },
+  "workbenchPersona": {
+    "counter": "{count} / {limit} 字",
+    "optionalHint": "可选项——不影响创建角色。",
+    "overLimit": "超出 {limit} 字上限",
+    "totalOverLimit": "总计超出 {limit} 字上限"
+  },
+  "workbenchPicker": {
+    "atMax": "已达上限（{max}）",
+    "collapseToRecommended": "只看推荐",
+    "default": "默认",
+    "expandAll": "展开全部（{count}）",
+    "guidedHint": "可先从推荐项中选择，或展开完整列表。",
+    "inspect": "详情",
+    "noResults": "没有匹配的选项",
+    "recommended": "推荐",
+    "searchPlaceholder": "搜索选项",
+    "selectedCount": "已选 {count} / {max}",
+    "unavailable": "不可选"
+  },
+  "workbenchSheet": {
+    "bookmarkEmpty": "空",
+    "bookmarkIssue": "{count} 项待处理",
+    "bookmarkNew": "{count} 项新增",
+    "counts": "{filled} 项已填 · {empty} 项待填",
+    "diffAdded": "新增",
+    "diffChanged": "已变更",
+    "diffRemoved": "已移除",
+    "empty": "角色手册暂时没有可展示的内容。",
+    "loading": "正在加载角色手册…",
+    "pageAnnounced": "已切换到{page}。",
+    "staleHint": "当前展示可能不是最新结果。",
+    "unavailable": "当前角色无法使用此项。"
+  },
+  "workbenchWorkspace": {
+    "advancementReadOnly": "升级调整暂为只读预览。",
+    "background": "背景",
+    "choicesError": "选项加载失败。",
+    "class": "职业",
+    "complete": "已完成",
+    "evaluating": "正在检查草稿…",
+    "evaluatingFailed": "草稿检查失败。",
+    "identityTitle": "身份",
+    "incomplete": "未完成",
+    "incompleteReadiness": "还有 {count} 项需要处理",
+    "loadingChoices": "正在加载选项…",
+    "noRequirements": "当前方案没有需要选择的内容。",
+    "optional": "可选",
+    "ready": "可以创建",
+    "reload": "重新加载",
+    "reloadRequired": "内容已更新，请先重新加载。",
+    "required": "必需",
+    "retryEvaluate": "重新检查",
+    "species": "物种"
   },
   "world": "世界",
   "worldCreated": "已创建世界",

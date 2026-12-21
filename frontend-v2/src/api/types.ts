@@ -7,7 +7,7 @@ export interface CharacterIdentity { [key: string]: string | number | undefined 
 /** `effect` is player-authored skill description: display / AI context only, never mechanics. */
 export interface CharacterSkill { name: string; value?: number; effect?: string; id?: string }
 
-export interface CharacterItem { name?: string; type?: string; damage?: number; damage_dice?: string; slot?: string; quality?: string; qty?: number; effect?: string; category?: string; note?: string; rarity?: string; requires_attunement?: boolean; [key: string]: unknown }
+export interface CharacterItem { name?: string; type?: string; damage?: number; damage_dice?: string; slot?: string; quality?: string; qty?: number; effect?: string; category?: string; note?: string; rarity?: string; requires_attunement?: boolean; attunement_requirement_text?: string; [key: string]: unknown }
 
 export type GeneratedImagePurpose = 'scene' | 'avatar' | 'item' | 'map' | 'freeform'
 
@@ -2167,6 +2167,18 @@ export interface RulesetCombatEvent extends JsonObject {
   damage_type?: string
   distance?: number
   reason?: string
+  resisted?: boolean
+  resistance?: string
+  ability?: string
+}
+
+export interface RulesetCombatTranscriptEntry {
+  seq: number
+  speaker_id: string
+  speaker_name: string
+  kind: 'speech' | 'ally_line' | 'gm_narration'
+  text: string
+  round: number
 }
 
 export interface RulesetPartyDecision extends JsonObject {
@@ -2306,6 +2318,7 @@ export interface RulesetGameplayView {
    */
   scene?: RulesetGameplayScene | null
   recent_combat_events?: RulesetCombatEvent[]
+  combat_transcript?: RulesetCombatTranscriptEntry[]
   director?: { context?: JsonObject; proposal?: RulesetDirectorProposal }
   campaign?: RulesetCampaignView
   /**

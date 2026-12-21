@@ -461,7 +461,13 @@ class PublicTimelineProjectionRuntime(Protocol):
 
 @runtime_checkable
 class CombatNarrativeRuntime(Protocol):
-    """Optional ruleset-owned, deterministic narration facts for battle batches."""
+    """Optional ruleset-owned, deterministic narration facts for battle batches.
+
+    Returned dicts may carry generic optional keys consumed by the core
+    projector: ``transcript_reset``, ``transcript_lines``, ``transcript_clear``
+    (the in-combat narrative transcript) and ``beat`` (one bounded, localized
+    key-beat fact block for post-commit GM narration).
+    """
 
     def combat_narrative_projection(
         self, instance: Any, batch: dict[str, Any], locale: str,

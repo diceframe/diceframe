@@ -18,6 +18,7 @@ Two boundaries are deliberate:
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
@@ -39,6 +40,22 @@ MAX_ATTUNEMENT_SLOTS = 10
 # Short-rest payload keys.  Anything else is rejected: the rest entry point is
 # a narrow, explicit contract.
 REST_REQUEST_KEYS = frozenset({"attune", "unattune"})
+
+#: 同调前置（"Requires Attunement by a Wizard"）的声明形状。顶层键闭集，条目
+#: 按 ``kind`` 判别，语义是 OR（规则书用 "or" 连接）。限定只约束**新绑定**：
+#: 解绑永不读它，旧档与职业变化都能收敛回合法状态。
+ATTUNEMENT_REQUIREMENT_KEYS = frozenset({"any_of"})
+ATTUNEMENT_REQUIREMENT_KINDS = frozenset({
+    "class", "spellcaster", "species", "attuned_to",
+})
+_REQUIREMENT_ENTRY_KEYS: dict[str, frozenset[str]] = {
+    "class": frozenset({"kind", "id"}),
+    "spellcaster": frozenset({"kind"}),
+    "species": frozenset({"kind", "id"}),
+    "attuned_to": frozenset({"kind", "ref"}),
+}
+#: 职业/种族 id 的形状（与 bundle 的 ``_ID_RE`` 同一套小写 slug 口径）。
+_REQUIREMENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
 class AttunementError(ValueError):
@@ -76,20 +93,109 @@ def canonical_target_ref(value: Any) -> str:
     return join_target(base, instance_id)
 
 
-def validate_item_declaration(item: Any) -> bool:
-    """Validate the one attunement field an item definition may carry.
+def normalise_attunement_requirement(
+    item: Any, *,
+    class_ids: Collection[str] | None = None,
+    species_ids: Collection[str] | None = None,
+    item_ids: Collection[str] | None = None,
+) -> dict[str, Any] | None:
+    """Validate ``item.attunement_requirement`` and return a normalised copy.
 
-    ``requires_attunement`` is a boolean switch.  A missing field means false;
-    any other type is a content error rather than a truthy guess.
+    ``None`` means the item declares no restriction (plain ``requires_attunement``
+    stays the on/off switch).  Any malformed shape -- unknown kind or key, empty
+    ``any_of``, duplicate entry, unknown class/species/item when the bundle's
+    catalogs are supplied -- fails closed instead of silently granting access.
     """
 
     if not isinstance(item, Mapping):
         raise AttunementError("item definition must be an object")
-    if "requires_attunement" not in item:
-        return False
-    value = item["requires_attunement"]
-    if not isinstance(value, bool):
-        raise AttunementError("requires_attunement must be a boolean")
+    if "attunement_requirement" not in item:
+        return None
+    if item.get("requires_attunement") is not True:
+        raise AttunementError(
+            "attunement_requirement requires requires_attunement to be true"
+        )
+    raw = item["attunement_requirement"]
+    if not isinstance(raw, Mapping):
+        raise AttunementError("attunement_requirement must be an object")
+    unknown = sorted(set(raw) - ATTUNEMENT_REQUIREMENT_KEYS)
+    if unknown:
+        raise AttunementError(f"unknown attunement_requirement field: {unknown[0]}")
+    if "any_of" not in raw:
+        raise AttunementError("attunement_requirement must declare any_of")
+    rows = raw["any_of"]
+    if not isinstance(rows, list) or not rows:
+        raise AttunementError("attunement_requirement.any_of must be a non-empty array")
+    class_set = frozenset(class_ids) if class_ids is not None else None
+    species_set = frozenset(species_ids) if species_ids is not None else None
+    item_set = frozenset(item_ids) if item_ids is not None else None
+    entries: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for index, row in enumerate(rows):
+        where = f"attunement_requirement.any_of[{index}]"
+        if not isinstance(row, Mapping):
+            raise AttunementError(f"{where} must be an object")
+        kind = row.get("kind")
+        if not isinstance(kind, str) or kind not in ATTUNEMENT_REQUIREMENT_KINDS:
+            raise AttunementError(f"unknown attunement_requirement kind: {kind!r}")
+        unknown = sorted(set(row) - _REQUIREMENT_ENTRY_KEYS[kind])
+        if unknown:
+            raise AttunementError(f"unknown {where} field: {unknown[0]}")
+        missing = sorted(_REQUIREMENT_ENTRY_KEYS[kind] - set(row))
+        if missing:
+            raise AttunementError(f"{where} is missing field: {missing[0]}")
+        if kind == "spellcaster":
+            entries.append({"kind": kind})
+            key = (kind, "")
+        elif kind in {"class", "species"}:
+            value = row.get("id")
+            if not isinstance(value, str) or _REQUIREMENT_ID_RE.fullmatch(value) is None:
+                raise AttunementError(f"{where}.id must be a lowercase id")
+            if kind == "class" and class_set is not None and value not in class_set:
+                raise AttunementError(f"{where} names an unknown class: {value!r}")
+            if kind == "species" and species_set is not None and value not in species_set:
+                raise AttunementError(f"{where} names an unknown species: {value!r}")
+            entries.append({"kind": kind, "id": value})
+            key = (kind, value)
+        else:
+            ref = canonical_item_ref(row.get("ref"))
+            referenced = ref.removeprefix("item:")
+            if item_set is not None and referenced not in item_set:
+                raise AttunementError(f"{where} names an unknown item: {ref!r}")
+            entries.append({"kind": kind, "ref": ref})
+            key = (kind, ref)
+        if key in seen:
+            raise AttunementError(
+                f"duplicate attunement_requirement entry: {kind} {key[1]}".rstrip()
+            )
+        seen.add(key)
+    return {"any_of": entries}
+
+
+def validate_item_declaration(
+    item: Any, *,
+    class_ids: Collection[str] | None = None,
+    species_ids: Collection[str] | None = None,
+    item_ids: Collection[str] | None = None,
+) -> bool:
+    """Validate the attunement fields an item definition may carry.
+
+    ``requires_attunement`` is a boolean switch.  A missing field means false;
+    any other type is a content error rather than a truthy guess.  The optional
+    ``attunement_requirement`` refines the switch and is validated in the same
+    place so the load boundary has exactly one owner.
+    """
+
+    if not isinstance(item, Mapping):
+        raise AttunementError("item definition must be an object")
+    value = False
+    if "requires_attunement" in item:
+        value = item["requires_attunement"]
+        if not isinstance(value, bool):
+            raise AttunementError("requires_attunement must be a boolean")
+    normalise_attunement_requirement(
+        item, class_ids=class_ids, species_ids=species_ids, item_ids=item_ids,
+    )
     return value
 
 
@@ -97,6 +203,174 @@ def requires_attunement(item: Any) -> bool:
     """Read the declaration with fail-closed validation."""
 
     return validate_item_declaration(item)
+
+
+def _character_class_ids(canonical: Any) -> frozenset[str]:
+    """Class ids the character holds levels in (``class:<id>`` refs)."""
+
+    if not isinstance(canonical, Mapping):
+        return frozenset()
+    build = canonical.get("build")
+    rows = build.get("class_levels") if isinstance(build, Mapping) else None
+    ids: set[str] = set()
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            kind, sep, class_id = str(row.get("class_ref") or "").partition(":")
+            if sep and kind == "class" and class_id:
+                ids.add(class_id)
+    return frozenset(ids)
+
+
+def _character_species_id(canonical: Any) -> str:
+    """The character's species id, from ``identity`` (or legacy ``sources``)."""
+
+    if not isinstance(canonical, Mapping):
+        return ""
+    for container_key in ("identity", "sources"):
+        container = canonical.get(container_key)
+        if not isinstance(container, Mapping):
+            continue
+        kind, sep, species_id = str(container.get("species_ref") or "").partition(":")
+        if sep and kind == "species" and species_id:
+            return species_id
+    return ""
+
+
+def _character_is_spellcaster(canonical: Any, bundle: Any, class_ids: Collection[str]) -> bool:
+    """Whether any held class declares Spellcasting or Pact Magic.
+
+    The class entity's ``spellcasting_ability`` is the data's own statement of
+    the feature; feats and species that grant a spell do not make a character a
+    Spellcaster for attunement (Magic Initiate is not Spellcasting).
+    """
+
+    for class_id in class_ids:
+        entity = bundle.get("class", class_id) if bundle is not None else None
+        if isinstance(entity, Mapping) and entity.get("spellcasting_ability"):
+            return True
+    return False
+
+
+def _attuned_base_refs(canonical: Any) -> frozenset[str]:
+    bases: set[str] = set()
+    for target in attuned_targets(canonical):
+        try:
+            bases.add(split_target(target)[0])
+        except ItemTargetError:
+            continue
+    return frozenset(bases)
+
+
+def character_meets_attunement_requirement(
+    canonical: Any, bundle: Any, requirement: Mapping[str, Any],
+    *, attuned_bases: Collection[str] | None = None,
+) -> bool:
+    """Whether one character satisfies the OR-ed attunement requirement."""
+
+    rows = requirement.get("any_of") if isinstance(requirement, Mapping) else None
+    if not isinstance(rows, list):
+        return False
+    class_ids = _character_class_ids(canonical)
+    species_id = _character_species_id(canonical)
+    bases = (
+        frozenset(attuned_bases) if attuned_bases is not None
+        else _attuned_base_refs(canonical)
+    )
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        kind = row.get("kind")
+        if kind == "class" and row.get("id") in class_ids:
+            return True
+        if kind == "spellcaster" and _character_is_spellcaster(
+            canonical, bundle, class_ids,
+        ):
+            return True
+        if kind == "species" and row.get("id") == species_id:
+            return True
+        if kind == "attuned_to" and row.get("ref") in bases:
+            return True
+    return False
+
+
+def attunement_requirement_error(base: str, requirement: Mapping[str, Any]) -> str:
+    """Readable reason for a rejected binding (stable canonical terms)."""
+
+    terms: list[str] = []
+    for row in requirement.get("any_of") or []:
+        if not isinstance(row, Mapping):
+            continue
+        kind = row.get("kind")
+        if kind == "class":
+            terms.append(f"a {row.get('id')} class")
+        elif kind == "spellcaster":
+            terms.append("a spellcaster")
+        elif kind == "species":
+            terms.append(f"a {row.get('id')}")
+        elif kind == "attuned_to":
+            terms.append(f"a creature attuned to {row.get('ref')}")
+    return f"{base} requires attunement by " + " or ".join(terms or ["a matching creature"])
+
+
+def _bundle_display_name(bundle: Any, kind: str, entity_id: str) -> str:
+    entity = bundle.get(kind, entity_id) if bundle is not None else None
+    name = entity.get("name") if isinstance(entity, Mapping) else None
+    return str(name) if isinstance(name, str) and name else entity_id
+
+
+def attunement_requirement_text(bundle: Any, requirement: Mapping[str, Any]) -> str:
+    """Localized display text for the declaration (projection only, not mechanics)."""
+
+    from src.localization.messages import t
+
+    language = getattr(bundle, "locale", None)
+    terms: list[str] = []
+    for row in requirement.get("any_of") or []:
+        if not isinstance(row, Mapping):
+            continue
+        kind = row.get("kind")
+        if kind == "class":
+            name = _bundle_display_name(bundle, "class", str(row.get("id") or ""))
+            terms.append(
+                t("rulesets.dnd2024.character.attunement.class_term", language, name=name)
+            )
+        elif kind == "spellcaster":
+            terms.append(
+                t("rulesets.dnd2024.character.attunement.spellcaster_term", language)
+            )
+        elif kind == "species":
+            name = _bundle_display_name(bundle, "species", str(row.get("id") or ""))
+            terms.append(
+                t("rulesets.dnd2024.character.attunement.species_term", language, name=name)
+            )
+        elif kind == "attuned_to":
+            ref = str(row.get("ref") or "")
+            name = _bundle_display_name(bundle, "item", ref.removeprefix("item:"))
+            terms.append(
+                t(
+                    "rulesets.dnd2024.character.attunement.attuned_to_term",
+                    language, name=name,
+                )
+            )
+    if len(terms) == 1:
+        joined = terms[0]
+    elif len(terms) == 2:
+        joined = t(
+            "rulesets.dnd2024.character.attunement.list_pair", language,
+            first=terms[0], second=terms[1],
+        )
+    else:
+        separator = t("rulesets.dnd2024.character.attunement.list_separator", language)
+        joined = t(
+            "rulesets.dnd2024.character.attunement.list_tail", language,
+            head=separator.join(terms[:-1]), last=terms[-1],
+        )
+    return t(
+        "rulesets.dnd2024.character.attunement.requires_prefix", language,
+        terms=joined,
+    )
 
 
 def attuned_targets(canonical: Any) -> frozenset[str]:
@@ -432,6 +706,7 @@ def _resolve_bound_instance(
 
 def _validate_binding(
     canonical: dict[str, Any], ref: str, payload: Any, bundle: Any,
+    *, attuned_bases: Collection[str] | None = None,
 ) -> str:
     base, _instance = split_target(ref)
     if not item_requires_attunement(bundle, base):
@@ -443,6 +718,14 @@ def _validate_binding(
         raise AttunementError(f"{base} is already attuned")
     if target in bound or base in bound:
         raise AttunementError(f"{base} is already attuned")
+    item = bundle.get("item", base.removeprefix("item:")) if bundle is not None else None
+    requirement = (
+        normalise_attunement_requirement(item) if isinstance(item, Mapping) else None
+    )
+    if requirement is not None and not character_meets_attunement_requirement(
+        canonical, bundle, requirement, attuned_bases=attuned_bases,
+    ):
+        raise AttunementError(attunement_requirement_error(base, requirement))
     return target
 
 
@@ -500,7 +783,20 @@ def apply_short_rest_attunement(
     if unattune:
         bound_target = _validate_unbinding(canonical, unattune, payload, bundle)
     if attune:
-        plain_target = _validate_binding(canonical, attune, payload, bundle)
+        # 同一短休里的换绑先解后绑：前置判定看的是解绑后的同调集合，
+        # 否则"解掉矮人腰带换雷锤"会读到旧的腰带还挂在身上。
+        prospective = set(attuned_targets(canonical))
+        if bound_target:
+            prospective.discard(bound_target)
+        bases: set[str] = set()
+        for target in prospective:
+            try:
+                bases.add(split_target(target)[0])
+            except ItemTargetError:
+                continue
+        plain_target = _validate_binding(
+            canonical, attune, payload, bundle, attuned_bases=bases,
+        )
 
     remaining = set(attuned_targets(canonical))
     events: list[dict[str, Any]] = []

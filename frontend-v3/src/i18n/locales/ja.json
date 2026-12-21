@@ -5505,6 +5505,50 @@
   "wizardRandomAttrs": "ランダムに配分",
   "wizardRollByRule": "ルール式で能力値をロール",
   "wizardSummaryTitle": "保存前のキャラクター確認",
+  "workbenchAbility": {
+    "abandonRecord": "現在の値を手入力として確定",
+    "adjustedHint": "出目と異なる配分のため、調整済みとして扱われます。",
+    "historyCount": "{count} 件",
+    "historyTitle": "ロール履歴",
+    "manualEntry": "手入力",
+    "manualInvalid": "許容範囲内の整数を 6 つ入力してください。",
+    "method": {
+      "point_buy": "ポイント購入",
+      "rolled": "ダイスロール",
+      "standard_array": "標準配列"
+    },
+    "methodLabel": "能力値の決め方",
+    "overBudget": "予算超過",
+    "pointBuyRemaining": "残りポイント：{remaining} / {budget}",
+    "poolHint": "出目を各能力値に割り当ててください。",
+    "recommendedAssign": "おすすめの割り当てを使う",
+    "reroll": "もう一度振る",
+    "rerollConfirmBody": "振り直すと新しい出目が追加され、割り当て直すまで現在の能力値は変わりません。",
+    "rerollConfirmTitle": "調整済みの能力値を置き換えますか？",
+    "roll": "ダイスを振る",
+    "rolling": "ダイスを振っています…",
+    "status": {
+      "manual": "手入力",
+      "not_applicable": "対象外",
+      "unverified": "未検証",
+      "verified": "ロール記録済み"
+    }
+  },
+  "workbenchAutomation": {
+    "deterministic": "自動処理",
+    "guided": "ガイド付き",
+    "reference": "参照のみ"
+  },
+  "workbenchDepth": {
+    "full": "すべて",
+    "guided": "ガイド",
+    "label": "表示の詳細度",
+    "workshop": "ワークショップ"
+  },
+  "workbenchDrawer": {
+    "source": "出典",
+    "title": "詳細"
+  },
   "workbenchErrors": {
     "ability_roll_unsupported": "このルールセットはサーバー側のダイスロールに対応していません。",
     "aborted": "リクエストはキャンセルされました。",
@@ -5534,6 +5578,67 @@
     "persona_invalid": "このペルソナ項目は形式が正しくないため無視されました。",
     "persona_over_limit": "この項目は推奨長を超えています（上限 {limit} 文字、現在 {actual} 文字）。超えた分は GM の要約に入りません。",
     "unknown": "この項目にまだ対応が必要な問題があります。"
+  },
+  "workbenchPages": {
+    "equipment": "装備",
+    "features": "特徴",
+    "overview": "概要",
+    "persona": "人物像",
+    "spells": "呪文"
+  },
+  "workbenchPersona": {
+    "counter": "{count} / {limit} 文字",
+    "optionalHint": "任意項目です。作成を妨げません。",
+    "overLimit": "{limit} 文字の上限を超えています",
+    "totalOverLimit": "合計が {limit} 文字の上限を超えています"
+  },
+  "workbenchPicker": {
+    "atMax": "上限に達しました（{max}）",
+    "collapseToRecommended": "おすすめのみ表示",
+    "default": "既定",
+    "expandAll": "すべて表示（{count}）",
+    "guidedHint": "おすすめから選ぶか、一覧を展開してください。",
+    "inspect": "詳細",
+    "noResults": "一致する選択肢がありません",
+    "recommended": "おすすめ",
+    "searchPlaceholder": "選択肢を検索",
+    "selectedCount": "選択中 {count} / {max}",
+    "unavailable": "選択できません"
+  },
+  "workbenchSheet": {
+    "bookmarkEmpty": "空",
+    "bookmarkIssue": "要修正 {count} 件",
+    "bookmarkNew": "新規 {count} 件",
+    "counts": "{filled} 件入力済み・{empty} 件未入力",
+    "diffAdded": "追加",
+    "diffChanged": "変更",
+    "diffRemoved": "削除",
+    "empty": "キャラクターシートに表示できる内容がまだありません。",
+    "loading": "キャラクターシートを読み込み中…",
+    "pageAnnounced": "{page} を表示しています。",
+    "staleHint": "この表示は最新ではない可能性があります。",
+    "unavailable": "このキャラクターでは利用できません。"
+  },
+  "workbenchWorkspace": {
+    "advancementReadOnly": "レベルアップの編集は現在閲覧のみです。",
+    "background": "背景",
+    "choicesError": "選択肢を読み込めませんでした。",
+    "class": "クラス",
+    "complete": "完了",
+    "evaluating": "下書きを確認中…",
+    "evaluatingFailed": "下書きを確認できませんでした。",
+    "identityTitle": "基本情報",
+    "incomplete": "未完了",
+    "incompleteReadiness": "あと {count} 件の対応が必要です",
+    "loadingChoices": "選択肢を読み込み中…",
+    "noRequirements": "このプランで選択する項目はありません。",
+    "optional": "任意",
+    "ready": "準備完了",
+    "reload": "再読み込み",
+    "reloadRequired": "コンテンツが更新されました。続行する前に再読み込みしてください。",
+    "required": "必須",
+    "retryEvaluate": "再確認",
+    "species": "種族"
   },
   "world": "世界",
   "worldCreated": "世界を作成しました",

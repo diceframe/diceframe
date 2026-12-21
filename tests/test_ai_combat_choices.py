@@ -1,6 +1,6 @@
 """Real D&D authority with model-selected intents and in-flight isolation."""
 from __future__ import annotations
-from src.engine.modules import adventure_runtime_state, ruleset_runtime
+from src.engine.modules import adventure_runtime_state, combat_transcript, ruleset_runtime
 
 import asyncio
 import json
@@ -20,7 +20,7 @@ from tests.test_ai_seat_settings import config
 
 
 def setup(*, choose="dodge", during=None, failure=None, save_failure=False, raw_output=None,
-          content_reply=False):
+          content_reply=False, line=None):
     runtime, engine, inst = _setup()
     inst.state = GameState.ACTIVE_ACTION
     adventure_runtime_state.replace_play_mode(inst, 'free')
@@ -33,6 +33,8 @@ def setup(*, choose="dodge", during=None, failure=None, save_failure=False, raw_
     class Client:
         def __init__(self, **_kwargs):
             self.closed = False
+            self.system = ""
+            self.context = ""
             clients.append(self)
 
         async def call(self, system, context, **_kwargs):
@@ -41,6 +43,8 @@ def setup(*, choose="dodge", during=None, failure=None, save_failure=False, raw_
             assert not inst._process_lock.locked()
             assert "GM-SECRET" not in context
             assert "OTHER-SEAT-SECRET" not in context
+            self.system = system
+            self.context = context
             calls.append(context)
             if during:
                 await during(inst, state)
@@ -48,7 +52,10 @@ def setup(*, choose="dodge", during=None, failure=None, save_failure=False, raw_
                 raise failure
             choices = json.loads(context.split("LEGAL_CHOICES\n", 1)[1])
             row = next((row for row in choices if row["type"] == choose), choices[0])
-            text = raw_output if raw_output is not None else json.dumps({"choice_id": row["choice_id"]})
+            payload = {"choice_id": row["choice_id"]}
+            if line is not None:
+                payload["line"] = line
+            text = raw_output if raw_output is not None else json.dumps(payload)
             if content_reply:
                 # Real LLMResponse keeps raw text in content and leaves narration empty for bare JSON.
                 return SimpleNamespace(content=text, narration="")
@@ -556,3 +563,79 @@ def test_the_shipped_face_cube_reaches_the_hosted_seat():
                                         225.0, 270.0, 315.0}, row
     # 两个哥布林都在正东那一面：不给这条就等于把唯一一次打中两人的施放藏起来。
     assert 0.0 in {row["direction_deg"] for row in rows}, rows
+
+
+@pytest.mark.asyncio
+async def test_hosted_seat_listens_speaks_with_voice_and_never_sees_profile_notes():
+    _runtime, inst, deps, calls, clients, _saved = setup(choose="dodge", line="I will hold them back!", content_reply=True)
+    sheet = inst.players["ai1"]["character_sheet"]
+    sheet["roleplay_profile"] = {"speech_styles": ["terse"], "catchphrase": "Hold fast."}
+    canonical = sheet["ruleset_character"]
+    canonical["profile"] = {
+        "personality": "Steady and watchful.",
+        "ideals": "Protect the party.",
+        "bonds": "Owes the captain a debt.",
+        "flaws": "Slow to trust.",
+        "notes": "NOTES-SECRET",
+    }
+    combat_transcript.append_line(
+        inst, speaker_id="player:gm", speaker_name="GM", kind="speech",
+        text="Heal the mage!", round_number=1, turn_index=0,
+    )
+    combat_transcript.append_line(
+        inst, speaker_id="gm", speaker_name="GM", kind="gm_narration",
+        text="The goblin snarls.", round_number=1, turn_index=0,
+    )
+    result = await resume_authoritative_combat(deps, "game", "ai1")
+    assert result["ok"] and result["resumed"]
+    assert result["automatic_event_batches"][0]["intent_type"] == "dodge"
+    context = calls[0]
+    system = clients[-1].system
+    assert "RECENT_DIALOGUE" in context and "Heal the mage!" in context
+    assert "The goblin snarls." in context
+    assert "ACTOR_PROFILE" in context and "Steady and watchful." in context
+    assert "NOTES-SECRET" not in context and "NOTES-SECRET" not in system
+    assert "SELF_STATUS" in context and "OTHERS" in context and "battlefield" in context
+    assert "PUBLIC_COMBAT" not in context
+    assert "Hold fast." in system and "Speaking tone & voice" in system
+    lines = [row for row in combat_transcript.entries(inst) if row["kind"] == "ally_line"]
+    assert len(lines) == 1
+    assert lines[0]["speaker_id"] == "player:ai1" and lines[0]["speaker_name"] == "Aria"
+    assert lines[0]["text"] == "I will hold them back!"
+    assert inst.modules["ai_seats"]["outcomes"]["ai1"]["status"] == "added"
+
+
+@pytest.mark.asyncio
+async def test_hosted_seat_speaks_at_most_once_in_one_turn():
+    _runtime, inst, deps, calls, clients, _saved = setup(choose="dodge", line="Again!")
+    combat_transcript.append_line(
+        inst, speaker_id="player:ai1", speaker_name="Aria", kind="ally_line",
+        text="Already said my piece.", round_number=1, turn_index=0,
+    )
+    result = await resume_authoritative_combat(deps, "game", "ai1")
+    assert result["ok"] and result["resumed"]
+    assert "already spoke this turn" in clients[-1].system
+    lines = [row for row in combat_transcript.entries(inst) if row["kind"] == "ally_line"]
+    assert len(lines) == 1 and lines[0]["text"] == "Already said my piece."
+    assert calls
+
+
+@pytest.mark.asyncio
+async def test_line_is_sanitized_bounded_to_two_sentences_and_never_replaces_choice():
+    _runtime, inst, deps, _calls, _clients, _saved = setup(
+        choose="dodge", line="First! Second? Third. " + "x" * 300,
+    )
+    result = await resume_authoritative_combat(deps, "game", "ai1")
+    assert result["ok"] and result["automatic_event_batches"][0]["intent_type"] == "dodge"
+    lines = [row for row in combat_transcript.entries(inst) if row["kind"] == "ally_line"]
+    assert len(lines) == 1
+    assert lines[0]["text"] == "First! Second?"
+    assert len(lines[0]["text"]) <= combat_transcript.MAX_ALLY_LINE_CHARS
+
+
+@pytest.mark.asyncio
+async def test_non_string_line_keeps_choice_without_speaking():
+    _runtime, inst, deps, _calls, _clients, _saved = setup(choose="dodge", line=7)
+    result = await resume_authoritative_combat(deps, "game", "ai1")
+    assert result["ok"] and result["automatic_event_batches"][0]["intent_type"] == "dodge"
+    assert [row for row in combat_transcript.entries(inst) if row["kind"] == "ally_line"] == []

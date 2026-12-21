@@ -5505,6 +5505,50 @@
   "wizardRandomAttrs": "Случайное распределение",
   "wizardRollByRule": "Бросить характеристики по правилам",
   "wizardSummaryTitle": "Сводка персонажа перед сохранением",
+  "workbenchAbility": {
+    "abandonRecord": "Сохранить значения как ручные",
+    "adjustedHint": "Значения отличаются от броска и считаются скорректированными.",
+    "historyCount": "Записей: {count}",
+    "historyTitle": "История бросков",
+    "manualEntry": "Ввести значения вручную",
+    "manualInvalid": "Введите шесть целых чисел в допустимом диапазоне.",
+    "method": {
+      "point_buy": "Покупка очков",
+      "rolled": "Бросок",
+      "standard_array": "Стандартный набор"
+    },
+    "methodLabel": "Способ определения характеристик",
+    "overBudget": "Превышен бюджет",
+    "pointBuyRemaining": "Осталось очков: {remaining} / {budget}",
+    "poolHint": "Распределите выпавшие значения по характеристикам.",
+    "recommendedAssign": "Использовать рекомендуемые значения",
+    "reroll": "Перебросить",
+    "rerollConfirmBody": "Новый бросок создаст новый набор; текущие значения сохранятся, пока вы не переназначите их.",
+    "rerollConfirmTitle": "Заменить скорректированные значения?",
+    "roll": "Бросить характеристики",
+    "rolling": "Бросаем…",
+    "status": {
+      "manual": "Введено вручную",
+      "not_applicable": "Не применимо",
+      "unverified": "Не подтверждено",
+      "verified": "Бросок подтверждён"
+    }
+  },
+  "workbenchAutomation": {
+    "deterministic": "Автоматически",
+    "guided": "С подсказками",
+    "reference": "Только справка"
+  },
+  "workbenchDepth": {
+    "full": "Полный",
+    "guided": "Ведомый",
+    "label": "Глубина отображения",
+    "workshop": "Мастерская"
+  },
+  "workbenchDrawer": {
+    "source": "Источник",
+    "title": "Подробности"
+  },
   "workbenchErrors": {
     "ability_roll_unsupported": "This ruleset does not support server-side ability rolls.",
     "aborted": "The request was cancelled.",
@@ -5534,6 +5578,67 @@
     "persona_invalid": "This persona field has an invalid format and was ignored.",
     "persona_over_limit": "This field is over the suggested length (limit {limit}, got {actual}); the extra text will not reach the GM summary.",
     "unknown": "Something in this item still needs attention."
+  },
+  "workbenchPages": {
+    "equipment": "Снаряжение",
+    "features": "Особенности",
+    "overview": "Обзор",
+    "persona": "Персона",
+    "spells": "Заклинания"
+  },
+  "workbenchPersona": {
+    "counter": "{count} / {limit} символов",
+    "optionalHint": "Необязательно — эти данные не мешают созданию.",
+    "overLimit": "Превышен лимит в {limit} символов",
+    "totalOverLimit": "Общий объём превышает лимит в {limit} символов"
+  },
+  "workbenchPicker": {
+    "atMax": "Достигнут лимит ({max})",
+    "collapseToRecommended": "Только рекомендуемые",
+    "default": "По умолчанию",
+    "expandAll": "Показать все ({count})",
+    "guidedHint": "Выберите из рекомендуемых или разверните полный список.",
+    "inspect": "Подробнее",
+    "noResults": "Подходящих вариантов нет",
+    "recommended": "Рекомендуется",
+    "searchPlaceholder": "Поиск вариантов",
+    "selectedCount": "Выбрано: {count} / {max}",
+    "unavailable": "Недоступно"
+  },
+  "workbenchSheet": {
+    "bookmarkEmpty": "Пусто",
+    "bookmarkIssue": "Исправить: {count}",
+    "bookmarkNew": "Новых: {count}",
+    "counts": "Заполнено: {filled} · Пусто: {empty}",
+    "diffAdded": "Новое",
+    "diffChanged": "Изменено",
+    "diffRemoved": "Удалено",
+    "empty": "В листе персонажа пока нечего показать.",
+    "loading": "Загрузка листа персонажа…",
+    "pageAnnounced": "Открыт раздел «{page}».",
+    "staleHint": "Это представление может быть устаревшим.",
+    "unavailable": "Недоступно для этого персонажа."
+  },
+  "workbenchWorkspace": {
+    "advancementReadOnly": "Изменения при повышении уровня пока доступны только для просмотра.",
+    "background": "Предыстория",
+    "choicesError": "Не удалось загрузить варианты.",
+    "class": "Класс",
+    "complete": "Готово",
+    "evaluating": "Проверка черновика…",
+    "evaluatingFailed": "Не удалось проверить черновик.",
+    "identityTitle": "Основное",
+    "incomplete": "Не готово",
+    "incompleteReadiness": "Осталось разобрать: {count}",
+    "loadingChoices": "Загрузка вариантов…",
+    "noRequirements": "В этом плане больше нечего выбирать.",
+    "optional": "Необязательно",
+    "ready": "Готово к созданию",
+    "reload": "Перезагрузить",
+    "reloadRequired": "Содержимое изменилось. Перезагрузите перед продолжением.",
+    "required": "Обязательно",
+    "retryEvaluate": "Проверить снова",
+    "species": "Раса"
   },
   "world": "Мир",
   "worldCreated": "Мир создан",

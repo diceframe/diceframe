@@ -5505,6 +5505,50 @@
   "wizardRandomAttrs": "Random legal distribution",
   "wizardRollByRule": "Roll attributes by rule",
   "wizardSummaryTitle": "Character summary before saving",
+  "workbenchAbility": {
+    "abandonRecord": "Keep current scores as manual",
+    "adjustedHint": "Scores differ from the roll and count as adjusted.",
+    "historyCount": "{count} record(s)",
+    "historyTitle": "Roll history",
+    "manualEntry": "Enter scores manually",
+    "manualInvalid": "Enter six whole numbers within the allowed range.",
+    "method": {
+      "point_buy": "Point buy",
+      "rolled": "Roll dice",
+      "standard_array": "Standard array"
+    },
+    "methodLabel": "Ability score method",
+    "overBudget": "Over budget",
+    "pointBuyRemaining": "Points left: {remaining} / {budget}",
+    "poolHint": "Assign each rolled value to an ability.",
+    "recommendedAssign": "Use recommended scores",
+    "reroll": "Roll again",
+    "rerollConfirmBody": "Rolling again adds a new pool and keeps your current scores until you reassign them.",
+    "rerollConfirmTitle": "Replace adjusted scores?",
+    "roll": "Roll abilities",
+    "rolling": "Rolling…",
+    "status": {
+      "manual": "Entered manually",
+      "not_applicable": "Not applicable",
+      "unverified": "Unverified",
+      "verified": "Verified roll"
+    }
+  },
+  "workbenchAutomation": {
+    "deterministic": "Automated",
+    "guided": "Guided",
+    "reference": "Reference only"
+  },
+  "workbenchDepth": {
+    "full": "Full",
+    "guided": "Guided",
+    "label": "View depth",
+    "workshop": "Workshop"
+  },
+  "workbenchDrawer": {
+    "source": "Source",
+    "title": "Details"
+  },
   "workbenchErrors": {
     "ability_roll_unsupported": "This ruleset does not support server-side ability rolls.",
     "aborted": "The request was cancelled.",
@@ -5534,6 +5578,67 @@
     "persona_invalid": "This persona field has an invalid format and was ignored.",
     "persona_over_limit": "This field is over the suggested length (limit {limit}, got {actual}); the extra text will not reach the GM summary.",
     "unknown": "Something in this item still needs attention."
+  },
+  "workbenchPages": {
+    "equipment": "Equipment",
+    "features": "Features",
+    "overview": "Overview",
+    "persona": "Persona",
+    "spells": "Spells"
+  },
+  "workbenchPersona": {
+    "counter": "{count} / {limit} characters",
+    "optionalHint": "Optional — these details do not block creation.",
+    "overLimit": "Over the {limit} character limit",
+    "totalOverLimit": "Total over the {limit} character limit"
+  },
+  "workbenchPicker": {
+    "atMax": "Limit reached ({max})",
+    "collapseToRecommended": "Show recommended only",
+    "default": "Default",
+    "expandAll": "Show all ({count})",
+    "guidedHint": "Pick from the recommended options or expand the full list.",
+    "inspect": "Details",
+    "noResults": "No matching options",
+    "recommended": "Recommended",
+    "searchPlaceholder": "Search options",
+    "selectedCount": "Selected {count} / {max}",
+    "unavailable": "Not available"
+  },
+  "workbenchSheet": {
+    "bookmarkEmpty": "Empty",
+    "bookmarkIssue": "{count} to fix",
+    "bookmarkNew": "{count} new",
+    "counts": "{filled} filled · {empty} empty",
+    "diffAdded": "New",
+    "diffChanged": "Changed",
+    "diffRemoved": "Removed",
+    "empty": "The character sheet has nothing to show yet.",
+    "loading": "Loading character sheet…",
+    "pageAnnounced": "Now viewing {page}.",
+    "staleHint": "This view may be out of date.",
+    "unavailable": "Unavailable for this character."
+  },
+  "workbenchWorkspace": {
+    "advancementReadOnly": "Level-up edits are read-only for now.",
+    "background": "Background",
+    "choicesError": "Could not load the selection options.",
+    "class": "Class",
+    "complete": "Done",
+    "evaluating": "Checking the draft…",
+    "evaluatingFailed": "Could not check the draft.",
+    "identityTitle": "Identity",
+    "incomplete": "Not yet",
+    "incompleteReadiness": "{count} item(s) still need attention",
+    "loadingChoices": "Loading options…",
+    "noRequirements": "Nothing left to choose for this plan.",
+    "optional": "Optional",
+    "ready": "Ready",
+    "reload": "Reload",
+    "reloadRequired": "Content changed. Reload before continuing.",
+    "required": "Required",
+    "retryEvaluate": "Check again",
+    "species": "Species"
   },
   "world": "World",
   "worldCreated": "World created",

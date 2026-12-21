@@ -1316,12 +1316,10 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         return hosted_intent_choices(self._combat_engine(instance, locale=locale), instance, seat_uid)
 
     def hosted_intent_context(self, instance: Any, seat_uid: str) -> dict[str, Any]:
-        if not self.hosted_intent_choices(instance, seat_uid):
-            return {}
+        from src.rulesets.dnd2024.combat.hosted_choices import hosted_intent_context
+
         locale = str(getattr(instance, "language", "") or "")
-        # Reuse the public combat projection, excluding campaign/Director context.
-        combat = self._combat_engine(instance, locale=locale).gameplay_view(instance)["combat"]
-        return {key: combat[key] for key in ("status", "round", "current_actor_id", "initiative", "position_mode", "economy", "actors")}
+        return hosted_intent_context(self._combat_engine(instance, locale=locale), instance, seat_uid)
 
     def on_player_join(self, instance: Any, user_id: str) -> None:
         """Enroll a late-joining character in an already active encounter."""
@@ -1608,8 +1606,8 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             "dnd2024.concentration.started", "dnd2024.concentration.retargeted",
         }
         allowed_fields = {
-            "type", "kind", "actor_id", "target_id", "text", "natural", "modifier",
-            "total", "target", "success", "critical", "delta", "amount", "damage_type",
+            "type", "kind", "actor_id", "target_id", "text", "natural", "modifier", "ability",
+            "total", "target", "success", "critical", "delta", "amount", "damage_type", "resisted", "resistance",
             "healing",
             "rolls", "advantage_mode", "advantage_sources", "check_bonus",
             "death_save_crit_threshold",
