@@ -2,12 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import {
   ChevronDown,
+  ChevronRight,
   Eye,
   Image,
   ImagePlus,
   Map,
   Pin,
   Plus,
+  ReceiptText,
   SplitSquareHorizontal,
   Trash2,
   Users,
@@ -20,6 +22,8 @@ import PartyMemberMenu from './PartyMemberMenu.vue'
 import PlayGmWorkbenchTab from './PlayGmWorkbenchTab.vue'
 import PlayTableTalkSection from './PlayTableTalkSection.vue'
 import TableClocksAndClues from './TableClocksAndClues.vue'
+import PlayPaymentHistoryModal from '@/features/play-panels/PlayPaymentHistoryModal.vue'
+import { readPaymentHistory } from '@/features/play-panels/paymentHistory'
 import { gamesApi } from '@/api/endpoints'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { PlayViewerQuery } from '@/api/modules/games'
@@ -117,6 +121,8 @@ const sceneSubTab = ref<'locations' | 'tactical' | 'gallery'>('locations')
 const lightboxSrc = ref('')
 const lightboxAlt = ref('')
 const galleryBlobUrls = ref<Record<string, string>>({})
+const paymentHistoryOpen = ref(false)
+const paymentHistoryRecords = computed(() => readPaymentHistory(props.game))
 
 function toggleAcc(key: string) {
   openAccordion.value[key] = !openAccordion.value[key]
@@ -218,6 +224,22 @@ watch(
           @edit="emit('open-edit-char', $event)"
           @expand="emit('open-dossier', $event)"
         />
+
+        <button
+          type="button"
+          data-testid="open-payment-history"
+          class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 text-xs font-medium text-[var(--text-primary)] flex items-center justify-between hover:border-[var(--accent-border)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          @click="paymentHistoryOpen = true"
+        >
+          <span class="inline-flex items-center gap-2">
+            <ReceiptText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+            <span>{{ t('paymentHistoryTitle') }}</span>
+          </span>
+          <span class="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+            <span class="px-1.5 rounded-full bg-[var(--bg-surface-3)] text-[10.5px] tabular-nums">{{ paymentHistoryRecords.length }}</span>
+            <ChevronRight class="h-3.5 w-3.5" />
+          </span>
+        </button>
 
         <!-- Accordions: Skills / Quests & Plot / Perceptions / World Map / Items / Pinned Memories -->
         <div class="space-y-1.5">
@@ -560,5 +582,13 @@ watch(
         @gm-command-ran="emit('refresh')"
       />
     </template>
+
+    <PlayPaymentHistoryModal
+      v-model:open="paymentHistoryOpen"
+      :game="game"
+      :players="players"
+      :is-gm="isGm"
+      :active-user-id="activeUserId"
+    />
   </div>
 </template>
