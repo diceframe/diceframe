@@ -44,22 +44,47 @@ def _reduce_long_effect(
         raise EventBatchError(
             "long_effect.applied needs an effect payload"
         )
+    if "expires_at" not in payload:
+        raise EventBatchError(
+            "long_effect.applied needs an expires_at (int or null)"
+        )
     expires = payload.get("expires_at")
-    if isinstance(expires, bool) or not isinstance(expires, int):
-        # 缺失或非整数的到期时间会让 _expired 永远判"未过期"，
+    if expires is None:
+        # 永久效果必须自带显式的时长标记：单写 null 会让一份漏填时长的
+        # 载荷悄悄变成永不结束的效果。
+        if payload.get("duration") not in {"until_dispelled", "permanent"}:
+            raise EventBatchError(
+                "a permanent long_effect needs duration until_dispelled or permanent"
+            )
+    elif isinstance(expires, bool) or not isinstance(expires, int):
+        # 非整数的到期时间会让 _expired 永远判"未过期"，
         # 效果就此永生。宁可拒绝一个形状不对的载荷。
         raise EventBatchError(
-            "long_effect.applied needs an integer expires_at"
+            "long_effect.applied needs an integer expires_at or null"
         )
+    if "visibility" in payload and payload.get("visibility") not in {"public", "gm"}:
+        raise EventBatchError("long_effect.applied visibility must be public or gm")
+    if "kind" in payload and not isinstance(payload.get("kind"), str):
+        raise EventBatchError("long_effect.applied kind must be a string")
+    if "source" in payload and not isinstance(payload.get("source"), dict):
+        raise EventBatchError("long_effect.applied source must be an object")
     if not isinstance(effects, dict):
         raise EventBatchError("long_effects is not an object")
     existing = effects.get(effect_id)
     if isinstance(existing, dict):
         # 重放同一条 applied 不能续期：到期时间只能由新的、更晚的
-        # 施加推进，否则回放历史事件就能让效果原地续命。
-        previous = existing.get("expires_at")
-        if isinstance(previous, int) and not isinstance(previous, bool):
-            if expires <= previous:
+        # 施加推进，否则回放历史事件就能让效果原地续命。永久条目也不能
+        # 被任何 applied 覆盖——只有有限到期可以显式推进为永久。
+        if "expires_at" in existing:
+            previous = existing.get("expires_at")
+            if previous is None:
+                return
+            if (
+                isinstance(previous, int)
+                and not isinstance(previous, bool)
+                and expires is not None
+                and expires <= previous
+            ):
                 return
     effects[effect_id] = dict(payload)
 
