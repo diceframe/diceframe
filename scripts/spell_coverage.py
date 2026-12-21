@@ -65,8 +65,8 @@ GAP_LEDGER = (
 #: S0-MV S1 速度词汇与贯通（fly），88 → 89。
 #: S0-MV S3 传送与同行者（dimension_door），92 → 93；S0-MV S4 变形
 #: （polymorph），93 → 94；S0-SUMMON S1 召唤原语（find_familiar / find_steed /
-#: summon_dragon），94 → 97。
-BASELINE_EFFECTS = 97
+#: summon_dragon），94 → 97；S0-SUMMON S2 模板多形态（giant_insect），97 → 98。
+BASELINE_EFFECTS = 98
 
 #: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
 #: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的

@@ -59,7 +59,11 @@ def has_summon_cast_input(payload: Mapping[str, Any]) -> bool:
 
     if not isinstance(payload, Mapping):
         return False
-    return payload.get("summon_creature_type") is not None or payload.get("summon_distance") is not None
+    return (
+        payload.get("summon_creature_type") is not None
+        or payload.get("summon_distance") is not None
+        or payload.get("summon_form") is not None
+    )
 
 
 def summon_creature_type(effect: Mapping[str, Any], payload: Mapping[str, Any]) -> str:
@@ -157,11 +161,13 @@ def derive_form_statblock(
 def summon_form_statblock(
     engine: Any, effect: Mapping[str, Any], payload: Mapping[str, Any], *,
     creature_type: str, slot_level: int, caster: Mapping[str, Any] | None,
-) -> tuple[str, str, dict[str, Any]]:
-    """``(form_ref, template_id, derived)`` for this declaration and payload."""
+) -> tuple[str, str, str, dict[str, Any]]:
+    """``(form_ref, template_id, form_id, derived)`` for this declaration and payload."""
 
     kind = str(effect.get("summon_kind") or "")
     if kind == "statblock":
+        if payload.get("summon_form") is not None:
+            raise CombatIntentError("a statblock summon does not take a summon_form")
         pool = effect.get("summon_form_pool") or {}
         form_ref = str(payload.get("form_ref") or "")
         if not form_ref:
@@ -175,13 +181,24 @@ def summon_form_statblock(
         ):
             raise CombatIntentError("the chosen form is not in this summon's form pool")
         derived = derive_form_statblock(entry, creature_type=creature_type, caster=caster or {})
-        return form_ref, "", derived
+        return form_ref, "", "", derived
     if payload.get("form_ref") is not None:
         raise CombatIntentError("a template summon does not take a form_ref")
     template_id = str(effect.get("summon_template") or "")
     template = (engine.catalog.summon_templates or {}).get(template_id)
     if not isinstance(template, Mapping):
         raise CombatIntentError(f"unknown summon template: {template_id!r}")
+    raw_form = payload.get("summon_form")
+    form_id = ""
+    if template.get("forms"):
+        if raw_form is None or raw_form == "":
+            raise CombatIntentError("a form summon needs a summon_form")
+        declared = {str(item["id"]) for item in template["forms"]}
+        if not isinstance(raw_form, str) or raw_form not in declared:
+            raise CombatIntentError(f"unknown summon form: {raw_form!r}")
+        form_id = raw_form
+    elif raw_form is not None:
+        raise CombatIntentError("a template without forms does not take a summon_form")
     if caster is None:
         raise CombatIntentError("template summons need the summoner's spellcasting numbers")
     resist_type = str(payload.get("resist_type") or "")
@@ -191,11 +208,11 @@ def summon_form_statblock(
     try:
         derived = derive_template_statblock(
             template, slot_level=slot_level, caster=caster,
-            creature_type=creature_type, resist_type=resist_type,
+            creature_type=creature_type, resist_type=resist_type, form_id=form_id,
         )
     except CombatCatalogError as exc:
         raise CombatIntentError(str(exc)) from None
-    return "", template_id, derived
+    return "", template_id, form_id, derived
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +294,7 @@ def summon_cast_plan(
     creature_type = summon_creature_type(effect, payload)
     kind = str(effect.get("summon_kind") or "")
     caster = summon_caster_factors(actor) if kind == "template" else None
-    form_ref, template_id, derived = summon_form_statblock(
+    form_ref, template_id, form_id, derived = summon_form_statblock(
         engine, effect, payload, creature_type=creature_type,
         slot_level=int(slot_level), caster=caster,
     )
@@ -302,6 +319,10 @@ def summon_cast_plan(
         "summon_kind": kind,
         "form_ref": form_ref,
         "template": template_id,
+    }
+    if form_id:
+        record["form_id"] = form_id
+    record.update({
         "creature_type": creature_type,
         "slot_level": int(slot_level),
         "initiative_mode": mode,
@@ -312,7 +333,7 @@ def summon_cast_plan(
         "max_hp": int(derived["max_hp"]),
         "conditions": {},
         "usage": {},
-    }
+    })
     if placement["grid"]:
         event_placement: dict[str, Any] = {"cell": dict(placement["cell"])}
     else:

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "summon_template_catalog",
   "id": "srd_summon_templates",
-  "source_ref": "srd-5.2.1:p130:find_steed; srd-5.2.1:p166:summon_dragon",
+  "source_ref": "srd-5.2.1:p130:find_steed; srd-5.2.1:p166:summon_dragon; srd-5.2.1:p135:giant_insect",
   "automation_level": "deterministic",
   "entries": [
     {
@@ -84,6 +84,81 @@
           "dc": "spell_save_dc",
           "area": {"shape": "cone", "size_ft": 30},
           "damage": {"dice": "2d6", "type": "summon_resist_type", "half_on_success": true}
+        }
+      ],
+      "traits": []
+    },
+    {
+      "id": "giant_insect",
+      "name": "Giant Insect",
+      "forms": [
+        {"id": "centipede", "name": "Giant Centipede"},
+        {"id": "spider", "name": "Giant Spider"},
+        {"id": "wasp", "name": "Giant Wasp"}
+      ],
+      "size": "large",
+      "creature_types": ["beast"],
+      "abilities": {"str": 17, "dex": 13, "con": 15, "int": 4, "wis": 14, "cha": 3},
+      "saving_throws": {},
+      "senses": {"passive_perception": 12, "darkvision": 60},
+      "languages": [],
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "condition_immunities": [],
+      "armor_class": {"base": 11, "per_level": 1},
+      "hp": {"base": 30, "per_level": 10, "from_level": 5, "hit_die": 10},
+      "speeds": {"walk": 40, "climb": 40, "fly": {"feet": 40, "forms": ["wasp"]}},
+      "attacks": [
+        {
+          "id": "poison_jab",
+          "name": "Poison Jab",
+          "kind": "melee",
+          "reach_ft": 10,
+          "attack_bonus": "spell_attack",
+          "damage": [
+            {"dice": "1d6", "type": "piercing", "flat": 3, "plus_slot_level": 1},
+            {"dice": "1d4", "type": "poison"}
+          ]
+        },
+        {
+          "id": "web_bolt",
+          "name": "Web Bolt",
+          "kind": "ranged",
+          "range_ft": 60,
+          "forms": ["spider"],
+          "attack_bonus": "spell_attack",
+          "damage": [
+            {"dice": "1d10", "type": "bludgeoning", "flat": 3, "plus_slot_level": 1}
+          ],
+          "riders": [
+            {
+              "kind": "condition",
+              "condition": "web_bolt_slowed",
+              "duration": "attacker_next_turn_start"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "parts": [
+            {"attack_id": "poison_jab", "count": {"half_slot_level": true}}
+          ]
+        },
+        {
+          "id": "venomous_spew",
+          "name": "Venomous Spew",
+          "kind": "save_action",
+          "forms": ["centipede"],
+          "cost": "bonus_action",
+          "ability": "con",
+          "dc": "spell_save_dc",
+          "range_ft": 10,
+          "requires_sight": true,
+          "condition": {"condition": "poisoned", "duration": "attacker_next_turn_start"}
         }
       ],
       "traits": []

@@ -257,6 +257,8 @@ class CombatViewMixin(CombatFormViewMixin):
             view["owner_actor_id"] = str(record.get("owner_actor_id") or "")
             view["summon_kind"] = str(record.get("summon_kind") or "")
             view["can_attack"] = bool(record.get("can_attack", True))
+            if "form_id" in record:
+                view["form_id"] = str(record["form_id"])
             return view, None
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)

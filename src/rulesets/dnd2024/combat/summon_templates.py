@@ -40,6 +40,23 @@ __all__ = [
     "validate_template_catalog",
 ]
 
+#: English wording for each condition duration a derived save action may name.
+RIDER_DURATION_PHRASES = {
+    "attacker_next_turn_start": "until the start of the attacker's next turn",
+    "attacker_next_turn_end": "until the end of the attacker's next turn",
+    "target_turn_start": "until the start of the target's next turn",
+    "target_turn_end": "until the end of the target's next turn",
+    "until_stand": "until the target stands up",
+    "combat": "until the combat ends",
+}
+
+
+def _visible_in_form(entry: Mapping[str, Any], form_id: str) -> bool:
+    """Whether one template entry exists in the chosen form."""
+
+    tag = entry.get("forms")
+    return tag is None or form_id in tag
+
 
 def _linear_value(spec: Mapping[str, Any], slot_level: int, label: str) -> int:
     base = int(spec["base"])
@@ -68,11 +85,16 @@ def _resolve_damage_type(
     return raw_type
 
 
-def _resolve_speeds(template: Mapping[str, Any], slot_level: int) -> dict[str, int]:
+def _resolve_speeds(
+    template: Mapping[str, Any], slot_level: int, form_id: str,
+) -> dict[str, int]:
     speeds: dict[str, int] = {}
     for key, value in (template.get("speeds") or {}).items():
         if isinstance(value, Mapping):
-            if slot_level >= int(value.get("min_slot_level", 1)):
+            if (
+                slot_level >= int(value.get("min_slot_level", 1))
+                and _visible_in_form(value, form_id)
+            ):
                 speeds[key] = int(value["feet"])
         else:
             speeds[key] = int(value)
@@ -81,12 +103,16 @@ def _resolve_speeds(template: Mapping[str, Any], slot_level: int) -> dict[str, i
 
 def _derive_attacks(
     template: Mapping[str, Any], *, slot_level: int, caster: Mapping[str, Any],
-    creature_type: str, resist_type: str, label: str,
+    creature_type: str, resist_type: str, label: str, form_id: str,
 ) -> list[dict[str, Any]]:
     bonus = int(caster["spell_attack_bonus"])
     attacks: list[dict[str, Any]] = []
     for raw in template.get("attacks") or []:
-        reach = int(raw["reach_ft"])
+        if not _visible_in_form(raw, form_id):
+            continue
+        kind = str(raw["kind"])
+        distance_key = "reach_ft" if kind == "melee" else "range_ft"
+        distance = int(raw[distance_key])
         parts: list[dict[str, str]] = []
         for part in raw["damage"]:
             dice = str(part["dice"])
@@ -99,15 +125,21 @@ def _derive_attacks(
                 declared_type = str((part.get("type_by_creature_type") or {})[creature_type])
             damage_type = _resolve_damage_type(str(declared_type), resist_type, template, label)
             parts.append({"dice": formula, "type": damage_type})
-        description = (
-            f"Melee Attack Roll: +{bonus}, reach {reach} ft. "
-            + " ".join(f"{item['dice']} {item['type']} damage." for item in parts)
+        if kind == "melee":
+            prefix = f"Melee Attack Roll: +{bonus}, reach {distance} ft. "
+        else:
+            prefix = f"Ranged Attack Roll: +{bonus}, range {distance} ft. "
+        description = prefix + " ".join(
+            f"{item['dice']} {item['type']} damage." for item in parts
         )
-        attacks.append({
+        attack: dict[str, Any] = {
             "id": str(raw["id"]), "name": str(raw["name"]),
             "description": description, "attack_bonus": bonus,
-            "damage": parts, "range": reach, "long_range": reach,
-        })
+            "damage": parts, "range": distance, "long_range": distance,
+        }
+        if raw.get("riders"):
+            attack["riders"] = deepcopy(raw["riders"])
+        attacks.append(attack)
     return attacks
 
 
@@ -122,14 +154,52 @@ def _part_count(raw: Any, slot_level: int, label: str) -> int:
     return int(raw)
 
 
+def _condition_save_action(
+    raw: Mapping[str, Any], *, action_id: str, ability: str, dc: int, label: str,
+) -> dict[str, Any]:
+    condition = raw["condition"]
+    code = str(condition["condition"])
+    duration = str(condition["duration"])
+    action: dict[str, Any] = {
+        "id": action_id, "name": str(raw["name"]), "kind": "save_action",
+        "ability": ability, "dc": dc,
+        "on_fail": [{"condition": code, "duration": duration}],
+    }
+    if "cost" in raw:
+        action["cost"] = str(raw["cost"])
+    if "range_ft" in raw:
+        action["range_ft"] = int(raw["range_ft"])
+    if "requires_sight" in raw:
+        action["requires_sight"] = bool(raw["requires_sight"])
+    phrase = RIDER_DURATION_PHRASES.get(duration)
+    if phrase is None:
+        raise CombatCatalogError(f"{label} {action_id} condition duration is invalid")
+    contact = ""
+    if "range_ft" in raw:
+        contact = f", one creature within {int(raw['range_ft'])} ft"
+    action["description"] = (
+        f"{ability.upper()} Saving Throw: DC {dc}{contact}. "
+        f"Failure: The target has the {code.title()} condition {phrase}."
+    )
+    return action
+
+
 def _derive_actions(
     template: Mapping[str, Any], *, slot_level: int, caster: Mapping[str, Any],
-    resist_type: str, label: str, attack_ids: set[str],
+    resist_type: str, label: str, attack_ids: set[str], form_id: str,
 ) -> list[dict[str, Any]]:
-    attacks_by_id = {str(item["id"]): item for item in template.get("attacks") or []}
-    actions_by_id = {str(item["id"]): item for item in template.get("actions") or []}
+    attacks_by_id = {
+        str(item["id"]): item for item in template.get("attacks") or []
+        if _visible_in_form(item, form_id)
+    }
+    actions_by_id = {
+        str(item["id"]): item for item in template.get("actions") or []
+        if _visible_in_form(item, form_id)
+    }
     derived: list[dict[str, Any]] = []
     for raw in template.get("actions") or []:
+        if not _visible_in_form(raw, form_id):
+            continue
         action_id = str(raw["id"])
         if str(raw["kind"]) == "multiattack":
             combo: list[dict[str, Any]] = []
@@ -153,6 +223,11 @@ def _derive_actions(
             continue
         ability = str(raw["ability"])
         dc = int(caster["spell_save_dc"])
+        if raw.get("condition") is not None and raw.get("damage") is None:
+            derived.append(_condition_save_action(
+                raw, action_id=action_id, ability=ability, dc=dc, label=label,
+            ))
+            continue
         damage = raw["damage"]
         dice = str(damage["dice"])
         damage_type = _resolve_damage_type(
@@ -199,7 +274,7 @@ def _derive_actions(
 
 def derive_template_statblock(
     template: Mapping[str, Any], *, slot_level: int, caster: Mapping[str, Any],
-    creature_type: str, resist_type: str = "",
+    creature_type: str, resist_type: str = "", form_id: str = "",
 ) -> dict[str, Any]:
     """One template + one slot level + one caster -> a concrete stat block."""
 
@@ -213,23 +288,37 @@ def derive_template_statblock(
         value = caster.get(key)
         if not _is_int(value) or value <= 0:
             raise CombatCatalogError(f"{label} needs a positive caster {key}")
+    forms = template.get("forms")
+    if forms:
+        declared = {str(item["id"]): item for item in forms}
+        if not form_id:
+            raise CombatCatalogError(f"{label} needs a form")
+        if form_id not in declared:
+            raise CombatCatalogError(f"{label} does not declare form {form_id!r}")
+        display_name = str(declared[form_id]["name"])
+    else:
+        if form_id:
+            raise CombatCatalogError(f"{label} has no forms")
+        display_name = str(template["name"])
     armor_class = _linear_value(template["armor_class"], slot_level, f"{label} armor_class")
     hp = _linear_value(template["hp"], slot_level, f"{label} hp")
     if armor_class < 1 or hp < 1:
         raise CombatCatalogError(f"{label} derived armor class or hit points is not positive")
-    speeds = _resolve_speeds(template, slot_level)
+    speeds = _resolve_speeds(template, slot_level, form_id)
     attacks = _derive_attacks(
         template, slot_level=slot_level, caster=caster,
         creature_type=str(creature_type), resist_type=str(resist_type or ""), label=label,
+        form_id=form_id,
     )
     actions = _derive_actions(
         template, slot_level=slot_level, caster=caster,
         resist_type=str(resist_type or ""), label=label,
         attack_ids={str(item["id"]) for item in attacks},
+        form_id=form_id,
     )
     senses = deepcopy(template.get("senses") or {})
     return {
-        "name": str(template["name"]),
+        "name": display_name,
         "size": str(template["size"]),
         "creature_type": str(creature_type),
         "subtype": "",
