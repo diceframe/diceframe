@@ -2874,8 +2874,4 @@ pluginWorkspaceSubtitle: 'Расширяйте DiceFrame функциями и �
   dndCastOrigin: 'Источник заклинания',
   dndCastOriginSelf: 'Вы',
   dndCastOriginBlocked: '{name}: {reason}',
-  combatTranscriptLine: '{speaker}: {text}',
-  defenseResisted: 'Сопротивление',
-  defenseImmune: 'Иммунитет',
-  defenseVulnerable: 'Уязвимость',
 } as const

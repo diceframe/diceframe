@@ -4,22 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
 vi.mock('../src/composables/useLocale', () => ({
-  useLocale: () => ({
-    locale: ref('zh-CN'),
-    t: (key: string, params?: Record<string, string | number>) => {
-      const templates: Record<string, string> = {
-        combatTranscriptLine: '{speaker}：{text}',
-        defenseResisted: '效果不佳（抗性）',
-        defenseImmune: '完全无效（免疫）',
-        defenseVulnerable: '效果拔群（易伤）',
-      }
-      let text = templates[key] ?? key
-      for (const [name, value] of Object.entries(params || {})) {
-        text = text.replace(`{${name}}`, String(value))
-      }
-      return text
-    },
-  }),
+  useLocale: () => ({ locale: ref('zh-CN') }),
 }))
 
 import CombatLiveBar from '../src/components/play/CombatLiveBar.vue'
@@ -247,59 +232,5 @@ describe('combat live bar', () => {
     expect(rows[1].text()).toContain('最早事件')
     expect(rows[0].find('.combat-history-new').text()).toBe('新')
     expect(rows[1].find('.combat-history-new').exists()).toBe(false)
-  })
-
-  it('renders ally lines and GM narration from the combat transcript without duplicating speech', () => {
-    const next = gameplay()
-    next.combat_transcript = [
-      { seq: 1, speaker_id: 'player:ally', speaker_name: '阿刃', kind: 'speech', text: '我来掩护。', round: 2 },
-      { seq: 2, speaker_id: 'player:friend', speaker_name: '调调', kind: 'ally_line', text: '先救法师！', round: 2 },
-      { seq: 3, speaker_id: 'gm', speaker_name: 'GM', kind: 'gm_narration', text: '哥布林扑向法阵。', round: 2 },
-    ]
-    const wrapper = mountBar({ gameplay: next, actorId: 'ally' })
-
-    expect(wrapper.text()).toContain('调调：先救法师！')
-    expect(wrapper.text()).toContain('GM：哥布林扑向法阵。')
-    expect(wrapper.findAll('.combat-live-transcript .combat-live-line')).toHaveLength(2)
-    expect(wrapper.findAll('.combat-live-transcript .combat-live-line')[0].text()).toBe('调调：先救法师！')
-    expect(wrapper.find('.combat-live-transcript').text()).not.toContain('我来掩护。')
-  })
-
-  it('omits the transcript block when absent or only speech exists', () => {
-    const missing = mountBar({ gameplay: gameplay(), actorId: 'ally' })
-    expect(missing.find('.combat-live-transcript').exists()).toBe(false)
-
-    const next = gameplay()
-    next.combat_transcript = [
-      { seq: 1, speaker_id: 'player:ally', speaker_name: '阿刃', kind: 'speech', text: '我来掩护。', round: 2 },
-    ]
-    const wrapper = mountBar({ gameplay: next, actorId: 'ally' })
-    expect(wrapper.find('.combat-live-transcript').exists()).toBe(false)
-  })
-
-  it('labels resisted, immune and vulnerable damage while leaving ordinary damage unchanged', () => {
-    const base = (resistance?: string) => {
-      const next = gameplay()
-      next.recent_combat_events = [{
-        event_id: 'dmg:0', batch_id: 'dmg', intent_type: 'attack', state_version: 6,
-        type: 'resource.changed', resource: 'hp', actor_id: 'enemy:goblin', actor_name: '哥布林',
-        target_id: 'player:ally', target_name: '阿刃', delta: -4, amount: 4,
-        resisted: Boolean(resistance), resistance, round: 2,
-      } as any]
-      return next
-    }
-    expect(mountBar({ gameplay: base('statblock:immune'), actorId: 'ally' }).text()).toContain('完全无效（免疫）')
-    expect(mountBar({ gameplay: base('statblock:vulnerable'), actorId: 'ally' }).text()).toContain('效果拔群（易伤）')
-    expect(mountBar({ gameplay: base('statblock:resist'), actorId: 'ally' }).text()).toContain('效果不佳（抗性）')
-    expect(mountBar({ gameplay: base('item_resistance:fire'), actorId: 'ally' }).text()).toContain('效果不佳（抗性）')
-    const ordinary = mountBar({ gameplay: base(), actorId: 'ally' }).text()
-    expect(ordinary).toContain('阿刃受到 4 点伤害')
-    expect(ordinary).not.toContain('效果不佳')
-    const save = base()
-    save.recent_combat_events = [{
-      ...save.recent_combat_events![0], event_id: 'save:0', type: 'check.resolved', kind: 'saving_throw',
-      ability: 'dex', natural: 12, modifier: 3, total: 15, target: 14, success: true, amount: undefined, delta: undefined,
-    } as any]
-    expect(mountBar({ gameplay: save, actorId: 'ally' }).text()).toContain('命中')
   })
 })
