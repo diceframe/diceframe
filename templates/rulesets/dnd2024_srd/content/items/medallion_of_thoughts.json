@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "medallion_of_thoughts",
+  "source_ref": "dmg-2024:treasure:medallion-of-thoughts",
+  "srd_scope": "srd-5.2.1:p230:magic-item:123",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Detect Thoughts (save DC 13) by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "detect_thoughts",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 5
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d4"
+  },
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

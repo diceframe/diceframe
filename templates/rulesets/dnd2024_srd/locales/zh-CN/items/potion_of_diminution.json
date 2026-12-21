@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_diminution"
+  },
+  "fields": {
+    "name": "缩小药水",
+    "guided_choice": "玩家：手工结算持续 1d4 小时的变巨/缩小术的缩小效果",
+    "description": "缩小药水：饮用后获得变巨术／缩小术的缩小效果，持续 1d4 小时（无需专注），效果需手工结算；一次性消耗；无需同调。"
+  }
+}

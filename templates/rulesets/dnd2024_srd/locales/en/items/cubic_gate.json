@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cubic_gate"
+  },
+  "fields": {
+    "name": "Cubic Gate",
+    "guided_choice": "player: resolve Gate and Plane Shift (plane keyed to the face) and recharge 1d3 charges at dawn by hand",
+    "description": "Cubic Gate: has 3 charges (regains 1d3 at dawn). While holding it, you can take an action and spend 1 charge to cast Gate or Plane Shift (the destination plane is determined by the face shown); the spells are resolved by hand; no attunement required."
+  }
+}

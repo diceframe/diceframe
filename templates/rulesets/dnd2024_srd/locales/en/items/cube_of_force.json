@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cube_of_force"
+  },
+  "fields": {
+    "name": "Cube of Force",
+    "guided_choice": "player: resolve Tiny Hut, Private Sanctum, Resilient Sphere, Wall of Force, and save DC 17 by hand",
+    "description": "Cube of Force: requires attunement; has 10 charges (regains 1d6 at dawn). While holding it, you can take an action and spend charges to cast Mage Armor (1 charge), Shield (1 charge), Tiny Hut (3 charges), Private Sanctum (4 charges), Resilient Sphere (4 charges), or Wall of Force (5 charges); the spells (save DC 17) are resolved by hand."
+  }
+}

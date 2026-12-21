@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "shield_of_the_cavalier"
+  },
+  "fields": {
+    "name": "骑士盾牌",
+    "guided_choice": "玩家：手工记录强力猛击与防护力场光环",
+    "description": "骑士盾牌：持握时 AC 获得 +4 加值；其蛮力猛击与防护力场灵光特性需手工处理；需同调。"
+  }
+}

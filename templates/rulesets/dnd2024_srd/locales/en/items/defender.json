@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "defender"
+  },
+  "fields": {
+    "name": "Defender",
+    "guided_choice": "player: track moving part of the +3 bonus from attack/damage to Armor Class by hand",
+    "description": "Defender: magic weapon with a +3 bonus to attack and damage rolls; on the first attack you make with it each turn, you can transfer some or all of the bonus to your Armor Class, lasting until the start of your next turn, tracked by hand; requires attunement."
+  }
+}

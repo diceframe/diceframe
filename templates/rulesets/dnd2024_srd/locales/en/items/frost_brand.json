@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "frost_brand"
+  },
+  "fields": {
+    "name": "Frost Brand",
+    "guided_choice": "player: apply the extra 1d6 Cold damage and flame-extinguishing by hand",
+    "description": "Frost Brand: magic weapon whose hits deal an extra 1d6 Cold damage; while held, grants Resistance to Fire damage and can extinguish nonmagical flames within 30 feet, handled by hand; requires attunement."
+  }
+}

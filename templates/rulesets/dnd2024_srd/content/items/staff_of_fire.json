@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_fire",
+  "source_ref": "dmg-2024:treasure:staff-of-fire",
+  "srd_scope": "srd-5.2.1:p245:magic-item:212",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Burning Hands, Fireball (3 charges), and Wall of Fire (4 charges) by hand",
+  "item_type": "staff",
+  "worn": [
+    {
+      "mode": "resistance",
+      "damage_type": "fire"
+    }
+  ],
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "burning_hands",
+        "charge_cost": 1
+      },
+      {
+        "spell": "fireball",
+        "charge_cost": 3
+      },
+      {
+        "spell": "wall_of_fire",
+        "charge_cost": 4
+      }
+    ]
+  },
+  "charges": {
+    "max": 10
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+4"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "very_rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "class",
+        "id": "druid"
+      },
+      {
+        "kind": "class",
+        "id": "sorcerer"
+      },
+      {
+        "kind": "class",
+        "id": "warlock"
+      },
+      {
+        "kind": "class",
+        "id": "wizard"
+      }
+    ]
+  }
+}

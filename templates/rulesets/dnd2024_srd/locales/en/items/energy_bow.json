@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "energy_bow"
+  },
+  "fields": {
+    "name": "Energy Bow",
+    "guided_choice": "player: apply Force damage, Arrow of Restraint, and Arrow of Transport by hand",
+    "description": "Energy Bow: magic weapon with a +1 bonus to attack and damage rolls; its attacks deal Force damage, and it has the Arrow of Restraint and Arrow of Transport properties, all handled by hand; requires attunement."
+  }
+}

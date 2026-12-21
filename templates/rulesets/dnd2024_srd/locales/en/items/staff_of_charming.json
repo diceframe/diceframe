@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_charming"
+  },
+  "fields": {
+    "name": "Staff of Charming",
+    "guided_choice": "player: resolve Command and Comprehend Languages, and track Reflect Enchantment and Resist Enchantment, by hand",
+    "description": "Staff of Charming: requires attunement (Bard, Cleric, Druid, Sorcerer, Warlock, or Wizard); has 10 charges (regains 1d8+2 at dawn). You can take an action and spend 1 charge to cast Charm Person, Command, or Comprehend Languages; it also has the Reflect Enchantment and Resist Enchantment properties; resolved by hand. If you expend the last charge, roll 1d20: on a 1 the staff is destroyed."
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dragon_scale_mail_brass"
+  },
+  "fields": {
+    "name": "龙鳞甲（黄铜龙）",
+    "guided_choice": "玩家：手工记录对抗龙息豁免的优势，以及每黎明一次的龙之感知",
+    "description": "龙鳞甲（黄铜龙）：+1 鳞甲（AC 14 + 敏捷调整值，上限 +2，隐匿检定具有劣势），具有火焰伤害抗性；对抗龙类吐息武器豁免具有优势；每黎明一次可使用龙之感知感知附近的龙类，需手工记录；需同调。"
+  }
+}

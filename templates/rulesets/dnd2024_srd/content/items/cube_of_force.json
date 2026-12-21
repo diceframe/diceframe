@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "cube_of_force",
+  "source_ref": "dmg-2024:treasure:cube-of-force",
+  "srd_scope": "srd-5.2.1:p216:magic-item:51",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Tiny Hut, Private Sanctum, Resilient Sphere, Wall of Force, and save DC 17 by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "mage_armor",
+        "charge_cost": 1
+      },
+      {
+        "spell": "shield",
+        "charge_cost": 1
+      },
+      {
+        "spell": "tiny_hut",
+        "charge_cost": 3
+      },
+      {
+        "spell": "private_sanctum",
+        "charge_cost": 4
+      },
+      {
+        "spell": "resilient_sphere",
+        "charge_cost": 4
+      },
+      {
+        "spell": "wall_of_force",
+        "charge_cost": 5
+      }
+    ]
+  },
+  "charges": {
+    "max": 10
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6"
+  },
+  "rarity": "rare",
+  "requires_attunement": true
+}

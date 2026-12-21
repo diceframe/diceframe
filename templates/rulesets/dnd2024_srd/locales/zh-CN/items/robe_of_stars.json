@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_stars"
+  },
+  "fields": {
+    "name": "星辰长袍",
+    "guided_choice": "玩家：手工记录六颗星辰（5 环魔法飞弹）、黄昏恢复与星界穿梭",
+    "description": "星辰长袍：需同调；穿着时豁免检定获得 +1 加值；长袍上有六颗大星，可以动作摘下一颗施放 5 环魔法飞弹，已用掉的星星在黄昏时恢复 1d6 颗；还可以动作进入星界位面；均需手工记录。"
+  }
+}

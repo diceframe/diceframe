@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "glamoured_studded_leather"
+  },
+  "fields": {
+    "name": "Glamoured Studded Leather",
+    "guided_choice": "player: track the illusory appearance change by hand",
+    "description": "Glamoured Studded Leather: +1 studded leather armor (AC 13 + Dexterity modifier); you can take an action to make the armor appear as any normal clothing or other armor of your choice, tracked by hand; no attunement required."
+  }
+}

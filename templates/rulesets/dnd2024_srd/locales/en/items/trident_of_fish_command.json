@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "trident_of_fish_command"
+  },
+  "fields": {
+    "name": "Trident of Fish Command",
+    "guided_choice": "player: resolve Dominate Beast (save DC 15, swim-speed Beasts only) and recharge 1d3 charges at dawn by hand",
+    "description": "Trident of Fish Command: magic weapon; has 3 charges (regains 1d3 at dawn). While carrying it, you can take an action and spend 1 charge to cast Dominate Beast (save DC 15) on a Beast that has a Swim Speed, resolved by hand; requires attunement."
+  }
+}

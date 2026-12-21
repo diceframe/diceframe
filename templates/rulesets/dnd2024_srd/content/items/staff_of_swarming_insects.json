@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_swarming_insects",
+  "source_ref": "dmg-2024:treasure:staff-of-swarming-insects",
+  "srd_scope": "srd-5.2.1:p246:magic-item:217",
+  "automation_level": "guided",
+  "guided_choice": "player: track the Insect Cloud and resolve Giant Insect and Insect Plague by hand",
+  "item_type": "staff",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "giant_insect",
+        "charge_cost": 4
+      },
+      {
+        "spell": "insect_plague",
+        "charge_cost": 5
+      }
+    ]
+  },
+  "charges": {
+    "max": 10
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+4"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "class",
+        "id": "bard"
+      },
+      {
+        "kind": "class",
+        "id": "cleric"
+      },
+      {
+        "kind": "class",
+        "id": "druid"
+      },
+      {
+        "kind": "class",
+        "id": "sorcerer"
+      },
+      {
+        "kind": "class",
+        "id": "warlock"
+      },
+      {
+        "kind": "class",
+        "id": "wizard"
+      }
+    ]
+  }
+}

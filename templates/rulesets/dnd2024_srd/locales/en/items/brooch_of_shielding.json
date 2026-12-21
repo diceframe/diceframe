@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "brooch_of_shielding"
+  },
+  "fields": {
+    "name": "Brooch of Shielding",
+    "guided_choice": "player: apply immunity to Magic Missile damage by hand",
+    "description": "Brooch of Shielding: while worn, grants Resistance to Force damage and Immunity to the Magic Missile spell, handled by hand; requires attunement."
+  }
+}

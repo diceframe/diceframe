@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dwarven_plate"
+  },
+  "fields": {
+    "name": "Dwarven Plate",
+    "guided_choice": "player: reduce forced movement by up to 10 feet as a Reaction by hand",
+    "description": "Dwarven Plate: +2 plate armor (AC 20, Strength 15, Stealth Disadvantage); when an effect moves you against your will along the ground, you can take a Reaction to reduce the distance moved by up to 10 feet, handled by hand; no attunement required."
+  }
+}

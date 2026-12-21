@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_mind_reading"
+  },
+  "fields": {
+    "name": "Crystal Ball of Mind Reading",
+    "guided_choice": "player: resolve Scrying and Detect Thoughts by hand",
+    "description": "Crystal Ball of Mind Reading: while touching it, you can take an action to cast Scrying (save DC 17), and you can cast Detect Thoughts (save DC 17) on creatures within 30 feet of the sensor; both spells are resolved by hand; requires attunement."
+  }
+}

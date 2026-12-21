@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_jumping",
+  "source_ref": "dmg-2024:treasure:ring-of-jumping",
+  "srd_scope": "srd-5.2.1:p238:magic-item:171",
+  "automation_level": "guided",
+  "guided_choice": "player: cast Jump on yourself by hand",
+  "item_type": "ring",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "jump",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

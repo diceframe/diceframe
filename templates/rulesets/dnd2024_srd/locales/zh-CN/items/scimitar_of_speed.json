@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "scimitar_of_speed"
+  },
+  "fields": {
+    "name": "迅捷弯刀",
+    "guided_choice": "玩家：用该武器手工进行额外的附赠动作攻击",
+    "description": "迅捷弯刀：+2 魔法武器；以它进行攻击时，可在同一回合以附赠动作额外用其攻击一次，需手工处理；需同调。"
+  }
+}

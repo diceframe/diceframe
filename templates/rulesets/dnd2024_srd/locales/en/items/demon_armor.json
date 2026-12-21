@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "demon_armor"
+  },
+  "fields": {
+    "name": "Demon Armor",
+    "guided_choice": "player: track Abyssal, the unarmed strike changes, and the curse by hand",
+    "description": "Demon Armor: +1 plate armor (AC 17, Strength 13, Stealth Disadvantage); while worn, you can speak and understand Abyssal and your gauntlets turn unarmed strikes into magic weapons that deal Slashing damage. Curse: once donned, the armor can't be removed easily, and you have Disadvantage on attack rolls against Demons and on saves against their abilities, tracked by hand; requires attunement."
+  }
+}

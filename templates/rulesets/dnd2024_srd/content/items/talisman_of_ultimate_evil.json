@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "talisman_of_ultimate_evil",
+  "source_ref": "dmg-2024:treasure:talisman-of-ultimate-evil",
+  "srd_scope": "srd-5.2.1:p249:magic-item:231",
+  "automation_level": "guided",
+  "guided_choice": "player: track the Holy Symbol use, 8d6 Necrotic touch damage, and Ultimate End by hand",
+  "item_type": "wondrous",
+  "worn": [
+    {
+      "mode": "spell_bonus",
+      "attack": 2,
+      "dc": 0
+    }
+  ],
+  "rarity": "legendary",
+  "requires_attunement": true
+}

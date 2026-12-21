@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "scimitar_of_speed"
+  },
+  "fields": {
+    "name": "Scimitar of Speed",
+    "guided_choice": "player: make the extra Bonus Action attack with this weapon by hand",
+    "description": "Scimitar of Speed: +2 magic weapon; when you attack with it, you can make one attack with it as a Bonus Action on the same turn, handled by hand; requires attunement."
+  }
+}

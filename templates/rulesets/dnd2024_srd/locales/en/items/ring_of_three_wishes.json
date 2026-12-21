@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_three_wishes"
+  },
+  "fields": {
+    "name": "Ring of Three Wishes",
+    "guided_choice": "player: resolve Wish by hand (ring becomes nonmagical after the last charge)",
+    "description": "Ring of Three Wishes: has 3 charges that do not recharge; while wearing it, you can take an action and spend 1 charge to cast Wish, resolved by hand; the ring becomes nonmagical after you use the last charge; no attunement required."
+  }
+}

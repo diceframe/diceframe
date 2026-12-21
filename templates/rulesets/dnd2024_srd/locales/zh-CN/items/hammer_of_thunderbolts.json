@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "hammer_of_thunderbolts"
+  },
+  "fields": {
+    "name": "雷霆之锤",
+    "guided_choice": "玩家：手工记录消耗 5 充能的投掷雷霆震击，以及腰带/护手带来的巨人克星增益",
+    "description": "雷霆之锤：+1 魔法武器；拥有 5 点充能，可掷出引发雷鸣爆发；若同时佩戴巨人力量腰带与食人魔力量护手，还会获得巨人克星增益，均需手工记录；需同调。"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sun_blade"
+  },
+  "fields": {
+    "name": "阳炎剑",
+    "guided_choice": "玩家：手工记录光刃形态、光耀伤害、对亡灵额外 1d8 与阳光",
+    "description": "阳炎剑：+2 魔法武器，造成光耀伤害而非挥砍伤害；可以附赠动作令光刃出现或消失；光刃存在时散发阳光，命中亡灵时额外造成 1d8 光耀伤害，需手工记录；需同调。"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_telekinesis"
+  },
+  "fields": {
+    "name": "Ring of Telekinesis",
+    "guided_choice": "player: resolve Telekinesis by hand",
+    "description": "Ring of Telekinesis: while wearing it, you can cast Telekinesis at will, resolved by hand; requires attunement."
+  }
+}

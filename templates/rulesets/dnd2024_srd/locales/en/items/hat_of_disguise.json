@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "hat_of_disguise"
+  },
+  "fields": {
+    "name": "Hat of Disguise",
+    "guided_choice": "player: resolve Disguise Self by hand",
+    "description": "Hat of Disguise: while wearing it, you can cast Disguise Self at will, resolved by hand; requires attunement."
+  }
+}

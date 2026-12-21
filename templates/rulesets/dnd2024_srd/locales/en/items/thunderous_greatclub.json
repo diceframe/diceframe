@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "thunderous_greatclub"
+  },
+  "fields": {
+    "name": "Thunderous Greatclub",
+    "guided_choice": "player: apply the extra Thunder damage, Clap of Thunder, and Earthquake by hand",
+    "description": "Thunderous Greatclub: requires attunement; while held, your Strength score is 20; its hits deal extra Thunder damage, and it has the Clap of Thunder and Earthquake properties, all handled by hand."
+  }
+}

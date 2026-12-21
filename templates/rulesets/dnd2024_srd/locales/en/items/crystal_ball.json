@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball"
+  },
+  "fields": {
+    "name": "Crystal Ball",
+    "guided_choice": "player: resolve Scrying by hand",
+    "description": "Crystal Ball: while touching it, you can take an action to cast Scrying (save DC 17), resolved by hand; requires attunement."
+  }
+}

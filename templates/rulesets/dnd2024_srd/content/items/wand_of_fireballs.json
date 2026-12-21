@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_fireballs",
+  "source_ref": "dmg-2024:treasure:wand-of-fireballs",
+  "srd_scope": "srd-5.2.1:p250:magic-item:243",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Fireball at the chosen level (save DC 15) by hand",
+  "item_type": "wand",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "fireball",
+        "charge_cost": 1,
+        "slot_level": 3
+      },
+      {
+        "spell": "fireball",
+        "charge_cost": 2,
+        "slot_level": 4
+      },
+      {
+        "spell": "fireball",
+        "charge_cost": 3,
+        "slot_level": 5
+      }
+    ]
+  },
+  "charges": {
+    "max": 7
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+1"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "spellcaster"
+      }
+    ]
+  }
+}

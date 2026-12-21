@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "crystal_ball",
+  "source_ref": "dmg-2024:treasure:crystal-ball",
+  "srd_scope": "srd-5.2.1:p216:magic-item:47",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Scrying by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "scrying",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_three_wishes",
+  "source_ref": "dmg-2024:treasure:ring-of-three-wishes",
+  "srd_scope": "srd-5.2.1:p239:magic-item:182",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Wish by hand (ring becomes nonmagical after the last charge)",
+  "item_type": "ring",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "wish",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 3
+  },
+  "recharge": {
+    "on": "none"
+  },
+  "rarity": "legendary",
+  "requires_attunement": false
+}

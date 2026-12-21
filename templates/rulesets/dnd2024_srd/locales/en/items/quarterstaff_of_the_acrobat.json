@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "quarterstaff_of_the_acrobat"
+  },
+  "fields": {
+    "name": "Quarterstaff of the Acrobat",
+    "guided_choice": "player: track the light, form changes, Acrobatics Advantage, +5 AC Reaction, and Thrown return by hand",
+    "description": "Quarterstaff of the Acrobat: +2 magic weapon with the Light property; you can take a Bonus Action to change its form, you have Advantage on Acrobatics checks, you can take a Reaction when hit to gain a +5 bonus to AC, and it has the Thrown property and returns to your hand immediately after the attack; tracked by hand; requires attunement."
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "luck_blade",
+  "source_ref": "dmg-2024:treasure:luck-blade",
+  "srd_scope": "srd-5.2.1:p229:magic-item:113",
+  "automation_level": "guided",
+  "guided_choice": "player: track the 1/dawn luck reroll and the random 1d3-charge Wish by hand",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 1,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 1,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "save_bonus",
+      "value": 1
+    }
+  ],
+  "rarity": "legendary",
+  "requires_attunement": true
+}

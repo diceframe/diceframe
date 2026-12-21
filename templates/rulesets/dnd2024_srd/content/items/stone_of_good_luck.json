@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "stone_of_good_luck",
+  "source_ref": "dmg-2024:treasure:stone-of-good-luck",
+  "srd_scope": "srd-5.2.1:p248:magic-item:224",
+  "automation_level": "guided",
+  "guided_choice": "player: add +1 to ability checks by hand",
+  "item_type": "wondrous",
+  "worn": [
+    {
+      "mode": "save_bonus",
+      "value": 1
+    }
+  ],
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "frost_brand"
+  },
+  "fields": {
+    "name": "霜之烙印",
+    "guided_choice": "玩家：手工处理额外 1d6 寒冷伤害与熄灭火焰",
+    "description": "霜之烙印：魔法武器，命中时额外造成 1d6 寒冷伤害；持握时具有火焰伤害抗性，并可熄灭 30 尺内的非魔法火焰，需手工处理；需同调。"
+  }
+}

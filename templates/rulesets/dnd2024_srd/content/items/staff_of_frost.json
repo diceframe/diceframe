@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_frost",
+  "source_ref": "dmg-2024:treasure:staff-of-frost",
+  "srd_scope": "srd-5.2.1:p245:magic-item:213",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Cone of Cold, Ice Storm, Fog Cloud, and Wall of Ice by hand",
+  "item_type": "staff",
+  "worn": [
+    {
+      "mode": "resistance",
+      "damage_type": "cold"
+    }
+  ],
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "cone_of_cold",
+        "charge_cost": 5
+      },
+      {
+        "spell": "ice_storm",
+        "charge_cost": 4
+      },
+      {
+        "spell": "fog_cloud",
+        "charge_cost": 1
+      },
+      {
+        "spell": "wall_of_ice",
+        "charge_cost": 4
+      }
+    ]
+  },
+  "charges": {
+    "max": 10
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+4"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "very_rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "class",
+        "id": "druid"
+      },
+      {
+        "kind": "class",
+        "id": "sorcerer"
+      },
+      {
+        "kind": "class",
+        "id": "warlock"
+      },
+      {
+        "kind": "class",
+        "id": "wizard"
+      }
+    ]
+  }
+}

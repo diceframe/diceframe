@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_striking"
+  },
+  "fields": {
+    "name": "打击法杖",
+    "guided_choice": "玩家：手工记录 10 点充能，以及最多消耗 3 充能造成额外 1d6 力场伤害",
+    "description": "打击法杖：+3 魔法武器；需同调；拥有 10 点充能（黎明恢复 1d6+4）；近战命中时可为该次攻击消耗至多 3 点充能，每点使该次攻击额外造成 1d6 力场伤害，需手工记录。"
+  }
+}

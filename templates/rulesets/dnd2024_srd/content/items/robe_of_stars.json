@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "robe_of_stars",
+  "source_ref": "dmg-2024:treasure:robe-of-stars",
+  "srd_scope": "srd-5.2.1:p240:magic-item:188",
+  "automation_level": "guided",
+  "guided_choice": "player: track the six stars (level 5 Magic Missile), dusk replenishment, and Astral Plane travel by hand",
+  "item_type": "wondrous",
+  "worn": [
+    {
+      "mode": "save_bonus",
+      "value": 1
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

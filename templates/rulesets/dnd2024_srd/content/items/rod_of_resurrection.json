@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "rod_of_resurrection",
+  "source_ref": "dmg-2024:treasure:rod-of-resurrection",
+  "srd_scope": "srd-5.2.1:p242:magic-item:194",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Heal and Resurrection by hand",
+  "item_type": "rod",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "heal",
+        "charge_cost": 1
+      },
+      {
+        "spell": "resurrection",
+        "charge_cost": 5
+      }
+    ]
+  },
+  "charges": {
+    "max": 5
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": 1
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "legendary",
+  "requires_attunement": true
+}

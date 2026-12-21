@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "boots_of_levitation",
+  "source_ref": "dmg-2024:treasure:boots-of-levitation",
+  "srd_scope": "srd-5.2.1:p213:magic-item:24",
+  "automation_level": "guided",
+  "guided_choice": "player: cast Levitate on yourself by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "levitate",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "rare",
+  "requires_attunement": true
+}

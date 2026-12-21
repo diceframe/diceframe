@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dwarven_plate"
+  },
+  "fields": {
+    "name": "矮人板甲",
+    "guided_choice": "玩家：以反应手工减少至多 10 尺的强制移动",
+    "description": "矮人板甲：+2 板甲（AC 20，需力量 15，隐匿检定具有劣势）；当效果迫使你违愿沿地面移动时，可以反应将移动距离减少至多 10 尺，需手工处理；无需同调。"
+  }
+}

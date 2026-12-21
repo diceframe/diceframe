@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "elven_chain"
+  },
+  "fields": {
+    "name": "精灵链甲",
+    "guided_choice": "玩家：手工视自己为受训于该护甲",
+    "description": "精灵链甲：+1 链甲（AC 17，需力量 13，隐匿检定具有劣势）；即使不具备重型护甲熟练，也视为熟练此护甲，需手工处理；无需同调。"
+  }
+}

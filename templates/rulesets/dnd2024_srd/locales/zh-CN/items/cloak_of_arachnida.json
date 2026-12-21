@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_arachnida"
+  },
+  "fields": {
+    "name": "蜘蛛斗篷",
+    "guided_choice": "玩家：手工记录攀爬速度、蛛行、蛛网免疫与施法",
+    "description": "蜘蛛斗篷：穿着时具有毒素伤害抗性，获得等同速度的攀爬速度，并可在竖直表面与天花板自由移动而双手空闲；不会被蛛网困住，可将蛛网视为困难地形；每黎明一次，可以动作施放蛛网术（豁免 DC 13，范围加倍），法术需手工结算；需同调。"
+  }
+}

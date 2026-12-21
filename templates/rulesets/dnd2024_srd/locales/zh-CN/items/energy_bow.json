@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "energy_bow"
+  },
+  "fields": {
+    "name": "能量弓",
+    "guided_choice": "玩家：手工处理力场伤害、束缚箭与传送箭",
+    "description": "能量弓：+1 魔法武器，其攻击造成力场伤害，并具有束缚之箭与传送之箭特性，均需手工处理；需同调。"
+  }
+}

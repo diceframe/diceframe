@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_mind_reading"
+  },
+  "fields": {
+    "name": "心灵读取水晶球",
+    "guided_choice": "玩家：手工结算探知术与侦测思想",
+    "description": "心灵读取水晶球：触摸时可以动作施放探知（豁免 DC 17），并可对传感器 30 尺内的生物施放侦测思想（豁免 DC 17）；法术需手工结算；需同调。"
+  }
+}

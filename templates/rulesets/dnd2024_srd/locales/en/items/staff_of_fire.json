@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_fire"
+  },
+  "fields": {
+    "name": "Staff of Fire",
+    "guided_choice": "player: resolve Burning Hands, Fireball (3 charges), and Wall of Fire (4 charges) by hand",
+    "description": "Staff of Fire: requires attunement (Druid, Sorcerer, Warlock, or Wizard); has 10 charges (regains 1d6+4 at dawn). While held, grants Resistance to Fire damage; you can take an action and spend 1 charge to cast Burning Hands, 3 charges to cast Fireball, or 4 charges to cast Wall of Fire, resolved by hand. If you expend the last charge, roll 1d20: on a 1 the staff is destroyed."
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "chime_of_opening"
+  },
+  "fields": {
+    "name": "Chime of Opening",
+    "guided_choice": "player: resolve Knock by hand",
+    "description": "Chime of Opening: as an action, strike the chime and point it at an openable object within 120 feet; one lock or latch on the object opens (or the object itself if no locks remain), resolved by hand. It has 10 charges that do not recharge, and it cracks and becomes useless when the last charge is spent; no attunement required."
+  }
+}

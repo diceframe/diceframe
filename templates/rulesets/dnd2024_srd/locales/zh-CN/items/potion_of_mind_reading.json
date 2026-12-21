@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_mind_reading"
+  },
+  "fields": {
+    "name": "读心药水",
+    "guided_choice": "玩家：手工结算持续 10 分钟的侦测思想（豁免 DC 13）",
+    "description": "读心药水：饮用后获得侦测思想效果（豁免 DC 13），持续 10 分钟（无需专注），法术需手工结算；一次性消耗；无需同调。"
+  }
+}

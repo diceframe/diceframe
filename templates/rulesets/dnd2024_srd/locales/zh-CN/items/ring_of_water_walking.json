@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_water_walking"
+  },
+  "fields": {
+    "name": "水上行走戒指",
+    "guided_choice": "玩家：手工结算水上行走（仅自身）",
+    "description": "水上行走戒指：佩戴时可以施放水上行走（仅限自身），能在任何液体表面行走如履平地，法术需手工结算；无需同调。"
+  }
+}

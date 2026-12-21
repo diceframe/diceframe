@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_magic_detection",
+  "source_ref": "dmg-2024:treasure:wand-of-magic-detection",
+  "srd_scope": "srd-5.2.1:p251:magic-item:245",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Detect Magic and recharge 1d3 charges at dawn by hand",
+  "item_type": "wand",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "detect_magic",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 3
+  },
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

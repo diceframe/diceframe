@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_the_archmagi"
+  },
+  "fields": {
+    "name": "Robe of the Archmagi",
+    "guided_choice": "player: apply the 15 + Dexterity Armor Class when unarmored and Advantage on saves against spells by hand",
+    "description": "Robe of the Archmagi: requires attunement (Sorcerer, Warlock, or Wizard); while unarmored, your base Armor Class is 15 + your Dexterity modifier; you gain a +2 bonus to spell attack rolls and spell save DC, and you have Advantage on saves against spells and other magical effects, handled by hand."
+  }
+}

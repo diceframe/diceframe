@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "stone_of_good_luck"
+  },
+  "fields": {
+    "name": "Stone of Good Luck (Luckstone)",
+    "guided_choice": "player: add +1 to ability checks by hand",
+    "description": "Stone of Good Luck (Luckstone): while carried, grants a +1 bonus to ability checks and saving throws (ability checks handled by hand); requires attunement."
+  }
+}

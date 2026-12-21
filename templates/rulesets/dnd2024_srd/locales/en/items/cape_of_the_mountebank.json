@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cape_of_the_mountebank"
+  },
+  "fields": {
+    "name": "Cape of the Mountebank",
+    "guided_choice": "player: resolve Dimension Door by hand",
+    "description": "Cape of the Mountebank: while worn, you can take an action and spend 1 charge to cast Dimension Door (regains 1 charge at dawn), resolved by hand; no attunement required."
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "sun_blade",
+  "source_ref": "dmg-2024:treasure:sun-blade",
+  "srd_scope": "srd-5.2.1:p248:magic-item:225",
+  "automation_level": "guided",
+  "guided_choice": "player: track the blade form, Radiant damage, extra 1d8 vs Undead, and sunlight by hand",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "worn": [
+    {
+      "mode": "attack_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    },
+    {
+      "mode": "damage_bonus",
+      "value": 2,
+      "applies_to": "this_weapon"
+    }
+  ],
+  "rarity": "rare",
+  "requires_attunement": true
+}

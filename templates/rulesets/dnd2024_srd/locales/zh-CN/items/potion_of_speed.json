@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_speed"
+  },
+  "fields": {
+    "name": "迅捷药水",
+    "guided_choice": "玩家：手工结算持续 1 分钟的加速术",
+    "description": "迅捷药水：饮用后获得加速术效果，持续 1 分钟（无需专注），且结束后不会陷入迟缓，效果需手工结算；一次性消耗；无需同调。"
+  }
+}

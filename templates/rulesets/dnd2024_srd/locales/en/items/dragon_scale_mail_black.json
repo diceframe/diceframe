@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "dragon_scale_mail_black"
+  },
+  "fields": {
+    "name": "Dragon Scale Mail (Black)",
+    "guided_choice": "player: track Advantage on saves against dragon breath and the 1/dawn dragon-sense by hand",
+    "description": "Dragon Scale Mail (Black): +1 scale mail (AC 14 + Dex modifier, max +2, Stealth Disadvantage) that grants Resistance to Acid damage; you have Advantage on saves against dragons' breath weapons, and once per dawn you can use Dragon Sense to sense nearby Dragons, tracked by hand; requires attunement."
+  }
+}

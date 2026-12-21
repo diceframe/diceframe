@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_power"
+  },
+  "fields": {
+    "name": "Staff of Power",
+    "guided_choice": "player: track the +2 AC and +2 quarterstaff attack/damage, resolve the spell list, and handle Retributive Strike by hand",
+    "description": "Staff of Power: requires attunement (Sorcerer, Warlock, or Wizard); while held, grants a +2 bonus to AC, saving throws, and spell attack rolls, and functions as a +2 quarterstaff; it can cast its spell list and has the Retributive Strike property, all resolved by hand."
+  }
+}

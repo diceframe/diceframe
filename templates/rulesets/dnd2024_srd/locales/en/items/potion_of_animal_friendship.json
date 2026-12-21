@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_animal_friendship"
+  },
+  "fields": {
+    "name": "Potion of Animal Friendship",
+    "guided_choice": "player: resolve Animal Friendship (level 3, save DC 13) by hand",
+    "description": "Potion of Animal Friendship: when you drink this potion, you can cast Animal Friendship (save DC 13) at will for 1 hour, resolved by hand; consumable; no attunement required."
+  }
+}

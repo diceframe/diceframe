@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_growth",
+  "source_ref": "dmg-2024:treasure:potion-of-growth",
+  "srd_scope": "srd-5.2.1:p235:magic-item:151",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve the enlarge effect of Enlarge/Reduce for 10 minutes by hand",
+  "item_type": "potion",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "enlarge_reduce",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "consumable": true,
+  "rarity": "uncommon",
+  "requires_attunement": false
+}

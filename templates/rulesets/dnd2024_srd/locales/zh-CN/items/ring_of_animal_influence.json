@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_animal_influence"
+  },
+  "fields": {
+    "name": "动物影响戒指",
+    "guided_choice": "玩家：手工结算动物友谊术、恐惧术（仅野兽）与动物交谈（豁免 DC 13），并在黎明恢复 1d3 点充能",
+    "description": "动物影响戒指：拥有 3 点充能（黎明恢复 1d3）；佩戴时可以动作消耗 1 点充能施放化兽为友、恐惧术（仅影响野兽）或动物交谈（豁免 DC 13），法术需手工结算；无需同调。"
+  }
+}
