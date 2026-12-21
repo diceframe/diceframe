@@ -5505,6 +5505,50 @@
   "wizardRandomAttrs": "Zufällig gültig verteilen",
   "wizardRollByRule": "Attribute nach Regel auswürfeln",
   "wizardSummaryTitle": "Charakterübersicht vor dem Speichern",
+  "workbenchAbility": {
+    "abandonRecord": "Aktuelle Werte als manuell übernehmen",
+    "adjustedHint": "Die Werte weichen vom Wurf ab und gelten als angepasst.",
+    "historyCount": "{count} Eintrag/Einträge",
+    "historyTitle": "Wurfhistorie",
+    "manualEntry": "Werte manuell eingeben",
+    "manualInvalid": "Gib sechs ganze Zahlen im erlaubten Bereich ein.",
+    "method": {
+      "point_buy": "Punktekauf",
+      "rolled": "Würfeln",
+      "standard_array": "Standardwerte"
+    },
+    "methodLabel": "Methode für Attributwerte",
+    "overBudget": "Über dem Budget",
+    "pointBuyRemaining": "Punkte übrig: {remaining} / {budget}",
+    "poolHint": "Weise jeden Wurfwert einer Eigenschaft zu.",
+    "recommendedAssign": "Empfohlene Werte übernehmen",
+    "reroll": "Erneut würfeln",
+    "rerollConfirmBody": "Ein neuer Wurf wird hinzugefügt; die aktuellen Werte bleiben, bis du neu zuweist.",
+    "rerollConfirmTitle": "Angepasste Werte ersetzen?",
+    "roll": "Werte würfeln",
+    "rolling": "Würfeln…",
+    "status": {
+      "manual": "Manuell eingegeben",
+      "not_applicable": "Nicht zutreffend",
+      "unverified": "Unbestätigt",
+      "verified": "Wurf bestätigt"
+    }
+  },
+  "workbenchAutomation": {
+    "deterministic": "Automatisch",
+    "guided": "Geführt",
+    "reference": "Nur Referenz"
+  },
+  "workbenchDepth": {
+    "full": "Vollständig",
+    "guided": "Geführt",
+    "label": "Detailtiefe",
+    "workshop": "Werkstatt"
+  },
+  "workbenchDrawer": {
+    "source": "Quelle",
+    "title": "Details"
+  },
   "workbenchErrors": {
     "ability_roll_unsupported": "Dieses Regelsystem unterstützt serverseitige Attributswürfe nicht.",
     "aborted": "Die Anfrage wurde abgebrochen.",
@@ -5534,6 +5578,67 @@
     "persona_invalid": "Dieses Persona-Feld hat ein ungültiges Format und wurde ignoriert.",
     "persona_over_limit": "Dieses Feld überschreitet die empfohlene Länge (Grenze {limit}, aktuell {actual}); der Rest gelangt nicht in die GM-Zusammenfassung.",
     "unknown": "Bei diesem Punkt ist noch etwas zu klären."
+  },
+  "workbenchPages": {
+    "equipment": "Ausrüstung",
+    "features": "Merkmale",
+    "overview": "Übersicht",
+    "persona": "Persönlichkeit",
+    "spells": "Zauber"
+  },
+  "workbenchPersona": {
+    "counter": "{count} / {limit} Zeichen",
+    "optionalHint": "Optional – diese Angaben blockieren die Erstellung nicht.",
+    "overLimit": "Über das Limit von {limit} Zeichen",
+    "totalOverLimit": "Gesamt über dem Limit von {limit} Zeichen"
+  },
+  "workbenchPicker": {
+    "atMax": "Limit erreicht ({max})",
+    "collapseToRecommended": "Nur Empfohlenes zeigen",
+    "default": "Standard",
+    "expandAll": "Alle anzeigen ({count})",
+    "guidedHint": "Aus den Empfehlungen wählen oder die ganze Liste ausklappen.",
+    "inspect": "Details",
+    "noResults": "Keine passenden Optionen",
+    "recommended": "Empfohlen",
+    "searchPlaceholder": "Optionen durchsuchen",
+    "selectedCount": "Ausgewählt {count} / {max}",
+    "unavailable": "Nicht verfügbar"
+  },
+  "workbenchSheet": {
+    "bookmarkEmpty": "Leer",
+    "bookmarkIssue": "{count} zu beheben",
+    "bookmarkNew": "{count} neu",
+    "counts": "{filled} ausgefüllt · {empty} leer",
+    "diffAdded": "Neu",
+    "diffChanged": "Geändert",
+    "diffRemoved": "Entfernt",
+    "empty": "Das Charakterblatt hat noch nichts anzuzeigen.",
+    "loading": "Charakterblatt wird geladen…",
+    "pageAnnounced": "Jetzt {page} angezeigt.",
+    "staleHint": "Diese Ansicht ist möglicherweise nicht aktuell.",
+    "unavailable": "Für diesen Charakter nicht verfügbar."
+  },
+  "workbenchWorkspace": {
+    "advancementReadOnly": "Aufstiegsänderungen sind derzeit schreibgeschützt.",
+    "background": "Hintergrund",
+    "choicesError": "Auswahloptionen konnten nicht geladen werden.",
+    "class": "Klasse",
+    "complete": "Erledigt",
+    "evaluating": "Entwurf wird geprüft…",
+    "evaluatingFailed": "Entwurf konnte nicht geprüft werden.",
+    "identityTitle": "Identität",
+    "incomplete": "Offen",
+    "incompleteReadiness": "{count} Punkt(e) brauchen noch Aufmerksamkeit",
+    "loadingChoices": "Optionen werden geladen…",
+    "noRequirements": "Für diesen Plan ist nichts mehr zu wählen.",
+    "optional": "Optional",
+    "ready": "Bereit",
+    "reload": "Neu laden",
+    "reloadRequired": "Inhalte wurden geändert. Vor dem Weitermachen neu laden.",
+    "required": "Erforderlich",
+    "retryEvaluate": "Erneut prüfen",
+    "species": "Spezies"
   },
   "world": "Welt",
   "worldCreated": "Welt erstellt",
