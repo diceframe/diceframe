@@ -6042,5 +6042,11 @@
   "dndSkill_religion": "宗教",
   "dndSkill_sleight_of_hand": "巧手",
   "dndSkill_stealth": "隐匿",
-  "dndSkill_survival": "求生"
+  "dndSkill_survival": "求生",
+  "combatTranscriptLine": "{speaker}：{text}",
+  "defenseResisted": "效果不佳（抗性）",
+  "defenseImmune": "完全无效（免疫）",
+  "defenseVulnerable": "效果拔群（易伤）",
+  "itemAttunementRequired": "需同调",
+  "itemAttunedBadge": "已同调"
 }

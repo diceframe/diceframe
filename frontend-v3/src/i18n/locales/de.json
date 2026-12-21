@@ -6042,5 +6042,11 @@
   "dndSkill_religion": "Religion",
   "dndSkill_sleight_of_hand": "Fingerfertigkeit",
   "dndSkill_stealth": "Heimlichkeit",
-  "dndSkill_survival": "Überlebenskunst"
+  "dndSkill_survival": "Überlebenskunst",
+  "combatTranscriptLine": "{speaker}: {text}",
+  "defenseResisted": "Resistent",
+  "defenseImmune": "Immun",
+  "defenseVulnerable": "Verwundbar",
+  "itemAttunementRequired": "Einstimmung",
+  "itemAttunedBadge": "Eingestimmt"
 }

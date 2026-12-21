@@ -6042,5 +6042,11 @@
   "dndSkill_religion": "Религия",
   "dndSkill_sleight_of_hand": "Ловкость рук",
   "dndSkill_stealth": "Скрытность",
-  "dndSkill_survival": "Выживание"
+  "dndSkill_survival": "Выживание",
+  "combatTranscriptLine": "{speaker}: {text}",
+  "defenseResisted": "Сопротивление",
+  "defenseImmune": "Иммунитет",
+  "defenseVulnerable": "Уязвимость",
+  "itemAttunementRequired": "Настройка",
+  "itemAttunedBadge": "Настроено"
 }

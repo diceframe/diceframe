@@ -21,6 +21,19 @@ function itemLabel(item: CharacterItem): string {
   const qty = Number(item.qty ?? 1)
   return qty > 1 ? `${name} ×${qty}` : name
 }
+
+function attunementLabel(item: CharacterItem): string {
+  const state = String(item.attunement_state || '').toLowerCase()
+  if (item.attuned || state === 'attuned') return t('itemAttunedBadge')
+  if (item.requires_attunement || state === 'required' || state === 'unattuned' || item.attunement_requirement_text) {
+    return t('itemAttunementRequired')
+  }
+  return ''
+}
+
+function isAttuned(item: CharacterItem): boolean {
+  return Boolean(item.attuned || String(item.attunement_state || '').toLowerCase() === 'attuned')
+}
 </script>
 
 <template>
@@ -121,7 +134,21 @@ function itemLabel(item: CharacterItem): string {
         <p v-if="!model.equipment.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
         <ul v-else class="space-y-1.5 text-xs">
           <li v-for="(item, idx) in model.equipment" :key="`eq-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
-            <div class="font-medium text-[var(--text-primary)]">{{ itemLabel(item) }}</div>
+            <div class="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
+              <span>{{ itemLabel(item) }}</span>
+              <span
+                v-if="attunementLabel(item)"
+                :title="item.attunement_requirement_text || undefined"
+                class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                :class="isAttuned(item) ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
+                data-testid="item-attunement-tag"
+              >
+                {{ attunementLabel(item) }}
+              </span>
+            </div>
+            <div v-if="item.attunement_requirement_text" class="text-[10.5px] text-[var(--accent-strong)] mt-0.5" data-testid="item-attunement-req">
+              {{ item.attunement_requirement_text }}
+            </div>
             <div v-if="item.damage_dice || item.effect || item.note" class="text-[11px] text-[var(--text-muted)] mt-0.5">
               {{ [item.damage_dice, item.effect, item.note].filter(Boolean).join(' · ') }}
             </div>
@@ -136,7 +163,21 @@ function itemLabel(item: CharacterItem): string {
         <p v-if="!model.inventory.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
         <ul v-else class="space-y-1.5 text-xs">
           <li v-for="(item, idx) in model.inventory" :key="`inv-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
-            <div class="font-medium text-[var(--text-primary)]">{{ itemLabel(item) }}</div>
+            <div class="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
+              <span>{{ itemLabel(item) }}</span>
+              <span
+                v-if="attunementLabel(item)"
+                :title="item.attunement_requirement_text || undefined"
+                class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                :class="isAttuned(item) ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
+                data-testid="item-attunement-tag"
+              >
+                {{ attunementLabel(item) }}
+              </span>
+            </div>
+            <div v-if="item.attunement_requirement_text" class="text-[10.5px] text-[var(--accent-strong)] mt-0.5" data-testid="item-attunement-req">
+              {{ item.attunement_requirement_text }}
+            </div>
             <div v-if="item.effect || item.note" class="text-[11px] text-[var(--text-muted)] mt-0.5">{{ item.effect || item.note }}</div>
           </li>
         </ul>
@@ -149,7 +190,21 @@ function itemLabel(item: CharacterItem): string {
         <p v-if="!model.keyItems.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
         <ul v-else class="space-y-1.5 text-xs">
           <li v-for="(item, idx) in model.keyItems" :key="`key-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
-            <div class="font-medium text-[var(--text-primary)]">{{ itemLabel(item) }}</div>
+            <div class="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
+              <span>{{ itemLabel(item) }}</span>
+              <span
+                v-if="attunementLabel(item)"
+                :title="item.attunement_requirement_text || undefined"
+                class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                :class="isAttuned(item) ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
+                data-testid="item-attunement-tag"
+              >
+                {{ attunementLabel(item) }}
+              </span>
+            </div>
+            <div v-if="item.attunement_requirement_text" class="text-[10.5px] text-[var(--accent-strong)] mt-0.5" data-testid="item-attunement-req">
+              {{ item.attunement_requirement_text }}
+            </div>
             <div v-if="item.effect || item.note" class="text-[11px] text-[var(--text-muted)] mt-0.5">{{ item.effect || item.note }}</div>
           </li>
         </ul>

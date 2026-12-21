@@ -3,6 +3,15 @@ import { sampleGestureEntropy } from '@/lib/gestureEntropy'
 
 export type JsonRecord = Record<string, unknown>
 
+export interface RulesetCombatTranscriptEntry {
+  seq: number
+  speaker_id: string
+  speaker_name: string
+  kind: 'speech' | 'ally_line' | 'gm_narration'
+  text: string
+  round: number
+}
+
 export interface GameplayResponse {
   ok?: boolean
   error?: string
@@ -12,6 +21,8 @@ export interface GameplayResponse {
   panels?: JsonRecord[]
   pending_decisions?: JsonRecord[]
   combat?: JsonRecord
+  combat_transcript?: RulesetCombatTranscriptEntry[]
+  recent_combat_events?: JsonRecord[]
   campaign?: JsonRecord
   encounter?: JsonRecord
   result?: JsonRecord

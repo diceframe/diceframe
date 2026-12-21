@@ -6042,5 +6042,11 @@
   "dndSkill_religion": "宗教",
   "dndSkill_sleight_of_hand": "手先の早業",
   "dndSkill_stealth": "隠密",
-  "dndSkill_survival": "生存"
+  "dndSkill_survival": "生存",
+  "combatTranscriptLine": "{speaker}：{text}",
+  "defenseResisted": "抵抗（半減）",
+  "defenseImmune": "完全無効（免疫）",
+  "defenseVulnerable": "脆弱（倍増）",
+  "itemAttunementRequired": "同調必須",
+  "itemAttunedBadge": "同調済"
 }
