@@ -212,4 +212,36 @@ describe('api/client utilities & auth boundaries', () => {
     await api('/games/g1')
     expect(String(fetchSpy.mock.calls[0]?.[0] || '')).toContain('/api/games/g1?share=1')
   })
+
+  it('never short-circuits live GET /games/{key} with TTL cache while still updating peekApiCache and preventing stale epoch writes', async () => {
+    invalidateApiCache()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ game_key: 'g1', round_number: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ game_key: 'g1', round_number: 2 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+
+    const first = await api<{ round_number: number }>('/games/g1')
+    expect(first.round_number).toBe(1)
+    expect(peekApiCache<{ round_number: number }>('/games/g1')?.round_number).toBe(1)
+
+    const second = await api<{ round_number: number }>('/games/g1')
+    expect(second.round_number).toBe(2)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+    // Cache epoch guard: in-flight GET started before invalidation must not overwrite cache on resolve
+    let resolveStale!: (r: Response) => void
+    fetchSpy.mockImplementationOnce(() => new Promise(res => { resolveStale = res }))
+    const inFlight = api<{ games: unknown[] }>('/games')
+    invalidateApiCache()
+    resolveStale(new Response(JSON.stringify({ games: [{ game_key: 'stale' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await inFlight
+    expect(peekApiCache('/games')).toBeUndefined()
+  })
+
+  it('treats seat-token guest on #/play or #/map without ?share=1 as a player share location', () => {
+    clearAccessToken()
+    storeSeatToken('g1', 'seat-only-tok')
+    location.hash = '#/map?game=g1'
+    const headers = authHeaders(undefined, false, 'GET', '/games/g1/map')
+    expect(headers.get(SEAT_TOKEN_HEADER)).toBe('seat-only-tok')
+  })
 })

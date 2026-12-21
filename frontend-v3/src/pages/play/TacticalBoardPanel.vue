@@ -334,7 +334,7 @@ watch(
     if (!bg) { resolvedBgUrl.value = ''; return }
     if (bg.asset_id && props.gameKey) {
       try {
-        resolvedBgUrl.value = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/tactical-scenes/assets/${encodeURIComponent(bg.asset_id)}`)
+        resolvedBgUrl.value = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(bg.asset_id)}`)
         return
       } catch { /* fallback below */ }
     }
@@ -358,7 +358,7 @@ watch(
       const sourcePath = String(tex.source_path || '')
       if (assetId && props.gameKey) {
         try {
-          next[tok.canonical_id] = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/tactical-scenes/assets/${encodeURIComponent(assetId)}`)
+          next[tok.canonical_id] = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(assetId)}`)
           continue
         } catch { /* fallback */ }
       }

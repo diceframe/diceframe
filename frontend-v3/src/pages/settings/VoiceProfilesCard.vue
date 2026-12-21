@@ -40,7 +40,13 @@ async function addProfile() {
   profileBusy.value = true
   try {
     const voiceVal = newProfileVoice.value.trim() || String(store.config.tts_default_voice || '')
+    const lowerVoice = voiceVal.toLowerCase()
+    const cfgEngine = String(store.config.tts_engine || '').trim()
+    const engine = lowerVoice.startsWith('kokoro:')
+      ? 'kokoro'
+      : (cfgEngine && cfgEngine !== 'disabled' && cfgEngine !== 'browser' ? cfgEngine : 'edge-tts')
     await configApi.createTtsProfile({
+      engine,
       name: newProfileName.value.trim(),
       label: newProfileName.value.trim(),
       voice: voiceVal,

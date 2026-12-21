@@ -1,5 +1,5 @@
 import { onBeforeUnmount, ref, type Ref } from 'vue'
-import { api, buildApiUrl, openGameEventSource } from '@/api/client'
+import { api, buildApiUrl, invalidateApiCache, openGameEventSource } from '@/api/client'
 import type { StorySequence } from '@/api/types'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { isStorySequence } from '@/features/play/story/story'
@@ -207,13 +207,14 @@ export function useGameStream(options: UseGameStreamOptions) {
           }
           return
         }
-        const type = String(payload?.type || '')
+        const type = String(payload?.type || payload?.event_type || '')
         if (type === 'tactical_scene_updated') {
           options.onTacticalUpdate?.()
           return
         }
         const scope = gameSseRefreshScope(type)
         if (scope === null) return
+        if (activeGameKey) invalidateApiCache(`/games/${encodeURIComponent(activeGameKey)}`)
         scheduleRefresh(scope)
       }
 

@@ -129,8 +129,12 @@ const modeHintKey = computed(() => ({
             <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('aiAssistHint') }}</p>
             <div class="flex flex-col sm:flex-row gap-2">
               <DfInput :model-value="aiSeed" :placeholder="t('openingPromptPlaceholder')" class="flex-1" @update:model-value="emit('update:aiSeed', String($event))" @keydown.enter.prevent="emit('ai-craft-world')" />
-              <DfButton size="sm" variant="primary" :loading="craftingWorld" @click="emit('ai-craft-world')">{{ t('aiGenerateWorld') }}</DfButton>
-              <DfButton size="sm" variant="outline" :loading="craftingRule" @click="emit('ai-craft-rule')">{{ t('createCustomRule') }}</DfButton>
+              <DfButton size="sm" variant="primary" :loading="craftingWorld" @click="emit('ai-craft-world')">
+                <Sparkles class="h-3.5 w-3.5" /><span>{{ t('aiGenerateWorld') }}</span>
+              </DfButton>
+              <DfButton size="sm" variant="outline" :loading="craftingRule" @click="emit('ai-craft-rule')">
+                <Sparkles class="h-3.5 w-3.5" /><span>{{ t('aiGenerateRule') }}</span>
+              </DfButton>
             </div>
           </template>
         </div>

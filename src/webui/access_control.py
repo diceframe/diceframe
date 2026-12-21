@@ -660,6 +660,8 @@ class WebAccessControl:
             "multiplayer",
             "sse",
             "map",
+            "tactical-scenes",
+            "tactical-scene",
             "player-context",
             "available-actions",
             "avatars",
@@ -670,11 +672,29 @@ class WebAccessControl:
             "sheet-proposals",
         }:
             return "seat"
+        if (
+            request.method == "GET"
+            and tail == "travel"
+            and len(parts) == 5
+            and parts[4] == "options"
+        ):
+            return "seat"
+        if (
+            request.method == "GET"
+            and tail == "character"
+            and (
+                (len(parts) == 6 and parts[5] == "spells")
+                or (len(parts) == 7 and parts[5] in {"rest", "ritual"} and parts[6] == "options")
+            )
+        ):
+            return "seat"
         if request.method == "POST" and tail in {
             "players",
             "action",
             "say",
+            "speech",
             "kp-question",
+            "kp-negotiate",
             "intents",
             "decisions",
             "sse-ticket",
@@ -684,6 +704,20 @@ class WebAccessControl:
             "character",
             "roll-requests",
         }:
+            return "seat"
+        if (
+            request.method == "POST"
+            and tail == "travel"
+            and len(parts) == 5
+            and parts[4] == "request"
+        ):
+            return "seat"
+        if (
+            request.method == "POST"
+            and tail == "combat"
+            and len(parts) == 5
+            and parts[4] == "action"
+        ):
             return "seat"
         if (
             request.method == "POST"

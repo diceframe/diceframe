@@ -51,6 +51,9 @@ jobs:
       - name: Lint with ruff
         run: python -m ruff check src/
 
+      - name: Audit frontend-v3 API route contracts
+        run: python scripts/audit_v3_api_contracts.py
+
       - name: Type check with mypy
         # 按 pyproject [tool.mypy].files 限定范围（当前 5 个已通过文件），
         # 不加路径参数。全量 src/ 有历史类型债，用 files 白名单渐进扩展。

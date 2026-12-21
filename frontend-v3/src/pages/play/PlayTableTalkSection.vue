@@ -241,7 +241,7 @@ watch(() => props.players, (list) => {
           <span class="text-[var(--text-primary)]">{{ m.text }}</span>
         </div>
       </div>
-      <div v-if="!readonly" class="flex gap-1.5">
+      <div v-if="isGm && !readonly" class="flex gap-1.5">
         <DfInput v-model="privateDraft" :placeholder="t('privateNotesTitle')" @keydown.enter.prevent="sendPrivate" />
         <DfButton size="sm" variant="outline" :loading="busy" :disabled="!privateDraft.trim()" @click="sendPrivate">
           <Send class="h-3.5 w-3.5" />

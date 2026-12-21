@@ -18,13 +18,25 @@ function splitCsv(val: unknown): string[] {
   return String(val || '').split(/[,，]/).map(s => s.trim()).filter(Boolean)
 }
 
+function resolveEntryVisibility(rec: Record<string, unknown>): 'public' | 'gm' | 'characters' {
+  if (Array.isArray(rec.visible_to)) {
+    const list = rec.visible_to.map(String).filter(Boolean)
+    if (list.includes('*')) return 'public'
+    if (list.length === 0) return 'gm'
+    return 'characters'
+  }
+  const vis = String(rec.visibility || 'public')
+  if (vis === 'gm' || vis === 'characters') return vis
+  return 'public'
+}
+
 export function useLorebookWorkspace() {
   const route = useRoute()
   const { locale, t } = useAppLocale()
   const gamesStore = useGamesStore()
   const toast = useToastStore()
 
-  const cachedWorlds = peekApiCache<{ templates?: WorldSummary[]; worlds?: WorldSummary[] }>('/lorebook/worlds')
+  const cachedWorlds = peekApiCache<{ templates?: WorldSummary[]; worlds?: WorldSummary[] }>('/worlds')
   const worlds = ref<WorldSummary[]>(cachedWorlds?.templates || cachedWorlds?.worlds || [])
   const books = ref<LorebookCard[]>([])
   const entries = ref<LoreEntry[]>([])
@@ -90,7 +102,7 @@ export function useLorebookWorkspace() {
       if (typeFilter.value !== 'all' && normalizeLoreType(e.type) !== typeFilter.value) return false
       if (statusFilter.value === 'enabled' && e.enabled === false) return false
       if (statusFilter.value === 'disabled' && e.enabled !== false) return false
-      const vis = String(rec.visibility || 'public')
+      const vis = resolveEntryVisibility(rec)
       if (visibilityFilter.value !== 'all' && vis !== visibilityFilter.value) return false
       const trig = String(rec.trigger_mode || (rec.constant ? 'always' : 'keyword'))
       if (triggerFilter.value !== 'all' && trig !== triggerFilter.value) return false
@@ -247,9 +259,9 @@ export function useLorebookWorkspace() {
       keywords: Array.isArray(e.keywords) ? e.keywords.join(', ') : String(e.keywords || ''),
       secondary_keys: Array.isArray(rec.secondary_keys) ? rec.secondary_keys.join(', ') : String(rec.secondary_keys || ''),
       connected_to: Array.isArray(rec.connected_to) ? rec.connected_to.join(', ') : String(rec.connected_to || ''),
-      visible_to: Array.isArray(rec.visible_to) ? rec.visible_to.join(', ') : String(rec.visible_to || ''),
+      visible_to: Array.isArray(rec.visible_to) ? rec.visible_to.filter(v => String(v) !== '*').join(', ') : String(rec.visible_to || ''),
       trigger_mode: String(rec.trigger_mode || 'keyword'),
-      visibility: String(rec.visibility || 'public'),
+      visibility: resolveEntryVisibility(rec),
       tier: String(rec.tier || 'normal'),
       order: Number(rec.order ?? 100),
       priority: Number(rec.priority ?? 10),
@@ -278,13 +290,20 @@ export function useLorebookWorkspace() {
     if (!editing.value || !selectedBookId.value || !String(editing.value.name || '').trim()) return
     saving.value = true
     try {
+      const vis = String(editing.value.visibility || 'public')
+      const resolvedVisibleTo = vis === 'public'
+        ? ['*']
+        : vis === 'gm'
+          ? []
+          : splitCsv(editing.value.visible_to)
       const payload: Record<string, unknown> = {
         ...editing.value,
         name: String(editing.value.name).trim(),
         keywords: splitCsv(editing.value.keywords),
         secondary_keys: splitCsv(editing.value.secondary_keys),
         connected_to: splitCsv(editing.value.connected_to),
-        visible_to: splitCsv(editing.value.visible_to),
+        visibility: vis,
+        visible_to: resolvedVisibleTo,
       }
       if (editing.value.id) {
         await lorebookApi.updateEntry(selectedBookId.value, String(editing.value.id), payload as Partial<LoreEntry>)
@@ -354,7 +373,12 @@ export function useLorebookWorkspace() {
         } else if (action === 'enable' || action === 'disable') {
           await lorebookApi.updateEntry(selectedBookId.value, id, { ...entry, enabled: action === 'enable' })
         } else {
-          await lorebookApi.updateEntry(selectedBookId.value, id, { ...entry, visibility: action === 'public' ? 'public' : 'gm' } as Partial<LoreEntry>)
+          const isPub = action === 'public'
+          await lorebookApi.updateEntry(selectedBookId.value, id, {
+            ...entry,
+            visibility: isPub ? 'public' : 'gm',
+            visible_to: isPub ? ['*'] : [],
+          } as Partial<LoreEntry>)
         }
       }
       selectedEntryIds.value = []

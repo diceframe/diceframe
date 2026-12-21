@@ -9,7 +9,32 @@ export interface RuleExperienceMeta {
   playstyle: RulePlaystyle
   playstyleLabelKey: string
   diceHintKey: string
+  diceHintText?: string
   cautionKey?: string
+  cautionText?: string
+}
+
+function resolveDeclaredText(raw: string | Record<string, string> | undefined, locale = ''): string | undefined {
+  if (!raw) return undefined
+  if (typeof raw === 'string') return raw.trim() || undefined
+  if (typeof raw === 'object') {
+    const lc = locale.toLowerCase()
+    const exact = raw[locale] || (lc.startsWith('zh') ? raw['zh-CN'] || raw.zh : undefined) || raw[lc.split('-')[0] || ''] || raw.en || Object.values(raw).find(Boolean)
+    return typeof exact === 'string' && exact.trim() ? exact.trim() : undefined
+  }
+  return undefined
+}
+
+const VALID_TIERS = new Set<RuleTier>(['story', 'classic', 'tactical'])
+const VALID_STYLES = new Set<RulePlaystyle>(['story', 'combat', 'investigation'])
+const DICE_HINT_MAP: Record<string, string> = {
+  none: 'ruleDiceHintNone',
+  d20: 'ruleDiceHintD20',
+  d100: 'ruleDiceHintD100',
+  generic: 'ruleDiceHintGeneric',
+}
+const CAUTION_KEY_MAP: Record<string, string> = {
+  investigation: 'ruleCautionInvestigation',
 }
 
 export interface QuickStarterBlueprint {
@@ -39,10 +64,12 @@ const INVESTIGATION_RE = /(coc|cthulhu|investigat|horror|mystery|sanity|occult|�
 const COMBAT_RE = /(dnd|d20|combat|tactical|dungeon|wuxia|battle|战斗|战棋|武侠|冒险)/i
 
 /**
- * Derive beginner-friendly tier, playstyle, and dice explanation purely from server-declared
- * rule metadata (`dice_system`, `ruleset_runtime.capabilities`, `tags`, `description`).
+ * Derive beginner-friendly tier, playstyle, and dice explanation from server-declared
+ * `rule.experience` first, falling back gracefully to `dice_system`, `ruleset_runtime.capabilities`,
+ * and rule metadata for legacy or user-authored rules without an explicit declaration.
  */
-export function classifyRuleExperience(rule: RuleSummary): RuleExperienceMeta {
+export function classifyRuleExperience(rule: RuleSummary, locale = ''): RuleExperienceMeta {
+  const declared = rule.experience && typeof rule.experience === 'object' ? rule.experience : null
   const dice = String(rule.dice_system || '').toLowerCase().trim()
   const caps = (rule.ruleset_runtime?.capabilities || {}) as Record<string, unknown>
   const hasTacticalEngine = Boolean(
@@ -60,18 +87,22 @@ export function classifyRuleExperience(rule: RuleSummary): RuleExperienceMeta {
     ...(Array.isArray(rule.tags) ? rule.tags : []),
   ].filter(Boolean).join(' ')
 
-  const tier: RuleTier = hasTacticalEngine
+  const inferredTier: RuleTier = hasTacticalEngine
     ? 'tactical'
     : (!dice || dice === 'none')
       ? 'story'
       : 'classic'
+  const tier: RuleTier = declared?.tier && VALID_TIERS.has(declared.tier) ? declared.tier : inferredTier
 
-  let playstyle: RulePlaystyle = 'story'
+  let inferredStyle: RulePlaystyle = 'story'
   if (dice === 'd100' || INVESTIGATION_RE.test(hay)) {
-    playstyle = 'investigation'
+    inferredStyle = 'investigation'
   } else if (hasTacticalEngine || dice === 'd20' || COMBAT_RE.test(hay)) {
-    playstyle = 'combat'
+    inferredStyle = 'combat'
   }
+  const playstyle: RulePlaystyle = declared?.playstyle && VALID_STYLES.has(declared.playstyle)
+    ? declared.playstyle
+    : inferredStyle
 
   const tierLabelKey = tier === 'tactical'
     ? 'ruleTierTactical'
@@ -85,15 +116,20 @@ export function classifyRuleExperience(rule: RuleSummary): RuleExperienceMeta {
       ? 'ruleStyleInvestigation'
       : 'ruleStyleStory'
 
-  const diceHintKey = dice === 'd100'
+  const inferredDiceHintKey = dice === 'd100'
     ? 'ruleDiceHintD100'
     : dice === 'd20' || hasTacticalEngine
       ? 'ruleDiceHintD20'
       : (!dice || dice === 'none')
         ? 'ruleDiceHintNone'
         : 'ruleDiceHintGeneric'
+  const diceHintKey = (declared?.dice_hint_key && DICE_HINT_MAP[declared.dice_hint_key]) || inferredDiceHintKey
+  const diceHintText = resolveDeclaredText(declared?.dice_hint, locale)
 
-  const cautionKey = playstyle === 'investigation' ? 'ruleCautionInvestigation' : undefined
+  const cautionKey = declared
+    ? (declared.caution_key ? CAUTION_KEY_MAP[declared.caution_key] : undefined)
+    : (playstyle === 'investigation' ? 'ruleCautionInvestigation' : undefined)
+  const cautionText = resolveDeclaredText(declared?.caution, locale)
 
   return {
     tier,
@@ -101,7 +137,9 @@ export function classifyRuleExperience(rule: RuleSummary): RuleExperienceMeta {
     playstyle,
     playstyleLabelKey,
     diceHintKey,
-    cautionKey,
+    ...(diceHintText ? { diceHintText } : {}),
+    ...(cautionKey ? { cautionKey } : {}),
+    ...(cautionText ? { cautionText } : {}),
   }
 }
 

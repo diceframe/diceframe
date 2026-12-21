@@ -6,10 +6,12 @@ import {
   defaultGetTimeoutMs,
   extractFilename,
   extractGameKeyFromPath,
+  getCacheEpoch,
   getInFlight,
   getResponseCache,
   invalidateApiCache,
   isDelegateRequest,
+  isPeekOnlyCachePath,
   setActiveGetDelta,
   subscribeActiveGets,
   type ApiRequestInit,
@@ -226,7 +228,12 @@ export function isPlayerShareLocation(): boolean {
   if (location.hash.startsWith('#/join')) return true
   const q = hashQueryParams()
   const share = q.get('share')
-  return q.has('user') || share === '1' || share === 'true' || share === 'yes'
+  if (q.has('user') || share === '1' || share === 'true' || share === 'yes') return true
+  if ((location.hash.startsWith('#/play') || location.hash.startsWith('#/map')) && !hasAccessToken()) {
+    const gk = q.get('game') || ''
+    if (gk && (getSeatToken(gk) || getRoomToken(gk))) return true
+  }
+  return false
 }
 
 export function errorMessage(err: unknown): string {
@@ -353,6 +360,7 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
   const isRaw = init.body instanceof FormData || init.body instanceof Blob
   const method = (init.method || 'GET').toUpperCase()
   const cacheTtl = method === 'GET' && !init.signal ? cacheTtlForPath(path) : 0
+  const peekOnly = method === 'GET' && !init.signal && cacheTtl === 0 && isPeekOnlyCachePath(path)
   const cacheKey = cacheTtl > 0 ? url : ''
 
   if (method !== 'GET') {
@@ -366,6 +374,7 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
     if (existing) return (await existing) as T
   }
 
+  const reqEpoch = getCacheEpoch()
   const timeoutMs = init.timeoutMs ?? (method === 'GET' ? defaultGetTimeoutMs(path) : 0)
 
   const runFetch = async (): Promise<T> => {
@@ -402,8 +411,9 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
       }
       if (res.status === 204) return {} as T
       const json = (await res.json()) as T
-      if (cacheKey) {
-        getResponseCache.set(cacheKey, { value: json, expiresAt: Date.now() + cacheTtl })
+      if (reqEpoch === getCacheEpoch()) {
+        if (cacheKey) getResponseCache.set(cacheKey, { value: json, expiresAt: Date.now() + cacheTtl })
+        else if (peekOnly) getResponseCache.set(url, { value: json, expiresAt: 0 })
       }
       return json
     } catch (err) {

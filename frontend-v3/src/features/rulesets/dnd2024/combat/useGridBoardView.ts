@@ -55,7 +55,7 @@ export function useGridBoardLighting(
     const sourcePath = String(bg.source_path || '').trim()
     if (assetId && key) {
       try {
-        const res = await apiBlob(`/games/${encodeURIComponent(key)}/tactical-assets/${encodeURIComponent(assetId)}`)
+        const res = await apiBlob(`/games/${encodeURIComponent(key)}/generated-images/${encodeURIComponent(assetId)}`)
         const objUrl = URL.createObjectURL(await res.blob())
         if (seq !== sceneSeq) {
           URL.revokeObjectURL(objUrl)

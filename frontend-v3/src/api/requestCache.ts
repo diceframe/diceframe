@@ -4,15 +4,27 @@ export interface ApiRequestInit extends RequestInit {
 
 const GET_CACHE_RULES: Array<{ pattern: RegExp; ttlMs: number }> = [
   { pattern: /^\/(?:modules|plugins)\/marketplace(?:\?|$)/, ttlMs: 90_000 },
-  { pattern: /^\/(?:rules|worlds|world-templates|adventures|gameplays|modules|plugins|plugins\/(?:content|themes|tools|ui-extensions)|character-cards|lorebook\/(?:books|worlds)|creator\/projects|config)(?:\?|$)/, ttlMs: 30_000 },
+  { pattern: /^\/(?:rules|worlds|world-templates|adventures|gameplays|modules|plugins|plugins\/(?:content|themes|tools|ui-extensions)|character-cards|lorebooks|lorebook\/(?:books|worlds)|creator\/projects|config)(?:\?|$)/, ttlMs: 30_000 },
   { pattern: /^\/games(?:\?|$)/, ttlMs: 15_000 },
-  { pattern: /^\/games\/[^/?]+(?:\?|$)/, ttlMs: 10_000 },
+]
+
+const PEEK_ONLY_PATTERNS: RegExp[] = [
+  /^\/games\/[^/?]+(?:\?|$)/,
 ]
 
 export const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>()
 export const getInFlight = new Map<string, Promise<unknown>>()
 const networkListeners = new Set<(count: number) => void>()
 let activeGetRequests = 0
+let cacheEpoch = 0
+
+export function getCacheEpoch(): number {
+  return cacheEpoch
+}
+
+export function isPeekOnlyCachePath(path: string): boolean {
+  return PEEK_ONLY_PATTERNS.some(re => re.test(path))
+}
 
 export function setActiveGetDelta(delta: number): void {
   activeGetRequests = Math.max(0, activeGetRequests + delta)
@@ -38,12 +50,17 @@ export function cacheTtlForPath(path: string): number {
 }
 
 export function invalidateApiCache(prefix?: string): void {
+  cacheEpoch += 1
   if (!prefix) {
     getResponseCache.clear()
+    getInFlight.clear()
     return
   }
   for (const key of Array.from(getResponseCache.keys())) {
     if (key.includes(prefix)) getResponseCache.delete(key)
+  }
+  for (const key of Array.from(getInFlight.keys())) {
+    if (key.includes(prefix)) getInFlight.delete(key)
   }
 }
 

@@ -172,7 +172,7 @@ async function loadGallery() {
     galleryImages.value = res.images || []
     for (const img of galleryImages.value) {
       if (!img.asset_id || galleryBlobUrls.value[img.asset_id]) continue
-      void resolveAuthBlobUrl(`/generated-images/${encodeURIComponent(img.asset_id)}`)
+      void resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(img.asset_id)}`)
         .then((url) => { galleryBlobUrls.value = { ...galleryBlobUrls.value, [img.asset_id]: url } })
         .catch(() => {})
     }
@@ -342,11 +342,11 @@ watch(
               <div v-for="pin in pins" :key="pin.id" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 space-y-1 text-xs">
                 <div class="flex items-center justify-between gap-2">
                   <button type="button" class="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[10.5px] font-mono text-[var(--accent-strong)] hover:brightness-115 cursor-pointer" @click="emit('jump-round', pin.round)">R{{ pin.round }}</button>
-                  <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('delete-pin', pin.id)"><Trash2 class="h-3 w-3" /></button>
+                  <button v-if="isGm" type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('delete-pin', pin.id)"><Trash2 class="h-3 w-3" /></button>
                 </div>
                 <p class="text-[var(--text-secondary)] leading-relaxed">{{ pin.text }}</p>
               </div>
-              <div class="flex gap-1.5 pt-1">
+              <div v-if="isGm" class="flex gap-1.5 pt-1">
                 <input v-model="quickPinText" type="text" :placeholder="t('pinToMemory')" class="h-7 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)] outline-none" @keydown.enter.prevent="submitQuickPin">
                 <button type="button" :disabled="!quickPinText.trim()" class="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center disabled:opacity-40 cursor-pointer" @click="submitQuickPin"><Plus class="h-3.5 w-3.5" /></button>
               </div>
@@ -429,7 +429,7 @@ watch(
       <div v-if="game.bonds?.length" class="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
         <h4 class="text-xs font-semibold text-[var(--text-secondary)]">NPC ({{ game.bonds.length }})</h4>
         <div v-for="(b, i) in game.bonds" :key="i" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-3 py-2 text-xs flex items-center justify-between gap-2">
-          <span class="font-medium text-[var(--text-primary)] truncate">{{ b.name }}</span>
+          <span class="font-medium text-[var(--text-primary)] truncate">{{ b.subject || b.name }}</span>
           <span class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[10.5px] text-[var(--accent-strong)] shrink-0">{{ b.tier }}</span>
         </div>
       </div>

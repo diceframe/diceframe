@@ -250,7 +250,9 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
     if (!deps.selectedWorldId.value || !aiGenPrompt.value.trim()) return
     aiGenBusy.value = true
     try {
-      await lorebookApi.generateLore(deps.selectedWorldId.value, aiGenPrompt.value.trim(), aiGenCount.value)
+      await lorebookApi.generateLore(deps.selectedWorldId.value, aiGenPrompt.value.trim(), {
+        bookId: deps.selectedBookId.value || undefined,
+      })
       aiGenOpen.value = false
       aiGenPrompt.value = ''
       deps.toast.success(deps.t('loreAiGenerate'))

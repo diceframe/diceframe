@@ -125,7 +125,7 @@ async function loadAll() {
     }
     if (ins.status === 'fulfilled') installed.value = ins.value.plugins || []
     if (mkt.status === 'fulfilled') market.value = mkt.value.items || mkt.value.plugins || []
-    if (cnt.status === 'fulfilled') contentItems.value = cnt.value.items || []
+    if (cnt.status === 'fulfilled') contentItems.value = cnt.value.resources && typeof cnt.value.resources === 'object' ? Object.entries(cnt.value.resources).flatMap(([kind, arr]) => (Array.isArray(arr) ? arr.map(item => ({ kind, ...item })) : [])) : (cnt.value.items || [])
     loaded.value = true
     if (thm.status === 'fulfilled') {
       pluginThemes.value = (thm.value.themes || []) as unknown as PluginThemeEntry[]

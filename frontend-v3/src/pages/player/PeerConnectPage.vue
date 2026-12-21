@@ -113,7 +113,7 @@ async function load() {
     if (cfgRes.status === 'fulfilled') {
       const cfg = cfgRes.value as Record<string, unknown>
       entryVisible.value = cfg.entry_visible === true
-      hubMaxPeersPerRoom.value = Math.max(2, Math.min(32, Number(cfg.max_peers_per_room) || 6))
+      hubMaxPeersPerRoom.value = Math.max(2, Math.min(6, Number(cfg.max_peers_per_room) || 6))
       hubRetryAfter.value = Math.max(1, Number(cfg.retry_after) || 15)
       hubLoadLevel.value = cfg.load_level === 'busy' || cfg.load_level === 'nearly_full' ? cfg.load_level : 'normal'
     } else {

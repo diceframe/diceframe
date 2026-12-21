@@ -31,7 +31,7 @@ const cachedR = peekApiCache<{ rules?: RuleSummary[] }>('/rules')
 const cachedG = peekApiCache<{ gameplays?: Array<Record<string, unknown>> }>('/gameplays')
 const cachedA = peekApiCache<{ adventures?: Array<Record<string, unknown>> }>('/adventures')
 const cachedM = peekApiCache<{ modules?: Array<Record<string, unknown>> }>('/modules')
-const cachedLb = peekApiCache<{ books?: LorebookCard[]; lorebooks?: LorebookCard[] }>('/lorebook/books?include_all=true')
+const cachedLb = peekApiCache<{ books?: LorebookCard[]; lorebooks?: LorebookCard[] }>('/lorebooks?scope=all')
 
 const worlds = ref<WorldSummary[]>(cachedW?.templates || cachedW?.worlds || [])
 const rules = ref<RuleSummary[]>(cachedR?.rules || [])
@@ -175,15 +175,26 @@ async function saveWorld() {
   if (!worldDraft.value.name.trim()) return
   saving.value = true
   try {
+    const gmStyleRaw = worldDraft.value.gm_style.trim()
     const payload = {
       name: worldDraft.value.name.trim(),
       description: worldDraft.value.description.trim(),
       world_setting: worldDraft.value.description.trim(),
       starter_scene: worldDraft.value.starter_scene.trim() || undefined,
-      gm_style: worldDraft.value.gm_style.trim() || undefined,
     }
-    if (worldDraft.value.id) await lorebookApi.updateWorld(worldDraft.value.id, payload)
-    else await lorebookApi.createWorld(payload)
+    let savedWorldId = worldDraft.value.id || ''
+    if (savedWorldId) {
+      await lorebookApi.updateWorld(savedWorldId, payload)
+    } else {
+      const created = await lorebookApi.createWorld(payload)
+      savedWorldId = String(created.world_id || created.world?.id || created.world?.world_id || '')
+    }
+    if (savedWorldId && (gmStyleRaw || worldDraft.value.id)) {
+      await lorebookApi.updateWorldGmStyle(
+        savedWorldId,
+        gmStyleRaw ? { custom_instructions: gmStyleRaw } : null,
+      ).catch(() => {})
+    }
     worldModalOpen.value = false
     toast.success(t('settingsSaved'))
     await load()
@@ -417,7 +428,7 @@ onMounted(load)
             <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ adv.description || adv.summary || t('noDescription') }}</p>
           </div>
           <div class="flex items-center justify-between gap-1.5 pt-3 border-t border-[var(--border-subtle)]">
-            <DfButton size="xs" variant="primary" @click="router.push('/create')"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+            <DfButton size="xs" variant="primary" @click="launchWithAdventure(adv)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
             <div class="flex items-center gap-1">
               <DfButton size="xs" variant="outline" @click="openAdvModal(adv)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
               <DfButton size="xs" variant="outline" :title="t('copyAdventure')" @click="copyAdv(String(adv.id || adv.adventure_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
@@ -474,7 +485,7 @@ onMounted(load)
               </div>
             </div>
             <div class="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
-              <DfButton size="xs" variant="accent-soft" @click="router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : {} })">
+              <DfButton size="xs" variant="accent-soft" @click="router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : gp.mode_id === 'adventure' ? { mode: 'adventure' } : {} })">
                 <span>{{ t('startAdventure') }}</span>
               </DfButton>
             </div>

@@ -75,4 +75,33 @@ describe('onboardingCatalog', () => {
     const enStarters = resolveQuickStarters(worlds, rules, 'en')
     expect(enStarters[0]?.worldId).toBe('default_fantasy_en')
   })
+
+  it('prefers explicit server-declared rule.experience metadata and supports custom localized text', () => {
+    const customDeclared = classifyRuleExperience({
+      rule_id: 'homebrew_mystery',
+      dice_system: 'd20',
+      experience: {
+        tier: 'story',
+        playstyle: 'investigation',
+        dice_hint: { 'zh-CN': '使用塔罗牌决定命运', en: 'Draw tarot cards to resolve fate' },
+        caution: { 'zh-CN': '本规则无战斗数值', en: 'No combat stats in this rule' },
+      },
+    }, 'zh-CN')
+    expect(customDeclared.tier).toBe('story')
+    expect(customDeclared.playstyle).toBe('investigation')
+    expect(customDeclared.diceHintText).toBe('使用塔罗牌决定命运')
+    expect(customDeclared.cautionText).toBe('本规则无战斗数值')
+
+    const enDeclared = classifyRuleExperience({
+      rule_id: 'homebrew_mystery',
+      dice_system: 'd20',
+      experience: {
+        tier: 'classic',
+        playstyle: 'combat',
+        dice_hint: { 'zh-CN': '使用塔罗牌决定命运', en: 'Draw tarot cards to resolve fate' },
+      },
+    }, 'en')
+    expect(enDeclared.diceHintText).toBe('Draw tarot cards to resolve fate')
+    expect(enDeclared.cautionKey).toBeUndefined()
+  })
 })

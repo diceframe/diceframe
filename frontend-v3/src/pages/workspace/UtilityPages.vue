@@ -20,7 +20,7 @@ import { useToastStore } from '@/stores/useToastStore'
 const props = defineProps<{ mode: 'memory' | 'logs' | 'legal'; document?: 'terms' | 'privacy' }>()
 const route = useRoute()
 const router = useRouter()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 
 const loading = ref(true)
@@ -111,7 +111,11 @@ async function load() {
         healthEvents.value = []
         healthStatus.value = {}
         whispers.value = []
+        loaded.value = true
         return
+      }
+      if (lg.status === 'rejected' && hl.status === 'rejected' && pl.status === 'rejected') {
+        throw lg.reason
       }
       if (lg.status === 'fulfilled') {
         logEntries.value = lg.value.log || []
@@ -126,8 +130,8 @@ async function load() {
       loaded.value = true
     } else if (props.mode === 'legal') {
       const doc = props.document || 'terms'
-      const res = await systemApi.legal(doc)
-      legalTitle.value = res.title || doc.toUpperCase()
+      const res = await systemApi.legal(doc, locale.value)
+      legalTitle.value = res.title || (doc === 'privacy' ? t('legalPrivacyTitle') : t('legalTermsTitle'))
       legalContent.value = res.markdown || res.content || ''
       loaded.value = true
     }

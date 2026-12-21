@@ -124,14 +124,14 @@ onActivated(refreshOverview)
         class="rounded-xl border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] px-4 py-3 flex items-center justify-between gap-3 text-xs text-[var(--danger)]"
       >
         <span>{{ gamesStore.error }}</span>
-        <DfButton size="xs" variant="outline" @click="gamesStore.load()">{{ t('refresh') }}</DfButton>
+        <DfButton size="xs" variant="outline" @click="gamesStore.load(); settingsStore.load()">{{ t('refresh') }}</DfButton>
       </div>
 
       <!-- Guided Setup Checklist & Settings Retry Banner (P2-04) -->
       <SetupChecklistBanner
         :settings-loaded="settingsStore.loaded"
         :settings-loading="settingsStore.loading"
-        :settings-error="settingsStore.error"
+        :settings-error="gamesStore.error ? '' : settingsStore.error"
         :has-configured-provider="settingsStore.hasConfiguredProvider"
         :has-games="gamesStore.games.length > 0"
         @retry="settingsStore.load()"
@@ -377,7 +377,7 @@ onActivated(refreshOverview)
         </div>
       </div>
 
-      <DfLoadingState :loading="gamesStore.loading" :loaded="gamesStore.loaded" :error="gamesStore.error" variant="cards" :count="3" @retry="gamesStore.load()">
+      <DfLoadingState :loading="gamesStore.loading" :loaded="gamesStore.loaded" :error="''" variant="cards" :count="3" @retry="gamesStore.load()">
         <!-- Empty Search Result State -->
         <div
           v-if="!sortedAndFilteredGames.length && hasActiveFilter"

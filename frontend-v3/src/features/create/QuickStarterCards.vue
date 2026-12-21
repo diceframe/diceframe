@@ -46,10 +46,10 @@ const starters = computed(() => resolveQuickStarters(effectiveWorlds.value, effe
 onMounted(() => {
   if (!props.autoLoad || (props.worlds.length && props.rules.length)) return
   void Promise.all([
-    catalogApi.worlds().catch(() => ({ worlds: [] })),
+    catalogApi.worlds().catch(() => ({ templates: [], worlds: [] })),
     catalogApi.rules().catch(() => ({ rules: [] })),
   ]).then(([wRes, rRes]) => {
-    loadedWorlds.value = wRes.worlds || []
+    loadedWorlds.value = wRes.templates || wRes.worlds || []
     loadedRules.value = rRes.rules || []
   })
 })
@@ -77,11 +77,12 @@ async function launchStarter() {
   try {
     const chosenName = heroName.value.trim() || t(item.defaultHeroKey)
     const res = await gamesApi.create({
+      game_name: item.worldName,
       world_id: item.worldId,
       world_name: item.worldName,
       rule_id: item.ruleId,
       language: locale.value,
-      difficulty: 'standard',
+      difficulty: '标准',
       narrative_perspective: 'immersive',
       story_mode: 'dialogue',
       lorebook_policy: 'world_default',

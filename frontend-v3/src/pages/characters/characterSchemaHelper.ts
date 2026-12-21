@@ -39,6 +39,19 @@ export interface SchemaBudgetStatus {
   valid: boolean
 }
 
+export function rollLocalAbilitiesForSchema(specs: Array<{ key: string; min?: number; max?: number }>): number[] {
+  return specs.map((spec) => {
+    const lo = Number(spec.min ?? 3)
+    const hi = Number(spec.max ?? 18)
+    if (hi <= lo) return lo
+    if (lo >= 1 && hi <= 20) {
+      const dice = Array.from({ length: 4 }, () => Math.floor(Math.random() * 6) + 1).sort((a, b) => b - a)
+      return Math.max(lo, Math.min(hi, dice[0]! + dice[1]! + dice[2]!))
+    }
+    return Math.floor(Math.random() * (hi - lo + 1)) + lo
+  })
+}
+
 export function suggestAttributesFromSchema(attrs: RuleAttrSpec[], totalPoints?: number | null): Array<{ key: string; value: number }> {
   if (!attrs.length) return []
   const values: Record<string, number> = {}

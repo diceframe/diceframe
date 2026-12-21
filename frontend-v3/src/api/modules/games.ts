@@ -237,10 +237,14 @@ export const gamesApi = {
       method: 'POST',
       body: '{}',
     }),
-  generateSceneImage: (gameKey: string) =>
-    api<{ ok?: boolean; asset_id?: string }>(`/games/${encodeURIComponent(gameKey)}/scene-image`, {
+  generateSceneImage: (gameKey: string, prompt = '') =>
+    api<{ ok?: boolean; asset_id?: string }>(`/games/${encodeURIComponent(gameKey)}/generated-images`, {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify({
+        purpose: 'scene',
+        prompt: prompt.trim() || 'Atmospheric tabletop RPG scene illustration matching the current story setting',
+        aspect_ratio: '16:9',
+      }),
     }),
   generatedImages: (gameKey: string) =>
     api<{ images?: Array<{ asset_id: string; prompt?: string; round?: number; created_at?: string }> }>(

@@ -1,5 +1,6 @@
 export interface GameSsePayload {
   type?: string
+  event_type?: string
   text?: string
   reason?: string
   story?: unknown
@@ -15,7 +16,7 @@ export type GameSseEffect = 'baseline' | 'narration-delta' | 'narration-reset' |
  * it must not trigger a redundant full refresh.
  */
 export function gameSseEffect(payload: GameSsePayload | null): GameSseEffect {
-  const type = payload?.type || ''
+  const type = payload?.type || payload?.event_type || ''
   if (type === 'baseline') return 'baseline'
   if (type === 'narration_delta') return 'narration-delta'
   if (type === 'narration_reset') return 'narration-reset'
@@ -27,7 +28,7 @@ export function updatedGameSseCursor(current: string, eventId: string): string {
   return eventId || current
 }
 
-export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'tableTalk' | 'map' | 'lore'
+export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'tableTalk' | 'map' | 'lore' | 'gameplay'
 
 // Narrow events only refetch the projections they mutate. Unknown event types
 // fall back to full refresh (undefined), and `null` marks events that do not
@@ -38,8 +39,8 @@ const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
   check_revealed: ['log'],
   manual_roll_requests_changed: ['detail', 'log'],
   table_settings_changed: ['detail', 'players', 'log'],
-  combat_state_changed: ['detail', 'players', 'log'],
-  ruleset_state_changed: ['detail', 'players', 'log'],
+  combat_state_changed: ['detail', 'players', 'log', 'gameplay'],
+  ruleset_state_changed: ['detail', 'players', 'log', 'gameplay'],
   run_story_changed: ['detail'],
   story_settings_changed: ['detail'],
   public_actions: ['detail'],

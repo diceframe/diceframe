@@ -17,6 +17,7 @@ import { errorMessage, peekApiCache } from '@/api/client'
 import { catalogApi, charactersApi, gamesApi, generationApi, lorebookApi } from '@/api/endpoints'
 import { mapBackgroundSelection, uploadMapBackground, validateMapBackgroundFile } from '@/api/mapBackgrounds'
 import { fileToBase64 } from '@/api/sceneImages'
+import { fileToRawBase64 } from '@/lib/browser'
 import type { CharacterCard, LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { launchTargetFromQuery, useAdventureSelection } from '@/features/create/adventureSelection'
 import { cardControlAt, cycleCardControl, defaultCardControl, removeCardControl, syncCardControls } from '@/features/create/cardControl'
@@ -121,7 +122,13 @@ const supportsAdventurePackages = computed(() => {
 })
 const supportsAdvancement = computed(() => {
   const caps = selectedRule.value?.ruleset_runtime?.capabilities
-  return Boolean(caps?.advancement || caps?.level_up || caps?.character_advancement)
+  return Boolean(
+    caps?.character_lifecycle === 'rules_aware'
+    || caps?.character_builder === 'professional'
+    || caps?.advancement
+    || caps?.level_up
+    || caps?.character_advancement,
+  )
 })
 const adventureActive = computed(() => launchMode.value === 'adventure')
 
@@ -413,13 +420,13 @@ async function handleImportStCard(file: File) {
   try {
     const res = await charactersApi.importCards({
       file_name: file.name,
-      file_data: await fileToBase64(file),
+      file_data: await fileToRawBase64(file),
       target: 'character_card',
       include_character_book: importEmbeddedLore.value,
       ...(launchMode.value === 'template' && selectedWorldId.value ? { world_id: selectedWorldId.value } : {}),
     })
     cards.value = (await charactersApi.listCards()).cards || []
-    const first = res.cards?.[0]
+    const first = res.card || res.cards?.[0]
     if (first) {
       const nextIdx = party.value.length
       const nextSeat: PartyDraft = { id: `seat-${Date.now().toString(36)}`, character_name: file.name.replace(/\.[^.]+$/, ''), race: '', class: '', background: '', card_id: String(first.card_id || first.id || ''), control: defaultCardControl(nextIdx) }

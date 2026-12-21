@@ -273,6 +273,9 @@ async function loadGame(scope?: GameRefreshScope[]) {
     if (pl && prSeq === domainSeq.private) {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
     }
+    if (want('gameplay')) {
+      void loadGameplay(targetKey)
+    }
     if (full) {
       void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => {
         if (grouped) roundImages.value = grouped
@@ -280,7 +283,6 @@ async function loadGame(scope?: GameRefreshScope[]) {
       if (!route.query.user && !route.query.share && !activePeerGameClient()) {
         void playDeepApi.claimGm(targetKey).catch(() => {})
       }
-      void loadGameplay(targetKey)
       void playDeepApi.adventure(targetKey)
         .then((res) => { if (epoch === loadEpoch) adventureChoice.value = extractPendingAdventureChoice(res) })
         .catch(() => { if (epoch === loadEpoch) adventureChoice.value = null })
@@ -510,7 +512,7 @@ onBeforeUnmount(() => {
             @open-board="mobileDrawerOpen = false; toggleBoard()"
             @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
             @select-user="selectPlayUser"
-            @open-map-page="router.push({ name: 'map', query: { game: gameKey } })"
+            @open-map-page="router.push({ name: 'map', query: { game: gameKey, ...(route.query.share ? { share: String(route.query.share) } : {}), ...(route.query.user ? { user: String(route.query.user) } : {}), ...(route.query.delegate ? { delegate: String(route.query.delegate) } : {}) } })"
             @traveled="loadGame()"
             @open-edit-char="mobileDrawerOpen = false; editingPlayer = $event"
             @open-dossier="mobileDrawerOpen = false; dossierPlayer = $event"
@@ -528,7 +530,7 @@ onBeforeUnmount(() => {
             @open-storyboard="mobileDrawerOpen = false; storyboardModalOpen = true"
             @open-manual-rolls="mobileDrawerOpen = false; manualRollsOpen = true"
             @open-story-portraits="mobileDrawerOpen = false; storyPortraitsOpen = true"
-            @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey), 'generateSceneArt')"
+            @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey, String(game?.scene || game?.world_name || '')), 'generateSceneArt')"
             @open-memory="router.push({ name: 'memory', query: { game: gameKey } })"
             @open-lorebook="router.push({ name: 'lorebook', query: { game: gameKey } })"
             @open-characters="router.push({ name: 'characters', query: { game: gameKey } })"

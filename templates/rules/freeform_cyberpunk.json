@@ -513,5 +513,10 @@
     "black_clinic_contacts": {
       "name": "黑诊所关系"
     }
+  },
+  "experience": {
+    "tier": "classic",
+    "playstyle": "combat",
+    "dice_hint_key": "d20"
   }
 }

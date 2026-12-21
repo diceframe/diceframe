@@ -170,6 +170,8 @@ def list_rules(
                 dependencies,
                 runtime_template,
             )
+            if isinstance(runtime_template.get("experience"), dict):
+                item["experience"] = runtime_template["experience"]
             item["scene_image"] = runtime_template.get("scene_image")
             item["scene_images"] = (
                 runtime_template.get("scene_images")
@@ -217,6 +219,18 @@ def save_custom_rule(
     template["rule_name"] = rule_name
     template["rule_name_en"] = data.get("rule_name_en") or rule_id
     template["description"] = description or template.get("description", "")
+    if isinstance(data.get("gm_title"), str) and data["gm_title"].strip():
+        template["gm_title"] = data["gm_title"].strip()
+    if isinstance(data.get("dice_system"), str) and data["dice_system"].strip().lower() in SUPPORTED_DICE_SYSTEMS:
+        template["dice_system"] = data["dice_system"].strip().lower()
+    if isinstance(data.get("currency_system"), dict):
+        template["currency_system"] = data["currency_system"]
+    if isinstance(data.get("attributes"), list) and data["attributes"]:
+        template["attributes"] = data["attributes"]
+    if isinstance(data.get("special_stats"), list):
+        template["special_stats"] = data["special_stats"]
+    if isinstance(data.get("system_prompt"), str) and data["system_prompt"].strip():
+        template["system_prompt"] = data["system_prompt"].strip()
     template["custom"] = True
     template["source_rule_id"] = source_rule_id
     template["rule_version"] = str(data.get("rule_version") or template.get("rule_version", "1.1"))
@@ -471,6 +485,7 @@ def _plugin_rule_items(
                 "custom": False,
                 "source_rule_id": template.get("source_rule_id", ""),
                 "scene_image": template.get("scene_image"),
+                **({"experience": template["experience"]} if isinstance(template.get("experience"), dict) else {}),
                 "scene_images": (
                     template.get("scene_images")
                     if isinstance(template.get("scene_images"), list)

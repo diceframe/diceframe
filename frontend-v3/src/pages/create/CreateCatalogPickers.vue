@@ -48,7 +48,7 @@ const filteredWorlds = computed(() => {
 
 const ruleMetaMap = computed(() => {
   const map = new Map<string, ReturnType<typeof classifyRuleExperience>>()
-  for (const r of props.rules || []) map.set(r.rule_id, classifyRuleExperience(r))
+  for (const r of props.rules || []) map.set(r.rule_id, classifyRuleExperience(r, locale.value))
   return map
 })
 
@@ -200,14 +200,14 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
     >
       <div class="flex flex-wrap items-center gap-2 text-[var(--text-primary)] font-medium">
         <Dices class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
-        <span>{{ t(selectedRuleMeta.playstyleLabelKey) }} · {{ t(selectedRuleMeta.diceHintKey) }}</span>
+        <span>{{ t(selectedRuleMeta.playstyleLabelKey) }} · {{ selectedRuleMeta.diceHintText || t(selectedRuleMeta.diceHintKey) }}</span>
       </div>
       <p
-        v-if="selectedRuleMeta.cautionKey"
+        v-if="selectedRuleMeta.cautionText || selectedRuleMeta.cautionKey"
         class="inline-flex items-start gap-1.5 text-[11px] text-[var(--warning)]"
       >
         <AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5" />
-        <span>{{ t(selectedRuleMeta.cautionKey) }}</span>
+        <span>{{ selectedRuleMeta.cautionText || t(selectedRuleMeta.cautionKey!) }}</span>
       </p>
     </div>
   </div>

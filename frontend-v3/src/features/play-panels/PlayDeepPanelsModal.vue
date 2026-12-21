@@ -76,6 +76,30 @@ const visibleTabs = computed(() => {
   return props.isGm ? all : all.filter(tab => !tab.gmOnly)
 })
 
+function runStoryRunId(): string {
+  return String(runStoryData.value?.run_id || rawGame.value.run_id || '')
+}
+
+function runStoryActionPayload(action: 'advance' | 'carry'): JsonRecord {
+  const base: JsonRecord = { run_id: runStoryRunId() }
+  if (action === 'carry') {
+    const deliveries = Array.isArray(runStoryData.value?.carry_deliveries) ? (runStoryData.value!.carry_deliveries as JsonRecord[]) : []
+    const pending = deliveries.find(d => d.status !== 'delivered')
+    base.delivery_id = String(pending?.id || `carry_${Date.now().toString(36)}`)
+  }
+  return base
+}
+
+function runStoryAdventureDraftPayload(): JsonRecord {
+  const storyObj = (runStoryData.value?.story && typeof runStoryData.value.story === 'object' ? runStoryData.value.story : {}) as JsonRecord
+  const slug = props.gameKey.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'story'
+  return {
+    run_id: runStoryRunId(),
+    revision: Number(storyObj.revision ?? 0),
+    directory_id: `${slug}-${Date.now().toString(36)}`,
+  }
+}
+
 function recoveryMeta() {
   const data = (recoveryData.value || {}) as JsonRecord
   return {
@@ -271,9 +295,9 @@ watch(activeTab, () => {
         :data="runStoryData"
         :is-gm="isGm"
         :busy="busy"
-        @generate="(kind) => runOp(() => playDeepApi.runStoryGenerate(gameKey, kind))"
-        @action="(action) => runOp(() => playDeepApi.runStoryAction(gameKey, action))"
-        @adventure-draft="runOp(() => playDeepApi.runStoryAdventureDraft(gameKey))"
+        @generate="(kind) => runOp(() => playDeepApi.runStoryGenerate(gameKey, kind, { run_id: runStoryRunId() }))"
+        @action="(action) => runOp(() => playDeepApi.runStoryAction(gameKey, action, runStoryActionPayload(action)))"
+        @adventure-draft="runOp(() => playDeepApi.runStoryAdventureDraft(gameKey, runStoryAdventureDraftPayload()))"
         @export="exportRunStory"
       />
 

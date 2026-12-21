@@ -16,6 +16,7 @@ import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import {
   buildCardPayload,
   extractCardEditorFields,
+  rollLocalAbilitiesForSchema,
   suggestAttributesFromSchema,
   validateCharacterSchemaBudget,
   type EquipmentRow,
@@ -169,8 +170,14 @@ async function rollAbilitiesForRule() {
   if (!ruleId) return
   rollingAbilities.value = true
   try {
-    const res = await charactersApi.builderRollAbilities(ruleId)
-    const vals = Array.isArray(res.values) ? res.values.map(Number) : []
+    let vals: number[] = []
+    if (builderDiscovery.value.supported && !builderDiscovery.value.genericChoices) {
+      const res = await charactersApi.builderRollAbilities(ruleId)
+      vals = Array.isArray(res.values) ? res.values.map(Number) : []
+    } else {
+      const specs = ruleAttrs.value.length ? ruleAttrs.value : customAttrs.value.map(a => ({ key: a.key, min: 3, max: 18 }))
+      vals = rollLocalAbilitiesForSchema(specs)
+    }
     rolledScores.value = vals
     if (vals.length && !customAttrs.value.length) {
       const keys = ruleAttrs.value.map(a => a.key)
@@ -178,11 +185,7 @@ async function rollAbilitiesForRule() {
     } else if (vals.length) {
       customAttrs.value = customAttrs.value.map((a, i) => ({ key: a.key, value: vals[i] ?? a.value }))
     }
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    rollingAbilities.value = false
-  }
+  } catch (err) { toast.error(errorMessage(err)) } finally { rollingAbilities.value = false }
 }
 
 function onCardAdvApplied() {
@@ -192,18 +195,15 @@ function onCardAdvApplied() {
   emit('close')
 }
 
-async function handleGenericBuilderSubmit(character: Record<string, unknown>) {
+async function handleGenericBuilderSubmit(character: Record<string, unknown>, options?: { targetLevel?: number }) {
   saving.value = true
   try {
-    await charactersApi.createCard(character)
+    const lvl = options?.targetLevel
+    await charactersApi.createCard(lvl && lvl > 1 ? { ...character, level: lvl, target_level: lvl } : character)
     toast.success(t('characterSaved'))
     emit('saved')
     emit('close')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    saving.value = false
-  }
+  } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
 
 async function saveCard() {

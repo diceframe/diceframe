@@ -53,6 +53,7 @@ const systemPrompt = ref('')
 const attrs = ref<AttrRow[]>([])
 const resources = ref<ResourceRow[]>([])
 const rawJson = ref('{}')
+const loadedTemplate = ref<Record<string, unknown> | null>(null)
 
 function parseAttrs(raw: unknown): AttrRow[] {
   if (!Array.isArray(raw) || !raw.length) {
@@ -83,17 +84,39 @@ function parseResources(raw: unknown): ResourceRow[] {
     }))
 }
 
+function normalizeDiceSystem(raw: string): string {
+  const s = raw.trim().toLowerCase()
+  if (s.includes('d100') || s === 'percentile') return 'd100'
+  if (s.includes('2d6')) return '2d6'
+  if (s.includes('3d6')) return '3d6'
+  if (s.includes('d6') || s.includes('pool')) return 'd6_pool'
+  if (s.includes('d10')) return 'd10_pool'
+  if (s.includes('fate') || s.includes('fudge')) return 'fate'
+  if (s === 'none' || s === 'freeform') return 'none'
+  if (s.includes('d20')) return 'd20'
+  return s || 'd20'
+}
+
 function buildPayload(): Record<string, unknown> {
   const baseRuleId = sourceRuleId.value || props.allRules[0]?.rule_id || ''
+  const base = id.value && loadedTemplate.value ? { ...loadedTemplate.value } : {}
+  const existingCurrency = base.currency_system && typeof base.currency_system === 'object'
+    ? { ...(base.currency_system as Record<string, unknown>) }
+    : undefined
+  const currName = currencyName.value.trim()
+  const currencySystem = currName
+    ? (existingCurrency ? { ...existingCurrency, name: currName } : { enabled: true, name: currName, symbol: currName })
+    : existingCurrency
   return {
+    ...base,
     ...(!id.value ? { rule_id: `custom_rule_${Date.now().toString(36)}`, source_rule_id: baseRuleId } : {}),
     rule_name: name.value.trim(),
     name: name.value.trim(),
     display_name: name.value.trim(),
     description: description.value.trim(),
     gm_title: gmTitle.value.trim() || 'GM',
-    dice_mechanic: diceMechanic.value.trim(),
-    currency_name: currencyName.value.trim(),
+    dice_system: normalizeDiceSystem(diceMechanic.value),
+    ...(currencySystem ? { currency_system: currencySystem } : {}),
     attributes: attrs.value
       .filter(a => a.key.trim())
       .map(a => ({ key: a.key.trim(), name: a.name.trim() || a.key.trim(), min: Number(a.min) || 1, max: Number(a.max) || 20 })),
@@ -109,21 +132,42 @@ function buildPayload(): Record<string, unknown> {
   }
 }
 
-watch(() => [props.open, props.rule] as const, ([isOpen, r]) => {
+watch(() => [props.open, props.rule] as const, async ([isOpen, r]) => {
   if (!isOpen) return
   jsonMode.value = false
+  loadedTemplate.value = null
   const rec = (r || {}) as Record<string, unknown>
   id.value = r?.rule_id
   sourceRuleId.value = String(rec.source_rule_id || r?.rule_id || props.allRules[0]?.rule_id || '')
   name.value = r ? resolveRuleTitle(r, locale.value) : ''
   description.value = r ? resolveRuleDescription(r, locale.value) : ''
   gmTitle.value = String(r?.gm_title || 'GM')
-  diceMechanic.value = String(r?.dice || r?.mechanics || rec.dice_mechanic || '1d20')
-  currencyName.value = String(r?.currency_name || rec.currency_name || t('currencyGold'))
+  diceMechanic.value = String(rec.dice_system || r?.dice || r?.mechanics || 'd20')
+  const currSys = rec.currency_system as Record<string, unknown> | undefined
+  currencyName.value = String(currSys?.name || r?.currency_name || rec.currency_name || t('currencyGold'))
   systemPrompt.value = String(rec.system_prompt || '')
   attrs.value = parseAttrs(rec.attributes)
   resources.value = parseResources(rec.special_stats)
   rawJson.value = JSON.stringify(r || {}, null, 2)
+  if (r?.rule_id) {
+    try {
+      const detail = await catalogApi.ruleDetail(r.rule_id, locale.value)
+      const full = detail.rule
+      if (full && typeof full === 'object') {
+        loadedTemplate.value = full
+        if (full.rule_name) name.value = String(full.rule_name)
+        if (full.description !== undefined) description.value = String(full.description || '')
+        if (full.gm_title) gmTitle.value = String(full.gm_title)
+        if (full.dice_system) diceMechanic.value = String(full.dice_system)
+        const cs = full.currency_system as Record<string, unknown> | undefined
+        if (cs?.name) currencyName.value = String(cs.name)
+        if (full.system_prompt !== undefined) systemPrompt.value = String(full.system_prompt || '')
+        if (Array.isArray(full.attributes)) attrs.value = parseAttrs(full.attributes)
+        if (Array.isArray(full.special_stats)) resources.value = parseResources(full.special_stats)
+        rawJson.value = JSON.stringify(full, null, 2)
+      }
+    } catch { /* keep summary fields */ }
+  }
 }, { immediate: true })
 
 function toggleMode() {
@@ -135,8 +179,9 @@ function toggleMode() {
       if (parsed.name || parsed.rule_name) name.value = String(parsed.name || parsed.rule_name)
       if (parsed.description !== undefined) description.value = String(parsed.description || '')
       if (parsed.gm_title !== undefined) gmTitle.value = String(parsed.gm_title || 'GM')
-      if (parsed.dice_mechanic !== undefined) diceMechanic.value = String(parsed.dice_mechanic || '')
-      if (parsed.currency_name !== undefined) currencyName.value = String(parsed.currency_name || '')
+      if (parsed.dice_system !== undefined || parsed.dice_mechanic !== undefined) diceMechanic.value = String(parsed.dice_system || parsed.dice_mechanic || '')
+      const cs = parsed.currency_system as Record<string, unknown> | undefined
+      if (cs?.name !== undefined || parsed.currency_name !== undefined) currencyName.value = String(cs?.name || parsed.currency_name || '')
       if (Array.isArray(parsed.attributes)) attrs.value = parseAttrs(parsed.attributes)
       if (Array.isArray(parsed.special_stats)) resources.value = parseResources(parsed.special_stats)
       if (parsed.system_prompt !== undefined) systemPrompt.value = String(parsed.system_prompt || '')
