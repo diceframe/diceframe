@@ -9,6 +9,7 @@ import { api, errorMessage } from '@/api/client'
 import { charactersApi } from '@/api/endpoints'
 import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { stableRowKey } from '@/lib/stableKey'
 
 interface AttributeSpec {
   key: string
@@ -293,7 +294,7 @@ onMounted(() => { void loadChoices() })
           </span>
         </div>
         <div class="space-y-1.5 max-h-40 overflow-y-auto">
-          <div v-for="(row, idx) in skills" :key="idx" class="flex items-center gap-2">
+          <div v-for="(row, idx) in skills" :key="stableRowKey(row, 'skill')" class="flex items-center gap-2">
             <input v-model="row.name" type="text" list="v3-generic-builder-skills" :placeholder="t('cardSkillPlaceholder')" class="h-8 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs" />
             <input v-model.number="row.value" type="number" :min="1" :max="skillMax || 9" class="h-8 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
             <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="dropSkill(idx)">

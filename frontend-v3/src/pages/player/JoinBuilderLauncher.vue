@@ -62,6 +62,7 @@ const { t } = useAppLocale()
   >
     <AuthoritativeCharacterBuilder
       v-if="open && ruleId"
+      :key="`${ruleId}:${language}`"
       :rule-id="ruleId"
       :language="language"
       :initial-name="initialName"

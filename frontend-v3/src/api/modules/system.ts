@@ -158,4 +158,6 @@ export const systemApi = {
       lang ? `/announcements?lang=${encodeURIComponent(lang)}` : '/announcements',
     ),
   legal: (doc: 'terms' | 'privacy') => api<{ title?: string; content?: string; markdown?: string }>(`/legal/${doc}`),
+  probeOriginHealth: (targetOrigin: string) =>
+    fetch(`${targetOrigin}/api/system/update/health`, { mode: 'no-cors' }),
 }

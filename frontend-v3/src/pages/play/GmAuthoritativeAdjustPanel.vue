@@ -55,7 +55,16 @@ function syncFromPlayer() {
   abilitiesDirty.value = false
 }
 
-watch(() => props.player, syncFromPlayer, { immediate: true, deep: true })
+watch(
+  () => {
+    const s = (props.player?.character_sheet || {}) as Record<string, unknown>
+    const rc = (s.ruleset_character && typeof s.ruleset_character === 'object' ? s.ruleset_character : {}) as Record<string, unknown>
+    const res = (rc.resources && typeof rc.resources === 'object' ? rc.resources : {}) as Record<string, unknown>
+    return [props.player?.user_id, s.ruleset_revision, res.hp ?? s.hp, res.max_hp ?? s.max_hp, res.temp_hp ?? s.temp_hp, s.gold] as const
+  },
+  syncFromPlayer,
+  { immediate: true },
+)
 
 function bumpHp(delta: number) {
   hp.value = Math.max(0, Math.min(maxHp.value, hp.value + delta))

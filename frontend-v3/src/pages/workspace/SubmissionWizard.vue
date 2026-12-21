@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { CheckCircle2, Copy, Cpu, ExternalLink, Package, ShieldCheck, XCircle } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -97,12 +97,25 @@ const steps = computed(() => [
   },
 ])
 
+let copiedTimer: number | null = null
+
 async function copyNewRepoUrl() {
   if (await copyToClipboard(newRepoUrl.value)) {
     copied.value = true
-    window.setTimeout(() => { copied.value = false }, 1600)
+    if (copiedTimer !== null) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => {
+      copied.value = false
+      copiedTimer = null
+    }, 1600)
   }
 }
+
+onBeforeUnmount(() => {
+  if (copiedTimer !== null) {
+    window.clearTimeout(copiedTimer)
+    copiedTimer = null
+  }
+})
 </script>
 
 <template>

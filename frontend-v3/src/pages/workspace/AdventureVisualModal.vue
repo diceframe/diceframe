@@ -7,6 +7,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
+import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 
 interface ActDraft {
@@ -201,7 +202,7 @@ function tabLabel(tb: 'overview' | 'flow' | 'encounters' | 'json'): string {
         </div>
         <p v-if="!acts.length" class="rounded-xl border border-dashed border-[var(--border-default)] py-8 text-center text-[var(--text-muted)]">{{ t('noResults') }}</p>
         <div v-else class="space-y-2 max-h-72 overflow-y-auto pr-1">
-          <div v-for="(act, idx) in acts" :key="idx" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3 space-y-2">
+          <div v-for="(act, idx) in acts" :key="stableRowKey(act, 'act')" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3 space-y-2">
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-mono text-[10.5px]">#{{ idx + 1 }}</span>
               <DfInput v-model="act.title" :placeholder="t('worldName')" class="flex-1" />
@@ -225,7 +226,7 @@ function tabLabel(tb: 'overview' | 'flow' | 'encounters' | 'json'): string {
         </div>
         <p v-if="!encounters.length" class="rounded-xl border border-dashed border-[var(--border-default)] py-8 text-center text-[var(--text-muted)]">{{ t('noResults') }}</p>
         <div v-else class="space-y-2 max-h-72 overflow-y-auto pr-1">
-          <div v-for="(enc, idx) in encounters" :key="idx" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3 space-y-2">
+          <div v-for="(enc, idx) in encounters" :key="stableRowKey(enc, 'enc')" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 p-3 space-y-2">
             <div class="flex items-center gap-2">
               <DfInput v-model="enc.name" :placeholder="t('worldName')" class="flex-1" />
               <DfInput v-model="enc.difficulty" placeholder="standard / lethal" class="w-32" />

@@ -10,6 +10,7 @@ import VoiceProfilesCard from './VoiceProfilesCard.vue'
 import PluginThemesPicker from '@/components/common/PluginThemesPicker.vue'
 import { configApi, pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { useAudioPreview } from '@/composables/useAudioPreview'
 import { useAppLocale } from '@/lib/i18n'
 import { type BackgroundSlot, type PluginThemeEntry, useThemeState } from '@/lib/theme'
 import { useSettingsStore } from '@/stores/useSettingsStore'
@@ -27,6 +28,7 @@ const {
 } = useThemeState()
 const store = useSettingsStore()
 const toast = useToastStore()
+const { playBlob, stopAll: stopAllAudio } = useAudioPreview()
 
 interface VoiceChoiceOption {
   id: string
@@ -52,7 +54,6 @@ function onVoicePresetChange(key: 'tts_default_voice' | 'tts_gm_voice' | 'tts_pl
   const next = String(val || '')
   if (allowClear || next) store.config[key] = next
 }
-const activeObjectUrls = new Set<string>()
 try {
   autoSpeak.value = localStorage.getItem('trpg_auto_speak_gm') === '1'
   const savedRate = Number(localStorage.getItem('trpg_tts_rate'))
@@ -88,28 +89,8 @@ function stopAsrRecording() {
   activeStream = null
 }
 
-function revokeAllAudioUrls() {
-  for (const url of activeObjectUrls) URL.revokeObjectURL(url)
-  activeObjectUrls.clear()
-}
-
 async function playAudioBlob(blob: Blob) {
-  const url = URL.createObjectURL(blob)
-  activeObjectUrls.add(url)
-  const audio = new Audio(url)
-  audio.playbackRate = ttsRate.value
-  const cleanup = () => {
-    URL.revokeObjectURL(url)
-    activeObjectUrls.delete(url)
-  }
-  audio.onended = cleanup
-  audio.onerror = cleanup
-  try {
-    await audio.play()
-  } catch (err) {
-    cleanup()
-    throw err
-  }
+  await playBlob(blob, ttsRate.value)
 }
 
 async function persistVoiceConfigSilently(): Promise<boolean> {
@@ -282,13 +263,13 @@ async function loadSectionData() {
   }
 }
 watch(() => props.section, (next, prev) => {
-  if (prev === 'general') stopAsrRecording()
+  if (prev === 'general') { stopAsrRecording(); stopAllAudio() }
   void loadSectionData()
 })
 onMounted(() => void loadSectionData())
 onBeforeUnmount(() => {
   stopAsrRecording()
-  revokeAllAudioUrls()
+  stopAllAudio()
 })
 </script>
 
