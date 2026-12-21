@@ -4,6 +4,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import type { EquipmentRow, InventoryRow } from './characterSchemaHelper'
 import { useAppLocale } from '@/lib/i18n'
+import { stableRowKey } from '@/lib/stableKey'
 
 const equipment = defineModel<EquipmentRow[]>('equipment', { required: true })
 const inventory = defineModel<InventoryRow[]>('inventory', { required: true })
@@ -36,7 +37,7 @@ function removeInventory(idx: number) {
           <Plus class="h-3 w-3" /><span>{{ t('addItem') }}</span>
         </DfButton>
       </div>
-      <div v-for="(it, i) in equipment" :key="i" class="grid grid-cols-12 gap-1.5 items-center">
+      <div v-for="(it, i) in equipment" :key="stableRowKey(it, 'equip')" class="grid grid-cols-12 gap-1.5 items-center">
         <DfInput v-model="it.name" :placeholder="t('itemName')" class="col-span-4" />
         <select v-model="it.type" class="col-span-2 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-1.5 text-xs">
           <option value="weapon">{{ t('itemTypeWeapon') }}</option>
@@ -64,7 +65,7 @@ function removeInventory(idx: number) {
           <Plus class="h-3 w-3" /><span>{{ t('addItem') }}</span>
         </DfButton>
       </div>
-      <div v-for="(it, i) in inventory" :key="i" class="grid grid-cols-12 gap-1.5 items-center">
+      <div v-for="(it, i) in inventory" :key="stableRowKey(it, 'inv')" class="grid grid-cols-12 gap-1.5 items-center">
         <DfInput v-model="it.name" :placeholder="t('itemName')" class="col-span-5" />
         <input v-model.number="it.qty" type="number" min="1" class="col-span-2 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono text-xs" />
         <DfInput v-model="it.effect" :placeholder="t('effect')" class="col-span-4" />

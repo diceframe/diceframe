@@ -5,6 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import CustomMirrorDisclosure from './CustomMirrorDisclosure.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { useAudioPreview } from '@/composables/useAudioPreview'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
@@ -16,6 +17,7 @@ const props = defineProps<{
 }>()
 
 const { locale, t } = useAppLocale()
+const { playBlob } = useAudioPreview()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
 
@@ -114,7 +116,6 @@ async function uploadArchive(ev: Event) {
 
 async function testTts() {
   busy.value = 'test'
-  let url = ''
   try {
     if (props.onBeforeTest && !(await props.onBeforeTest())) return
     const res = await configApi.ttsTest({
@@ -123,17 +124,9 @@ async function testTts() {
       language: locale.value,
       speed: props.ttsRate || 1.0,
     })
-    const blob = await res.blob()
-    url = URL.createObjectURL(blob)
-    const audio = new Audio(url)
-    audio.playbackRate = props.ttsRate || 1.0
-    const cleanup = () => { if (url) { URL.revokeObjectURL(url); url = '' } }
-    audio.onended = cleanup
-    audio.onerror = cleanup
-    await audio.play()
+    await playBlob(await res.blob(), props.ttsRate || 1.0)
     toast.success(t('testSucceeded'))
   } catch (err) {
-    if (url) URL.revokeObjectURL(url)
     toast.error(errorMessage(err))
   } finally {
     busy.value = ''

@@ -28,6 +28,7 @@ import { errorMessage } from '@/api/client'
 import type { CharacterCard, CharacterPortrait, RuleSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleTitle } from '@/lib/ruleDisplay'
+import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 
 const props = defineProps<{
@@ -317,6 +318,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       <!-- Authoritative Ruleset Character Builder (e.g. 5e 2024) -->
       <AuthoritativeCharacterBuilder
         v-if="canUseAuthoritativeBuilder && useAuthoritativeBuilder && draft.rule_id"
+        :key="`${draft.rule_id}:${locale}`"
         :rule-id="draft.rule_id"
         :language="locale"
         :initial-name="draft.character_name"
@@ -330,6 +332,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       <!-- Ruleset-Driven Generic Character Builder -->
       <GenericCharacterBuilder
         v-else-if="canUseGenericBuilder && useGenericBuilder && draft.rule_id"
+        :key="`${draft.rule_id}:${locale}`"
         :rule-id="draft.rule_id"
         :language="locale"
         @submit="handleGenericBuilderSubmit"
@@ -412,10 +415,10 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <span>{{ t('schemaBudgetExceeded') }}</span>
           </div>
           <div v-if="rolledScores.length" class="flex flex-wrap gap-1.5">
-            <span v-for="(v, i) in rolledScores" :key="i" class="px-2 py-0.5 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-border)] text-xs font-mono font-bold text-[var(--accent-strong)]">{{ v }}</span>
+            <span v-for="(v, i) in rolledScores" :key="`${i}-${v}`" class="px-2 py-0.5 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-border)] text-xs font-mono font-bold text-[var(--accent-strong)]">{{ v }}</span>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            <div v-for="(row, i) in customAttrs" :key="i" class="space-y-0.5 rounded-lg border p-2" :class="budgetStatus.outOfRangeKeys.includes(row.key) ? 'border-[var(--danger)] bg-[var(--danger-soft)]/30' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'">
+            <div v-for="row in customAttrs" :key="stableRowKey(row, 'attr')" class="space-y-0.5 rounded-lg border p-2" :class="budgetStatus.outOfRangeKeys.includes(row.key) ? 'border-[var(--danger)] bg-[var(--danger-soft)]/30' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'">
               <div class="flex items-center justify-between gap-1">
                 <input v-model="row.key" class="w-full bg-transparent text-[10.5px] font-semibold uppercase text-[var(--text-muted)] outline-none" />
                 <span v-if="attrSpecFor(row.key)?.min !== undefined || attrSpecFor(row.key)?.max !== undefined" class="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
@@ -442,7 +445,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <DfButton size="xs" variant="outline" @click="customSkills.push({ name: '', value: 0 })"><Plus class="h-3 w-3" /></DfButton>
           </div>
           <div class="space-y-2 max-h-48 overflow-y-auto">
-            <div v-for="(sk, i) in customSkills" :key="i" class="flex items-center gap-2">
+            <div v-for="(sk, i) in customSkills" :key="stableRowKey(sk, 'skill')" class="flex items-center gap-2">
               <DfInput v-model="sk.name" :placeholder="t('cardSkillPlaceholder')" class="flex-1" />
               <input v-model.number="sk.value" type="number" class="h-9 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
               <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="customSkills.splice(i, 1)"><Trash2 class="h-3.5 w-3.5" /></button>

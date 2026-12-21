@@ -7,6 +7,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import { modulesFeatureApi, type ForkDraft, type ForkReview } from '@/features/modules/api'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
+import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 
 const props = defineProps<{
@@ -184,7 +185,7 @@ watch(() => [props.open, props.moduleId, props.selector] as const, ([isOpen]) =>
           <ul v-if="commitPlanItems.length" class="space-y-1">
             <li
               v-for="(item, i) in commitPlanItems"
-              :key="i"
+              :key="stableRowKey(item, 'plan')"
               class="rounded bg-[var(--bg-surface-1)] px-2.5 py-1.5 flex items-center justify-between gap-2"
             >
               <span class="font-medium text-[var(--text-primary)] truncate">{{ item.title || item.name || item.target || item.id || `#${i + 1}` }}</span>
@@ -197,7 +198,7 @@ watch(() => [props.open, props.moduleId, props.selector] as const, ([isOpen]) =>
         <div v-if="blockers.length" class="rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-3 space-y-1 text-[var(--danger)]">
           <strong>{{ t('modBlockersTitle') }}</strong>
           <ul class="list-disc pl-4 space-y-0.5">
-            <li v-for="(b, i) in blockers" :key="i">{{ b }}</li>
+            <li v-for="(b, i) in blockers" :key="`${i}-${b}`">{{ b }}</li>
           </ul>
         </div>
 

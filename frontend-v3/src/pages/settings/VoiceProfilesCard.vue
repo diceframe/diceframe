@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { Play, Plus, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { useAudioPreview } from '@/composables/useAudioPreview'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
@@ -15,6 +16,7 @@ const props = defineProps<{
 }>()
 
 const { locale, t } = useAppLocale()
+const { playBlob } = useAudioPreview()
 const store = useSettingsStore()
 const toast = useToastStore()
 
@@ -23,12 +25,6 @@ const newProfileName = ref('')
 const newProfileVoice = ref('')
 const profileBusy = ref(false)
 const auditioningId = ref('')
-const activeUrls = new Set<string>()
-
-function revokeAll() {
-  for (const url of activeUrls) URL.revokeObjectURL(url)
-  activeUrls.clear()
-}
 
 async function loadProfiles() {
   try {
@@ -79,7 +75,6 @@ async function auditionProfile(prof: Record<string, unknown>) {
   const voiceKey = String(prof.id || prof.voice_id || prof.voice || '')
   if (!voiceKey) return
   auditioningId.value = voiceKey
-  let url = ''
   try {
     if (!(await props.onBeforeTest())) return
     const res = await configApi.ttsTest({
@@ -88,26 +83,8 @@ async function auditionProfile(prof: Record<string, unknown>) {
       language: locale.value,
       speed: props.ttsRate,
     })
-    const blob = await res.blob()
-    url = URL.createObjectURL(blob)
-    activeUrls.add(url)
-    const audio = new Audio(url)
-    audio.playbackRate = props.ttsRate
-    const cleanup = () => {
-      if (url) {
-        URL.revokeObjectURL(url)
-        activeUrls.delete(url)
-        url = ''
-      }
-    }
-    audio.onended = cleanup
-    audio.onerror = cleanup
-    await audio.play()
+    await playBlob(await res.blob(), props.ttsRate)
   } catch (err) {
-    if (url) {
-      URL.revokeObjectURL(url)
-      activeUrls.delete(url)
-    }
     toast.error(errorMessage(err))
   } finally {
     auditioningId.value = ''
@@ -115,7 +92,6 @@ async function auditionProfile(prof: Record<string, unknown>) {
 }
 
 onMounted(() => { void loadProfiles() })
-onBeforeUnmount(revokeAll)
 </script>
 
 <template>

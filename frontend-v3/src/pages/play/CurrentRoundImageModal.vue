@@ -7,6 +7,7 @@ import { errorMessage } from '@/api/client'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import type { GameDetail, LogEntry, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 
 interface StoryboardPanelDraft {
@@ -195,7 +196,7 @@ watch(() => props.open, (isOpen) => { if (isOpen) void initModal() })
         <!-- Candidate Preview -->
         <div v-if="candidatePanels" class="rounded-xl border border-dashed border-[var(--accent-border)] bg-[var(--accent-soft)]/25 p-3 space-y-2">
           <strong class="text-[var(--accent-strong)]">{{ t('storyboardCandidateTitle') }}</strong>
-          <div v-for="(p, idx) in candidatePanels" :key="idx" class="border-t border-[var(--border-subtle)] pt-2 space-y-0.5">
+          <div v-for="(p, idx) in candidatePanels" :key="stableRowKey(p, 'cand')" class="border-t border-[var(--border-subtle)] pt-2 space-y-0.5">
             <strong class="text-[var(--text-primary)]">{{ t('storyboardPanelLabel', { index: idx + 1 }) }} · {{ p.location }}</strong>
             <p class="text-[var(--text-secondary)]">{{ p.description }}</p>
           </div>
@@ -203,7 +204,7 @@ watch(() => props.open, (isOpen) => { if (isOpen) void initModal() })
 
         <!-- Editable Applied Draft Panels -->
         <div v-if="hasDraft" class="space-y-2.5">
-          <div v-for="(panel, idx) in panels" :key="idx" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 space-y-2">
+          <div v-for="(panel, idx) in panels" :key="stableRowKey(panel, 'panel')" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 space-y-2">
             <strong class="text-[var(--accent-strong)]">{{ t('storyboardPanelLabel', { index: idx + 1 }) }}</strong>
             <input
               v-model="panel.location"

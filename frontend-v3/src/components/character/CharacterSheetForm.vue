@@ -8,6 +8,7 @@ import PortraitPickerModal from '@/pages/characters/PortraitPickerModal.vue'
 import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey } from '@/lib/ruleDisplay'
+import { stableRowKey } from '@/lib/stableKey'
 
 export interface RuleAttrSpec {
   key: string
@@ -48,7 +49,7 @@ const props = defineProps<{
 
 const { locale, t } = useAppLocale()
 const portraitModalOpen = ref(false)
-const openSkillEffects = ref<Record<number, boolean>>({})
+const openSkillEffects = ref<Record<string, boolean>>({})
 
 const isAuthoritativePlay = computed(() => props.mode === 'play-authoritative')
 const showLevelAndMaxHp = computed(() => props.mode === 'play-free')
@@ -78,6 +79,8 @@ function addSkill() {
 }
 
 function removeSkill(idx: number) {
+  const row = draft.value.skills[idx]
+  if (row) delete openSkillEffects.value[stableRowKey(row, 'skill')]
   draft.value.skills.splice(idx, 1)
 }
 </script>
@@ -198,7 +201,7 @@ function removeSkill(idx: number) {
           </DfButton>
         </div>
         <div v-if="draft.skills.length" class="space-y-2">
-          <div v-for="(sk, idx) in draft.skills" :key="idx" class="space-y-1.5">
+          <div v-for="(sk, idx) in draft.skills" :key="stableRowKey(sk, 'skill')" class="space-y-1.5">
             <div class="flex items-center gap-1.5">
               <DfInput v-model="sk.name" :placeholder="t('skillName')" class="flex-1" />
               <input
@@ -211,9 +214,9 @@ function removeSkill(idx: number) {
                 type="button"
                 class="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-strong)] inline-flex items-center gap-0.5 cursor-pointer"
                 :title="t('skillEffect')"
-                @click="openSkillEffects[idx] = !openSkillEffects[idx]"
+                @click="openSkillEffects[stableRowKey(sk, 'skill')] = !openSkillEffects[stableRowKey(sk, 'skill')]"
               >
-                <ChevronUp v-if="openSkillEffects[idx]" class="h-3.5 w-3.5" />
+                <ChevronUp v-if="openSkillEffects[stableRowKey(sk, 'skill')]" class="h-3.5 w-3.5" />
                 <ChevronDown v-else class="h-3.5 w-3.5" />
               </button>
               <button
@@ -225,7 +228,7 @@ function removeSkill(idx: number) {
               </button>
             </div>
             <textarea
-              v-if="openSkillEffects[idx]"
+              v-if="openSkillEffects[stableRowKey(sk, 'skill')]"
               v-model="sk.effect"
               rows="2"
               maxlength="500"

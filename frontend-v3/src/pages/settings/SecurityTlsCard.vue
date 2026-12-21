@@ -66,7 +66,7 @@ async function waitAndNavigateToOrigin(targetOrigin: string): Promise<void> {
     await new Promise(resolve => window.setTimeout(resolve, 1000))
     if (pollCancelled) return
     try {
-      await fetch(`${targetOrigin}/api/system/update/health`, { mode: 'no-cors' })
+      await systemApi.probeOriginHealth(targetOrigin)
       break
     } catch {
       // Expected while server restarts onto the new scheme.

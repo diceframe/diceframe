@@ -147,6 +147,7 @@ const coordRows = computed(() => {
 
 const walls = computed(() => props.board.walls || [])
 const fogEnabled = ref(Boolean((props.board.walls?.length || 0) > 0 || (props.board.visible_cells?.length || 0) > 0))
+watch(() => props.board.id, () => { fogEnabled.value = Boolean((props.board.walls?.length || 0) > 0 || (props.board.visible_cells?.length || 0) > 0) })
 const previewIds = computed(() => new Set(props.previewAffected || []))
 
 function tokenHue(token: BattleToken): number {

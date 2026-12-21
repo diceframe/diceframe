@@ -271,6 +271,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
       <!-- Tab A: Ruleset Authoritative / Generic Character Builder -->
       <GenericCharacterBuilder
         v-if="editorTab === 'builder' && hasGenericBuilder"
+        :key="`${activeRuleId}:${gameLanguage || locale}`"
         :rule-id="activeRuleId"
         :language="gameLanguage || locale"
         @submit="onGenericBuilderSubmit"
@@ -278,6 +279,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
       />
       <AuthoritativeCharacterBuilder
         v-else-if="editorTab === 'builder' && hasAuthoritativeBuilder"
+        :key="`${activeRuleId}:${gameLanguage || locale}`"
         :rule-id="activeRuleId"
         :language="gameLanguage || locale"
         :initial-name="formDraft.character_name"

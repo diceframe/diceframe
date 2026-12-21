@@ -9,6 +9,7 @@ import { errorMessage } from '@/api/client'
 import type { RuleSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
+import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 
 interface AttrRow {
@@ -201,7 +202,7 @@ async function save() {
             </DfButton>
           </div>
           <div class="space-y-1.5">
-            <div v-for="(attr, idx) in attrs" :key="idx" class="grid grid-cols-[1fr_1fr_68px_68px_32px] gap-1.5 items-center">
+            <div v-for="(attr, idx) in attrs" :key="stableRowKey(attr, 'attr')" class="grid grid-cols-[1fr_1fr_68px_68px_32px] gap-1.5 items-center">
               <DfInput v-model="attr.key" placeholder="STR" />
               <DfInput v-model="attr.name" :placeholder="t('worldName')" />
               <DfInput v-model.number="attr.min" type="number" />
@@ -223,7 +224,7 @@ async function save() {
           </div>
           <p class="text-[11px] text-[var(--text-muted)]">{{ t('ruleSpecialStatsHint') }}</p>
           <div v-if="resources.length" class="space-y-1.5">
-            <div v-for="(res, idx) in resources" :key="idx" class="grid grid-cols-[1fr_1fr_76px_76px_32px] gap-1.5 items-center">
+            <div v-for="(res, idx) in resources" :key="stableRowKey(res, 'res')" class="grid grid-cols-[1fr_1fr_76px_76px_32px] gap-1.5 items-center">
               <DfInput v-model="res.key" placeholder="mp / san" />
               <DfInput v-model="res.name" :placeholder="t('worldName')" />
               <DfInput v-model.number="res.max" type="number" placeholder="100" />
