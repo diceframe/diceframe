@@ -18,7 +18,7 @@ from src.adventures.graph_v2 import (
     AdventureGraphV2Error,
     validate_graph_v2,
 )
-from src.engine.modules import adventure_runtime_state, ruleset_runtime
+from src.engine.modules import adventure_runtime_state, combat_transcript, ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.dnd2024.play.contracts import v2_encounter_instance_id
 from src.rulesets.dnd2024.play.timeline import public_timeline_projection
@@ -31,6 +31,13 @@ MAX_ACTION_CHARS = 40
 MAX_HANDOFF_EVENTS = 12
 MAX_HANDOFF_JSON_CHARS = 1500
 MAX_TARGET_IDS = 12
+MAX_DIALOGUE_LINES = 6
+MAX_DIALOGUE_LINE_CHARS = 120
+MAX_DIALOGUE_CHARS = 300
+MAX_ENTRY_CHARS = 800
+MAX_HANDOFF_DIALOGUE_JSON_CHARS = 700
+MAX_BEAT_FACT_CHARS = 80
+MAX_BEAT_FACT_TOTAL_CHARS = 400
 _LEDGER_SCAN_BATCHES = 80
 _ATTACK_KINDS = frozenset({"attack", "spell_attack", "opportunity_attack"})
 
@@ -346,55 +353,219 @@ def _battle_rounds(combat: Mapping[str, Any], window: list[Mapping[str, Any]]) -
     return seen or 1
 
 
-def combat_narrative_projection(
-    runtime: Any, instance: Any, batch: dict[str, Any], locale: str,
-) -> dict[str, Any] | None:
-    """Return the closing-batch narration projection, or ``None``."""
+def _ending_dialogue(instance: Any) -> list[dict[str, str]]:
+    rows = combat_transcript.entries(instance)[-MAX_DIALOGUE_LINES:]
+    normalized: list[dict[str, str]] = []
+    for row in rows:
+        speaker = str(row.get("speaker_name") or row.get("speaker_id") or "").strip()
+        text = " ".join(str(row.get("text") or "").split())[:MAX_DIALOGUE_LINE_CHARS]
+        if speaker and text:
+            normalized.append({"speaker": speaker, "text": text})
+    while normalized and sum(len(row["text"]) for row in normalized) > MAX_DIALOGUE_CHARS:
+        normalized.pop(0)
+    return normalized
 
-    if not isinstance(batch, Mapping):
-        return None
-    events = [event for event in batch.get("events") or [] if isinstance(event, Mapping)]
-    ended = next((event for event in events if event.get("type") == "dnd2024.combat.ended"), None)
-    if ended is None:
-        return None
+
+def _dialogue_rendered(dialogue: list[dict[str, str]], locale: str) -> list[str]:
+    return [
+        t(f"{_PREFIX}.dialogue_line", locale, speaker=row["speaker"], text=row["text"])
+        for row in dialogue
+    ]
+
+
+def _bounded_dialogue(dialogue: list[dict[str, str]]) -> list[dict[str, str]]:
+    rows = [dict(row) for row in dialogue]
+    while rows and len(json.dumps(rows, ensure_ascii=False)) > MAX_HANDOFF_DIALOGUE_JSON_CHARS:
+        rows.pop(0)
+    return rows
+
+
+def _compose_ending_response(
+    summary: str, suffix: str, dialogue: list[dict[str, str]], locale: str,
+) -> str:
+    if not dialogue:
+        return (summary + suffix)[:MAX_SUMMARY_CHARS]
+    lines = _dialogue_rendered(dialogue, locale)
+    while True:
+        body = summary + "\n" + "\n".join(lines) + suffix if lines else summary + suffix
+        if len(body) <= MAX_ENTRY_CHARS or not lines:
+            return body[:MAX_ENTRY_CHARS]
+        lines.pop(0)
+
+
+def _human_speech_lines(
+    instance: Any, events: list[Mapping[str, Any]],
+) -> list[dict[str, str]]:
+    lines: list[dict[str, str]] = []
+    players = getattr(instance, "players", {}) or {}
+    for event in events:
+        if event.get("type") != "dnd2024.combat.message":
+            continue
+        actor_id = str(event.get("actor_id") or "")
+        if not actor_id.startswith("player:"):
+            continue
+        text = str(event.get("text") or "").strip()[:500]
+        if not text:
+            continue
+        uid = actor_id.removeprefix("player:")
+        player = players.get(uid) if isinstance(players, Mapping) else None
+        name = str((player or {}).get("character_name") or uid) if isinstance(player, Mapping) else uid
+        lines.append({
+            "speaker_id": actor_id, "speaker_name": name, "kind": "speech", "text": text,
+        })
+    return lines
+
+
+def _event_hp(instance: Any, combat: Mapping[str, Any], entity_id: str) -> int | None:
+    enemies = combat.get("enemies") if isinstance(combat.get("enemies"), Mapping) else {}
+    if entity_id.startswith("enemy:"):
+        enemy = enemies.get(entity_id.removeprefix("enemy:"))
+        value = enemy.get("hp") if isinstance(enemy, Mapping) else None
+    elif entity_id.startswith("player:"):
+        uid = entity_id.removeprefix("player:")
+        player = (getattr(instance, "players", {}) or {}).get(uid)
+        sheet = player.get("character_sheet") if isinstance(player, Mapping) else None
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, Mapping) else None
+        resources = canonical.get("resources") if isinstance(canonical, Mapping) else None
+        value = resources.get("hp") if isinstance(resources, Mapping) else None
+    else:
+        value = None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return int(value)
+    return None
+
+
+def _beat_projection(
+    runtime: Any, instance: Any, events: list[Mapping[str, Any]], locale: str,
+) -> dict[str, Any] | None:
     state = ruleset_runtime.read_state(instance)
     combat = state.get("combat") if isinstance(state, Mapping) else None
     combat = combat if isinstance(combat, Mapping) else {}
     enemies = combat.get("enemies") if isinstance(combat.get("enemies"), Mapping) else {}
-    window = _ledger_window(instance)
-    facts = _event_facts(instance, window)
-    facts.extend(_final_state_facts(instance, combat))
-    if not facts:
+
+    def name(entity_id: str) -> str:
+        return _display_name(instance, entity_id, enemies)
+
+    def fit(text: str) -> str:
+        return text.strip()[:MAX_BEAT_FACT_CHARS]
+
+    if any(
+        isinstance(event, Mapping)
+        and event.get("type") == "dnd2024.decision.pending"
+        and event.get("conceal_damage")
+        for event in events
+    ):
+        events = [event for event in events if event.get("type") != "resource.changed"]
+
+    critical = next((
+        event for event in events
+        if event.get("type") == "check.resolved"
+        and str(event.get("kind") or "") in _ATTACK_KINDS
+        and event.get("success") and event.get("critical")
+    ), None)
+    if critical is not None:
+        fact = fit(t(
+            f"{_PREFIX}.beat_critical_hit", locale,
+            actor=name(str(critical.get("actor_id") or "")),
+            target=name(str(critical.get("target_id") or "")),
+        ))
+        return {"key": "critical_hit", "facts": [fact] if fact else []}
+
+    downed_actor = ""
+    defeated_actor = ""
+    for event in events:
+        if event.get("type") != "resource.changed" or str(event.get("resource") or "") != "hp":
+            continue
+        if event.get("conceal_damage") or int(event.get("delta") or 0) >= 0:
+            continue
+        target_id = str(event.get("target_id") or "")
+        if not target_id:
+            continue
+        hp = _event_hp(instance, combat, target_id)
+        if hp is None or hp > 0:
+            continue
+        if target_id.startswith("enemy:"):
+            if not defeated_actor:
+                defeated_actor = target_id
+        elif target_id.startswith(("player:", "companion:")):
+            if not downed_actor:
+                downed_actor = target_id
+    if downed_actor:
+        fact = fit(t(f"{_PREFIX}.beat_downed", locale, actor=name(downed_actor)))
+        return {"key": "downed", "facts": [fact] if fact else []}
+    if defeated_actor:
+        fact = fit(t(f"{_PREFIX}.beat_defeated", locale, actor=name(defeated_actor)))
+        return {"key": "defeated", "facts": [fact] if fact else []}
+
+    cast = next((event for event in events if event.get("type") == "dnd2024.spell.cast"), None)
+    if cast is not None:
+        fact = fit(t(
+            f"{_PREFIX}.beat_spell_cast", locale,
+            actor=name(str(cast.get("actor_id") or "")),
+            spell=_spell_label(runtime, str(cast.get("spell_ref") or ""), locale),
+        ))
+        return {"key": "spell_cast", "facts": [fact] if fact else []}
+
+    death_save = next((
+        event for event in events
+        if event.get("type") == "dnd2024.death_save.resolved"
+        and (int(event.get("failures") or 0) > 0 or event.get("stable") or event.get("dead"))
+    ), None)
+    if death_save is not None:
+        fact = fit(t(
+            f"{_PREFIX}.beat_death_save", locale,
+            actor=name(str(death_save.get("actor_id") or "")),
+        ))
+        return {"key": "death_save", "facts": [fact] if fact else []}
+    return None
+
+
+def combat_narrative_projection(
+    runtime: Any, instance: Any, batch: dict[str, Any], locale: str,
+) -> dict[str, Any] | None:
+    """Return the batch narration projection, or ``None``."""
+
+    if not isinstance(batch, Mapping):
         return None
-    outcome = str(combat.get("outcome") or ended.get("reason") or "")
-    rounds = _battle_rounds(combat, window)
-    ended_fact = {
-        "type": "combat_ended",
-        "reason": str(ended.get("reason") or outcome),
-        "outcome": outcome,
-        "rounds": rounds,
-    }
-    base = public_timeline_projection(batch, locale)
-    old_response = str(base.get("gm_response") or "")
-    suffix = f"\n{old_response}" if old_response else ""
-    limit = max(1, MAX_SUMMARY_CHARS - len(suffix))
-    summary = _summary_text(runtime, instance, enemies, locale, facts, outcome, rounds, limit)
-    gm_response = (summary + suffix)[:MAX_SUMMARY_CHARS]
-    handoff_events = _handoff_events(facts, ended_fact)
-    target_ids: list[str] = []
-    for fact in facts:
-        candidates = [fact.get("actor_id"), fact.get("target_id"), *(fact.get("target_ids") or [])]
-        for candidate in candidates:
-            entity_id = str(candidate or "")
-            if entity_id and entity_id not in target_ids:
-                target_ids.append(entity_id)
-    label = _outcome_label(outcome, locale)
-    projection: dict[str, Any] = {
-        "timeline_entry": {
-            "action_text": str(base.get("action_text") or "")[:MAX_ACTION_CHARS],
-            "gm_response": gm_response,
-        },
-        "handoff": {
+    events = [event for event in batch.get("events") or [] if isinstance(event, Mapping)]
+    if any(event.get("type") == "dnd2024.combat.started" for event in events):
+        return {"transcript_reset": True}
+    ended = next((event for event in events if event.get("type") == "dnd2024.combat.ended"), None)
+    if ended is not None:
+        state = ruleset_runtime.read_state(instance)
+        combat = state.get("combat") if isinstance(state, Mapping) else None
+        combat = combat if isinstance(combat, Mapping) else {}
+        enemies = combat.get("enemies") if isinstance(combat.get("enemies"), Mapping) else {}
+        window = _ledger_window(instance)
+        facts = _event_facts(instance, window)
+        facts.extend(_final_state_facts(instance, combat))
+        if not facts:
+            return {"transcript_clear": True}
+        dialogue = _ending_dialogue(instance)
+        outcome = str(combat.get("outcome") or ended.get("reason") or "")
+        rounds = _battle_rounds(combat, window)
+        ended_fact = {
+            "type": "combat_ended",
+            "reason": str(ended.get("reason") or outcome),
+            "outcome": outcome,
+            "rounds": rounds,
+        }
+        base = public_timeline_projection(batch, locale)
+        old_response = str(base.get("gm_response") or "")
+        suffix = f"\n{old_response}" if old_response else ""
+        limit = max(1, MAX_SUMMARY_CHARS - len(suffix))
+        summary = _summary_text(runtime, instance, enemies, locale, facts, outcome, rounds, limit)
+        gm_response = _compose_ending_response(summary, suffix, dialogue, locale)
+        handoff_events = _handoff_events(facts, ended_fact)
+        target_ids: list[str] = []
+        for fact in facts:
+            candidates = [fact.get("actor_id"), fact.get("target_id"), *(fact.get("target_ids") or [])]
+            for candidate in candidates:
+                entity_id = str(candidate or "")
+                if entity_id and entity_id not in target_ids:
+                    target_ids.append(entity_id)
+        label = _outcome_label(outcome, locale)
+        handoff: dict[str, Any] = {
             "intent_id": "combat-summary:" + str(batch.get("batch_id") or batch.get("intent_id") or ""),
             "actor_id": _batch_actor_id(batch) or "system",
             "action_id": "combat.summary",
@@ -403,9 +574,28 @@ def combat_narrative_projection(
             ),
             "target_ids": target_ids[:MAX_TARGET_IDS],
             "events": handoff_events,
-        },
-    }
-    completion = _completion_candidate(runtime, instance, combat, outcome, locale)
-    if completion is not None:
-        projection["completion"] = completion
-    return projection
+        }
+        bounded_dialogue = _bounded_dialogue(dialogue)
+        if bounded_dialogue:
+            handoff["dialogue"] = bounded_dialogue
+        projection: dict[str, Any] = {
+            "timeline_entry": {
+                "action_text": str(base.get("action_text") or "")[:MAX_ACTION_CHARS],
+                "gm_response": gm_response,
+            },
+            "handoff": handoff,
+            "transcript_clear": True,
+        }
+        completion = _completion_candidate(runtime, instance, combat, outcome, locale)
+        if completion is not None:
+            projection["completion"] = completion
+        return projection
+    if str(batch.get("intent_type") or "") == "combat.message":
+        lines = _human_speech_lines(instance, events)
+        if lines:
+            return {"transcript_lines": lines}
+        return None
+    beat = _beat_projection(runtime, instance, events, locale)
+    if beat is not None:
+        return {"beat": beat}
+    return None
