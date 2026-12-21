@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Coins, Compass, HeartPulse, Image as ImageIcon, RefreshCw, ScrollText, Sliders } from 'lucide-vue-next'
+import { Coins, Compass, Dices, HeartPulse, Image as ImageIcon, RefreshCw, ScrollText, Sliders } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -13,7 +13,8 @@ import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/a
 import { economyProposalActions, isPayerConfirmedProposal } from '@/pages/play/playActionPermissions'
 import AdventureWorkbenchTab from './AdventureWorkbenchTab.vue'
 import MediaWorkbenchTab from './MediaWorkbenchTab.vue'
-import RecoveryCheckModesTab from './RecoveryCheckModesTab.vue'
+import RecoveryTab from './RecoveryTab.vue'
+import CheckModesTab from './CheckModesTab.vue'
 import RoomTravelWorkbenchTab from './RoomTravelWorkbenchTab.vue'
 import RunStoryWorkbenchTab from './RunStoryWorkbenchTab.vue'
 
@@ -24,7 +25,7 @@ const props = withDefaults(defineProps<{
   players: PlayerSeat[]
   activeUserId: string
   isGm?: boolean
-  initialTab?: 'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'
+  initialTab?: 'economy' | 'adventure' | 'runStory' | 'recovery' | 'checkModes' | 'media' | 'room'
 }>(), { isGm: false })
 
 const emit = defineEmits<{
@@ -36,7 +37,7 @@ const emit = defineEmits<{
 const { t } = useAppLocale()
 const toast = useToastStore()
 
-const activeTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'media' | 'room'>('economy')
+const activeTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'checkModes' | 'media' | 'room'>('economy')
 const loading = ref(false)
 const busy = ref(false)
 
@@ -49,6 +50,8 @@ const adventureData = ref<JsonRecord | null>(null)
 const runStoryData = ref<JsonRecord | null>(null)
 const recoveryData = ref<JsonRecord | null>(null)
 const checkModesData = ref<JsonRecord | null>(null)
+const recoverySupported = ref(false)
+const checkModesSupported = ref(false)
 const speakersData = ref<JsonRecord | null>(null)
 const storyboardData = ref<JsonRecord | null>(null)
 const healthData = ref<JsonRecord | null>(null)
@@ -80,7 +83,12 @@ const visibleTabs = computed(() => {
     { id: 'economy' as const, label: t('playDeepTabEconomy'), icon: Coins, gmOnly: false },
     { id: 'adventure' as const, label: t('playDeepTabAdventure'), icon: Compass, gmOnly: false },
     { id: 'runStory' as const, label: t('playDeepTabRunStory'), icon: ScrollText, gmOnly: true },
-    { id: 'recovery' as const, label: t('playDeepTabRecovery'), icon: HeartPulse, gmOnly: false },
+    ...(recoverySupported.value
+      ? [{ id: 'recovery' as const, label: t('playDeepTabRecovery'), icon: HeartPulse, gmOnly: false }]
+      : []),
+    ...(checkModesSupported.value
+      ? [{ id: 'checkModes' as const, label: t('playDeepTabCheckModes'), icon: Dices, gmOnly: false }]
+      : []),
     { id: 'media' as const, label: t('playDeepTabMedia'), icon: ImageIcon, gmOnly: true },
     { id: 'room' as const, label: t('playDeepTabRoom'), icon: Sliders, gmOnly: true },
   ]
@@ -143,12 +151,11 @@ async function loadTab() {
     } else if (activeTab.value === 'runStory') {
       runStoryData.value = await playDeepApi.runStory(props.gameKey).catch(() => null)
     } else if (activeTab.value === 'recovery') {
-      const [rec, cm] = await Promise.all([
-        playDeepApi.recovery(props.gameKey).catch(() => null),
-        playDeepApi.checkModes(props.gameKey).catch(() => null),
-      ])
-      recoveryData.value = rec
-      checkModesData.value = cm
+      recoveryData.value = await playDeepApi.recovery(props.gameKey).catch(() => null)
+      if (recoveryData.value) recoverySupported.value = Boolean(recoveryData.value.supported)
+    } else if (activeTab.value === 'checkModes') {
+      checkModesData.value = await playDeepApi.checkModes(props.gameKey).catch(() => null)
+      syncCheckModesSupport()
     } else if (activeTab.value === 'media') {
       const [sp, sb] = await Promise.all([
         playDeepApi.storySpeakers(props.gameKey).catch(() => null),
@@ -207,8 +214,30 @@ async function exportRunStory() {
   }
 }
 
-watch(() => props.open, (isOpen) => {
-  if (!isOpen) return
+function syncCheckModesSupport() {
+  const seats = Array.isArray(checkModesData.value?.seats)
+    ? (checkModesData.value!.seats as JsonRecord[])
+    : []
+  checkModesSupported.value = Boolean(
+    checkModesData.value && checkModesData.value.ok !== false
+    && seats.some(seat => Boolean(seat.kind)),
+  )
+}
+
+async function loadCapabilities() {
+  const [rec, cm] = await Promise.all([
+    playDeepApi.recovery(props.gameKey).catch(() => null),
+    playDeepApi.checkModes(props.gameKey).catch(() => null),
+  ])
+  if (rec) recoveryData.value = rec
+  if (cm) checkModesData.value = cm
+  recoverySupported.value = Boolean(rec && rec.supported)
+  syncCheckModesSupport()
+}
+
+async function openWorkbench() {
+  if (!props.gameKey) return
+  await loadCapabilities()
   if (props.initialTab && visibleTabs.value.some(tab => tab.id === props.initialTab)) {
     if (activeTab.value !== props.initialTab) {
       activeTab.value = props.initialTab
@@ -218,7 +247,18 @@ watch(() => props.open, (isOpen) => {
     activeTab.value = visibleTabs.value[0]?.id || 'economy'
     return
   }
-  void loadTab()
+  await loadTab()
+}
+
+watch(() => props.open, (isOpen) => {
+  if (!isOpen) return
+  void openWorkbench()
+})
+watch(() => props.gameKey, () => {
+  recoverySupported.value = false
+  checkModesSupported.value = false
+  recoveryData.value = null
+  checkModesData.value = null
 })
 watch(activeTab, () => {
   if (props.open) void loadTab()
@@ -314,15 +354,21 @@ watch(activeTab, () => {
         @export="exportRunStory"
       />
 
-      <RecoveryCheckModesTab
+      <RecoveryTab
         v-else-if="activeTab === 'recovery'"
         :recovery-data="recoveryData"
-        :check-modes-data="checkModesData"
-        :players="players"
         :active-user-id="activeUserId"
         :is-gm="isGm"
         :busy="busy"
         @recovery-action="(action, extra) => runOp(() => playDeepApi.recoveryMutate(gameKey, action, { ...recoveryMeta(), ...extra }))"
+      />
+
+      <CheckModesTab
+        v-else-if="activeTab === 'checkModes'"
+        :check-modes-data="checkModesData"
+        :players="players"
+        :is-gm="isGm"
+        :busy="busy"
         @check-mode="(uid, op, mode) => runOp(() => playDeepApi.checkModeSeat(gameKey, uid, op, checkModePayloadFor(uid, mode)))"
       />
 

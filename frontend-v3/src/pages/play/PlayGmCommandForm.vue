@@ -59,31 +59,29 @@ function onEnter(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="space-y-1.5">
-    <div class="flex gap-2">
-      <DfInput
-        v-model="command"
-        :placeholder="t('gmCommandPlaceholder')"
-        :aria-label="t('gmGroupHostCommand')"
-        :disabled="disabled || busy"
-        class="placeholder:text-[var(--text-secondary)]"
-        @keydown.enter="onEnter"
-      />
-      <DfButton size="md" variant="outline" :loading="busy" :disabled="disabled || busy || !command.trim()" @click="run">
+  <div class="space-y-2">
+    <DfInput
+      v-model="command"
+      :placeholder="t('gmCommandPlaceholder')"
+      :aria-label="t('gmGroupHostCommand')"
+      :disabled="disabled || busy"
+      class="h-9 rounded-lg text-xs placeholder:text-[var(--text-secondary)]"
+      @keydown.enter="onEnter"
+    />
+    <div class="flex items-center justify-between gap-2">
+      <DfButton size="xs" variant="primary" :loading="busy" :disabled="disabled || busy || !command.trim()" @click="run">
         {{ t('gmCommandRun') }}
       </DfButton>
-    </div>
-    <div class="flex items-start justify-between gap-2">
-      <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]">{{ t('gmCommandHint') }}</p>
       <button
         type="button"
         data-testid="gm-command-more"
-        class="shrink-0 text-[11px] font-medium text-[var(--accent-strong)] hover:underline cursor-pointer"
+        class="text-[11px] font-medium text-[var(--accent-strong)] hover:underline cursor-pointer"
         @click="helpOpen = true"
       >
         {{ t('gmCommandMore') }}
       </button>
     </div>
+    <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]">{{ t('gmCommandHint') }}</p>
   </div>
 
   <DfModal :open="helpOpen" :title="t('gmCommandHelpTitle')" size="lg" @update:open="helpOpen = $event">
