@@ -2109,7 +2109,9 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
 
     def project_legacy_character(self, character: dict[str, Any]) -> dict[str, Any]:
         locale = str(character.get("locale") or "")
-        return Dnd2024CharacterBuilder(self.load_bundle(locale)).project_legacy(character)
+        sheet = Dnd2024CharacterBuilder(self.load_bundle(locale)).project_legacy(character)
+        sync_health_display(sheet, character)
+        return sheet
 
     def migrate_state(self, payload: dict[str, Any], from_version: int) -> dict[str, Any]:
         if from_version != 1:

@@ -97,14 +97,30 @@ def build_actor_summary(
     sheet_dict = sheet if isinstance(sheet, dict) else {}
     template = rule_template if isinstance(rule_template, dict) else {}
 
+    special_stats = [
+        item for item in (template.get("rule_special_stats") or template.get("special_stats") or [])
+        if isinstance(item, dict) and str(item.get("key") or "").strip()
+    ]
     resource_schema = [
         item for item in (template.get("resource_schema") or [])
         if isinstance(item, dict) and str(item.get("key") or "").strip()
     ]
-    special_stats = [
-        item for item in (template.get("rule_special_stats") or [])
-        if isinstance(item, dict) and str(item.get("key") or "").strip()
-    ]
+    if not resource_schema:
+        # Rule bundles (RuleSystem.template) declare ``special_stats`` and derive
+        # resources in ``RuleSystem.resource_schema``. Rebuild that shape here so
+        # labels come from the rule localization instead of raw English keys.
+        resource_schema = [{"key": "hp", "label": "生命", "label_en": "HP"}]
+        for stat in special_stats:
+            key = str(stat["key"])
+            name = stat.get("name") or stat.get("label") or key
+            name_en = stat.get("name_en") or stat.get("label_en") or name
+            resource_schema.append({
+                "key": key,
+                "label": name,
+                "label_en": name_en,
+                "min": stat.get("min", 0),
+                "max": stat.get("max", 99),
+            })
     attr_defs = [
         item for item in (template.get("attributes_schema") or template.get("attributes") or [])
         if isinstance(item, dict) and str(item.get("key") or "").strip()

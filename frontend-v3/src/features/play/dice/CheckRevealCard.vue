@@ -94,7 +94,7 @@ watch(revealed, (value, previous) => {
     trayTimer = window.setTimeout(() => {
       recentReveal.value = false
       trayTimer = undefined
-    }, 5000)
+    }, 7000)
   }
 })
 

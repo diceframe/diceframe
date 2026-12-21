@@ -150,3 +150,45 @@ def test_gm_adjust_rejects_unknown_fields_and_out_of_bounds() -> None:
     assert res_oob["ok"] is False
     assert res_oob["error_code"] == "invalid_gm_adjustment"
     assert not saved
+
+def test_gm_adjust_restoring_hp_revives_dead_character_and_combat_actor() -> None:
+    sheet = _sample_sheet()
+    sheet.update(hp=0, deceased=True, status="dead", death_round=4)
+    canonical = sheet["ruleset_character"]
+    canonical["resources"]["hp"] = 0
+    canonical["conditions"] = {
+        "dead": {"source": "death_saves"},
+        "unconscious": {},
+        "stable": {},
+        "death_saves": {"successes": 0, "failures": 3},
+    }
+    combat = {
+        "status": "active",
+        "actors": [{
+            "actor_id": "player:u1", "hp": 0, "max_hp": 12, "is_dead": True,
+            "conditions": {"dead": {"source": "death_saves"}, "unconscious": {}},
+        }],
+    }
+    inst = _FakeInstance(sheet, combat=combat)
+    saved: list[Any] = []
+    res = asyncio.run(
+        ruleset_characters.gm_adjust_live_character(
+            _deps(inst, saved), "web|g1|bot", "u1", {"hp": 6}, gm_authority=True,
+        )
+    )
+    assert res["ok"] is True
+    assert res["adjusted"]["revived"] is True
+    char = res["character"]
+    assert char["hp"] == 6
+    assert char["deceased"] is False
+    assert char["status"] == "active"
+    assert "death_round" not in char
+    assert "death_saves" not in char
+    conditions = inst.get_character_sheet("u1")["ruleset_character"]["conditions"]
+    for condition in ("dead", "unconscious", "stable", "death_saves"):
+        assert condition not in conditions
+    actor = combat["actors"][0]
+    assert actor["hp"] == 6
+    assert actor["is_dead"] is False
+    assert "dead" not in actor["conditions"]
+    assert "unconscious" not in actor["conditions"]
