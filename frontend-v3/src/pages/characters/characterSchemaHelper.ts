@@ -39,10 +39,35 @@ export interface SchemaBudgetStatus {
   valid: boolean
 }
 
-export function rollLocalAbilitiesForSchema(specs: Array<{ key: string; min?: number; max?: number }>): number[] {
-  return specs.map((spec) => {
-    const lo = Number(spec.min ?? 3)
-    const hi = Number(spec.max ?? 18)
+export function rollLocalAbilitiesForSchema(
+  specs: Array<{ key: string; min?: number; max?: number }>,
+  totalPoints?: number | null,
+): number[] {
+  if (!specs.length) return []
+  const lows = specs.map(spec => Number(spec.min ?? 3))
+  const highs = specs.map(spec => Number(spec.max ?? 18))
+  const budget = Number(totalPoints || 0)
+  if (budget > 0) {
+    const minTotal = lows.reduce((sum, value) => sum + value, 0)
+    const maxTotal = highs.reduce((sum, value) => sum + value, 0)
+    const target = Math.max(minTotal, Math.min(Math.floor(budget), maxTotal))
+    const values = [...lows]
+    let remaining = target - minTotal
+    while (remaining > 0) {
+      const eligible: number[] = []
+      for (let i = 0; i < specs.length; i += 1) {
+        if (values[i]! < highs[i]!) eligible.push(i)
+      }
+      if (!eligible.length) break
+      const pick = eligible[Math.floor(Math.random() * eligible.length)]!
+      values[pick] = values[pick]! + 1
+      remaining -= 1
+    }
+    return values
+  }
+  return specs.map((spec, i) => {
+    const lo = lows[i]!
+    const hi = highs[i]!
     if (hi <= lo) return lo
     if (lo >= 1 && hi <= 20) {
       const dice = Array.from({ length: 4 }, () => Math.floor(Math.random() * 6) + 1).sort((a, b) => b - a)

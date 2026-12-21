@@ -8,7 +8,7 @@ import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeChar
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { canonicalHasCompatibleRule } from '@/features/create/createDraftStorage'
-import { suggestAttributesFromSchema } from '@/pages/characters/characterSchemaHelper'
+import { rollLocalAbilitiesForSchema, suggestAttributesFromSchema } from '@/pages/characters/characterSchemaHelper'
 import type { PartyDraft } from './CreatePartyStep.vue'
 import { charactersApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -133,13 +133,11 @@ watch(
 
 function rollRandomAttributes() {
   if (!ruleAttrs.value.length) return
+  const values = rollLocalAbilitiesForSchema(ruleAttrs.value, ruleAttrBudget.value)
   const next: Record<string, number> = {}
-  for (const spec of ruleAttrs.value) {
-    const min = Number(spec.min ?? 3)
-    const max = Number(spec.max ?? 18)
-    const span = Math.max(1, max - min + 1)
-    next[spec.key] = min + Math.floor(Math.random() * span)
-  }
+  ruleAttrs.value.forEach((spec, idx) => {
+    next[spec.key] = values[idx] ?? Number(spec.min ?? 3)
+  })
   formDraft.value.attributes = next
 }
 
