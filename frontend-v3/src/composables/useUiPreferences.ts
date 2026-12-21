@@ -3,9 +3,7 @@ import { systemApi, type UiPreferencesPayload } from '@/api/modules/system'
 import {
   onThemePreferenceChange,
   setEffects,
-  setIconStyle,
   setOrnaments,
-  type IconStyle,
   type ThemePreferenceMutation,
   type VisualEffects,
 } from '@/lib/theme'
@@ -18,7 +16,6 @@ export interface UiPreferencesState {
   dock_width: number
   ornaments_enabled: boolean
   motion_level: VisualEffects
-  badge_style: 'emblem' | 'illustrated'
   completed_tours: string[]
   setup_wizard_done_at: string
 }
@@ -33,7 +30,6 @@ const DEFAULT_PREFS: UiPreferencesState = {
   dock_width: 340,
   ornaments_enabled: true,
   motion_level: 'full',
-  badge_style: 'emblem',
   completed_tours: [],
   setup_wizard_done_at: '',
 }
@@ -45,16 +41,6 @@ let unregisterThemeBridge: (() => void) | null = null
 let activeClient: UiPreferencesClient = {
   get: () => systemApi.uiPreferences(),
   update: (patch) => systemApi.updateUiPreferences(patch),
-}
-
-export function iconStyleToBadgeStyle(style: IconStyle): 'emblem' | 'illustrated' {
-  return style === 'painterly' ? 'illustrated' : 'emblem'
-}
-
-export function badgeStyleToIconStyle(style: unknown): IconStyle | null {
-  if (style === 'illustrated') return 'painterly'
-  if (style === 'emblem') return 'etched'
-  return null
 }
 
 /**
@@ -74,9 +60,6 @@ export function sanitizeUiPreferencesPatch(raw: UiPreferencesPayload): UiPrefere
   }
   if (raw.motion_level === 'full' || raw.motion_level === 'low') {
     patch.motion_level = raw.motion_level
-  }
-  if (raw.badge_style === 'emblem' || raw.badge_style === 'illustrated') {
-    patch.badge_style = raw.badge_style
   }
   if (Array.isArray(raw.completed_tours)) {
     const clean = Array.from(
@@ -103,17 +86,12 @@ function applyServerPreferences(prefs: UiPreferencesPayload) {
   if (clean.motion_level) {
     setEffects(clean.motion_level, { silent: true })
   }
-  const mappedIcon = badgeStyleToIconStyle(clean.badge_style)
-  if (mappedIcon) {
-    setIconStyle(mappedIcon, { silent: true })
-  }
 }
 
 function mapThemeMutationToPatch(mutation: ThemePreferenceMutation): UiPreferencesPayload {
   const patch: UiPreferencesPayload = {}
   if (typeof mutation.ornaments === 'boolean') patch.ornaments_enabled = mutation.ornaments
   if (mutation.effects === 'full' || mutation.effects === 'low') patch.motion_level = mutation.effects
-  if (mutation.iconStyle) patch.badge_style = iconStyleToBadgeStyle(mutation.iconStyle)
   return patch
 }
 

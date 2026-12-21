@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  badgeStyleToIconStyle,
-  iconStyleToBadgeStyle,
   pushUiPreferences,
   resetUiPreferencesForTest,
   sanitizeUiPreferencesPatch,
   syncUiPreferencesFromServer,
   useUiPreferences,
 } from '../useUiPreferences'
-import { setEffects, setIconStyle, setOrnaments, useThemeState } from '@/lib/theme'
+import { setEffects, setOrnaments, useThemeState } from '@/lib/theme'
 
 describe('useUiPreferences', () => {
   const getMock = vi.fn()
@@ -23,22 +21,14 @@ describe('useUiPreferences', () => {
     })
     setOrnaments(true, { silent: true })
     setEffects('full', { silent: true })
-    setIconStyle('etched', { silent: true })
   })
 
-  it('maps iconStyle <-> badge_style and sanitizes patch bounds', () => {
-    expect(iconStyleToBadgeStyle('etched')).toBe('emblem')
-    expect(iconStyleToBadgeStyle('painterly')).toBe('illustrated')
-    expect(badgeStyleToIconStyle('emblem')).toBe('etched')
-    expect(badgeStyleToIconStyle('illustrated')).toBe('painterly')
-    expect(badgeStyleToIconStyle('unknown')).toBeNull()
-
+  it('sanitizes patch bounds', () => {
     expect(sanitizeUiPreferencesPatch({
       dock_side: 'right',
       dock_width: 999,
       ornaments_enabled: false,
       motion_level: 'low',
-      badge_style: 'illustrated',
       completed_tours: ['intro', 'intro', '  ', 'play'],
       setup_wizard_done_at: '2026-12-20T00:00:00Z',
     })).toEqual({
@@ -46,7 +36,6 @@ describe('useUiPreferences', () => {
       dock_width: 560,
       ornaments_enabled: false,
       motion_level: 'low',
-      badge_style: 'illustrated',
       completed_tours: ['intro', 'play'],
       setup_wizard_done_at: '2026-12-20T00:00:00Z',
     })
@@ -62,7 +51,6 @@ describe('useUiPreferences', () => {
         dock_width: 360,
         ornaments_enabled: false,
         motion_level: 'low',
-        badge_style: 'illustrated',
         completed_tours: ['overview'],
         setup_wizard_done_at: '2026-12-20',
       },
@@ -75,7 +63,6 @@ describe('useUiPreferences', () => {
     const theme = useThemeState()
     expect(theme.ornaments.value).toBe(false)
     expect(theme.effects.value).toBe('low')
-    expect(theme.iconStyle.value).toBe('painterly')
   })
 
   it('pushes theme mutations to server and degrades gracefully on error', async () => {
@@ -90,11 +77,6 @@ describe('useUiPreferences', () => {
     setEffects('low')
     await Promise.resolve()
     expect(updateMock).toHaveBeenCalledWith({ motion_level: 'low' })
-
-    updateMock.mockClear()
-    setIconStyle('painterly')
-    await Promise.resolve()
-    expect(updateMock).toHaveBeenCalledWith({ badge_style: 'illustrated' })
 
     updateMock.mockRejectedValueOnce(new Error('403 forbidden'))
     const ok = await pushUiPreferences({ dock_side: 'right' }, { get: getMock, update: updateMock })

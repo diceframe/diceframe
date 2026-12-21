@@ -2,7 +2,6 @@ import { reactive, ref } from 'vue'
 
 export type ThemeMode = 'dark' | 'light'
 export type SkinId = 'midnight' | 'royal' | 'jade' | 'crimson' | 'cyber' | 'eldritch'
-export type IconStyle = 'etched' | 'painterly'
 export type VisualEffects = 'full' | 'low'
 export type BackgroundSlot =
   | 'atmosphere'
@@ -119,7 +118,6 @@ function normalizeThemeStylesheetUrl(raw: unknown): string | null {
 
 const mode = ref<ThemeMode>('dark')
 const skin = ref<SkinId>('midnight')
-const iconStyle = ref<IconStyle>('etched')
 const ornaments = ref(true)
 const effects = ref<VisualEffects>('full')
 const pluginThemeId = ref('')
@@ -138,7 +136,6 @@ let bgInitialized = false
 export interface ThemePreferenceMutation {
   ornaments?: boolean
   effects?: VisualEffects
-  iconStyle?: IconStyle
 }
 
 type ThemePreferenceListener = (mutation: ThemePreferenceMutation) => void
@@ -163,7 +160,6 @@ function applyDomTheme() {
   root.classList.toggle('dark', mode.value === 'dark')
   root.classList.toggle('light', mode.value === 'light')
   root.dataset.skin = skin.value
-  root.dataset.iconStyle = iconStyle.value
   root.dataset.ornaments = ornaments.value ? 'on' : 'off'
   root.dataset.effects = effects.value
 }
@@ -291,8 +287,6 @@ export function initTheme() {
     if (savedSkin && BUILTIN_SKINS.some(s => s.id === savedSkin)) skin.value = savedSkin as SkinId
     const savedPluginTheme = localStorage.getItem(PLUGIN_THEME_KEY)
     if (savedPluginTheme) pluginThemeId.value = savedPluginTheme
-    const savedIcons = localStorage.getItem('diceframe_icon_style')
-    if (savedIcons === 'etched' || savedIcons === 'painterly') iconStyle.value = savedIcons
     const savedOrnaments = localStorage.getItem('diceframe_ornaments')
     if (savedOrnaments === 'off') ornaments.value = false
     const savedEffects = localStorage.getItem('diceframe_effects')
@@ -300,13 +294,6 @@ export function initTheme() {
   } catch { /* ignore */ }
   applyDomTheme()
   void initBackgrounds()
-}
-
-export function setIconStyle(next: IconStyle, options?: { silent?: boolean }) {
-  iconStyle.value = next
-  try { localStorage.setItem('diceframe_icon_style', next) } catch { /* ignore */ }
-  applyDomTheme()
-  if (!options?.silent) notifyPreferenceListeners({ iconStyle: next })
 }
 
 export function setOrnaments(next: boolean, options?: { silent?: boolean }) {
@@ -469,7 +456,6 @@ export function useThemeState() {
   return {
     mode,
     skin,
-    iconStyle,
     ornaments,
     effects,
     pluginThemeId,
@@ -482,7 +468,6 @@ export function useThemeState() {
     setThemeMode,
     toggleThemeMode,
     setSkin,
-    setIconStyle,
     setOrnaments,
     setEffects,
     setPluginThemesCatalog,
