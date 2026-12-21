@@ -66,6 +66,29 @@ export interface UiRemoteDownloadState {
 }
 
 const NOTIFIED_KEY = 'df_v3_update_notified_fingerprint'
+
+function normalizeVersion(value?: string): string {
+  return String(value || '').trim().replace(/^v/i, '')
+}
+
+// Stale terminal states from a previous version must not masquerade as a ready
+// package after upgrading: 'done'/'staged' only apply to the version now
+// running or the version currently offered by the update check.
+export function displayedAppUpdateState(
+  status: Pick<AppDownloadState, 'state' | 'version'> | null,
+  options: { currentVersion?: string; latestVersion?: string; hasUpdate?: boolean } = {},
+): AppDownloadState['state'] {
+  const raw = (status?.state || 'idle') as NonNullable<AppDownloadState['state']>
+  if (raw === 'idle' || ACTIVE_APP_STATES.has(String(raw))) return raw
+  const statusVersion = normalizeVersion(status?.version)
+  if (!statusVersion) return raw
+  const current = normalizeVersion(options.currentVersion)
+  if (current && statusVersion === current) return 'idle'
+  if ((raw === 'staged' || raw === 'done') && !options.hasUpdate) return 'idle'
+  const target = options.hasUpdate ? normalizeVersion(options.latestVersion) : ''
+  if (target && statusVersion !== target) return 'idle'
+  return raw
+}
 const ACTIVE_APP_STATES = new Set(['downloading', 'verifying', 'applying', 'restarting'])
 const ACTIVE_UI_STATES = new Set(['downloading', 'verifying'])
 

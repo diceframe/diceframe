@@ -5859,6 +5859,7 @@
   "gameplayModeGalDesc": "Одиночный сюжетный режим с портретами персонажей, диалогами и ветвящимися выборами.",
   "gameplaySourceBuiltin": "Встроенный",
   "gmGroupCoreControl": "Управление партией",
+  "gmGroupHostCommand": "Команда ведущего",
   "gmGroupNarrativeTools": "Проверки и сюжет",
   "gmGroupRoomSettings": "Комната и сеть",
   "gmGroupVaultShortcuts": "Быстрые ссылки",

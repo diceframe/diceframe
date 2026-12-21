@@ -5859,6 +5859,7 @@
   "gameplayModeGalDesc": "立ち絵演出とキャラクター会話、分岐ルートを楽しむソロ向けビジュアルノベル体験です。",
   "gameplaySourceBuiltin": "コア内蔵",
   "gmGroupCoreControl": "基本進行管理",
+  "gmGroupHostCommand": "ホストコマンド",
   "gmGroupNarrativeTools": "判定・演出ツール",
   "gmGroupRoomSettings": "ルーム・マルチ設定",
   "gmGroupVaultShortcuts": "クイック資料リンク",

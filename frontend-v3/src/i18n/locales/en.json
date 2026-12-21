@@ -5859,6 +5859,7 @@
   "gameplayModeGalDesc": "Solo narrative experience focused on character portraits, dialogue choices, and branching story paths.",
   "gameplaySourceBuiltin": "Built-in",
   "gmGroupCoreControl": "Core Table Control",
+  "gmGroupHostCommand": "Host Command",
   "gmGroupNarrativeTools": "Checks & Narrative",
   "gmGroupRoomSettings": "Room & Multiplayer",
   "gmGroupVaultShortcuts": "Quick Vault Links",

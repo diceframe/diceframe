@@ -5859,6 +5859,7 @@
   "gameplayModeGalDesc": "聚焦单人角色互动、立绘演出与好感/剧情分支的沉浸式文字冒险体验。",
   "gameplaySourceBuiltin": "核心内置",
   "gmGroupCoreControl": "核心控场",
+  "gmGroupHostCommand": "主持人指令",
   "gmGroupNarrativeTools": "检定与叙事工具",
   "gmGroupRoomSettings": "房间与联机配置",
   "gmGroupVaultShortcuts": "快捷资料库",

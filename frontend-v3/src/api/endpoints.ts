@@ -1,4 +1,5 @@
 export { gamesApi } from './modules/games'
+export type { KpQuestionResponse, KpNegotiateResponse, KpAdoptRulingResponse, KpNegotiationStance } from './kpNegotiation'
 export { generationApi } from './modules/generation'
 export { configApi } from './modules/config'
 export { systemApi } from './modules/system'

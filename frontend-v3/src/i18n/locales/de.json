@@ -5859,6 +5859,7 @@
   "gameplayModeGalDesc": "Solo-Erzählmodus mit Charakterporträts, Dialogwahl und verzweigten Handlungssträngen.",
   "gameplaySourceBuiltin": "Integriert",
   "gmGroupCoreControl": "Kernsteuerung",
+  "gmGroupHostCommand": "Host-Befehl",
   "gmGroupNarrativeTools": "Proben & Erzählung",
   "gmGroupRoomSettings": "Raum & Mehrspieler",
   "gmGroupVaultShortcuts": "Schnellzugriff",

@@ -525,6 +525,7 @@ watch(
     <template v-else-if="isGm">
       <PlayGmWorkbenchTab
         :game="game"
+        :game-key="gameKey"
         :busy="busy"
         @force-advance="emit('force-advance')"
         @open-workbench="emit('open-workbench')"
@@ -542,6 +543,7 @@ watch(
         @open-memory="emit('open-memory')"
         @open-lorebook="emit('open-lorebook')"
         @open-characters="emit('open-characters')"
+        @gm-command-ran="emit('refresh')"
       />
     </template>
   </div>
