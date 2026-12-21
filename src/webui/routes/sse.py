@@ -18,6 +18,7 @@ from src.engine.visibility_rules import proposal_visible_to
 from src.llm.parser import sanitize_narration
 from src.webui.connection_pool import ConnectionPool
 from src.webui.routes._common import MAX_ACTION_CHARS, _get_api
+from src.webui.economy_history import project_economy_transactions
 from src.webui.services.turns import economy_decision_pending_payload
 from src.webui.access_control import ACCESS_CONTROL_KEY, BOT_GRANT_KEY
 from src.webui.sse_ticket import SSE_GRANT_KEY, BotGrant, OwnerGrant, SseGrant
@@ -336,6 +337,10 @@ def _play_public_signature(inst, user_id: str) -> str:
                 viewer_is_gm=bool(user_id) and user_id == inst.gm_uid,
             )
         ],
+        "economy_transactions": project_economy_transactions(
+            inst, viewer_uid=user_id,
+            viewer_is_gm=bool(user_id) and user_id == inst.gm_uid,
+        ),
         "multiplayer": inst.multiplayer_status(),
         "round_checks_prepared": bool(checks.round_checks_prepared(inst)),
         "round_check_results": (

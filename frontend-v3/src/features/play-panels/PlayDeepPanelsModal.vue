@@ -13,6 +13,7 @@ import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/a
 import { economyProposalActions, isPayerConfirmedProposal } from '@/pages/play/playActionPermissions'
 import AdventureWorkbenchTab from './AdventureWorkbenchTab.vue'
 import MediaWorkbenchTab from './MediaWorkbenchTab.vue'
+import PlayPaymentHistory from './PlayPaymentHistory.vue'
 import RecoveryCheckModesTab from './RecoveryCheckModesTab.vue'
 import RoomTravelWorkbenchTab from './RoomTravelWorkbenchTab.vue'
 import RunStoryWorkbenchTab from './RunStoryWorkbenchTab.vue'
@@ -290,7 +291,22 @@ watch(activeTab, () => {
             </div>
           </div>
         </div>
-        <p v-else-if="!isGm" class="py-8 text-center text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
+        <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]" data-testid="payment-history-section">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold text-[var(--text-primary)]">{{ t('paymentHistoryTitle') }}</div>
+              <p class="text-[11px] text-[var(--text-muted)] mt-0.5">
+                {{ isGm ? t('paymentHistorySubtitleGm') : t('paymentHistorySubtitleOwn') }}
+              </p>
+            </div>
+          </div>
+          <PlayPaymentHistory
+            :game="game"
+            :players="players"
+            :is-gm="isGm"
+            :active-user-id="activeUserId"
+          />
+        </div>
       </div>
 
       <AdventureWorkbenchTab
