@@ -635,6 +635,9 @@ def _apply_gm_adjustment(
     if not isinstance(resources, dict):
         resources = {}
         canonical["resources"] = resources
+    hp_before = int(resources.get("hp", current.get("hp", 0)) or 0)
+    death_conditions = canonical.get("conditions")
+    was_dead = isinstance(death_conditions, dict) and "dead" in death_conditions
 
     summary: dict[str, Any] = {}
     if "max_hp" in patch:
@@ -652,6 +655,18 @@ def _apply_gm_adjustment(
         new_hp = _parse_int_bound(patch["hp"], "hp", 0, max_hp)
         resources["hp"] = new_hp
         summary["hp"] = new_hp
+
+    hp_after = int(resources.get("hp", 0) or 0)
+    revived = False
+    if hp_after > 0 and (hp_before <= 0 or was_dead):
+        conditions = canonical.get("conditions")
+        if not isinstance(conditions, dict):
+            conditions = {}
+            canonical["conditions"] = conditions
+        for condition in ("dead", "unconscious", "stable", "death_saves"):
+            conditions.pop(condition, None)
+        revived = True
+        summary["revived"] = True
 
     if "temp_hp" in patch:
         new_temp = _parse_int_bound(patch["temp_hp"], "temp_hp", 0, 9999)
@@ -715,6 +730,11 @@ def _apply_gm_adjustment(
     updated.update(projected)
     updated["rule_binding"] = deepcopy(binding)
     updated["ruleset_character"] = canonical
+    if revived:
+        updated["deceased"] = False
+        updated["status"] = "active"
+        updated.pop("death_round", None)
+        updated.pop("death_saves", None)
     if "temp_hp" in resources:
         updated["temp_hp"] = int(resources["temp_hp"] or 0)
     return updated, summary
@@ -737,12 +757,16 @@ def _sync_active_combat_actor(instance: Any, user_id: str, updated_sheet: dict[s
         if not isinstance(actor, dict):
             continue
         if str(actor.get("actor_id") or "") in target_ids:
-            if "hp" in updated_sheet:
-                actor["hp"] = int(updated_sheet["hp"])
-            if "max_hp" in updated_sheet:
-                actor["max_hp"] = int(updated_sheet["max_hp"])
-            if "temp_hp" in updated_sheet:
-                actor["temp_hp"] = int(updated_sheet["temp_hp"])
+            for field in ("hp", "max_hp", "temp_hp"):
+                if field in updated_sheet:
+                    actor[field] = int(updated_sheet[field])
+            if int(updated_sheet.get("hp", 0) or 0) > 0:
+                conditions = actor.get("conditions")
+                if isinstance(conditions, dict):
+                    for condition in ("dead", "unconscious", "stable", "death_saves"):
+                        conditions.pop(condition, None)
+                if "is_dead" in actor:
+                    actor["is_dead"] = False
 
 
 async def gm_adjust_live_character(

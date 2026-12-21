@@ -21,6 +21,7 @@ from src.engine.character_utils import (
     make_default_character,
     normalize_character_sheet,
     set_hp,
+    wake_character,
 )
 from src.compat.characters import MAX_SKILL_EFFECT_CHARS
 from src.content.worlds import localize_lorebook_entries
@@ -1060,6 +1061,10 @@ async def _update_character_authority(
                 new_attrs.get("con", "?"), new_max, cs.get("hp", 0))
         except Exception as exc:
             logger.warning("属性变化后 HP 重算失败: %s", exc)
+    if explicit_hp_update and int(cs.get("hp", 0) or 0) > 0:
+        cs["deceased"] = False
+        cs.pop("death_round", None)
+        wake_character(cs)
     normalize_character_sheet(cs, rule)
     inst.set_character_sheet(user_id, cs)
     await dependencies.games.save_instance(inst)

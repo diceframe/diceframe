@@ -168,14 +168,14 @@ onBeforeUnmount(() => {
     <div v-if="!isPlayRoute" class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div
         class="absolute inset-0 bg-cover bg-center scale-[1.03] transition-opacity duration-300"
-        :class="mode === 'dark' ? 'opacity-[0.22]' : 'opacity-[0.07]'"
+        :class="mode === 'dark' ? 'opacity-[0.32]' : 'opacity-[0.22]'"
         :style="{ backgroundImage: `url('${previews.atmosphere}')` }"
       />
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 62%), radial-gradient(ellipse 52% 42% at 14% 96%, var(--ambient-orb-2), transparent 60%), linear-gradient(180deg, rgba(7,10,18,0.48) 0%, rgba(7,10,18,0.88) 58%, rgba(7,10,18,0.97) 100%);'
-          : 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 60%), linear-gradient(180deg, rgba(244,241,234,0.68) 0%, rgba(244,241,234,0.92) 60%, rgba(244,241,234,0.98) 100%);'"
+          ? 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 62%), radial-gradient(ellipse 52% 42% at 14% 96%, var(--ambient-orb-2), transparent 60%), linear-gradient(180deg, rgba(7,10,18,0.36) 0%, rgba(7,10,18,0.72) 58%, rgba(7,10,18,0.86) 100%);'
+          : 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 60%), linear-gradient(180deg, rgba(244,241,234,0.40) 0%, rgba(244,241,234,0.68) 60%, rgba(244,241,234,0.82) 100%);'"
       />
       <div v-if="mode === 'dark'" class="df-ambient-glow df-starlight-dust absolute inset-0" />
     </div>

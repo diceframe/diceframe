@@ -44,7 +44,7 @@ const subtitleParts = computed(() => {
 })
 
 const facts = computed(() => buildDossierFacts(props.player, props.game, t))
-const resources = computed(() => buildDossierResources(props.player, props.game))
+const resources = computed(() => buildDossierResources(props.player, props.game, t))
 const attrs = computed(() => buildDossierAttrs(props.player, props.game, t, {
   ruleAttrs: props.ruleAttrs,
   preferEnglish: preferEnglishAttr.value,

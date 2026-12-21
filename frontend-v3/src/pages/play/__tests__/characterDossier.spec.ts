@@ -103,4 +103,34 @@ describe('characterDossier projections', () => {
     expect(english.map(a => a.label)).toEqual(['STR', 'DEX'])
     expect(english.map(a => a.localizedLabel)).toEqual(['Stärke', 'Geschicklichkeit'])
   })
+  it('localizes sanity and luck resource labels according to UI language', () => {
+    const player: PlayerSeat = {
+      user_id: 'u4',
+      character_name: 'Investigator',
+      character_sheet: {
+        hp: 12,
+        max_hp: 12,
+        resources: {
+          sanity: { current: 55, max: 99 },
+          luck: { current: 60, max: 99 },
+        },
+      },
+    }
+    const game = {
+      game_key: 'coc-4',
+      table_surface: {
+        actor_summaries: {
+          u4: {
+            resource_chips: [
+              { key: 'sanity', label: 'Sanity', current: 55, max: 99 },
+              { key: 'luck', label: 'Luck', current: 60, max: 99 },
+            ],
+          },
+        },
+      },
+    } as unknown as GameDetail
+    const zhT = (key: string) => ({ attrSan: '理智', attrLuck: '幸运' }[key] || key)
+    expect(buildDossierResources(player, game, zhT).map(r => r.label)).toEqual(['理智', '幸运'])
+    expect(buildDossierResources(player, game).map(r => r.label)).toEqual(['Sanity', 'Luck'])
+  })
 })

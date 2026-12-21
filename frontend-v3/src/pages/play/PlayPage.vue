@@ -42,6 +42,7 @@ import {
   resolveActiveSeatUid,
   type InlineAdventureChoice,
 } from './playAdventureHelpers'
+import { usePlayBackdrop } from './usePlayBackdrop'
 import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
@@ -51,7 +52,7 @@ const route = useRoute()
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
-const { mode, previews, toggleThemeMode } = useThemeState()
+const { mode, toggleThemeMode } = useThemeState()
 const toast = useToastStore()
 
 const gameKey = computed(() => String(route.query.game || getCurrentGameKey() || ''))
@@ -66,7 +67,8 @@ const gameLog = ref<LogEntry[]>([])
 const checkReveals = ref<Record<string, unknown>>({})
 const logDiceRevealMode = ref('')
 const privateMessages = ref<PrivateMessage[]>([])
-const sceneBackdropUrl = ref(previews.atmosphere)
+const sceneBackdropUrl = ref('')
+const { playBackdropUrl } = usePlayBackdrop(game, sceneBackdropUrl)
 const loading = ref(false)
 const loadError = ref('')
 const submitting = ref(false)
@@ -413,18 +415,18 @@ onBeforeUnmount(() => {
   <div class="relative h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <!-- Atmospheric Scene Backdrop -->
     <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      <div class="absolute inset-0 bg-cover bg-center scale-[1.03]" :class="mode === 'dark' ? 'opacity-[0.18]' : 'opacity-[0.06]'" :style="{ backgroundImage: `url('${sceneBackdropUrl}')` }" />
+      <div class="absolute inset-0 bg-cover bg-center scale-[1.03]" :class="mode === 'dark' ? 'opacity-[0.30]' : 'opacity-[0.20]'" :style="{ backgroundImage: `url('${playBackdropUrl}')` }" />
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: radial-gradient(ellipse 75% 45% at 50% 0%, var(--accent-glow), transparent 60%), linear-gradient(180deg, rgba(8,11,19,0.55) 0%, rgba(8,11,19,0.92) 52%, rgba(8,11,19,0.98) 100%);'
-          : 'background: linear-gradient(180deg, rgba(243,241,235,0.75) 0%, rgba(243,241,235,0.95) 100%);'"
+          ? 'background: radial-gradient(ellipse 75% 45% at 50% 0%, var(--accent-glow), transparent 60%), linear-gradient(180deg, rgba(8,11,19,0.40) 0%, rgba(8,11,19,0.74) 52%, rgba(8,11,19,0.88) 100%);'
+          : 'background: linear-gradient(180deg, rgba(243,241,235,0.46) 0%, rgba(243,241,235,0.78) 100%);'"
       />
     </div>
 
     <PlayHeaderBar
       :game="game" :game-key="gameKey" :players="players"
-      :rule-display-name="ruleDisplayName" :scene-backdrop-url="sceneBackdropUrl"
+      :rule-display-name="ruleDisplayName" :scene-backdrop-url="playBackdropUrl"
       :mode="mode"
       :board-open="boardOpen"
       :cinema-mode="cinemaMode"
@@ -494,7 +496,7 @@ onBeforeUnmount(() => {
             :private-messages="privateMessages"
             :scenes="scenesList"
             :active-scene-id="activeScene?.canonical_id"
-            :scene-backdrop-url="sceneBackdropUrl"
+            :scene-backdrop-url="playBackdropUrl"
             :active-user-id="activeUserId"
             :viewer-query="viewerQuery"
             :game-key="gameKey"

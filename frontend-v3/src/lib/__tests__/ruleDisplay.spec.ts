@@ -51,4 +51,11 @@ describe('lib/ruleDisplay', () => {
     const cleaned = stripNarrativeTags('[SCENE: Tavern]\nYou enter the tavern.\n[HP_CHANGE: -2]\nIt is quiet.')
     expect(cleaned).toBe('You enter the tavern.\n\nIt is quiet.')
   })
+  it('maps sanity and luck keys to locale keys in both label helpers', () => {
+    const zhT = (k: string) => ({ attrSan: '理智', attrLuck: '幸运' }[k] || k)
+    expect(localizeAttrKey('sanity', zhT)).toBe('理智')
+    expect(localizeAttrKey('san', zhT)).toBe('理智')
+    expect(localizeAttrKey('luck', zhT)).toBe('幸运')
+    expect(englishAttrKey('sanity')).toBe('SAN')
+  })
 })

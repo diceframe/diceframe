@@ -493,3 +493,16 @@ async def test_gm_attribute_edit_does_not_revive_a_downed_character(table):
     )
     assert status == 200, body
     assert _sheet(table)["hp"] == 0
+
+@pytest.mark.asyncio
+async def test_gm_explicit_positive_hp_edit_revives_deceased_classic_character(table):
+    _sheet(table).update(hp=0, max_hp=30, deceased=True, status="downed", death_round=3)
+    status, body = await _put(
+        table, {"hp": 12},
+        headers={**_owner(), **CONFIRM}, url=_url(table, query=""),
+    )
+    assert status == 200, body
+    sheet = _sheet(table)
+    assert sheet["hp"] == 12
+    assert sheet["deceased"] is False
+    assert "death_round" not in sheet
