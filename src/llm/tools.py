@@ -399,17 +399,18 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                         "required": ["player", "type", "target"],
                     },
                 },
-                # 结构化道具/资源变更提议（可选）：与 checks 独立，由服务端校验真实现有背包与资源上下限。
-                # 不支持工具调用的模型仍走原有 protocol.py 文本标签兜底。
+                # 结构化道具/资源/剧情状态变更提议（可选）：与 checks 独立，由服务端校验真实现有背包、
+                # 资源上下限、NPC 准入与剧情状态。不支持工具调用的模型仍走原有 protocol.py 文本标签兜底。
                 "state_mutations": {
                     "type": "array",
                     "maxItems": 8,
                     "description": (
-                        "Optional and independent of checks. Propose concrete non-purchase inventory consumption, "
-                        "loot pickup, or bounded freeform resource adjustments explicitly triggered by this round's "
-                        "player actions. The server validates real inventory counts and bounds before narration "
-                        "(blocking nonexistent items). NEVER use inventory_add for purchased goods (use economy_actions). "
-                        "Omit when no concrete item or resource change occurs."
+                        "Optional and independent of checks. Propose concrete server-validated state changes "
+                        "explicitly triggered by this round: character-scoped (inventory_consume, inventory_add, "
+                        "resource_delta — require player) or world-scoped (scene_change, quest_update, npc_upsert, "
+                        "memory_note — omit player). The server validates real inventory counts, bounds, and NPC "
+                        "admission before narration. NEVER use inventory_add for purchased goods (use economy_actions). "
+                        "Omit when no concrete state change occurs."
                     ),
                     "items": {
                         "type": "object",
@@ -417,12 +418,23 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                         "properties": {
                             "player": {
                                 "type": "string",
-                                "description": "Exact player id or character name from the supplied roster.",
+                                "description": (
+                                    "Exact player id or character name from the supplied roster. "
+                                    "Required for inventory_consume, inventory_add, resource_delta; omit for world-scoped kinds."
+                                ),
                             },
                             "kind": {
                                 "type": "string",
-                                "enum": ["inventory_consume", "inventory_add", "resource_delta"],
-                                "description": "Type of server-validated character state mutation.",
+                                "enum": [
+                                    "inventory_consume",
+                                    "inventory_add",
+                                    "resource_delta",
+                                    "scene_change",
+                                    "quest_update",
+                                    "npc_upsert",
+                                    "memory_note",
+                                ],
+                                "description": "Type of server-validated character or world state mutation.",
                             },
                             "item": {
                                 "type": "string",
@@ -446,13 +458,53 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
                                 "maximum": 200,
                                 "description": "Signed resource change for resource_delta (clamped server-side).",
                             },
+                            "scene": {
+                                "type": "string",
+                                "maxLength": 200,
+                                "description": "New scene name/location for scene_change.",
+                            },
+                            "quest_name": {
+                                "type": "string",
+                                "maxLength": 120,
+                                "description": "Quest title for quest_update.",
+                            },
+                            "quest_status": {
+                                "type": "string",
+                                "enum": ["active", "completed", "failed"],
+                                "description": "Quest status for quest_update (default active).",
+                            },
+                            "quest_description": {
+                                "type": "string",
+                                "maxLength": 240,
+                                "description": "Optional quest objective/progress note for quest_update.",
+                            },
+                            "npc_name": {
+                                "type": "string",
+                                "maxLength": 80,
+                                "description": "NPC name for npc_upsert.",
+                            },
+                            "npc_relation": {
+                                "type": "string",
+                                "enum": ["friendly", "neutral", "hostile", "boss"],
+                                "description": "NPC stance/tier for npc_upsert (default neutral).",
+                            },
+                            "npc_description": {
+                                "type": "string",
+                                "maxLength": 240,
+                                "description": "Optional short NPC description/role for npc_upsert.",
+                            },
+                            "memory_content": {
+                                "type": "string",
+                                "maxLength": 240,
+                                "description": "Concise long-term fact/event worth remembering for memory_note.",
+                            },
                             "reason": {
                                 "type": "string",
                                 "maxLength": 160,
                                 "description": "Short private reason for this state change.",
                             },
                         },
-                        "required": ["player", "kind"],
+                        "required": ["kind"],
                     },
                 },
             },

@@ -13,6 +13,7 @@ import {
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { errorMessage } from '@/api/client'
+import { gamesApi } from '@/api/endpoints'
 import {
   rulesetGameplayApi,
   type GameplayResponse,
@@ -22,6 +23,8 @@ import {
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import EncounterEnemyEditorModal, { type DraftEnemy } from './EncounterEnemyEditorModal.vue'
+import EncounterSurpriseSection, { type SurpriseTargetOption } from './EncounterSurpriseSection.vue'
+import { buildDraftEnemies, expandDraftEnemies } from './encounterDraftHelper'
 import { localizeCombatTerm } from './combatSupport'
 import type { RulesetCombatAction } from './types'
 
@@ -53,7 +56,11 @@ const aiDraft = ref<DraftEnemy[]>([])
 const aiBusy = ref(false)
 const aiError = ref('')
 const editorOpen = ref(false)
+const surpriseActorIds = ref<string[]>([])
+const surpriseReason = ref('')
+const surprisePlayers = ref<Array<{ uid: string; name: string }>>([])
 let sceneSeq = 0
+let rosterSeq = 0
 
 const gameplay = computed<JsonRecord>(() => {
   const res = props.gameplayRes
@@ -148,80 +155,78 @@ async function loadActiveScene(): Promise<void> {
   }
 }
 
-watch(() => [props.gameKey, props.isGm] as const, () => { void loadActiveScene() }, { immediate: true })
+watch(() => [props.gameKey, props.isGm] as const, () => {
+  void loadActiveScene()
+  void loadSurpriseRoster()
+}, { immediate: true })
 watch(encounterPresets, list => {
   if (!list.some(p => String(p.id || '') === selectedPresetId.value)) {
     selectedPresetId.value = String(list[0]?.id || '')
   }
 }, { immediate: true })
 
-function buildDraftEnemies(proposal: JsonRecord): DraftEnemy[] {
-  const list = Array.isArray(proposal.enemies) ? (proposal.enemies as JsonRecord[]) : []
-  return list.map((e, idx) => ({
-    id: String(e.id || `enemy-${idx + 1}`),
-    name: String(e.name || `Enemy ${idx + 1}`),
-    hp: Number(e.hp || 10),
-    armor_class: Number(e.armor_class || 12),
-    speed: Number(e.speed || 30),
-    position: Number(e.position || 25),
-    initiative_modifier: Number(e.initiative_modifier || 0),
-    ...(e.challenge_rating !== undefined && e.challenge_rating !== null && e.challenge_rating !== ''
-      ? { challenge_rating: e.challenge_rating as string | number }
-      : {}),
-    ...(e.cr !== undefined && e.cr !== null && e.cr !== ''
-      ? { cr: e.cr as string | number }
-      : {}),
-    ...(typeof e.monster_ref === 'string' && e.monster_ref.trim()
-      ? { monster_ref: e.monster_ref.trim() }
-      : {}),
-    raw: { ...e },
-    attacks: Array.isArray(e.attacks)
-      ? (e.attacks as JsonRecord[]).map((a, ai) => ({
-          id: String(a.id || `attack-${ai + 1}`),
-          name: String(a.name || ''),
-          attack_bonus: Number(a.attack_bonus || 0),
-          damage: String(a.damage || '1d6'),
-          range: Number(a.range || 5),
-          long_range: Number(a.long_range || a.range || 5),
-        }))
-      : [],
-    selected: true,
-    quantity: 1,
-  }))
+async function loadSurpriseRoster(): Promise<void> {
+  if (!props.isGm || !props.gameKey) {
+    surprisePlayers.value = []
+    return
+  }
+  const seq = ++rosterSeq
+  try {
+    const res = await gamesApi.characters(props.gameKey)
+    if (seq !== rosterSeq) return
+    surprisePlayers.value = (res.players || []).map(p => ({
+      uid: String(p.user_id),
+      name: String(p.character_name || p.user_id),
+    }))
+  } catch {
+    if (seq === rosterSeq) surprisePlayers.value = []
+  }
 }
 
-function expandDraftEnemies(draft: DraftEnemy[]): JsonRecord[] {
-  const expanded: JsonRecord[] = []
-  const used = new Set<string>()
-  const claimId = (base: string) => {
-    let candidate = base
-    let suffix = 2
-    while (used.has(candidate)) candidate = `${base}-${suffix++}`
-    used.add(candidate)
-    return candidate
+const surpriseTargets = computed<SurpriseTargetOption[]>(() => {
+  const rows: SurpriseTargetOption[] = []
+  const seen = new Set<string>()
+  const add = (id: string, label: string) => {
+    if (!id || id === 'enemy:undefined' || seen.has(id)) return
+    seen.add(id)
+    rows.push({ id, label })
   }
-  for (const enemy of draft) {
-    if (!enemy.selected) continue
-    const qty = Math.max(1, Math.floor(Number(enemy.quantity) || 1))
-    for (let i = 0; i < qty; i += 1) {
-      const base = enemy.raw ? { ...enemy.raw } : {}
-      expanded.push({
-        ...base,
-        id: claimId(enemy.id || `enemy-${expanded.length + 1}`),
-        name: enemy.name,
-        hp: enemy.hp,
-        armor_class: enemy.armor_class,
-        speed: enemy.speed,
-        position: enemy.position,
-        initiative_modifier: enemy.initiative_modifier,
-        ...(enemy.challenge_rating !== undefined ? { challenge_rating: enemy.challenge_rating } : {}),
-        ...(enemy.cr !== undefined ? { cr: enemy.cr } : {}),
-        ...(enemy.monster_ref ? { monster_ref: enemy.monster_ref } : {}),
-        attacks: enemy.attacks.map(a => ({ ...a })),
-      })
-    }
+  for (const player of surprisePlayers.value) add(`player:${player.uid}`, player.name)
+  const presetEnemies = Array.isArray(selectedPreset.value?.enemies) ? (selectedPreset.value?.enemies as JsonRecord[]) : []
+  for (const enemy of presetEnemies) {
+    if (enemy.id) add(`enemy:${String(enemy.id)}`, String(enemy.name || enemy.id))
   }
-  return expanded
+  for (const enemy of narrativeRoster.value) {
+    if (enemy.id) add(`enemy:${String(enemy.id)}`, String(enemy.name || enemy.id))
+  }
+  for (const enemy of expandDraftEnemies(aiDraft.value)) {
+    if (enemy.id) add(`enemy:${String(enemy.id)}`, String(enemy.name || enemy.id))
+  }
+  return rows
+})
+
+watch(surpriseTargets, list => {
+  const valid = new Set(list.map(item => item.id))
+  const filtered = surpriseActorIds.value.filter(id => valid.has(id))
+  if (filtered.length !== surpriseActorIds.value.length) {
+    surpriseActorIds.value = filtered
+  }
+})
+
+function resetSurprise(): void {
+  surpriseActorIds.value = []
+  surpriseReason.value = ''
+}
+
+function attachSurprise(payload: JsonRecord): boolean {
+  if (!surpriseActorIds.value.length) return true
+  const reason = surpriseReason.value.trim()
+  if (!reason) {
+    toast.warning(t('combatSurpriseReasonRequired'))
+    return false
+  }
+  payload.surprise = { actor_ids: [...surpriseActorIds.value], reason }
+  return true
 }
 
 const aiSummary = computed(() => {
@@ -273,21 +278,21 @@ async function resolveGridLaunchOptions(): Promise<{ position_mode?: 'grid'; sce
 async function startPreset(): Promise<void> {
   if (!selectedPreset.value || mapPrepBusy.value) return
   const startAct = action('combat.start')
-  const gridOpts = await resolveGridLaunchOptions()
   const payload: JsonRecord = {
     type: 'combat.start',
     encounter_preset_id: selectedPreset.value.id,
     ...(startAct?.encounter_instance_id ? { encounter_instance_id: startAct.encounter_instance_id } : {}),
     enemies: selectedPreset.value.enemies,
     ...(sandboxFlow.value ? { mode: 'sandbox' } : {}),
-    ...gridOpts,
   }
-  emit('submit', payload)
+  if (!attachSurprise(payload)) return
+  const gridOpts = await resolveGridLaunchOptions()
+  emit('submit', { ...payload, ...gridOpts })
+  resetSurprise()
 }
 
 async function confirmWildernessEncounter(): Promise<void> {
   if (!encounterRequest.value || !narrativeRoster.value.length || mapPrepBusy.value) return
-  const gridOpts = await resolveGridLaunchOptions()
   const payload: JsonRecord = {
     type: 'combat.start',
     mode: 'sandbox',
@@ -295,25 +300,29 @@ async function confirmWildernessEncounter(): Promise<void> {
     ...(encounterRequest.value.encounter_instance_id
       ? { encounter_instance_id: encounterRequest.value.encounter_instance_id }
       : {}),
-    ...gridOpts,
   }
-  emit('submit', payload)
+  if (!attachSurprise(payload)) return
+  const gridOpts = await resolveGridLaunchOptions()
+  emit('submit', { ...payload, ...gridOpts })
+  resetSurprise()
 }
 
 async function confirmAiEncounter(): Promise<void> {
   if (mapPrepBusy.value) return
   const enemies = expandDraftEnemies(aiDraft.value)
   if (!enemies.length) return
-  const gridOpts = await resolveGridLaunchOptions()
-  emit('submit', {
+  const payload: JsonRecord = {
     type: 'combat.start',
     mode: 'sandbox',
     temporary_encounter: true,
     enemies,
-    ...gridOpts,
-  })
+  }
+  if (!attachSurprise(payload)) return
+  const gridOpts = await resolveGridLaunchOptions()
+  emit('submit', { ...payload, ...gridOpts })
   aiProposal.value = null
   aiDraft.value = []
+  resetSurprise()
 }
 
 function toggleReady(): void {
@@ -393,6 +402,15 @@ function toggleReady(): void {
       </div>
       <DfSwitch v-model="useGridCombat" :disabled="busy || mapPrepBusy" />
     </section>
+
+    <!-- Surprise Initiative Declaration (GM) -->
+    <EncounterSurpriseSection
+      v-if="isGm"
+      v-model:actor-ids="surpriseActorIds"
+      v-model:reason="surpriseReason"
+      :targets="surpriseTargets"
+      :disabled="busy || mapPrepBusy"
+    />
 
     <!-- Preset Encounter Picker -->
     <section v-if="isGm && encounterPresets.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-4 space-y-2.5">

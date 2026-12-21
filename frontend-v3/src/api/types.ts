@@ -154,16 +154,11 @@ export interface CharacterSkill {
 }
 
 export interface CharacterItem {
-  name?: string
-  type?: string
-  damage?: number
-  damage_dice?: string
-  slot?: string
-  quality?: string
-  qty?: number
-  effect?: string
-  category?: string
-  note?: string
+  name?: string; type?: string; damage?: number; damage_dice?: string
+  slot?: string; quality?: string; qty?: number; effect?: string
+  category?: string; note?: string; rarity?: string
+  requires_attunement?: boolean; attuned?: boolean
+  attunement_state?: string; attunement_requirement_text?: string
   [key: string]: unknown
 }
 

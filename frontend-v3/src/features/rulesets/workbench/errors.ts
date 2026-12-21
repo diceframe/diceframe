@@ -85,8 +85,9 @@ export function formatWorkbenchError(t: WorkbenchTranslateFn, failure: Workbench
 }
 
 export function formatWorkbenchIssue(t: WorkbenchTranslateFn, issue: Issue): string {
+  const detail = typeof issue.message === 'string' ? issue.message.trim() : ''
+  if (issue.code === 'draft_invalid' && detail) return detail
   const key = workbenchIssueMessageKey(issue.code)
   if (key !== 'workbenchIssues.unknown') return t(key, workbenchIssueParams(issue))
-  const fallback = typeof issue.message === 'string' ? issue.message.trim() : ''
-  return fallback || t('workbenchIssues.unknown')
+  return detail || t('workbenchIssues.unknown')
 }

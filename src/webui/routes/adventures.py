@@ -8,7 +8,7 @@ from aiohttp import web
 
 from src.webui.errors import error_payload
 from src.webui.services.adventures import MAX_ADVENTURE_PACKAGE_BYTES
-from src.webui.routes._common import require_content_owner
+from src.webui.routes._common import content_disposition_attachment, require_content_owner
 
 logger = logging.getLogger("trpg")
 
@@ -138,7 +138,7 @@ async def api_adventure_export(request: web.Request) -> web.Response:
     return web.Response(
         body=payload,
         content_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition_attachment(filename, fallback="adventure.zip")},
     )
 
 

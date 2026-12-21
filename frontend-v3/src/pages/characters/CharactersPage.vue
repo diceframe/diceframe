@@ -22,6 +22,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
+import CharacterBatchBar from './CharacterBatchBar.vue'
 import CharacterCardEditorModal from './CharacterCardEditorModal.vue'
 import CurrentGameRosterTab from './CurrentGameRosterTab.vue'
 import LocalCardVaultPanel from './LocalCardVaultPanel.vue'
@@ -56,6 +57,7 @@ const loading = ref(false)
 // Batch mode
 const batchMode = ref(false)
 const selectedIds = ref<string[]>([])
+const batchShareBusy = ref(false)
 
 // Editor & quick portrait
 const editing = ref<CharacterCard | null>(null)
@@ -196,11 +198,51 @@ function toggleSelect(id: string) {
   else selectedIds.value = [...selectedIds.value, id]
 }
 
+async function batchSetShared(shared: boolean) {
+  if (!selectedIds.value.length || batchShareBusy.value) return
+  const byId = new Map(cards.value.map(c => [cardId(c), c]))
+  const targets: string[] = []
+  let skipped = 0
+  for (const id of selectedIds.value) {
+    const card = byId.get(id)
+    if (!card) continue
+    const rec = card as unknown as Record<string, unknown>
+    const scope = String(rec.owner_scope || '')
+    if (isPluginCard(card) || scope.startsWith('passport:')) {
+      skipped += 1
+      continue
+    }
+    targets.push(id)
+  }
+  if (!targets.length) {
+    toast.warning(t('cardBatchShareNoneEligible'))
+    return
+  }
+  batchShareBusy.value = true
+  try {
+    const nextScope = shared ? 'shared' : ''
+    const results = await Promise.allSettled(
+      targets.map(id => charactersApi.updateCard(id, { owner_scope: nextScope })),
+    )
+    const okCount = results.filter(r => r.status === 'fulfilled').length
+    const failed = results.length - okCount
+    if (failed > 0 || skipped > 0) {
+      toast.warning(t('cardBatchSharePartial', { ok: okCount, skipped: skipped + failed }))
+    } else {
+      toast.success(t(shared ? 'cardBatchShareEnabledSummary' : 'cardBatchShareDisabledSummary', { count: okCount }))
+    }
+    await loadAll()
+  } finally {
+    batchShareBusy.value = false
+  }
+}
+
 async function batchExportSelected() {
   if (!selectedIds.value.length) return
   try {
     const res = await charactersApi.exportCards(selectedIds.value)
-    await downloadResponse(res, `diceframe-cards-${selectedIds.value.length}.json`)
+    const ext = selectedIds.value.length > 1 ? 'zip' : 'json'
+    await downloadResponse(res, `diceframe-cards-${selectedIds.value.length}.${ext}`)
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
@@ -274,7 +316,16 @@ async function submitImportModal() {
     })
     importModalOpen.value = false
     importFile.value = null
-    toast.success(t('importSuccess'))
+    const rec = res as Record<string, unknown>
+    const importedCount = typeof rec.imported === 'number' ? rec.imported : 0
+    const skippedList = Array.isArray(rec.skipped) ? rec.skipped : []
+    if (importedCount > 0 && skippedList.length > 0) {
+      toast.warning(t('cardBatchImportPartial', { imported: importedCount, skipped: skippedList.length }))
+    } else if (importedCount > 1) {
+      toast.success(t('cardBatchImportCount', { imported: importedCount }))
+    } else {
+      toast.success(t('importSuccess'))
+    }
     if (res.nsfw_warning) toast.warning(t('tavernImportNsfwWarning'))
     await loadAll()
   } catch (err) {
@@ -377,17 +428,17 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Batch Actions Bar -->
-    <div v-if="batchMode && activeTab === 'library'" class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-      <div class="flex items-center gap-2">
-        <strong class="text-[var(--accent-strong)]">{{ selectedIds.length }}</strong>
-        <button type="button" class="underline cursor-pointer" @click="selectedIds = filteredCards.map(cardId)">{{ t('selectAll') }}</button>
-        <button type="button" class="underline cursor-pointer" @click="selectedIds = []">{{ t('clearSelection') }}</button>
-      </div>
-      <div class="flex items-center gap-2">
-        <DfButton size="xs" variant="outline" :disabled="!selectedIds.length" @click="batchExportSelected"><Download class="h-3.5 w-3.5" /><span>{{ t('export') }}</span></DfButton>
-        <DfButton size="xs" variant="danger" :disabled="!selectedIds.length" @click="batchDeleteSelected"><Trash2 class="h-3.5 w-3.5" /><span>{{ t('deleteSelected') }}</span></DfButton>
-      </div>
-    </div>
+    <CharacterBatchBar
+      v-if="batchMode && activeTab === 'library'"
+      :selected-count="selectedIds.length"
+      :busy="batchShareBusy"
+      @select-all="selectedIds = filteredCards.map(cardId)"
+      @clear="selectedIds = []"
+      @share="batchSetShared(true)"
+      @unshare="batchSetShared(false)"
+      @export="batchExportSelected"
+      @delete="batchDeleteSelected"
+    />
 
     <!-- TAB 1: Library Cards -->
     <template v-if="activeTab === 'library'">

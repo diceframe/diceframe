@@ -134,6 +134,8 @@ describe('workbench error mapping', () => {
       params: { limit: 20, actual: 21 },
     }
     expect(formatWorkbenchIssue(stubTranslate, knownIssue)).toBe('workbenchIssues.draft_limit_exceeded:{"limit":20,"actual":21}')
+    expect(formatWorkbenchIssue(stubTranslate, { code: 'draft_invalid', field: 'class_ref', message: 'Choose a class' })).toBe('Choose a class')
+    expect(formatWorkbenchIssue(stubTranslate, { code: 'draft_invalid', message: '   ' })).toBe('workbenchIssues.draft_invalid:{}')
 
     expect(formatWorkbenchIssue(stubTranslate, { code: 'future_issue', message: ' Engine said no ' })).toBe('Engine said no')
     expect(formatWorkbenchIssue(stubTranslate, { code: 'future_issue', message: '   ' })).toBe('workbenchIssues.unknown')

@@ -9,7 +9,7 @@ from aiohttp import web
 
 from src.web_transport.local_addresses import reachable_host_candidates
 from src.webui.errors import error_payload
-from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.routes._common import _get_api, content_disposition_attachment, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.ui_preferences_store import read_ui_preferences, write_ui_preferences
 from src.localization.messages import t
@@ -52,7 +52,7 @@ async def api_export_runtime_logs(request: web.Request) -> web.Response:
         content_type="application/zip",
         headers={
             "Cache-Control": "no-store",
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": content_disposition_attachment(filename, fallback="DiceFrame-runtime-logs.zip"),
         },
     )
 

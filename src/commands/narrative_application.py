@@ -23,6 +23,7 @@ from src.commands.round_effects import (
     store_private_messages,
     update_quick_actions,
 )
+from src.engine.state_mutation_legality import collect_planned_memory_notes
 from src.engine.game_instance import GameInstance
 from src.engine.health import record_health_event
 from src.engine.language import localized_text
@@ -156,6 +157,17 @@ async def apply_narrative_effects(
         ))
     if apply_quick_actions:
         update_quick_actions(instance, data)
+    planned_memories = collect_planned_memory_notes(instance)
+    if planned_memories:
+        delta = response.memory_delta if isinstance(response.memory_delta, dict) else {"add": [], "update": [], "forget": []}
+        existing = list(delta.get("add") or [])
+        existing_set = {str(x).strip() for x in existing}
+        for note in planned_memories:
+            if note not in existing_set:
+                existing.append(note)
+                existing_set.add(note)
+        delta["add"] = existing
+        response.memory_delta = delta
     await apply_memory_delta(instance, response, memory_store)
     # 消费待处理 embedding 队列，让新记忆在运行中也能获得向量（此前从未被调用）
     if memory_store and memory_store.embedding_client:
