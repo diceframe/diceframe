@@ -49,7 +49,7 @@ export interface WorldMapConfig {
 
 const QINGYUN_MAP: WorldMapConfig = {
   themeId: 'qingyun',
-  mapUrl: '/v2-assets/town-assets/worlds/qingyun/background.png',
+  mapUrl: '/v2-assets/town-assets/worlds/qingyun/background.webp',
   walkableRects: [
     // Full horizontal stone main street + arched wooden bridge across canal
     { x0: 0.01, y0: 0.45, x1: 0.99, y1: 0.55 },
@@ -125,7 +125,7 @@ const QINGYUN_MAP: WorldMapConfig = {
 
 const MISTBROOK_MAP: WorldMapConfig = {
   themeId: 'mistbrook',
-  mapUrl: '/v2-assets/town-assets/worlds/mistbrook/background.png',
+  mapUrl: '/v2-assets/town-assets/worlds/mistbrook/background.webp',
   walkableRects: [
     // Horizontal main cobbled road + timber river bridge
     { x0: 0.01, y0: 0.46, x1: 0.99, y1: 0.55 },

@@ -27,7 +27,7 @@ BUILTIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 BUILTIN_SCENE_IMAGE_PATHS: dict[str, str] = {
     "dnd5e": "ui/campaign-mountain-city.jpg",
     "mountain_city": "ui/campaign-mountain-city.jpg",
-    "ashen_throne": "ui/dnd-ashen-throne.png",
+    "ashen_throne": "ui/dnd-ashen-throne.webp",
     "moonlit_ruins": "ui/campaign-moonlit-ruins.jpg",
     "dark_fantasy": "ui/dark-fantasy-atmosphere.jpg",
     "freeform_fantasy": "ui/rules/rule-freeform-fantasy.webp",

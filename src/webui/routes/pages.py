@@ -125,21 +125,62 @@ async def robots_txt(request: web.Request) -> web.Response:
     )
 
 
+def _resolve_shared_dir(request: web.Request) -> Path:
+    configured = request.app.get("static_shared_dir")
+    if isinstance(configured, Path):
+        return configured
+    return Path(request.app["static_v2_dir"]).parent / "static-shared"
+
+
+def _resolve_safe_static_file(root: Path, filename: str) -> Path | None:
+    root_resolved = root.resolve()
+    candidate = (root_resolved / filename).resolve()
+    if root_resolved not in candidate.parents:
+        raise web.HTTPForbidden(text="invalid static path")
+    if candidate.is_file():
+        return candidate
+    if candidate.suffix.lower() == ".png":
+        webp_fallback = candidate.with_suffix(".webp")
+        if root_resolved in webp_fallback.parents and webp_fallback.is_file():
+            return webp_fallback
+    return None
+
+
 async def v2_static_file(request: web.Request) -> web.FileResponse:
     filename = request.match_info.get("file", "")
     static_dir: Path = request.app["static_v2_dir"]
-    path = (static_dir / filename).resolve()
-    if static_dir.resolve() not in path.parents:
-        raise web.HTTPForbidden(text="invalid static path")
+    shared_dir: Path = _resolve_shared_dir(request)
+    path = _resolve_safe_static_file(static_dir, filename)
+    matched_root = static_dir
+    if path is None and shared_dir.is_dir():
+        path = _resolve_safe_static_file(shared_dir, filename)
+        matched_root = shared_dir
+    if path is None:
+        raise web.HTTPNotFound(text="static asset not found")
     # Vite 构建产物按内容哈希命名（assets/Name-Hash.js）：同一哈希永远对应
     # 同一内容，升级后 index.html（no-cache）引用的是新哈希，旧缓存条目自然
     # 作废。对它们发 immutable 长缓存，启动时不再逐 chunk 回源重验证——
     # 此前全部 no-cache，更新重启窗口里任何一次重验证失败就会渲染出无样式
     # 页面，且要手动重启才恢复（用户实测复现）。根级非哈希文件仍走 no-cache。
-    assets_dir = (static_dir / "assets").resolve()
-    cache = ("public, max-age=31536000, immutable" if assets_dir in path.parents
-             else "no-cache")
+    assets_dir = (matched_root / "assets").resolve()
+    cache = (
+        "public, max-age=31536000, immutable"
+        if matched_root == static_dir and assets_dir in path.parents
+        else "no-cache"
+    )
     return web.FileResponse(path, headers={"Content-Type": _guess_content_type(path), "Cache-Control": cache})
+
+
+async def shared_static_file(request: web.Request) -> web.FileResponse:
+    filename = request.match_info.get("file", "")
+    shared_dir: Path = _resolve_shared_dir(request)
+    path = _resolve_safe_static_file(shared_dir, filename)
+    if path is None:
+        raise web.HTTPNotFound(text="shared asset not found")
+    return web.FileResponse(
+        path,
+        headers={"Content-Type": _guess_content_type(path), "Cache-Control": "no-cache"},
+    )
 
 
 _CHARSET_SUFFIXES = (".js", ".mjs", ".css", ".json", ".html", ".htm", ".svg", ".xml", ".txt")
@@ -212,8 +253,16 @@ async def v3_static_asset(request: web.Request) -> web.FileResponse:
     )
 
 
+async def favicon_svg(request: web.Request) -> web.FileResponse:
+    path = _resolve_safe_static_file(_resolve_shared_dir(request), "favicon.svg")
+    if path is None:
+        raise web.HTTPNotFound(text="favicon not found")
+    return web.FileResponse(path, headers={"Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "no-cache"})
+
+
 def register_pages(app: web.Application) -> None:
     app.router.add_get("/robots.txt", robots_txt)
+    app.router.add_get("/favicon.svg", favicon_svg)
     app.router.add_get("/", index)
     app.router.add_get("/assets/{file:.*}", v3_static_asset)
     app.router.add_get("/player", player_page)
@@ -226,3 +275,4 @@ def register_pages(app: web.Application) -> None:
     app.router.add_get("/v3-preview/", v3_index)
     app.router.add_get("/v3-preview/assets/{file:.*}", v3_static_asset)
     app.router.add_get("/v2-assets/{file:.*}", v2_static_file)
+    app.router.add_get("/shared-assets/{file:.*}", shared_static_file)

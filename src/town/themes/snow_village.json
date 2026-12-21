@@ -13,7 +13,7 @@
   "default_seed": "MOONSHADOW-709",
   "worldWidth": 2752,
   "worldHeight": 1536,
-  "mapUrl": "/v2-assets/town-assets/worlds/mistbrook/background.png",
+  "mapUrl": "/v2-assets/town-assets/worlds/mistbrook/background.webp",
   "tmjUrl": "/v2-assets/town-assets/worlds/mistbrook/map.tmj",
   "thumbnailUrl": "/v2-assets/town-assets/worlds/mistbrook/thumbnail.jpg",
   "timeFormat": "fantasy",
@@ -102,8 +102,8 @@
       "roleTitle": "守炉铁匠",
       "personality": "直爽敏锐、敢于正面质疑可疑发言，极看重不在场证明。",
       "greeting": "暴雪把山路全封死了，今夜谁都没法置身事外。",
-      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_aelin/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_aelin/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_aelin/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_aelin/spritesheet.webp",
       "accentColor": "#e06c58"
     },
     {
@@ -112,8 +112,8 @@
       "roleTitle": "外来记账官",
       "personality": "冷静缜密、话里有话，总在观察每个人的票型逻辑。",
       "greeting": "与其慌张，不如先听听每个人昨晚究竟在哪里。",
-      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_raven/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_raven/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_raven/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_raven/spritesheet.webp",
       "accentColor": "#60a5fa"
     },
     {
@@ -122,8 +122,8 @@
       "roleTitle": "雪屋酒馆掌柜",
       "personality": "八面玲珑、消息灵通，擅长在酒桌边套出真心话。",
       "greeting": "喝口热麦酒暖暖身子吧——不过说话前可要掂量清楚。",
-      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_maeve/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_maeve/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_maeve/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_maeve/spritesheet.webp",
       "accentColor": "#f472b6"
     },
     {
@@ -132,8 +132,8 @@
       "roleTitle": "老猎户",
       "personality": "经验老道、寡言笃定，熟悉雪地脚印与兽类习性。",
       "greeting": "雪不会撒谎，谁半夜出过门，天亮一看便知。",
-      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_bram/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_bram/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_bram/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_bram/spritesheet.webp",
       "accentColor": "#a3e635"
     },
     {
@@ -142,8 +142,8 @@
       "roleTitle": "采药姑娘",
       "personality": "温柔细心、直觉极准，总能注意到别人忽略的小细节。",
       "greeting": "我刚才闻到一股淡淡的苦艾味，不像是普通草药……",
-      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_clara/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_clara/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_clara/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_clara/spritesheet.webp",
       "accentColor": "#fbbf24"
     },
     {
@@ -152,8 +152,8 @@
       "roleTitle": "矿山巡夜人",
       "personality": "暴躁仗义、嗓门洪亮，讨厌拐弯抹角的试探。",
       "greeting": "别绕弯子了！我觉得刚才那个一直不表态的家伙最可疑！",
-      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_orik/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_orik/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_orik/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_orik/spritesheet.webp",
       "accentColor": "#fb923c"
     },
     {
@@ -162,8 +162,8 @@
       "roleTitle": "信使青年",
       "personality": "机灵善辩、胆小却擅长拉盟友自保。",
       "greeting": "我只是来送信的，正好被大雪困在这里，真不是狼人啊！",
-      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_finn/portrait.png",
-      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_finn/spritesheet.png",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_finn/portrait.webp",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_finn/spritesheet.webp",
       "accentColor": "#38bdf8"
     }
   ]

@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 
 const LOBBY_MAP_W = 2752
 const LOBBY_MAP_H = 1536
-const LOBBY_BG_URL = '/v2-assets/town-assets/worlds/qingyun/background.png'
+const LOBBY_BG_URL = '/v2-assets/town-assets/worlds/qingyun/background.webp'
 
 /**
  * Full-bleed living world artwork behind the lobby selector.

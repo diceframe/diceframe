@@ -128,6 +128,31 @@ def _introduced_npcs(instance: Any, registrations: Mapping[str, Any] | None) -> 
 
 _BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 _JSON_KEY_PAIR_RE = re.compile(r'"[A-Za-z0-9_-]{1,40}"\s*:')
+_SALVAGE_TEXT_FIELD_RE = re.compile(r'"text"\s*:\s*"((?:\\.|[^"\\])+)"')
+
+
+def _is_json_syntax_line(line: str) -> bool:
+    """Return True only for structural JSON syntax/key lines, never quoted prose dialogue."""
+    cleaned = _BULLET_PREFIX_RE.sub("", line).lstrip()
+    if not cleaned:
+        return False
+    if cleaned.startswith(("{", "}", "[", "]")):
+        return True
+    return bool(_JSON_KEY_PAIR_RE.search(cleaned))
+
+
+def _salvage_text_fields_from_broken_json(chunk: str) -> list[dict[str, Any]]:
+    """Extract only closed public ``"text": "..."`` values from broken JSON, never metadata keys."""
+    salvaged: list[dict[str, Any]] = []
+    for match in _SALVAGE_TEXT_FIELD_RE.finditer(chunk):
+        try:
+            decoded = json.loads(f'"{match.group(1)}"')
+        except (ValueError, TypeError):
+            decoded = match.group(1)
+        clean = _segment_text(decoded)
+        if clean:
+            salvaged.append({"kind": "narration", "text": clean})
+    return salvaged
 
 
 def _decode_json_objects_from_text(chunk: str) -> tuple[list[dict[str, Any]], bool]:
@@ -185,7 +210,10 @@ def _extract_structured_story_rows(source: str) -> tuple[list[dict[str, Any]], b
         chunk = "\n".join(json_buf)
         json_buf.clear()
         extracted, had_noise = _decode_json_objects_from_text(chunk)
-        rows.extend(extracted)
+        if extracted:
+            rows.extend(extracted)
+        else:
+            rows.extend(_salvage_text_fields_from_broken_json(chunk))
         if had_noise or not extracted:
             malformed = True
 
@@ -227,8 +255,9 @@ def _extract_structured_story_rows(source: str) -> tuple[list[dict[str, Any]], b
                     flush_json_buf()
             continue
 
-        # JSON syntax fragments / metadata lines must never be surfaced as narration.
-        if stripped.startswith(("{", "}", "[", "]", '"')) or _JSON_KEY_PAIR_RE.search(stripped):
+        # JSON syntax fragments / metadata lines must never be surfaced as narration,
+        # while quoted dialogue prose like `"Watch out!"` is kept as narration.
+        if _is_json_syntax_line(stripped):
             malformed = True
             continue
 
@@ -270,10 +299,7 @@ def parse_story(
         source = re.sub(r"^```(?:jsonl|ndjson|json)?\s*\n?", "", source)
         source = re.sub(r"\n?```\s*$", "", source)
     raw_lines = source.splitlines()
-    structured = any(
-        _BULLET_PREFIX_RE.sub("", line).lstrip().startswith(("{", "}", "[", "]", '"'))
-        for line in raw_lines
-    )
+    structured = any(_is_json_syntax_line(line) for line in raw_lines)
     decoded_rows: list[Any]
     if structured:
         decoded_rows, structured_malformed = _extract_structured_story_rows(source)

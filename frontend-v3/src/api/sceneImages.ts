@@ -8,7 +8,7 @@ export const SCENE_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp'
 const BUILTIN_MAP: Record<string, string> = {
   dnd5e: '/v2-assets/ui/campaign-mountain-city.jpg',
   dnd2024_srd: '/v2-assets/ui/campaign-mountain-city.jpg',
-  ashen_throne: '/v2-assets/ui/dnd-ashen-throne.png',
+  ashen_throne: '/v2-assets/ui/dnd-ashen-throne.webp',
   moonlit_ruins: '/v2-assets/ui/campaign-moonlit-ruins.jpg',
   mountain_city: '/v2-assets/ui/campaign-mountain-city.jpg',
   dark_fantasy: '/v2-assets/ui/dark-fantasy-atmosphere.jpg',

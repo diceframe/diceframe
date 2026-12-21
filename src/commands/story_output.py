@@ -7,7 +7,16 @@ from typing import Any
 
 from src.commands.tag_parser import parse_tag_state
 from src.engine.language import normalize_language
-from src.engine.story import StoryFormatError, parse_story, public_story, story_text, trim_story, read_story_mode
+from src.engine.story import (
+    STORY_VERSION,
+    StoryFormatError,
+    _is_json_syntax_line,
+    parse_story,
+    public_story,
+    read_story_mode,
+    story_text,
+    trim_story,
+)
 from src.llm.parser import normalize_tag_protocol, sanitize_narration
 
 logger = logging.getLogger("trpg")
@@ -32,6 +41,17 @@ def npc_registrations(data: dict) -> dict[str, Any]:
     return npcs if isinstance(npcs, dict) else {}
 
 
+def _fallback_plain_prose(raw_text: Any) -> str:
+    """Keep only clean non-JSON prose lines as a last-resort fallback on strict=False."""
+    lines: list[str] = []
+    for raw_line in str(raw_text or "").splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("```") or _is_json_syntax_line(stripped):
+            continue
+        lines.append(stripped)
+    return sanitize_narration("\n".join(lines)).strip()
+
+
 def decode_story_response(instance: Any, response: Any, *, strict: bool = False,
                           round_number: int | None = None, revision: int = 0,
                           history: list[dict] | None = None,
@@ -40,6 +60,13 @@ def decode_story_response(instance: Any, response: Any, *, strict: bool = False,
                         round_number=round_number, revision=revision, history=history,
                         registrations=registrations)
     story = public_story(instance, story)
+    if story is None and not strict:
+        fallback = _fallback_plain_prose(response.narration)
+        if fallback:
+            story = public_story(instance, {
+                "version": STORY_VERSION,
+                "segments": [{"id": "beat_0", "kind": "narration", "text": fallback}],
+            })
     if story is None:
         raise StoryFormatError("Model returned no usable public story content")
     response.story = story

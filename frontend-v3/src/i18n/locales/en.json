@@ -6048,5 +6048,10 @@
   "defenseImmune": "Immune",
   "defenseVulnerable": "Vulnerable",
   "itemAttunementRequired": "Attunement",
-  "itemAttunedBadge": "Attuned"
+  "itemAttunedBadge": "Attuned",
+  "streamRetryDice": "Check outcome mismatch detected, retrying narration…",
+  "streamRetryLength": "Output hit length limit, expanding budget and retrying…",
+  "streamRetryProtocol": "Formatting glitch detected, regenerating cleanly…",
+  "streamRetryQuality": "Consistency check failed, rewriting narration…",
+  "streamRetryStory": "Adjusting dialogue format, regenerating…"
 }

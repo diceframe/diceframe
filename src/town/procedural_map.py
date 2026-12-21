@@ -7,7 +7,7 @@ indoor building shelters, and zero-clipping collision masks) deterministically f
 Asset-First Architecture:
 - Automatically composes real transparent PNG textures from:
   1. Active Asset Pack (`data/towns/asset_library/packs/<pack_id>/`)
-  2. Built-in modular folder (`frontend-v2/public/town-assets/modular/` or `static-v2/town-assets/modular/`)
+  2. Built-in modular folder (`static-shared/town-assets/modular/` or legacy `static-v2/town-assets/modular/`)
   3. Cross-save User Asset Library (`data/towns/asset_library/items/`)
 - Gracefully synthesizes clean low-noise painterly terrain & crisp architectural silhouettes
   whenever transparent modular PNGs have not yet been generated, so seeded random maps work
@@ -98,6 +98,7 @@ def _find_modular_roots(data_dir: Path, pack_id: str = "") -> list[Path]:
             if pdir.is_dir():
                 roots.append(pdir)
     for cand in (
+        project_root / "static-shared" / "town-assets" / "modular",
         project_root / "frontend-v2" / "public" / "town-assets" / "modular",
         project_root / "static-v2" / "town-assets" / "modular",
     ):
@@ -108,12 +109,13 @@ def _find_modular_roots(data_dir: Path, pack_id: str = "") -> list[Path]:
 
 def _load_modular_asset(roots: list[Path], category: str, name: str) -> Image.Image | None:
     for r in roots:
-        p = r / category / f"{name}.png"
-        if p.is_file():
-            try:
-                return Image.open(p).convert("RGBA")
-            except Exception:
-                continue
+        for ext in (".webp", ".png"):
+            p = r / category / f"{name}{ext}"
+            if p.is_file():
+                try:
+                    return Image.open(p).convert("RGBA")
+                except Exception:
+                    continue
     return None
 
 

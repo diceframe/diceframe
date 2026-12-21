@@ -62,6 +62,7 @@ ROOT_DIRS = [
     "prompts",
     "scripts",
     "src",
+    "static-shared",
     "templates",
 ]
 
@@ -77,7 +78,6 @@ FRONTEND_FILES = [
 ]
 
 FRONTEND_DIRS = [
-    "public",
     "src",
 ]
 
@@ -296,7 +296,7 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
         shutil.rmtree(app_dir)
     app_dir.mkdir(parents=True)
     copy_file(ROOT / "web_server.py", app_dir / "web_server.py")
-    for rel in ("legal", "plugins", "prompts", "src", "templates"):
+    for rel in ("legal", "plugins", "prompts", "src", "static-shared", "templates"):
         copy_tree(ROOT / rel, app_dir / rel)
     frontend_dir = app_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)
@@ -373,29 +373,33 @@ def validate_zip(output_zip: Path) -> None:
         raise RuntimeError("Release zip is missing static-v3/index.html")
     if not any("/static-v3/assets/" in name and name.endswith(".js") for name in names):
         raise RuntimeError("Release zip is missing built frontend-v3 assets")
+    if not any(name.endswith("/static-shared/favicon.svg") for name in names):
+        raise RuntimeError("Release zip is missing static-shared/favicon.svg")
     for relative in REQUIRED_RUNTIME_SOURCE_FILES:
         if not any(name.endswith("/" + relative) for name in names):
             raise RuntimeError(f"Release zip is missing {relative}")
-    validate_avatar_payload(infos, require_source=True)
-    validate_background_payload(infos, require_source=True)
+    validate_avatar_payload(infos, require_source=False)
+    validate_background_payload(infos, require_source=False)
 
 
 def validate_avatar_payload(infos: list[zipfile.ZipInfo], *, require_source: bool) -> None:
+    _ = require_source
     normalized = [(info, info.filename.replace("\\", "/")) for info in infos]
-    built = [info for info, name in normalized if "/static-v2/avatars/v3/" in name and name.endswith(".jpg")]
-    source = [info for info, name in normalized if "/frontend-v2/public/avatars/v3/" in name and name.endswith(".jpg")]
+    shared = [info for info, name in normalized if "/static-shared/avatars/v3/" in name and name.endswith(".jpg")]
+    duplicated = [
+        name for _, name in normalized
+        if ("/static-v2/avatars/" in name or "/static-v3/avatars/" in name)
+    ]
     legacy_png = [name for _, name in normalized if "/avatars/" in name and name.lower().endswith(".png")]
     if legacy_png:
         raise RuntimeError("Release zip contains legacy PNG portrait atlases")
-    if len(built) != EXPECTED_BUILTIN_AVATAR_ATLASES:
+    if duplicated:
+        raise RuntimeError("Release zip duplicates shared avatars inside static-v2/static-v3")
+    if len(shared) != EXPECTED_BUILTIN_AVATAR_ATLASES:
         raise RuntimeError(
-            f"Release zip must contain {EXPECTED_BUILTIN_AVATAR_ATLASES} built v3 portrait images, got {len(built)}"
+            f"Release zip must contain {EXPECTED_BUILTIN_AVATAR_ATLASES} shared v3 portrait images, got {len(shared)}"
         )
-    if require_source and len(source) != EXPECTED_BUILTIN_AVATAR_ATLASES:
-        raise RuntimeError(
-            f"Source release must contain {EXPECTED_BUILTIN_AVATAR_ATLASES} source v3 portrait images, got {len(source)}"
-        )
-    compressed_size = sum(info.compress_size for info in built + source)
+    compressed_size = sum(info.compress_size for info in shared)
     if compressed_size > MAX_BUILTIN_AVATAR_COMPRESSED_BYTES:
         raise RuntimeError(
             f"Built-in portrait payload is too large: {compressed_size} bytes; optimize assets before publishing"
@@ -403,28 +407,20 @@ def validate_avatar_payload(infos: list[zipfile.ZipInfo], *, require_source: boo
 
 
 def validate_background_payload(infos: list[zipfile.ZipInfo], *, require_source: bool) -> None:
+    _ = require_source
     normalized = [info.filename.replace("\\", "/") for info in infos]
-    built = {
+    shared = {
         name.rsplit("/", 1)[-1]
         for name in normalized
-        if "/static-v2/ui/" in name
+        if "/static-shared/ui/" in name
     }
-    missing_built = BUILTIN_BACKGROUND_FILES - built
-    if missing_built:
+    missing_shared = BUILTIN_BACKGROUND_FILES - shared
+    if missing_shared:
         raise RuntimeError(
-            "Release zip is missing built-in UI backgrounds: " + ", ".join(sorted(missing_built))
+            "Release zip is missing built-in UI backgrounds: " + ", ".join(sorted(missing_shared))
         )
-    if require_source:
-        source = {
-            name.rsplit("/", 1)[-1]
-            for name in normalized
-            if "/frontend-v2/public/ui/" in name
-        }
-        missing_source = BUILTIN_BACKGROUND_FILES - source
-        if missing_source:
-            raise RuntimeError(
-                "Source release is missing built-in UI backgrounds: " + ", ".join(sorted(missing_source))
-            )
+    if any("/static-v2/town-assets/" in name or "/static-v3/town-assets/" in name for name in normalized):
+        raise RuntimeError("Release zip duplicates shared town-assets inside static-v2/static-v3")
 
 
 def parse_args() -> argparse.Namespace:

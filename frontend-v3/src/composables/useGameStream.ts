@@ -40,6 +40,7 @@ export function useGameStream(options: UseGameStreamOptions) {
   const debounceMs = options.debounceMs ?? 240
   const liveNarration = ref('')
   const liveStory = ref<StorySequence | null>(null)
+  const streamResetReason = ref('')
   const disconnected = ref(false)
   const accessClosed = ref(false)
   const needsRoomPassword = ref(false)
@@ -79,9 +80,25 @@ export function useGameStream(options: UseGameStreamOptions) {
     }
   }
 
+  const RETRY_RESET_REASONS = new Set([
+    'length_retry',
+    'protocol_retry',
+    'story_retry',
+    'dice_retry',
+    'quality_retry',
+  ])
+
   function clearLiveNarration() {
     liveNarration.value = ''
     liveStory.value = null
+    streamResetReason.value = ''
+  }
+
+  function handleNarrationReset(reason?: unknown) {
+    liveNarration.value = ''
+    liveStory.value = null
+    const code = typeof reason === 'string' ? reason : ''
+    streamResetReason.value = RETRY_RESET_REASONS.has(code) ? code : ''
   }
 
   async function connectStream() {
@@ -173,17 +190,19 @@ export function useGameStream(options: UseGameStreamOptions) {
         const effect = gameSseEffect(payload)
         if (effect === 'baseline') return
         if (effect === 'narration-delta') {
-          if (typeof payload?.text === 'string') {
+          if (typeof payload?.text === 'string' && payload.text) {
+            streamResetReason.value = ''
             liveNarration.value += payload.text
           }
           return
         }
         if (effect === 'narration-reset') {
-          clearLiveNarration()
+          handleNarrationReset(payload?.reason)
           return
         }
         if (effect === 'story-update') {
           if (isStorySequence(payload?.story)) {
+            streamResetReason.value = ''
             liveStory.value = payload.story
           }
           return
@@ -225,18 +244,29 @@ export function useGameStream(options: UseGameStreamOptions) {
         if (epoch !== streamEpoch) return
         try {
           const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
-          if (typeof data.text === 'string') liveNarration.value += data.text
+          if (typeof data.text === 'string' && data.text) {
+            streamResetReason.value = ''
+            liveNarration.value += data.text
+          }
         } catch { /* ignore */ }
       })
-      es.addEventListener('narration_reset', () => {
+      es.addEventListener('narration_reset', (ev) => {
         if (epoch !== streamEpoch) return
-        clearLiveNarration()
+        let reason: unknown
+        try {
+          const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
+          reason = data.reason
+        } catch { /* ignore */ }
+        handleNarrationReset(reason)
       })
       es.addEventListener('story_update', (ev) => {
         if (epoch !== streamEpoch) return
         try {
           const data = JSON.parse((ev as MessageEvent).data || '{}') as GameSsePayload
-          if (isStorySequence(data.story)) liveStory.value = data.story
+          if (isStorySequence(data.story)) {
+            streamResetReason.value = ''
+            liveStory.value = data.story
+          }
         } catch { /* ignore */ }
       })
       es.addEventListener('update', () => scheduleRefresh(undefined))
@@ -264,6 +294,7 @@ export function useGameStream(options: UseGameStreamOptions) {
   return {
     liveNarration,
     liveStory,
+    streamResetReason,
     disconnected,
     accessClosed,
     needsRoomPassword,

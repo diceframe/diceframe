@@ -371,13 +371,13 @@ async def test_v3_original_hd21_wardrobe_chromakey_replay_and_fork(tmp_path: Pat
     wardrobe = svc.list_wardrobe()
     assert len(wardrobe) == 36
     assert {w["worldId"] for w in wardrobe} == {"qingyun", "mistbrook", "snow_village", "tropical_island", "universal"}
-    assert all(w["spriteSheetUrl"].endswith("/spritesheet.png") for w in wardrobe)
+    assert all(w["spriteSheetUrl"].endswith("/spritesheet.webp") for w in wardrobe)
 
     qy = svc.create_town(name="QingyunRun", seed="QY-1", biome="valley", theme_id="qingyun")
     assert qy["engineMode"] == "hd21"
     assert qy["worldWidth"] == 2752 and qy["worldHeight"] == 1536
     assert len(qy["npcs"]) == 7
-    assert all(n["spriteSheetUrl"].endswith("/spritesheet.png") for n in qy["npcs"])
+    assert all(n["spriteSheetUrl"].endswith("/spritesheet.webp") for n in qy["npcs"])
 
     # Step 2 ticks -> unlocks clue_ash_wax and records 2 timelineHistory frames
     t1 = await svc.step_world_tick(qy["id"], language="zh-CN")
@@ -971,7 +971,7 @@ async def test_v7_hd2d_themes_topologies_werewolf_and_battle_royale(tmp_path: Pa
     assert bad_br["ok"] is False and bad_br["code"] == "scenario_kind_mismatch"
 
     # Player custom profile sprite & portrait persist across save/load
-    custom_sheet = "/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.png"
+    custom_sheet = "/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.webp"
     upd_pl = await svc.execute_command(
         wolf_town["id"],
         {"type": "update_player_profile", "spriteSheetUrl": custom_sheet, "avatarUrl": "/api/town/custom-portraits/test.png"},

@@ -48,6 +48,7 @@ const props = withDefaults(defineProps<{
   manualRolls?: ManualRollTimelineRecord[]
   liveNarration?: string
   liveStory?: StorySequence | null
+  streamResetReason?: string
   roundImages?: Record<number, string[]>
   adventureChoices?: {
     nodeId: string
@@ -558,6 +559,7 @@ watch(
         :busy="busy"
         :live-story="liveStory"
         :live-narration="liveNarration"
+        :stream-reset-reason="streamResetReason"
         :smooth-live-narration="smoothLiveNarration"
         :is-live-prose-typing="isLiveProseTyping"
         :smooth-live-seg-text="smoothLiveSegText"
