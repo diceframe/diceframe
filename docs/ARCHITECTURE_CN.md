@@ -109,13 +109,16 @@ service 之间互相 import 形成环
 | Adventure Bundle | `src/adventures/` | ruleset adventure binding | Adventure package |
 | 插件 | `src/plugin_host/host.py` | descriptors / capabilities | PluginHost |
 | Bot | `src/bots/bridge_core/` | DiceFrame HTTP API | Server API |
-| Web 登录 / Access | `src/webui/access_control.py` | middleware / session | Web Access |
+| Web 登录 / Access / 首次设密 | `src/webui/access_control.py` / `src/webui/first_run_setup.py` | middleware / session / loopback setup | Web Access |
 | 手机扫码登录 | `src/webui/pairing.py` | routes / device token | Access Control |
-| WebUI 启动 | `web_server.py` | composition / application / bootstrap | Composition Root |
+| WebUI 启动 / 地址横幅 / 浏览器拉起 | `web_server.py` / `src/webui/startup_presentation.py` | composition / application / bootstrap | Composition Root |
+| 前端 UI Bundle 热更新 | `src/webui/ui_bundles.py` | `static-v3/` / `data/ui-bundles/` | UI Bundle service |
 | 配置热重载 | `src/webui/config_controller.py` | RuntimeConfig / composition | ConfigStore |
-| 前端开房 | `frontend-v2/src/features/create/CreateView.vue` | API / server validation | Server |
-| 前端游玩主页面 | `frontend-v2/src/features/play/PlayView.vue` | play components / ruleset UI | Projection only |
-| D&D 战斗前端 | `frontend-v2/src/features/rulesets/dnd2024/combat/` | gameplay projection | Server projection |
+| 阶段一结构化状态提案校验 | `src/engine/state_mutation_legality.py` | `RoundProcessor` / `NPC_ADMISSION` / `PlotTracker` | Server + WorldState |
+| D&D 2024 优势/被动检定与惊喜先攻 | `src/rulesets/dnd2024/checks.py` / `surprise.py` | `runtime.py` / `combat/` | D&D Runtime |
+| 前端开房（V3 默认） | `frontend-v3/src/pages/create/CreatePage.vue` | API / server validation | Server |
+| 前端游玩主页面（V3 默认） | `frontend-v3/src/pages/play/PlayPage.vue` | play / dossier / workbench / tactical-scene | Projection only |
+| D&D 建卡与战斗前端（V3 默认） | `frontend-v3/src/features/rulesets/` | gameplay projection / builder API | Server projection |
 | 图片生成 | `src/imagegen/` | generated image service / assets | Image service |
 | TTS / ASR | `src/tts/` / `src/asr/` | webui services | Media service |
 | 更新器 | updater service | launcher / docker launcher | Deployment boundary |
@@ -632,33 +635,28 @@ src/webui/
 
 ## 3.3 前端结构
 
-当前前端位于 `frontend-v2/`，采用 Vue/TypeScript 的 feature-oriented 结构：
+当前默认前端位于 `frontend-v3/`（构建输出至 `static-v3/`，由根路径 `/` 托管，并支持经 `src/webui/ui_bundles.py` 与 [ADR-0018](adr/0018-frontend-bundle-hot-update.md) 签名的前端热更新包）。旧版 `frontend-v2/`（输出 `static-v2/`）已作为冻结兼容快照保留在 `/legacy/`，不再承接新功能开发。
+
+`frontend-v3/` 采用 Vue 3 + TypeScript + Tailwind CSS + `reka-ui` 原语架构，并维护独立五语目录（禁止耦合 `@v2-i18n`）：
 
 ```text
-frontend-v2/src/
-├─ api/                 后端 API client
-├─ components/          通用 UI
-├─ composables/         可复用状态/行为
-├─ features/
-│  ├─ admin/
-│  ├─ auth/
-│  ├─ create/
-│  ├─ legal/
-│  ├─ lorebook/
-│  ├─ overview/
-│  ├─ peer/
-│  ├─ play/
-│  ├─ player/
-│  ├─ plugins/
-│  ├─ rulesets/
-│  └─ worlds/
-├─ i18n/
-├─ navigation/
-├─ peer/
-├─ router/
+frontend-v3/src/
+├─ api/                 后端 API client 与共享类型（含可空 P2P 拦截点）
+├─ components/          基于 reka-ui 的通用 UI 原语（DfModal/DfSwitch/DfPopover/DfTabs 等）
+├─ composables/         带完整清理生命周期的副作用与跨页复用逻辑
+├─ features/            跨页领域模块（create / rulesets / tactical-scene / creator / df-agent 等）
+├─ i18n/locales/        独立五语 JSON 目录（zh-CN / en / ja / de / ru）
+├─ layout/              全局 AppShell（左侧三分组导航 + 顶栏工具）
+├─ pages/               路由级页面（overview / create / play / join / characters / lorebook / library / modules / rules / creator / memory / logs / plugins / settings / town / peer）
+├─ peer/                实验性 WebRTC 玩家直连协议与房主桥接
+├─ stores/              Pinia 应用状态
+├─ styles/              设计 token 与基础样式
+├─ router/              路由守卫与未保存表单防护
 ├─ App.vue
 └─ main.ts
 ```
+
+详见 [frontend-v3/README.md](../frontend-v3/README.md) 与 [FRONTEND_V3_COLLABORATION_SPEC.md](FRONTEND_V3_COLLABORATION_SPEC.md)。
 
 前端的规则：
 
@@ -667,6 +665,8 @@ frontend-v2/src/
 - 对专业规则能力使用后端 `ruleset capabilities / available_intents`；
 - 不把按钮是否显示当成权限检查；
 - UI capability gating 只是体验层，服务端仍需重新校验。
+
+> **冻结兼容层注记（`frontend-v2/` `/legacy/`）**：下文保留的 `frontend-v2/` 路径说明（如 `useRulesetGameplay.ts`、`useGame.ts`、`FriendJoinPanel.vue`、`styles/index.css`）描述 `/legacy/` 冻结快照的既有内部结构；新功能与前端缺陷修复一律在 `frontend-v3/` 实现并通过 `cd frontend-v3 && npm run check` 门禁。
 
 规则 gameplay 投影由 `features/play/useRulesetGameplay.ts` 管理，复用 available-actions 同时同步声明式 panels 与动作目录。取数只要求后端声明 `authoritative_intents`，不依赖 `deterministic_combat` 或顺序/组合动作能力；战斗工具仍单独按战斗能力展示。game、viewer、GM 视角或 runtime 切换会立即清空投影并使旧请求失效；回合、规则状态信号与可见页面轮询负责刷新。
 

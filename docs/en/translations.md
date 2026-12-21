@@ -40,6 +40,17 @@ Economy boundary notices and the economy planner repair prompt live in `messages
 
 Quote semantics do not treat translated keywords as authority. A structured quote may carry verbatim `evidence`; the server verifies that it came from trusted player action or GM narration, and downgrades unverifiable evidence to an unpriced intent without creating an order.
 
+## Frontend catalogs (default V3 and frozen legacy V2)
+
+The default V3 frontend (`frontend-v3/`) maintains independent five-locale JSON catalogs at `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json` without coupling back to `frontend-v2`. After updating V3 UI copy, run:
+
+```bash
+cd frontend-v3
+npm run check   # runs typecheck, lint, test, locales:check, and audit:ui
+```
+
+The legacy `frontend-v2/` catalog and `source-review.json` described below remain frozen for `/legacy/` compatibility fixes only.
+
 ## Status and fallback
 
 `src/localization/registry.json` declares each language's `core`/`community` tier, `active`/`paused` status and consenting maintainers. Empty community maintainer lists mean volunteers are welcome; existing catalogs remain active as an accepted baseline. A maintainer is listed only with their consent. New community languages need a volunteer, fallback verification and an integration PR.
@@ -66,15 +77,15 @@ To accept a batch: review (and rewrite if needed) each line, copy the accepted v
 `src/i18n/messages/<locale>.ts`, then record the review for exactly those keys with `npm run locales:review`.
 ## Contributor workflow
 
-1. Modify the relevant `frontend-v2/src/i18n/messages/<locale>.ts` strings. Preserve parameter names, protocol tags and canonical identities.
-2. If an English source changed, review the new translation and record only those reviewed keys:
+1. **Default V3 frontend**: update `frontend-v3/src/i18n/locales/<locale>.json` (preserving interpolation parameters, protocol tags, and canonical identities), then run `cd frontend-v3 && npm run check`.
+2. **Frozen legacy V2 snapshot** (compatibility maintenance only): update `frontend-v2/src/i18n/messages/<locale>.ts`, review any changed English sources, and record only reviewed keys:
 
    ```bash
    cd frontend-v2
    npm run locales:review -- --locale de --keys scriptImportHint,apiErrors.WORLD_NOT_FOUND
+   npm run locales:check
    ```
 
-3. Run `npm run locales:check`, typecheck and relevant tests. Core missing/extra keys fail the check. Missing or stale community keys are reported and use English; they do not block unrelated feature work.
-4. Submit the translation and review record together. Never regenerate the accepted baseline merely to silence stale-key reports.
+3. Submit the translation and review record together. Never regenerate the accepted baseline merely to silence stale-key reports.
 
 Official user documentation is published in English and Simplified Chinese. Other documentation translations may be maintained separately by community volunteers, without a core release requirement. Updating display language must never silently rewrite a game's language, rule ID, character IDs or numerical mechanics.

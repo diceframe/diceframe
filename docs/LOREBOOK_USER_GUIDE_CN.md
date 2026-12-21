@@ -14,9 +14,7 @@ SillyTavern / Character Card 的条目正则是 JavaScript，而 DiceFrame 用 P
 canonical 路径，绑定优先使用 canonical 角色 uid，其次是当前世界；两者都没有时保持未绑定，
 条目本身仍然完整导入。
 
-Lorebook 页面左侧 Sidebar 可切换当前世界绑定的多本书；新增书、导入和编辑都会作用于
-当前选中的 book，而不是强制写入 primary world book。导出使用 `lorebook_v3` 原生结构，
-保留 book/entry 设置；后端也提供 `/api/lorebooks/{book_id}/entries` CRUD 与 export。
+**内容 → 世界资料**（`/lorebook`）页面顶部提供世界范围与资料册切换器，可在当前世界绑定的多本书与独立资料册之间切换；支持 AI 生成条目、条目批量移动、房主私密操作恢复历史，以及 `.json` / `.png` / `.zip` 角色卡内嵌世界书导入。新增书、导入和编辑都会作用于当前选中的 book，而不是强制写入 primary world book。导出使用 `lorebook_v3` 原生结构，保留 book/entry 设置；后端也提供 `/api/lorebooks/{book_id}/entries` CRUD 与 export。
 
 普通编辑只需填写名称、内容、关键词和可见范围；匹配、递归、概率、分组和 token budget
 在高级设置中调整。新建条目默认 `priority` 100、`order` 100、`prompt_slot` 为

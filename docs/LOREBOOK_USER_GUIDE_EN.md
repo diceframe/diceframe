@@ -18,10 +18,7 @@ lorebook. That lore takes exactly the same canonical path as any other import, a
 prefers the canonical character uid, then the current world; when neither exists the entries are
 still fully imported and the book is left unbound.
 
-The left Sidebar switches between multiple books bound to the current world. New entries,
-imports, edits, and exports target the selected book instead of silently writing to the primary
-world book. Export uses the native `lorebook_v3` shape and preserves book/entry settings;
-`/api/lorebooks/{book_id}/entries` exposes the canonical CRUD path.
+**Content → Lorebook** (`/lorebook`) provides top-bar world-scope and book selectors to switch between books bound to the current world or standalone lorebooks, along with AI entry drafting, bulk entry moving, owner-private recovery history, and embedded lorebook import from `.json` / `.png` / `.zip` character cards. New entries, imports, edits, and exports target the selected book instead of silently writing to the primary world book. Export uses the native `lorebook_v3` shape and preserves book/entry settings; `/api/lorebooks/{book_id}/entries` exposes the canonical CRUD path.
 
 The default editor focuses on name, content, keys, and visibility. Matching, recursion,
 probability, groups, and token budgets remain available under Advanced settings. A newly created
