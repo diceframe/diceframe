@@ -7,6 +7,7 @@ import { systemApi } from '@/api/endpoints'
 import { ApiError, errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
+import { selectReleaseNotes } from '@/lib/releaseNotes'
 import { useToastStore } from '@/stores/useToastStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 
@@ -20,9 +21,13 @@ interface BundleEntry {
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 const updateStore = useUpdateStore()
+
+const uiReleaseNotesHtml = computed(() =>
+  renderMarkdown(selectReleaseNotes(updateStore.uiCheck?.release_notes, locale.value).text, { images: false }),
+)
 
 const cardEl = ref<HTMLElement | null>(null)
 const loading = ref(false)
@@ -250,9 +255,9 @@ watch(() => route.query.focus, () => {
         </DfButton>
       </div>
       <div
-        v-if="updateStore.uiCheck?.release_notes"
-        class="df-prose rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 max-h-36 overflow-y-auto"
-        v-html="renderMarkdown(String(updateStore.uiCheck.release_notes))"
+        v-if="uiReleaseNotesHtml"
+        class="df-prose text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 max-h-40 overflow-y-auto"
+        v-html="uiReleaseNotesHtml"
       />
     </div>
 

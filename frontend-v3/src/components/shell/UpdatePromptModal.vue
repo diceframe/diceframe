@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
+import { selectReleaseNotes } from '@/lib/releaseNotes'
 import { useToastStore } from '@/stores/useToastStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 
@@ -18,9 +19,16 @@ const RELOADED_BUNDLE_KEY = 'df_v3_reloaded_bundle_id'
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 const updateStore = useUpdateStore()
+
+const appNotesHtml = computed(() =>
+  renderMarkdown(selectReleaseNotes(updateStore.appReleaseNotes, locale.value).text, { images: false }),
+)
+const uiNotesHtml = computed(() =>
+  renderMarkdown(selectReleaseNotes(updateStore.uiCheck?.release_notes, locale.value).text, { images: false }),
+)
 
 let settled = false
 let checkStarted = false
@@ -147,9 +155,9 @@ onBeforeUnmount(() => {
         </div>
         <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('updateAppRestartHint') }}</p>
         <div
-          v-if="updateStore.appReleaseNotes"
-          class="df-prose rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 max-h-40 overflow-y-auto"
-          v-html="renderMarkdown(updateStore.appReleaseNotes)"
+          v-if="appNotesHtml"
+          class="df-prose text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 max-h-44 overflow-y-auto"
+          v-html="appNotesHtml"
         />
       </section>
 
@@ -175,9 +183,9 @@ onBeforeUnmount(() => {
           <span>{{ t('uiBundleDirtyBanner') }}</span>
         </div>
         <div
-          v-if="updateStore.uiCheck?.release_notes"
-          class="df-prose rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 max-h-36 overflow-y-auto"
-          v-html="renderMarkdown(String(updateStore.uiCheck.release_notes))"
+          v-if="uiNotesHtml"
+          class="df-prose text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 max-h-40 overflow-y-auto"
+          v-html="uiNotesHtml"
         />
       </section>
 
