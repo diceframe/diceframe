@@ -6164,5 +6164,9 @@
   "partyAuthRuleGuideDesc": "Diese Regel erfordert vollständige regelkonforme Charakterdaten. Leere Plätze erhalten automatisch eine Schnellvorlage für den direkten Start; du kannst jederzeit wechseln oder den Regel-Builder öffnen.",
   "partySeatPresetReady": "Vorlage aktiv · Auto-Erstellung",
   "partySeatAuthMissingHint": "Für diesen Platz fehlen noch Regeldaten: Wähle eine Schnellvorlage oder öffne den Regel-Builder.",
-  "partySeatApplyQuickPreset": "Schnellvorlage nutzen"
+  "partySeatApplyQuickPreset": "Schnellvorlage nutzen",
+  "requestTimeout": "Zeitüberschreitung der Anfrage. Der Server hat nicht rechtzeitig geantwortet – bitte erneut versuchen.",
+  "loadingFailedTitle": "Laden fehlgeschlagen",
+  "loadingSlowHint": "Die Antwort dauert länger als üblich… Du kannst weiter navigieren oder jetzt neu laden.",
+  "loadingRetryNow": "Erneut laden"
 }

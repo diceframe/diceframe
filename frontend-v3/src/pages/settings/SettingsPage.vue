@@ -18,6 +18,7 @@ import {
   Volume2,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import ProvidersPane from './ProvidersPane.vue'
 import ModelsPane from './ModelsPane.vue'
@@ -252,14 +253,16 @@ onMounted(() => {
           <div class="df-ornate-divider" />
         </header>
 
-        <ProvidersPane v-if="activeSection === 'api'" ref="activePaneRef" />
-        <ModelsPane v-else-if="activeSection === 'models'" ref="activePaneRef" />
-        <ExperiencePanes
-          v-else-if="activeSection === 'game' || activeSection === 'general' || activeSection === 'appearance'"
-          ref="activePaneRef"
-          :section="activeSection"
-        />
-        <InfraPanes v-else ref="activePaneRef" :section="activeSection" />
+        <DfLoadingState :loading="store.loading" :loaded="store.loaded" :error="store.error" variant="form" :count="4" @retry="refreshSettings">
+          <ProvidersPane v-if="activeSection === 'api'" ref="activePaneRef" />
+          <ModelsPane v-else-if="activeSection === 'models'" ref="activePaneRef" />
+          <ExperiencePanes
+            v-else-if="activeSection === 'game' || activeSection === 'general' || activeSection === 'appearance'"
+            ref="activePaneRef"
+            :section="activeSection"
+          />
+          <InfraPanes v-else ref="activePaneRef" :section="activeSection" />
+        </DfLoadingState>
 
         <!-- Floating Sticky Unsaved Changes Bar -->
         <Transition

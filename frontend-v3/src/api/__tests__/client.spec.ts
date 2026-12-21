@@ -16,7 +16,9 @@ import {
   getAccessToken,
   getRoomToken,
   getSeatToken,
+  invalidateApiCache,
   normalizeBackendUrl,
+  peekApiCache,
   setAccessToken,
   storeRoomToken,
   storeSeatToken,
@@ -176,5 +178,26 @@ describe('api/client utilities & auth boundaries', () => {
     expect(errorMessage(new ApiError('Bad Request', 400))).toBe('Bad Request')
     expect(errorMessage(new Error('Boom'))).toBe('Boom')
     expect(errorMessage('raw string')).toBe('raw string')
+  })
+
+  it('populates synchronous peekApiCache for cached GET routes and aborts with REQUEST_TIMEOUT when timeoutMs elapses', async () => {
+    invalidateApiCache()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ games: [{ game_key: 'g1' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    expect(peekApiCache('/games')).toBeUndefined()
+    await api('/games')
+    expect(peekApiCache<{ games: Array<{ game_key: string }> }>('/games')?.games[0]?.game_key).toBe('g1')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    }))
+    await expect(api('/games/slow-check', { timeoutMs: 25 })).rejects.toMatchObject({
+      status: 408,
+      code: 'REQUEST_TIMEOUT',
+    })
   })
 })

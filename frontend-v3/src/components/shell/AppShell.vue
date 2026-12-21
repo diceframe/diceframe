@@ -19,7 +19,7 @@ import StartupPrivacyModal from './StartupPrivacyModal.vue'
 import ThemePanelDrawer from './ThemePanelDrawer.vue'
 import UpdatePromptModal from './UpdatePromptModal.vue'
 import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
-import { useStartupFlow, useUiPreferences } from '@/composables'
+import { useGlobalNetworkActivity, useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { platformShortcut } from '@/lib/ruleDisplay'
@@ -36,6 +36,7 @@ const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
 const { syncFromServer: syncUiPreferences } = useUiPreferences()
+const { visible: networkBusy } = useGlobalNetworkActivity(220)
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
@@ -258,10 +259,15 @@ onBeforeUnmount(() => {
           class="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 px-3 py-2 text-[11.5px] hover:border-[var(--accent-border)] transition-colors"
         >
           <span class="text-[var(--text-muted)]">{{ t('statsAiStatus') }}</span>
-          <span class="inline-flex items-center gap-1.5 font-semibold" :class="aiReady ? 'text-[var(--success)]' : 'text-[var(--warning)]'">
+          <span
+            v-if="settingsStore.loaded"
+            class="inline-flex items-center gap-1.5 font-semibold"
+            :class="aiReady ? 'text-[var(--success)]' : 'text-[var(--warning)]'"
+          >
             <span class="h-1.5 w-1.5 rounded-full" :class="aiReady ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'" />
             <span>{{ aiReady ? t('ready') : t('unconfigured') }}</span>
           </span>
+          <span v-else class="h-3 w-12 rounded bg-[var(--bg-surface-3)]/80 animate-pulse" />
         </RouterLink>
       </div>
 
@@ -348,6 +354,9 @@ onBeforeUnmount(() => {
 
     <!-- Main Column -->
     <div class="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden">
+      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-40 h-[2px] overflow-hidden bg-transparent">
+        <div class="h-full w-full bg-gradient-to-r from-transparent via-[var(--accent-strong)] to-transparent animate-pulse" />
+      </div>
       <header
         v-if="!isPlayRoute"
         class="h-[64px] shrink-0 px-3 sm:px-6 md:px-8 border-b border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-4"

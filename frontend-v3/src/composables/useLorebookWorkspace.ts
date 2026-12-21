@@ -2,7 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { gamesApi } from '@/api/modules/games'
 import { lorebookApi } from '@/api/modules/lorebook'
-import { errorMessage } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
 import type { LoreEntry, LorebookCard, PlayerSeat, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { normalizeLoreType } from '@/lib/ruleDisplay'
@@ -24,7 +24,8 @@ export function useLorebookWorkspace() {
   const gamesStore = useGamesStore()
   const toast = useToastStore()
 
-  const worlds = ref<WorldSummary[]>([])
+  const cachedWorlds = peekApiCache<{ templates?: WorldSummary[]; worlds?: WorldSummary[] }>('/lorebook/worlds')
+  const worlds = ref<WorldSummary[]>(cachedWorlds?.templates || cachedWorlds?.worlds || [])
   const books = ref<LorebookCard[]>([])
   const entries = ref<LoreEntry[]>([])
   const characters = ref<PlayerSeat[]>([])
@@ -40,7 +41,9 @@ export function useLorebookWorkspace() {
   const triggerFilter = ref<'all' | 'keyword' | 'always' | 'hybrid' | 'semantic'>('all')
   const selectedEntryIds = ref<string[]>([])
 
-  const loading = ref(false)
+  const loading = ref(true)
+  const loaded = ref(false)
+  const loadError = ref('')
   const saving = ref(false)
   const editing = ref<Record<string, unknown> | null>(null)
   const initialDraftSnapshot = ref('')
@@ -157,6 +160,7 @@ export function useLorebookWorkspace() {
   async function loadWorldsAndBooks() {
     const seq = ++loadSeq
     loading.value = true
+    loadError.value = ''
     try {
       if (!gamesStore.games.length) {
         await gamesStore.load().catch(() => undefined)
@@ -173,7 +177,9 @@ export function useLorebookWorkspace() {
           : String(pool[0]?.id || pool[0]?.world_id || '')
       }
       await loadBooksForWorld()
+      if (seq === loadSeq) loaded.value = true
     } catch (err) {
+      if (seq === loadSeq) loadError.value = errorMessage(err)
       toast.error(errorMessage(err))
     } finally {
       if (seq === loadSeq) loading.value = false
@@ -393,7 +399,7 @@ export function useLorebookWorkspace() {
   return {
     worlds, books, entries, characters, contentLang, selectedWorldId, selectedBookId, selectedEntryId,
     search, typeFilter, statusFilter, visibilityFilter, triggerFilter, selectedEntryIds,
-    loading, saving, editing, showAdvanced, entryDirty,
+    loading, loaded, loadError, saving, editing, showAdvanced, entryDirty,
     recoveryOpen, batchMoveOpen, batchMoveTarget, previewOpen,
     ...actions,
     activeGameKey, games: computed(() => gamesStore.games),

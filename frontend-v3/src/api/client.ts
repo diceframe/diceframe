@@ -1,6 +1,18 @@
 import { i18n } from '@/lib/i18n'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { getStoredPlayerPassport } from '@/utils/localCardVault'
+import {
+  cacheTtlForPath,
+  defaultGetTimeoutMs,
+  getInFlight,
+  getResponseCache,
+  invalidateApiCache,
+  setActiveGetDelta,
+  subscribeActiveGets,
+  type ApiRequestInit,
+} from './requestCache'
+
+export { invalidateApiCache, subscribeActiveGets, type ApiRequestInit }
 
 const ACCESS_TOKEN_KEY = 'trpg_access_token'
 const CURRENT_GAME_KEY = 'trpg_current_game'
@@ -113,28 +125,10 @@ export function hasAccessToken(): boolean {
 
 let ownerCheckCache: { status: 'allowed' | 'login-required' | 'unavailable'; at: number } | null = null
 
-const GET_CACHE_RULES: Array<{ pattern: RegExp; ttlMs: number }> = [
-  { pattern: /^\/(?:modules|plugins)\/marketplace(?:\?|$)/, ttlMs: 90_000 },
-  { pattern: /^\/(?:rules|worlds|world-templates|adventures|gameplays|modules|plugins|character-cards|lorebook\/books)(?:\?|$)/, ttlMs: 30_000 },
-]
-const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>()
-const getInFlight = new Map<string, Promise<unknown>>()
-
-function cacheTtlForPath(path: string): number {
-  for (const rule of GET_CACHE_RULES) {
-    if (rule.pattern.test(path)) return rule.ttlMs
-  }
-  return 0
-}
-
-export function invalidateApiCache(prefix?: string): void {
-  if (!prefix) {
-    getResponseCache.clear()
-    return
-  }
-  for (const key of Array.from(getResponseCache.keys())) {
-    if (key.includes(prefix)) getResponseCache.delete(key)
-  }
+export function peekApiCache<T = unknown>(path: string, allowStale = true): T | undefined {
+  const hit = getResponseCache.get(buildApiUrl(path))
+  if (!hit || (!allowStale && hit.expiresAt <= Date.now())) return undefined
+  return hit.value as T
 }
 
 export function invalidateOwnerAccessCache(): void {
@@ -346,7 +340,7 @@ function handleUnauthorized(url: string, path: string, code?: string): void {
   }
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T = unknown>(path: string, init: ApiRequestInit = {}): Promise<T> {
   const peerClient = activePeerGameClient()
   if (peerClient && peerClient.handlesGamePath(path)) {
     const peerResult = await peerClient.tryApi<T>(path, init)
@@ -369,26 +363,56 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
     if (existing) return (await existing) as T
   }
 
+  const timeoutMs = init.timeoutMs ?? (method === 'GET' ? defaultGetTimeoutMs(path) : 0)
+
   const runFetch = async (): Promise<T> => {
-    const res = await fetch(url, {
-      ...init,
-      credentials: 'include',
-      headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
-    })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      const err = parseErrorData(res.status, data)
-      const seatHandled = handleRejectedSeatToken(path, res.status, err.code)
-      handleRejectedRoomToken(path, res.status, data)
-      if (res.status === 401 && !seatHandled) handleUnauthorized(url, path, err.code)
+    const controller = timeoutMs > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null
+    let timedOut = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const externalSignal = init.signal
+    const onExternalAbort = () => controller?.abort()
+    if (controller) {
+      if (externalSignal?.aborted) controller.abort()
+      else externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
+      timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, timeoutMs)
+    }
+    if (method === 'GET') setActiveGetDelta(1)
+    try {
+      const { timeoutMs: _ignoredTimeout, ...fetchInit } = init
+      void _ignoredTimeout
+      const res = await fetch(url, {
+        ...fetchInit,
+        signal: controller ? controller.signal : externalSignal,
+        credentials: 'include',
+        headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        const err = parseErrorData(res.status, data)
+        const seatHandled = handleRejectedSeatToken(path, res.status, err.code)
+        handleRejectedRoomToken(path, res.status, data)
+        if (res.status === 401 && !seatHandled) handleUnauthorized(url, path, err.code)
+        throw err
+      }
+      if (res.status === 204) return {} as T
+      const json = (await res.json()) as T
+      if (cacheKey) {
+        getResponseCache.set(cacheKey, { value: json, expiresAt: Date.now() + cacheTtl })
+      }
+      return json
+    } catch (err) {
+      if (timedOut) {
+        throw new ApiError(String(i18n.global.t('requestTimeout')), 408, 'REQUEST_TIMEOUT')
+      }
       throw err
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (controller && externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
+      if (method === 'GET') setActiveGetDelta(-1)
     }
-    if (res.status === 204) return {} as T
-    const json = (await res.json()) as T
-    if (cacheKey) {
-      getResponseCache.set(cacheKey, { value: json, expiresAt: Date.now() + cacheTtl })
-    }
-    return json
   }
 
   if (!cacheKey) return runFetch()

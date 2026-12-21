@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Compass, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import PlayAuxModals from './PlayAuxModals.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
@@ -20,7 +21,7 @@ import CombatDecisionBanner from '@/features/rulesets/dnd2024/combat/CombatDecis
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
-import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, setCurrentGameKey } from '@/api/client'
+import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, peekApiCache, setCurrentGameKey } from '@/api/client'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
 import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
@@ -54,8 +55,9 @@ const { mode, previews, toggleThemeMode } = useThemeState()
 const toast = useToastStore()
 
 const gameKey = computed(() => String(route.query.game || getCurrentGameKey() || ''))
-const game = ref<GameDetail | null>(null)
-const rulesList = ref<RuleSummary[]>([])
+const cachedGame = gameKey.value ? peekApiCache<GameDetail>(`/games/${encodeURIComponent(gameKey.value)}`) : undefined
+const game = ref<GameDetail | null>(cachedGame || null)
+const rulesList = ref<RuleSummary[]>(peekApiCache<{ rules?: RuleSummary[] }>('/rules')?.rules || [])
 const players = ref<PlayerSeat[]>([])
 const activeUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
@@ -441,14 +443,8 @@ onBeforeUnmount(() => {
     />
 
     <!-- Empty / Error Recovery State -->
-    <PlayEmptyState
-      v-if="!gameKey || (!loading && !game)"
-      :game-key="gameKey"
-      :load-error="loadError"
-      :show-eyebrow="showEyebrow"
-      @back="router.push('/overview')"
-      @retry="loadGame()"
-    />
+    <PlayEmptyState v-if="!gameKey || (!loading && !game)" :game-key="gameKey" :load-error="loadError" :show-eyebrow="showEyebrow" @back="router.push('/overview')" @retry="loadGame()" />
+    <DfLoadingState v-else-if="!game" :loading="loading" :loaded="false" :error="loadError" variant="play" @retry="loadGame()" />
 
     <!-- Main Play Workspace Body -->
     <div v-else class="relative z-10 flex-1 min-h-0 flex overflow-hidden" :class="dockSide === 'right' ? 'flex-row-reverse' : 'flex-row'">

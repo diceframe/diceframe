@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, RefreshCw } from 'lucide-vue-next'
+import { ArrowLeft } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import { gamesApi } from '@/api/endpoints'
-import { errorMessage, getCurrentGameKey } from '@/api/client'
+import { errorMessage, getCurrentGameKey, peekApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import PlayPage from '@/pages/play/PlayPage.vue'
 import ProfileBoardPanel from './ProfileBoardPanel.vue'
@@ -17,9 +18,14 @@ const route = useRoute()
 const { t } = useAppLocale()
 const key = computed(() => String(route.query.game || getCurrentGameKey() || ''))
 
-const loading = ref(false)
+const cachedDetail = key.value ? peekApiCache<Record<string, unknown>>(`/games/${encodeURIComponent(key.value)}`) : undefined
+const cachedMode = cachedDetail ? String(cachedDetail.play_mode || '').trim().toLowerCase() : ''
+const cachedIsTabletop = Boolean(cachedDetail && !cachedDetail.game_profile && TABLETOP_MODES.has(cachedMode))
+
+const loading = ref(!cachedIsTabletop && Boolean(key.value))
+const resolved = ref(!key.value || cachedIsTabletop)
 const loadErr = ref('')
-const playMode = ref('')
+const playMode = ref(cachedMode)
 const profileState = ref<ProfileView | null>(null)
 const providerView = ref<Record<string, unknown> | null>(null)
 const providerDiagnostic = ref('')
@@ -38,7 +44,17 @@ async function dispatchMode() {
   if (!target) {
     playMode.value = ''
     loading.value = false
+    resolved.value = true
     return
+  }
+  const hit = peekApiCache<Record<string, unknown>>(`/games/${encodeURIComponent(target)}`)
+  const hitMode = hit ? String(hit.play_mode || '').trim().toLowerCase() : ''
+  const hitTabletop = Boolean(hit && !hit.game_profile && TABLETOP_MODES.has(hitMode))
+  if (hitTabletop) {
+    playMode.value = hitMode
+    resolved.value = true
+  } else {
+    resolved.value = false
   }
   loading.value = true
   try {
@@ -59,8 +75,12 @@ async function dispatchMode() {
       }
     }
     lastKey = target
+    resolved.value = true
   } catch (e) {
-    if (cur === epoch) loadErr.value = errorMessage(e)
+    if (cur === epoch) {
+      loadErr.value = errorMessage(e)
+      resolved.value = false
+    }
   } finally {
     if (cur === epoch) loading.value = false
   }
@@ -72,38 +92,27 @@ watch(key, (next) => {
 </script>
 
 <template>
-  <div v-if="loading && !profileState && !providerView && !isTabletop" class="h-full grid place-items-center text-sm text-[var(--text-muted)]">
-    {{ t('loading') }}
-  </div>
-
-  <div v-else-if="loadErr" class="h-full grid place-items-center p-6">
-    <div class="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)] p-8 max-w-md w-full text-center space-y-4">
-      <p class="text-sm text-[var(--danger)]">{{ loadErr }}</p>
-      <div class="flex items-center justify-center gap-2.5">
-        <DfButton variant="primary" size="sm" @click="dispatchMode">
-          <RefreshCw class="h-3.5 w-3.5" />
-          <span>{{ t('refresh') }}</span>
+  <DfLoadingState :loading="loading" :loaded="resolved" :error="loadErr" variant="play" @retry="dispatchMode">
+    <template #error-actions>
+      <router-link to="/overview">
+        <DfButton variant="outline" size="sm">
+          <ArrowLeft class="h-3.5 w-3.5" />
+          <span>{{ t('overview') }}</span>
         </DfButton>
-        <router-link to="/overview">
-          <DfButton variant="outline" size="sm">
-            <ArrowLeft class="h-3.5 w-3.5" />
-            <span>{{ t('overview') }}</span>
-          </DfButton>
-        </router-link>
-      </div>
-    </div>
-  </div>
+      </router-link>
+    </template>
 
-  <ProfileBoardPanel v-else-if="profileState" :key="key" :game-key="key" :initial="profileState" />
+    <ProfileBoardPanel v-if="profileState" :key="key" :game-key="key" :initial="profileState" />
 
-  <GameplayProjectionPanel
-    v-else-if="providerView || (!isTabletop && key)"
-    :mode-id="playMode"
-    :game-key="key"
-    :projection="providerView"
-    :diagnostic="providerDiagnostic"
-    @refresh="dispatchMode"
-  />
+    <GameplayProjectionPanel
+      v-else-if="providerView || (!isTabletop && key)"
+      :mode-id="playMode"
+      :game-key="key"
+      :projection="providerView"
+      :diagnostic="providerDiagnostic"
+      @refresh="dispatchMode"
+    />
 
-  <PlayPage v-else />
+    <PlayPage v-else />
+  </DfLoadingState>
 </template>

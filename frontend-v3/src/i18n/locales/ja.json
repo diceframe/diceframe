@@ -6164,5 +6164,9 @@
   "partyAuthRuleGuideDesc": "このルールではルール準拠のキャラデータが必要です。空の席にはクイックプリセットを自動選択済みなのでそのまま開始できます。別のプリセットへの変更や「ルール作成」でのカスタムも自由に行えます。",
   "partySeatPresetReady": "プリセット選択済 · 自動作成",
   "partySeatAuthMissingHint": "この席にはルール準拠データが必要です。クイックプリセットを選ぶか「ルール作成」を開いてください。",
-  "partySeatApplyQuickPreset": "プリセットを適用"
+  "partySeatApplyQuickPreset": "プリセットを適用",
+  "requestTimeout": "リクエストがタイムアウトしました。サーバーの応答がないため、再試行してください。",
+  "loadingFailedTitle": "読み込みに失敗しました",
+  "loadingSlowHint": "応答に通常より時間がかかっています… 左メニューの操作はそのまま可能です。",
+  "loadingRetryNow": "再読み込み"
 }

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { configApi } from '@/api/endpoints'
-import { errorMessage } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
 import type { AiProvider, AppConfig } from '@/api/types'
 import { i18n } from '@/lib/i18n'
 
@@ -46,11 +46,16 @@ function cloneConfig(cfg: AppConfig): AppConfig {
 }
 
 export const useSettingsStore = defineStore('settings', () => {
-  const config = ref<AppConfig>({})
-  const savedConfig = ref<AppConfig>({})
+  const cachedRaw = peekApiCache<AppConfig | { config?: AppConfig }>('/config')
+  const cachedCfg = (cachedRaw && typeof cachedRaw === 'object' && 'config' in cachedRaw && cachedRaw.config
+    ? cachedRaw.config
+    : cachedRaw) as AppConfig | undefined
+  const config = ref<AppConfig>(cachedCfg ? cloneConfig(cachedCfg) : {})
+  const savedConfig = ref<AppConfig>(cachedCfg ? cloneConfig(cachedCfg) : {})
   const loading = ref(false)
-  const loaded = ref(false)
+  const loaded = ref(Boolean(cachedCfg))
   const error = ref('')
+  let inFlight: Promise<void> | null = null
 
   const hasConfiguredProvider = computed(() => {
     const providerRef = String(config.value.llm_provider_ref || '').trim()
@@ -61,22 +66,27 @@ export const useSettingsStore = defineStore('settings', () => {
   })
 
   async function load() {
+    if (inFlight) return inFlight
     loading.value = true
     error.value = ''
-    try {
-      const res = await configApi.get()
-      const cfg = (res && typeof res === 'object' && 'config' in res && (res as { config?: AppConfig }).config)
-        ? (res as { config: AppConfig }).config
-        : res
-      const next = cfg || {}
-      config.value = next
-      savedConfig.value = cloneConfig(next)
-      loaded.value = true
-    } catch (err) {
-      error.value = errorMessage(err)
-    } finally {
-      loading.value = false
-    }
+    inFlight = (async () => {
+      try {
+        const res = await configApi.get()
+        const cfg = (res && typeof res === 'object' && 'config' in res && (res as { config?: AppConfig }).config)
+          ? (res as { config: AppConfig }).config
+          : res
+        const next = cfg || {}
+        config.value = next
+        savedConfig.value = cloneConfig(next)
+        loaded.value = true
+      } catch (err) {
+        error.value = errorMessage(err)
+      } finally {
+        loading.value = false
+        inFlight = null
+      }
+    })()
+    return inFlight
   }
 
   async function savePatch(patch: Record<string, unknown>) {

@@ -4,6 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { ArrowRight, BookOpen, Compass, Copy, Download, Edit3, Globe, Hammer, Package, Play, Plus, RefreshCw, ScrollText, Search, Shield, Trash2, Upload, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -11,7 +12,7 @@ import AdventureScriptImportModal from '@/features/adventures/AdventureScriptImp
 import AdventureVisualModal from './AdventureVisualModal.vue'
 import RuleVisualModal from './RuleVisualModal.vue'
 import { catalogApi, lorebookApi } from '@/api/endpoints'
-import { errorMessage, invalidateApiCache } from '@/api/client'
+import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { downloadResponse } from '@/lib/browser'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -25,13 +26,24 @@ const { locale, t } = useAppLocale()
 const { resolveCoverUrl } = useThemeState()
 const toast = useToastStore()
 
-const worlds = ref<WorldSummary[]>([])
-const rules = ref<RuleSummary[]>([])
-const gameplays = ref<Array<Record<string, unknown>>>([])
-const adventures = ref<Array<Record<string, unknown>>>([])
-const modules = ref<Array<Record<string, unknown>>>([])
-const lorebooks = ref<LorebookCard[]>([])
-const loading = ref(false)
+const cachedW = peekApiCache<{ templates?: WorldSummary[]; worlds?: WorldSummary[] }>('/world-templates')
+const cachedR = peekApiCache<{ rules?: RuleSummary[] }>('/rules')
+const cachedG = peekApiCache<{ gameplays?: Array<Record<string, unknown>> }>('/gameplays')
+const cachedA = peekApiCache<{ adventures?: Array<Record<string, unknown>> }>('/adventures')
+const cachedM = peekApiCache<{ modules?: Array<Record<string, unknown>> }>('/modules')
+const cachedLb = peekApiCache<{ books?: LorebookCard[]; lorebooks?: LorebookCard[] }>('/lorebook/books?include_all=true')
+
+const worlds = ref<WorldSummary[]>(cachedW?.templates || cachedW?.worlds || [])
+const rules = ref<RuleSummary[]>(cachedR?.rules || [])
+const gameplays = ref<Array<Record<string, unknown>>>(cachedG?.gameplays || [])
+const adventures = ref<Array<Record<string, unknown>>>(cachedA?.adventures || [])
+const modules = ref<Array<Record<string, unknown>>>(cachedM?.modules || [])
+const lorebooks = ref<LorebookCard[]>(cachedLb?.books || cachedLb?.lorebooks || [])
+const modeHasSeed = (m: typeof props.mode) =>
+  m === 'rules' ? Boolean(cachedR) : m === 'worlds' ? Boolean(cachedW) : m === 'adventures' ? Boolean(cachedA) : Boolean(cachedW || cachedA)
+const loading = ref(!modeHasSeed(props.mode))
+const loaded = ref(modeHasSeed(props.mode))
+const loadError = ref('')
 const saving = ref(false)
 
 // Shared search/filter controls
@@ -97,6 +109,7 @@ const filteredModules = computed(() => {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const m = props.mode
     const needWorlds = m === 'library' || m === 'worlds'
@@ -113,6 +126,11 @@ async function load() {
       needMod ? catalogApi.modules() : Promise.resolve(null),
       needLb ? lorebookApi.books(undefined, true) : Promise.resolve(null),
     ])
+    const relevant = [needWorlds ? wTpl : null, needRules ? r : null, needAdv ? a : null].filter(Boolean)
+    if (relevant.length && relevant.every(x => x?.status === 'rejected') && !loaded.value) {
+      loadError.value = errorMessage((relevant[0] as PromiseRejectedResult).reason)
+      return
+    }
     if (needWorlds) {
       const mergedWorlds = new Map<string, WorldSummary>()
       if (wTpl.status === 'fulfilled' && wTpl.value) {
@@ -134,6 +152,7 @@ async function load() {
     if (a.status === 'fulfilled' && a.value) adventures.value = a.value.adventures || []
     if (mod.status === 'fulfilled' && mod.value) modules.value = mod.value.modules || []
     if (lb.status === 'fulfilled' && lb.value) lorebooks.value = lb.value.books || lb.value.lorebooks || []
+    loaded.value = true
   } finally {
     loading.value = false
   }
@@ -257,7 +276,11 @@ async function deleteRule(r: RuleSummary) {
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
-watch(() => props.mode, () => { search.value = ''; void load() })
+watch(() => props.mode, (next) => {
+  search.value = ''
+  loaded.value = modeHasSeed(next) || (next === 'rules' ? rules.value.length > 0 : next === 'worlds' ? worlds.value.length > 0 : next === 'adventures' ? adventures.value.length > 0 : worlds.value.length > 0 || adventures.value.length > 0)
+  void load()
+})
 onMounted(load)
 </script>
 
@@ -311,152 +334,154 @@ onMounted(load)
       </div>
     </div>
 
-    <!-- LIBRARY HUB -->
-    <template v-if="props.mode === 'library'">
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <RouterLink to="/worlds" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Globe class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('worldsTitle') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ worlds.length }}</p></RouterLink>
-        <RouterLink to="/adventures" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><ScrollText class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('adventuresLibrary') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ adventures.length }}</p></RouterLink>
-        <RouterLink to="/modules" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Package class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('modulesLibrary') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ modules.length }}</p></RouterLink>
-        <RouterLink to="/lorebook" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><BookOpen class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('lorebook') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ lorebooks.length }}</p></RouterLink>
-        <RouterLink to="/characters" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Users class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('characterManagement') }}</h3><p class="text-xs text-[var(--text-muted)] inline-flex items-center gap-1">{{ t('open') }} <ArrowRight class="h-3 w-3" /></p></RouterLink>
-        <RouterLink to="/creator" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Hammer class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('creatorStudio') }}</h3><p class="text-xs text-[var(--text-muted)] inline-flex items-center gap-1">{{ t('open') }} <ArrowRight class="h-3 w-3" /></p></RouterLink>
-      </div>
-
-      <section v-if="libraryTab === 'all' || libraryTab === 'adventures'" class="space-y-3">
-        <div class="flex items-center justify-between"><h2 class="df-display text-base font-bold">{{ t('adventuresLibrary') }} ({{ filteredAdventures.length }})</h2><RouterLink to="/adventures" class="text-xs text-[var(--accent-strong)] hover:underline">{{ t('open') }} →</RouterLink></div>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          <article v-for="adv in filteredAdventures.slice(0, 6)" :key="String(adv.id || adv.adventure_id)" class="df-glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3">
-            <div><strong class="block text-sm font-bold">{{ adv.title || adv.name || adv.id }}</strong><p class="text-xs text-[var(--text-muted)] line-clamp-2 mt-1">{{ adv.description || adv.summary }}</p></div>
-            <DfButton size="xs" variant="primary" @click="launchWithAdventure(adv)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
-          </article>
+    <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="load">
+      <!-- LIBRARY HUB -->
+      <template v-if="props.mode === 'library'">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <RouterLink to="/worlds" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Globe class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('worldsTitle') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ worlds.length }}</p></RouterLink>
+          <RouterLink to="/adventures" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><ScrollText class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('adventuresLibrary') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ adventures.length }}</p></RouterLink>
+          <RouterLink to="/modules" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Package class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('modulesLibrary') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ modules.length }}</p></RouterLink>
+          <RouterLink to="/lorebook" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><BookOpen class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('lorebook') }}</h3><p class="text-xs text-[var(--text-muted)]">{{ lorebooks.length }}</p></RouterLink>
+          <RouterLink to="/characters" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Users class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('characterManagement') }}</h3><p class="text-xs text-[var(--text-muted)] inline-flex items-center gap-1">{{ t('open') }} <ArrowRight class="h-3 w-3" /></p></RouterLink>
+          <RouterLink to="/creator" class="df-glass-panel rounded-2xl p-4 hover:border-[var(--accent-border)] transition-all space-y-1.5"><Hammer class="h-5 w-5 text-[var(--accent-strong)]" /><h3 class="df-display text-sm font-bold">{{ t('creatorStudio') }}</h3><p class="text-xs text-[var(--text-muted)] inline-flex items-center gap-1">{{ t('open') }} <ArrowRight class="h-3 w-3" /></p></RouterLink>
         </div>
-      </section>
 
-      <section v-if="libraryTab === 'all' || libraryTab === 'worlds'" class="space-y-3">
-        <div class="flex items-center justify-between"><h2 class="df-display text-base font-bold">{{ t('worldsTitle') }} ({{ filteredWorlds.length }})</h2><RouterLink to="/worlds" class="text-xs text-[var(--accent-strong)] hover:underline inline-flex items-center gap-1">{{ t('manageAndEdit') }} →</RouterLink></div>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          <article v-for="w in filteredWorlds.slice(0, 6)" :key="w.id || w.world_id" class="df-glass-panel rounded-2xl p-4 flex flex-col justify-between gap-2.5">
-            <div class="space-y-1">
-              <strong class="block text-sm font-bold text-[var(--text-primary)]">{{ w.name || w.world_name || w.id }}</strong>
-              <p class="text-xs text-[var(--text-muted)] line-clamp-2">{{ w.description || t('noDescription') }}</p>
+        <section v-if="libraryTab === 'all' || libraryTab === 'adventures'" class="space-y-3">
+          <div class="flex items-center justify-between"><h2 class="df-display text-base font-bold">{{ t('adventuresLibrary') }} ({{ filteredAdventures.length }})</h2><RouterLink to="/adventures" class="text-xs text-[var(--accent-strong)] hover:underline">{{ t('open') }} →</RouterLink></div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <article v-for="adv in filteredAdventures.slice(0, 6)" :key="String(adv.id || adv.adventure_id)" class="df-glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div><strong class="block text-sm font-bold">{{ adv.title || adv.name || adv.id }}</strong><p class="text-xs text-[var(--text-muted)] line-clamp-2 mt-1">{{ adv.description || adv.summary }}</p></div>
+              <DfButton size="xs" variant="primary" @click="launchWithAdventure(adv)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+            </article>
+          </div>
+        </section>
+
+        <section v-if="libraryTab === 'all' || libraryTab === 'worlds'" class="space-y-3">
+          <div class="flex items-center justify-between"><h2 class="df-display text-base font-bold">{{ t('worldsTitle') }} ({{ filteredWorlds.length }})</h2><RouterLink to="/worlds" class="text-xs text-[var(--accent-strong)] hover:underline inline-flex items-center gap-1">{{ t('manageAndEdit') }} →</RouterLink></div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <article v-for="w in filteredWorlds.slice(0, 6)" :key="w.id || w.world_id" class="df-glass-panel rounded-2xl p-4 flex flex-col justify-between gap-2.5">
+              <div class="space-y-1">
+                <strong class="block text-sm font-bold text-[var(--text-primary)]">{{ w.name || w.world_name || w.id }}</strong>
+                <p class="text-xs text-[var(--text-muted)] line-clamp-2">{{ w.description || t('noDescription') }}</p>
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+                <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-[11.5px] font-medium text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
+                <DfButton size="xs" variant="accent-soft" @click="launchWithWorld(w)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section v-if="libraryTab === 'lorebooks'" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <RouterLink v-for="b in lorebooks" :key="b.id" to="/lorebook" class="df-glass-panel rounded-2xl p-4 space-y-1 hover:border-[var(--accent-border)]">
+            <strong class="block text-sm font-bold">{{ b.name }}</strong>
+            <span class="text-xs text-[var(--text-muted)]">{{ b.id }}</span>
+          </RouterLink>
+        </section>
+
+        <section v-if="libraryTab === 'modules'" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <RouterLink v-for="mod in filteredModules" :key="String(mod.id || mod.module_id)" :to="{ name: 'module-detail', params: { moduleId: String(mod.id || mod.module_id) } }" class="df-glass-panel rounded-2xl p-4 space-y-1 hover:border-[var(--accent-border)]">
+            <strong class="block text-sm font-bold">{{ mod.name || mod.title || mod.id }}</strong>
+            <p class="text-xs text-[var(--text-muted)] line-clamp-2">{{ mod.description }}</p>
+          </RouterLink>
+        </section>
+      </template>
+
+      <!-- WORLDS GALLERY WITH FULL CRUD -->
+      <div v-else-if="props.mode === 'worlds'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <article v-for="w in filteredWorlds" :key="w.id || w.world_id" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors">
+          <div class="space-y-2">
+            <div class="flex items-center gap-2"><Compass class="h-4 w-4 text-[var(--accent-strong)] shrink-0" /><h3 class="df-display text-[17px] font-bold text-[var(--text-primary)]">{{ w.name || w.world_name || w.id }}</h3></div>
+            <p class="text-xs text-[var(--text-secondary)] line-clamp-3 leading-relaxed">{{ w.description || t('noDescription') }}</p>
+          </div>
+          <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
+            <div class="flex items-center gap-1">
+              <DfButton size="xs" variant="ghost" @click="openWorldModal(w)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+              <DfButton size="xs" variant="ghost" @click="cloneWorld(String(w.id || w.world_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
+              <DfButton size="xs" variant="ghost" @click="deleteWorld(String(w.id || w.world_id), String(w.name || w.id))"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
             </div>
-            <div class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
-              <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-[11.5px] font-medium text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
+            <div class="flex items-center gap-2">
+              <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-xs font-semibold text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
               <DfButton size="xs" variant="accent-soft" @click="launchWithWorld(w)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
             </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- ADVENTURES DIRECTORY WITH DIRECT LAUNCH + 4-TAB EDITOR -->
+      <div v-else-if="props.mode === 'adventures'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div v-if="!loading && !filteredAdventures.length" class="col-span-full df-glass-panel rounded-2xl py-16 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</div>
+        <article v-for="adv in filteredAdventures" :key="String(adv.id || adv.adventure_id)" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors">
+          <div class="space-y-2">
+            <h3 class="df-display text-base font-bold text-[var(--text-primary)]">{{ adv.title || adv.name || adv.id }}</h3>
+            <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ adv.description || adv.summary || t('noDescription') }}</p>
+          </div>
+          <div class="flex items-center justify-between gap-1.5 pt-3 border-t border-[var(--border-subtle)]">
+            <DfButton size="xs" variant="primary" @click="router.push('/create')"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
+            <div class="flex items-center gap-1">
+              <DfButton size="xs" variant="outline" @click="openAdvModal(adv)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+              <DfButton size="xs" variant="outline" :title="t('copyAdventure')" @click="copyAdv(String(adv.id || adv.adventure_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
+              <DfButton size="xs" variant="outline" @click="exportAdv(String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Download class="h-3.5 w-3.5" /></DfButton>
+              <DfButton size="xs" variant="danger" @click="deleteAdv(String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- RULES & GAMEPLAY MODES DIRECTORY -->
+      <template v-else>
+        <div v-if="rulesSubTab === 'rules'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <article v-for="r in filteredRules" :key="r.rule_id" class="df-on-media group relative rounded-2xl overflow-hidden border border-[var(--border-subtle)] hover:border-[var(--accent-border)] min-h-[188px] p-5 flex flex-col justify-between gap-3">
+            <div class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-50 transition-transform duration-500 group-hover:scale-105" :style="{ backgroundImage: `url('${resolveCoverUrl(null, r.rule_id)}')` }" />
+            <div class="pointer-events-none absolute inset-0" style="background: linear-gradient(180deg, rgba(10,14,24,0.58) 0%, rgba(10,14,24,0.95) 100%);" />
+            <div class="relative z-10 flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <Shield class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />
+                <strong class="df-display text-base font-bold text-white truncate">{{ resolveRuleTitle(r, locale) }}</strong>
+              </div>
+              <div class="flex gap-1 shrink-0">
+                <button type="button" class="h-7 w-7 rounded-lg bg-black/45 hover:bg-black/70 grid place-items-center text-white cursor-pointer" @click="openRuleModal(r)"><Edit3 class="h-3.5 w-3.5" /></button>
+                <button v-if="r.custom" type="button" class="h-7 w-7 rounded-lg bg-black/45 hover:bg-rose-900/70 grid place-items-center text-rose-300 cursor-pointer" @click="deleteRule(r)"><Trash2 class="h-3.5 w-3.5" /></button>
+              </div>
+            </div>
+            <p class="relative z-10 text-xs text-slate-300/90 leading-relaxed line-clamp-3">{{ resolveRuleDescription(r, locale) || t('noDescription') }}</p>
+            <div class="relative z-10 flex flex-wrap items-center gap-1.5 pt-1 text-[10.5px]">
+              <span v-if="r.gm_title" class="px-2 py-0.5 rounded-full bg-white/12 text-amber-200 border border-white/15">{{ r.gm_title }}</span>
+              <span v-if="r.dice || r.mechanics" class="px-2 py-0.5 rounded-full bg-white/12 text-slate-200 border border-white/15 font-mono">{{ r.dice || r.mechanics }}</span>
+              <span v-if="r.combat_model" class="px-2 py-0.5 rounded-full bg-white/10 text-slate-300 border border-white/10">{{ r.combat_model }}</span>
+              <span v-if="r.ruleset_runtime?.id" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/25 font-mono">{{ r.ruleset_runtime.id }}</span>
+            </div>
           </article>
         </div>
-      </section>
-
-      <section v-if="libraryTab === 'lorebooks'" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-        <RouterLink v-for="b in lorebooks" :key="b.id" to="/lorebook" class="df-glass-panel rounded-2xl p-4 space-y-1 hover:border-[var(--accent-border)]">
-          <strong class="block text-sm font-bold">{{ b.name }}</strong>
-          <span class="text-xs text-[var(--text-muted)]">{{ b.id }}</span>
-        </RouterLink>
-      </section>
-
-      <section v-if="libraryTab === 'modules'" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-        <RouterLink v-for="mod in filteredModules" :key="String(mod.id || mod.module_id)" :to="{ name: 'module-detail', params: { moduleId: String(mod.id || mod.module_id) } }" class="df-glass-panel rounded-2xl p-4 space-y-1 hover:border-[var(--accent-border)]">
-          <strong class="block text-sm font-bold">{{ mod.name || mod.title || mod.id }}</strong>
-          <p class="text-xs text-[var(--text-muted)] line-clamp-2">{{ mod.description }}</p>
-        </RouterLink>
-      </section>
-    </template>
-
-    <!-- WORLDS GALLERY WITH FULL CRUD -->
-    <div v-else-if="props.mode === 'worlds'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      <article v-for="w in filteredWorlds" :key="w.id || w.world_id" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors">
-        <div class="space-y-2">
-          <div class="flex items-center gap-2"><Compass class="h-4 w-4 text-[var(--accent-strong)] shrink-0" /><h3 class="df-display text-[17px] font-bold text-[var(--text-primary)]">{{ w.name || w.world_name || w.id }}</h3></div>
-          <p class="text-xs text-[var(--text-secondary)] line-clamp-3 leading-relaxed">{{ w.description || t('noDescription') }}</p>
-        </div>
-        <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
-          <div class="flex items-center gap-1">
-            <DfButton size="xs" variant="ghost" @click="openWorldModal(w)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-            <DfButton size="xs" variant="ghost" @click="cloneWorld(String(w.id || w.world_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
-            <DfButton size="xs" variant="ghost" @click="deleteWorld(String(w.id || w.world_id), String(w.name || w.id))"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
-          </div>
-          <div class="flex items-center gap-2">
-            <RouterLink :to="{ name: 'lorebook', query: { world: w.id || w.world_id } }" class="text-xs font-semibold text-[var(--accent-strong)] hover:underline">{{ t('lorebook') }} →</RouterLink>
-            <DfButton size="xs" variant="accent-soft" @click="launchWithWorld(w)"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
-          </div>
-        </div>
-      </article>
-    </div>
-
-    <!-- ADVENTURES DIRECTORY WITH DIRECT LAUNCH + 4-TAB EDITOR -->
-    <div v-else-if="props.mode === 'adventures'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      <div v-if="!loading && !filteredAdventures.length" class="col-span-full df-glass-panel rounded-2xl py-16 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</div>
-      <article v-for="adv in filteredAdventures" :key="String(adv.id || adv.adventure_id)" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors">
-        <div class="space-y-2">
-          <h3 class="df-display text-base font-bold text-[var(--text-primary)]">{{ adv.title || adv.name || adv.id }}</h3>
-          <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ adv.description || adv.summary || t('noDescription') }}</p>
-        </div>
-        <div class="flex items-center justify-between gap-1.5 pt-3 border-t border-[var(--border-subtle)]">
-          <DfButton size="xs" variant="primary" @click="router.push('/create')"><Play class="h-3 w-3" /><span>{{ t('startAdventure') }}</span></DfButton>
-          <div class="flex items-center gap-1">
-            <DfButton size="xs" variant="outline" @click="openAdvModal(adv)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-            <DfButton size="xs" variant="outline" :title="t('copyAdventure')" @click="copyAdv(String(adv.id || adv.adventure_id))"><Copy class="h-3.5 w-3.5" /></DfButton>
-            <DfButton size="xs" variant="outline" @click="exportAdv(String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Download class="h-3.5 w-3.5" /></DfButton>
-            <DfButton size="xs" variant="danger" @click="deleteAdv(String(adv.id || adv.adventure_id), String(adv.title || adv.name || adv.id))"><Trash2 class="h-3.5 w-3.5" /></DfButton>
-          </div>
-        </div>
-      </article>
-    </div>
-
-    <!-- RULES & GAMEPLAY MODES DIRECTORY -->
-    <template v-else>
-      <div v-if="rulesSubTab === 'rules'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        <article v-for="r in filteredRules" :key="r.rule_id" class="df-on-media group relative rounded-2xl overflow-hidden border border-[var(--border-subtle)] hover:border-[var(--accent-border)] min-h-[188px] p-5 flex flex-col justify-between gap-3">
-          <div class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-50 transition-transform duration-500 group-hover:scale-105" :style="{ backgroundImage: `url('${resolveCoverUrl(null, r.rule_id)}')` }" />
-          <div class="pointer-events-none absolute inset-0" style="background: linear-gradient(180deg, rgba(10,14,24,0.58) 0%, rgba(10,14,24,0.95) 100%);" />
-          <div class="relative z-10 flex items-start justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <Shield class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />
-              <strong class="df-display text-base font-bold text-white truncate">{{ resolveRuleTitle(r, locale) }}</strong>
+        <div v-else class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <p v-if="!gameplays.length" class="col-span-full df-glass-panel rounded-2xl py-14 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
+          <article v-for="(gp, i) in gameplays" :key="String(gp.mode_id || gp.id || i)" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <strong class="df-display text-base font-bold text-[var(--text-primary)]">
+                  {{ gp.name || gp.title || (gp.mode_id === 'free' ? t('gameplayModeFreeTitle') : gp.mode_id === 'adventure' ? t('gameplayModeAdventureTitle') : gp.mode_id === 'gal' ? t('gameplayModeGalTitle') : String(gp.mode_id || gp.id || '')) }}
+                </strong>
+                <span class="px-2 py-0.5 rounded-full text-[10.5px] font-medium" :class="gp.status === 'unavailable' ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--success-soft)] text-[var(--success)]'">
+                  {{ gp.source === 'builtin' ? t('gameplaySourceBuiltin') : String(gp.source || t('ready')) }}
+                </span>
+              </div>
+              <p class="text-xs text-[var(--text-secondary)] leading-relaxed">
+                {{ gp.description || (gp.mode_id === 'free' ? t('gameplayModeFreeDesc') : gp.mode_id === 'adventure' ? t('gameplayModeAdventureDesc') : gp.mode_id === 'gal' ? t('gameplayModeGalDesc') : t('noDescription')) }}
+              </p>
+              <div class="flex flex-wrap gap-1.5 text-[10.5px] font-mono text-[var(--text-muted)]">
+                <span v-if="gp.mode_id" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)]">{{ gp.mode_id }}</span>
+                <span v-if="gp.progression_mode" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)]">{{ gp.progression_mode }}</span>
+              </div>
             </div>
-            <div class="flex gap-1 shrink-0">
-              <button type="button" class="h-7 w-7 rounded-lg bg-black/45 hover:bg-black/70 grid place-items-center text-white cursor-pointer" @click="openRuleModal(r)"><Edit3 class="h-3.5 w-3.5" /></button>
-              <button v-if="r.custom" type="button" class="h-7 w-7 rounded-lg bg-black/45 hover:bg-rose-900/70 grid place-items-center text-rose-300 cursor-pointer" @click="deleteRule(r)"><Trash2 class="h-3.5 w-3.5" /></button>
+            <div class="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
+              <DfButton size="xs" variant="accent-soft" @click="router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : {} })">
+                <span>{{ t('startAdventure') }}</span>
+              </DfButton>
             </div>
-          </div>
-          <p class="relative z-10 text-xs text-slate-300/90 leading-relaxed line-clamp-3">{{ resolveRuleDescription(r, locale) || t('noDescription') }}</p>
-          <div class="relative z-10 flex flex-wrap items-center gap-1.5 pt-1 text-[10.5px]">
-            <span v-if="r.gm_title" class="px-2 py-0.5 rounded-full bg-white/12 text-amber-200 border border-white/15">{{ r.gm_title }}</span>
-            <span v-if="r.dice || r.mechanics" class="px-2 py-0.5 rounded-full bg-white/12 text-slate-200 border border-white/15 font-mono">{{ r.dice || r.mechanics }}</span>
-            <span v-if="r.combat_model" class="px-2 py-0.5 rounded-full bg-white/10 text-slate-300 border border-white/10">{{ r.combat_model }}</span>
-            <span v-if="r.ruleset_runtime?.id" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/25 font-mono">{{ r.ruleset_runtime.id }}</span>
-          </div>
-        </article>
-      </div>
-      <div v-else class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <p v-if="!gameplays.length" class="col-span-full df-glass-panel rounded-2xl py-14 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
-        <article v-for="(gp, i) in gameplays" :key="String(gp.mode_id || gp.id || i)" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
-          <div class="space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <strong class="df-display text-base font-bold text-[var(--text-primary)]">
-                {{ gp.name || gp.title || (gp.mode_id === 'free' ? t('gameplayModeFreeTitle') : gp.mode_id === 'adventure' ? t('gameplayModeAdventureTitle') : gp.mode_id === 'gal' ? t('gameplayModeGalTitle') : String(gp.mode_id || gp.id || '')) }}
-              </strong>
-              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-medium" :class="gp.status === 'unavailable' ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--success-soft)] text-[var(--success)]'">
-                {{ gp.source === 'builtin' ? t('gameplaySourceBuiltin') : String(gp.source || t('ready')) }}
-              </span>
-            </div>
-            <p class="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {{ gp.description || (gp.mode_id === 'free' ? t('gameplayModeFreeDesc') : gp.mode_id === 'adventure' ? t('gameplayModeAdventureDesc') : gp.mode_id === 'gal' ? t('gameplayModeGalDesc') : t('noDescription')) }}
-            </p>
-            <div class="flex flex-wrap gap-1.5 text-[10.5px] font-mono text-[var(--text-muted)]">
-              <span v-if="gp.mode_id" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)]">{{ gp.mode_id }}</span>
-              <span v-if="gp.progression_mode" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)]">{{ gp.progression_mode }}</span>
-            </div>
-          </div>
-          <div class="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
-            <DfButton size="xs" variant="accent-soft" @click="router.push({ name: 'create', query: gp.mode_id === 'gal' ? { rule: 'gal' } : {} })">
-              <span>{{ t('startAdventure') }}</span>
-            </DfButton>
-          </div>
-        </article>
-      </div>
-    </template>
+          </article>
+        </div>
+      </template>
+    </DfLoadingState>
 
     <!-- World Definition Modal -->
     <DfModal :open="worldModalOpen" :title="t('worldsTitle')" width="max-w-lg" @close="worldModalOpen = false">

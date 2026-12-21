@@ -1,0 +1,48 @@
+export interface ApiRequestInit extends RequestInit {
+  timeoutMs?: number
+}
+
+const GET_CACHE_RULES: Array<{ pattern: RegExp; ttlMs: number }> = [
+  { pattern: /^\/(?:modules|plugins)\/marketplace(?:\?|$)/, ttlMs: 90_000 },
+  { pattern: /^\/(?:rules|worlds|world-templates|adventures|gameplays|modules|plugins|plugins\/(?:content|themes|tools|ui-extensions)|character-cards|lorebook\/(?:books|worlds)|creator\/projects|config)(?:\?|$)/, ttlMs: 30_000 },
+  { pattern: /^\/games(?:\?|$)/, ttlMs: 15_000 },
+  { pattern: /^\/games\/[^/?]+(?:\?|$)/, ttlMs: 10_000 },
+]
+
+export const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>()
+export const getInFlight = new Map<string, Promise<unknown>>()
+const networkListeners = new Set<(count: number) => void>()
+let activeGetRequests = 0
+
+export function setActiveGetDelta(delta: number): void {
+  activeGetRequests = Math.max(0, activeGetRequests + delta)
+  for (const fn of networkListeners) fn(activeGetRequests)
+}
+
+export function subscribeActiveGets(listener: (count: number) => void): () => void {
+  networkListeners.add(listener)
+  listener(activeGetRequests)
+  return () => { networkListeners.delete(listener) }
+}
+
+export function defaultGetTimeoutMs(path: string): number {
+  if (/\/marketplace(?:\?|$)/.test(path)) return 20_000
+  return 15_000
+}
+
+export function cacheTtlForPath(path: string): number {
+  for (const rule of GET_CACHE_RULES) {
+    if (rule.pattern.test(path)) return rule.ttlMs
+  }
+  return 0
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    getResponseCache.clear()
+    return
+  }
+  for (const key of Array.from(getResponseCache.keys())) {
+    if (key.includes(prefix)) getResponseCache.delete(key)
+  }
+}

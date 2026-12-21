@@ -6164,5 +6164,9 @@
   "partyAuthRuleGuideDesc": "当前规则需要完整的角色规则数据。我们已为空白席位默认选好快速职业预设（可直接开局）；你也可以随时切换预设，或点「规则建卡」自行捏卡。通用旧角色卡需通过预设或建卡器重建后方可使用。",
   "partySeatPresetReady": "已选预设 · 开局自动建卡",
   "partySeatAuthMissingHint": "该席位尚未完成进阶规则建卡：请选择一个快速预设，或打开规则建卡器。",
-  "partySeatApplyQuickPreset": "一键套用预设"
+  "partySeatApplyQuickPreset": "一键套用预设",
+  "requestTimeout": "请求超时，后端未在预期时间内响应，请稍后重试。",
+  "loadingFailedTitle": "加载未完成",
+  "loadingSlowHint": "响应比平时慢，正在等待服务返回…（你可以继续切换左侧菜单，或点右侧重试）",
+  "loadingRetryNow": "重新加载"
 }

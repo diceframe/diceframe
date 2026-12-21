@@ -6164,5 +6164,9 @@
   "partyAuthRuleGuideDesc": "This rule needs complete rule-backed character data. Blank seats are pre-selected with a quick preset so you can launch right away—or switch presets / open Rule Builder anytime. Legacy cards must be rebuilt via a preset or the builder.",
   "partySeatPresetReady": "Preset Ready · Auto-Built",
   "partySeatAuthMissingHint": "This seat needs rule data before launching: pick a quick preset or open the Rule Builder.",
-  "partySeatApplyQuickPreset": "Use Quick Preset"
+  "partySeatApplyQuickPreset": "Use Quick Preset",
+  "requestTimeout": "Request timed out. The server did not respond in time—please try again.",
+  "loadingFailedTitle": "Failed to load",
+  "loadingSlowHint": "Taking longer than usual to reach the server… You can keep navigating or retry now.",
+  "loadingRetryNow": "Retry"
 }
