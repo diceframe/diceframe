@@ -7,6 +7,7 @@ import GameLorebookSelectionModal from './GameLorebookSelectionModal.vue'
 import ManualRollsPanel from './ManualRollsPanel.vue'
 import PlayCharacterModal from './PlayCharacterModal.vue'
 import PlayPreferencesModal from './PlayPreferencesModal.vue'
+import PlaySceneImageModal from './PlaySceneImageModal.vue'
 import RoomPasswordDialog from './RoomPasswordDialog.vue'
 import StoryPortraitsModal from './StoryPortraitsModal.vue'
 
@@ -19,6 +20,7 @@ const props = defineProps<{
   activeUserId: string
   isGm: boolean
   roomPasswordMode: 'verify' | 'manage'
+  sceneBackdropUrl?: string
 }>()
 
 const emit = defineEmits<{
@@ -33,6 +35,7 @@ const lorebookSelectOpen = defineModel<boolean>('lorebookSelectOpen', { required
 const storyboardOpen = defineModel<boolean>('storyboardOpen', { required: true })
 const manualRollsOpen = defineModel<boolean>('manualRollsOpen', { required: true })
 const storyPortraitsOpen = defineModel<boolean>('storyPortraitsOpen', { required: true })
+const sceneImageOpen = defineModel<boolean>('sceneImageOpen', { required: true })
 const editingPlayer = defineModel<PlayerSeat | null>('editingPlayer', { required: true })
 const dossierPlayer = defineModel<PlayerSeat | null>('dossierPlayer', { required: true })
 const liveDossierPlayer = computed(() => {
@@ -86,6 +89,14 @@ const liveDossierPlayer = computed(() => {
     :game-key="gameKey"
     :rule-id="String(game?.rule_id || '')"
     @refresh="emit('refresh')"
+  />
+
+  <PlaySceneImageModal
+    :open="sceneImageOpen"
+    :game="game"
+    :preview-url="sceneBackdropUrl"
+    @close="sceneImageOpen = false"
+    @saved="emit('refresh')"
   />
 
   <PlayCharacterModal
