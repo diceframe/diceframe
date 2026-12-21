@@ -1,4 +1,5 @@
 import { api, apiBlob } from '../client'
+import type { KpAdoptRulingResponse, KpNegotiateResponse, KpQuestionResponse } from '../kpNegotiation'
 import type { CharacterCard, GameDetail, GameSummary, LogEntry, MemoryEntry, PlayerSeat, PrivateMessage, SceneImageRef } from '../types'
 
 export interface PlayViewerQuery {
@@ -68,18 +69,22 @@ export const gamesApi = {
   exportSave: (gameKey: string) => apiBlob(`/games/${encodeURIComponent(gameKey)}/export`),
   submitAction: (gameKey: string, payload: Record<string, unknown>, viewer?: PlayViewerQuery) =>
     api<Record<string, unknown>>(withViewerQuery(`/games/${encodeURIComponent(gameKey)}/action`, viewer), { method: 'POST', body: JSON.stringify(payload) }),
-  askGm: (gameKey: string, question: string, userId?: string) =>
-    api<{ answer?: string; reply?: string; text?: string; negotiation?: Record<string, unknown>; can_negotiate?: boolean }>(`/games/${encodeURIComponent(gameKey)}/kp-question`, {
+  askGm: (gameKey: string, question: string, options?: { userId?: string; visibility?: 'private' | 'party' }) =>
+    api<KpQuestionResponse>(`/games/${encodeURIComponent(gameKey)}/kp-question`, {
       method: 'POST',
-      body: JSON.stringify({ question, ...(userId ? { user_id: userId } : {}) }),
+      body: JSON.stringify({
+        question,
+        ...(options?.userId ? { user_id: options.userId } : {}),
+        ...(options?.visibility ? { visibility: options.visibility } : {}),
+      }),
     }),
   negotiateGm: (gameKey: string, payload: Record<string, unknown>) =>
-    api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/kp-negotiate`, {
+    api<KpNegotiateResponse>(`/games/${encodeURIComponent(gameKey)}/kp-negotiate`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
   adoptNegotiation: (gameKey: string, payload: Record<string, unknown>) =>
-    api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/kp-negotiate/adopt`, {
+    api<KpAdoptRulingResponse>(`/games/${encodeURIComponent(gameKey)}/kp-negotiate/adopt`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useUpdateStore } from '../useUpdateStore'
+import { displayedAppUpdateState, useUpdateStore } from '../useUpdateStore'
 
 const mocks = vi.hoisted(() => ({
   uiBundleCheck: vi.fn(),
@@ -85,5 +85,33 @@ describe('useUpdateStore silent UI hot-update', () => {
     expect(store.uiHasLocalConflict).toBe(true)
     expect(store.shouldShowPrompt).toBe(true)
     expect(store.uiAppliedNeedsReload).toBe(false)
+  })
+})
+
+describe('displayedAppUpdateState', () => {
+  it('hides a stale done/staged status after upgrading to that version', () => {
+    expect(displayedAppUpdateState(
+      { state: 'done', version: '4.5.0-beta.1' },
+      { currentVersion: '4.5.0-beta.1', latestVersion: '4.5.0-beta.1', hasUpdate: false },
+    )).toBe('idle')
+    expect(displayedAppUpdateState(
+      { state: 'staged', version: '4.5.0-beta.1' },
+      { currentVersion: '4.5.0-beta.1', latestVersion: '4.5.0-beta.1', hasUpdate: true },
+    )).toBe('idle')
+  })
+
+  it('keeps staged while the offered update matches and hides stale versions', () => {
+    expect(displayedAppUpdateState(
+      { state: 'staged', version: '4.5.0' },
+      { currentVersion: '4.1.0', latestVersion: 'v4.5.0', hasUpdate: true },
+    )).toBe('staged')
+    expect(displayedAppUpdateState(
+      { state: 'done', version: '4.4.0' },
+      { currentVersion: '4.1.0', latestVersion: '4.5.0', hasUpdate: true },
+    )).toBe('idle')
+    expect(displayedAppUpdateState(
+      { state: 'downloading', version: '4.5.0' },
+      { currentVersion: '4.1.0', latestVersion: '4.5.0', hasUpdate: true },
+    )).toBe('downloading')
   })
 })

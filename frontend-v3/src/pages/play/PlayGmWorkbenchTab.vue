@@ -4,11 +4,13 @@ import {
   KeyRound, Layers, RotateCcw, ScrollText, Settings2, Share2, Sparkles,
   UserCircle2, Users, Wrench,
 } from 'lucide-vue-next'
+import PlayGmCommandForm from './PlayGmCommandForm.vue'
 import type { GameDetail } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 
 defineProps<{
   game: GameDetail
+  gameKey: string
   busy?: boolean
 }>()
 
@@ -29,6 +31,7 @@ const emit = defineEmits<{
   'open-memory': []
   'open-lorebook': []
   'open-characters': []
+  'gm-command-ran': []
 }>()
 
 const { t } = useAppLocale()
@@ -100,6 +103,13 @@ const { t } = useAppLocale()
           <span class="text-[10.5px] truncate max-w-full">{{ t('rollbackRound') }}</span>
         </button>
       </div>
+    </section>
+
+    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3 space-y-2">
+      <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        {{ t('gmGroupHostCommand') }}
+      </div>
+      <PlayGmCommandForm :game-key="gameKey" :disabled="busy" @ran="emit('gm-command-ran')" />
     </section>
 
     <!-- Group 2: Checks & Narrative Visuals -->

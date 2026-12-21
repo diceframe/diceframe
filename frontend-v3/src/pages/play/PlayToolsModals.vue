@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfDiceTray from '@/components/common/DfDiceTray.vue'
 import InviteShareModal from '@/components/common/InviteShareModal.vue'
+import PlayKpDialog from './PlayKpDialog.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { sampleGestureEntropy } from '@/lib/gestureEntropy'
@@ -53,7 +54,7 @@ const latestRoll = ref<RollResultEntry | null>(null)
 const rollHistory = ref<RollResultEntry[]>([])
 const pendingRolls = ref<Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; status?: string }>>([])
 
-watch(() => props.gameKey, () => { latestRoll.value = null; rollHistory.value = []; pendingRolls.value = []; askGmAnswer.value = ''; recapText.value = '' })
+watch(() => props.gameKey, () => { latestRoll.value = null; rollHistory.value = []; pendingRolls.value = []; recapText.value = '' })
 
 const DIE_FACES = [4, 6, 8, 10, 12, 20, 100] as const
 
@@ -172,47 +173,6 @@ async function cancelPending(id: string) {
     await loadPendingRolls()
   } catch (err) {
     toast.error(errorMessage(err))
-  }
-}
-
-// 2. Ask GM + Negotiation / Appeal Flow
-const askGmQuestion = ref('')
-const askGmAnswer = ref('')
-const askGmBusy = ref(false)
-const negotiateProposal = ref('')
-const negotiateReply = ref('')
-const negotiateBusy = ref(false)
-
-async function doAskGm() {
-  if (!props.gameKey || !askGmQuestion.value.trim()) return
-  askGmBusy.value = true
-  negotiateReply.value = ''
-  try {
-    const res = await gamesApi.askGm(props.gameKey, askGmQuestion.value.trim(), props.activeUserId)
-    askGmAnswer.value = res.answer || res.reply || res.text || ''
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    askGmBusy.value = false
-  }
-}
-
-async function doNegotiateGm() {
-  if (!props.gameKey || !negotiateProposal.value.trim()) return
-  negotiateBusy.value = true
-  try {
-    const res = await gamesApi.negotiateGm(props.gameKey, {
-      message: negotiateProposal.value.trim(),
-      topic: askGmQuestion.value.trim(),
-      history: [],
-    })
-    negotiateReply.value = String(res.answer || res.reply || res.decision || res.text || t('settingsSaved'))
-    negotiateProposal.value = ''
-    emit('refresh')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    negotiateBusy.value = false
   }
 }
 
@@ -443,33 +403,14 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
     </template>
   </DfModal>
 
-  <!-- Ask GM Modal -->
-  <DfModal :open="askGmOpen" :title="t('askGmWithTitle', { title: gmTitle })" width="max-w-xl" @close="emit('update:askGmOpen', false)">
-    <div class="space-y-3">
-      <textarea
-        v-model="askGmQuestion"
-        rows="3"
-        :placeholder="t('askGmPlaceholder')"
-        class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[13.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-      />
-      <div v-if="askGmAnswer" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-4 df-prose text-[13.5px]" v-html="renderMarkdown(askGmAnswer)" />
-      <!-- Negotiation / Appeal Bar -->
-      <div v-if="askGmAnswer" class="pt-2 border-t border-[var(--border-subtle)] space-y-2">
-        <label class="text-xs font-semibold text-[var(--accent-strong)]">{{ t('kpNegotiateAction') }}</label>
-        <div class="flex gap-2">
-          <DfInput v-model="negotiateProposal" :placeholder="t('kpNegotiatePlaceholder')" @keydown.enter.prevent="doNegotiateGm" />
-          <DfButton size="md" variant="outline" :loading="negotiateBusy" :disabled="!negotiateProposal.trim()" @click="doNegotiateGm">{{ t('send') }}</DfButton>
-        </div>
-        <div v-if="negotiateReply" class="rounded-xl border border-[var(--accent-border)]/60 bg-[var(--accent-soft)]/35 p-3 text-xs text-[var(--text-primary)]">
-          {{ negotiateReply }}
-        </div>
-      </div>
-    </div>
-    <template #footer>
-      <DfButton variant="ghost" @click="emit('update:askGmOpen', false)">{{ t('close') }}</DfButton>
-      <DfButton variant="primary" :loading="askGmBusy" @click="doAskGm">{{ t('send') }}</DfButton>
-    </template>
-  </DfModal>
+  <PlayKpDialog
+    :open="askGmOpen"
+    :game-key="gameKey"
+    :gm-title="gmTitle"
+    :active-user-id="activeUserId"
+    @update:open="emit('update:askGmOpen', $event)"
+    @shared="emit('refresh')"
+  />
 
   <!-- Director Steer Modal (GM Only) -->
   <DfModal :open="directorOpen && isGm" :title="t('directorSteer')" width="max-w-lg" @close="emit('update:directorOpen', false)">
