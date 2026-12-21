@@ -139,3 +139,9 @@ def test_package_scene_image_writes_portable_asset_reference(tmp_path):
     assert packaged and packaged["kind"] == "asset"
     assert packaged["path"].startswith("assets/scenes/")
     assert packaged["path"] in files
+
+
+def test_builtin_scene_images_resolve_from_shared_assets():
+    for image_id in scene_images.BUILTIN_SCENE_IMAGE_PATHS:
+        path = scene_images.builtin_scene_image_file(image_id)
+        assert path is not None and path.is_file(), image_id
