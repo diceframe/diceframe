@@ -481,6 +481,10 @@ class CombatViewMixin(CombatFormViewMixin):
     def _player_view(
         self, uid: str, character: dict[str, Any], now_minutes: int = 0,
     ) -> dict[str, Any]:
+        # Lazy import: the field package imports the combat engine at module
+        # load, so a top-level import here would close that cycle.
+        from src.rulesets.dnd2024.field.long_effects_view import project_long_effects
+
         class_magic = character.get("spellcasting", {}).get("class")
         class_magic = class_magic if isinstance(class_magic, dict) else {}
         conditions = character.get("conditions")
@@ -545,17 +549,9 @@ class CombatViewMixin(CombatFormViewMixin):
             # 飞行不住静态派生里：long_effects 取最高（按世界时钟到期），条件授予并入。
             "fly_speed": max(fly_speed_from(character, now_minutes), condition_granted_speed(self.catalog.conditions, conditions, derived_speed, "fly")),
             # 过期项不投出去：同一份视图里 fly_speed 已按到期判定归零，
-            # long_effects 若原样搬出去，两个字段会互相矛盾。
-            "long_effects": {
-                effect_id: deepcopy(effect)
-                for effect_id, effect in (character.get("long_effects") or {}).items()
-                if not (
-                    isinstance(effect, dict)
-                    and isinstance(effect.get("expires_at"), int)
-                    and not isinstance(effect.get("expires_at"), bool)
-                    and now_minutes >= effect["expires_at"]
-                )
-            },
+            # long_effects 若原样搬出去，两个字段会互相矛盾。演员视图是
+            # 内部/GM 视图，GM-only 条目不在这里裁剪。
+            "long_effects": project_long_effects(character, now_minutes, True),
             "armor_training": deepcopy(
                 character.get("derived", {}).get("armor_training") or {}
             ),

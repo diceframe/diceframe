@@ -166,6 +166,15 @@ def public_combat_state(
     return projected
 
 
+def _gm_only_event(event: dict[str, Any]) -> bool:
+    """Whether an event (or its payload) is marked as GM-only."""
+
+    if str(event.get("visibility") or "") == "gm":
+        return True
+    effect = event.get("effect")
+    return isinstance(effect, dict) and str(effect.get("visibility") or "") == "gm"
+
+
 def public_event_batch(
     batch: Any, *, viewer_id: str = "", viewer_is_gm: bool = False,
 ) -> Any:
@@ -186,6 +195,8 @@ def public_event_batch(
                 if pending is None:
                     continue
                 public_events.append({"type": event["type"], **pending})
+                continue
+            if not viewer_is_gm and _gm_only_event(event):
                 continue
             if "enemies" in event:
                 event["enemies"] = _public_enemies(event["enemies"])
