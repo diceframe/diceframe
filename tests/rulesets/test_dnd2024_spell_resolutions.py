@@ -45,13 +45,15 @@ LEGACY_SPLIT = {
     Resolution.AUTOMATIC: {
         "automatic_damage", "healing", "temp_hp", "buff", "debuff",
         "triggered_damage", "reaction_defense", "dispel", "revive",
-        "stabilize", "teleport",
+        "stabilize", "teleport", "summon",
     },
     Resolution.ZONE: {"area", "obscuring_zone"},
 }
 
 #: `validation_spells` 里那段内联集合，与 `view.BENEFICIAL_MODES` 是同一份。
-LEGACY_BENEFICIAL = {"healing", "buff", "stabilize", "temp_hp", "teleport", "revive"}
+LEGACY_BENEFICIAL = {
+    "healing", "buff", "stabilize", "temp_hp", "teleport", "revive", "summon",
+}
 
 
 def _modes_at(resolution: Resolution) -> set[str]:
