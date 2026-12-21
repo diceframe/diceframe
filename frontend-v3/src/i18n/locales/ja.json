@@ -2220,7 +2220,7 @@
   "firstRunGenerateRandom": "ランダム生成",
   "firstRunNewPasswordLabel": "アクセスパスワードを作成",
   "firstRunNewPasswordPlaceholder": "6文字以上（任意入力またはランダム生成）",
-  "firstRunSetupDesc": "ローカル初回起動を検出しました。コンソールログを探さずに、ここでアクセスパスワードを直接設定できます。",
+  "firstRunSetupDesc": "DiceFrame の初回起動です。このホスト用のアクセスパスワードを設定して始めましょう。",
   "firstRunSetupTitle": "DiceFrame へようこそ・初期設定",
   "firstRunSubmitAction": "パスワードを設定して開始",
   "firstRunSwitchToLogin": "すでにパスワードをお持ちですか？通常ログインへ",

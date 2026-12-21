@@ -2220,7 +2220,7 @@
   "firstRunGenerateRandom": "Сгенерировать",
   "firstRunNewPasswordLabel": "Задайте пароль доступа",
   "firstRunNewPasswordPlaceholder": "Не менее 6 символов (свой или случайный)",
-  "firstRunSetupDesc": "Обнаружен первый локальный запуск — задайте свой пароль доступа прямо здесь, не ища случайный токен в консоли.",
+  "firstRunSetupDesc": "Добро пожаловать в DiceFrame. Задайте пароль доступа для этого узла, чтобы начать.",
   "firstRunSetupTitle": "Добро пожаловать в DiceFrame · Первый запуск",
   "firstRunSubmitAction": "Сохранить пароль и войти",
   "firstRunSwitchToLogin": "Уже есть пароль? Обычный вход",

@@ -49,6 +49,7 @@ from src.webui.bootstrap import (
     WebUIBootstrap,
 )
 from src.webui.access_control import WebAccessControl
+from src.webui.startup_presentation import format_ready_banner, maybe_open_webui_browser
 from src.web_transport.lifecycle import run_with_graceful_shutdown
 from src.web_transport.listeners import (
     build_listener_plan,
@@ -347,6 +348,11 @@ async def _serve(loop: asyncio.AbstractEventLoop) -> bool:
         if not started:
             raise OSError(failures[0] if failures else "没有可用的监听地址")
         await _align_internal_api(started)
+        ready_urls = _started_webui_urls(started)
+        auto_opened = maybe_open_webui_browser(ready_urls)
+        banner = format_ready_banner(ready_urls, auto_opened=auto_opened)
+        if banner:
+            print(banner, flush=True)
         stop_event = asyncio.Event()
         try:
             loop.add_signal_handler(signal.SIGINT, stop_event.set)
@@ -359,6 +365,17 @@ async def _serve(loop: asyncio.AbstractEventLoop) -> bool:
     finally:
         await runner.cleanup()
     return _restart_requested()
+
+
+def _started_webui_urls(started: list) -> list[str]:
+    urls: list[str] = []
+    seen: set[str] = set()
+    for item in started or LISTENER_PLAN:
+        url = str(item.url()).strip()
+        if url and url not in seen:
+            seen.add(url)
+            urls.append(url)
+    return urls
 
 
 def _restart_requested() -> bool:

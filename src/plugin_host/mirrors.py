@@ -538,6 +538,38 @@ def parse_github_repository(repository_url: str) -> tuple[str, str]:
     return owner, repo
 
 
+# RFC 2544 benchmark block commonly used by desktop TUN Fake-IP proxies
+# (Clash / Mihomo / Sing-box / Surge). Never allowed for raw IP URLs, HTTP,
+# or local hostnames — only for HTTPS public hostnames verified via TLS.
+_TUN_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
+_LOCAL_DOMAIN_SUFFIXES = (
+    ".local",
+    ".localhost",
+    ".localdomain",
+    ".internal",
+    ".lan",
+    ".home.arpa",
+)
+
+
+def _is_ip_literal(hostname: str) -> bool:
+    try:
+        ipaddress.ip_address(hostname.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def _is_allowed_tun_fake_ip(scheme: str, hostname: str, ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if scheme.lower() != "https":
+        return False
+    if _is_ip_literal(hostname) or "." not in hostname:
+        return False
+    if any(hostname.endswith(suffix) for suffix in _LOCAL_DOMAIN_SUFFIXES):
+        return False
+    return isinstance(ip, ipaddress.IPv4Address) and ip in _TUN_FAKE_IP_NET
+
+
 def validate_public_http_url(url: str, *, resolve: bool = True) -> str:
     normalized = str(url or "").strip()
     if not normalized:
@@ -562,6 +594,8 @@ def validate_public_http_url(url: str, *, resolve: bool = True) -> str:
         for item in addresses:
             ip = ipaddress.ip_address(item[4][0])
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+                if _is_allowed_tun_fake_ip(parsed.scheme, hostname, ip):
+                    continue
                 raise ValueError(t("plugin_host.mirrors.url_non_public", ip=ip))
     return normalized
 
