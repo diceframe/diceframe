@@ -265,7 +265,7 @@ export function buildFullDossierModel(
   }).filter(s => Boolean(s.name))
 
   // Merge standard dossier resources with server-projected class_resources (deduped by key/label)
-  const baseResources = buildDossierResources(player, game)
+  const baseResources = buildDossierResources(player, game, t)
   const seenRes = new Set(baseResources.map(r => r.key.toLowerCase()))
   const classResPalette = ['var(--accent)', 'var(--info)', 'var(--success)', 'var(--warning)']
   const extraClassRes: DossierResource[] = asArr<JsonObj>(sheet.class_resources)

@@ -443,6 +443,15 @@ export async function resetAllBackgroundImages() {
   await Promise.all(BACKGROUND_OPTIONS.map(o => resetBackgroundImage(o.id)))
 }
 
+const RULE_SCENE_SLOTS: Record<string, BackgroundSlot> = {
+  dnd5e: 'scene-dnd5e', dnd2024_srd: 'scene-dnd5e', freeform_fantasy: 'scene-freeform-fantasy',
+  freeform_coc: 'scene-freeform-coc', freeform_cyberpunk: 'scene-freeform-cyberpunk',
+  freeform_wuxia: 'scene-freeform-wuxia', tavern_free: 'scene-tavern-free',
+}
+export function ruleScenePreviewUrl(ruleId?: string | null): string {
+  return previews[RULE_SCENE_SLOTS[String(ruleId || '').trim().toLowerCase()] || 'scene-freeform-fantasy']
+}
+
 export function resolveCoverUrl(imageId?: string | null, ruleId?: string | null): string {
   const id = String(imageId || '').trim()
   if (id.startsWith('http://') || id.startsWith('https://') || id.startsWith('/')) return id
@@ -484,5 +493,6 @@ export function useThemeState() {
     resetBackgroundImage,
     resetAllBackgroundImages,
     resolveCoverUrl,
+    ruleScenePreviewUrl,
   }
 }

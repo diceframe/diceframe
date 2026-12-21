@@ -67,6 +67,50 @@ function readNum(v: unknown): number | null {
   return null
 }
 
+const RESOURCE_LABEL_I18N: Record<string, string> = {
+  sanity: 'attrSan',
+  san: 'attrSan',
+  luck: 'attrLuck',
+}
+
+export function localizeResourceLabel(
+  key: string,
+  fallbackLabel: string,
+  t?: (key: string) => string,
+): string {
+  const i18nKey = RESOURCE_LABEL_I18N[String(key || '').trim().toLowerCase()]
+  if (t && i18nKey) {
+    const translated = t(i18nKey)
+    if (translated && translated !== i18nKey) return translated
+  }
+  return fallbackLabel
+}
+
+export function resolveCurrencyLabel(
+  currency: Record<string, unknown> | null | undefined,
+  game: GameDetail,
+  t: (key: string) => string,
+): string {
+  const rawGame = game as Record<string, unknown>
+  const ruleMeta = (rawGame.rule_meta && typeof rawGame.rule_meta === 'object' ? rawGame.rule_meta : null) as Record<string, unknown> | null
+  const uiSchema = (ruleMeta?.ui_schema && typeof ruleMeta.ui_schema === 'object' ? ruleMeta.ui_schema : null) as Record<string, unknown> | null
+  const currencySystem = (ruleMeta?.currency_system && typeof ruleMeta.currency_system === 'object' ? ruleMeta.currency_system : null) as Record<string, unknown> | null
+  const candidates = [
+    currency?.label,
+    currency?.name,
+    currency?.unit,
+    ruleMeta?.currency_name,
+    ruleMeta?.currency,
+    uiSchema?.currency_label,
+    rawGame.currency_name,
+    currencySystem?.name,
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim()
+  }
+  return t('currencyGold')
+}
+
 export function buildDossierFacts(
   player: PlayerSeat,
   game: GameDetail,
@@ -106,9 +150,7 @@ export function buildDossierFacts(
   const currObj = (sheet.currency && typeof sheet.currency === 'object' ? sheet.currency : null) as Record<string, unknown> | null
   const currencyAmount = readNum(currObj?.amount ?? sheet.gold)
   if (currencyAmount !== null) {
-    const ruleMeta = (game as Record<string, unknown>).rule_meta as Record<string, unknown> | undefined
-    const currencyLabel = String(currObj?.unit || currObj?.name || ruleMeta?.currency_name || t('currencyGold'))
-    facts.push({ key: 'currency', label: currencyLabel, icon: 'coins', value: currencyAmount, gold: true })
+    facts.push({ key: 'currency', label: resolveCurrencyLabel(currObj, game, t), icon: 'coins', value: currencyAmount, gold: true })
   }
 
   // Fill any additional server-projected summary_stats (e.g., CoC damage bonus / build) if not already covered.
@@ -120,14 +162,14 @@ export function buildDossierFacts(
     const sk = String(stat.key || '').toLowerCase()
     if (!sk || seen.has(sk) || attrKeys.has(stat.key) || sk === 'hp' || sk === 'armor_class') continue
     const icon = sk.includes('move') || sk.includes('speed') ? 'move' : sk.includes('ac') || sk.includes('def') ? 'shield' : 'zap'
-    facts.push({ key: sk, label: stat.label, icon, value: stat.value })
+    facts.push({ key: sk, label: localizeResourceLabel(String(stat.key || sk), stat.label, t), icon, value: stat.value })
     seen.add(sk)
   }
 
   return facts.slice(0, 4)
 }
 
-export function buildDossierResources(player: PlayerSeat, game: GameDetail): DossierResource[] {
+export function buildDossierResources(player: PlayerSeat, game: GameDetail, t?: (key: string) => string): DossierResource[] {
   const sheet = (player.character_sheet || {}) as CharacterSheet
   const hasPrimaryHp = Boolean(sheet.max_hp && Number(sheet.max_hp) > 0)
   const chips = game.table_surface?.actor_summaries?.[player.user_id]?.resource_chips || []
@@ -142,7 +184,7 @@ export function buildDossierResources(player: PlayerSeat, game: GameDetail): Dos
       if (hasPrimaryHp && k.toLowerCase() === 'hp') continue
       const cur = Number(v.current ?? 0)
       const max = Number(v.max ?? cur)
-      rawEntries.push({ key: k, label: chipLabelMap.get(k.toLowerCase()) || k, current: cur, max })
+      rawEntries.push({ key: k, label: localizeResourceLabel(k, chipLabelMap.get(k.toLowerCase()) || k, t), current: cur, max })
       seen.add(k.toLowerCase())
     }
   }
@@ -150,7 +192,7 @@ export function buildDossierResources(player: PlayerSeat, game: GameDetail): Dos
   for (const chip of chips) {
     const lk = chip.key.toLowerCase()
     if (seen.has(lk) || (hasPrimaryHp && lk === 'hp')) continue
-    rawEntries.push({ key: chip.key, label: chip.label, current: Number(chip.current ?? 0), max: Number(chip.max ?? 0) })
+    rawEntries.push({ key: chip.key, label: localizeResourceLabel(chip.key, chip.label, t), current: Number(chip.current ?? 0), max: Number(chip.max ?? 0) })
     seen.add(lk)
   }
 
