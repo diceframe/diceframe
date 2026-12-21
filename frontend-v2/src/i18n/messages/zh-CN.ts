@@ -3753,4 +3753,8 @@ export const zhCN = {
   dndCastOrigin: '施法源点',
   dndCastOriginSelf: '你',
   dndCastOriginBlocked: '{name}：{reason}',
+  combatTranscriptLine: '{speaker}：{text}',
+  defenseResisted: '效果不佳（抗性）',
+  defenseImmune: '完全无效（免疫）',
+  defenseVulnerable: '效果拔群（易伤）',
 } as const

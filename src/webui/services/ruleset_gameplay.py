@@ -20,6 +20,7 @@ from src.engine import module_hooks, progression
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import (
     adventure_runtime_state,
+    combat_transcript,
     economy_state,
     ruleset_runtime,
     session_stats,
@@ -36,7 +37,7 @@ from src.engine.action_gate import (
     check_not_judging, check_seat_exists, evaluate,
 )
 from src.rulesets.automation import advance_automatic_intents
-from src.rulesets.combat_narration import project_applied_batch
+from src.rulesets.combat_narration import narrate_combat_batches, project_applied_batch
 from src.rulesets.contracts import (
     AdventureBindingMigrationRuntime,
     AuthoritativeIntentHooks,
@@ -175,6 +176,17 @@ def current_hosted_seat(dependencies: RulesetGameplayDependencies, instance: Any
     return actor.removeprefix("player:") if actor.startswith("player:") else None
 
 
+async def _narrate_combat_beats(
+    dependencies: RulesetGameplayDependencies, runtime: Any, instance: Any, batches: list[dict[str, Any]],
+) -> None:
+    await narrate_combat_batches(
+        runtime, instance, batches,
+        resolve_llm_client=dependencies.resolve_llm_client,
+        save_instance=dependencies.save_instance,
+        is_combat_active=lambda target: _active_combat(target) is not None,
+    )
+
+
 def _project_public_batch(
     runtime: Any, instance: Any, batch: dict[str, Any], applied: dict[str, Any],
 ) -> None:
@@ -290,6 +302,8 @@ async def _response(
     *, requester_is_gm: bool = False, result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     view = await _await_runtime_call(runtime, "gameplay_view", instance, requester_id, requester_is_gm)
+    if isinstance(view, dict):
+        view["combat_transcript"] = combat_transcript.visible(instance)
     actions = await _await_runtime_call(runtime, "available_intents", instance, requester_id)
     payload: dict[str, Any] = {
         "ok": True,
@@ -1280,6 +1294,7 @@ async def submit_intent(
                 requester_is_gm,
                 combat_was_active=bool(planned.get("combat_was_active", False)),
             )
+            await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
         return await _response_for_live_instance(
             dependencies, rule, runtime, instance, effective_requester,
             requester_is_gm=requester_is_gm, result=result,
@@ -1312,6 +1327,7 @@ async def submit_intent(
             dependencies, instance, outcome.intent, result, requester_is_gm,
             combat_was_active=outcome.combat_was_active,
         )
+        await _narrate_combat_beats(dependencies, runtime, instance, list(outcome.memory_batches or []))
     return await _response_for_live_instance(
         dependencies, rule, runtime, instance, effective_requester,
         requester_is_gm=requester_is_gm, result=result,
@@ -1402,6 +1418,7 @@ async def resume_authoritative_combat(
         )
         if planned.get("ok") and planned.get("resumed"):
             await _project_batch_memory(dependencies, runtime, instance, planned["batches"])
+            await _narrate_combat_beats(dependencies, runtime, instance, planned.get("batches") or [])
             return {"ok": True, "handled": True, "resumed": True,
                     "automatic_event_batches": planned["result"]["automatic_event_batches"],
                     "automatic_results": planned["result"]["automatic_results"]}
@@ -1438,6 +1455,7 @@ async def resume_authoritative_combat(
     await _project_batch_memory(
         dependencies, runtime, projection_target, automatic_batches,
     )
+    await _narrate_combat_beats(dependencies, runtime, instance, automatic_batches)
     # Seat-control callers are not necessarily the GM: project as that seat.
     return {
         "ok": True,

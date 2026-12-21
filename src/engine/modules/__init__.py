@@ -8,6 +8,7 @@ from src.engine.modules import (  # noqa: F401
     ai_seats,
     content_binding,
     combat_extension_state,
+    combat_transcript,
     economy_state,
     game_config,
     narration_preferences,

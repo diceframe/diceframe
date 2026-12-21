@@ -3755,4 +3755,8 @@ export const en = {
   dndCastOrigin: 'Cast origin',
   dndCastOriginSelf: 'You',
   dndCastOriginBlocked: '{name}: {reason}',
+  combatTranscriptLine: '{speaker}: {text}',
+  defenseResisted: 'Resisted',
+  defenseImmune: 'Immune',
+  defenseVulnerable: 'Vulnerable',
 } as const
