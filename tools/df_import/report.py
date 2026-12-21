@@ -107,8 +107,12 @@ def spoiler_tokens(plan: dict[str, Any]) -> list[str]:
 def allowed_report_titles(plan: dict[str, Any]) -> list[str]:
     """Titles the report is explicitly allowed to carry."""
 
-    module = plan.get("module") if isinstance(plan.get("module"), dict) else {}
-    template = ((plan.get("world") or {}).get("template") or {}) if isinstance(plan.get("world"), dict) else {}
+    raw_module = plan.get("module")
+    module: dict[str, Any] = raw_module if isinstance(raw_module, dict) else {}
+    raw_world = plan.get("world")
+    world: dict[str, Any] = raw_world if isinstance(raw_world, dict) else {}
+    raw_template = world.get("template")
+    template: dict[str, Any] = raw_template if isinstance(raw_template, dict) else {}
     titles = [
         str(module.get("name") or ""),
         str(template.get("world_name") or ""),

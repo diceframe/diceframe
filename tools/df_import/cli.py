@@ -11,10 +11,12 @@ Commands::
 
     df-import extract <src.pdf> --out <run_dir>
     df-import plan-check <plan.json> [--out <normalized.json>]
+    df-import revise <run_dir> [--plan <plan.json>] [--out <revised.json>] [--version <x.y.z>]
     df-import build <plan.json> --out <plugin_dir>
     df-import doctor <run_dir> [--build-dir <dir>] [--out <report.json>]
     df-import smoke <run_dir> [--build-dir <dir>] [--out <smoke.json>]
-    df-import package <module_dir> --out <dist_dir>
+    df-import catalog-lookup --kind monster --name <text> [--limit N]
+    df-import package <module_dir> --out <dist_dir> [--overwrite]
     df-import report <run_dir> [--doctor <doctor_report.json>] [--package <zip>]
 """
 
@@ -35,6 +37,7 @@ from scripts.package_plugin import make_zip  # noqa: E402
 from scripts.validate_content_module import validate_module, validate_package_archive  # noqa: E402
 
 from tools.df_import.build import build  # noqa: E402
+from tools.df_import.catalog_lookup import lookup as catalog_lookup  # noqa: E402
 from tools.df_import.doctor import doctor  # noqa: E402
 from tools.df_import.extract import extract  # noqa: E402
 from tools.df_import.plan import (  # noqa: E402
@@ -53,6 +56,7 @@ from tools.df_import.report import (  # noqa: E402
     scan_report_payload,
     write_json,
 )
+from tools.df_import.revision import collect_existing_ids, revise_plan  # noqa: E402
 from tools.df_import.smoke import run_smoke  # noqa: E402
 
 
@@ -101,6 +105,49 @@ def cmd_plan_check(args: argparse.Namespace) -> int:
         summary["normalized_plan"] = str(Path(args.out))
     _print(summary)
     return 0 if not blockers else 1
+
+
+def cmd_revise(args: argparse.Namespace) -> int:
+    run_path = Path(args.run_dir)
+    plan_path = Path(args.plan) if args.plan else run_path / "plan.json"
+    plan = require_valid_plan(load_plan(plan_path))
+    existing_plugins, existing_worlds = collect_existing_ids(run_path)
+    previous_plugin_id = str(plan["module"]["plugin_id"])
+    previous_world_id = str((plan.get("world") or {}).get("world_id") or "")
+    previous_version = str(plan["module"]["version"])
+    revised = revise_plan(
+        plan,
+        existing_plugin_ids=existing_plugins,
+        existing_world_ids=existing_worlds,
+        version=args.version or "",
+    )
+    payload: dict[str, Any] = {
+        "ok": True,
+        "previous_plugin_id": previous_plugin_id,
+        "plugin_id": revised["module"]["plugin_id"],
+        "previous_adventure_id": str(plan["module"].get("adventure_id") or ""),
+        "adventure_id": revised["module"]["adventure_id"],
+        "previous_world_id": previous_world_id,
+        "world_id": str((revised.get("world") or {}).get("world_id") or ""),
+        "previous_version": previous_version,
+        "version": revised["module"]["version"],
+        "plan_digest": plan_digest(revised),
+    }
+    if args.out:
+        write_json(args.out, revised)
+        payload["out"] = str(Path(args.out))
+    else:
+        payload["plan"] = revised
+    _print(payload)
+    return 0
+
+
+def cmd_catalog_lookup(args: argparse.Namespace) -> int:
+    result = catalog_lookup(
+        args.kind, args.name, catalog_path=args.catalog or None, limit=args.limit,
+    )
+    _print(result)
+    return 0 if result.get("ok") else 1
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -186,8 +233,19 @@ def cmd_package(args: argparse.Namespace) -> int:
     out_dir = Path(args.out) if args.out else module_dir.parent / "dist"
     out_dir.mkdir(parents=True, exist_ok=True)
     zip_path = out_dir / f"{plugin_id}-{version}.dfplugin"
+    if zip_path.exists() and not args.overwrite:
+        _print({
+            "ok": False,
+            "error": "package_exists",
+            "package": str(zip_path),
+            "message": (
+                "refusing to overwrite an existing package; derive a new revision "
+                "with `df-import revise` or pass --overwrite explicitly"
+            ),
+        })
+        return 1
     try:
-        make_zip(module_dir, zip_path, overwrite=True)
+        make_zip(module_dir, zip_path, overwrite=bool(args.overwrite))
     except (SystemExit, OSError) as exc:
         _print({"ok": False, "error": "package_failed", "message": str(exc)})
         return 1
@@ -299,6 +357,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_plan.add_argument("--out", default="")
     p_plan.set_defaults(handler=cmd_plan_check)
 
+    p_revise = sub.add_parser(
+        "revise",
+        help="derive a fresh re-import revision (new plugin/world id + version) plan",
+    )
+    p_revise.add_argument("run_dir")
+    p_revise.add_argument("--plan", default="")
+    p_revise.add_argument("--out", default="")
+    p_revise.add_argument("--version", default="")
+    p_revise.set_defaults(handler=cmd_revise)
+
     p_build = sub.add_parser("build", help="build the plugin directory from a plan.json")
     p_build.add_argument("plan")
     p_build.add_argument("--out", required=True)
@@ -317,9 +385,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_smoke.add_argument("--out", default="")
     p_smoke.set_defaults(handler=cmd_smoke)
 
+    p_lookup = sub.add_parser(
+        "catalog-lookup",
+        help="read-only lookup of SRD catalog entries (reference values for Plan authoring)",
+    )
+    p_lookup.add_argument("--kind", default="monster")
+    p_lookup.add_argument("--name", required=True)
+    p_lookup.add_argument("--limit", type=int, default=5)
+    p_lookup.add_argument("--catalog", default="")
+    p_lookup.set_defaults(handler=cmd_catalog_lookup)
+
     p_package = sub.add_parser("package", help="validate a module directory and pack it as .dfplugin")
     p_package.add_argument("module_dir")
     p_package.add_argument("--out", required=True)
+    p_package.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="explicitly replace an existing local .dfplugin (default: refuse)",
+    )
     p_package.set_defaults(handler=cmd_package)
 
     p_report = sub.add_parser("report", help="write report.json (zero spoiler) + private/import_record.json")

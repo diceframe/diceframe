@@ -180,6 +180,7 @@ def test_doctor_reports_plan_blockers_first(tmp_path) -> None:
     assert report["ok"] is False
     assert "open_question_blocking" in _codes(report)
     assert report["checks"]["plan"] is False
+    assert report["checks"]["open_questions"] is False
 
 
 @pytest.mark.parametrize(

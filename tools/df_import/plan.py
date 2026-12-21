@@ -208,7 +208,8 @@ def normalize_plan(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fill_derived_ids(plan: dict[str, Any]) -> None:
-    module = plan.get("module") if isinstance(plan.get("module"), dict) else {}
+    raw_module = plan.get("module")
+    module: dict[str, Any] = raw_module if isinstance(raw_module, dict) else {}
     plugin_id = str(module.get("plugin_id") or "")
     if plugin_id and not module.get("adventure_id"):
         module["adventure_id"] = f"plugin:{plugin_id}"
@@ -217,12 +218,13 @@ def _fill_derived_ids(plan: dict[str, Any]) -> None:
         world["world_id"] = plugin_id.replace("-", "_")
     if isinstance(world, dict) and isinstance(world.get("book"), dict):
         book = world["book"]
-        if not book.get("id"):
+        if isinstance(book, dict) and not book.get("id"):
             book["id"] = "module-notes"
 
 
 def _fill_refs(plan: dict[str, Any]) -> None:
-    catalogs = plan.get("catalogs") if isinstance(plan.get("catalogs"), dict) else {}
+    raw_catalogs = plan.get("catalogs")
+    catalogs: dict[str, Any] = raw_catalogs if isinstance(raw_catalogs, dict) else {}
     for encounter in catalogs.get("encounters") or []:
         if not isinstance(encounter, dict):
             continue
@@ -500,12 +502,12 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                     "node visibility must be public or gm",
                     expected="public|gm", actual=repr(visibility),
                 ))
-            chapter_id = node.get("chapter_id")
-            if chapter_id is not None:
-                if not isinstance(chapter_id, str) or chapter_id not in chapter_ids:
+            node_chapter_id = node.get("chapter_id")
+            if node_chapter_id is not None:
+                if not isinstance(node_chapter_id, str) or node_chapter_id not in chapter_ids:
                     issues.append(issue(
                         "plan_reference_unresolved", "blocker", f"{path}.chapter_id",
-                        "node references an undeclared chapter", actual=repr(chapter_id),
+                        "node references an undeclared chapter", actual=repr(node_chapter_id),
                         fix="declare the chapter in adventure.chapters or drop chapter_id",
                     ))
             _text(node.get("name"), f"{path}.name", issues, required=True)

@@ -1022,7 +1022,8 @@ def _check_degradations(
         for entry in book.get("entries") or []
         if isinstance(entry, dict)
     }
-    catalogs = plan.get("catalogs") if isinstance(plan.get("catalogs"), dict) else {}
+    raw_catalogs = plan.get("catalogs")
+    catalogs: dict[str, Any] = raw_catalogs if isinstance(raw_catalogs, dict) else {}
     ok = True
     for index, item in enumerate(plan.get("degradations") or []):
         if not isinstance(item, dict):
@@ -1112,7 +1113,8 @@ def _check_degradations(
 
 def _check_provenance(plan: dict[str, Any], issues: list[dict[str, str]]) -> bool:
     missing = 0
-    adventure = plan.get("adventure") if isinstance(plan.get("adventure"), dict) else {}
+    raw_adventure = plan.get("adventure")
+    adventure: dict[str, Any] = raw_adventure if isinstance(raw_adventure, dict) else {}
     for index, node in enumerate(adventure.get("nodes") or []):
         if isinstance(node, dict) and not node.get("source_pages"):
             missing += 1
@@ -1124,7 +1126,8 @@ def _check_provenance(plan: dict[str, Any], issues: list[dict[str, str]]) -> boo
                 "node has no source_pages provenance",
                 fix="record the source page numbers the node was built from",
             )
-    catalogs = plan.get("catalogs") if isinstance(plan.get("catalogs"), dict) else {}
+    raw_catalogs = plan.get("catalogs")
+    catalogs: dict[str, Any] = raw_catalogs if isinstance(raw_catalogs, dict) else {}
     for field in ("monsters", "encounters", "npcs"):
         for index, record in enumerate(catalogs.get(field) or []):
             if isinstance(record, dict) and not record.get("source_pages"):
@@ -1137,8 +1140,10 @@ def _check_provenance(plan: dict[str, Any], issues: list[dict[str, str]]) -> boo
                     "catalog record has no source_pages provenance",
                     fix="record the source page numbers for this stat block",
                 )
-    world = plan.get("world") if isinstance(plan.get("world"), dict) else {}
-    book = world.get("book") if isinstance(world.get("book"), dict) else {}
+    raw_world = plan.get("world")
+    world: dict[str, Any] = raw_world if isinstance(raw_world, dict) else {}
+    raw_book = world.get("book")
+    book: dict[str, Any] = raw_book if isinstance(raw_book, dict) else {}
     for index, entry in enumerate(book.get("entries") or []):
         if isinstance(entry, dict) and not entry.get("source_pages"):
             missing += 1
@@ -1163,9 +1168,12 @@ def _check_catalogs(
     plugin_manifest: dict[str, Any],
     issues: list[dict[str, str]],
 ) -> tuple[dict[str, bool], DndContentCatalog | None]:
-    plugin_id = str((plan.get("module") or {}).get("plugin_id") or "")
+    raw_module = plan.get("module")
+    module: dict[str, Any] = raw_module if isinstance(raw_module, dict) else {}
+    plugin_id = str(module.get("plugin_id") or "")
     checks: dict[str, bool] = {}
-    catalogs = plan.get("catalogs") if isinstance(plan.get("catalogs"), dict) else {}
+    raw_catalogs = plan.get("catalogs")
+    catalogs: dict[str, Any] = raw_catalogs if isinstance(raw_catalogs, dict) else {}
     expected_any = any(catalogs.get(field) for field in ("monsters", "encounters", "npcs"))
     catalog: DndContentCatalog | None = None
     contract_ok = True
@@ -1343,12 +1351,11 @@ def _check_world(
     chapter_dir: str,
     issues: list[dict[str, str]],
 ) -> tuple[bool, bool, bool]:
-    world = plan.get("world") if isinstance(plan.get("world"), dict) else {}
+    raw_world = plan.get("world")
+    world: dict[str, Any] = raw_world if isinstance(raw_world, dict) else {}
     world_id = str(world.get("world_id") or "")
-    contributes = (
-        plugin_manifest.get("contributes")
-        if isinstance(plugin_manifest.get("contributes"), dict) else {}
-    )
+    raw_contributes = plugin_manifest.get("contributes")
+    contributes: dict[str, Any] = raw_contributes if isinstance(raw_contributes, dict) else {}
     template_ok = True
     world_ok = True
     lore_ok = True
@@ -1377,7 +1384,7 @@ def _check_world(
                 "blocker",
                 "plugin.json.contributes.world_templates",
                 "plugin manifest does not declare world_templates",
-                expected=["content/worlds/*.json"],
+                expected="content/worlds/*.json",
                 actual=str(world_patterns),
                 fix="rebuild with df-import build",
             )
@@ -1468,7 +1475,8 @@ def _check_world(
                 fix="rebuild with df-import build",
             )
 
-    book = world.get("book") if isinstance(world.get("book"), dict) else {}
+    raw_book = world.get("book")
+    book: dict[str, Any] = raw_book if isinstance(raw_book, dict) else {}
     entries = book.get("entries") or []
     if entries:
         book_id = str(book.get("id") or "")
@@ -1480,7 +1488,7 @@ def _check_world(
                 "blocker",
                 "plugin.json.contributes.lorebooks",
                 "plugin manifest does not declare lorebooks",
-                expected=["content/lorebooks/*.json"],
+                expected="content/lorebooks/*.json",
                 actual=str(lore_patterns),
                 fix="rebuild with df-import build",
             )
@@ -1539,7 +1547,8 @@ def _check_smoke_issues(
     smoke_result: dict[str, Any],
     issues: list[dict[str, str]],
 ) -> tuple[bool, bool]:
-    assembly = smoke_result.get("assembly") if isinstance(smoke_result.get("assembly"), dict) else {}
+    raw_assembly = smoke_result.get("assembly")
+    assembly: dict[str, Any] = raw_assembly if isinstance(raw_assembly, dict) else {}
     assembly_ok = bool(assembly.get("ok"))
     steps = [item for item in assembly.get("steps") or [] if isinstance(item, dict)]
     if not steps and smoke_result.get("errors"):
@@ -1723,6 +1732,10 @@ def doctor(
     plan_issues = check_plan(plan_raw)
     plan_blockers = blocker_issues(plan_issues)
     checks["plan"] = not plan_blockers
+    blocking_questions = [
+        item for item in plan_issues if item.get("code") == "open_question_blocking"
+    ]
+    checks["open_questions"] = not blocking_questions
     if plan_blockers:
         issues.extend(plan_issues)
         return _finalize(
@@ -1836,9 +1849,9 @@ def doctor(
                 if isinstance(gate, dict) and str(gate.get("type") or "").startswith("rules."):
                     need_dnd = True
     runtime_ok = True
-    required_runtime = (
-        adventure_manifest.get("required_runtime")
-        if isinstance(adventure_manifest.get("required_runtime"), dict) else {}
+    raw_required_runtime = adventure_manifest.get("required_runtime")
+    required_runtime: dict[str, Any] = (
+        raw_required_runtime if isinstance(raw_required_runtime, dict) else {}
     )
     if need_dnd and str(required_runtime.get("id") or "") != "core:dnd2024":
         runtime_ok = False
@@ -1951,7 +1964,6 @@ def doctor(
 
     checks["degradations"] = _check_degradations(plan, graph, issues)
     checks["provenance"] = _check_provenance(plan, issues)
-    checks["open_questions"] = True
 
     # --- report spoiler scan (only when a report already exists)
     spoiler_ok = True
