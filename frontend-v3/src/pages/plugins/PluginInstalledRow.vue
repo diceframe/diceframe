@@ -1,0 +1,61 @@
+<script setup lang="ts">
+import { BookOpen, CloudDownload, Puzzle, RefreshCw, Settings2, Shield, Trash2 } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import DfProgressBar from '@/components/ui/DfProgressBar.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
+import { useAppLocale } from '@/lib/i18n'
+import type { PluginInfo } from '@/api/types'
+
+defineProps<{
+  plugin: PluginInfo
+  busy: boolean
+  taskRunning: boolean
+  typeLabel: string
+}>()
+
+const emit = defineEmits<{
+  clearCache: []
+  docs: []
+  config: []
+  restart: []
+  update: []
+  uninstall: []
+  toggle: [running: boolean]
+}>()
+
+const { t } = useAppLocale()
+</script>
+
+<template>
+  <article class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
+    <div class="flex items-start gap-3 min-w-0">
+      <span class="h-9 w-9 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] grid place-items-center text-[var(--accent-strong)] shrink-0"><Puzzle class="h-4 w-4" /></span>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <strong class="text-[14px] font-semibold text-[var(--text-primary)]">{{ plugin.name }}</strong>
+          <span v-if="plugin.version" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">v{{ plugin.version }}</span>
+          <span v-if="plugin.plugin_type" class="text-[11px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]">{{ typeLabel }}</span>
+        </div>
+        <p class="text-xs text-[var(--text-muted)] mt-0.5">{{ plugin.description || plugin.id }}</p>
+        <div v-if="plugin.permissions?.length" class="flex flex-wrap gap-1 mt-1.5">
+          <span v-for="perm in plugin.permissions" :key="perm" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[10px] font-mono text-[var(--text-muted)]">
+            <Shield class="h-2.5 w-2.5" />{{ perm }}
+          </span>
+        </div>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <DfButton v-if="plugin.id.includes('napcat')" size="xs" variant="outline" :loading="busy" @click="emit('clearCache')">{{ t('pluginClearCardCache') }}</DfButton>
+      <DfButton size="xs" variant="outline" @click="emit('docs')"><BookOpen class="h-3.5 w-3.5" /><span>{{ t('pluginDocs') }}</span></DfButton>
+      <DfButton size="xs" variant="outline" @click="emit('config')"><Settings2 class="h-3.5 w-3.5" /><span>{{ t('pluginConfig') }}</span></DfButton>
+      <DfButton v-if="plugin.has_entrypoint && plugin.running" size="xs" variant="outline" :loading="busy" @click="emit('restart')"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t('pluginRestart') }}</span></DfButton>
+      <DfButton size="xs" variant="outline" :loading="busy || taskRunning" @click="emit('update')"><CloudDownload class="h-3.5 w-3.5" /></DfButton>
+      <DfSwitch v-if="plugin.has_entrypoint" :model-value="Boolean(plugin.running)" :disabled="busy" @update:model-value="emit('toggle', $event)" />
+      <DfButton size="xs" variant="danger" :loading="busy" @click="emit('uninstall')"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+    </div>
+    <div v-if="taskRunning" class="w-full space-y-1">
+      <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t('updateInProgress') }}</span>
+      <DfProgressBar :label="t('updateInProgress')" />
+    </div>
+  </article>
+</template>

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { AlertTriangle, CloudDownload, ExternalLink, Heart, Puzzle, Star } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 
@@ -118,7 +119,7 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
           v-if="!item.installed || item.has_update"
           size="sm"
           variant="primary"
-          :disabled="item.installable === false || item.security?.install_allowed === false"
+          :disabled="busy === item.id || item.installable === false || item.security?.install_allowed === false"
           :loading="busy === item.id"
           @click="emit('install', item)"
         >
@@ -126,6 +127,11 @@ const distribution = computed(() => props.item?.rating_summary?.distribution || 
           <span>{{ item.installed ? t('update') : t('install') }}</span>
         </DfButton>
         <DfButton v-else size="sm" variant="outline" disabled>{{ t('installed') }}</DfButton>
+      </div>
+
+      <div v-if="busy === item.id" class="space-y-1">
+        <span class="text-[11px] font-medium text-[var(--accent-strong)]">{{ t(item.installed ? 'updateInProgress' : 'installInProgress') }}</span>
+        <DfProgressBar :label="t(item.installed ? 'updateInProgress' : 'installInProgress')" />
       </div>
 
       <!-- Security Block Notice -->

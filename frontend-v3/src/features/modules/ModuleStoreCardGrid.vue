@@ -2,6 +2,7 @@
 import { RouterLink } from 'vue-router'
 import { ArrowRight, CloudDownload, Heart, Package, ScrollText, ShieldCheck, Star } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { ModuleMarketItem } from './api'
 
@@ -9,7 +10,7 @@ const props = defineProps<{
   items: ModuleMarketItem[]
   coverUrls?: Record<string, string>
   loading: boolean
-  busyId: string
+  busyIds: string[]
 }>()
 
 const emit = defineEmits<{
@@ -18,6 +19,10 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+function isBusy(id: string): boolean {
+  return props.busyIds.includes(id)
+}
 
 function shortRuleset(target: string): string {
   const s = String(target || '').trim()
@@ -141,14 +146,20 @@ function coverOf(item: ModuleMarketItem): string {
           <DfButton
             size="xs"
             :variant="item.installed && !item.update_available ? 'outline' : 'primary'"
-            :loading="busyId === item.id"
-            :disabled="item.installed && !item.update_available"
+            :loading="isBusy(item.id)"
+            :disabled="isBusy(item.id) || (item.installed && !item.update_available)"
             @click="emit('install', item)"
           >
             <CloudDownload class="h-3 w-3" />
             <span>{{ item.installed ? (item.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
           </DfButton>
         </div>
+      </div>
+      <div v-if="isBusy(item.id)" class="relative z-10 mt-2.5 space-y-1" @click.stop>
+        <span class="text-[10.5px] font-medium text-[var(--accent-strong)]">
+          {{ t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress') }}
+        </span>
+        <DfProgressBar :label="t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress')" />
       </div>
     </article>
   </div>
