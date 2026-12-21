@@ -192,6 +192,7 @@ onMounted(() => {
             <component :is="item.icon" class="h-3.5 w-3.5 shrink-0" />
             <span>{{ item.label }}</span>
             <span v-if="activeSection === item.id && hasUnsavedChanges" class="h-1.5 w-1.5 rounded-full bg-[var(--accent)] shrink-0" />
+            <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
           </button>
         </div>
       </div>
@@ -228,7 +229,7 @@ onMounted(() => {
                 class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0"
                 :title="t('modelRoutingUnsaved')"
               />
-              <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0" />
+              <span v-else-if="item.id === 'about' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
             </button>
           </div>
         </nav>

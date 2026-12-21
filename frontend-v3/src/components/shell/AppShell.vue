@@ -256,7 +256,11 @@ onBeforeUnmount(() => {
           >
             <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" />
             <span v-if="!collapsed" class="truncate">{{ item.label }}</span>
-            <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--accent)] shrink-0" />
+            <span
+              v-if="item.name === 'settings' && updateStore.hasAnyUpdate"
+              class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0"
+              :class="collapsed ? 'absolute top-2 right-2.5' : 'ml-auto'"
+            />
           </RouterLink>
         </div>
       </nav>
@@ -363,6 +367,10 @@ onBeforeUnmount(() => {
               >
                 <component :is="item.icon" class="h-4 w-4 shrink-0" />
                 <span>{{ item.label }}</span>
+                <span
+                  v-if="item.name === 'settings' && updateStore.hasAnyUpdate"
+                  class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0"
+                />
               </RouterLink>
             </div>
           </nav>
@@ -379,10 +387,14 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
-            class="md:hidden h-9 w-9 shrink-0 rounded-xl grid place-items-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            class="relative md:hidden h-9 w-9 shrink-0 rounded-xl grid place-items-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             @click="mobileOpen = true"
           >
             <Menu class="h-5 w-5" />
+            <span
+              v-if="updateStore.hasAnyUpdate || hasUnreadAnnouncement"
+              class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]"
+            />
           </button>
           <button
             type="button"
