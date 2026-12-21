@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "eyes_of_charming"
+  },
+  "fields": {
+    "name": "魅惑之眼",
+    "description": "魅惑之眼：需同调，拥有 3 点充能（每黎明恢复全部已消耗充能）；佩戴时可以施放魅惑类人（豁免 DC 13），施放 1、2、3 环分别消耗 1、2、3 点充能。"
+  }
+}

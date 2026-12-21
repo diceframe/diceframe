@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_binding",
+  "source_ref": "dmg-2024:treasure:wand-of-binding",
+  "srd_scope": "srd-5.2.1:p250:magic-item:240",
+  "automation_level": "deterministic",
+  "item_type": "wand",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "charges": {
+    "max": 7
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+1"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "hold_monster",
+        "charge_cost": 5
+      },
+      {
+        "spell": "hold_person",
+        "charge_cost": 2
+      }
+    ],
+    "cast_fixed": {
+      "save_dc": 17
+    }
+  },
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "spellcaster"
+      }
+    ]
+  }
+}

@@ -262,7 +262,9 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # + I0-B 的 97 件 guided SRD 魔法物品（C 类 102 个拟定 id 中除已落的
         # 4 个与暂缓的 dwarven_thrower 之外的全部；含 10 色龙鳞甲、3 种易伤
         # 护甲、战法师魔杖 +2/+3）
-        "item": 280,
+        # + I0-C 的 3 件 deterministic 物品（爆破头环 +5 命中、魅惑之眼 DC 13
+        # 三档升环、束缚魔杖 DC 17 两法术；首批使用 activation.cast_fixed）
+        "item": 283,
         "tool": 32,
         "quick_character_preset": 6,
     }

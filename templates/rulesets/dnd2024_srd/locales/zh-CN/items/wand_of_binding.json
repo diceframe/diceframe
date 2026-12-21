@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_binding"
+  },
+  "fields": {
+    "name": "束缚魔杖",
+    "description": "束缚魔杖：需由施法者同调，拥有 7 点充能（每黎明恢复 1d6+1）；持握时消耗 2 点充能施放定身类人，或消耗 5 点充能施放定身怪物（豁免 DC 17）。充能耗尽时掷 1d20，掷出 1 则魔杖化为灰烬并被摧毁。"
+  }
+}
