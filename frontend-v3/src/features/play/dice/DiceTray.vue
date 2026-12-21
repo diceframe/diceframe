@@ -92,7 +92,7 @@ function triggerRevealEffects() {
 
   const targetFaces = faces.value.slice(0, 12)
   const isPct = percentile.value
-  const duration = 520
+  const duration = 360
   let startTime = 0
   let lastTick = 0
 
@@ -106,7 +106,7 @@ function triggerRevealEffects() {
     if (!lastTick || now - lastTick >= 46) {
       lastTick = now
       scrambleLabels.value = targetFaces.map((face, idx) => {
-        const settleAt = 250 + idx * 24
+        const settleAt = 210 + idx * 32
         if (elapsed >= settleAt) return face.label
         return randomFaceLabel(face.sides, isPct && idx > 0, isPct && idx === 0)
       })
@@ -185,7 +185,7 @@ onBeforeUnmount(stopScramble)
           { 'df-tray-die-taken': face.taken, 'df-tray-die-cube': face.sides === 6, 'df-tray-die-d4': face.sides === 4 },
           `df-tray-die--${dieTone(face, index)}`,
         ]"
-        :style="{ '--die-delay': `${index * 95}ms` }"
+        :style="{ '--die-delay': `${index * 85}ms` }"
         role="group"
         :aria-label="dieLabel(face, index)"
         :data-die-value="face.value"

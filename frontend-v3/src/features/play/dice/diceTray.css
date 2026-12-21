@@ -305,21 +305,21 @@
 }
 
 .df-dice-tray-reveal .df-tray-die-body {
-  animation: df-die-toss-3d 0.88s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both;
+  animation: df-die-toss-3d 0.72s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both;
 }
 
 .df-dice-tray-reveal .df-tray-die--fumble .df-tray-die-body {
   animation:
-    df-die-toss-3d 0.88s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both,
-    df-fumble-shake 0.36s ease-in-out calc(var(--die-delay, 0ms) + 840ms) 1;
+    df-die-toss-3d 0.72s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both,
+    df-fumble-shake 0.36s ease-in-out calc(var(--die-delay, 0ms) + 680ms) 1;
 }
 
 .df-dice-tray-reveal .df-tray-die-shadow {
-  animation: df-shadow-toss 0.88s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both;
+  animation: df-shadow-toss 0.72s cubic-bezier(0.22, 0.9, 0.32, 1) var(--die-delay, 0ms) both;
 }
 
 .df-dice-tray-reveal .df-tray-die-impact {
-  animation: df-impact-ring 0.56s ease-out calc(var(--die-delay, 0ms) + 600ms) both;
+  animation: df-impact-ring 0.56s ease-out calc(var(--die-delay, 0ms) + 480ms) both;
 }
 
 @keyframes df-sealed-tumble {

@@ -83,7 +83,7 @@ function startRevealTimer() {
   revealTimer = window.setTimeout(() => {
     revealed.value = true
     revealTimer = undefined
-  }, reduced ? 0 : 1250)
+  }, reduced ? 0 : 1050)
 }
 
 watch(revealed, (value, previous) => {

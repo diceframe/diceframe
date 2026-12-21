@@ -176,7 +176,7 @@ export interface CharacterSheet {
   san?: number
   max_san?: number
   gold?: number
-  currency?: { amount?: number }
+  currency?: { amount?: number; label?: string; name?: string; unit?: string; base_unit?: string }
   resources?: Record<string, { current?: number; max?: number; min?: number }>
   attributes?: Record<string, number>
   skills?: Array<string | CharacterSkill>

@@ -86,6 +86,31 @@ export function localizeResourceLabel(
   return fallbackLabel
 }
 
+export function resolveCurrencyLabel(
+  currency: Record<string, unknown> | null | undefined,
+  game: GameDetail,
+  t: (key: string) => string,
+): string {
+  const rawGame = game as Record<string, unknown>
+  const ruleMeta = (rawGame.rule_meta && typeof rawGame.rule_meta === 'object' ? rawGame.rule_meta : null) as Record<string, unknown> | null
+  const uiSchema = (ruleMeta?.ui_schema && typeof ruleMeta.ui_schema === 'object' ? ruleMeta.ui_schema : null) as Record<string, unknown> | null
+  const currencySystem = (ruleMeta?.currency_system && typeof ruleMeta.currency_system === 'object' ? ruleMeta.currency_system : null) as Record<string, unknown> | null
+  const candidates = [
+    currency?.label,
+    currency?.name,
+    currency?.unit,
+    ruleMeta?.currency_name,
+    ruleMeta?.currency,
+    uiSchema?.currency_label,
+    rawGame.currency_name,
+    currencySystem?.name,
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim()
+  }
+  return t('currencyGold')
+}
+
 export function buildDossierFacts(
   player: PlayerSeat,
   game: GameDetail,
@@ -125,9 +150,7 @@ export function buildDossierFacts(
   const currObj = (sheet.currency && typeof sheet.currency === 'object' ? sheet.currency : null) as Record<string, unknown> | null
   const currencyAmount = readNum(currObj?.amount ?? sheet.gold)
   if (currencyAmount !== null) {
-    const ruleMeta = (game as Record<string, unknown>).rule_meta as Record<string, unknown> | undefined
-    const currencyLabel = String(currObj?.unit || currObj?.name || ruleMeta?.currency_name || t('currencyGold'))
-    facts.push({ key: 'currency', label: currencyLabel, icon: 'coins', value: currencyAmount, gold: true })
+    facts.push({ key: 'currency', label: resolveCurrencyLabel(currObj, game, t), icon: 'coins', value: currencyAmount, gold: true })
   }
 
   // Fill any additional server-projected summary_stats (e.g., CoC damage bonus / build) if not already covered.
