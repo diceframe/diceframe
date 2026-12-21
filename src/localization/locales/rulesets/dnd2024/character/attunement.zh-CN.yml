@@ -1,0 +1,9 @@
+zh-CN:
+  requires_prefix: "需由%{terms}同调"
+  class_term: "%{name}"
+  species_term: "%{name}"
+  spellcaster_term: "施法者"
+  attuned_to_term: "已同调%{name}的生物"
+  list_separator: "、"
+  list_pair: "%{first}或%{second}"
+  list_tail: "%{head}或%{last}"

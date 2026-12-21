@@ -7,7 +7,7 @@ export interface CharacterIdentity { [key: string]: string | number | undefined 
 /** `effect` is player-authored skill description: display / AI context only, never mechanics. */
 export interface CharacterSkill { name: string; value?: number; effect?: string; id?: string }
 
-export interface CharacterItem { name?: string; type?: string; damage?: number; damage_dice?: string; slot?: string; quality?: string; qty?: number; effect?: string; category?: string; note?: string; rarity?: string; requires_attunement?: boolean; [key: string]: unknown }
+export interface CharacterItem { name?: string; type?: string; damage?: number; damage_dice?: string; slot?: string; quality?: string; qty?: number; effect?: string; category?: string; note?: string; rarity?: string; requires_attunement?: boolean; attunement_requirement_text?: string; [key: string]: unknown }
 
 export type GeneratedImagePurpose = 'scene' | 'avatar' | 'item' | 'map' | 'freeform'
 

@@ -17,6 +17,7 @@ from src.rulesets.dnd2024.features.feature_summaries import feature_summary
 
 
 from src.rulesets.dnd2024.features import option_pool
+from .attunement import attunement_requirement_text, normalise_attunement_requirement
 from .derivation import CharacterDerivationMixin, plan_feature_choices
 from .item_descriptions import item_description
 from .permanent_modifiers import permanent_modifier_projection
@@ -1028,6 +1029,12 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             }
             if item.get("damage"):
                 row["damage_dice"] = item["damage"]
+            requirement = normalise_attunement_requirement(item)
+            if requirement is not None:
+                row["attunement_requirement"] = requirement
+                row["attunement_requirement_text"] = attunement_requirement_text(
+                    self.bundle, requirement,
+                )
             if item.get("item_type") in {"weapon", "armor", "shield", "focus"}:
                 equipment.append(row)
             else:
