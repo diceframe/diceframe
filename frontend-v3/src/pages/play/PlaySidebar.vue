@@ -538,6 +538,7 @@ watch(
       <PlayGmWorkbenchTab
         :game="game"
         :game-key="gameKey"
+        :players="players"
         :busy="busy"
         @force-advance="emit('force-advance')"
         @open-workbench="emit('open-workbench')"
@@ -555,6 +556,7 @@ watch(
         @open-memory="emit('open-memory')"
         @open-lorebook="emit('open-lorebook')"
         @open-characters="emit('open-characters')"
+        @refresh="emit('refresh')"
         @gm-command-ran="emit('refresh')"
       />
     </template>
