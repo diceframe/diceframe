@@ -21,7 +21,7 @@ SOURCE_DIR = ROOT / "src" / "launcher"
 # 启动器是一个 partial class，按职责拆在 src/launcher/*.cs 里，一起编译。
 SOURCE = SOURCE_DIR / "DiceFrameLauncher.cs"
 LAUNCHER_MANIFEST = SOURCE_DIR / "DiceFrameLauncher.manifest"
-ICON_SOURCE = ROOT / "frontend-v2" / "public" / "favicon.svg"
+ICON_SOURCE = ROOT / "static-shared" / "favicon.svg"
 CANDIDATE_CSC = [
     Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
     Path(r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"),

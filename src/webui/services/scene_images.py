@@ -149,7 +149,8 @@ def builtin_scene_image_file(image_id: str) -> Path | None:
     if not relative:
         return None
     root = Path(__file__).resolve().parents[3]
-    for candidate in (root / "static-v2" / relative, root / "frontend-v2" / "public" / relative):
+    for base in (root / "static-shared", root / "static-v2", root / "frontend-v2" / "public"):
+        candidate = base / relative
         if candidate.is_file():
             return candidate
     return None
