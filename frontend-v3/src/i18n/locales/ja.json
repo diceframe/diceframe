@@ -265,7 +265,7 @@
   "agentWorkspaceTitle": "Task Workspace",
   "aiAdventurePrompt": "アドベンチャーの説明",
   "aiAdventurePromptPlaceholder": "例：霧の港町を調査するレベル3の4人。3章、戦闘1回、結末2つ。",
-  "aiAssistHint": "Type a brief premise and let AI draft the world name and opening prompt below, or craft a custom rule.",
+  "aiAssistHint": "短いアイデアを入力してください。「AIで世界を生成」は世界観・導入・ワールドブックのみを作成します（ルールは含みません）。ルールもAIに作らせる場合は右側の「AIでルール生成」を押してください。",
   "aiAssistToggle": "AI Craft World & Rule",
   "aiAssistantGreeting": "Hi! I am the DiceFrame AI Assistant. Ask me about rules, story hooks, or setup anytime.",
   "aiAssistantPlaceholder": "Ask about rules, brainstorm plot twists, or get workspace help…",
@@ -281,6 +281,7 @@
   "aiGenerateCharacter": "AI でキャラクターを生成",
   "aiGeneratePortrait": "AI Generate Portrait",
   "aiGenerateWorld": "AI Craft World",
+  "aiGenerateRule": "AIでルール生成",
   "aiGeneratedCharacterToast": "AI がキャラクターを生成しました。各ステップでさらに調整できます",
   "aiGeneratedEntries": "AI が {count} 件生成しました",
   "aiProviderLabel": "プロバイダー",
@@ -6164,5 +6165,9 @@
   "partyAuthRuleGuideDesc": "このルールではルール準拠のキャラデータが必要です。空の席にはクイックプリセットを自動選択済みなのでそのまま開始できます。別のプリセットへの変更や「ルール作成」でのカスタムも自由に行えます。",
   "partySeatPresetReady": "プリセット選択済 · 自動作成",
   "partySeatAuthMissingHint": "この席にはルール準拠データが必要です。クイックプリセットを選ぶか「ルール作成」を開いてください。",
-  "partySeatApplyQuickPreset": "プリセットを適用"
+  "partySeatApplyQuickPreset": "プリセットを適用",
+  "requestTimeout": "リクエストがタイムアウトしました。サーバーの応答がないため、再試行してください。",
+  "loadingFailedTitle": "読み込みに失敗しました",
+  "loadingSlowHint": "応答に通常より時間がかかっています… 左メニューの操作はそのまま可能です。",
+  "loadingRetryNow": "再読み込み"
 }

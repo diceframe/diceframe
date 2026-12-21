@@ -22,7 +22,7 @@ export const pluginsApi = {
       method: 'POST',
       body: JSON.stringify({ arguments: args, context: {} }),
     }),
-  content: () => api<{ items?: Array<Record<string, unknown>> }>('/plugins/content'),
+  content: () => api<{ items?: Array<Record<string, unknown>>; resources?: Record<string, Array<Record<string, unknown>>> }>('/plugins/content'),
   importContent: (payload: Record<string, unknown>) =>
     api<Record<string, unknown>>('/plugins/content/import', { method: 'POST', body: JSON.stringify(payload) }),
   marketplace: () =>

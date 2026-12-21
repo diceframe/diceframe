@@ -18,6 +18,7 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -29,7 +30,7 @@ import LocalCardVaultPanel from './LocalCardVaultPanel.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import { isNsfwCard } from './characterSchemaHelper'
 import { catalogApi, charactersApi, gamesApi, generationApi, lorebookApi } from '@/api/endpoints'
-import { errorMessage, getCurrentGameKey } from '@/api/client'
+import { errorMessage, getCurrentGameKey, peekApiCache } from '@/api/client'
 import { AGENT_DOMAIN_REFRESH_EVENT } from '@/features/assistant/agentNavigation'
 import { downloadResponse, fileToRawBase64 } from '@/lib/browser'
 import type { CharacterCard, CharacterPortrait, PlayerSeat, RuleSummary, WorldSummary } from '@/api/types'
@@ -47,12 +48,16 @@ const search = ref('')
 const ruleFilter = ref('')
 const sortBy = ref<'recent' | 'name' | 'level'>('recent')
 
-const cards = ref<CharacterCard[]>([])
-const rules = ref<RuleSummary[]>([])
+const cachedCards = peekApiCache<{ cards?: CharacterCard[] }>('/character-cards')
+const cachedRules = peekApiCache<{ rules?: RuleSummary[] }>('/rules')
+const cards = ref<CharacterCard[]>(cachedCards?.cards || [])
+const rules = ref<RuleSummary[]>(cachedRules?.rules || [])
 const currentPlayers = ref<PlayerSeat[]>([])
 const currentNpcs = ref<Array<Record<string, unknown>>>([])
 const proposals = ref<Array<Record<string, unknown>>>([])
-const loading = ref(false)
+const loading = ref(!cachedCards)
+const loaded = ref(Boolean(cachedCards))
+const loadError = ref('')
 
 // Batch mode
 const batchMode = ref(false)
@@ -150,8 +155,10 @@ async function loadAll() {
         proposals.value = propRes.value.proposals || []
       }
     }
+    loaded.value = true
   } catch (err) {
-    toast.error(errorMessage(err))
+    loadError.value = errorMessage(err)
+    toast.error(loadError.value)
   } finally {
     loading.value = false
   }
@@ -441,7 +448,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- TAB 1: Library Cards -->
-    <template v-if="activeTab === 'library'">
+    <DfLoadingState v-if="activeTab === 'library'" :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
       <p v-if="!filteredCards.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-14 text-center text-xs text-[var(--text-muted)]">
         {{ t('noSharedCards') }}
       </p>
@@ -519,7 +526,7 @@ onBeforeUnmount(() => {
           </div>
         </article>
       </div>
-    </template>
+    </DfLoadingState>
 
     <!-- TAB 2: Interactive Current Game Roster -->
     <CurrentGameRosterTab

@@ -193,7 +193,7 @@ watch(() => props.open, (v) => {
         <strong class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('sheetProposalsTitle') }} ({{ proposals.length }})</strong>
         <div v-for="(prop, i) in proposals" :key="String(prop.id || i)" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 flex items-center justify-between gap-2">
           <span class="text-xs text-[var(--text-primary)] truncate">{{ prop.summary || prop.reason || prop.id }}</span>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div v-if="isGm" class="flex items-center gap-1.5 shrink-0">
             <DfButton size="xs" variant="primary" @click="resolveProposal(String(prop.id), true)"><Check class="h-3.5 w-3.5" /></DfButton>
             <DfButton size="xs" variant="danger" @click="resolveProposal(String(prop.id), false)"><X class="h-3.5 w-3.5" /></DfButton>
           </div>

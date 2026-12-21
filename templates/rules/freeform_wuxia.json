@@ -397,5 +397,10 @@
         ]
       }
     ]
+  },
+  "experience": {
+    "tier": "classic",
+    "playstyle": "combat",
+    "dice_hint_key": "d20"
   }
 }

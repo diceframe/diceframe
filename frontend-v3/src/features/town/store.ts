@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
-import { ApiError } from '@/api/client'
+import { ApiError, api } from '@/api/client'
 import { useAppLocale as useLocale } from '@/lib/i18n'
 import {
   addLibraryAssetOnServer,
@@ -833,36 +833,45 @@ export const useTownStore = defineStore('townPrototype', () => {
     disconnectRoomWs()
     if (typeof window === 'undefined' || !serverOnline.value) return
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const query = shareCode ? `?share=${encodeURIComponent(shareCode)}` : ''
-    const url = `${proto}//${window.location.host}/ws/town/${encodeURIComponent(townId)}${query}`
-    try {
-      const ws = new WebSocket(url)
-      roomWs = ws
-      ws.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(String(ev.data)) as Record<string, unknown>
-          if (msg.type === 'welcome') {
-            selfPeerId.value = String(msg.peerId || '')
-            onlinePeers.value = Array.isArray(msg.peers) ? (msg.peers as TownOnlinePeer[]) : []
-          } else if (msg.type === 'peers_updated') {
-            onlinePeers.value = Array.isArray(msg.peers) ? (msg.peers as TownOnlinePeer[]) : []
-          } else if (msg.type === 'peer_moved') {
-            const pid = String(msg.peerId || '')
-            const peer = onlinePeers.value.find(p => p.peerId === pid)
-            if (peer) {
-              peer.tx = Number(msg.tx ?? peer.tx)
-              peer.ty = Number(msg.ty ?? peer.ty)
+    const openSocket = (query: string) => {
+      if (activeTownId.value && activeTownId.value !== townId) return
+      const url = `${proto}//${window.location.host}/ws/town/${encodeURIComponent(townId)}${query}`
+      try {
+        const ws = new WebSocket(url)
+        roomWs = ws
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data)) as Record<string, unknown>
+            if (msg.type === 'welcome') {
+              selfPeerId.value = String(msg.peerId || '')
+              onlinePeers.value = Array.isArray(msg.peers) ? (msg.peers as TownOnlinePeer[]) : []
+            } else if (msg.type === 'peers_updated') {
+              onlinePeers.value = Array.isArray(msg.peers) ? (msg.peers as TownOnlinePeer[]) : []
+            } else if (msg.type === 'peer_moved') {
+              const pid = String(msg.peerId || '')
+              const peer = onlinePeers.value.find(p => p.peerId === pid)
+              if (peer) {
+                peer.tx = Number(msg.tx ?? peer.tx)
+                peer.ty = Number(msg.ty ?? peer.ty)
+              }
+            } else if (msg.type === 'state_sync' && msg.state && typeof msg.state === 'object') {
+              applyServerState(msg.state as TownSaveData)
             }
-          } else if (msg.type === 'state_sync' && msg.state && typeof msg.state === 'object') {
-            applyServerState(msg.state as TownSaveData)
+          } catch {
+            // Ignore malformed ws messages
           }
-        } catch {
-          // Ignore malformed ws messages
         }
+      } catch {
+        roomWs = null
       }
-    } catch {
-      roomWs = null
     }
+    if (shareCode) {
+      openSocket(`?share=${encodeURIComponent(shareCode)}`)
+      return
+    }
+    void api<{ ok?: boolean; ticket?: string }>(`/town/saves/${encodeURIComponent(townId)}/ws-ticket`, { method: 'POST', body: '{}' })
+      .then((res) => { openSocket(res?.ticket ? `?ticket=${encodeURIComponent(res.ticket)}` : '') })
+      .catch(() => { openSocket('') })
   }
 
   function broadcastLocalMove(tx: number, ty: number) {

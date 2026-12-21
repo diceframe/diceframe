@@ -79,6 +79,11 @@ export const lorebookApi = {
     api<{ ok?: boolean; world?: WorldSummary; world_id?: string }>('/worlds', { method: 'POST', body: JSON.stringify(payload) }),
   updateWorld: (worldId: string, payload: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/worlds/${encodeURIComponent(worldId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  updateWorldGmStyle: (worldId: string, gmStyle: Record<string, unknown> | null) =>
+    api<{ ok?: boolean }>(`/worlds/${encodeURIComponent(worldId)}/gm-style`, {
+      method: 'PUT',
+      body: JSON.stringify({ gm_style: gmStyle }),
+    }),
   cloneWorld: (worldId: string, name = '') =>
     api<{ ok?: boolean; world?: WorldSummary; world_id?: string; name?: string; language?: string }>('/worlds/clone-from-template', {
       method: 'POST',
@@ -120,10 +125,15 @@ export const lorebookApi = {
       body: JSON.stringify(payload),
     }),
   exportBook: (bookId: string) => apiBlob(`/lorebooks/${encodeURIComponent(bookId)}/export`),
-  generateLore: (worldId: string, prompt: string, count = 4) =>
+  generateLore: (worldId: string, prompt: string, opts: { bookId?: string; language?: string; gameKey?: string } = {}) =>
     api<{ ok?: boolean; entries?: LoreEntry[] }>(`/lorebook/${encodeURIComponent(worldId)}/generate`, {
       method: 'POST',
-      body: JSON.stringify({ prompt, count }),
+      body: JSON.stringify({
+        prompt,
+        ...(opts.bookId ? { book_id: opts.bookId } : {}),
+        ...(opts.language ? { language: opts.language } : {}),
+        ...(opts.gameKey ? { game_key: opts.gameKey } : {}),
+      }),
     }),
   worldPerspectivePreview: (worldId: string, params: { viewer?: string; game_key?: string } = {}) => {
     const sp = new URLSearchParams()

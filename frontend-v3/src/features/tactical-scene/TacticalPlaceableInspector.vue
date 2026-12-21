@@ -81,7 +81,7 @@ async function syncPortrait() {
   if (assetId && props.gameKey) {
     try {
       portraitUrl.value = await resolveAuthBlobUrl(
-        `/games/${encodeURIComponent(props.gameKey)}/tactical-scenes/assets/${encodeURIComponent(assetId)}`,
+        `/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(assetId)}`,
       )
       return
     } catch { /* fallback to source_path */ }

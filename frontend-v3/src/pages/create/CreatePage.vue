@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, ArrowLeft, ArrowRight, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import CreateCardReviewModal from './CreateCardReviewModal.vue'
 import type { LorebookPolicy } from './CreateCatalogPickers.vue'
@@ -12,10 +13,11 @@ import CreatePrefsStep from './CreatePrefsStep.vue'
 import CreateStep1World, { type GeneratedWorldPreview, type LaunchMode } from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
-import { errorMessage } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
 import { catalogApi, charactersApi, gamesApi, generationApi, lorebookApi } from '@/api/endpoints'
 import { mapBackgroundSelection, uploadMapBackground, validateMapBackgroundFile } from '@/api/mapBackgrounds'
 import { fileToBase64 } from '@/api/sceneImages'
+import { fileToRawBase64 } from '@/lib/browser'
 import type { CharacterCard, LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { launchTargetFromQuery, useAdventureSelection } from '@/features/create/adventureSelection'
 import { cardControlAt, cycleCardControl, defaultCardControl, removeCardControl, syncCardControls } from '@/features/create/cardControl'
@@ -37,19 +39,25 @@ const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
 
+const gameLanguage = ref<string>(locale.value)
+const cachedRules = peekApiCache<{ rules?: RuleSummary[] }>(`/rules?language=${encodeURIComponent(gameLanguage.value)}`) || peekApiCache<{ rules?: RuleSummary[] }>('/rules')
+const cachedWorlds = peekApiCache<{ templates?: WorldSummary[]; worlds?: WorldSummary[] }>(`/world-templates?language=${encodeURIComponent(gameLanguage.value)}`) || peekApiCache<{ templates?: WorldSummary[]; worlds?: WorldSummary[] }>('/world-templates')
+const cachedCards = peekApiCache<{ cards?: CharacterCard[] }>('/character-cards')
+
 const step = ref<1 | 2 | 3>(1)
 const launchMode = ref<LaunchMode>('template')
-const rules = ref<RuleSummary[]>([])
-const worlds = ref<WorldSummary[]>([])
+const rules = ref<RuleSummary[]>(cachedRules?.rules || [])
+const worlds = ref<WorldSummary[]>(cachedWorlds?.templates || cachedWorlds?.worlds || [])
 const worldLorebooks = ref<LorebookCard[]>([])
 const allLorebooks = ref<LorebookCard[]>([])
-const cards = ref<CharacterCard[]>([])
+const cards = ref<CharacterCard[]>(cachedCards?.cards || [])
 
-const loading = ref(false)
-const catalogueReady = ref(false)
+const loading = ref(!(rules.value.length && worlds.value.length))
+const loadError = ref('')
+const catalogueReady = ref(Boolean(rules.value.length && worlds.value.length))
 const hasSavedDraft = ref(false)
 const starterOpen = ref(false)
-const isNewcomer = computed(() => gamesStore.games.length === 0)
+const isNewcomer = computed(() => gamesStore.loaded && gamesStore.games.length === 0)
 const showStarterSection = computed(() => starterOpen.value || (isNewcomer.value && !hasSavedDraft.value && !route.query.adventure))
 const creating = ref(false)
 const craftingWorld = ref(false)
@@ -84,7 +92,6 @@ const party = ref<PartyDraft[]>([
 const importEmbeddedLore = ref(true)
 const ruleBuilder = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 
-const gameLanguage = ref<string>(locale.value)
 const difficulty = ref<'easy' | 'standard' | 'hard'>('standard')
 const narrativePerspective = ref<'auto' | 'immersive' | 'third_person'>('auto')
 const storyMode = ref<'prose' | 'dialogue'>('prose')
@@ -115,7 +122,13 @@ const supportsAdventurePackages = computed(() => {
 })
 const supportsAdvancement = computed(() => {
   const caps = selectedRule.value?.ruleset_runtime?.capabilities
-  return Boolean(caps?.advancement || caps?.level_up || caps?.character_advancement)
+  return Boolean(
+    caps?.character_lifecycle === 'rules_aware'
+    || caps?.character_builder === 'professional'
+    || caps?.advancement
+    || caps?.level_up
+    || caps?.character_advancement,
+  )
 })
 const adventureActive = computed(() => launchMode.value === 'adventure')
 
@@ -407,13 +420,13 @@ async function handleImportStCard(file: File) {
   try {
     const res = await charactersApi.importCards({
       file_name: file.name,
-      file_data: await fileToBase64(file),
+      file_data: await fileToRawBase64(file),
       target: 'character_card',
       include_character_book: importEmbeddedLore.value,
       ...(launchMode.value === 'template' && selectedWorldId.value ? { world_id: selectedWorldId.value } : {}),
     })
     cards.value = (await charactersApi.listCards()).cards || []
-    const first = res.cards?.[0]
+    const first = res.card || res.cards?.[0]
     if (first) {
       const nextIdx = party.value.length
       const nextSeat: PartyDraft = { id: `seat-${Date.now().toString(36)}`, character_name: file.name.replace(/\.[^.]+$/, ''), race: '', class: '', background: '', card_id: String(first.card_id || first.id || ''), control: defaultCardControl(nextIdx) }
@@ -582,11 +595,16 @@ function restoreDraft() {
 
 async function loadOptions() {
   loading.value = true
+  loadError.value = ''
   try {
     const [r, w, c] = await Promise.allSettled([catalogApi.rules(gameLanguage.value), catalogApi.worlds(gameLanguage.value), charactersApi.listCards(), settingsStore.load().catch(() => null)])
     if (r.status === 'fulfilled') { rules.value = r.value.rules || []; if (!selectedRuleId.value && rules.value.length) selectedRuleId.value = rules.value[0]!.rule_id }
     if (w.status === 'fulfilled') worlds.value = w.value.templates || w.value.worlds || []
     if (c.status === 'fulfilled') cards.value = c.value.cards || []
+    if (r.status === 'rejected' && w.status === 'rejected' && !rules.value.length && !worlds.value.length) {
+      loadError.value = errorMessage(r.reason)
+      return
+    }
     if (!hasSavedDraft.value) applyGameDefaultsFromSettings()
 
     const qSeed = String(route.query.seed || '')
@@ -654,112 +672,95 @@ onBeforeUnmount(() => { revokeCoverPreview() })
       <DfButton size="icon" variant="outline" @click="navigateBack"><ArrowLeft class="h-4 w-4" /></DfButton>
     </template>
 
-    <div v-if="!aiConfigured" class="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div v-if="settingsStore.loaded && !aiConfigured" class="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
       <span class="inline-flex items-center gap-2 text-[var(--warning)] font-medium"><AlertTriangle class="h-4 w-4 shrink-0" /><span>{{ t('quickAiSetupSubtitle') }}</span></span>
       <DfButton size="xs" variant="primary" @click="router.push('/settings')">{{ t('quickAiSetup') }}</DfButton>
     </div>
 
-    <QuickStarterCards v-if="showStarterSection && aiConfigured && worlds.length && rules.length" :worlds="worlds" :rules="rules" show-custom-link @open-custom="starterOpen = false; hasSavedDraft = true" />
-    <div v-else-if="aiConfigured && worlds.length && rules.length" class="flex justify-end">
-      <DfButton size="xs" variant="ghost" @click="starterOpen = true"><Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('quickStarterShowBtn') }}</span></DfButton>
-    </div>
+    <DfLoadingState :loading="loading" :loaded="catalogueReady" :error="loadError" variant="split" @retry="loadOptions">
+      <QuickStarterCards v-if="showStarterSection && settingsStore.loaded && aiConfigured && worlds.length && rules.length" :worlds="worlds" :rules="rules" show-custom-link @open-custom="starterOpen = false; hasSavedDraft = true" />
+      <div v-else-if="settingsStore.loaded && aiConfigured && worlds.length && rules.length" class="flex justify-end">
+        <DfButton size="xs" variant="ghost" @click="starterOpen = true"><Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('quickStarterShowBtn') }}</span></DfButton>
+      </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-5 items-start">
-      <CreateWizardRail
-        :step="step" :launch-mode="launchMode" :seed-code="seedCode"
-        :active-world-name="activeWorldName" :active-rule-display-name="activeRuleDisplayName" :lore-summary-label="loreSummaryLabel"
-        :solo-mode="soloMode" :party-count="party.length" :creating="creating || creatingFromSeed" :can-launch="canAdvanceStep1"
-        @select-step="$event === 1 || canAdvanceStep1 ? (step = $event) : goNextStep()" @launch="createGame"
-      />
-
-      <section class="df-glass-panel rounded-2xl p-5 md:p-6 space-y-6">
-        <CreateStep1World
-          v-if="step === 1"
-          :launch-mode="launchMode" :is-newcomer="isNewcomer" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
-          :worlds="worlds" :selected-world-id="activeWorldId" :has-world-default-lore="hasWorldDefaultLore"
-          :rules="rules" :selected-rule-id="selectedRuleId" :displayed-lorebooks="displayedLorebooks"
-          :selected-lorebook-ids="selectedLorebookIds" :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
-          :lorebook-policy="lorebookPolicy" :active-world-name="activeWorldName" :active-world-desc="activeWorldDesc"
-          :ai-seed="aiSeed" :crafting-world="craftingWorld" :crafting-rule="craftingRule" :generated-world-preview="generatedWorldPreview"
-          :adventure-catalogue="adventureCatalogue" :adventure-selected-key="adventureSelectedKey"
-          :selected-adventure="selectedAdventure" :adventure-issue="adventureIssue" :adventure-loading="adventureLoading"
-          @switch-mode="switchLaunchMode"
-          @update:seed-code="seedCode = $event"
-          @create-from-seed="createFromSeed"
-          @select-world="selectWorldTemplate"
-          @update:ai-seed="aiSeed = $event"
-          @ai-craft-world="aiCraftWorld"
-          @ai-craft-rule="aiCraftRule"
-          @select-adventure="handleSelectAdventure"
-          @select-rule="selectedRuleId = $event"
-          @apply-recommended-world="adventureWorldId = $event; lorebookPolicy = $event ? 'world_default' : 'blank'"
-          @update:active-world-name="activeWorldName = $event"
-          @update:active-world-desc="activeWorldDesc = $event"
-          @update:lorebook-policy="lorebookPolicy = $event"
-          @toggle-lorebook="toggleLorebook"
-          @exclude-default-lorebook="excludeDefaultLorebook"
-          @restore-default-lorebooks="excludedDefaultLorebookIds = []"
+      <div class="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-5 items-start">
+        <CreateWizardRail
+          :step="step" :launch-mode="launchMode" :seed-code="seedCode"
+          :active-world-name="activeWorldName" :active-rule-display-name="activeRuleDisplayName" :lore-summary-label="loreSummaryLabel"
+          :solo-mode="soloMode" :party-count="party.length" :creating="creating || creatingFromSeed" :can-launch="canAdvanceStep1"
+          @select-step="$event === 1 || canAdvanceStep1 ? (step = $event) : goNextStep()" @launch="createGame"
         />
 
-        <CreatePartyStep
-          v-else-if="step === 2"
-          ref="partyStepRef"
-          :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
-          :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
-          :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
-          @update:solo-mode="soloMode = $event" @update:open-room="openRoom = $event"
-          @update:room-password="roomPassword = $event" @update:import-embedded-lore="importEmbeddedLore = $event"
-          @add-seat="addSeat" @remove-seat="removeSeat" @cycle-control="cycleSeatControl"
-          @apply-card="applyCardToSeat" @update-seat="updateSeat" @refresh-cards="refreshCardsList"
-          @review-seat="openReviewForSeat($event, false)" @import-st="handleImportStCard"
-        />
+        <section class="df-glass-panel rounded-2xl p-5 md:p-6 space-y-6">
+          <CreateStep1World
+            v-if="step === 1"
+            :launch-mode="launchMode" :is-newcomer="isNewcomer" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
+            :worlds="worlds" :selected-world-id="activeWorldId" :has-world-default-lore="hasWorldDefaultLore"
+            :rules="rules" :selected-rule-id="selectedRuleId" :displayed-lorebooks="displayedLorebooks"
+            :selected-lorebook-ids="selectedLorebookIds" :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
+            :lorebook-policy="lorebookPolicy" :active-world-name="activeWorldName" :active-world-desc="activeWorldDesc"
+            :ai-seed="aiSeed" :crafting-world="craftingWorld" :crafting-rule="craftingRule" :generated-world-preview="generatedWorldPreview"
+            :adventure-catalogue="adventureCatalogue" :adventure-selected-key="adventureSelectedKey"
+            :selected-adventure="selectedAdventure" :adventure-issue="adventureIssue" :adventure-loading="adventureLoading"
+            @switch-mode="switchLaunchMode"
+            @update:seed-code="seedCode = $event"
+            @create-from-seed="createFromSeed"
+            @select-world="selectWorldTemplate"
+            @update:ai-seed="aiSeed = $event"
+            @ai-craft-world="aiCraftWorld"
+            @ai-craft-rule="aiCraftRule"
+            @select-adventure="handleSelectAdventure"
+            @select-rule="selectedRuleId = $event"
+            @apply-recommended-world="adventureWorldId = $event; lorebookPolicy = $event ? 'world_default' : 'blank'"
+            @update:active-world-name="activeWorldName = $event"
+            @update:active-world-desc="activeWorldDesc = $event"
+            @update:lorebook-policy="lorebookPolicy = $event"
+            @toggle-lorebook="toggleLorebook"
+            @exclude-default-lorebook="excludeDefaultLorebook"
+            @restore-default-lorebooks="excludedDefaultLorebookIds = []"
+          />
 
-        <CreatePrefsStep
-          v-else
-          :game-language="gameLanguage"
-          :difficulty="difficulty"
-          :narrative-perspective="narrativePerspective"
-          :story-mode="storyMode"
-          :supports-advancement="supportsAdvancement"
-          :advancement-mode="advancementMode"
-          :advancement-authority="advancementAuthority"
-          :gm-style-follow-world="gmStyleFollowWorld"
-          :gm-tone="gmTone"
-          :gm-verbosity="gmVerbosity"
-          :gm-pace="gmPace"
-          :gm-custom-instructions="gmCustomInstructions"
-          :cover-file-name="coverFileName"
-          :cover-preview="coverPreview"
-          :map-background-choice="mapBackgroundChoice"
-          :map-background-file-name="mapBackgroundFileName"
-          :is-seed-mode="launchMode === 'seed'"
-          @update:game-language="gameLanguage = $event"
-          @update:difficulty="difficulty = $event"
-          @update:narrative-perspective="narrativePerspective = $event"
-          @update:story-mode="storyMode = $event"
-          @update:advancement-mode="advancementMode = $event"
-          @update:advancement-authority="advancementAuthority = $event"
-          @update:gm-style-follow-world="gmStyleFollowWorld = $event"
-          @update:gm-tone="gmTone = $event"
-          @update:gm-verbosity="gmVerbosity = $event"
-          @update:gm-pace="gmPace = $event"
-          @update:gm-custom-instructions="gmCustomInstructions = $event"
-          @update:map-background-choice="mapBackgroundChoice = $event"
-          @pick-cover="handleCoverPick"
-          @pick-map-background="handleMapBackgroundPick"
-          @clear-map-background="mapBackgroundFile = null; mapBackgroundFileName = ''"
-        />
+          <CreatePartyStep
+            v-else-if="step === 2"
+            ref="partyStepRef"
+            :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
+            :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
+            :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
+            @update:solo-mode="soloMode = $event" @update:open-room="openRoom = $event"
+            @update:room-password="roomPassword = $event" @update:import-embedded-lore="importEmbeddedLore = $event"
+            @add-seat="addSeat" @remove-seat="removeSeat" @cycle-control="cycleSeatControl"
+            @apply-card="applyCardToSeat" @update-seat="updateSeat" @refresh-cards="refreshCardsList"
+            @review-seat="openReviewForSeat($event, false)" @import-st="handleImportStCard"
+          />
 
-        <footer class="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
-          <DfButton v-if="step > 1" variant="outline" @click="step = (step - 1) as 1 | 2 | 3"><ArrowLeft class="h-4 w-4" /><span>{{ t('previous') }}</span></DfButton>
-          <DfButton v-else variant="ghost" @click="navigateBack">{{ t('cancel') }}</DfButton>
-          <div class="flex items-center gap-2">
-            <DfButton v-if="step < 3" variant="primary" :disabled="step === 1 && !canAdvanceStep1" @click="goNextStep"><span>{{ t('next') }}</span><ArrowRight class="h-4 w-4" /></DfButton>
-            <DfButton v-else variant="primary" size="lg" :loading="creating || creatingFromSeed" :disabled="!canAdvanceStep1" @click="createGame"><Sparkles class="h-4 w-4" /><span>{{ t('startAdventure') }}</span></DfButton>
-          </div>
-        </footer>
-      </section>
-    </div>
+          <CreatePrefsStep
+            v-else
+            :game-language="gameLanguage" :difficulty="difficulty" :narrative-perspective="narrativePerspective" :story-mode="storyMode"
+            :supports-advancement="supportsAdvancement" :advancement-mode="advancementMode" :advancement-authority="advancementAuthority"
+            :gm-style-follow-world="gmStyleFollowWorld" :gm-tone="gmTone" :gm-verbosity="gmVerbosity" :gm-pace="gmPace"
+            :gm-custom-instructions="gmCustomInstructions" :cover-file-name="coverFileName" :cover-preview="coverPreview"
+            :map-background-choice="mapBackgroundChoice" :map-background-file-name="mapBackgroundFileName" :is-seed-mode="launchMode === 'seed'"
+            @update:game-language="gameLanguage = $event" @update:difficulty="difficulty = $event"
+            @update:narrative-perspective="narrativePerspective = $event" @update:story-mode="storyMode = $event"
+            @update:advancement-mode="advancementMode = $event" @update:advancement-authority="advancementAuthority = $event"
+            @update:gm-style-follow-world="gmStyleFollowWorld = $event" @update:gm-tone="gmTone = $event"
+            @update:gm-verbosity="gmVerbosity = $event" @update:gm-pace="gmPace = $event"
+            @update:gm-custom-instructions="gmCustomInstructions = $event" @update:map-background-choice="mapBackgroundChoice = $event"
+            @pick-cover="handleCoverPick" @pick-map-background="handleMapBackgroundPick"
+            @clear-map-background="mapBackgroundFile = null; mapBackgroundFileName = ''"
+          />
+
+          <footer class="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]">
+            <DfButton v-if="step > 1" variant="outline" @click="step = (step - 1) as 1 | 2 | 3"><ArrowLeft class="h-4 w-4" /><span>{{ t('previous') }}</span></DfButton>
+            <DfButton v-else variant="ghost" @click="navigateBack">{{ t('cancel') }}</DfButton>
+            <div class="flex items-center gap-2">
+              <DfButton v-if="step < 3" variant="primary" :disabled="step === 1 && !canAdvanceStep1" @click="goNextStep"><span>{{ t('next') }}</span><ArrowRight class="h-4 w-4" /></DfButton>
+              <DfButton v-else variant="primary" size="lg" :loading="creating || creatingFromSeed" :disabled="!canAdvanceStep1" @click="createGame"><Sparkles class="h-4 w-4" /><span>{{ t('startAdventure') }}</span></DfButton>
+            </div>
+          </footer>
+        </section>
+      </div>
+    </DfLoadingState>
 
     <CreateGeneratedPasswordModal :open="generatedPasswordModal.open" :password="generatedPasswordModal.password" @confirm="confirmGeneratedPasswordModal" />
     <CreateCardReviewModal

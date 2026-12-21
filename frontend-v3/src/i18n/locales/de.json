@@ -265,7 +265,7 @@
   "agentWorkspaceTitle": "Task Workspace",
   "aiAdventurePrompt": "Beschreibe das Abenteuer",
   "aiAdventurePromptPlaceholder": "Zum Beispiel: vier Helden auf Stufe 3 untersuchen eine nebelverhangene Hafenstadt, mit 3 Kapiteln, einem Kampf und zwei Enden.",
-  "aiAssistHint": "Type a brief premise and let AI draft the world name and opening prompt below, or craft a custom rule.",
+  "aiAssistHint": "Gib eine kurze Idee ein: „Welt per KI erstellen“ erstellt Welt, Einstieg und Lorebook (ohne Regelwerk). Für ein eigenes Regelwerk klicke rechts auf „KI-Regelvorlage erstellen“.",
   "aiAssistToggle": "AI Craft World & Rule",
   "aiAssistantGreeting": "Hi! I am the DiceFrame AI Assistant. Ask me about rules, story hooks, or setup anytime.",
   "aiAssistantPlaceholder": "Ask about rules, brainstorm plot twists, or get workspace help…",
@@ -281,6 +281,7 @@
   "aiGenerateCharacter": "Charakter per KI generieren",
   "aiGeneratePortrait": "AI Generate Portrait",
   "aiGenerateWorld": "AI Craft World",
+  "aiGenerateRule": "KI-Regelvorlage erstellen",
   "aiGeneratedCharacterToast": "Die KI hat den Charakter generiert. Du kannst jeden Schritt weiter anpassen.",
   "aiGeneratedEntries": "KI hat {count} Einträge generiert",
   "aiProviderLabel": "Anbieter",
@@ -6164,5 +6165,9 @@
   "partyAuthRuleGuideDesc": "Diese Regel erfordert vollständige regelkonforme Charakterdaten. Leere Plätze erhalten automatisch eine Schnellvorlage für den direkten Start; du kannst jederzeit wechseln oder den Regel-Builder öffnen.",
   "partySeatPresetReady": "Vorlage aktiv · Auto-Erstellung",
   "partySeatAuthMissingHint": "Für diesen Platz fehlen noch Regeldaten: Wähle eine Schnellvorlage oder öffne den Regel-Builder.",
-  "partySeatApplyQuickPreset": "Schnellvorlage nutzen"
+  "partySeatApplyQuickPreset": "Schnellvorlage nutzen",
+  "requestTimeout": "Zeitüberschreitung der Anfrage. Der Server hat nicht rechtzeitig geantwortet – bitte erneut versuchen.",
+  "loadingFailedTitle": "Laden fehlgeschlagen",
+  "loadingSlowHint": "Die Antwort dauert länger als üblich… Du kannst weiter navigieren oder jetzt neu laden.",
+  "loadingRetryNow": "Erneut laden"
 }

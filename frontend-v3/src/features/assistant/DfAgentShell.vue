@@ -452,7 +452,11 @@ async function handleServerAttach(e: Event) {
   if (!file) return
   try {
     const res = await uploadAssistantAttachment(file, activeThread.value?.sessionId)
-    const refId = String(res.attachment_id || res.id || file.name)
+    if (typeof res.session_id === 'string' && res.session_id && activeThread.value) {
+      activeThread.value.sessionId = res.session_id
+    }
+    const att = res.attachment && typeof res.attachment === 'object' ? (res.attachment as Record<string, unknown>) : null
+    const refId = String(att?.id || res.attachment_id || res.id || file.name)
     draft.value = `${draft.value ? `${draft.value}\n` : ''}[attachment: ${file.name} (${refId})]`
     toast.success(file.name)
   } catch (err) {

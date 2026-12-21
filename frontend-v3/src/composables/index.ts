@@ -1,5 +1,6 @@
 export { useAsyncAction, type UseAsyncActionOptions, type UseAsyncActionReturn } from './useAsyncAction'
 export { useBeforeUnloadGuard } from './useBeforeUnloadGuard'
+export { useDeferredLoading, useGlobalNetworkActivity, type DeferredLoadingOptions } from './useDeferredLoading'
 export { useFormValidation, type ValidationRule, type ValidationSchema, type UseFormValidationReturn } from './useFormValidation'
 export { useGameAudio } from './useGameAudio'
 export { useGameStream, type UseGameStreamOptions } from './useGameStream'

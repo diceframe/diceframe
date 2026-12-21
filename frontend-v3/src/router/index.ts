@@ -53,7 +53,7 @@ export function prefetchRouteByName(name: string): void {
 }
 
 export function isGuestPlayRoute(to: Pick<RouteLocationNormalized, 'name' | 'query'>): boolean {
-  if (to.name !== 'play') return false
+  if (to.name !== 'play' && to.name !== 'map') return false
   if (to.query.share || to.query.user) return true
   if (to.query.peer === '1' || activePeerGameClient()) return true
   return false
@@ -62,7 +62,7 @@ export function isGuestPlayRoute(to: Pick<RouteLocationNormalized, 'name' | 'que
 export function isPublicRoute(to: Pick<RouteLocationNormalized, 'name' | 'query' | 'meta'>): boolean {
   if (to.meta?.public) return true
   if (isGuestPlayRoute(to)) return true
-  if (to.name === 'play') {
+  if (to.name === 'play' || to.name === 'map') {
     const gameKey = String(to.query.game || '')
     if (gameKey && (getSeatToken(gameKey) || getRoomToken(gameKey))) return true
   }

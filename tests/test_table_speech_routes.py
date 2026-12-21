@@ -161,3 +161,37 @@ async def test_without_a_cursor_the_whole_window_is_asked_for() -> None:
     await api_table_speech(_Request(api))
 
     assert api.read[-1][3] is None
+
+
+@pytest.mark.asyncio
+async def test_a_successful_spoken_line_broadcasts_table_speech_changed() -> None:
+    api = _API()
+    broadcasts: list[tuple[str, dict]] = []
+
+    class _Pool:
+        async def broadcast(self, gk: str, event: dict) -> None:
+            broadcasts.append((gk, event))
+
+    req = _Request(api, {"text": "桌边闲聊测试"})
+    req.app["connection_pool"] = _Pool()
+    response = await api_say(req)
+
+    assert response.status == 200
+    assert broadcasts == [("web|speech|table", {"type": "table_speech_changed"})]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_spoken_line_does_not_broadcast() -> None:
+    api = _API(result={"payload": {"ok": False, "error_code": "table_speech_empty"}, "status": 400})
+    broadcasts: list[tuple[str, dict]] = []
+
+    class _Pool:
+        async def broadcast(self, gk: str, event: dict) -> None:
+            broadcasts.append((gk, event))
+
+    req = _Request(api, {"text": ""})
+    req.app["connection_pool"] = _Pool()
+    response = await api_say(req)
+
+    assert response.status == 400
+    assert broadcasts == []

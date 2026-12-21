@@ -95,7 +95,14 @@ export const modulesFeatureApi = {
       `/modules/${encodeURIComponent(moduleId)}/usages`,
     ),
   lorebookContent: (moduleId: string, key: string) =>
-    api<{ ok?: boolean; entries?: Array<Record<string, unknown>>; name?: string; hidden_count?: number }>(
+    api<{
+      ok?: boolean
+      entries?: Array<Record<string, unknown>>
+      name?: string
+      hidden_count?: number
+      hidden_entries?: number
+      content?: { name?: string; entries?: Array<Record<string, unknown>>; hidden_entries?: number; hidden_count?: number }
+    }>(
       `/modules/${encodeURIComponent(moduleId)}/content/lorebook/${encodeURIComponent(key)}`,
     ),
   previewImport: (form: FormData) =>

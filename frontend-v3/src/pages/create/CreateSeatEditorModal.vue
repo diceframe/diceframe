@@ -64,12 +64,14 @@ const authSummary = computed(() => {
   if (!seatHasAuth.value || !props.seat?.ruleset_character) return null
   const rc = props.seat.ruleset_character
   const res = (rc.resources && typeof rc.resources === 'object' ? rc.resources : {}) as Record<string, unknown>
+  const derived = (rc.derived && typeof rc.derived === 'object' ? rc.derived : {}) as Record<string, unknown>
+  const build = (rc.build && typeof rc.build === 'object' ? rc.build : {}) as Record<string, unknown>
   const abilities = (rc.abilities && typeof rc.abilities === 'object' ? rc.abilities : rc.attributes || {}) as Record<string, unknown>
   return {
-    level: Number(rc.level ?? props.seat.level ?? 1),
-    hp: res.hp,
-    maxHp: res.max_hp,
-    ac: res.armor_class ?? res.ac,
+    level: Number(build.level ?? rc.level ?? props.seat.level ?? 1),
+    hp: res.hp ?? derived.hp,
+    maxHp: derived.max_hp ?? res.max_hp,
+    ac: derived.armor_class ?? derived.ac ?? res.armor_class ?? res.ac,
     attrs: Object.entries(abilities)
       .map(([k, v]) => ({ key: localizeAttrKey(k, t), val: Number(v) }))
       .filter(x => Number.isFinite(x.val)),

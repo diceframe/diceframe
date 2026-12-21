@@ -64,8 +64,14 @@ export function resetAssistantGeometry(): void {
   window.dispatchEvent(new Event(RESET_EVENT))
 }
 
+const KNOWN_AGENT_ROUTES = new Set([
+  'overview', 'create', 'play', 'characters', 'library', 'creator', 'map', 'tactical-scene',
+  'lorebook', 'worlds', 'adventures', 'modules', 'memory', 'logs', 'rules', 'settings', 'plugins',
+])
+
 export function buildAgentContext(route: RouteLocationNormalizedLoaded, activeGameKey = ''): AgentContextPayload {
-  const ctx: AgentContextPayload = { route: route.path || '/' }
+  const seg = String(route.path || '').replace(/^\/+/, '').split('/')[0] || ''
+  const ctx: AgentContextPayload = { route: KNOWN_AGENT_ROUTES.has(seg) ? seg : 'overview' }
   const q = route.query
   const p = route.params
   const gk = String(q.game || activeGameKey || '').trim()

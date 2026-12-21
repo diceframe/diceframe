@@ -5,23 +5,58 @@
   "rule_schema_version": 2,
   "default_locale": "zh-CN",
   "locale_schema_version": 1,
-  "runtime": {"id": "core:dnd2024", "minimum_version": 1},
-  "scene_image": {"kind": "builtin", "id": "dnd5e"},
+  "runtime": {
+    "id": "core:dnd2024",
+    "minimum_version": 1
+  },
+  "scene_image": {
+    "kind": "builtin",
+    "id": "dnd5e"
+  },
   "rule_name": "5E 2024 SRD 高级规则",
   "gm_title": "DM",
   "description": "基于 SRD 5.2.1 的独立高级体验：引导式车卡、版本化角色、权威动作与服务端战斗结算。与 D&D 5e 轻量规则相互独立。",
   "mechanics": "dnd2024_srd_authoritative",
   "ruleset_level": "authoritative",
-  "gm_title": "DM",
   "map_preset": "fantasy",
   "max_check_dc": 30,
   "attributes": [
-    {"key": "str", "name": "力量", "min": 3, "max": 20},
-    {"key": "dex", "name": "敏捷", "min": 3, "max": 20},
-    {"key": "con", "name": "体质", "min": 3, "max": 20},
-    {"key": "int", "name": "智力", "min": 3, "max": 20},
-    {"key": "wis", "name": "感知", "min": 3, "max": 20},
-    {"key": "cha", "name": "魅力", "min": 3, "max": 20}
+    {
+      "key": "str",
+      "name": "力量",
+      "min": 3,
+      "max": 20
+    },
+    {
+      "key": "dex",
+      "name": "敏捷",
+      "min": 3,
+      "max": 20
+    },
+    {
+      "key": "con",
+      "name": "体质",
+      "min": 3,
+      "max": 20
+    },
+    {
+      "key": "int",
+      "name": "智力",
+      "min": 3,
+      "max": 20
+    },
+    {
+      "key": "wis",
+      "name": "感知",
+      "min": 3,
+      "max": 20
+    },
+    {
+      "key": "cha",
+      "name": "魅力",
+      "min": 3,
+      "max": 20
+    }
   ],
   "attribute_points": 72,
   "max_skills": 18,
@@ -34,5 +69,10 @@
     "轻松": "使用教程遭遇和清晰提示，不暗改权威骰点与数值。",
     "标准": "使用标准遭遇与教学提示，不暗改权威骰点与数值。",
     "硬核": "提高遭遇设计压力，但不暗改权威骰点与数值。"
+  },
+  "experience": {
+    "tier": "tactical",
+    "playstyle": "combat",
+    "dice_hint_key": "d20"
   }
 }

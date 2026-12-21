@@ -74,8 +74,10 @@ async function generatePortrait() {
   if (!aiPrompt.value.trim()) return
   busy.value = true
   try {
-    const res = await generationApi.generateImage(aiPrompt.value.trim(), 'square')
-    emit('select', { kind: 'generated', asset_id: res.asset_id, url: res.url || res.image_url })
+    const res = await generationApi.generateImage(aiPrompt.value.trim(), { purpose: 'avatar', aspect_ratio: '1:1' })
+    const assetId = res.asset_id || ''
+    const url = res.url || res.image_url || (assetId ? `/api/generated-images/${encodeURIComponent(assetId)}` : '')
+    emit('select', { kind: 'generated', asset_id: assetId, url })
     toast.success(t('aiGeneratePortrait'))
     emit('close')
   } catch (err) {
@@ -95,8 +97,9 @@ async function handleUpload(e: Event) {
       file_data: fileData,
       file_name: file.name,
     })
-    const url = res.url || (res.asset_id ? `/api/avatars/${encodeURIComponent(res.asset_id)}` : '')
-    emit('select', { kind: 'upload', asset_id: res.asset_id, url, path: res.path })
+    const assetId = res.portrait?.asset_id || res.asset_id || ''
+    const url = res.portrait?.url || res.url || (assetId ? `/api/avatars/${encodeURIComponent(assetId)}` : '')
+    emit('select', { kind: 'upload', asset_id: assetId, url, path: res.portrait?.path || res.path })
     toast.success(t('settingsSaved'))
     await loadUserAvatars()
     emit('close')

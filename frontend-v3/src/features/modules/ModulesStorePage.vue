@@ -7,6 +7,7 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -16,7 +17,7 @@ import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
-import { errorMessage, invalidateApiCache } from '@/api/client'
+import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -25,10 +26,14 @@ const router = useRouter()
 const { t } = useAppLocale()
 const toast = useToastStore()
 
+const cachedInstalled = peekApiCache<{ modules?: ModuleSummary[] }>('/modules')
+const cachedMarket = peekApiCache<{ modules?: ModuleMarketItem[]; items?: ModuleMarketItem[] }>('/modules/marketplace')
 const activeTab = ref<'store' | 'installed'>('store')
-const installed = ref<ModuleSummary[]>([])
-const market = ref<ModuleMarketItem[]>([])
-const loading = ref(false)
+const installed = ref<ModuleSummary[]>(cachedInstalled?.modules || [])
+const market = ref<ModuleMarketItem[]>(cachedMarket?.modules || cachedMarket?.items || [])
+const loading = ref(!(cachedInstalled || cachedMarket))
+const loaded = ref(Boolean(cachedInstalled || cachedMarket))
+const loadError = ref('')
 const busyId = ref('')
 const search = ref('')
 const filterKind = ref<'all' | 'adventure' | 'rules' | 'pack' | 'official'>('all')
@@ -169,25 +174,24 @@ const filteredInstalled = computed(() => {
 
 async function loadAll() {
   loading.value = true
+  loadError.value = ''
   try {
-    const [ins, mkt] = await Promise.allSettled([
-      modulesFeatureApi.list(),
-      modulesFeatureApi.marketplace(),
-    ])
+    const [ins, mkt] = await Promise.allSettled([modulesFeatureApi.list(), modulesFeatureApi.marketplace()])
     if (ins.status === 'fulfilled') {
       installed.value = ins.value.modules || []
       loadInstalledCovers(installed.value)
     } else toast.error(errorMessage(ins.reason))
     if (mkt.status === 'fulfilled') {
       market.value = mkt.value.modules || mkt.value.items || []
-      if (spotlightPool.value.length > 1) {
-        spotlightIndex.value = Math.floor(Math.random() * spotlightPool.value.length)
-      }
+      if (spotlightPool.value.length > 1) spotlightIndex.value = Math.floor(Math.random() * spotlightPool.value.length)
     } else toast.error(errorMessage(mkt.reason))
+    if (ins.status === 'rejected' && mkt.status === 'rejected' && !loaded.value) {
+      loadError.value = errorMessage(mkt.reason)
+      return
+    }
+    loaded.value = true
     if (!market.value.length && installed.value.length) activeTab.value = 'installed'
-  } finally {
-    loading.value = false
-  }
+  } finally { loading.value = false }
 }
 
 async function installOrUpdate(item: ModuleMarketItem) {
@@ -451,24 +455,10 @@ onMounted(loadAll)
       </div>
     </div>
 
-    <!-- STORE TAB -->
-    <ModuleStoreCardGrid
-      v-if="activeTab === 'store'"
-      :items="filteredMarket"
-      :cover-urls="coverUrls"
-      :loading="loading"
-      :busy-id="busyId"
-      @detail="detailItem = $event"
-      @install="installOrUpdate"
-    />
-
-    <!-- INSTALLED TAB -->
-    <ModuleInstalledGrid
-      v-else
-      :items="filteredInstalled"
-      :cover-urls="coverUrls"
-      :loading="loading"
-    />
+    <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
+      <ModuleStoreCardGrid v-if="activeTab === 'store'" :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-id="busyId" @detail="detailItem = $event" @install="installOrUpdate" />
+      <ModuleInstalledGrid v-else :items="filteredInstalled" :cover-urls="coverUrls" :loading="loading" />
+    </DfLoadingState>
 
     <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && busyId === detailItem.id)" @close="detailItem = null" @install="installOrUpdate" />
 

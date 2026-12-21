@@ -47,7 +47,7 @@ PAIRED_DEVICE_ID_KEY = web.RequestKey("paired_device_id", str)
 # Share endpoints a visitor needs before holding a seat (join flow).  Every
 # other share endpoint acts as a seat and requires that seat's token.
 _LOBBY_GET_TAILS = frozenset({"characters", "character-cards"})
-_LOBBY_POST_TAILS = frozenset({"players"})
+_LOBBY_POST_TAILS = frozenset({"players", "verify-room-password"})
 
 _LAUNCHER_LINK_ENDPOINTS = frozenset(
     {
@@ -656,9 +656,12 @@ class WebAccessControl:
             "log",
             "private-log",
             "table-talk",
+            "speech",
             "multiplayer",
             "sse",
             "map",
+            "tactical-scenes",
+            "tactical-scene",
             "player-context",
             "available-actions",
             "avatars",
@@ -669,10 +672,29 @@ class WebAccessControl:
             "sheet-proposals",
         }:
             return "seat"
+        if (
+            request.method == "GET"
+            and tail == "travel"
+            and len(parts) == 5
+            and parts[4] == "options"
+        ):
+            return "seat"
+        if (
+            request.method == "GET"
+            and tail == "character"
+            and (
+                (len(parts) == 6 and parts[5] == "spells")
+                or (len(parts) == 7 and parts[5] in {"rest", "ritual"} and parts[6] == "options")
+            )
+        ):
+            return "seat"
         if request.method == "POST" and tail in {
             "players",
             "action",
+            "say",
+            "speech",
             "kp-question",
+            "kp-negotiate",
             "intents",
             "decisions",
             "sse-ticket",
@@ -682,6 +704,20 @@ class WebAccessControl:
             "character",
             "roll-requests",
         }:
+            return "seat"
+        if (
+            request.method == "POST"
+            and tail == "travel"
+            and len(parts) == 5
+            and parts[4] == "request"
+        ):
+            return "seat"
+        if (
+            request.method == "POST"
+            and tail == "combat"
+            and len(parts) == 5
+            and parts[4] == "action"
+        ):
             return "seat"
         if (
             request.method == "POST"

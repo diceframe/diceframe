@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Compass, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import PlayAuxModals from './PlayAuxModals.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
@@ -20,7 +21,7 @@ import CombatDecisionBanner from '@/features/rulesets/dnd2024/combat/CombatDecis
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
-import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, setCurrentGameKey } from '@/api/client'
+import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, peekApiCache, setCurrentGameKey } from '@/api/client'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
 import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
@@ -54,8 +55,9 @@ const { mode, previews, toggleThemeMode } = useThemeState()
 const toast = useToastStore()
 
 const gameKey = computed(() => String(route.query.game || getCurrentGameKey() || ''))
-const game = ref<GameDetail | null>(null)
-const rulesList = ref<RuleSummary[]>([])
+const cachedGame = gameKey.value ? peekApiCache<GameDetail>(`/games/${encodeURIComponent(gameKey.value)}`) : undefined
+const game = ref<GameDetail | null>(cachedGame || null)
+const rulesList = ref<RuleSummary[]>(peekApiCache<{ rules?: RuleSummary[] }>('/rules')?.rules || [])
 const players = ref<PlayerSeat[]>([])
 const activeUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
@@ -271,6 +273,9 @@ async function loadGame(scope?: GameRefreshScope[]) {
     if (pl && prSeq === domainSeq.private) {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
     }
+    if (want('gameplay')) {
+      void loadGameplay(targetKey)
+    }
     if (full) {
       void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => {
         if (grouped) roundImages.value = grouped
@@ -278,7 +283,6 @@ async function loadGame(scope?: GameRefreshScope[]) {
       if (!route.query.user && !route.query.share && !activePeerGameClient()) {
         void playDeepApi.claimGm(targetKey).catch(() => {})
       }
-      void loadGameplay(targetKey)
       void playDeepApi.adventure(targetKey)
         .then((res) => { if (epoch === loadEpoch) adventureChoice.value = extractPendingAdventureChoice(res) })
         .catch(() => { if (epoch === loadEpoch) adventureChoice.value = null })
@@ -441,14 +445,8 @@ onBeforeUnmount(() => {
     />
 
     <!-- Empty / Error Recovery State -->
-    <PlayEmptyState
-      v-if="!gameKey || (!loading && !game)"
-      :game-key="gameKey"
-      :load-error="loadError"
-      :show-eyebrow="showEyebrow"
-      @back="router.push('/overview')"
-      @retry="loadGame()"
-    />
+    <PlayEmptyState v-if="!gameKey || (!loading && !game)" :game-key="gameKey" :load-error="loadError" :show-eyebrow="showEyebrow" @back="router.push('/overview')" @retry="loadGame()" />
+    <DfLoadingState v-else-if="!game" :loading="loading" :loaded="false" :error="loadError" variant="play" @retry="loadGame()" />
 
     <!-- Main Play Workspace Body -->
     <div v-else class="relative z-10 flex-1 min-h-0 flex overflow-hidden" :class="dockSide === 'right' ? 'flex-row-reverse' : 'flex-row'">
@@ -498,6 +496,7 @@ onBeforeUnmount(() => {
             :active-scene-id="activeScene?.canonical_id"
             :scene-backdrop-url="sceneBackdropUrl"
             :active-user-id="activeUserId"
+            :viewer-query="viewerQuery"
             :game-key="gameKey"
             :active-tab="activeTab"
             :party-split-opposite="partySplitOpposite"
@@ -513,7 +512,7 @@ onBeforeUnmount(() => {
             @open-board="mobileDrawerOpen = false; toggleBoard()"
             @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
             @select-user="selectPlayUser"
-            @open-map-page="router.push({ name: 'map', query: { game: gameKey } })"
+            @open-map-page="router.push({ name: 'map', query: { game: gameKey, ...(route.query.share ? { share: String(route.query.share) } : {}), ...(route.query.user ? { user: String(route.query.user) } : {}), ...(route.query.delegate ? { delegate: String(route.query.delegate) } : {}) } })"
             @traveled="loadGame()"
             @open-edit-char="mobileDrawerOpen = false; editingPlayer = $event"
             @open-dossier="mobileDrawerOpen = false; dossierPlayer = $event"
@@ -531,7 +530,7 @@ onBeforeUnmount(() => {
             @open-storyboard="mobileDrawerOpen = false; storyboardModalOpen = true"
             @open-manual-rolls="mobileDrawerOpen = false; manualRollsOpen = true"
             @open-story-portraits="mobileDrawerOpen = false; storyPortraitsOpen = true"
-            @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey), 'generateSceneArt')"
+            @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey, String(game?.scene || game?.world_name || '')), 'generateSceneArt')"
             @open-memory="router.push({ name: 'memory', query: { game: gameKey } })"
             @open-lorebook="router.push({ name: 'lorebook', query: { game: gameKey } })"
             @open-characters="router.push({ name: 'characters', query: { game: gameKey } })"
