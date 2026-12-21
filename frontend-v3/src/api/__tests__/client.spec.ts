@@ -200,4 +200,16 @@ describe('api/client utilities & auth boundaries', () => {
       code: 'REQUEST_TIMEOUT',
     })
   })
+
+  it('appends share=1 to /games requests on #/join so invited guests without owner password can load and join', async () => {
+    location.hash = '#/join?game=g1&share=1'
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ game_key: 'g1' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await api('/games/g1')
+    expect(String(fetchSpy.mock.calls[0]?.[0] || '')).toContain('/api/games/g1?share=1')
+  })
 })

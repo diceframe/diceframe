@@ -46,3 +46,23 @@ export function invalidateApiCache(prefix?: string): void {
     if (key.includes(prefix)) getResponseCache.delete(key)
   }
 }
+
+export function extractGameKeyFromPath(path: string): string {
+  const m = path.match(/\/games\/([^/?#]+)/)
+  if (!m) return ''
+  try { return decodeURIComponent(m[1] || '') } catch { return m[1] || '' }
+}
+
+export function isDelegateRequest(path: string): boolean {
+  return /[?&]delegate=(?:1|true|yes)(?:&|$)/u.test(path)
+}
+
+export function extractFilename(res: Response, fallback: string): string {
+  const cd = res.headers.get('Content-Disposition') || ''
+  const utf = cd.match(/filename\*=UTF-8''([^;\n]+)/i)
+  if (utf?.[1]) {
+    try { return decodeURIComponent(utf[1].trim()) } catch { /* ignore */ }
+  }
+  const plain = cd.match(/filename="?([^";\n]+)"?/i)
+  return plain?.[1] ? plain[1].trim() : fallback
+}

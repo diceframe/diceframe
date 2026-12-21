@@ -4,15 +4,18 @@ import { getStoredPlayerPassport } from '@/utils/localCardVault'
 import {
   cacheTtlForPath,
   defaultGetTimeoutMs,
+  extractFilename,
+  extractGameKeyFromPath,
   getInFlight,
   getResponseCache,
   invalidateApiCache,
+  isDelegateRequest,
   setActiveGetDelta,
   subscribeActiveGets,
   type ApiRequestInit,
 } from './requestCache'
 
-export { invalidateApiCache, subscribeActiveGets, type ApiRequestInit }
+export { extractFilename, invalidateApiCache, subscribeActiveGets, type ApiRequestInit }
 
 const ACCESS_TOKEN_KEY = 'trpg_access_token'
 const CURRENT_GAME_KEY = 'trpg_current_game'
@@ -236,20 +239,6 @@ export function errorMessage(err: unknown): string {
   return String(i18n.global.t('requestFailed'))
 }
 
-function extractGameKeyFromPath(path: string): string {
-  const m = path.match(/\/games\/([^/?#]+)/)
-  if (!m) return ''
-  try {
-    return decodeURIComponent(m[1] || '')
-  } catch {
-    return m[1] || ''
-  }
-}
-
-function isDelegateRequest(path: string): boolean {
-  return /[?&]delegate=(?:1|true|yes)(?:&|$)/u.test(path)
-}
-
 export function authHeaders(init?: HeadersInit, json = true, method?: string, path = ''): Headers {
   const headers = new Headers(init)
   if (json && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
@@ -340,13 +329,27 @@ function handleUnauthorized(url: string, path: string, code?: string): void {
   }
 }
 
+function withShareLocationQuery(url: string, path: string): string {
+  const gk = extractGameKeyFromPath(path)
+  if (!gk || !isPlayerShareLocation()) return url
+  const hq = hashQueryParams()
+  const extra = new URLSearchParams()
+  const hasParam = (k: string) => new RegExp(`[?&]${k}=`).test(url)
+  if (!hasParam('share')) extra.set('share', hq.get('share') || '1')
+  if (hq.has('delegate') && !hasParam('delegate')) extra.set('delegate', hq.get('delegate')!)
+  const sendUser = hasAccessToken() || !getSeatToken(gk)
+  if (sendUser && hq.has('user') && !hasParam('user')) extra.set('user', hq.get('user')!)
+  const qs = extra.toString()
+  return qs ? `${url}${url.includes('?') ? '&' : '?'}${qs}` : url
+}
+
 export async function api<T = unknown>(path: string, init: ApiRequestInit = {}): Promise<T> {
   const peerClient = activePeerGameClient()
   if (peerClient && peerClient.handlesGamePath(path)) {
     const peerResult = await peerClient.tryApi<T>(path, init)
     if (peerResult.handled) return peerResult.value as T
   }
-  const url = buildApiUrl(path)
+  const url = withShareLocationQuery(buildApiUrl(path), path)
   const isRaw = init.body instanceof FormData || init.body instanceof Blob
   const method = (init.method || 'GET').toUpperCase()
   const cacheTtl = method === 'GET' && !init.signal ? cacheTtlForPath(path) : 0
@@ -422,7 +425,7 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
 }
 
 export async function apiBlob(path: string, init: RequestInit = {}): Promise<Response> {
-  const url = buildApiUrl(path)
+  const url = withShareLocationQuery(buildApiUrl(path), path)
   const isRaw = init.body instanceof FormData || init.body instanceof Blob
   const method = init.method || 'GET'
   const res = await fetch(url, {
@@ -477,17 +480,4 @@ export async function openGameEventSource(gameKey: string): Promise<EventSource>
   return new EventSource(buildApiUrl(`/games/${encodeURIComponent(gameKey)}/sse?ticket=${encodeURIComponent(ticket)}`), {
     withCredentials: true,
   })
-}
-
-export function extractFilename(res: Response, fallback: string): string {
-  const cd = res.headers.get('Content-Disposition') || ''
-  const utf = cd.match(/filename\*=UTF-8''([^;\n]+)/i)
-  if (utf?.[1]) {
-    try {
-      return decodeURIComponent(utf[1].trim())
-    } catch { /* ignore */ }
-  }
-  const plain = cd.match(/filename="?([^";\n]+)"?/i)
-  if (plain?.[1]) return plain[1].trim()
-  return fallback
 }

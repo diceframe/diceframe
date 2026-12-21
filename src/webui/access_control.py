@@ -47,7 +47,7 @@ PAIRED_DEVICE_ID_KEY = web.RequestKey("paired_device_id", str)
 # Share endpoints a visitor needs before holding a seat (join flow).  Every
 # other share endpoint acts as a seat and requires that seat's token.
 _LOBBY_GET_TAILS = frozenset({"characters", "character-cards"})
-_LOBBY_POST_TAILS = frozenset({"players"})
+_LOBBY_POST_TAILS = frozenset({"players", "verify-room-password"})
 
 _LAUNCHER_LINK_ENDPOINTS = frozenset(
     {
