@@ -30,6 +30,15 @@ from pathlib import Path
 from typing import Any
 
 API_ROOT = "https://www.dnd5eapi.co/api/2024/spells"
+
+#: Upstream still truncates Telekinesis mid-sentence; keep the completion
+#: inside the importer so a future re-import cannot silently drop it again.
+_TEXT_REPAIRS: dict[str, tuple[str, str]] = {
+    "telekinesis": (
+        "stowing or retrieving an item from an open container",
+        "stowing or retrieving an item from an open container, or pouring the contents from a vial.",
+    ),
+}
 SPELL_CATALOG = Path(
     "templates/rulesets/dnd2024_srd/content/spell_catalogs/srd_spells.json"
 )
@@ -62,9 +71,14 @@ def _paragraphs(detail: dict[str, Any], *, key: str = "desc") -> list[str]:
     else:
         raw = detail.get(key)
     if isinstance(raw, str):
+        raw = raw.replace("\r\n", "\n").replace("\r", "\n")
         return [part.strip() for part in raw.split("\n\n") if part.strip()]
     if isinstance(raw, list):
-        return [str(part).strip() for part in raw if str(part).strip()]
+        return [
+            str(part).replace("\r\n", "\n").replace("\r", "\n").strip()
+            for part in raw
+            if str(part).strip()
+        ]
     return []
 
 
@@ -132,6 +146,14 @@ def main(argv: list[str]) -> int:
         higher = _paragraphs(detail, key="higher_level")
         if higher:
             entry["higher_level"] = higher
+        repair = _TEXT_REPAIRS.get(spell_id)
+        if repair is not None:
+            needle, replacement = repair
+            joined = "\n".join(entry["desc"])
+            if replacement not in joined:
+                entry["desc"] = [
+                    part.replace(needle, replacement) for part in entry["desc"]
+                ]
         if not entry["desc"]:
             print(f"empty description: {spell_id}", file=sys.stderr)
             return 3
