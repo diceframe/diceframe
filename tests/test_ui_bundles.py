@@ -433,6 +433,61 @@ async def test_silent_auto_sync_network_failure_and_incompatible_contract(tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_remote_ui_bundle_rejects_truncated_download(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin</title>", encoding="utf-8")
+
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    full_zip = _make_bundle_zip("ui-3.2.0", "3.2.0", index_html="<title>Remote 3.2.0</title>")
+    truncated = full_zip[:-10]
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.2.0",
+                "name": "UI v3.2.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases",
+                "published_at": "2026-12-14T00:00:00Z",
+                "prerelease": False,
+                "assets": [{
+                    "name": "DiceFrame-ui-v3.2.0.zip",
+                    "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.2.0.zip",
+                    "size": len(full_zip),
+                }],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            Path(dest).write_bytes(truncated)
+            if on_progress:
+                on_progress(len(truncated), len(full_zip))
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        mirrors=lambda: FakeMirrors(),
+    )
+    await remote.start_download()
+    await remote._task
+    status = remote.download_status()
+    assert status["state"] == "failed"
+    assert "size mismatch" in status["error"].lower()
+    assert manager.status()["active_id"] in {"", None, "builtin"}
+
+
+@pytest.mark.asyncio
 async def test_root_serves_v3_default_and_legacy_route_injects_sunset_banner(tmp_path: Path) -> None:
     builtin_v2 = tmp_path / "static-v2"
     builtin_v3 = tmp_path / "static-v3"

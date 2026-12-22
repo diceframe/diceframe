@@ -6226,14 +6226,14 @@
   "streamRetryStory": "Adjusting dialogue format, regenerating…",
   "apiGuideTitle": "Beginner Guide: How to get an API Key (DeepSeek example)",
   "apiGuideLocalTitle": "Local model tip (no API Key needed)",
-  "apiGuideLocalHint": "Local runtimes like Ollama, LM Studio, or llama.cpp do not require an API key. Start your local server, then click Fetch Models below to pick a downloaded model.",
-  "apiGuideDeepseekLead": "New to APIs? Get started in 4 quick steps (Base URL & default model are already filled in):",
+  "apiGuideLocalHint": "Local runtimes like Ollama, LM Studio, or llama.cpp do not require an API key. Start your local server, then click Refresh Catalog to load and pick a downloaded model.",
+  "apiGuideDeepseekLead": "New to APIs? Get started in 4 quick steps (the Base URL is already filled in; click Refresh Catalog to load available models):",
   "apiGuideOpenDeepseek": "Open DeepSeek Platform",
   "apiGuideOpenConsole": "Open {provider} Console",
   "apiGuideStep1": "Click the button on the right to open the provider platform and sign in.",
   "apiGuideStep2": "Open Billing / Top up: web chat is free, while API calls need a small balance (even $1–$2 lasts dozens of sessions).",
   "apiGuideStep3": "Open API keys → Create API key → copy it immediately (starts with sk-; it won't be shown again).",
-  "apiGuideStep4": "Paste the key into the box above and click Test Connection or Save & Set Main!",
+  "apiGuideStep4": "Paste the key into the box above, click Refresh Catalog to load and pick a model, then click Test Connection or Save & Set Main!",
   "apiGuideTroubleTitle": "Quick troubleshooting:",
   "apiGuideTrouble401": "401 Unauthorized: the key was truncated, has extra spaces, or was revoked — copy it again.",
   "apiGuideTrouble402": "402 Insufficient Balance: your API account has no credit yet — top up a small amount and retry.",
@@ -6451,5 +6451,7 @@
   "pushQuickConfirmHint": "When the actor is also the Keeper, merge request, risk, and confirmation into one step. Turn off to use the original multi-step flow.",
   "pushQuickHint": "You are both the actor and the Keeper for this check: enter the new approach and the failure consequence, then confirm to re-roll.",
   "pushQuickAiBtn": "AI Suggest Risk",
-  "pushQuickAiFailed": "AI returned no risk suggestion. Enter one manually."
+  "pushQuickAiFailed": "AI returned no risk suggestion. Enter one manually.",
+  "updateReadyApplyTitle": "Update ready to apply",
+  "updateReadyApplyBody": "Version v{version} has been downloaded and verified. Apply the update now?"
 }

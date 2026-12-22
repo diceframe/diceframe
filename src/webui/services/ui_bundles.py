@@ -688,6 +688,14 @@ class UiBundleRemoteUpdater:
                     raise RuntimeError(f"HTTP {resp.status} fetching UI bundle checksum")
                 return await resp.text()
 
+    def _record_download_progress(self, done: int, total: int) -> None:
+        self._state["downloaded_bytes"] = max(
+            int(self._state.get("downloaded_bytes") or 0),
+            int(done or 0),
+        )
+        if total and not self._state.get("total_bytes"):
+            self._state["total_bytes"] = int(total)
+
     async def _download_direct(self, url: str, target: Path) -> None:
         timeout = aiohttp.ClientTimeout(total=180)
         proxy = self._proxy_url()
@@ -697,7 +705,7 @@ class UiBundleRemoteUpdater:
             async with session.get(url, **kwargs) as resp:
                 if resp.status >= 400:
                     raise RuntimeError(f"HTTP {resp.status} downloading UI bundle")
-                if resp.content_length:
+                if resp.content_length and not self._state.get("total_bytes"):
                     self._state["total_bytes"] = int(resp.content_length)
                 with target.open("wb") as fh:
                     async for chunk in resp.content.iter_chunked(65536):
@@ -705,7 +713,7 @@ class UiBundleRemoteUpdater:
                         if downloaded > MAX_UI_BUNDLE_BYTES:
                             raise UiBundleError("BUNDLE_SIZE_INVALID", "UI bundle exceeds size limit", status=413)
                         fh.write(chunk)
-                        self._state["downloaded_bytes"] = downloaded
+                        self._record_download_progress(downloaded, 0)
 
     async def _run_download(self, check: dict[str, Any], *, on_conflict: str, silent: bool = False) -> None:
         dl_dir = self._manager.bundles_root / ".downloads"
@@ -726,9 +734,7 @@ class UiBundleRemoteUpdater:
                     raise UiBundleError("CHECKSUM_INVALID", "Published UI bundle SHA-256 file is empty or invalid", status=400)
 
             def on_progress(done: int, total: int) -> None:
-                self._state["downloaded_bytes"] = done
-                if total:
-                    self._state["total_bytes"] = total
+                self._record_download_progress(done, total)
 
             if mirrors is not None:
                 res = await mirrors.download_to_file(
@@ -745,6 +751,15 @@ class UiBundleRemoteUpdater:
                 await self._download_direct(asset_url, partial)
                 self._state["mirror_used"] = "GitHub"
 
+            expected_size = int(check.get("asset_size") or 0)
+            actual_size = partial.stat().st_size if partial.exists() else 0
+            if expected_size > 0 and actual_size != expected_size:
+                raise UiBundleError(
+                    "BUNDLE_SIZE_MISMATCH",
+                    f"Downloaded UI bundle size mismatch: expected {expected_size}, got {actual_size}",
+                    status=400,
+                )
+            self._record_download_progress(actual_size, 0)
             self._state["state"] = "verifying"
             raw = partial.read_bytes()
             if expected_sha:

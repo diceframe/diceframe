@@ -257,6 +257,7 @@ class LocalModelManager:
                 # W5：卡片展示需要预估下载体积（catalog 固定清单的 size 之和）。
                 "size_bytes": sum(int(item.get("size") or 0) for item in entry.get("files") or []),
                 "status": installed.get(entry["id"], {}).get("status", "not_installed"),
+                "error": str(installed.get(entry["id"], {}).get("error") or ""),
             }
             for entry in entries
         ]

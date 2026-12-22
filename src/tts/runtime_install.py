@@ -289,6 +289,16 @@ def environment_runtime_present() -> bool:
     return importlib.util.find_spec("sherpa_onnx") is not None
 
 
+def pip_available() -> bool:
+    """Cheap availability check used by status so bundled Pythons without pip fail closed."""
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec("pip") is not None
+    except (ImportError, ValueError):
+        return False
+
+
 _REDACT_PATTERN = re.compile(r"(?P<scheme>[a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
 
 
@@ -517,7 +527,7 @@ class LocalTtsRuntimeOwner:
         )
 
     def _installable(self) -> bool:
-        return platform_support().supported
+        return platform_support().supported and pip_available()
 
     def status(
         self,
@@ -602,14 +612,26 @@ class LocalTtsRuntimeOwner:
 
         state = self.read_install_state()
         failed = str(state.get("status") or "") == STATE_FAILED
+        support = platform_support()
+        installable = support.supported and pip_available()
+        if not support.supported:
+            detail = _t("tts.service.local_runtime_platform_unsupported", platform=support.label)
+        elif not installable:
+            detail = _t(
+                "tts.service.local_runtime_install_advice",
+                detail=_t("tts.service.local_runtime_missing"),
+                hint=install_hint(),
+            )
+        else:
+            detail = _t("tts.service.local_runtime_missing")
         return RuntimeStatus(
             state=STATE_FAILED if failed else STATE_MISSING,
             available=False,
-            detail=_t("tts.service.local_runtime_missing"),
+            detail=detail,
             install_hint=install_hint(),
             version=PINNED_RUNTIME_VERSION,
             origin="",
-            installable=self._installable(),
+            installable=installable,
             error=redact_secrets(str(state.get("error") or self._last_error or "")) if failed else "",
         )
 
