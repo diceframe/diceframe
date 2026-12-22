@@ -897,8 +897,6 @@
       "level": 7,
       "resolution": "save",
       "fields": {
-        "damage": "12d6",
-        "damage_type": "acid",
         "save": "dex",
         "half_on_success": true
       },
@@ -910,8 +908,6 @@
       "level": 9,
       "resolution": "save",
       "fields": {
-        "damage": "12d6",
-        "damage_type": "acid",
         "save": "con",
         "half_on_success": true,
         "condition": "blinded"

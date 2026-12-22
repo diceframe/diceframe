@@ -55,6 +55,7 @@ def test_no_description_is_empty_and_paragraphs_are_strings() -> None:
     for spell_id, prose in _descriptions()["spells"].items():
         assert prose["desc"], spell_id
         assert all(isinstance(part, str) and part.strip() for part in prose["desc"])
+        assert all("\r" not in part for part in prose["desc"]), spell_id
 
 
 def test_the_file_states_its_own_license_and_source() -> None:
@@ -94,3 +95,52 @@ def test_the_prose_needed_by_the_cover_declaration_is_present(spell_id: str) -> 
         assert "column" in text
     if spell_id == "sacred_flame":
         assert "cover" in text
+
+# ---- resynced transcriptions (2026-12-22) -----------------------------------
+# dnd5eapi 后续修正了 2024 法术描述的转录（表格行、数据卡分行、连字符）。
+# 这些锚点钉住修复后的条文；若再掉回截断快照会立刻红。
+_REPAIRED_SPELL_MARKERS = {
+    "augury": "Indifference | Neither good nor bad",
+    "confusion": "7-8 | The target doesn't move",
+    "control_water": "at least 50 feet square and 25 feet deep",
+    "control_weather": "5 | Storm",
+    "creation": "| Vegetable matter | 24 hours |",
+    "divine_word": "| 31-40 | The target has the Blinded and Deafened conditions for 10 minutes. |",
+    "prismatic_spray": "7 | Violet.",
+    "prismatic_wall": "7 | Violet.",
+    "reincarnate": "| 10 | Tiefling |",
+    "scrying": "Body part, lock of hair, or bit of nail | -10",
+    "teleport": "| False destination | 01-50 | 51-00 | \u2014 | \u2014 |",
+    "telekinesis": "stowing or retrieving an item from an open container",
+}
+
+_ZH_DESCRIPTIONS = BUNDLE / "locales/zh-CN/spell_catalogs/srd_spell_descriptions.json"
+
+_ZH_REPAIRED_MARKERS = {
+    "augury": "吉凶参半｜好与坏",
+    "confusion": "7\u20138 目标不移动",
+    "control_water": "至少 50 尺见方且深 25 尺",
+    "control_weather": "5｜暴风",
+    "creation": "植物性材料｜24 小时",
+    "divine_word": "31\u201340｜目标陷入目盲和耳聋状态，持续 10 分钟。",
+    "prismatic_spray": "7｜紫。",
+    "prismatic_wall": "7｜紫。",
+    "reincarnate": "10｜提夫林",
+    "scrying": "身体部位、发丝或指甲｜-10",
+    "teleport": "虚假目的地｜01\u201350｜51\u201300｜\u2014｜\u2014",
+    "telekinesis": "把物品放入或取出一个打开的容器",
+}
+
+
+@pytest.mark.parametrize("spell_id", sorted(_REPAIRED_SPELL_MARKERS))
+def test_resynced_canonical_text_keeps_table_rows(spell_id: str) -> None:
+    row = _descriptions()["spells"][spell_id]
+    text = "\n".join([*row["desc"], *row.get("higher_level", [])])
+    assert _REPAIRED_SPELL_MARKERS[spell_id] in text
+
+
+@pytest.mark.parametrize("spell_id", sorted(_ZH_REPAIRED_MARKERS))
+def test_resynced_zh_overlay_keeps_translated_rows(spell_id: str) -> None:
+    payload = json.loads(_ZH_DESCRIPTIONS.read_text(encoding="utf-8"))
+    text = payload["fields"]["descriptions"][spell_id]
+    assert _ZH_REPAIRED_MARKERS[spell_id] in text
