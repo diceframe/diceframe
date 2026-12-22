@@ -8,7 +8,7 @@ import DfSwitch from '@/components/ui/DfSwitch.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import CreateSeatEditorModal from './CreateSeatEditorModal.vue'
 import type { CharacterCard, CharacterPortrait } from '@/api/types'
-import { canonicalHasCompatibleRule } from '@/features/create/createDraftStorage'
+import { canonicalHasCompatibleRule, syncSeatBackstory } from '@/features/create/createDraftStorage'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
@@ -71,6 +71,10 @@ const editorState = ref<{ open: boolean; seatIndex: number; tab: 'sheet' | 'buil
   tab: 'sheet',
 })
 const editingSeat = computed(() => (editorState.value.seatIndex >= 0 ? props.party[editorState.value.seatIndex] || null : null))
+
+function updateSeatBackstory(seat: PartyDraft, value: string) {
+  syncSeatBackstory(seat, props.activeRuleId, value, props.cards)
+}
 
 function openSeatEditor(idx: number, tab: 'sheet' | 'builder' = 'sheet') {
   editorState.value = { open: true, seatIndex: idx, tab }
@@ -375,10 +379,11 @@ function onPickSt(e: Event) {
           <DfInput v-model="seat.class" :placeholder="t('classRole')" />
         </div>
         <textarea
-          v-model="seat.background"
+          :value="seat.background"
           rows="2"
           :placeholder="t('background')"
           class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+          @input="updateSeatBackstory(seat, ($event.target as HTMLTextAreaElement).value)"
         />
       </article>
     </div>

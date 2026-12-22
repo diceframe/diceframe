@@ -6,7 +6,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
-import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
+import { characterBackstoryOf, withRulesetBackstory, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { canonicalHasCompatibleRule } from '@/features/create/createDraftStorage'
 import { rollLocalAbilitiesForSchema, suggestAttributesFromSchema } from '@/pages/characters/characterSchemaHelper'
 import type { PartyDraft } from './CreatePartyStep.vue'
@@ -112,7 +112,7 @@ function hydrateDraftFromSeat(seat: PartyDraft) {
     level: Number(seat.level || 1),
     hp: seat.hp ?? '',
     max_hp: seat.max_hp ?? '',
-    background: seat.background || '',
+    background: characterBackstoryOf(seat as unknown as Record<string, unknown>),
     portrait: seat.portrait ? { ...seat.portrait } : null,
     attributes: attrs,
     skills,
@@ -181,6 +181,10 @@ async function persistToLibraryIfRequested(patch: Partial<PartyDraft>) {
 }
 
 async function applySheetChanges() {
+  const baseCanonical = seatHasAuth.value && props.seat?.ruleset_character ? props.seat.ruleset_character : undefined
+  const rulesetCharacter = baseCanonical
+    ? (withRulesetBackstory(baseCanonical, formDraft.value.background) ?? baseCanonical)
+    : undefined
   const patch: Partial<PartyDraft> = {
     character_name: formDraft.value.character_name.trim(),
     race: formDraft.value.race.trim(),
@@ -196,7 +200,7 @@ async function applySheetChanges() {
       value: s.value,
       ...(s.effect?.trim() ? { effect: s.effect.trim() } : {}),
     })),
-    ...(seatHasAuth.value && props.seat?.ruleset_character ? { ruleset_character: props.seat.ruleset_character } : {}),
+    ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
   }
   await persistToLibraryIfRequested(patch)
   emit('save', patch)
@@ -215,7 +219,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
     level: Number(rec.level || 1),
     hp: rec.hp !== undefined && rec.hp !== null ? Number(rec.hp) : '',
     max_hp: rec.max_hp !== undefined && rec.max_hp !== null ? Number(rec.max_hp) : '',
-    background: String(rec.background || ''),
+    background: canonical ? characterBackstoryOf(rec) : (characterBackstoryOf(rec) || formDraft.value.background),
     portrait: (rec.portrait && typeof rec.portrait === 'object' ? rec.portrait : null) as CharacterPortrait | null,
     attributes: (rec.attributes && typeof rec.attributes === 'object' ? rec.attributes : {}) as Record<string, number>,
     skills: Array.isArray(rec.skills)

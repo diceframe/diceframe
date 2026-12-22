@@ -105,6 +105,59 @@ function buildGenericDraft(generic: GenericBuilderChoices, name: string): Record
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * The authored background story lives in canonical `ruleset_character.profile.backstory`
+ * for authoritative characters; only legacy/non-canonical cards keep it at top level.
+ */
+export function characterBackstoryOf(character: Record<string, unknown> | null | undefined): string {
+  if (!isPlainRecord(character)) return ''
+  const canonical = character.ruleset_character
+  if (isPlainRecord(canonical)) {
+    const profile = canonical.profile
+    return isPlainRecord(profile) && typeof profile.backstory === 'string' ? profile.backstory : ''
+  }
+  return typeof character.background === 'string' ? character.background : ''
+}
+
+/** Merge a non-empty authored story into canonical `profile.backstory`, preserving other profile fields. */
+export function withCanonicalBackstory(
+  character: Record<string, unknown>,
+  backstory: string,
+): Record<string, unknown> {
+  const story = backstory.trim()
+  if (!story) return { ...character }
+  const canonical = character.ruleset_character
+  if (!isPlainRecord(canonical)) {
+    return { ...character, background: story }
+  }
+  const profile = isPlainRecord(canonical.profile) ? { ...canonical.profile } : {}
+  profile.backstory = story
+  return {
+    ...character,
+    ruleset_character: { ...canonical, profile },
+  }
+}
+
+/** Replace (or clear) canonical `profile.backstory` without touching other profile fields. */
+export function withRulesetBackstory(
+  rulesetCharacter: Record<string, unknown> | null | undefined,
+  backstory: string,
+): Record<string, unknown> | null {
+  if (!isPlainRecord(rulesetCharacter)) return null
+  const profile = isPlainRecord(rulesetCharacter.profile) ? { ...rulesetCharacter.profile } : {}
+  const story = backstory.trim()
+  if (story) profile.backstory = story
+  else delete profile.backstory
+  const next: Record<string, unknown> = { ...rulesetCharacter }
+  if (Object.keys(profile).length) next.profile = profile
+  else delete next.profile
+  return next
+}
+
 export async function finalizeAuthoritativeCharacter(
   ruleId: string,
   discovery: RuleBuilderDiscovery,
@@ -136,10 +189,10 @@ export async function finalizeAuthoritativeCharacter(
     { method: 'POST', body: JSON.stringify(draft) },
   )
   if (!res?.ok || !res.character) return null
-  return {
+  const base: Record<string, unknown> = {
     ...res.character,
     character_name: cleanName,
-    ...(options.background?.trim() ? { background: options.background.trim() } : {}),
     ...(options.portrait ? { portrait: options.portrait } : {}),
   }
+  return withCanonicalBackstory(base, options.background || '')
 }

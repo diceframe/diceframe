@@ -3,6 +3,7 @@ import type { CharacterCard, CharacterPortrait, LorebookCard } from '@/api/types
 import type { LorebookPolicy } from '@/pages/create/CreateCatalogPickers.vue'
 import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
 import type { GeneratedWorldPreview } from '@/pages/create/CreateStep1World.vue'
+import { characterBackstoryOf, withRulesetBackstory } from '@/features/rulesets/builderHelper'
 
 export const CREATE_DRAFT_KEY = 'df_v3_create_wizard_draft_v2'
 
@@ -144,7 +145,7 @@ export function hydrateSeatFromCard(seat: PartyDraft, card: CharacterCard, activ
   seat.character_name = card.character_name || seat.character_name
   seat.race = String(card.race || identity.race || '')
   seat.class = String(card.class || identity.class || '')
-  seat.background = String(card.background || '')
+  seat.background = characterBackstoryOf(rec)
   seat.level = Number(card.level ?? 1) || 1
   seat.hp = rec.hp !== undefined && rec.hp !== null ? Number(rec.hp) : ''
   seat.max_hp = rec.max_hp !== undefined && rec.max_hp !== null ? Number(rec.max_hp) : ''
@@ -155,6 +156,35 @@ export function hydrateSeatFromCard(seat: PartyDraft, card: CharacterCard, activ
   seat.ruleset_character = canonicalHasCompatibleRule(canonical, activeRuleId)
     ? JSON.parse(JSON.stringify(canonical)) as Record<string, unknown>
     : undefined
+}
+
+/**
+ * Inline backstory edits must reach the canonical profile for authoritative
+ * seats; top-level `background` alone is replaced by the projected background
+ * name on submission, so the edit would otherwise be dropped.
+ */
+export function syncSeatBackstory(
+  seat: PartyDraft,
+  activeRuleId: string,
+  backstory: string,
+  cards: CharacterCard[] = [],
+): void {
+  seat.background = backstory
+  const own = seat.ruleset_character && typeof seat.ruleset_character === 'object' && !Array.isArray(seat.ruleset_character)
+    ? seat.ruleset_character
+    : undefined
+  let canonical = own && canonicalHasCompatibleRule(own, activeRuleId) ? own : undefined
+  if (!canonical && seat.card_id) {
+    const card = cards.find(c => String(c.card_id || c.id) === seat.card_id)
+    const cardCanonical = card ? (card as unknown as Record<string, unknown>).ruleset_character : undefined
+    if (cardCanonical && typeof cardCanonical === 'object' && !Array.isArray(cardCanonical)
+      && canonicalHasCompatibleRule(cardCanonical, activeRuleId)) {
+      canonical = cardCanonical as Record<string, unknown>
+    }
+  }
+  if (!canonical) return
+  const next = withRulesetBackstory(canonical, backstory)
+  if (next) seat.ruleset_character = next
 }
 
 export function buildSeatPlayerPayload(
