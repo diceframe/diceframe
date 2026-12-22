@@ -180,6 +180,18 @@ describe('api/client utilities & auth boundaries', () => {
     expect(errorMessage('raw string')).toBe('raw string')
   })
 
+  it('extracts a readable message when the API error field is an object', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: 'Model unavailable', code: 'model_error' } }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    await expect(api('/games/g1/story-recap', { method: 'POST', body: '{}' })).rejects.toMatchObject({
+      message: 'Model unavailable',
+    })
+  })
+
   it('populates synchronous peekApiCache for cached GET routes and aborts with REQUEST_TIMEOUT when timeoutMs elapses', async () => {
     invalidateApiCache()
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
