@@ -1,4 +1,3 @@
-import type { BuilderChoices } from '../choices'
 import type {
   CharacterSheetProjection,
   Issue,
@@ -358,50 +357,4 @@ export const infoIssue: Issue = {
   code: 'option_unavailable',
   severity: 'info',
   requirement_id: 'cantrips',
-}
-
-export function identityChoices(): BuilderChoices {
-  return {
-    species: [
-      {
-        ref: 'species:elf',
-        name: 'Elf',
-        summary: 'Graceful folk attuned to magic.',
-        sourceRef: 'species:elf',
-        automationLevel: 'guided',
-      },
-      {
-        ref: 'species:dwarf',
-        name: 'Dwarf',
-        summary: 'Sturdy folk of stone and forge.',
-        sourceRef: 'species:dwarf',
-        automationLevel: 'guided',
-      },
-    ],
-    classes: [
-      {
-        ref: 'class:mage',
-        name: 'Mage',
-        summary: 'A scholarly arcane caster.',
-        sourceRef: 'class:mage',
-        automationLevel: 'guided',
-      },
-      {
-        ref: 'class:fighter',
-        name: 'Fighter',
-        summary: 'A master of weapons and armor.',
-        sourceRef: 'class:fighter',
-        automationLevel: 'deterministic',
-      },
-    ],
-    backgrounds: [
-      {
-        ref: 'background:scholar',
-        name: 'Scholar',
-        summary: 'A seeker of knowledge.',
-        sourceRef: 'background:scholar',
-        automationLevel: 'guided',
-      },
-    ],
-  }
 }

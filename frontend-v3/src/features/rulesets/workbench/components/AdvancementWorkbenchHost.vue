@@ -7,7 +7,17 @@ import { errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import AdvancementWorkbenchSession from './AdvancementWorkbenchSession.vue'
-import { pendingSubclassOptions, resolveAdvancementSession } from '../advancementHost'
+import AdvancementPendingRepair from './AdvancementPendingRepair.vue'
+import {
+  MAX_CHARACTER_LEVEL,
+  characterLevelOf,
+  clampGoalLevel,
+  pendingAdvancementGroups,
+  pendingInfoRows,
+  pendingSpellRows,
+  pendingSubclassRow,
+  resolveAdvancementSession,
+} from '../advancementHost'
 import type { WorkbenchApi } from '../api'
 
 const props = withDefaults(defineProps<{
@@ -19,6 +29,7 @@ const props = withDefaults(defineProps<{
   gameKey?: string
   userId?: string
   api?: WorkbenchApi
+  targetLevel?: number
 }>(), {
   ruleId: '',
   language: '',
@@ -26,6 +37,7 @@ const props = withDefaults(defineProps<{
   gameKey: '',
   userId: '',
   api: undefined,
+  targetLevel: undefined,
 })
 
 const emit = defineEmits<{
@@ -35,22 +47,52 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 
-const resolution = computed(() => (props.open ? resolveAdvancementSession(props) : null))
+const workingCharacter = ref<JsonRecord>(props.character)
+const goalLevel = ref<number | null>(null)
+const latestCommitted = ref<JsonRecord | null>(null)
+
+const currentLevel = computed(() => characterLevelOf(workingCharacter.value))
+const resolution = computed(() => (
+  props.open
+    ? resolveAdvancementSession({ ...props, character: workingCharacter.value })
+    : null
+))
 const session = computed(() => (resolution.value?.kind === 'ready' ? resolution.value.session : null))
 
-const pendingRow = ref<JsonRecord | null>(null)
-const pendingOptions = computed(() => pendingSubclassOptions(pendingRow.value))
-const pendingSubclass = ref('')
+const goalOptions = computed(() => {
+  const current = currentLevel.value
+  if (current === null) return []
+  const options: { value: number; label: string }[] = []
+  for (let level = Math.min(MAX_CHARACTER_LEVEL, current + 1); level <= MAX_CHARACTER_LEVEL; level += 1) {
+    options.push({ value: level, label: String(level) })
+  }
+  return options
+})
+
+const pendingRows = ref<JsonRecord[]>([])
 const pendingRevision = ref(0)
 const pendingBusy = ref(false)
 const pendingError = ref('')
 const pendingChecked = ref(false)
 let pendingSeq = 0
 
+const pendingGroups = computed(() => pendingAdvancementGroups(pendingRows.value))
+const pendingSpells = computed(() => pendingSpellRows(pendingRows.value))
+const pendingInfo = computed(() => pendingInfoRows(pendingRows.value))
+const pendingHasActionable = computed(() => (
+  pendingSubclassRow(pendingRows.value) !== null
+  || pendingGroups.value.length > 0
+  || pendingSpells.value.length > 0
+))
+const canShowPendingRepair = computed(() => (
+  pendingChecked.value
+  && pendingHasActionable.value
+  && (session.value !== null || resolution.value?.kind === 'max-level')
+))
+
 function resetPending(): void {
   pendingSeq += 1
-  pendingRow.value = null
-  pendingSubclass.value = ''
+  pendingRows.value = []
   pendingRevision.value = 0
   pendingBusy.value = false
   pendingError.value = ''
@@ -68,18 +110,16 @@ async function refreshPending(): Promise<void> {
     const res = await rulesetGameplayApi.fetchCardPendingChoices(props.cardId)
     if (seq !== pendingSeq || !props.open) return
     if (typeof res.revision === 'number') pendingRevision.value = res.revision
-    const row = (Array.isArray(res.missing) ? res.missing : [])
-      .find((item) => pendingSubclassOptions(item as JsonRecord) !== null)
-    pendingRow.value = row ? (row as JsonRecord) : null
+    pendingRows.value = (Array.isArray(res.missing) ? res.missing : []) as JsonRecord[]
   } catch {
-    if (seq === pendingSeq) pendingRow.value = null
+    if (seq === pendingSeq) pendingRows.value = []
   } finally {
     if (seq === pendingSeq) pendingChecked.value = true
   }
 }
 
-async function completePending(): Promise<void> {
-  if (!props.cardId || !pendingSubclass.value || pendingBusy.value) return
+async function completePending(repairs: Record<string, unknown>): Promise<void> {
+  if (!props.cardId || pendingBusy.value) return
   const seq = pendingSeq
   pendingBusy.value = true
   pendingError.value = ''
@@ -87,13 +127,20 @@ async function completePending(): Promise<void> {
     const opId = globalThis.crypto?.randomUUID?.() || `repair-${Date.now()}`
     const res = await rulesetGameplayApi.completeCardChoices(
       props.cardId,
-      { subclass_ref: pendingSubclass.value },
+      repairs,
       pendingRevision.value,
       opId,
     )
     if (seq !== pendingSeq || !props.open) return
-    emit('applied', (res.character || props.character) as JsonRecord)
-    emit('update:open', false)
+    const applied = (res.character || props.character) as JsonRecord
+    workingCharacter.value = applied
+    latestCommitted.value = applied
+    if (shouldContinueChainAfterRepair(applied)) {
+      pendingBusy.value = false
+      await refreshPending()
+    } else {
+      finishApplied()
+    }
   } catch (err) {
     if (seq === pendingSeq) pendingError.value = errorMessage(err)
   } finally {
@@ -101,20 +148,66 @@ async function completePending(): Promise<void> {
   }
 }
 
-function onApplied(character: JsonRecord): void {
-  emit('applied', character)
+function commitApplied(): void {
+  if (latestCommitted.value) {
+    const committed = latestCommitted.value
+    latestCommitted.value = null
+    emit('applied', committed)
+  }
+}
+
+function finishApplied(): void {
+  commitApplied()
   emit('update:open', false)
+}
+
+function resetChainState(): void {
+  workingCharacter.value = props.character
+  latestCommitted.value = null
+  const level = characterLevelOf(props.character)
+  goalLevel.value = level === null ? null : clampGoalLevel(level, props.targetLevel)
+}
+
+function onGoalChange(raw: string | number): void {
+  const current = currentLevel.value
+  if (current === null) return
+  const numeric = typeof raw === 'number' ? raw : Number(raw)
+  goalLevel.value = clampGoalLevel(current, numeric)
+}
+
+function onSessionApplied(character: JsonRecord): void {
+  latestCommitted.value = character
+  workingCharacter.value = character
+  const nextLevel = characterLevelOf(character)
+  const goal = goalLevel.value ?? currentLevel.value
+  if (nextLevel === null || nextLevel >= MAX_CHARACTER_LEVEL || (goal !== null && nextLevel >= goal)) {
+    finishApplied()
+  }
+}
+
+function shouldContinueChainAfterRepair(character: JsonRecord): boolean {
+  const level = characterLevelOf(character)
+  const goal = goalLevel.value
+  return level !== null && goal !== null && level < MAX_CHARACTER_LEVEL && goal > level + 1
 }
 
 function close(): void {
+  commitApplied()
   emit('update:open', false)
 }
 
+function onOpenChange(value: boolean): void {
+  if (!value) commitApplied()
+  emit('update:open', value)
+}
+
 watch(
-  () => [props.open, props.cardId] as const,
+  () => [props.open, props.character, props.cardId, props.ruleId, props.language, props.gameKey, props.userId] as const,
   ([open]) => {
+    if (!open) commitApplied()
+    resetPending()
+    resetChainState()
     if (open) void refreshPending()
-    else resetPending()
   },
   { immediate: true },
 )
@@ -125,50 +218,69 @@ watch(
     :open="open"
     :title="t('advModalTitle')"
     width="max-w-6xl"
-    @update:open="emit('update:open', $event)"
+    @update:open="onOpenChange"
   >
     <div data-testid="advancement-workbench-host" class="space-y-3">
       <section
-        v-if="pendingOptions"
-        data-testid="advancement-pending-repair"
-        class="space-y-2 rounded-xl border border-[var(--warning)]/50 bg-[var(--warning-soft)]/40 p-3"
+        v-if="open && currentLevel !== null && currentLevel < MAX_CHARACTER_LEVEL"
+        data-testid="advancement-chain-header"
+        class="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3"
       >
-        <p class="text-xs font-semibold text-[var(--text-primary)]">{{ t('advPendingChoicesTitle') }}</p>
-        <div class="flex flex-wrap items-end gap-2">
-          <label class="min-w-[200px] flex-1 space-y-1 text-[11px] text-[var(--text-secondary)]">
-            <span>{{ t('advChooseSubclass') }}</span>
-            <DfSelect v-model="pendingSubclass" size="xs" :aria-label="t('advChooseSubclass')">
-              <option value="" disabled>{{ t('advChoosePlaceholder') }}</option>
-              <option v-for="option in pendingOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </DfSelect>
-          </label>
-          <DfButton
+        <label class="min-w-[8rem] space-y-1 text-[11px] text-[var(--text-secondary)]">
+          <span>{{ t('workbenchAdvancement.chainTargetLabel') }}</span>
+          <DfSelect
+            :model-value="goalLevel ?? ''"
             size="xs"
-            variant="primary"
-            data-testid="advancement-complete-pending"
-            :disabled="!pendingSubclass"
-            :loading="pendingBusy"
-            @click="completePending"
-          >
-            {{ t('advCompleteSubclass') }}
-          </DfButton>
-        </div>
-        <p v-if="pendingError" data-testid="advancement-pending-error" class="text-[11px] text-[var(--danger)]">
-          {{ pendingError }}
+            :aria-label="t('workbenchAdvancement.chainTargetLabel')"
+            :options="goalOptions"
+            @update:model-value="onGoalChange"
+          />
+        </label>
+        <p
+          data-testid="advancement-chain-progress"
+          class="text-xs text-[var(--text-secondary)]"
+        >
+          {{ t('workbenchAdvancement.chainProgress', {
+            current: currentLevel,
+            target: goalLevel ?? currentLevel + 1,
+          }) }}
         </p>
       </section>
 
+      <section
+        v-if="open && pendingInfo.length"
+        data-testid="advancement-pending-info"
+        class="space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-3"
+      >
+        <p class="text-xs font-semibold text-[var(--text-primary)]">
+          {{ t('workbenchAdvancement.pendingInfoTitle') }}
+        </p>
+        <p
+          v-for="row in pendingInfo"
+          :key="`${row.id}:${row.level}`"
+          class="text-[11px] text-[var(--text-secondary)]"
+        >
+          {{ t('workbenchAdvancement.pendingInfoLine', { level: row.level, reason: row.reason }) }}
+        </p>
+      </section>
+
+      <AdvancementPendingRepair
+        v-if="canShowPendingRepair"
+        :missing="pendingRows"
+        :busy="pendingBusy"
+        :error-message="pendingError"
+        @submit="completePending"
+      />
+
       <AdvancementWorkbenchSession
-        v-if="session && pendingChecked && !pendingOptions"
+        v-else-if="session && pendingChecked"
         :key="session.key"
         :rule-id="session.ruleId"
         :content-locale="session.contentLocale"
         :target="session.target"
         :target-level="session.targetLevel"
         :api="api"
-        @applied="onApplied"
+        @applied="onSessionApplied"
       />
       <p
         v-else-if="session && !pendingChecked"
@@ -176,6 +288,13 @@ watch(
         class="text-xs text-[var(--text-muted)]"
       >
         {{ t('loading') }}…
+      </p>
+      <p
+        v-else-if="resolution && resolution.kind === 'max-level'"
+        data-testid="advancement-host-max-level"
+        class="text-xs text-[var(--text-secondary)]"
+      >
+        {{ t('workbenchAdvancement.maxLevel') }}
       </p>
       <p
         v-else-if="resolution && resolution.kind === 'unavailable'"

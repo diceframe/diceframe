@@ -31,6 +31,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleTitle } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
+import StartingLevelAdvanceHost from './StartingLevelAdvanceHost.vue'
 
 const props = defineProps<{
   card: CharacterCard | null
@@ -62,6 +63,7 @@ const voiceProfile = ref('')
 const roleplayProfile = ref<RoleplayProfile | null>(null)
 const portraitPickerOpen = ref(false)
 const cardAdvOpen = ref(false)
+const startLevelAdv = ref<InstanceType<typeof StartingLevelAdvanceHost> | null>(null)
 
 const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 const selectedPresetId = ref('')
@@ -195,14 +197,17 @@ function onCardAdvApplied() {
   emit('close')
 }
 
+function notifyCardCreated() {
+  toast.success(t('characterSaved'))
+  emit('saved')
+  emit('close')
+}
+
 async function handleGenericBuilderSubmit(character: Record<string, unknown>, options?: { targetLevel?: number }) {
   saving.value = true
   try {
-    const lvl = options?.targetLevel
-    await charactersApi.createCard(lvl && lvl > 1 ? { ...character, level: lvl, target_level: lvl } : character)
-    toast.success(t('characterSaved'))
-    emit('saved')
-    emit('close')
+    if (await startLevelAdv.value?.start(character, options?.targetLevel)) return
+    notifyCardCreated()
   } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
 
@@ -488,5 +493,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       :language="locale"
       @applied="onCardAdvApplied"
     />
+
+    <StartingLevelAdvanceHost ref="startLevelAdv" :language="locale" :rule-id="String(draft?.rule_id || '')" @created="notifyCardCreated" />
   </DfModal>
 </template>

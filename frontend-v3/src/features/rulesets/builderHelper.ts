@@ -1,4 +1,7 @@
 import { api } from '@/api/client'
+import { createWorkbenchApi, type WorkbenchApi } from './workbench/api'
+import type { WorkbenchDraft } from './workbench/draft'
+import { createCharacterWorkbench } from './workbench/workbench'
 
 export interface RuleQuickPreset {
   id: string
@@ -158,6 +161,37 @@ export function withRulesetBackstory(
   return next
 }
 
+function workbenchLocale(language: string | undefined): 'zh-CN' | 'en' {
+  return (language || '').trim().toLowerCase().startsWith('zh') ? 'zh-CN' : 'en'
+}
+
+/**
+ * Authoritative (preset) characters are built by the workbench creation commit,
+ * the same path the creation flow uses, instead of the legacy `/builder/finalize`.
+ */
+async function finalizePresetWithWorkbench(
+  ruleId: string,
+  draft: Record<string, unknown>,
+  options: { language?: string; api?: WorkbenchApi },
+): Promise<Record<string, unknown> | null> {
+  const workbench = createCharacterWorkbench({
+    ruleId,
+    mode: 'creation',
+    contentLocale: workbenchLocale(options.language),
+    initialDraft: draft as WorkbenchDraft,
+    api: options.api ?? createWorkbenchApi(ruleId),
+    storage: null,
+  })
+  try {
+    await workbench.refresh()
+    if (workbench.evaluationStatus.value !== 'fresh' || workbench.readiness.value !== 'ready') return null
+    const result = await workbench.commit()
+    return result?.character ?? null
+  } finally {
+    workbench.dispose()
+  }
+}
+
 export async function finalizeAuthoritativeCharacter(
   ruleId: string,
   discovery: RuleBuilderDiscovery,
@@ -167,30 +201,36 @@ export async function finalizeAuthoritativeCharacter(
     background?: string
     portrait?: unknown
     language?: string
+    /** Test seam for the workbench creation path; production uses the default HTTP client. */
+    api?: WorkbenchApi
   },
 ): Promise<Record<string, unknown> | null> {
   if (!discovery.supported) return null
   const cleanName = options.name.trim() || 'Adventurer'
-  let draft: Record<string, unknown> | null = null
+  let draft: Record<string, unknown>
+  let canonical: Record<string, unknown> | null = null
   if (discovery.quickPresets.length) {
     const preset = discovery.quickPresets.find(p => p.id === options.presetId) || discovery.quickPresets[0]
     draft = {
       ...preset.draft,
       name: cleanName,
-      character_name: cleanName,
     }
+    canonical = await finalizePresetWithWorkbench(ruleId, draft, {
+      language: options.language,
+      api: options.api,
+    })
   } else if (discovery.genericChoices) {
     draft = buildGenericDraft(discovery.genericChoices, cleanName)
+    const qs = options.language ? `?language=${encodeURIComponent(options.language)}` : ''
+    const res = await api<{ ok?: boolean; character?: Record<string, unknown>; error?: string }>(
+      `/rules/${encodeURIComponent(ruleId)}/builder/finalize${qs}`,
+      { method: 'POST', body: JSON.stringify(draft) },
+    )
+    if (res?.ok && res.character) canonical = res.character
   }
-  if (!draft) return null
-  const qs = options.language ? `?language=${encodeURIComponent(options.language)}` : ''
-  const res = await api<{ ok?: boolean; character?: Record<string, unknown>; error?: string }>(
-    `/rules/${encodeURIComponent(ruleId)}/builder/finalize${qs}`,
-    { method: 'POST', body: JSON.stringify(draft) },
-  )
-  if (!res?.ok || !res.character) return null
+  if (!canonical) return null
   const base: Record<string, unknown> = {
-    ...res.character,
+    ...canonical,
     character_name: cleanName,
     ...(options.portrait ? { portrait: options.portrait } : {}),
   }

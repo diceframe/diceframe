@@ -22,7 +22,7 @@ defineProps<{
 
 const emit = defineEmits<{
   'toggle-preset': [id: string]
-  submit: [character: Record<string, unknown>]
+  submit: [character: Record<string, unknown>, options?: { targetLevel?: number }]
 }>()
 
 const { t } = useAppLocale()
@@ -71,7 +71,7 @@ const { t } = useAppLocale()
       :initial-name="initialName"
       :initial-background="initialBackground"
       :initial-portrait="initialPortrait"
-      @submit="emit('submit', $event)"
+      @submit="(character, options) => emit('submit', character, options)"
       @cancel="open = false"
     />
   </DfModal>

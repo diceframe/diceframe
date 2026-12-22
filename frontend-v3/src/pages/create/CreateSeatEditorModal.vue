@@ -207,7 +207,7 @@ async function applySheetChanges() {
   emit('close')
 }
 
-async function onGenericBuilderSubmit(character: Record<string, unknown>) {
+async function onGenericBuilderSubmit(character: Record<string, unknown>, _options?: { targetLevel?: number }) {
   const rec = character
   const canonical = (rec.ruleset_character && typeof rec.ruleset_character === 'object'
     ? rec.ruleset_character

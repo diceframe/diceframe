@@ -26,6 +26,7 @@ from src.rulesets.dnd2024.features.feat_requirements import (
     proficiencies_from,
 )
 from src.rulesets.dnd2024.progression.catalog import ProgressionCatalogError
+from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 if TYPE_CHECKING:
     from src.rulesets.bundle import LoadedRulesetBundle
@@ -69,6 +70,13 @@ def _increase_projection(profile: AbilityIncrease | None) -> dict[str, Any] | No
 
 # 一个特性选项槽的规范化输入只接受这四个字段，多余字段一律拒绝。
 FEATURE_CHOICE_KEYS = frozenset({"owner", "feature_id", "choice_id", "selected_refs"})
+
+# Spell-count pending rows map to the list field a repair fills.
+_SPELL_REPAIR_FIELDS = {
+    "cantrip_refs": "cantrip_count",
+    "prepared_spell_refs": "prepared_spell_count",
+    "spellbook_refs": "spellbook_minimum",
+}
 
 # 纯 ASI 的伪专长 id 现在定义在 ``feat_models``：来源视图也要跳过它，
 # 而从 ``features`` 侧 import ``progression`` 会形成环。
@@ -138,7 +146,7 @@ class AdvancementChoicesMixin:
 
         character = deepcopy(_canonical(payload))
         repairs = deepcopy(repairs or {})
-        unknown = sorted(set(repairs) - {"subclass_ref", "advancements"})
+        unknown = sorted(set(repairs) - {"subclass_ref", "advancements", "spellcasting"})
         if unknown:
             raise ProgressionCatalogError(
                 "unknown repair keys: " + ", ".join(unknown)
@@ -250,6 +258,13 @@ class AdvancementChoicesMixin:
                     epic=epic,
                 )
 
+        raw_spellcasting = repairs.get("spellcasting")
+        if raw_spellcasting is not None:
+            if self._repair_spells(
+                character, class_ref, level, raw_spellcasting, errors,
+            ):
+                repaired_anything = True
+
         if not errors and not repaired_anything:
             # A repair that fills nothing is a caller bug, not a success: the
             # card keeps the debt, and the HTTP layer would bump the revision
@@ -282,6 +297,90 @@ class AdvancementChoicesMixin:
             refresh_feat_refs(self.bundle, character)
             self._update_derived(character)
         return character
+
+    def _repair_spells(
+        self,
+        character: dict[str, Any],
+        class_ref: str,
+        level: int,
+        raw: Any,
+        errors: list[str],
+    ) -> bool:
+        """Write the spell lists a repair fills; True when anything was written.
+
+        Repair fills a count the character already owes, so the existing
+        entries stay and only the deficit is chosen.  List legality is the
+        spell domain's rule set (``validate_repair``); this method owns the
+        payload shape and which lists the pending rows allow.
+        """
+
+        if not isinstance(raw, dict):
+            errors.append("spellcasting repairs must be an object")
+            return False
+        unknown = sorted(set(raw) - set(_SPELL_REPAIR_FIELDS))
+        if unknown:
+            errors.append("unknown spellcasting repair keys: " + ", ".join(unknown))
+            return False
+        pending_ids = {row["id"] for row in self.missing_choices(character)}
+        spellcasting = character.setdefault("spellcasting", {})
+        if not isinstance(spellcasting, dict):
+            errors.append("spellcasting must be an object")
+            return False
+        block = spellcasting.get("class")
+        block = block if isinstance(block, dict) else {}
+        submitted: dict[str, list[str]] = {}
+        for key, value in raw.items():
+            if _SPELL_REPAIR_FIELDS[key] not in pending_ids:
+                errors.append(f"{key} is not missing from this character")
+                continue
+            if not isinstance(value, list) or any(
+                not isinstance(item, str) for item in value
+            ):
+                errors.append(f"{key} must be an array of spell refs")
+                continue
+            existing = [
+                str(ref) for ref in block.get(key) or ()
+                if isinstance(ref, str) and ref
+            ]
+            if any(ref not in value for ref in existing):
+                errors.append(f"{key} must keep the spells already recorded")
+                continue
+            submitted[key] = list(value)
+        if "spellbook_refs" in submitted:
+            # A prepared spell lives in the book: repairing the book keeps the
+            # spells already prepared even when the damaged book had lost them.
+            for ref in block.get("prepared_spell_refs") or ():
+                if isinstance(ref, str) and ref and ref not in submitted["spellbook_refs"]:
+                    submitted["spellbook_refs"].append(ref)
+        if not submitted:
+            return False
+        merged = {
+            "cantrip_refs": list(block.get("cantrip_refs") or []),
+            "prepared_spell_refs": list(block.get("prepared_spell_refs") or []),
+            "spellbook_refs": list(block.get("spellbook_refs") or []),
+        }
+        merged.update(submitted)
+        normalized, spell_errors = Dnd2024SpellSelection(self.bundle).validate_repair(
+            class_ref, level, merged, character,
+        )
+        if spell_errors:
+            errors.extend(spell_errors)
+            return False
+        spellcasting["class"] = {
+            **block,
+            **{key: list(normalized[key]) for key in submitted},
+        }
+        build = character.get("build")
+        if level == 1 and isinstance(build, dict):
+            # A level-1 card replays its creation choices from ``build``, so
+            # the recorded spell lists move with the canonical block or the
+            # next normalize would restore the old (incomplete) picks.
+            recorded = build.get("class_spell_choices")
+            build["class_spell_choices"] = {
+                **(recorded if isinstance(recorded, dict) else {}),
+                **{key: list(normalized[key]) for key in _SPELL_REPAIR_FIELDS},
+            }
+        return True
 
     @staticmethod
     def _merge_history_choice(

@@ -8,7 +8,6 @@ import DepthControl from './DepthControl.vue'
 import DetailDrawer from './DetailDrawer.vue'
 import SheetManual from './SheetManual.vue'
 import WorkbenchWorkspace from './WorkbenchWorkspace.vue'
-import type { BuilderChoices, BuilderChoicesStatus } from '../choices'
 import type { WorkbenchPage } from '../uiState'
 import type { CharacterWorkbench } from '../workbenchTypes'
 import type {
@@ -22,23 +21,13 @@ import type {
 const props = withDefaults(defineProps<{
   workbench: CharacterWorkbench
   projection?: CharacterSheetProjection | null
-  choices?: BuilderChoices | null
-  choicesStatus?: BuilderChoicesStatus
-  choicesError?: string | null
   compact?: boolean
   showWorkshop?: boolean
 }>(), {
   projection: undefined,
-  choices: null,
-  choicesStatus: 'idle',
-  choicesError: null,
   compact: false,
   showWorkshop: false,
 })
-
-const emit = defineEmits<{
-  'retry-choices': []
-}>()
 
 const { t } = useAppLocale()
 
@@ -141,11 +130,7 @@ function openInspect(option: PlanOption): void {
     <div :class="compact ? 'grid grid-cols-1 gap-4' : 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)]'">
       <WorkbenchWorkspace
         :workbench="workbench"
-        :choices="choices"
-        :choices-status="choicesStatus"
-        :choices-error="choicesError"
         :focus-requirement-id="focusRequirementId"
-        @retry-choices="emit('retry-choices')"
         @inspect-option="openInspect"
       />
       <div :class="compact ? '' : 'lg:sticky lg:top-4 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto'">

@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AdvancementWorkbenchHost from '../components/AdvancementWorkbenchHost.vue'
@@ -263,6 +264,139 @@ describe('AdvancementWorkbenchHost', () => {
     })
     await flushPromises()
     expect(query('advancement-pending-repair')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('offers pending repair at max level without an advancement session', async () => {
+    vi.mocked(rulesetGameplayApi.fetchCardPendingChoices).mockResolvedValue({
+      ok: true,
+      revision: 4,
+      missing: [{
+        id: 'subclass_ref',
+        options: [{ value: 'subclass:champion', name: 'Champion' }],
+      }],
+    })
+    const repaired = {
+      ruleset_character: { build: { level: 20 } },
+      ruleset_revision: 5,
+    }
+    vi.mocked(rulesetGameplayApi.completeCardChoices).mockResolvedValue({
+      ok: true,
+      revision: 5,
+      character: repaired,
+    })
+    const h = makeApi()
+    const wrapper = mount(AdvancementWorkbenchHost, {
+      props: {
+        open: true,
+        character: authoritative({ build: { level: 20 } }),
+        cardId: 'card-1',
+        ruleId: 'dnd2024_srd',
+        api: h.api,
+        targetLevel: 20,
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(h.planCalls).toHaveLength(0)
+    expect(query('advancement-workbench-session')).toBeNull()
+    const repair = query('advancement-pending-repair')
+    expect(repair).not.toBeNull()
+    const select = repair!.querySelector('select') as HTMLSelectElement
+    select.value = 'subclass:champion'
+    select.dispatchEvent(new Event('change'))
+    await flushPromises()
+    ;(query('advancement-complete-pending') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(rulesetGameplayApi.completeCardChoices).toHaveBeenCalledWith(
+      'card-1',
+      { subclass_ref: 'subclass:champion' },
+      4,
+      expect.any(String),
+    )
+    expect(wrapper.emitted('applied')?.[0]).toEqual([repaired])
+    expect(wrapper.emitted('update:open')).toContainEqual([false])
+    wrapper.unmount()
+  })
+
+  it('continues chaining to the goal after repairing pending choices', async () => {
+    vi.mocked(rulesetGameplayApi.fetchCardPendingChoices)
+      .mockResolvedValueOnce({
+        ok: true,
+        revision: 4,
+        missing: [{
+          id: 'subclass_ref',
+          options: [{ value: 'subclass:champion', name: 'Champion' }],
+        }],
+      })
+      .mockResolvedValue({ ok: true, revision: 5, missing: [] })
+    const repaired = {
+      ruleset_character: {
+        locale: 'zh-CN',
+        build: { level: 4 },
+        rule_binding: { rule_id: 'dnd2024_srd' },
+      },
+      level: 4,
+      ruleset_revision: 5,
+    }
+    vi.mocked(rulesetGameplayApi.completeCardChoices).mockResolvedValue({
+      ok: true,
+      revision: 5,
+      character: repaired,
+    })
+    const h = makeApi(5)
+    let commits = 0
+    h.api.commit = vi.fn(async req => {
+      commits += 1
+      const level = 4 + commits
+      return makeCommitResult(req, {
+        mode: 'advancement',
+        character: {
+          ruleset_character: {
+            locale: 'zh-CN',
+            build: { level },
+            rule_binding: { rule_id: 'dnd2024_srd' },
+          },
+          level,
+        },
+      })
+    })
+    const wrapper = mount(AdvancementWorkbenchHost, {
+      props: {
+        open: true,
+        character: authoritative({ build: { level: 4 } }),
+        cardId: 'card-1',
+        ruleId: 'dnd2024_srd',
+        api: h.api,
+        targetLevel: 6,
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const select = query('advancement-pending-repair')!.querySelector('select') as HTMLSelectElement
+    select.value = 'subclass:champion'
+    select.dispatchEvent(new Event('change'))
+    await flushPromises()
+    ;(query('advancement-complete-pending') as HTMLButtonElement).click()
+    await flushPromises()
+    await nextTick()
+
+    expect(wrapper.emitted('applied')).toBeUndefined()
+    expect(wrapper.emitted('update:open')).toBeUndefined()
+    expect(query('advancement-workbench-session')).not.toBeNull()
+    expect(h.planCalls[0]).toMatchObject({ target_level: 5 })
+
+    ;(query('advancement-commit') as HTMLButtonElement).click()
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.emitted('applied')).toBeUndefined()
+
+    ;(query('advancement-commit') as HTMLButtonElement).click()
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.emitted('applied')).toHaveLength(1)
+    expect((wrapper.emitted('applied')![0]![0] as JsonRecord).level).toBe(6)
+    expect(wrapper.emitted('update:open')).toContainEqual([false])
     wrapper.unmount()
   })
 })

@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  MAX_CHARACTER_LEVEL,
   canonicalCharacterOf,
   characterLevelOf,
+  clampGoalLevel,
+  pendingAdvancementComplete,
+  pendingAdvancementGroups,
+  pendingAdvancementRepairEntry,
+  pendingInfoRows,
+  pendingSelectedAbility,
+  pendingSelectedFeat,
+  pendingSpellChoices,
+  pendingSpellComplete,
+  pendingSpellDeficit,
+  pendingSpellRows,
   pendingSubclassOptions,
   resolveAdvancementContentLocale,
   resolveAdvancementRuleId,
@@ -133,5 +145,227 @@ describe('advancement host resolution', () => {
     expect(pendingSubclassOptions({ id: 'advancements', options: [{ value: 'x', name: 'X' }] })).toBeNull()
     expect(pendingSubclassOptions({ id: 'subclass_ref', options: [] })).toBeNull()
     expect(pendingSubclassOptions(null)).toBeNull()
+  })
+})
+
+describe('advancement chain helpers', () => {
+  it('reports max-level instead of a ready session at level 20', () => {
+    expect(MAX_CHARACTER_LEVEL).toBe(20)
+    expect(resolveAdvancementSession({
+      character: character({ ruleset_character: canonical({ build: { level: 20 } }) }),
+      cardId: 'card-1',
+      ruleId: 'r1',
+    })).toEqual({ kind: 'max-level' })
+    expect(resolveAdvancementSession({
+      character: character({ ruleset_character: canonical({ build: { level: 19 } }) }),
+      cardId: 'card-1',
+      ruleId: 'r1',
+    }).kind).toBe('ready')
+  })
+
+  it('clamps the chain goal level into current+1..20', () => {
+    expect(clampGoalLevel(4)).toBe(5)
+    expect(clampGoalLevel(4, 1)).toBe(5)
+    expect(clampGoalLevel(4, 8)).toBe(8)
+    expect(clampGoalLevel(4, 28)).toBe(20)
+    expect(clampGoalLevel(19, 25)).toBe(20)
+    expect(clampGoalLevel(20, 21)).toBeNull()
+    expect(clampGoalLevel(Number.NaN, 5)).toBeNull()
+    expect(clampGoalLevel(4, Number.NaN)).toBe(5)
+  })
+})
+
+function pendingRows(): Record<string, unknown>[] {
+  return [
+    {
+      id: 'feat_ref',
+      kind: 'single',
+      level: 4,
+      options: [
+        {
+          value: 'feat:asi',
+          name: 'Ability Score Improvement',
+          description: 'Gain +2.',
+          available: true,
+          ability_increase: { points: 2, allowed: 'any', maximum: 20, pattern: '2_or_1_1', auto: null },
+        },
+        {
+          value: 'feat:resilient',
+          name: 'Resilient',
+          available: true,
+          ability_increase: { points: 1, allowed: ['con'], maximum: 20, pattern: '1', auto: { ability: 'con', points: 1 } },
+        },
+        {
+          value: 'feat:grappler',
+          name: 'Grappler',
+          available: true,
+          ability_increase: null,
+        },
+        {
+          value: 'feat:locked',
+          name: 'Locked',
+          available: false,
+          ability_increase: { points: 1, allowed: ['str'], maximum: 20, pattern: '1', auto: null },
+        },
+      ],
+    },
+    {
+      id: 'ability_score_increases',
+      kind: 'ability_increase',
+      level: 4,
+      total: 2,
+      maximum_score: 20,
+      allowed: 'any',
+      pattern: '2_or_1_1',
+      auto: null,
+    },
+    {
+      id: 'cantrip_count',
+      kind: 'spell_selection',
+      level: 5,
+      expected: 3,
+      actual: 2,
+      reason: 'level 5 needs three cantrips',
+    },
+  ]
+}
+
+describe('pending advancement repair helpers', () => {
+  it('groups feat/boon and ability rows by level and keeps spell rows as info only', () => {
+    const rows = pendingRows() as Record<string, unknown>[]
+    const groups = pendingAdvancementGroups(rows)
+    expect(groups).toHaveLength(1)
+    const group = groups[0]!
+    expect(group.level).toBe(4)
+    expect(group.featId).toBe('feat_ref')
+    expect(group.featOptions.map((option) => option.value)).toEqual([
+      'feat:asi',
+      'feat:resilient',
+      'feat:grappler',
+      'feat:locked',
+    ])
+    expect(group.featOptions[3]!.available).toBe(false)
+    expect(group.ability).toEqual({
+      points: 2,
+      allowed: 'any',
+      maximum: 20,
+      pattern: '2_or_1_1',
+      auto: null,
+    })
+    expect(pendingInfoRows(rows)).toEqual([
+      { id: 'cantrip_count', level: 5, reason: 'level 5 needs three cantrips' },
+    ])
+  })
+
+  it('uses the selected feat profile, falling back to the group profile when absent', () => {
+    const group = pendingAdvancementGroups(pendingRows())[0]!
+    const asi = pendingSelectedFeat(group, 'feat:asi')
+    expect(pendingSelectedAbility(group, asi)?.points).toBe(2)
+    const resilient = pendingSelectedFeat(group, 'feat:resilient')
+    expect(pendingSelectedAbility(group, resilient)?.auto).toEqual({ ability: 'con', points: 1 })
+    const grappler = pendingSelectedFeat(group, 'feat:grappler')
+    expect(pendingSelectedAbility(group, grappler)).toBeNull()
+    const inherited = pendingSelectedAbility(group, {
+      value: 'feat:plain',
+      label: 'Plain',
+      description: '',
+      available: true,
+      abilityIncrease: undefined,
+    })
+    expect(inherited?.points).toBe(2)
+  })
+
+  it('requires an available feat and a complete ability split before submitting', () => {
+    const group = pendingAdvancementGroups(pendingRows())[0]!
+    expect(pendingAdvancementComplete(group, undefined)).toBe(false)
+    expect(pendingAdvancementComplete(group, { featRef: 'feat:locked', increments: {} })).toBe(false)
+    expect(pendingAdvancementComplete(group, { featRef: 'feat:grappler', increments: {} })).toBe(true)
+    expect(pendingAdvancementComplete(group, { featRef: 'feat:resilient', increments: { con: 1 } })).toBe(true)
+    expect(pendingAdvancementComplete(group, { featRef: 'feat:resilient', increments: {} })).toBe(true)
+    expect(pendingAdvancementComplete(group, { featRef: 'feat:asi', increments: { str: 2 } })).toBe(true)
+    expect(pendingAdvancementComplete(group, { featRef: 'feat:asi', increments: { str: 1 } })).toBe(false)
+    expect(pendingAdvancementComplete(group, { featRef: 'feat:asi', increments: { str: 1, dex: 1 } })).toBe(true)
+  })
+
+  it('builds a repair entry per selected feat shape', () => {
+    const group = pendingAdvancementGroups(pendingRows())[0]!
+    expect(pendingAdvancementRepairEntry(group, undefined)).toBeNull()
+    expect(pendingAdvancementRepairEntry(group, { featRef: '', increments: {} })).toBeNull()
+    expect(pendingAdvancementRepairEntry(group, { featRef: 'feat:asi', increments: { str: 2 } }))
+      .toEqual({ level: 4, feat_ref: 'feat:asi', ability_score_increases: { str: 2 } })
+    expect(pendingAdvancementRepairEntry(group, { featRef: 'feat:resilient', increments: {} }))
+      .toEqual({ level: 4, feat_ref: 'feat:resilient', ability_score_increases: { con: 1 } })
+    expect(pendingAdvancementRepairEntry(group, { featRef: 'feat:grappler', increments: { str: 1 } }))
+      .toEqual({ level: 4, feat_ref: 'feat:grappler' })
+  })
+
+  it('keeps epic boon slots labelled with epic_boon_ref', () => {
+    const rows = [
+      { id: 'ability_score_increases', kind: 'ability_increase', level: 19, total: 1, maximum_score: 30, allowed: ['str'], pattern: '1', auto: { ability: 'str', points: 1 } },
+      { id: 'epic_boon_ref', kind: 'single', level: 19, options: [{ value: 'feat:boon_of_fate', name: 'Boon of Fate', available: true, ability_increase: null }] },
+    ]
+    const group = pendingAdvancementGroups(rows)[0]!
+    expect(group.featId).toBe('epic_boon_ref')
+    expect(pendingAdvancementRepairEntry(group, { featRef: 'feat:boon_of_fate', increments: {} }))
+      .toEqual({ level: 19, epic_boon_ref: 'feat:boon_of_fate' })
+  })
+})
+
+describe('pending spell repair helpers', () => {
+  const spellRow = (over: Record<string, unknown> = {}) => ({
+    id: 'prepared_spell_count',
+    kind: 'spell_selection',
+    level: 5,
+    expected: 2,
+    actual: 1,
+    list_key: 'prepared_spell_refs',
+    selected_refs: ['spell:light'],
+    options: [
+      { value: 'spell:light', name: 'Light', level: 0 },
+      { value: 'spell:mage_armor', name: 'Mage Armor', level: 1 },
+    ],
+    reason: 'level 5 expects two prepared spells',
+    ...over,
+  })
+
+  it('parses only spell rows that carry a list and options', () => {
+    const rows = [
+      spellRow(),
+      { id: 'cantrip_count', kind: 'spell_selection', level: 5, expected: 3, actual: 2, reason: 'legacy notice' },
+      spellRow({ id: 'cantrip_count', list_key: 'cantrip_refs', options: [] }),
+      spellRow({ id: 'cantrip_count', list_key: 'unknown_list' }),
+      { id: 'feat_ref', kind: 'single', level: 4, options: [] },
+    ]
+    const parsed = pendingSpellRows(rows)
+    expect(parsed).toHaveLength(1)
+    expect(parsed[0]).toMatchObject({
+      id: 'prepared_spell_count',
+      listKey: 'prepared_spell_refs',
+      expected: 2,
+      selected: ['spell:light'],
+    })
+    expect(parsed[0]!.options[1]).toEqual({ value: 'spell:mage_armor', name: 'Mage Armor', level: 1 })
+    expect(pendingInfoRows(rows).map((row) => row.reason)).toEqual([
+      'legacy notice',
+      'level 5 expects two prepared spells',
+      'level 5 expects two prepared spells',
+    ])
+  })
+
+  it('requires exactly the missing count and builds the complete list', () => {
+    const row = pendingSpellRows([spellRow({ expected: 3 })])[0]!
+    expect(pendingSpellDeficit(row)).toBe(2)
+    expect(pendingSpellComplete(row, [])).toBe(false)
+    expect(pendingSpellComplete(row, ['spell:mage_armor'])).toBe(false)
+    expect(pendingSpellComplete(row, ['spell:mage_armor', 'spell:sleep'])).toBe(true)
+    expect(pendingSpellComplete(row, ['spell:mage_armor', 'spell:sleep', 'spell:shield'])).toBe(false)
+    expect(pendingSpellComplete(row, ['spell:light'])).toBe(false)
+    expect(pendingSpellChoices(row, ['spell:mage_armor', 'spell:mage_armor', 'spell:light']))
+      .toEqual(['spell:light', 'spell:mage_armor'])
+  })
+
+  it('reports no spell rows for an empty or non-spell payload', () => {
+    expect(pendingSpellRows(null)).toEqual([])
+    expect(pendingSpellRows([{ id: 'subclass_ref', kind: 'single', level: 3, options: [] }])).toEqual([])
   })
 })

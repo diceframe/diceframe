@@ -13,6 +13,9 @@ import {
   withRulesetBackstory,
   type RuleBuilderDiscovery,
 } from '../builderHelper'
+import { planInputs } from '../workbench/draft'
+import type { WorkbenchApi } from '../workbench/api'
+import type { Evaluation, PlanRequest } from '../workbench/types.gen'
 
 function discovery(overrides: Partial<RuleBuilderDiscovery> = {}): RuleBuilderDiscovery {
   return {
@@ -90,14 +93,53 @@ describe('builderHelper background story', () => {
     expect((canonical.profile as Record<string, unknown>).backstory).toBe('Old story')
   })
 
-  it('finalizes presets with the story only in canonical profile.backstory', async () => {
-    mockApi.mockResolvedValue({
-      ok: true,
-      character: {
-        name: 'Aria',
-        background: 'Soldier',
-        ruleset_character: canonicalCharacter().ruleset_character,
-      },
+  function mockWorkbenchApi(
+    character: Record<string, unknown>,
+    readiness: Evaluation['readiness'] = 'ready',
+  ) {
+    const plan = vi.fn(async (req: PlanRequest) => ({
+      plan_id: 'plan-1',
+      rule_id: 'ruleset:dnd2024',
+      mode: req.mode,
+      target_level: req.target_level ?? 1,
+      content_version: 'content-1',
+      projection_revision: 'rev-1',
+      inputs: { ...planInputs(req.draft) },
+      requirements: [],
+    }))
+    const evaluate = vi.fn(async (req: { plan_id: string; draft_revision: number }) => ({
+      rule_id: 'ruleset:dnd2024',
+      plan_id: req.plan_id,
+      draft_revision: req.draft_revision,
+      content_version: 'content-1',
+      projection_revision: 'rev-1',
+      sheet: { sections: [] },
+      readiness,
+      ability_status: 'not_applicable',
+    }))
+    const commit = vi.fn(async (req: { plan_id: string; operation_id: string }) => ({
+      mode: 'creation',
+      plan_id: req.plan_id,
+      operation_id: req.operation_id,
+      content_version: 'content-1',
+      projection_revision: 'rev-1',
+      character,
+      sheet: { sections: [] },
+    }))
+    return {
+      plan,
+      evaluate,
+      commit,
+      sheet: vi.fn(),
+      roll: vi.fn(),
+    } as unknown as WorkbenchApi & { plan: typeof plan; evaluate: typeof evaluate; commit: typeof commit }
+  }
+
+  it('finalizes presets through the workbench creation commit and keeps the story canonical only', async () => {
+    const api = mockWorkbenchApi({
+      name: 'Aria',
+      background: 'Soldier',
+      ruleset_character: canonicalCharacter().ruleset_character,
     })
 
     const result = await finalizeAuthoritativeCharacter('ruleset:dnd2024', discovery(), {
@@ -106,21 +148,23 @@ describe('builderHelper background story', () => {
       background: '  Sailor turned adventurer  ',
       portrait: { url: '/api/portraits/aria.png' },
       language: 'zh-CN',
+      api,
     })
 
-    expect(mockApi).toHaveBeenCalledWith(
-      '/rules/ruleset%3Adnd2024/builder/finalize?language=zh-CN',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          class_ref: 'class:fighter',
-          species_ref: 'species:human',
-          background_ref: 'background:soldier',
-          name: 'Aria',
-          character_name: 'Aria',
-        }),
+    expect(mockApi).not.toHaveBeenCalled()
+    expect(api.plan).toHaveBeenCalledTimes(1)
+    expect(api.plan.mock.calls[0]![0]).toMatchObject({
+      mode: 'creation',
+      target_level: 1,
+      draft: {
+        class_ref: 'class:fighter',
+        species_ref: 'species:human',
+        background_ref: 'background:soldier',
+        name: 'Aria',
       },
-    )
+    })
+    expect(api.evaluate).toHaveBeenCalledTimes(1)
+    expect(api.commit).toHaveBeenCalledTimes(1)
     expect(result).toMatchObject({
       character_name: 'Aria',
       background: 'Soldier',
@@ -131,13 +175,50 @@ describe('builderHelper background story', () => {
     })
   })
 
-  it('returns null without requesting finalize for unsupported rules', async () => {
+  it('returns null without committing when the creation evaluation is not ready', async () => {
+    const api = mockWorkbenchApi({ name: 'Aria', ruleset_character: {} }, 'incomplete')
+    const result = await finalizeAuthoritativeCharacter('ruleset:dnd2024', discovery(), {
+      presetId: 'preset-1',
+      name: 'Aria',
+      api,
+    })
+    expect(result).toBeNull()
+    expect(api.plan).toHaveBeenCalledTimes(1)
+    expect(api.commit).not.toHaveBeenCalled()
+    expect(mockApi).not.toHaveBeenCalled()
+  })
+
+  it('keeps the legacy finalize request for generic-choices rules without presets', async () => {
+    mockApi.mockResolvedValue({
+      ok: true,
+      character: { name: 'Aria', background: 'Soldier' },
+    })
+    const result = await finalizeAuthoritativeCharacter('ruleset:legacy', discovery({
+      quickPresets: [],
+      genericChoices: {
+        attributes: [{ key: 'STR', name: 'STR', options: [10, 12] }],
+        attribute_total: 22,
+        classes: [{ name: 'Fighter' }],
+        class_levels_total: 1,
+      },
+    }), { name: 'Aria', background: 'Old story', language: 'en' })
+
+    expect(mockApi).toHaveBeenCalledWith(
+      '/rules/ruleset%3Alegacy/builder/finalize?language=en',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(result).toMatchObject({ character_name: 'Aria', name: 'Aria', background: 'Old story' })
+  })
+
+  it('returns null without requesting finalize or a workbench plan for unsupported rules', async () => {
+    const api = mockWorkbenchApi({})
     const result = await finalizeAuthoritativeCharacter('ruleset:x', discovery({
       supported: false,
       quickPresets: [],
       genericChoices: null,
-    }), { name: 'Aria', background: 'Story' })
+    }), { name: 'Aria', background: 'Story', api })
     expect(result).toBeNull()
     expect(mockApi).not.toHaveBeenCalled()
+    expect(api.plan).not.toHaveBeenCalled()
   })
 })
