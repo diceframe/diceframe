@@ -9,7 +9,7 @@ from pathlib import Path
 
 from df_import_fixture import sample_plan
 from src.adventures.gates import GATE_TYPES
-from tools.df_import import plan as plan_module
+from tools.df_import import plan_schema
 from tools.df_import.plan import check_plan, normalize_plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,33 +52,41 @@ FILE_KEYS_CONSTANTS = (
 )
 
 
+_PLAN_SOURCES = ("plan.py", "plan_check.py", "plan_schema.py")
+_DOCTOR_SOURCES = ("doctor.py", "doctor_common.py", "doctor_graph.py", "doctor_world.py")
+
+
 def _issue_codes_in_plan_source() -> set[str]:
-    tree = ast.parse((ROOT / "tools" / "df_import" / "plan.py").read_text(encoding="utf-8"))
     codes: set[str] = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "issue"
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
-        ):
-            codes.add(node.args[0].value)
+    import_root = ROOT / "tools" / "df_import"
+    for name in _PLAN_SOURCES:
+        tree = ast.parse((import_root / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "issue"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                codes.add(node.args[0].value)
     return codes
 
 
 def _issue_codes_in_doctor_source() -> set[str]:
-    tree = ast.parse((ROOT / "tools" / "df_import" / "doctor.py").read_text(encoding="utf-8"))
     codes: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_add":
-            if len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
-                codes.add(node.args[1].value)
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "code":
-                    codes.add(node.value.value)
+    import_root = ROOT / "tools" / "df_import"
+    for name in _DOCTOR_SOURCES:
+        tree = ast.parse((import_root / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_add":
+                if len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                    codes.add(node.args[1].value)
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "code":
+                        codes.add(node.value.value)
     return codes
 
 
@@ -98,14 +106,14 @@ def test_issue_code_table_covers_every_emitted_code() -> None:
 
 def test_plan_fields_document_every_schema_key_and_enum() -> None:
     text = (REFERENCES / "plan-fields.md").read_text(encoding="utf-8")
-    for name in dir(plan_module):
+    for name in dir(plan_schema):
         if not (name.startswith("_") and name.endswith("_KEYS")):
             continue
-        keys = getattr(plan_module, name)
+        keys = getattr(plan_schema, name)
         missing = [key for key in keys if key not in text]
         assert not missing, f"{name} keys missing from plan-fields.md: {missing}"
     for name in FILE_KEYS_CONSTANTS:
-        for value in getattr(plan_module, name):
+        for value in getattr(plan_schema, name):
             assert value in text, f"{name} value {value!r} missing from plan-fields.md"
     for gate_type in GATE_TYPES:
         assert gate_type in text, f"gate type {gate_type!r} missing from plan-fields.md"

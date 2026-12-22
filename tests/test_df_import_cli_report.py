@@ -84,6 +84,33 @@ def test_extract_writes_pages_index_and_manifest(tmp_path) -> None:
     assert manifest["assets"] == []
 
 
+def test_extract_rerun_clears_stale_generated_files_only(tmp_path) -> None:
+    pdf = tmp_path / "demo.pdf"
+    pdf.write_bytes(_pdf_bytes(b"BT /F1 12 Tf 40 600 Td (1. Enter the gate.) Tj ET"))
+    run_dir = tmp_path / "run"
+    pages_dir = run_dir / "pages"
+    media_dir = run_dir / "media"
+    pages_dir.mkdir(parents=True)
+    media_dir.mkdir(parents=True)
+    (pages_dir / "page_001.txt").write_text("stale first page", encoding="utf-8")
+    (pages_dir / "page_009.txt").write_text("stale extra page", encoding="utf-8")
+    (pages_dir / "notes.txt").write_text("caller notes", encoding="utf-8")
+    (media_dir / "p01_1.png").write_bytes(b"stale image")
+    (media_dir / "p09_2.jpg").write_bytes(b"stale extra image")
+    (media_dir / "keep.bin").write_bytes(b"caller file")
+
+    result = extract(pdf, run_dir)
+
+    assert result["ok"] is True
+    assert not (pages_dir / "page_009.txt").exists()
+    assert "Enter the gate." in (pages_dir / "page_001.txt").read_text(encoding="utf-8")
+    assert (pages_dir / "notes.txt").read_text(encoding="utf-8") == "caller notes"
+    assert not (media_dir / "p01_1.png").exists()
+    assert not (media_dir / "p09_2.jpg").exists()
+    assert (media_dir / "keep.bin").read_bytes() == b"caller file"
+    assert _read(run_dir / "media_manifest.json")["assets"] == []
+
+
 def test_extract_refuses_pdf_without_text_layer(tmp_path) -> None:
     pdf = tmp_path / "blank.pdf"
     pdf.write_bytes(_pdf_bytes(None))
@@ -181,6 +208,18 @@ def test_spoiler_scan_matches_tokens_and_allows_titles() -> None:
     found = scan_spoilers("The sewer rat bites the ranger.", plan)
     assert any(token.casefold() == "sewer rat" for token in found)
     assert scan_report_payload({"nested": [{"text": "Quiet Shore"}]}, plan)
+
+
+def test_spoiler_scan_respects_ascii_token_boundaries() -> None:
+    plan = sample_plan()
+    # A short token must not fire inside a longer word or identifier.
+    assert scan_spoilers("A xsewer rat and sewer-rattled crate.", plan) == []
+    assert scan_spoilers("Ids like gm_cellar_secret_extra are not bare matches.", plan) == []
+    found = scan_spoilers("The gm_cellar_secret value, and (Sewer Rat)!", plan)
+    assert set(found) == {"gm_cellar_secret", "Sewer Rat"}
+    # CJK tokens are not space-delimited, so they keep substring matching.
+    plan["adventure"]["nodes"][1]["name"] = "地窖密门"
+    assert scan_spoilers("穿过地窖密门向北。", plan)
 
 
 def test_report_uses_english_steps_for_non_chinese_language() -> None:

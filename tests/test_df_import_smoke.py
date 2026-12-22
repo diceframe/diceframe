@@ -117,6 +117,19 @@ def test_forced_opening_must_be_covered_by_smoke(tmp_path, monkeypatch) -> None:
     assert any("forced opening encounter" in message for message in messages)
 
 
+def test_smoke_module_keeps_private_product_wiring_in_harness() -> None:
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1] / "tools" / "df_import" / "smoke.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    private = sorted({
+        node.attr for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr.startswith("_") and not node.attr.startswith("__")
+    })
+    assert private == [], f"move private composition access into product_harness.py: {private}"
+
+
 @pytest.mark.integration
 def test_doctor_full_smoke_settles_two_combats_with_fixed_world(tmp_path) -> None:
     build_dir = build_sample(tmp_path)

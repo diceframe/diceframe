@@ -69,7 +69,7 @@
 |---|---|---|
 | `assembly_failed` | blocker | 真实产品路径装配失败：安装 → 启用 → `create_game`（固定世界模板 id）→ 绑定冒险 → `load_adventure` → 列目录 → 解析 presets → 物化 Book；详见 `doctor_report.json` 的 `smoke.assembly.steps` 的 `step`/`message`。常见：插件配置 schema 缺 `enabled`、目录记录缺失、`world_id` 不一致、Book 未物化。按失败步骤修 Plan 后重新 `build`。 |
 | `combat_smoke_failed` | blocker | `verification.smoke_encounters` 为空、未包含强制开场遭遇、模块声明 ≥2 个遭遇但只列 1 场，或某场无头战斗未正常 `started`/结算（`outcome` 不是 `ended`/`victory`/`defeat`，或 `errors` 非空）。补齐 `smoke_encounters`（至少强制开场 + 另一场）并修遭遇/怪物契约；详情看 `smoke.combat[]`。 |
-| `report_contains_spoiler` | blocker | 已存在的 `report.json` 扫出 Plan 标记的剧透 token（节点名/描述、目标/里程碑、怪物/NPC/遭遇、Book 条目、模板长文本、媒体 id）。删掉旧 `report.json`，检查 `module.name`/`world.template` 是否误含秘密，再 `python scripts/df_import.py report <run_dir>` 重新生成。 |
+| `report_contains_spoiler` | blocker | 已存在的 `report.json` 扫出 Plan 标记的剧透 token（节点名/描述、目标/里程碑、怪物/NPC/遭遇、Book 条目、模板长文本、媒体 id）。ASCII token 按词/标识符边界匹配（短 id 不会命中长词内部），CJK 文本仍按子串匹配。删掉旧 `report.json`，检查 `module.name`/`world.template` 是否误含秘密，再 `python scripts/df_import.py report <run_dir>` 重新生成。 |
 
 ## 7. CLI 错误返回（不是 issue 码）
 

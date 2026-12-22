@@ -32,10 +32,16 @@ from src.lorebook.module_books import module_book_id
 from src.lorebook.store import LorebookStore
 from src.plugin_host.host import PluginHost
 from src.rulesets.builtin import build_default_ruleset_registry
-from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.webui.api import WebAPI
 from src.commands.game_handler import GameHandler
+
+from tools.df_import.product_harness import (
+    attach_adventure_resolver,
+    combat_engine,
+    resolve_plugin_adventure,
+    wire_module_books,
+)
 
 PARTY = (
     ("gm", "stalwart_guardian"),
@@ -120,33 +126,7 @@ def _make_api(data_dir: Path) -> tuple[WebAPI, PluginHost, LorebookStore]:
         save_config=lambda: None,
     )
     api.attach_package_hooks(host)
-    from src.webui.services import plugins as plugin_service
-
-    content_deps = plugin_service.PluginContentDependencies(
-        plugin_host=host,
-        store=plugin_service.PluginContentStoreDependencies(
-            lorebook=lorebook,
-            list_games=lambda: [],
-            list_character_cards=lambda: {"cards": []},
-            save_character_card=lambda card: {"ok": True},
-            delete_character_card=lambda card_id: {"ok": True},
-            save_entry=lambda entry: {"ok": True},
-        ),
-        portraits=plugin_service.PluginPortraitDependencies(
-            plugin_asset_path=lambda plugin_id, relative_path: host.public_asset_path(plugin_id, relative_path),
-            avatar_file=lambda asset_id: None,
-            generated_image_file=lambda asset_id: None,
-            save_avatar_upload=lambda data, name: {"ok": False},
-        ),
-    )
-    lifecycle_deps = api._game_lifecycle._dependencies  # noqa: SLF001 - composition wiring
-    object.__setattr__(
-        lifecycle_deps,
-        "materialize_module_book",
-        lambda source_kind, source_id, book_id: plugin_service.materialize_module_book_binding(
-            content_deps, source_kind, source_id, book_id,
-        ),
-    )
+    wire_module_books(api, host, lorebook)
     return api, host, lorebook
 
 
@@ -222,7 +202,7 @@ async def _run_smoke_async(
         step("enable", True)
 
         runtime = Dnd2024Runtime()
-        runtime.set_adventure_resolver(api._adventure_resolver)  # noqa: SLF001 - composition wiring
+        attach_adventure_resolver(api, runtime)
         runtime.set_module_content_sources(api.module_content_sources)
         players = _build_party(runtime, language)
 
@@ -293,7 +273,7 @@ async def _run_smoke_async(
         }
         step("catalog", catalog_summary == expected_catalog, catalog=catalog_summary)
 
-        engine = runtime._combat_engine(instance, EncounterAccess.sandbox(), language)  # noqa: SLF001
+        engine = combat_engine(runtime, instance, language)
         preset_map = {str(item["id"]): item for item in engine.encounter_presets()}
         missing_presets = [preset_id for preset_id in smoke_presets if preset_id not in preset_map]
         step("presets", not missing_presets, missing=missing_presets, available=sorted(preset_map))
@@ -377,13 +357,11 @@ def _play_preset(
                     "errors": [{"step": "bind_ruleset", "error": "failed"}], "outcome": "error"}
         set_control(inst, uid, "ai")
 
-    resolution = api._adventure_resolver.resolve_with_source(  # noqa: SLF001
-        adventure_id, language, source_kind="plugin", source_id=plugin_id,
-    )
+    resolution = resolve_plugin_adventure(api, adventure_id, language, plugin_id=plugin_id)
     if not inst.bind_adventure(resolution.binding(world_id)):
         return {"preset_id": preset_id, "seed": seed, "started": False,
                 "errors": [{"step": "bind_adventure", "error": "failed"}], "outcome": "error"}
-    engine = runtime._combat_engine(inst, EncounterAccess.sandbox(), language)  # noqa: SLF001
+    engine = combat_engine(runtime, inst, language)
     rng = random.Random(seed)
 
     def apply(intent: dict[str, Any]) -> dict[str, Any]:

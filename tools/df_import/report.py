@@ -4,7 +4,8 @@
 contains titles, counts, doctor summary, artifact hashes and install/start
 steps, but never node names/descriptions, monster names or stats, book text or
 source excerpts.  :func:`scan_spoilers` enforces that with a token list built
-from the plan itself before the report is written.
+from the plan itself before the report is written, matching ASCII tokens on
+word/identifier boundaries and CJK tokens as substrings.
 
 ``private/import_record.json`` is the GM-only counterpart (marked ``SPOILER``)
 that keeps the full plan and doctor issues for later maintenance.
@@ -13,6 +14,7 @@ that keeps the full plan and doctor issues for later maintenance.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,8 @@ REPORT_SCHEMA_VERSION = 1
 IMPORT_RECORD_SCHEMA_VERSION = 1
 MIN_TOKEN_CHARS = 3
 MIN_PHRASE_CHARS = 8
+
+_IDENT_EDGE = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_-")
 
 _INSTALL_STEPS_ZH = [
     "在 DiceFrame 中打开插件/内容包管理，导入产物列表里的 .dfplugin 文件并启用。",
@@ -120,15 +124,29 @@ def allowed_report_titles(plan: dict[str, Any]) -> list[str]:
     return [title for title in titles if title]
 
 
+def _token_matcher(token: str) -> re.Pattern[str]:
+    """Match ``token`` without matching inside a longer ASCII identifier/word."""
+
+    folded = token.casefold()
+    prefix = "(?<![a-z0-9_-])" if folded[0] in _IDENT_EDGE else ""
+    suffix = "(?![a-z0-9_-])" if folded[-1] in _IDENT_EDGE else ""
+    return re.compile(prefix + re.escape(folded) + suffix)
+
+
 def scan_spoilers(text: str, plan: dict[str, Any]) -> list[str]:
-    """Return spoiler tokens found in ``text`` (empty list = clean)."""
+    """Return spoiler tokens found in ``text`` (empty list = clean).
+
+    ASCII tokens (ids, names, phrases) respect word boundaries so a short
+    token never fires on the middle of a longer word; CJK tokens still match
+    as substrings because those scripts are not space-delimited.
+    """
 
     haystack = text.casefold()
     for title in allowed_report_titles(plan):
         haystack = haystack.replace(title.casefold(), " ")
     found: list[str] = []
     for token in spoiler_tokens(plan):
-        if token.casefold() in haystack:
+        if _token_matcher(token).search(haystack):
             found.append(token)
     return found
 
