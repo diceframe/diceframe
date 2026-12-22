@@ -84,6 +84,11 @@ const pendingHasActionable = computed(() => (
   || pendingGroups.value.length > 0
   || pendingSpells.value.length > 0
 ))
+const canShowPendingRepair = computed(() => (
+  pendingChecked.value
+  && pendingHasActionable.value
+  && (session.value !== null || resolution.value?.kind === 'max-level')
+))
 
 function resetPending(): void {
   pendingSeq += 1
@@ -129,8 +134,13 @@ async function completePending(repairs: Record<string, unknown>): Promise<void> 
     if (seq !== pendingSeq || !props.open) return
     const applied = (res.character || props.character) as JsonRecord
     workingCharacter.value = applied
-    emit('applied', applied)
-    emit('update:open', false)
+    latestCommitted.value = applied
+    if (shouldContinueChainAfterRepair(applied)) {
+      pendingBusy.value = false
+      await refreshPending()
+    } else {
+      finishApplied()
+    }
   } catch (err) {
     if (seq === pendingSeq) pendingError.value = errorMessage(err)
   } finally {
@@ -173,6 +183,12 @@ function onSessionApplied(character: JsonRecord): void {
   if (nextLevel === null || nextLevel >= MAX_CHARACTER_LEVEL || (goal !== null && nextLevel >= goal)) {
     finishApplied()
   }
+}
+
+function shouldContinueChainAfterRepair(character: JsonRecord): boolean {
+  const level = characterLevelOf(character)
+  const goal = goalLevel.value
+  return level !== null && goal !== null && level < MAX_CHARACTER_LEVEL && goal > level + 1
 }
 
 function close(): void {
@@ -249,7 +265,7 @@ watch(
       </section>
 
       <AdvancementPendingRepair
-        v-if="session && pendingChecked && pendingHasActionable"
+        v-if="canShowPendingRepair"
         :missing="pendingRows"
         :busy="pendingBusy"
         :error-message="pendingError"
