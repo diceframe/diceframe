@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowDown, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
+import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
 import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
 import PlayInlineProposals from './PlayInlineProposals.vue'
 import PlayLiveStreamCard from './PlayLiveStreamCard.vue'
@@ -23,6 +24,7 @@ import {
 } from './usePlayChronicleMotion'
 import './playChronicle.css'
 import { copyToClipboard } from '@/lib/browser'
+import { useImageLightbox } from '@/composables/useImageLightbox'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -81,6 +83,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const toast = useToastStore()
+const { src: lightboxSrc, alt: lightboxAlt, openImage: openLightbox, closeImage: closeLightbox, openClickedImage } = useImageLightbox()
 
 const scroller = ref<HTMLElement | null>(null)
 const showBackToBottom = ref(false)
@@ -474,20 +477,22 @@ watch(
                     <Volume2 v-else class="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <div class="df-prose" v-html="renderMarkdown(seg.text)" />
+                <div class="df-prose" v-html="renderMarkdown(seg.text)" @click="openClickedImage" />
               </div>
             </div>
           </div>
 
           <!-- Prose Narrative Markdown Body (click to finish typewriter immediately if revealing) -->
-          <div v-else class="df-prose" @click="isFreshTyping && freshRevealRound === roundNum(entry, idx) && flushFreshRound()">
+          <div v-else class="df-prose" @click="!openClickedImage($event) && isFreshTyping && freshRevealRound === roundNum(entry, idx) && flushFreshRound()">
             <span v-html="renderMarkdown(activeGmBodyFor(entry, roundNum(entry, idx)))" />
             <span v-if="isFreshTyping && freshRevealRound === roundNum(entry, idx)" class="df-stream-caret" aria-hidden="true" />
           </div>
 
           <!-- Inline Round Generated Illustrations -->
           <div v-if="roundImages?.[roundNum(entry, idx)]?.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-            <img v-for="(imgUrl, iIdx) in roundImages[roundNum(entry, idx)]" :key="iIdx" :src="imgUrl" alt="" loading="lazy" class="w-full max-h-64 object-cover rounded-xl border border-[var(--border-subtle)]">
+            <button v-for="(imgUrl, iIdx) in roundImages[roundNum(entry, idx)]" :key="iIdx" type="button" :aria-label="t('imagePreviewOpen')" class="group relative overflow-hidden rounded-xl border border-[var(--border-subtle)] cursor-zoom-in" @click="openLightbox(imgUrl)">
+              <img :src="imgUrl" alt="" loading="lazy" class="w-full max-h-64 object-cover rounded-xl transition-transform duration-300 group-hover:scale-[1.02]">
+            </button>
           </div>
 
           <!-- State Changes Pills -->
@@ -569,6 +574,7 @@ watch(
         :smooth-live-seg-text="smoothLiveSegText"
         :is-live-seg-typing="isLiveSegTyping"
         @flush="flushLiveProse(); flushLiveSeg()"
+        @open-image="openLightbox"
       />
 
       <!-- Standalone Active-Round Manual & Free Rolls (Self & Teammates via SSE) -->
@@ -609,5 +615,6 @@ watch(
       <ArrowDown class="h-3.5 w-3.5" />
       <span>{{ t('backToBottom') }}</span>
     </button>
+    <DfImageLightbox :src="lightboxSrc" :alt="lightboxAlt" @close="closeLightbox" />
   </div>
 </template>

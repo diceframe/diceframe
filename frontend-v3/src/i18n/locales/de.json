@@ -2632,6 +2632,7 @@
   "imageAutoStoryboard": "Auto Round Illustration",
   "imageGenerated": "Bild erzeugt",
   "imageManualScene": "Manual Scene Art",
+  "imagePreviewOpen": "Großansicht öffnen",
   "imagePromptAdjusted": "Der Prompt wurde an das Limit des aktuellen Anbieters angepasst.",
   "imagePromptRequired": "Gib zuerst eine Bildbeschreibung ein",
   "imageStylePrefixPlaceholder": "Style prefix (optional)…",

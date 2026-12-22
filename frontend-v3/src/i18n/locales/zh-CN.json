@@ -2632,6 +2632,7 @@
   "imageAutoStoryboard": "自动回合插画",
   "imageGenerated": "已生成",
   "imageManualScene": "手动生成场景图",
+  "imagePreviewOpen": "查看大图",
   "imagePromptAdjusted": "提示词已按当前服务商的长度限制自动精简。",
   "imagePromptRequired": "请先填写图片描述",
   "imageStylePrefixPlaceholder": "画面风格前缀（可选）…",

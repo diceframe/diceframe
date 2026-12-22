@@ -2632,6 +2632,7 @@
   "imageAutoStoryboard": "Auto Round Illustration",
   "imageGenerated": "画像を生成しました",
   "imageManualScene": "Manual Scene Art",
+  "imagePreviewOpen": "画像を拡大表示",
   "imagePromptAdjusted": "現在のプロバイダーの上限に合わせてプロンプトを短縮しました。",
   "imagePromptRequired": "画像の説明を入力してください",
   "imageStylePrefixPlaceholder": "Style prefix (optional)…",

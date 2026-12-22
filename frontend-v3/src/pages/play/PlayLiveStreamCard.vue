@@ -24,7 +24,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   flush: []
+  'open-image': [src: string, alt?: string]
 }>()
+
+function onProseClick(event: MouseEvent) {
+  const target = event.target
+  const img = target instanceof HTMLElement ? target.closest('img') : null
+  const url = img?.getAttribute('src') || ''
+  if (!url) return
+  event.preventDefault()
+  event.stopPropagation()
+  emit('open-image', url, img?.getAttribute('alt') || '')
+}
 
 const { t } = useAppLocale()
 const npcGenderOf = (speakerName?: string, speakerId?: string) => resolveNpcGender(props.npcs, speakerName, speakerId)
@@ -61,6 +72,7 @@ const busyStatusLabel = computed(() => {
         :key="seg.id"
         class="df-chronicle-enter"
         :class="seg.kind === 'dialogue' ? 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-4 py-3 flex items-start gap-3' : 'df-prose'"
+        @click="seg.kind !== 'dialogue' && onProseClick($event)"
       >
         <PortraitImage
           v-if="seg.kind === 'dialogue'"
@@ -76,14 +88,14 @@ const busyStatusLabel = computed(() => {
         />
         <div class="min-w-0 flex-1 space-y-1">
           <strong v-if="seg.kind === 'dialogue'" class="block text-xs font-bold text-[var(--accent-strong)]">{{ seg.speaker_name || gmTitle }}</strong>
-          <div class="df-prose">
+          <div class="df-prose" @click="onProseClick">
             <span v-html="renderMarkdown(sIdx === liveStory.segments.length - 1 ? smoothLiveSegText : seg.text)" />
             <span v-if="sIdx === liveStory.segments.length - 1 && isLiveSegTyping" class="df-stream-caret" aria-hidden="true" />
           </div>
         </div>
       </div>
     </div>
-    <div v-else class="df-prose">
+    <div v-else class="df-prose" @click="onProseClick">
       <span v-html="renderMarkdown(smoothLiveNarration)" />
       <span v-if="isLiveProseTyping || busy" class="df-stream-caret" aria-hidden="true" />
     </div>

@@ -2632,6 +2632,7 @@
   "imageAutoStoryboard": "Auto Round Illustration",
   "imageGenerated": "Изображение создано",
   "imageManualScene": "Manual Scene Art",
+  "imagePreviewOpen": "Открыть крупное изображение",
   "imagePromptAdjusted": "Промпт сокращён, чтобы уложиться в текущий лимит провайдера.",
   "imagePromptRequired": "Сначала введите описание изображения",
   "imageStylePrefixPlaceholder": "Style prefix (optional)…",
