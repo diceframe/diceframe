@@ -72,7 +72,7 @@ SUMMON_FIELDS = frozenset({"kind"})
 MODIFIER_FIELDS = frozenset({
     "armor_class", "resistance", "resistance_choice", "resistance_except",
     "obscurement", "speed", "roll", "sense", "light", "attack_bonus",
-    "immune_conditions",
+    "immune_conditions", "opportunity_attacks",
 })
 MARK_FIELDS = frozenset({"damage", "type", "kind", "duration_hours", "hours_by_slot", "retarget_ft", "grants_skills"})
 GRANT_FIELDS = frozenset({"resource", "amount"})
@@ -365,6 +365,14 @@ ORDER_CUNNING = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "source_feature", "save_repeat", "ends_on_damage", "turn_choice_limit",
     "turns_remaining", "expires_after",
+)
+
+#: Monster ability-rule trigger emission (S1): the rule's source code rides in
+#: `source_feature`; lifetime rounds keep the generic `turns_remaining` key.
+ORDER_ABILITY_RULE = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "source_feature", "turns_remaining", "ends_on", "expires_after",
+    "escape_dc", "escape_checks",
 )
 
 #: 来源用 `source_feature` 而不是 `feature_id` 的那一族：Brutal Strike、

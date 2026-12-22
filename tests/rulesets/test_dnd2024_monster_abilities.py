@@ -9,6 +9,7 @@ import pytest
 
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.abilities.effects import validate_rule_enabled
 from src.rulesets.dnd2024.abilities.errors import AbilityRuleError
 from src.rulesets.dnd2024.abilities.resolver import passive_facts, rule_display_rows
 from src.rulesets.dnd2024.abilities.schema import validate_ability_rules
@@ -81,9 +82,9 @@ def test_custom_passive_rule_with_static_modifier_passes() -> None:
     ({"ability_rules": [_passive([])]}, "effects must list 1 to 8"),
     ({"ability_rules": [_passive([{"modifier": {"armor_class": 1}}] * 9)]}, "effects must list 1 to 8"),
     ({"ability_rules": [{"id": "x", "name": "X", "text": "T", "trigger": "on_cast", "effects": [{"modifier": {"armor_class": 1}}]}]}, ".trigger is not supported"),
-    ({"ability_rules": [{"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}]}, ".trigger is not enabled in this slice"),
+    ({"ability_rules": [{"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}]}, ".trigger is not enabled in this slice"),
     ({"ability_rules": [_passive([{"damage": {"dice": "1d6", "type": "fire"}}])]}, "damage is not enabled"),
-    ({"ability_rules": [_passive([{"modifier": {"roll": {"mode": "advantage"}}}])]}, "field not enabled: roll"),
+    ({"ability_rules": [_passive([{"modifier": {"roll": {"mode": "advantage"}}}])]}, "modifier.roll requires when.roll"),
     ({"ability_rules": [_passive([{"modifier": {"armor_class": 1}}], targets="self")]}, ".targets is not allowed on passive rules"),
     ({"ability_rules": [_passive([{"modifier": {"armor_class": 1}}], uses={"per_turn": True})]}, ".uses is not allowed on passive rules"),
     ({"ability_rules": [_passive([{"modifier": {"armor_class": 1}}], uses={"per_day": 1})]}, "uses has unknown field: per_day"),
@@ -122,13 +123,146 @@ def test_migrated_trait_id_rules() -> None:
     ({"roll": "save", "against": "weapon"}, "against is invalid"),
     ({"roll": "save", "against": "spell", "requires": ["ally_within_5ft"]}, "requires exactly roll and against"),
     ({"roll": "skill"}, "roll is invalid"),
-    ({"roll": "attack", "requires": ["ally_within_5ft"]}, "when is not enabled"),
-    ({"roll": "save", "against": "spell"}, "when is not enabled"),
+    ({"roll": "attack", "requires": ["ally_within_5ft"], "against": "spell"}, "attack roll requires exactly roll and requires"),
 ])
 def test_passive_when_shapes(when: dict, needle: str) -> None:
     _reject({"ability_rules": [_passive(
-        [{"modifier": {"armor_class": 1}}], when=when,
+        [{"modifier": {"roll": {"mode": "advantage"}}}], when=when,
     )]}, needle)
+
+
+def test_s1_enabled_passive_when_shapes_pass() -> None:
+    _check({"ability_rules": [
+        _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="pack_leader",
+            when={"roll": "attack", "requires": ["ally_within_5ft"]},
+        ),
+        _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="warded_save",
+            when={"roll": "save", "against": "spell"},
+        ),
+        _passive(
+            [{"modifier": {"opportunity_attacks": "none"}}],
+            id="flyer",
+        ),
+    ]})
+
+
+@pytest.mark.parametrize(("rule", "needle"), [
+    # Conditional passive rule is a roll modifier only; static facts would be
+    # silently ignored by passive_facts.
+    (_passive([{"modifier": {"armor_class": 2}}], when={"roll": "save", "against": "spell"}), "modifier.armor_class is not allowed with when"),
+    (_passive([{"modifier": {"roll": {"mode": "advantage"}, "resistance": ["fire"]}}], when={"roll": "attack", "requires": ["ally_within_5ft"]}), "modifier.resistance is not allowed with when"),
+    (_passive([{"modifier": {"roll": {"mode": "advantage"}, "opportunity_attacks": "none"}}], when={"roll": "save", "against": "spell"}), "modifier.opportunity_attacks is not allowed with when"),
+    (_passive([{"modifier": {"roll": {"mode": "advantage"}}}]), "modifier.roll requires when.roll"),
+    (_passive([{"modifier": {"opportunity_attacks": "disadvantage"}}]), "opportunity_attacks must be 'none'"),
+    (_passive([{"modifier": {"opportunity_attacks": True}}]), "opportunity_attacks must be 'none'"),
+    # S2 triggers stay fail-closed: shape-valid rows are rejected by the table.
+    ({"id": "dying_curse", "name": "Dying Curse", "text": "Bursts at 0 HP.", "trigger": "on_reduced_to_0", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}, "trigger is not enabled in this slice: on_reduced_to_0"),
+    ({"id": "death_burst", "name": "Death Burst", "text": "Bursts at death.", "trigger": "on_death", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}, "trigger is not enabled in this slice: on_death"),
+    ({"id": "turn_upkeep", "name": "Turn Upkeep", "text": "Regenerates.", "trigger": "on_turn_start", "effects": [{"heal": {"dice": "1d6"}}]}, "trigger is not enabled in this slice: on_turn_start"),
+    ({"id": "revive_rule", "name": "Revive", "text": "Comes back.", "trigger": "revive", "effects": [{"heal": {"dice": "1d6"}}]}, "trigger is not supported"),
+])
+def test_s1_schema_rejections(rule: dict, needle: str) -> None:
+    _reject({"ability_rules": [rule]}, needle)
+
+
+def test_s1_enabled_on_hit_and_on_damaged_shapes_pass() -> None:
+    _check({"ability_rules": [
+        {
+            "id": "venom_fang", "name": "Venom Fang", "text": "The bite poisons.",
+            "trigger": "on_hit", "when": {"attack_kind": "melee"},
+            "uses": {"per_turn": True},
+            "effects": [
+                {"gate": {"save": {"ability": "con", "dc": 12}}, "damage": {"dice": "1d6", "type": "poison", "half_on_success": True}},
+                {"condition": {"code": "poisoned", "escape_dc": 13, "escape_checks": ["con"]}},
+                {"remove_condition": ["poisoned", "frightened"]},
+            ],
+        },
+        {
+            "id": "spiteful_retort", "name": "Spiteful Retort", "text": "Strikes back.",
+            "trigger": "on_damaged",
+            "when": {"damage_type_in": ["fire", "cold"], "melee_only": True, "source_within_ft": 10},
+            "targets": "source",
+            "uses": {"recharge": {"from": 5, "to": 6}},
+            "effects": [
+                {"heal": {"dice": "1d4"}},
+                {"temp_hp": {"flat": 3}},
+                {"push": {"feet": 10, "size_at_most": "large"}},
+                {"condition": {"code": "prone"}},
+                {"condition": {"code": "prone"}},
+                {"gate": {"size_at_most": "medium", "creature_types": ["goblinoid"]}, "condition": {"code": "prone"}, "lifetime": {"rounds": 2, "ends_on": "turn_start"}},
+            ],
+        },
+    ]})
+
+
+@pytest.mark.parametrize(("rule", "needle"), [
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"modifier": {"armor_class": 1}}]}, "modifier is not enabled for trigger on_hit"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_damaged", "effects": [{"modifier": {"armor_class": 1}}]}, "modifier is not enabled for trigger on_damaged"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"extra_damage": {"dice": "1d6"}}]}, "extra_damage is not enabled for trigger on_hit"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"grant": {"resource": "x", "amount": 1}}]}, "grant is not enabled"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_damaged", "effects": [{"teleport": {"feet": 30}}]}, "teleport is not enabled"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_damaged", "effects": [{"zone": {"obscurement": "heavily_obscured"}}]}, "zone is not enabled"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"mark": {"kind": "hunters_mark"}}]}, "mark is not enabled"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"dispel": {}}]}, "dispel is not enabled"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"end_concentration": {}}]}, "end_concentration is not enabled"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"form": {"creature_type": "beast"}}]}, "form is not enabled"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"condition": {"code": "poisoned", "escape_dc": "spell"}}]}, "escape_dc 'spell' is not available"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": "spell"}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer in this slice"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": True}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer in this slice"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": 12.5}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer in this slice"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": "con"}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save must be an object"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"creature_types": []}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.creature_types must be a non-empty list of strings"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"creature_types": ["goblinoid", ""]}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.creature_types must be a non-empty list of strings"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"size_at_most": 3}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.size_at_most must be a string"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_damaged", "effects": [{"temp_hp": {"flat": -1}}]}, "temp_hp.flat must be a non-negative integer"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_damaged", "effects": [{"temp_hp": {"flat": True}}]}, "temp_hp.flat must be a non-negative integer"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_damaged", "effects": [{"push": {"feet": 10, "size_at_most": 2}}]}, "push.size_at_most must be a string"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"damage": "1d6"}]}, "damage must be an object"),
+])
+def test_s1_triggered_shape_rejections(rule: dict, needle: str) -> None:
+    _reject({"ability_rules": [rule]}, needle)
+
+
+def test_rule_enabled_table_defensive_checks() -> None:
+    """Direct table checks for shapes the generic item validator lets through."""
+
+    def _reject(rule: dict, needle: str) -> None:
+        with pytest.raises(AbilityRuleError) as caught:
+            validate_rule_enabled(rule, "L")
+        assert needle in str(caught.value)
+
+    _reject(
+        {"trigger": "passive", "when": {"roll": "save", "against": "spell"},
+         "effects": [{"modifier": {}}]},
+        "modifier.roll is required with when",
+    )
+    _reject(
+        {"trigger": "on_hit", "effects": [{"remove_condition": []}]},
+        "remove_condition must be a non-empty list of strings",
+    )
+    _reject(
+        {"trigger": "on_damaged", "effects": [{"remove_condition": [1]}]},
+        "remove_condition must be a non-empty list of strings",
+    )
+    _reject(
+        {"trigger": "on_hit", "when": {"damage_type_in": ["fire"]},
+         "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]},
+        "when has field not enabled: damage_type_in",
+    )
+    _reject(
+        {"trigger": "on_damaged", "when": {"attack_kind": "melee"},
+         "effects": [{"heal": {"dice": "1d4"}}]},
+        "when has field not enabled: attack_kind",
+    )
+    _reject(
+        {"trigger": "on_death", "when": {"anything": 1},
+         "effects": [{"heal": {"dice": "1d4"}}]},
+        "trigger is not enabled in this slice: on_death",
+    )
 
 
 def test_when_shapes_for_future_triggers_are_closed() -> None:
@@ -156,6 +290,9 @@ def test_effect_item_modifier_static_values() -> None:
         {"modifier": {"armor_class": -5}},
         {"modifier": {"armor_class": 10}},
         {"modifier": {"armor_class": 2, "resistance": ["fire"]}},
+        {"modifier": {"roll": {"mode": "advantage"}}},
+        {"modifier": {"roll": {"mode": "disadvantage"}}},
+        {"modifier": {"opportunity_attacks": "none"}},
     ]
     for item in valid:
         validate_effect_item(item, "test")
@@ -181,6 +318,14 @@ def test_effect_item_modifier_static_values() -> None:
         {"modifier": {"armor_class": -6}},
         {"modifier": {"armor_class": True}},
         {"modifier": {"armor_class": "2"}},
+        {"modifier": {"roll": "advantage"}},
+        {"modifier": {"roll": {}}},
+        {"modifier": {"roll": {"mode": "normal"}}},
+        {"modifier": {"roll": {"mode": "advantage", "bonus": 1}}},
+        {"modifier": {"roll": {"mode": True}}},
+        {"modifier": {"opportunity_attacks": "disadvantage"}},
+        {"modifier": {"opportunity_attacks": True}},
+        {"modifier": {"opportunity_attacks": ["none"]}},
     ]
     for item in invalid:
         with pytest.raises(CombatIntentError):

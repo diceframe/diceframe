@@ -76,7 +76,6 @@ from .primitives import (
     player_actor as _player_actor,
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     stand_up_declaration,
-    trait_ids,
     trait_params,
 )
 from .check_modes import (
@@ -916,10 +915,9 @@ class CombatResolutionMixin(
                 continue
             adjacent_hostiles.append(target)
         actor = self._actor_view(instance, combat, actor_id)
-        if "flyby" in trait_ids(actor.get("traits")):
-            # Flyby：这只生物飞离触及范围不引发借机攻击，因此威胁表直接清空。
-            # 规则原文的前提是"飞行中"，而本引擎没有飞行状态——这个特质只
-            # 挂在靠飞行移动的 stat block 上，登记为已知简化。
+        # Flyby 旧特质与被动态的 `opportunity_attacks: "none"` 都清空威胁表；
+        # 声明了 `trait_id=flyby` 的显式规则取代旧分支（规则见 `ability_rules`）。
+        if self._opportunity_attacks_waived(actor):
             adjacent_hostiles = []
         disengaged = bool(economy.get("disengaged")) or "disengaged" in actor["conditions"]
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）

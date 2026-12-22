@@ -51,6 +51,7 @@ from .primitives import (
     actor_kind,
     canonical as _canonical,
     player_actor as _player_actor,
+    weapon_attack_is_ranged,
 )
 from .species_effects import carry_species_retaliation
 
@@ -1633,6 +1634,11 @@ class CombatCheckWindowsMixin:
                 "spent_reactions": spent_reactions,
                 # 窗口只改判命中与否，不改变握法与武器；巨武器下限已定。
                 "die_floor": int(settlement.get("die_floor") or 0),
+                # MONSTER-ABILITIES S1：窗口补中的命中仍按原武器分近战/远程，
+                # 供 on_hit / on_damaged 的 when 过滤；账本从当前状态重读。
+                "attack_melee": not weapon_attack_is_ranged(
+                    settlement_weapon, self._distance(combat, actor_id, target_id),
+                ),
             }
             if bool(settlement_weapon.get("unarmed")) and option in {"grapple", "shove"}:
                 # 窗口把未命中改判成命中时，徒手打击的选项必须跟着走。

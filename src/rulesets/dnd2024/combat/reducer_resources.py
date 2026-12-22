@@ -202,6 +202,60 @@ def _reduce_action_recharge_rolled(
     row["available"] = int(event["from"]) <= roll <= int(event["to"])
 
 
+def _ability_rule_ledger_row(
+    snapshot: dict[str, Any], event: dict[str, Any],
+) -> dict[str, Any]:
+    """The ``usage["ability_rules"][rule_id]`` row of one stat-block actor."""
+
+    combat = snapshot["ruleset_state"]["combat"]
+    actor_id = str(event["actor_id"])
+    kind, raw_id = _actor_kind(actor_id)
+    if kind == "summon":
+        party = snapshot["ruleset_state"].get("party") or {}
+        holder = (party.get("summons") or {}).get(raw_id)
+    elif kind == "enemy":
+        holder = combat.get("enemies", {}).get(raw_id)
+    else:
+        holder = None
+    if not isinstance(holder, dict):
+        raise EventBatchError("ability rule ledger needs an enemy or summon actor")
+    rule_id = str(event["rule_id"])
+    usage = holder.setdefault("usage", {})
+    ledger = usage.setdefault("ability_rules", {})
+    if not isinstance(ledger, dict):
+        raise EventBatchError("ability rule ledger is invalid")
+    row = ledger.setdefault(rule_id, {"ready": True, "used_turn": None})
+    if not isinstance(row, dict):
+        raise EventBatchError("ability rule ledger row is invalid")
+    return row
+
+
+def _reduce_ability_rule_used(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    row = _ability_rule_ledger_row(snapshot, event)
+    scope = str(event.get("scope") or "")
+    if scope == "per_turn":
+        row["used_turn"] = int(event["turn_index"])
+    elif scope == "recharge":
+        row["ready"] = False
+    else:
+        raise EventBatchError("ability rule use has an unknown scope")
+
+
+def _reduce_ability_rule_reset(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    _ability_rule_ledger_row(snapshot, event)["used_turn"] = None
+
+
+def _reduce_ability_rule_recharge_rolled(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    row = _ability_rule_ledger_row(snapshot, event)
+    row["ready"] = int(event["from"]) <= int(event["roll"]) <= int(event["to"])
+
+
 def _reduce_feature_used(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -730,6 +784,9 @@ RESOURCE_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.action.used": _reduce_enemy_action_used,
     "dnd2024.legendary_resistance.spent": _reduce_legendary_resistance_spent,
     "dnd2024.action.recharge_rolled": _reduce_action_recharge_rolled,
+    "dnd2024.ability_rule.used": _reduce_ability_rule_used,
+    "dnd2024.ability_rule.reset": _reduce_ability_rule_reset,
+    "dnd2024.ability_rule.recharge_rolled": _reduce_ability_rule_recharge_rolled,
     "dnd2024.feature.used": _reduce_feature_used,
     "dnd2024.feature_usage.changed": _reduce_feature_usage_changed,
     "dnd2024.feature_usage.restored": _reduce_feature_usage_restored,

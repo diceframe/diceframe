@@ -108,6 +108,9 @@ class CombatHitResolutionMixin:
             intent: dict[str, Any], *, exclude_bards: tuple[str, ...] = (),
             next_decision: dict[str, Any] | None = None,
         ) -> dict[str, Any] | None: ...
+        _ability_damage_events: Any
+        _ability_on_hit_events: Any
+        _ability_rule_context: Any
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -359,6 +362,7 @@ class CombatHitResolutionMixin:
         horde_breaker: bool = False,
         die_floor: int = 0,
         punch_and_grab: dict[str, Any] | None = None,
+        rule_ctx: Any = None,
     ) -> list[dict[str, Any]]:
         """Damage construction and commit for an already-hit attack.
 
@@ -607,6 +611,10 @@ class CombatHitResolutionMixin:
         return self._resolve_committed_hit(
             instance, combat, actor_id, target, damage_event, damage, rng,
             settle_attack_declarations=True,
+            rule_ctx=rule_ctx,
+            attack_melee=not attack_is_ranged(
+                weapon, self._distance(combat, actor_id, target_id),
+            ),
         )
 
     def _savage_attacker_offer(
@@ -960,6 +968,7 @@ class CombatHitResolutionMixin:
         target: dict[str, Any], damage_event: dict[str, Any], damage: int, rng: Any,
         *, settle_attack_declarations: bool = False,
         deferred_retaliation: Any = None,
+        rule_ctx: Any = None, attack_melee: bool | None = None,
     ) -> list[dict[str, Any]]:
         """Submit a final hit's damage and run its trailing consequences."""
 
@@ -1014,6 +1023,20 @@ class CombatHitResolutionMixin:
         ))
         if self._last_hostile_defeated(combat, target, total_damage):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        # MONSTER-ABILITIES S1：先按本次命中的所有 HP 伤害事件触发受击方
+        # `on_damaged`（每条伤害写入后按预测 HP 判存活），再在命中全部尾随
+        # 后果之后触发攻击方 `on_hit`（目标已倒下则整条跳过，0 伤害仍可触发）。
+        ctx = self._ability_rule_context(rule_ctx)
+        for event in list(events):
+            events.extend(self._ability_damage_events(
+                instance, combat, event, rng=rng, ctx=ctx, depth=0,
+                melee=attack_melee,
+            ))
+        events.extend(self._ability_on_hit_events(
+            instance, combat, attacker_id=attacker_id,
+            target_id=str(target["actor_id"]), rng=rng, ctx=ctx,
+            melee=attack_melee,
+        ))
         return events
 
     def _held_attack_hit_events(
