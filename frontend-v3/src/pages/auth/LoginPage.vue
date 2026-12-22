@@ -29,7 +29,7 @@ const DOOR_INDEX_KEY = 'diceframe:login:door:v1'
 const route = useRoute()
 const router = useRouter()
 const { locale, t, options: localeOptions } = useAppLocale()
-const { mode, previews, customFlags, toggleThemeMode } = useThemeState()
+const { mode, previews, customFlags, selectedPresets, backgroundPresets, toggleThemeMode } = useThemeState()
 const settingsStore = useSettingsStore()
 
 const doorCopy = computed(() => loginDoorCopy(locale.value))
@@ -48,6 +48,7 @@ function readInitialDoorIndex(sceneCount: number): number {
 
 const customBackdropUrl = computed(() => {
   if (customFlags.login) return previews.login
+  if (selectedPresets.login !== backgroundPresets.login[0]?.id) return previews.login
   if (customFlags.atmosphere) return previews.atmosphere
   return ''
 })

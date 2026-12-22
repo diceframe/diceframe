@@ -24,7 +24,8 @@ const props = defineProps<{
 const { locale, t, options: localeOptions } = useAppLocale()
 const {
   mode, skin, ornaments, effects, pluginThemes, skins, previews, customFlags, backgroundOptions,
-  setThemeMode, setSkin, setOrnaments, setEffects, setPluginThemesCatalog, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
+  selectedPresets, backgroundPresets, setThemeMode, setSkin, setOrnaments, setEffects,
+  setPluginThemesCatalog, setBackgroundImage, selectBackgroundPreset, resetBackgroundImage, resetAllBackgroundImages,
 } = useThemeState()
 const store = useSettingsStore()
 const toast = useToastStore()
@@ -542,6 +543,21 @@ onBeforeUnmount(() => {
               {{ customFlags[opt.id] ? t('localCustomImage') : t('builtin') }}
             </span>
           </div>
+          <div class="px-3 pt-2.5 flex items-center gap-1.5">
+            <button
+              v-for="preset in backgroundPresets[opt.id]"
+              :key="preset.id"
+              type="button"
+              class="h-9 w-14 shrink-0 rounded-md border bg-cover bg-center cursor-pointer transition-opacity"
+              :class="selectedPresets[opt.id] === preset.id && !customFlags[opt.id] ? 'border-[var(--accent-border)] ring-1 ring-[var(--accent-border)] opacity-100' : 'border-[var(--border-subtle)] opacity-75 hover:opacity-100'"
+              :title="t(preset.labelKey)"
+              :aria-label="`${t(opt.titleKey)} · ${t(preset.labelKey)}`"
+              :aria-pressed="selectedPresets[opt.id] === preset.id && !customFlags[opt.id]"
+              :data-testid="`background-preset-${opt.id}-${preset.id}`"
+              :style="{ backgroundImage: `url('${preset.thumb}')` }"
+              @click="selectBackgroundPreset(opt.id, preset.id)"
+            />
+          </div>
           <div class="p-3 flex-1 flex flex-col justify-between gap-2">
             <div>
               <strong class="block text-xs font-semibold text-[var(--text-primary)]">{{ t(opt.titleKey) }}</strong>
@@ -553,7 +569,7 @@ onBeforeUnmount(() => {
                 <span>{{ t('chooseImage') }}</span>
                 <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" class="hidden" @change="onBgPick(opt.id, $event)" />
               </label>
-              <DfButton v-if="customFlags[opt.id]" size="xs" variant="ghost" @click="resetBackgroundImage(opt.id)">{{ t('reset') }}</DfButton>
+              <DfButton v-if="customFlags[opt.id] || selectedPresets[opt.id] !== backgroundPresets[opt.id][0]?.id" size="xs" variant="ghost" @click="resetBackgroundImage(opt.id)">{{ t('reset') }}</DfButton>
             </div>
           </div>
         </article>
