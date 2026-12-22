@@ -1,0 +1,161 @@
+"""D&D 2024 kind-contract descriptors (C0).
+
+Five catalog kinds are ``supported`` and describe their top-level authoring
+surface from the same constants and validators the content contracts use; the
+remaining D&D catalog kinds are ``declared_only`` placeholders (no schema, no
+validator) so authors can tell "listed in the vocabulary" from "consumed by
+the engine".  ``base`` / ``overrides`` are the V1 variant author fields: they
+are part of the monster/npc top-level record keys (never part of
+``STATBLOCK_PROFILE_KEYS``) and those kinds allow a ``base`` variant.
+
+Importing this module registers the descriptors in the neutral default registry
+(``src.content_modules.kind_contracts``); it never changes validation or
+routing behaviour.
+"""
+
+from __future__ import annotations
+
+from src.content_modules.kind_contracts import (
+    DEFAULT_REGISTRY,
+    KindContract,
+    KindContractRegistry,
+)
+from src.rulesets.dnd2024.content.contracts import (
+    ENCOUNTER_DIFFICULTIES,
+    ENCOUNTER_PROFILE_KEYS,
+    EVENT_TABLE_RECORD_KEYS,
+    ITEM_CATEGORIES,
+    ITEM_RECORD_KEYS,
+    validate_encounter_profile,
+    validate_event_table,
+    validate_item_record,
+    validate_monster_profile,
+    validate_npc_statblock,
+)
+from src.rulesets.dnd2024.statblock_schema import (
+    CREATURE_TYPES,
+    STATBLOCK_PROFILE_KEYS,
+    VARIANT_AUTHOR_KEYS,
+)
+
+DND2024_OWNER_RUNTIME = "core:dnd2024"
+
+# Vocabulary kinds with no record contract yet: listed so authors see them, but
+# they carry no keys, no validator and no schema.
+_DECLARED_ONLY_KINDS = (
+    "class",
+    "class_extension",
+    "feature",
+    "hazard",
+    "reward",
+    "spell",
+    "trap",
+)
+
+_MONSTER_KEYS = tuple(sorted(set(STATBLOCK_PROFILE_KEYS) | set(VARIANT_AUTHOR_KEYS)))
+_NPC_KEYS = tuple(
+    sorted(
+        (set(STATBLOCK_PROFILE_KEYS) - {"profile_id"})
+        | {"statblock_id"}
+        | set(VARIANT_AUTHOR_KEYS)
+    )
+)
+_CREATURE_TYPE_ENUM = tuple(sorted(CREATURE_TYPES))
+_ITEM_CATEGORY_ENUM = tuple(sorted(ITEM_CATEGORIES))
+_ENCOUNTER_DIFFICULTY_ENUM = tuple(sorted(ENCOUNTER_DIFFICULTIES))
+
+_SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
+    KindContract(
+        kind="monster",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="profile_id",
+        keys=_MONSTER_KEYS,
+        required_keys=("profile_id", "name", "abilities"),
+        enums=(("creature_type", _CREATURE_TYPE_ENUM),),
+        base_allowed=True,
+        validator=validate_monster_profile,
+    ),
+    KindContract(
+        kind="npc_statblock",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="statblock_id",
+        keys=_NPC_KEYS,
+        required_keys=("statblock_id", "name", "abilities"),
+        enums=(("creature_type", _CREATURE_TYPE_ENUM),),
+        base_allowed=True,
+        validator=validate_npc_statblock,
+    ),
+    KindContract(
+        kind="item",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="item_id",
+        keys=tuple(sorted(ITEM_RECORD_KEYS)),
+        required_keys=("item_id", "name", "category"),
+        enums=(("category", _ITEM_CATEGORY_ENUM),),
+        validator=validate_item_record,
+    ),
+    KindContract(
+        kind="encounter_profile",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="encounter_id",
+        keys=tuple(sorted(ENCOUNTER_PROFILE_KEYS)),
+        required_keys=("encounter_id", "name", "difficulty", "enemies"),
+        enums=(("difficulty", _ENCOUNTER_DIFFICULTY_ENUM),),
+        validator=validate_encounter_profile,
+    ),
+    KindContract(
+        kind="event_table",
+        owner_runtime=DND2024_OWNER_RUNTIME,
+        record_id_field="event_id",
+        keys=tuple(sorted(EVENT_TABLE_RECORD_KEYS)),
+        required_keys=("event_id", "environments"),
+        validator=validate_event_table,
+    ),
+)
+
+DND2024_KIND_CONTRACTS: tuple[KindContract, ...] = tuple(
+    sorted(
+        [
+            *_SUPPORTED_CONTRACTS,
+            *(
+                KindContract(
+                    kind=kind,
+                    owner_runtime=DND2024_OWNER_RUNTIME,
+                    support_level="declared_only",
+                )
+                for kind in _DECLARED_ONLY_KINDS
+            ),
+        ],
+        key=lambda contract: contract.kind,
+    )
+)
+
+
+def register(registry: KindContractRegistry | None = None) -> tuple[KindContract, ...]:
+    """Register the D&D 2024 descriptors (idempotent for an identical table)."""
+
+    target = DEFAULT_REGISTRY if registry is None else registry
+    registered: list[KindContract] = []
+    for contract in DND2024_KIND_CONTRACTS:
+        try:
+            existing = target.lookup(contract.kind, owner_runtime=contract.owner_runtime)
+        except KeyError:
+            target.register(contract)
+            registered.append(contract)
+            continue
+        if existing != contract:
+            raise ValueError(
+                "conflicting kind contract already registered: "
+                f"{contract.owner_runtime}:{contract.kind}"
+            )
+        registered.append(existing)
+    return tuple(registered)
+
+
+register()
+
+__all__ = [
+    "DND2024_KIND_CONTRACTS",
+    "DND2024_OWNER_RUNTIME",
+    "register",
+]
