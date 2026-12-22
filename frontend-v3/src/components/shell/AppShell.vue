@@ -12,8 +12,8 @@ import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
 import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import ContextualGuide from '@/components/guide/ContextualGuide.vue'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfModal from '@/components/ui/DfModal.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
+import AnnouncementModal from './AnnouncementModal.vue'
 import DfAgentShell from '@/features/assistant/DfAgentShell.vue'
 import CommandPalette from './CommandPalette.vue'
 import StartupPrivacyModal from './StartupPrivacyModal.vue'
@@ -22,7 +22,6 @@ import UpdatePromptModal from './UpdatePromptModal.vue'
 import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
 import { useGlobalNetworkActivity, useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
-import { renderMarkdown } from '@/lib/markdown'
 import { platformShortcut } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -463,13 +462,12 @@ onBeforeUnmount(() => {
     <ContextualGuide />
     <DfAgentShell v-if="route.name !== 'creator-studio'" />
 
-    <!-- Announcements Modal (Real Markdown + Stale Badge) -->
-    <DfModal :open="announcementsOpen" :title="t('announcementsTitle')" width="max-w-lg" @close="closeAnnouncements">
-      <div class="space-y-3 max-h-[60vh] overflow-y-auto">
-        <p v-if="announcementStale" class="text-[11px] text-[var(--warning)]">{{ t('announcementsStaleHint') }}</p>
-        <p v-if="!announcementMarkdown" class="py-8 text-center text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
-        <div v-else class="df-prose text-xs" v-html="renderMarkdown(announcementMarkdown)" />
-      </div>
-    </DfModal>
+    <!-- Announcements Modal (Large Wide View + Outline) -->
+    <AnnouncementModal
+      :open="announcementsOpen"
+      :markdown="announcementMarkdown"
+      :stale="announcementStale"
+      @close="closeAnnouncements"
+    />
   </div>
 </template>
