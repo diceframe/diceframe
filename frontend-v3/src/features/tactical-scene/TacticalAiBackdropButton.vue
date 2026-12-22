@@ -24,6 +24,11 @@ async function generateBattlemapBackdrop() {
   if (generating.value || props.disabled) return
   generating.value = true
   try {
+    const status = await generationApi.imageGenerationStatus().catch(() => null)
+    if (!status?.available) {
+      toast.warning(t('tacticalAiBackdropNeedConfig'))
+      return
+    }
     const label = (props.sceneTitle || '').trim() || 'fantasy stone tavern courtyard'
     const prompt = [
       'Strictly 90-degree top-down orthographic VTT tabletop RPG battlemap,',

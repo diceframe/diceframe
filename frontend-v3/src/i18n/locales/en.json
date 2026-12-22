@@ -5148,6 +5148,7 @@
   "tacticalProposalRegenerate": "Regenerate",
   "tacticalProposalApplyLayout": "Apply Layout Only",
   "tacticalProposalApplyImage": "Generate Art & Apply",
+  "tacticalProposalBuiltinFallbackHint": "No image-generation model is configured, so no image request is sent; applying the layout uses the built-in battlemap.",
   "tacticalProposalApplied": "AI layout scene applied",
   "tacticalProposalTokens": "Tokens",
   "tacticalProposalWalls": "Walls",

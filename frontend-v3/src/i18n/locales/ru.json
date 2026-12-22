@@ -5148,6 +5148,7 @@
   "tacticalProposalRegenerate": "Сгенерировать снова",
   "tacticalProposalApplyLayout": "Только расстановка",
   "tacticalProposalApplyImage": "Создать фон и применить",
+  "tacticalProposalBuiltinFallbackHint": "Модель генерации изображений не настроена, запрос не отправляется; к раскладке применяется встроенная карта боя.",
   "tacticalProposalApplied": "Сцена с ИИ-расстановкой применена",
   "tacticalProposalTokens": "Жетоны",
   "tacticalProposalWalls": "Стены",

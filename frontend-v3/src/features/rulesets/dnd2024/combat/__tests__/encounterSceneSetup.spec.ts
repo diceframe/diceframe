@@ -2,18 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildProposalSceneDocument, type TacticalSceneProposal } from '@/features/tactical-scene/tacticalSceneProposal'
 import { bindEncounterActors, fallbackEncounterProposal } from '../encounterSceneSetup'
 
-const { proposeTacticalScene, tacticalScenes, createTacticalScene, activateTacticalScene, generateImage } = vi.hoisted(() => ({
+const { proposeTacticalScene, tacticalScenes, createTacticalScene, activateTacticalScene, generateImage, imageGenerationStatus } = vi.hoisted(() => ({
   proposeTacticalScene: vi.fn(),
   tacticalScenes: vi.fn(),
   createTacticalScene: vi.fn(),
   activateTacticalScene: vi.fn(),
   generateImage: vi.fn(),
+  imageGenerationStatus: vi.fn(),
 }))
 
 vi.mock('@/api/modules/catalog', () => ({
   catalogApi: { proposeTacticalScene, tacticalScenes, createTacticalScene, activateTacticalScene },
 }))
-vi.mock('@/api/endpoints', () => ({ generationApi: { generateImage } }))
+vi.mock('@/api/endpoints', () => ({ generationApi: { generateImage, imageGenerationStatus } }))
 
 import { prepareAiEncounterScene } from '../encounterSceneSetup'
 
@@ -41,6 +42,7 @@ describe('encounter scene setup', () => {
     createTacticalScene.mockReset().mockResolvedValue({ scene_id: 'ai-scene-1', revision: 8 })
     activateTacticalScene.mockReset().mockResolvedValue({ ok: true })
     generateImage.mockReset()
+    imageGenerationStatus.mockReset().mockResolvedValue({ enabled: true, available: true })
   })
 
   it('binds every party and enemy actor to a fitting non-overlapping token and fills missing tokens', () => {
@@ -121,6 +123,20 @@ describe('encounter scene setup', () => {
     expect(prepared.usedAiBackground).toBe(false)
     const createdDoc = createTacticalScene.mock.calls[0][1] as Record<string, unknown>
     expect(createdDoc.background).toBeNull()
+  })
+
+  it('skips image generation entirely when no image API is configured', async () => {
+    proposeTacticalScene.mockResolvedValueOnce({ proposal: proposal() })
+    imageGenerationStatus.mockResolvedValueOnce({ enabled: false, available: false })
+    const prepared = await prepareAiEncounterScene({
+      gameKey: 'web|g|gm',
+      title: 'Ambush',
+      players: [{ uid: 'u1', name: 'Hero' }],
+      enemies: [{ id: 'goblin', name: 'Goblin', hp: 7 }],
+      withBackground: true,
+    })
+    expect(prepared.usedAiBackground).toBe(false)
+    expect(generateImage).not.toHaveBeenCalled()
   })
 
   it('builds a fallback proposal with a clean 16:9 battlemap prompt and default grid', () => {

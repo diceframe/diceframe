@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { Loader2, RefreshCw, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -33,6 +34,8 @@ const applyingMode = ref<'image' | 'layout'>('layout')
 const hint = ref('')
 const error = ref('')
 const proposal = ref<TacticalSceneProposal | null>(null)
+const imagegenReady = ref(false)
+const imagegenChecked = ref(false)
 
 async function loadProposal() {
   if (!props.gameKey || loading.value) return
@@ -52,14 +55,30 @@ async function loadProposal() {
   }
 }
 
+async function refreshImagegenStatus() {
+  try {
+    const status = await generationApi.imageGenerationStatus()
+    imagegenReady.value = Boolean(status?.available)
+  } catch {
+    imagegenReady.value = false
+  } finally {
+    imagegenChecked.value = true
+  }
+}
+
 function openModal() {
   if (props.disabled) return
   open.value = true
   if (!proposal.value) void loadProposal()
+  void refreshImagegenStatus()
 }
 
 async function apply(withImage: boolean) {
   if (!proposal.value || !props.gameKey || applying.value) return
+  if (withImage && !imagegenReady.value) {
+    toast.warning(t('tacticalAiBackdropNeedConfig'))
+    return
+  }
   applying.value = true
   applyingMode.value = withImage ? 'image' : 'layout'
   try {
@@ -173,11 +192,19 @@ function sideLabel(side: string): string {
           <div class="text-[11px] font-semibold text-[var(--text-secondary)]">{{ t('tacticalProposalBackgroundPrompt') }}</div>
           <p class="text-[11px] leading-relaxed text-[var(--text-muted)]">{{ proposal.background_prompt }}</p>
         </div>
+        <div v-if="imagegenChecked && !imagegenReady" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 space-y-1.5 text-[11px] leading-relaxed">
+          <p class="text-[var(--text-secondary)]">{{ t('tacticalAiBackdropNeedConfig') }}</p>
+          <p class="text-[var(--text-muted)]">{{ t('tacticalProposalBuiltinFallbackHint') }}</p>
+          <RouterLink to="/settings?section=models" class="inline-flex text-[var(--accent-strong)] font-medium hover:underline" data-testid="tactical-proposal-image-settings">
+            {{ t('settings') }}
+          </RouterLink>
+        </div>
       </template>
     </div>
     <template #footer>
       <DfButton variant="ghost" :disabled="applying" @click="open = false">{{ t('cancel') }}</DfButton>
       <DfButton
+        v-if="imagegenReady"
         variant="outline"
         :loading="applying && applyingMode === 'layout'"
         :disabled="!proposal || loading || applying"
@@ -186,6 +213,7 @@ function sideLabel(side: string): string {
         {{ t('tacticalProposalApplyLayout') }}
       </DfButton>
       <DfButton
+        v-if="imagegenReady"
         variant="primary"
         :loading="applying && applyingMode === 'image'"
         :disabled="!proposal || loading || applying"
@@ -193,6 +221,15 @@ function sideLabel(side: string): string {
       >
         <Sparkles class="h-3.5 w-3.5" />
         <span>{{ t('tacticalProposalApplyImage') }}</span>
+      </DfButton>
+      <DfButton
+        v-else
+        variant="primary"
+        :loading="applying && applyingMode === 'layout'"
+        :disabled="!proposal || loading || applying || !imagegenChecked"
+        @click="apply(false)"
+      >
+        {{ t('tacticalProposalApplyLayout') }}
       </DfButton>
     </template>
   </DfModal>

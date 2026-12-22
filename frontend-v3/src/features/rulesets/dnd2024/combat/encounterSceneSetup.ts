@@ -328,7 +328,16 @@ export async function prepareAiEncounterScene(params: {
 
   let background: ProposalBackground | null = null
   let usedAiBackground = false
+  let canGenerateImage = false
   if (params.withBackground) {
+    try {
+      const status = await generationApi.imageGenerationStatus()
+      canGenerateImage = Boolean(status?.available)
+    } catch {
+      canGenerateImage = false
+    }
+  }
+  if (canGenerateImage) {
     try {
       const generated = await generationApi.generateImage(proposal.background_prompt, {
         purpose: 'map',

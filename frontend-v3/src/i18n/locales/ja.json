@@ -5148,6 +5148,7 @@
   "tacticalProposalRegenerate": "再生成",
   "tacticalProposalApplyLayout": "レイアウトのみ適用",
   "tacticalProposalApplyImage": "背景を生成して適用",
+  "tacticalProposalBuiltinFallbackHint": "画像生成モデルが未設定のため画像リクエストは送信されません。レイアウト適用時は内蔵バトルマップを使用します。",
   "tacticalProposalApplied": "AI 布陣シーンを適用しました",
   "tacticalProposalTokens": "コマ",
   "tacticalProposalWalls": "壁",

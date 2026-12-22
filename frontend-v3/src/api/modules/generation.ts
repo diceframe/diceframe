@@ -38,7 +38,16 @@ export interface GeneratedWorldResponse {
   error?: string
 }
 
+export interface ImageGenerationStatus {
+  enabled?: boolean
+  available?: boolean
+  provider?: string
+  model?: string
+  prompt_char_limit?: number
+}
+
 export const generationApi = {
+  imageGenerationStatus: () => api<ImageGenerationStatus>('/image-generation'),
   generateWorld: (prompt: string, language = 'zh-CN', ruleId = '') =>
     api<GeneratedWorldResponse>(
       '/generate-world',
