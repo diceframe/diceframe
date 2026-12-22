@@ -238,7 +238,11 @@ export const gamesApi = {
   rollback: (gameKey: string) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/rollback`, { method: 'POST', body: '{}' }),
   storyRecap: (gameKey: string) =>
-    api<{ ok?: boolean; recap?: string; text?: string }>(`/games/${encodeURIComponent(gameKey)}/story-recap`, {
+    api<{
+      ok?: boolean
+      recap?: string | { id?: string; text?: string; from_round?: number; to_round?: number } | null
+      text?: string
+    }>(`/games/${encodeURIComponent(gameKey)}/story-recap`, {
       method: 'POST',
       body: '{}',
     }),
