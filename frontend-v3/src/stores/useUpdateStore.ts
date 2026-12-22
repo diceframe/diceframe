@@ -17,6 +17,8 @@ export interface AppUpdateInfo {
   latest_version?: string
   release_notes?: string
   release_url?: string
+  releases_url?: string
+  source_url?: string
   error?: string
 }
 
