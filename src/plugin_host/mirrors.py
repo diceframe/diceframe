@@ -128,6 +128,10 @@ class MirrorManager:
         enabled = [mirror for mirror in self.list() if mirror.get("enabled")]
         return sorted(enabled, key=lambda mirror: 0 if mirror.get("id") == "github" else 1)
 
+    def download_order(self) -> list[dict[str, Any]]:
+        """Mirror order for large downloads: honor the user's configured priority."""
+        return [mirror for mirror in self.list() if mirror.get("enabled")]
+
     def add(self, data: dict[str, Any]) -> dict[str, Any]:
         mirror_id = _clean_id(data.get("id"))
         if any(mirror.get("id") == mirror_id for mirror in self.mirrors):
@@ -275,7 +279,7 @@ class MirrorManager:
         环境下公网域名可能解析到内网地址的场景。
         """
         normalized_url = validate_public_http_url(url, resolve=resolve)
-        mirrors = [self._require(mirror_id)] if mirror_id else self.enabled()
+        mirrors = [self._require(mirror_id)] if mirror_id else self.download_order()
         if not mirrors:
             return await self._download_to_file(
                 normalized_url,
@@ -286,6 +290,9 @@ class MirrorManager:
                 max_bytes=max_bytes,
                 on_progress=on_progress,
             )
+        # With several mirrors, fail over to the next mirror immediately instead of
+        # wasting another attempt (and restarting from zero) on the same slow source.
+        per_mirror_attempts = self.max_attempts if len(mirrors) == 1 else 1
         last = FetchResult(ok=False, error="未尝试")
         for index, mirror in enumerate(mirrors, 1):
             mirrored_url = self.mirror_github_url(normalized_url, mirror)
@@ -297,10 +304,15 @@ class MirrorManager:
                 target_path,
                 max_bytes=max_bytes,
                 on_progress=on_progress,
+                attempts=per_mirror_attempts,
             )
             if last.ok:
                 return last
-        return FetchResult(ok=False, error=f"所有镜像源均失败：{last.error}", attempts=len(mirrors) * self.max_attempts)
+        return FetchResult(
+            ok=False,
+            error=f"所有镜像源均失败：{last.error}",
+            attempts=len(mirrors) * per_mirror_attempts,
+        )
 
     def raw_url(self, owner: str, repo: str, branch: str, file_path: str, mirror: dict[str, Any]) -> str:
         raw_prefix = validate_public_http_url(str(mirror.get("raw_prefix", ""))).rstrip("/")
@@ -443,10 +455,11 @@ class MirrorManager:
         *,
         max_bytes: int | None = None,
         on_progress: Callable[[int, int], Any] | None = None,
+        attempts: int | None = None,
     ) -> FetchResult:
         """底层流式下载：逐 chunk 写入 target_path.download，成功后原子 replace。"""
         started = time.perf_counter()
-        attempts = self.max_attempts
+        attempts = max(1, int(attempts)) if attempts is not None else self.max_attempts
         last_error = ""
         last_status = 0
         timeout = _streaming_download_timeout(self.timeout_sec)
@@ -478,6 +491,12 @@ class MirrorManager:
                                     progress_result = on_progress(downloaded, total)
                                     if inspect.isawaitable(progress_result):
                                         await progress_result
+                        if total and downloaded != total:
+                            raise ValueError(t(
+                                "plugin_host.mirrors.download_incomplete",
+                                expected=total,
+                                actual=downloaded,
+                            ))
                         tmp_path.replace(target_path)
                         return FetchResult(
                             ok=True,

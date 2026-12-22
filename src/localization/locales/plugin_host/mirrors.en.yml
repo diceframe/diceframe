@@ -2,6 +2,7 @@
 "en":
   branch_invalid: "Invalid branch name"
   commit_sha_invalid: "A Git commit SHA must be a 40-character hexadecimal string"
+  download_incomplete: "Incomplete download: expected %{expected} bytes, received %{actual} bytes"
   download_too_large: "The download exceeds the limit: %{max_bytes} bytes"
   github_only: "Only GitHub plugin repositories are supported for now"
   mirror_id_charset: "A mirror ID may contain only lowercase letters, digits, - and _"

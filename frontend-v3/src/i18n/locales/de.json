@@ -6446,5 +6446,7 @@
   "importerGuideGoModules": "Inhaltspakete öffnen",
   "importerGuideGoLocalImport": "Lokalen Import öffnen",
   "importerGuideRetry": "Andere plan.json wählen",
-  "modulesMarketLead": "Abenteuer-, Regel- und Ressourcen-Inhaltspakete durchsuchen, installieren und verwalten; bei Paketen mit Abenteuern wählst du eines in den Details."
+  "modulesMarketLead": "Abenteuer-, Regel- und Ressourcen-Inhaltspakete durchsuchen, installieren und verwalten; bei Paketen mit Abenteuern wählst du eines in den Details.",
+  "updateReadyApplyTitle": "Update bereit zur Anwendung",
+  "updateReadyApplyBody": "Version v{version} wurde heruntergeladen und geprüft. Update jetzt anwenden?"
 }

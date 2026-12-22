@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { RefreshCw } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import DfModal from '@/components/ui/DfModal.vue'
+import { systemApi } from '@/api/endpoints'
+import { errorMessage } from '@/api/client'
+import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+import { useUpdateStore } from '@/stores/useUpdateStore'
+
+const { t } = useAppLocale()
+const toast = useToastStore()
+const updateStore = useUpdateStore()
+
+const applying = ref(false)
+const applyError = ref('')
+const dismissedVersion = ref('')
+
+const stagedVersion = computed(() => {
+  const status = updateStore.appStatus
+  if (!status || status.state !== 'staged') return ''
+  const version = String(status.version || '').trim().replace(/^v/i, '')
+  const current = String(updateStore.appCheck?.current_version || status.current_version || '').trim().replace(/^v/i, '')
+  if (!version || (current && version === current)) return ''
+  return version
+})
+const open = computed(() => Boolean(stagedVersion.value) && dismissedVersion.value !== stagedVersion.value)
+
+watch(() => updateStore.appStatus?.state, (state) => {
+  if (state !== 'staged') dismissedVersion.value = ''
+})
+watch(stagedVersion, () => {
+  applyError.value = ''
+})
+
+function dismiss() {
+  if (applying.value) return
+  dismissedVersion.value = stagedVersion.value
+  applyError.value = ''
+}
+
+async function confirmApply() {
+  if (applying.value) return
+  applying.value = true
+  applyError.value = ''
+  try {
+    const res = await systemApi.updateApply()
+    await updateStore.refreshAppStatus()
+    if (res && res.ok === false) {
+      applyError.value = String(res.error || t('updateApplyFailed'))
+      return
+    }
+    toast.info(t('updateApplying'))
+  } catch (err) {
+    applyError.value = errorMessage(err)
+  } finally {
+    applying.value = false
+  }
+}
+
+onMounted(() => {
+  void updateStore.refreshAppStatus()
+})
+</script>
+
+<template>
+  <DfModal :open="open" :title="t('updateReadyApplyTitle')" width="440px" @close="dismiss">
+    <div class="space-y-3 text-xs">
+      <p class="text-[var(--text-secondary)] leading-relaxed">
+        {{ t('updateReadyApplyBody', { version: stagedVersion }) }}
+      </p>
+      <p v-if="applyError" data-testid="update-apply-error" class="text-[var(--danger)]">{{ applyError }}</p>
+    </div>
+    <template #footer>
+      <DfButton size="sm" variant="ghost" :disabled="applying" @click="dismiss">{{ t('laterAction') }}</DfButton>
+      <DfButton size="sm" variant="primary" :loading="applying" data-testid="update-apply-confirm" @click="confirmApply">
+        <RefreshCw class="h-3.5 w-3.5" />
+        <span>{{ t('applyUpdate') }}</span>
+      </DfButton>
+    </template>
+  </DfModal>
+</template>
