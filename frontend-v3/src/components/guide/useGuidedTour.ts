@@ -1,4 +1,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  hasCompletedTour,
+  markTourCompleted,
+  waitForUiPreferencesSync,
+} from '@/composables/useUiPreferences'
 import type { ContextualGuideStep } from './guideTypes'
 
 interface TargetRect {
@@ -161,12 +166,27 @@ function unbindListeners() {
   window.removeEventListener('scroll', measure, true)
 }
 
-function hasSeenGuide(id: string): boolean {
+function hasLocalSeenGuide(id: string): boolean {
   try { return localStorage.getItem(`${STORAGE_PREFIX}${id}`) === 'done' } catch { return false }
+}
+
+function hasSeenGuide(id: string): boolean {
+  return hasCompletedTour(id) || hasLocalSeenGuide(id)
 }
 
 function markSeen(id: string) {
   try { localStorage.setItem(`${STORAGE_PREFIX}${id}`, 'done') } catch { /* ignore */ }
+  markTourCompleted(id)
+}
+
+function migrateLocalSeenGuide(id: string) {
+  if (hasCompletedTour(id) || !hasLocalSeenGuide(id)) return
+  // 页面挂载早于 AppShell 发起偏好同步，延后一拍再等待同步结束，避免覆盖服务端列表。
+  void Promise.resolve()
+    .then(() => waitForUiPreferencesSync())
+    .then(() => {
+      if (hasSeenGuide(id)) markTourCompleted(id)
+    })
 }
 
 function startGuide(id?: string): boolean {
@@ -187,8 +207,10 @@ function scheduleAutoStart(id: string, delayMs: number) {
   if (typeof window === 'undefined') return
   const timer = window.setTimeout(() => {
     autoTimers.delete(id)
-    if (!guides.has(id) || active.value || hasSeenGuide(id)) return
-    startGuide(id)
+    void waitForUiPreferencesSync().then(() => {
+      if (!guides.has(id) || active.value || hasSeenGuide(id)) return
+      startGuide(id)
+    })
   }, Math.max(0, delayMs))
   autoTimers.set(id, timer)
 }
@@ -202,8 +224,12 @@ function registerGuide(
   guides.set(id, entry)
   currentGuideId.value = id
   revision.value += 1
-  if (options.autoStart !== false && !hasSeenGuide(id)) {
-    scheduleAutoStart(id, options.delayMs ?? 650)
+  if (options.autoStart !== false) {
+    if (!hasSeenGuide(id)) {
+      scheduleAutoStart(id, options.delayMs ?? 650)
+    } else {
+      migrateLocalSeenGuide(id)
+    }
   }
   return () => {
     clearAutoTimer(id)
