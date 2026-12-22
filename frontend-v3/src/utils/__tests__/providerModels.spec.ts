@@ -5,6 +5,7 @@ import {
   groupModelsByVendor,
   isReasoningModel,
   modelCapability,
+  providerTestTarget,
 } from '../providerModels'
 
 describe('providerModels utilities', () => {
@@ -62,5 +63,19 @@ describe('providerModels utilities', () => {
       { name: 'openai', models: ['openai/gpt-4o', 'openai/o3'] },
       { name: 'Other', models: ['deepseek-chat'] },
     ])
+  })
+
+  it('picks a chat model for connection tests and flags image-only providers', () => {
+    const mixed = {
+      models: ['doubao-seedream-5-5-261028', 'doubao-seed-chat'],
+      model_capabilities: { 'doubao-seedream-5-5-261028': 'image', 'doubao-seed-chat': 'chat' },
+    }
+    expect(providerTestTarget(mixed, 'doubao-seedream-5-5-261028')).toEqual({ model: 'doubao-seed-chat', imageOnly: false })
+    expect(providerTestTarget(mixed, 'doubao-seed-chat')).toEqual({ model: 'doubao-seed-chat', imageOnly: false })
+    expect(providerTestTarget({
+      models: ['doubao-seedream-5-5-261028'],
+      model_capabilities: { 'doubao-seedream-5-5-261028': 'image' },
+    }, '')).toEqual({ model: '', imageOnly: true })
+    expect(providerTestTarget({ models: [], model_capabilities: {} }, '')).toEqual({ model: '', imageOnly: false })
   })
 })

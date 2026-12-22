@@ -5276,6 +5276,8 @@
   "testAll": "Test All",
   "testAsr": "Test ASR",
   "testConnection": "Test Connection",
+  "testConnectionNoChatModel": "Add a chat model before testing the connection.",
+  "testConnectionImageOnly": "Image models are not tested through the chat endpoint. Save the provider and use it under Models → Image generation.",
   "testEmbeddingConnection": "Test Embedding Connection",
   "testFailed": "Connection test failed",
   "testSucceeded": "Connection verified",
