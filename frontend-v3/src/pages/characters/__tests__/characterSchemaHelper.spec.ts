@@ -3,6 +3,7 @@ import {
   isNsfwCard,
   parseEquipmentList,
   parseInventoryList,
+  rollLocalAbilitiesForSchema,
   suggestAttributesFromSchema,
   validateCharacterSchemaBudget,
 } from '../characterSchemaHelper'
@@ -53,6 +54,22 @@ describe('characterSchemaHelper', () => {
       { key: 'dex', value: 5 },
       { key: 'int', value: 5 },
     ])
+  })
+
+  it('rolls attributes within the configured total budget and per-attribute bounds', () => {
+    const specs = [
+      { key: 'str', min: 3, max: 18 },
+      { key: 'dex', min: 3, max: 18 },
+      { key: 'con', min: 3, max: 18 },
+      { key: 'int', min: 3, max: 18 },
+    ]
+    for (let i = 0; i < 20; i += 1) {
+      const values = rollLocalAbilitiesForSchema(specs, 30)
+      expect(values.reduce((sum, value) => sum + value, 0)).toBe(30)
+      expect(values.every(value => value >= 3 && value <= 18)).toBe(true)
+    }
+    const capped = rollLocalAbilitiesForSchema(specs, 999)
+    expect(capped).toEqual([18, 18, 18, 18])
   })
 
   it('normalizes legacy strings and structured equipment/inventory objects', () => {

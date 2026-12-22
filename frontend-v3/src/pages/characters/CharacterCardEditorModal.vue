@@ -176,7 +176,7 @@ async function rollAbilitiesForRule() {
       vals = Array.isArray(res.values) ? res.values.map(Number) : []
     } else {
       const specs = ruleAttrs.value.length ? ruleAttrs.value : customAttrs.value.map(a => ({ key: a.key, min: 3, max: 18 }))
-      vals = rollLocalAbilitiesForSchema(specs)
+      vals = rollLocalAbilitiesForSchema(specs, ruleAttrsTotal.value)
     }
     rolledScores.value = vals
     if (vals.length && !customAttrs.value.length) {

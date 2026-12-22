@@ -529,10 +529,12 @@ def roll_attributes(
     """随机生成一组属性值，总和尽可能接近 total，并尊重每个属性的上下限。
 
     规则为每个属性都声明了掷骰式（如 CoC 7e 的 3d6×5）时按掷骰式生成，
-    不再凑总和：这是规则书的随机建卡方式。
+    但结果仍受 total 上限约束：骰式可能掷出超过规则总预算的点数，直接交给
+    校验层会被判成「属性点超出上限」，导致默认角色/新手开局随机失败。
     """
     if specs and all(a.get("roll") for a in specs if a.get("key")):
         rolled: dict[str, int] = {}
+        lows_by_key: dict[str, int] = {}
         for spec in specs:
             if not spec.get("key"):
                 continue
@@ -540,8 +542,37 @@ def roll_attributes(
             if value is None:
                 break
             low, high = int(spec.get("min", value)), int(spec.get("max", value))
-            rolled[str(spec["key"])] = max(low, min(high, value))
+            key = str(spec["key"])
+            lows_by_key[key] = low
+            rolled[key] = max(low, min(high, value))
         else:
+            keyed = [str(spec["key"]) for spec in specs if spec.get("key")]
+            highs_by_key = {
+                str(spec["key"]): int(spec.get("max", rolled[str(spec["key"])]))
+                for spec in specs if spec.get("key")
+            }
+            min_total = sum(lows_by_key.values())
+            max_total = sum(highs_by_key.values())
+            target = max(min_total, min(int(total), max_total))
+            excess = sum(rolled.values()) - target
+            while excess > 0:
+                candidates = [
+                    key for key in keyed
+                    if rolled[key] > lows_by_key[key]
+                ]
+                if not candidates:
+                    break
+                key = random.choice(candidates)
+                room = rolled[key] - lows_by_key[key]
+                if (
+                    room >= 5 and excess >= 5
+                    and rolled[key] % 5 == 0 and lows_by_key[key] % 5 == 0
+                ):
+                    step = 5
+                else:
+                    step = min(room, excess)
+                rolled[key] -= step
+                excess -= step
             return rolled
     if specs:
         keys = [str(a.get("key")) for a in specs if a.get("key")]
