@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import FirstLaunchLanguageGate from '@/components/common/FirstLaunchLanguageGate.vue'
+import FirstLaunchLanguageGate from '../FirstLaunchLanguageGate.vue'
 import { i18n, hasStoredLocaleChoice, markLocaleChosen, LOCALE_CHOSEN_KEY, LOCALE_STORAGE_KEY } from '@/lib/i18n'
 
 describe('FirstLaunchLanguageGate', () => {

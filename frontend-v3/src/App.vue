@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
-import FirstLaunchLanguageGate from '@/components/common/FirstLaunchLanguageGate.vue'
+import FirstLaunchLanguageGate from '@/pages/auth/FirstLaunchLanguageGate.vue'
 import UpdateReadinessBanner from '@/components/shell/UpdateReadinessBanner.vue'
 import DfToastHost from '@/components/ui/DfToastHost.vue'
 import { hasStoredLocaleChoice } from '@/lib/i18n'
