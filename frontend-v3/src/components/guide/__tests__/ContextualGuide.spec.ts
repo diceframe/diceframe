@@ -1,24 +1,27 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import ContextualGuide from '../ContextualGuide.vue'
+import { resetGuidedTourForTest, useGuidedTour } from '../useGuidedTour'
 
 describe('ContextualGuide', () => {
-  it('steps through guide cards, exposes start, and finishes the tour', async () => {
-    const wrapper = mount(ContextualGuide, {
-      props: {
-        guideId: 'spec-guide',
-        steps: [
-          { id: 'one', titleKey: 'guideDone', bodyKey: 'guideDone' },
-          { id: 'two', titleKey: 'guideSkip', bodyKey: 'guideSkip' },
-        ],
-      },
-    })
+  afterEach(() => {
+    resetGuidedTourForTest()
+    localStorage.removeItem('diceframe:guide:spec-guide')
+  })
+
+  it('renders a registered page guide and steps through to completion', async () => {
+    const tour = useGuidedTour()
+    const unregister = tour.register('spec-guide', [
+      { id: 'one', titleKey: 'guideDone', bodyKey: 'guideDone' },
+      { id: 'two', titleKey: 'guideSkip', bodyKey: 'guideSkip' },
+    ])
+    const wrapper = mount(ContextualGuide, { global: { stubs: { teleport: true } } })
     expect(wrapper.find('[data-testid="contextual-guide"]').exists()).toBe(false)
-    ;(wrapper.vm as unknown as { start: () => void }).start()
+
+    expect(tour.startCurrent()).toBe(true)
     await nextTick()
     expect(wrapper.find('[data-testid="contextual-guide"]').exists()).toBe(true)
-    expect(wrapper.emitted('started')).toEqual([['spec-guide']])
 
     await wrapper.find('[data-testid="contextual-guide-next"]').trigger('click')
     await nextTick()
@@ -27,7 +30,8 @@ describe('ContextualGuide', () => {
     await wrapper.find('[data-testid="contextual-guide-next"]').trigger('click')
     await nextTick()
     expect(wrapper.find('[data-testid="contextual-guide"]').exists()).toBe(false)
-    expect(wrapper.emitted('finished')).toEqual([['spec-guide']])
+    expect(localStorage.getItem('diceframe:guide:spec-guide')).toBe('done')
+    unregister()
     wrapper.unmount()
   })
 })
