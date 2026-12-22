@@ -294,7 +294,9 @@ def test_trait_rules_must_be_an_array_and_ids_are_unique() -> None:
         validate_trait_rules({"id": "x", "traits": [], "trait_rules": {}})
     with pytest.raises(SpeciesDeclarationError, match="duplicates trait rule id"):
         validate_trait_rules(_species_with_rules([_rule(), _rule()]))
-    with pytest.raises(SpeciesDeclarationError, match="duplicates resource_id"):
+    # 同一 resource_id 可被多条规则共享（巨人先祖六选项共用一个池），但
+    # 共享的定义必须一致；上限或恢复方式不同的重名拒绝加载。
+    with pytest.raises(SpeciesDeclarationError, match="different definition"):
         first = _rule(
             id="one",
             trigger="bonus_action",
@@ -303,9 +305,20 @@ def test_trait_rules_must_be_an_array_and_ids_are_unique() -> None:
         second = _rule(
             id="two",
             trigger="bonus_action",
-            uses={"resource_id": "shared", "maximum": 1, "recovery": "long_rest"},
+            uses={"resource_id": "shared", "maximum": 2, "recovery": "long_rest"},
         )
         validate_trait_rules(_species_with_rules([first, second]))
+    shared_first = _rule(
+        id="one",
+        trigger="bonus_action",
+        uses={"resource_id": "shared", "maximum": 1, "recovery": "long_rest"},
+    )
+    shared_second = _rule(
+        id="two",
+        trigger="bonus_action",
+        uses={"resource_id": "shared", "maximum": 1, "recovery": "long_rest"},
+    )
+    validate_trait_rules(_species_with_rules([shared_first, shared_second]))
 
 
 def test_uses_is_allowed_for_spell_grants_but_only_active_rules_otherwise() -> None:

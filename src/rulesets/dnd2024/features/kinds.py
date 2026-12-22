@@ -202,6 +202,9 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     "large_form": KindHandler(
         resolve=effects.large_form, validate=effects.validate_large_form,
     ),
+    "teleport": KindHandler(
+        resolve=effects.teleport, validate=effects.validate_teleport,
+    ),
     "invisible": KindHandler(resolve=effects.invisible),
     # F34a：绑定一把已经拥有的近战武器。合法性由武器本身与角色持有清单回答，
     # 所以校验挂在 handler 上，而不是在 capability 声明里写四种拒绝理由。

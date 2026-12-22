@@ -93,6 +93,7 @@ EXPECTED_UNSUPPORTED_CAPABILITY_KINDS = frozenset({
     "rage_sustain",
     "resistance_all",
     "steady_aim",
+    "teleport",
 })
 
 

@@ -21,6 +21,11 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from src.rulesets.dnd2024.character.species_rules import (
+    SpeciesTraitResolver,
+    species_hit_rider_effects,
+    species_speed_penalty_condition_id,
+)
 from src.rulesets.dnd2024.features.capability_costs import (
     ChosenSpellSlotCost,
     ResourceCost,
@@ -46,6 +51,7 @@ from .effect_items import (
 )
 from .hit_trigger_candidates import (
     FEATURE_TRIGGER_PREFIX,
+    SPECIES_TRIGGER_PREFIX,
     SPELL_TRIGGER_PREFIX,
     actor_hit_dice_pool,
     available_hit_die,
@@ -139,7 +145,7 @@ def _normalize_hit_trigger_pick(
             selected = None
     else:
         selected = damage_type
-    if selected is None and not heal_raw:
+    if selected is None and not heal_raw and str(row.get("source") or "") != "species":
         raise CombatIntentError("a hit trigger must choose a damage type")
     pick: dict[str, Any] = {"trigger_id": str(row["trigger_id"])}
     if selected is not None:
@@ -238,6 +244,7 @@ class CombatHitTriggersMixin:
         features: Any
         spells: Any
         catalog: Any
+        bundle: Any
 
     # ---------------------------------------------------------------- offer
 
@@ -401,6 +408,7 @@ class CombatHitTriggersMixin:
         feature_uses: list[dict[str, Any]] = []
         spell_picks: list[dict[str, Any]] = []
         condition_picks: list[dict[str, Any]] = []
+        speed_picks: list[dict[str, Any]] = []
         heal_picks: list[dict[str, Any]] = []
         # 2. Costs and casting frames in pick order.  Spell cost events read
         # the actor view as it stands after the earlier picks, so two picks
@@ -414,6 +422,11 @@ class CombatHitTriggersMixin:
                 self._hit_trigger_feature_pick(
                     combat, actor_id, character, critical, pick, trigger_id,
                     events, rider_rows, feature_uses, condition_picks, heal_picks,
+                )
+            elif trigger_id.startswith(SPECIES_TRIGGER_PREFIX):
+                self._hit_trigger_species_pick(
+                    actor_id, character, pick, trigger_id, events, rider_rows,
+                    condition_picks, speed_picks,
                 )
             elif trigger_id.startswith(SPELL_TRIGGER_PREFIX):
                 spell = self.spells.get(trigger_id)
@@ -479,6 +492,12 @@ class CombatHitTriggersMixin:
                 events.extend(self._hit_trigger_feature_condition(
                     instance, combat, actor, target, item, total,
                 ))
+        # 6. Species speed penalties in pick order; same survival rule as the
+        # companion condition: a target brought to 0 HP is not slowed.
+        for item in speed_picks:
+            events.extend(self._hit_trigger_species_speed_penalty(
+                instance, combat, actor_id, target, item, total,
+            ))
         # 6. Hit Die heals in pick order.
         for item in heal_picks:
             heal = item["heal"]
@@ -584,6 +603,109 @@ class CombatHitTriggersMixin:
             heal_picks.append({
                 "feature_id": feature_id, "heal": dict(contract["heal"]),
             })
+
+    def _hit_trigger_species_pick(
+        self, actor_id: str, character: Mapping[str, Any],
+        pick: Mapping[str, Any], trigger_id: str,
+        events: list[dict[str, Any]], rider_rows: list[dict[str, Any]],
+        condition_picks: list[dict[str, Any]], speed_picks: list[dict[str, Any]],
+    ) -> None:
+        """Spend the shared species pool and queue the declared rider parts."""
+
+        rule = next(
+            (
+                item for item in SpeciesTraitResolver(self.bundle).active_rules(character)
+                if str(item.get("source_ref") or "") == trigger_id
+            ),
+            None,
+        )
+        if rule is None:
+            raise CombatIntentError("this hit trigger is no longer declared")
+        uses = rule.get("uses")
+        resource_id = (
+            str(uses.get("resource_id") or "") if isinstance(uses, Mapping) else ""
+        )
+        if resource_id:
+            events.append({
+                "type": "dnd2024.class_resource.spent", "actor_id": actor_id,
+                "resource_id": resource_id, "amount": 1,
+            })
+        selected_type = str(pick.get("damage_type") or "")
+        for effect in species_hit_rider_effects(rule):
+            damage = effect.get("damage")
+            if isinstance(damage, Mapping):
+                if selected_type and str(damage.get("type") or "") != selected_type:
+                    raise CombatIntentError("the declared damage type is not available")
+                rider_rows.append({
+                    "feature_id": trigger_id,
+                    "owner": "species",
+                    "source_actor_id": actor_id,
+                    "dice": str(damage.get("dice") or ""),
+                    "damage_type": str(damage.get("type") or ""),
+                    "once_per_turn": False,
+                })
+            condition = effect.get("condition")
+            if isinstance(condition, Mapping):
+                code = str(condition.get("code") or "")
+                if not code:
+                    raise CombatIntentError("this hit rider has no condition code")
+                entry = self.catalog.conditions.get(code) or {}
+                spec: dict[str, Any] = {
+                    "condition": code,
+                    "optional": False,
+                    "duration": "until_stand" if entry.get("stand_up") else "",
+                }
+                size_limit = str(condition.get("max_target_size") or "")
+                if size_limit:
+                    spec["size_at_most"] = size_limit
+                condition_picks.append({
+                    "source": "species", "feature_id": trigger_id,
+                    "condition": spec,
+                })
+            speed = effect.get("speed_penalty")
+            if isinstance(speed, Mapping):
+                speed_picks.append({
+                    "source": "species", "feature_id": trigger_id,
+                    "speed_penalty": dict(speed),
+                })
+
+    def _species_speed_penalty_condition(self, feet: int) -> str:
+        """The catalog effect that reduces Speed by ``feet``, or fail closed."""
+
+        code = species_speed_penalty_condition_id(self.catalog.conditions, feet)
+        if not code:
+            raise CombatIntentError(
+                "this speed penalty is not supported by a condition effect",
+            )
+        return code
+
+    def _hit_trigger_species_speed_penalty(
+        self, instance: Any, combat: dict[str, Any], attacker_id: str,
+        target: dict[str, Any], item: Mapping[str, Any], total_damage: int,
+    ) -> list[dict[str, Any]]:
+        penalty = item.get("speed_penalty") or {}
+        feet = int(penalty.get("feet") or 0)
+        if feet <= 0:
+            return []
+        if int(target.get("hp", 0) or 0) - int(total_damage) <= 0:
+            return []
+        duration = {
+            "start_of_your_next_turn": "attacker_next_turn_start",
+        }.get(str(penalty.get("until") or ""))
+        if not duration:
+            raise CombatIntentError("this speed penalty duration is not supported")
+        code = self._species_speed_penalty_condition(feet)
+        blocker = self._condition_immunity_blocker(instance, combat, target, code)
+        if blocker is not None:
+            return [self._condition_blocked_event(target, code, blocker)]
+        return render_effect(
+            {"condition": {"code": code}, "lifetime": {"duration": duration}},
+            target_id=str(target["actor_id"]),
+            source_actor_id=attacker_id,
+            source=EffectSource(
+                feature_id=str(item["feature_id"]), order=ORDER_HIT_TRIGGER,
+            ),
+        )
 
     def _hit_trigger_spell_damage(
         self, target: dict[str, Any], pick: Mapping[str, Any], critical: bool,

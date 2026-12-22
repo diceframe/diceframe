@@ -57,6 +57,16 @@ class EffectOperations(Protocol):
         capability: FeatureCapability,
     ) -> str: ...
 
+    def _species_teleport_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any], capability: FeatureCapability, intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
+    def _validate_species_teleport(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: FeatureCapability, intent: dict[str, Any],
+    ) -> str: ...
+
     def _steady_aim_events(
         self, actor: dict[str, Any],
     ) -> list[dict[str, Any]]: ...
@@ -149,6 +159,23 @@ def large_form(
 ) -> list[dict[str, Any]]:
     return context.operations._species_large_form_events(
         context.instance, context.combat, context.actor_id, context.actor, capability,
+    )
+
+
+def teleport(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_teleport_events(
+        context.instance, context.combat, context.actor_id, context.actor,
+        capability, context.intent,
+    )
+
+
+def validate_teleport(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    return context.operations._validate_species_teleport(
+        context.instance, context.combat, context.actor, capability, context.intent,
     )
 
 

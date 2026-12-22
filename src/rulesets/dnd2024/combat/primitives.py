@@ -10,6 +10,8 @@ from ..timeunits import ROUNDS_PER_MINUTE, duration_turns
 
 
 DICE_RE = re.compile(r"^(\d+)d(\d+)([+-]\d+)?$")
+# 减伤/反击类骰公式必须是纯 NdM（正骰数、正面数、不带加值）。
+NDM_DICE_RE = re.compile(r"^([1-9]\d{0,2})d([1-9]\d{0,3})$")
 # 徒手打击的 canonical 攻击引用：它是每个 player-like actor 的天然攻击能力，
 # 不是捆绑物品，因此没有 "item:" 前缀，也永远不写入 equipment.item_refs。
 UNARMED_STRIKE_REF = "unarmed_strike"

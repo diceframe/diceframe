@@ -1425,7 +1425,7 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "this capability needs an active form"
                     )
-            if capability.origin_limit_ft > 0:
+            if capability.origin_limit_ft > 0 and capability.target_kind == "position":
                 origin = _capability_origin(intent)
                 actor_position = int(actor.get("position", 0) or 0)
                 if abs(origin - actor_position) > capability.origin_limit_ft:

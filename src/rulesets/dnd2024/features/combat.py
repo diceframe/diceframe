@@ -13,7 +13,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping, Protocol
 
-from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+from src.rulesets.dnd2024.character.species_rules import (
+    SPECIES_TELEPORT_RANGE_FT,
+    SpeciesTraitResolver,
+)
 
 from .capability_costs import CapabilityCost, ResourceCost
 from .capability_range import capability_range_ft
@@ -33,7 +36,9 @@ from .resources import ResourceDefinition
 
 #: Species trait effect kinds that run as active capability actions.  A new
 #: kind joins the registry in ``features/kinds.py`` and this set together.
-_SPECIES_ACTIVE_EFFECT_KINDS = frozenset({"dash", "temp_hp", "grant_flight", "large_form"})
+_SPECIES_ACTIVE_EFFECT_KINDS = frozenset({
+    "dash", "temp_hp", "grant_flight", "large_form", "teleport",
+})
 #: Active kinds that create a timed long effect and can therefore be ended
 #: early through an ``end_long_effect`` capability.
 _SPECIES_TIMED_EFFECT_KINDS = frozenset({"grant_flight", "large_form"})
@@ -102,6 +107,10 @@ def species_capability_projection(
             cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
             requires_hostile_target=False,
             actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+            target_kind="teleport" if "teleport" in kinds else "none",
+            origin_limit_ft=(
+                SPECIES_TELEPORT_RANGE_FT if "teleport" in kinds else 0
+            ),
         )]
         if any(kind in _SPECIES_TIMED_EFFECT_KINDS for kind in kinds):
             capabilities.append(FeatureCapability(
@@ -475,7 +484,7 @@ def combat_capabilities(
                 continue
             range_ft = (
                 int(capability.origin_limit_ft or 0)
-                if capability.target_kind == "position"
+                if capability.target_kind in {"position", "teleport"}
                 else capability_range_ft(capability.id, definition.parameters)
             )
             range_kind = (

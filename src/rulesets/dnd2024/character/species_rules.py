@@ -30,10 +30,13 @@ from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id
 __all__ = [
     "EFFECT_KINDS",
     "SENSE_CODES",
+    "SPECIES_TELEPORT_RANGE_FT",
     "SPECIES_TRAIT_TRIGGERS",
     "SpeciesDeclarationError",
     "SpeciesTraitResolver",
     "sense_rows",
+    "species_hit_rider_effects",
+    "species_speed_penalty_condition_id",
     "validate_species_trait_rule_references",
     "validate_trait_rules",
 ]
@@ -108,6 +111,8 @@ BREATH_WEAPON_SHAPES = frozenset({"cone_15", "line_30"})
 FLIGHT_END_REASONS = frozenset({"retire", "incapacitated"})
 RIDER_SPEED_UNTIL = "start_of_your_next_turn"
 PROFICIENCY_BONUS_TOKEN = "proficiency_bonus"
+#: 物种 ``teleport`` 效果的固定上限（尺）：附赠动作传送到 30 尺内未占格。
+SPECIES_TELEPORT_RANGE_FT = 30
 
 #: 每种效果自己的键集（不含 ``kind``）；未知键由验证器拒绝。
 EFFECT_FIELDS: dict[str, frozenset[str]] = {
@@ -137,6 +142,31 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
 EFFECT_KINDS = frozenset(EFFECT_FIELDS)
 
 _HIT_RIDER_DAMAGE_FIELDS = frozenset({"dice", "type"})
+
+
+def species_hit_rider_effects(rule: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The ``hit_rider`` effect entries declared by one species trait rule."""
+
+    effects = rule.get("effects")
+    return [
+        effect for effect in (effects if isinstance(effects, list) else ())
+        if isinstance(effect, Mapping) and effect.get("kind") == "hit_rider"
+    ]
+
+
+def species_speed_penalty_condition_id(
+    conditions: Mapping[str, Any], feet: int,
+) -> str:
+    """Catalog effect condition whose ``speed_modifier`` equals ``-feet``."""
+
+    for code, entry in conditions.items():
+        if (
+            isinstance(entry, Mapping)
+            and entry.get("kind") == "effect"
+            and entry.get("speed_modifier") == -int(feet)
+        ):
+            return str(code)
+    return ""
 _HIT_RIDER_CONDITION_FIELDS = frozenset({"code", "max_target_size"})
 _HIT_RIDER_SPEED_FIELDS = frozenset({"feet", "until"})
 
@@ -389,7 +419,7 @@ def _validate_effect(
 
 def _validate_uses(
     uses: Any, rule: Mapping[str, Any], label: str, species_id: str,
-    seen_resource_ids: set[str],
+    seen_resource_uses: dict[str, tuple[Any, str]],
 ) -> None:
     if not isinstance(uses, Mapping):
         raise _error(species_id, f"{label}.uses must be an object")
@@ -397,10 +427,6 @@ def _validate_uses(
     resource_id = _require_snake(
         uses.get("resource_id"), f"{label}.uses.resource_id", species_id,
     )
-    if resource_id in seen_resource_ids:
-        raise _error(
-            species_id, f"{label}.uses duplicates resource_id {resource_id!r}",
-        )
     maximum = uses.get("maximum")
     if maximum != PROFICIENCY_BONUS_TOKEN and not (
         _is_int(maximum) and 1 <= maximum <= 20
@@ -412,6 +438,16 @@ def _validate_uses(
     recovery = uses.get("recovery")
     if not isinstance(recovery, str) or recovery not in USES_RECOVERIES:
         raise _error(species_id, f"{label}.uses.recovery is invalid")
+    # 同一个 resource_id 可以出现在多条规则上（例如巨人先祖的六个选项共用
+    # 一个熟练加值池）：它们必须声明完全相同的 maximum/recovery，否则同一池
+    # 会有两套上限，同步与恢复谁先谁后就成了未定义行为。定义不同的重名拒绝。
+    signature = (maximum, recovery)
+    if resource_id in seen_resource_uses:
+        if seen_resource_uses[resource_id] != signature:
+            raise _error(
+                species_id,
+                f"{label}.uses returns resource_id {resource_id!r} with a different definition",
+            )
     if rule.get("trigger") == "passive":
         effects = rule.get("effects")
         kinds = {
@@ -423,7 +459,7 @@ def _validate_uses(
                 species_id,
                 f"{label}.uses is only allowed on active/triggered rules or spell grants",
             )
-    seen_resource_ids.add(resource_id)
+    seen_resource_uses.setdefault(resource_id, signature)
 
 
 def validate_trait_rules(species: Mapping[str, Any]) -> None:
@@ -455,7 +491,7 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
         choice_options[choice_id] = options
 
     seen_rule_ids: set[str] = set()
-    seen_resource_ids: set[str] = set()
+    seen_resource_uses: dict[str, tuple[Any, str]] = {}
     for index, rule in enumerate(raw_rules):
         label = f"trait_rules[{index}]"
         if not isinstance(rule, Mapping):
@@ -504,7 +540,7 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
             _validate_effect(effect, f"{label}.effects[{effect_index}]", species_id)
 
         if "uses" in rule and rule["uses"] is not None:
-            _validate_uses(rule["uses"], rule, label, species_id, seen_resource_ids)
+            _validate_uses(rule["uses"], rule, label, species_id, seen_resource_uses)
 
 
 def _catalog_condition_ids(bundle: Any) -> set[str]:
@@ -1010,10 +1046,17 @@ class SpeciesTraitResolver:
 
         level = self._total_level(character)
         rows: list[dict[str, Any]] = []
+        seen_resource_ids: set[str] = set()
         for rule in self.active_rules(character):
             uses = rule.get("uses")
             if not isinstance(uses, Mapping):
                 continue
+            resource_id = str(uses.get("resource_id") or "")
+            # 共享池只投影一次：同 resource_id 的多条规则（互斥选项）共享
+            # 同一份持久状态，先出现的活动规则提供稳定的来源与上限。
+            if resource_id in seen_resource_ids:
+                continue
+            seen_resource_ids.add(resource_id)
             declared = uses.get("maximum")
             maximum = (
                 proficiency_bonus(level)
@@ -1021,7 +1064,7 @@ class SpeciesTraitResolver:
                 else (declared if _is_int(declared) else 0)
             )
             rows.append({
-                "resource_id": str(uses.get("resource_id") or ""),
+                "resource_id": resource_id,
                 "maximum": maximum,
                 "recovery": str(uses.get("recovery") or ""),
                 "rule_id": str(rule.get("rule_id") or ""),
