@@ -134,6 +134,32 @@ describe('characterDossier projections', () => {
     expect(buildDossierResources(player, game).map(r => r.label)).toEqual(['Sanity', 'Luck'])
   })
 
+  it('localizes cyberpunk and wuxia built-in resource keys according to UI language', () => {
+    const player: PlayerSeat = {
+      user_id: 'u6',
+      character_name: 'Runner',
+      character_sheet: {
+        hp: 10,
+        max_hp: 10,
+        resources: {
+          humanity: { current: 100, max: 100 },
+          cyberware_load: { current: 0, max: 10 },
+          heat: { current: 0, max: 10 },
+          qi: { current: 3, max: 5 },
+        },
+      },
+    }
+    const game = { game_key: 'cyber-6' } as unknown as GameDetail
+    const zhT = (key: string) => ({
+      resourceHumanity: '人性',
+      resourceCyberwareLoad: '义体占用',
+      resourceHeat: '热度',
+      resourceQi: '内力',
+    }[key] || key)
+    expect(buildDossierResources(player, game, zhT).map(r => r.label)).toEqual(['人性', '义体占用', '热度', '内力'])
+    expect(buildDossierResources(player, game).map(r => r.label)).toEqual(['humanity', 'cyberware_load', 'heat', 'qi'])
+  })
+
   it('uses the rule and sheet currency label instead of always falling back to gold', () => {
     const game = {
       game_key: 'wuxia-1',
