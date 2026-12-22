@@ -6286,5 +6286,15 @@
   "createGuideHelpBody": "わからなくなったら右上の「?」を押して 30 秒ガイドとページツアーをもう一度開けます。",
   "createAdventureRequiredRule": "限定ルール：{rule}",
   "guidePlayPageTour": "このページのツアーを見る",
-  "createGuideMapTitle": "マップ背景とは？"
+  "createGuideMapTitle": "マップ背景とは？",
+  "playGuideHeaderTitle": "ここがあなたの冒険の現場",
+  "playGuideHeaderBody": "上部には現在の世界・ルール・ラウンドが表示されます。右側からタクティカルボードの開閉、シネマモード、サイドバーの左右切り替えができます。",
+  "playGuideBoardTitle": "タクティカルボードとマップ",
+  "playGuideBoardBody": "ここを押すとタクティカルボードを開閉できます。探索や移動、戦闘はボード上でそのまま操作できます。",
+  "playGuideRailTitle": "キャラクターと仲間は左側",
+  "playGuideRailBody": "左の列からキャラクターシート、仲間との雑談、シーンマップなどを切り替えられます。アイコンを押すと開閉できます。",
+  "playGuideChronicleTitle": "物語の記録はここに残ります",
+  "playGuideChronicleBody": "ゲームマスターの語り、ダイスの結果、仲間の行動がラウンドごとにここへ記録され、いつでも見返したり大事な場面を保存できます。",
+  "playGuideComposerTitle": "行動はここから",
+  "playGuideComposerBody": "やりたいことや話したいことを入力して Enter で送信します。上にはクイックアクション、フリーロール、ゲームマスターへの質問、戦闘ツールがあります。"
 }

@@ -6286,5 +6286,15 @@
   "createGuideHelpBody": "Lost again? Click the ? in the top-right corner to reopen the 30-second guide and replay this page tour.",
   "createAdventureRequiredRule": "Rule: {rule}",
   "guidePlayPageTour": "Replay this page tour",
-  "createGuideMapTitle": "What is the map background?"
+  "createGuideMapTitle": "What is the map background?",
+  "playGuideHeaderTitle": "This is your adventure table",
+  "playGuideHeaderBody": "The top bar shows the current world, ruleset and round. On the right you can open the tactical board, switch to cinema mode or flip the sidebar.",
+  "playGuideBoardTitle": "Tactical board & maps",
+  "playGuideBoardBody": "Click here to open or close the tactical board. Exploration, positioning and combat can all be handled on the board.",
+  "playGuideRailTitle": "Your character and party live on the left",
+  "playGuideRailBody": "Use the left rail to switch between your character sheet, party chat and scene maps; click an icon to open or collapse its panel.",
+  "playGuideChronicleTitle": "The story log stays right here",
+  "playGuideChronicleBody": "The host’s narration, dice results and party actions are recorded by round here, so you can look back or pin key moments.",
+  "playGuideComposerTitle": "Take your action here",
+  "playGuideComposerBody": "Type what you want to say or do and press Enter to send. Above it you can use quick actions, free rolls, ask the host and open combat tools."
 }

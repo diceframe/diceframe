@@ -6286,5 +6286,15 @@
   "createGuideHelpBody": "忘了哪里是什么，点右上角这个「?」，打开「随时帮帮我」就能重新看 30 秒说明和页面导览。",
   "createAdventureRequiredRule": "限定规则：{rule}",
   "guidePlayPageTour": "重看本页导览",
-  "createGuideMapTitle": "地图背景是什么？"
+  "createGuideMapTitle": "地图背景是什么？",
+  "playGuideHeaderTitle": "这是你的冒险现场",
+  "playGuideHeaderBody": "顶部显示当前世界、规则和回合数；右侧可以展开战术棋盘、切换剧场模式，或把侧栏换到另一边。",
+  "playGuideBoardTitle": "战术棋盘与地图",
+  "playGuideBoardBody": "点这里打开或收起战术棋盘。探索、走位和战斗都能在棋盘上直接操作。",
+  "playGuideRailTitle": "角色与队伍都在左边",
+  "playGuideRailBody": "左侧这一列用来切换角色卡、队伍桌聊和场景地图等面板，点一下就能展开或收起。",
+  "playGuideChronicleTitle": "故事记录会一直留在这里",
+  "playGuideChronicleBody": "主持人的叙事、骰子结果和队友行动都会按回合记录在这里，方便随时回看或收藏关键片段。",
+  "playGuideComposerTitle": "在这里行动",
+  "playGuideComposerBody": "输入你想说的话或要做的事，按回车发送；上方还能使用快速行动、自由掷骰、向主持人提问和战斗工具。"
 }

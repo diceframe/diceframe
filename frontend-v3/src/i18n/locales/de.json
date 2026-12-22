@@ -6286,5 +6286,15 @@
   "createGuideHelpBody": "Unsicher? Klicke oben rechts auf „?“, um den 30-Sekunden-Guide und die Seitentour erneut zu öffnen.",
   "createAdventureRequiredRule": "Regel: {rule}",
   "guidePlayPageTour": "Tour dieser Seite erneut ansehen",
-  "createGuideMapTitle": "Was ist der Kartenhintergrund?"
+  "createGuideMapTitle": "Was ist der Kartenhintergrund?",
+  "playGuideHeaderTitle": "Das ist euer Abenteuertisch",
+  "playGuideHeaderBody": "Oben siehst du Welt, Regelsystem und Runde. Rechts öffnest du das Taktikbrett, wechselst in den Kinomodus oder spiegelst die Seitenleiste.",
+  "playGuideBoardTitle": "Taktikbrett & Karten",
+  "playGuideBoardBody": "Hier öffnest oder schließt du das Taktikbrett. Erkundung, Positionierung und Kämpfe lassen sich direkt darauf steuern.",
+  "playGuideRailTitle": "Charakter & Gruppe sind links",
+  "playGuideRailBody": "Über die linke Leiste wechselst du zwischen Charakterbogen, Gruppen-Chat und Szenenkarten; ein Klick öffnet oder schließt das Panel.",
+  "playGuideChronicleTitle": "Das Story-Protokoll bleibt hier",
+  "playGuideChronicleBody": "Erzählung der Spielleitung, Würfelergebnisse und Aktionen der Gruppe werden hier rundenweise festgehalten – zum Nachlesen oder Anpinnen wichtiger Momente.",
+  "playGuideComposerTitle": "Hier handelst du",
+  "playGuideComposerBody": "Schreibe, was du sagen oder tun möchtest, und drücke Enter zum Senden. Darüber findest du Schnellaktionen, freie Würfe, Fragen an die Spielleitung und Kampfwerkzeuge."
 }

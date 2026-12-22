@@ -259,7 +259,7 @@ watch(
 </script>
 
 <template>
-  <div class="relative flex-1 min-h-0 flex flex-col">
+  <div data-guide-target="play-chronicle" class="relative flex-1 min-h-0 flex flex-col">
     <div
       ref="scroller"
       class="flex-1 min-h-0 overflow-y-auto px-4 md:px-7 py-6 space-y-6"
