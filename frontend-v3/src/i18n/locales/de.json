@@ -5690,6 +5690,7 @@
     "featurePickCount": "{count} / {total} gewählt",
     "featurePoolNew": "Neue Auswahl auf dieser Stufe: {count}",
     "featurePoolShortfall": "Du musst noch {count} wählen.",
+    "hostUnavailable": "Dieser Charakter kann die Aufstiegs-Werkbank nicht verwenden.",
     "hpFixed": "Festwert",
     "hpFixedValue": "Du erhältst {value} Trefferpunkte pro Stufe.",
     "hpMethodLabel": "Trefferpunkte",

@@ -20,12 +20,14 @@ const props = withDefaults(defineProps<{
   diff?: SheetDiff | null
   onlyChanges?: boolean
   issueCounts?: Partial<Record<WorkbenchPage, number>>
+  readonly?: boolean
 }>(), {
   activePage: null,
   compact: false,
   diff: null,
   onlyChanges: false,
   issueCounts: () => ({}),
+  readonly: false,
 })
 
 const emit = defineEmits<{
@@ -94,6 +96,7 @@ function isWide(section: SheetSectionModel): boolean {
             :section="section"
             :diff="diff"
             :only-changes="onlyChanges"
+            :readonly="readonly"
             @select-entry="(entry) => emit('select-entry', entry)"
             @select-slot="(slot) => emit('select-slot', slot)"
           />
@@ -107,6 +110,7 @@ function isWide(section: SheetSectionModel): boolean {
           :section="section"
           :diff="diff"
           :only-changes="onlyChanges"
+          :readonly="readonly"
           @select-entry="(entry) => emit('select-entry', entry)"
           @select-slot="(slot) => emit('select-slot', slot)"
         />
