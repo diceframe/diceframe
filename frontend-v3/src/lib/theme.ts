@@ -1,4 +1,5 @@
 import { reactive, ref } from 'vue'
+import { BACKGROUND_PRESETS, backgroundPresetFor, defaultBackgroundPresetId, persistBackgroundPresetSelection, readBackgroundPresetSelection } from './backgroundPresets'
 
 export type ThemeMode = 'dark' | 'light'
 export type SkinId = 'midnight' | 'royal' | 'jade' | 'crimson' | 'cyber' | 'eldritch'
@@ -42,17 +43,6 @@ export const BACKGROUND_OPTIONS: ReadonlyArray<{ id: BackgroundSlot; titleKey: s
   { id: 'ruins', titleKey: 'backgroundRuins', descKey: 'backgroundRuinsHint' },
 ]
 
-const DEFAULT_URLS: Record<BackgroundSlot, string> = {
-  atmosphere: '/v2-assets/ui/dark-fantasy-atmosphere.jpg',
-  login: '/v2-assets/ui/campaign-mountain-city.jpg',
-  'scene-dnd5e': '/v2-assets/ui/dnd-ashen-throne.webp',
-  'scene-freeform-fantasy': '/v2-assets/ui/rules/rule-freeform-fantasy.webp',
-  'scene-freeform-coc': '/v2-assets/ui/rules/rule-freeform-coc.webp',
-  'scene-freeform-cyberpunk': '/v2-assets/ui/rules/rule-freeform-cyberpunk.webp',
-  'scene-freeform-wuxia': '/v2-assets/ui/rules/rule-freeform-wuxia.webp',
-  'scene-tavern-free': '/v2-assets/ui/rules/rule-tavern-free.webp',
-  ruins: '/v2-assets/ui/campaign-moonlit-ruins.jpg',
-}
 
 const BUILTIN_SCENE_URLS: Record<string, string> = {
   dnd5e: '/v2-assets/ui/campaign-mountain-city.jpg',
@@ -126,7 +116,10 @@ const pluginThemeError = ref('')
 const appliedPluginVars = new Set<string>()
 let appliedPluginStyleNodes: HTMLStyleElement[] = []
 let pluginStyleGeneration = 0
-const previews = reactive<Record<BackgroundSlot, string>>({ ...DEFAULT_URLS })
+const selectedPresets = reactive<Record<BackgroundSlot, string>>(readBackgroundPresetSelection())
+const previews = reactive<Record<BackgroundSlot, string>>(
+  Object.fromEntries(BACKGROUND_OPTIONS.map(o => [o.id, backgroundPresetFor(o.id, selectedPresets[o.id]).url])) as Record<BackgroundSlot, string>,
+)
 const customFlags = reactive<Record<BackgroundSlot, boolean>>(
   Object.fromEntries(BACKGROUND_OPTIONS.map(o => [o.id, false])) as Record<BackgroundSlot, boolean>,
 )
@@ -293,6 +286,11 @@ export function initTheme() {
     if (savedEffects === 'low' || savedEffects === 'full') effects.value = savedEffects
   } catch { /* ignore */ }
   applyDomTheme()
+  const savedPresets = readBackgroundPresetSelection()
+  for (const opt of BACKGROUND_OPTIONS) {
+    selectedPresets[opt.id] = savedPresets[opt.id]
+    if (!customFlags[opt.id]) previews[opt.id] = backgroundPresetFor(opt.id, savedPresets[opt.id]).url
+  }
   void initBackgrounds()
 }
 
@@ -388,6 +386,27 @@ export async function initBackgrounds() {
   } catch { /* ignore */ }
 }
 
+async function clearStoredBackground(slot: BackgroundSlot) {
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const db = await openDb()
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.objectStore(STORE_NAME).delete(slot)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
+      })
+      db.close()
+    } catch { /* ignore */ }
+  }
+  const prev = objectUrls.get(slot)
+  if (prev) {
+    URL.revokeObjectURL(prev)
+    objectUrls.delete(slot)
+  }
+  customFlags[slot] = false
+}
+
 export async function setBackgroundImage(slot: BackgroundSlot, file: File) {
   if (file.size > MAX_IMAGE_BYTES) throw new Error('image-too-large')
   const db = await openDb()
@@ -406,24 +425,19 @@ export async function setBackgroundImage(slot: BackgroundSlot, file: File) {
   customFlags[slot] = true
 }
 
+export async function selectBackgroundPreset(slot: BackgroundSlot, presetId: string) {
+  const preset = backgroundPresetFor(slot, presetId)
+  selectedPresets[slot] = preset.id
+  persistBackgroundPresetSelection(selectedPresets)
+  await clearStoredBackground(slot)
+  previews[slot] = preset.url
+}
+
 export async function resetBackgroundImage(slot: BackgroundSlot) {
-  try {
-    const db = await openDb()
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite')
-      tx.objectStore(STORE_NAME).delete(slot)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error)
-    })
-    db.close()
-  } catch { /* ignore */ }
-  const prev = objectUrls.get(slot)
-  if (prev) {
-    URL.revokeObjectURL(prev)
-    objectUrls.delete(slot)
-  }
-  previews[slot] = DEFAULT_URLS[slot]
-  customFlags[slot] = false
+  selectedPresets[slot] = defaultBackgroundPresetId(slot)
+  persistBackgroundPresetSelection(selectedPresets)
+  await clearStoredBackground(slot)
+  previews[slot] = backgroundPresetFor(slot, selectedPresets[slot]).url
 }
 
 export async function resetAllBackgroundImages() {
@@ -463,6 +477,8 @@ export function useThemeState() {
     pluginThemeError,
     previews,
     customFlags,
+    selectedPresets,
+    backgroundPresets: BACKGROUND_PRESETS,
     skins: BUILTIN_SKINS,
     backgroundOptions: BACKGROUND_OPTIONS,
     setThemeMode,
@@ -475,6 +491,7 @@ export function useThemeState() {
     applyPluginTheme,
     clearPluginTheme,
     setBackgroundImage,
+    selectBackgroundPreset,
     resetBackgroundImage,
     resetAllBackgroundImages,
     resolveCoverUrl,
