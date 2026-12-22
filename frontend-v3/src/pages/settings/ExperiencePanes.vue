@@ -16,6 +16,7 @@ import { type BackgroundSlot, type PluginThemeEntry, useThemeState } from '@/lib
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { isGameSectionDirty, isVoiceSectionDirty } from './settingsDirty'
+import { resetAssistantGeometry } from '@/features/assistant/useAssistantShell'
 
 const props = defineProps<{
   section: 'game' | 'general' | 'appearance'
@@ -347,6 +348,22 @@ onBeforeUnmount(() => {
       <footer class="px-4 py-3 bg-[var(--bg-canvas)]/35 flex justify-end">
         <DfButton size="sm" variant="primary" :loading="saving" @click="saveGameDefaults">{{ t('saveAction') }}</DfButton>
       </footer>
+    </section>
+
+    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
+      <header class="px-4 py-3">
+        <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('agentPrefsTitle') }}</h3>
+      </header>
+      <div class="px-4 py-3 flex items-center justify-between gap-4">
+        <div>
+          <strong class="block text-[13px] font-medium">{{ t('assistantResetPosition') }}</strong>
+          <small class="text-xs text-[var(--text-muted)]">{{ t('assistantResetPositionHint') }}</small>
+        </div>
+        <DfButton size="sm" data-testid="assistant-reset-position" @click="resetAssistantGeometry">
+          <RotateCcw class="h-3.5 w-3.5" />
+          <span>{{ t('reset') }}</span>
+        </DfButton>
+      </div>
     </section>
   </div>
 
