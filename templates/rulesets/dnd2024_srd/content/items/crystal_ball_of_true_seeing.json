@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "crystal_ball_of_true_seeing",
+  "source_ref": "dmg-2024:treasure:crystal-ball-of-true-seeing",
+  "srd_scope": "srd-5.2.1:p216:magic-item:50",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Scrying and track the 120-foot Truesight at the sensor by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "scrying",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "legendary",
+  "requires_attunement": true
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "dagger_of_venom"
+  },
+  "fields": {
+    "name": "毒液匕首",
+    "guided_choice": "玩家：手工记录每黎明一次的涂毒及其 DC 15 豁免",
+    "description": "毒液匕首：魔法武器，攻击检定与伤害掷骰获得 +1 加值；每黎明一次，可以附赠动作给刃口涂毒，毒液持续 1 分钟或直到命中；被涂毒刀刃命中的生物需通过 DC 15 体质豁免，否则受到 2d10 毒素伤害并中毒 1 分钟，需手工记录；无需同调。"
+  }
+}

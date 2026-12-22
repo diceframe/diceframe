@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { AlertTriangle, ArrowRight, CloudDownload, ExternalLink, Globe, Heart, Loader2, ShieldCheck, Star, Tag, User } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfProgressBar from '@/components/ui/DfProgressBar.vue'
 import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -263,6 +264,13 @@ async function setRating(stars: number | null) {
         <div class="df-prose text-[13px] max-h-[38vh] overflow-y-auto pr-1" v-html="renderedReadme" />
       </section>
 
+      <div v-if="busy && item" class="space-y-1">
+        <span class="text-[11px] font-medium text-[var(--accent-strong)]">
+          {{ t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress') }}
+        </span>
+        <DfProgressBar :label="t(item.installed && item.update_available ? 'updateInProgress' : 'installInProgress')" />
+      </div>
+
       <div class="text-[11px] font-mono text-[var(--text-muted)]">ID: {{ item.id }}</div>
     </div>
 
@@ -275,7 +283,7 @@ async function setRating(stars: number | null) {
         v-if="item"
         variant="primary"
         :loading="busy"
-        :disabled="item.installed && !item.update_available"
+        :disabled="busy || (item.installed && !item.update_available)"
         @click="emit('install', item)"
       >
         <CloudDownload class="h-4 w-4" />

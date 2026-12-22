@@ -18,6 +18,7 @@ import {
   Volume2,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import ProvidersPane from './ProvidersPane.vue'
 import ModelsPane from './ModelsPane.vue'
@@ -93,7 +94,7 @@ const SEARCH_INDEX: Array<{ section: SectionId; keywords: string }> = [
   { section: 'models', keywords: 'model fallback reasoning effort check embedding vector imagegen tts asr temperature top_p tokens 推理 备用 向量 检定 生图 预算' },
   { section: 'game', keywords: 'game defaults narrative perspective story mode push dice reveal assistant agent tokens 默认 视角 助手 推骰' },
   { section: 'general', keywords: 'voice tts speed rate auto speak asr microphone 音色 朗读 语速 语音 录音' },
-  { section: 'appearance', keywords: 'theme dark light skin color background wallpaper login language ornaments effects icon 外观 皮肤 壁纸 登录 语言 纹样 动效' },
+  { section: 'appearance', keywords: 'theme dark light skin color background wallpaper login language ornaments effects 外观 皮肤 壁纸 登录 语言 纹样 动效' },
   { section: 'network', keywords: 'proxy mirror speed github 代理 镜像 测速 网络' },
   { section: 'sharing', keywords: 'public url cors bot token tunnel 公开地址 跨域 机器人 穿透 隧道' },
   { section: 'security', keywords: 'password login history device pairing qr revoke 密码 登录 历史 配对 设备 吊销 安全' },
@@ -252,14 +253,16 @@ onMounted(() => {
           <div class="df-ornate-divider" />
         </header>
 
-        <ProvidersPane v-if="activeSection === 'api'" ref="activePaneRef" />
-        <ModelsPane v-else-if="activeSection === 'models'" ref="activePaneRef" />
-        <ExperiencePanes
-          v-else-if="activeSection === 'game' || activeSection === 'general' || activeSection === 'appearance'"
-          ref="activePaneRef"
-          :section="activeSection"
-        />
-        <InfraPanes v-else ref="activePaneRef" :section="activeSection" />
+        <DfLoadingState :loading="store.loading" :loaded="store.loaded" :error="store.error" variant="form" :count="4" @retry="refreshSettings">
+          <ProvidersPane v-if="activeSection === 'api'" ref="activePaneRef" />
+          <ModelsPane v-else-if="activeSection === 'models'" ref="activePaneRef" />
+          <ExperiencePanes
+            v-else-if="activeSection === 'game' || activeSection === 'general' || activeSection === 'appearance'"
+            ref="activePaneRef"
+            :section="activeSection"
+          />
+          <InfraPanes v-else ref="activePaneRef" :section="activeSection" />
+        </DfLoadingState>
 
         <!-- Floating Sticky Unsaved Changes Bar -->
         <Transition

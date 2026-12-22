@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "cape_of_the_mountebank"
+  },
+  "fields": {
+    "name": "骗徒斗篷",
+    "guided_choice": "玩家：手工结算任意门",
+    "description": "骗徒斗篷：穿着时，可以动作消耗 1 点充能施放任意门（每黎明恢复 1 点充能），法术需手工结算；无需同调。"
+  }
+}

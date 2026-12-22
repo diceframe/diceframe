@@ -446,7 +446,7 @@ def test_item_names_and_descriptions_cover_all_items_and_reach_sheet_and_builder
     item_ids = sorted(
         path.stem for path in (BUNDLE_ROOT / "content" / "items").glob("*.json")
     )
-    assert len(item_ids) == 183
+    assert len(item_ids) == 283
     for locale in ("zh-CN", "en"):
         overlay_dir = BUNDLE_ROOT / "locales" / locale / "items"
         assert sorted(path.stem for path in overlay_dir.glob("*.json")) == item_ids

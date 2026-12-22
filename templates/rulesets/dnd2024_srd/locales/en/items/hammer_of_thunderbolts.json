@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "hammer_of_thunderbolts"
+  },
+  "fields": {
+    "name": "Hammer of Thunderbolts",
+    "guided_choice": "player: track the 5-charge thrown thunderclap and the Belt/Gauntlets Giant’s Bane benefits by hand",
+    "description": "Hammer of Thunderbolts: magic weapon with a +1 bonus to attack and damage rolls; it has 5 charges for a thrown thunderclap, and if you also wear a Belt of Giant Strength and Gauntlets of Ogre Power you gain the Giant's Bane benefits, all tracked by hand; requires attunement."
+  }
+}

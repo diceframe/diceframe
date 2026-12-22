@@ -1,39 +1,49 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpen, CloudDownload, ExternalLink, Package, Palette, Play, Puzzle, RefreshCw, Search, Settings2, Shield, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
+import { CloudDownload, ExternalLink, Package, Palette, Play, RefreshCw, Search, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
-import DfSwitch from '@/components/ui/DfSwitch.vue'
 import PluginConfigModal, { type PluginConfigModalState } from './PluginConfigModal.vue'
 import PluginHubDetailModal, { type HubDetailPayload } from './PluginHubDetailModal.vue'
+import PluginInstalledRow from './PluginInstalledRow.vue'
+import PluginMarketCard from './PluginMarketCard.vue'
 import PluginThemesPicker from '@/components/common/PluginThemesPicker.vue'
 import TunnelStatusCard from '@/components/common/TunnelStatusCard.vue'
 import { extractSecretMeta, type PluginPermissionDetail } from './pluginConfigSchema'
 import { configApi, lorebookApi, pluginsApi, systemApi } from '@/api/endpoints'
-import { errorMessage } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
 import type { AiProvider, LorebookCard, MarketplaceItem, PluginInfo } from '@/api/types'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { BUILTIN_SKINS, type PluginThemeEntry, useThemeState } from '@/lib/theme'
+import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useToastStore } from '@/stores/useToastStore'
 
 const { t, locale } = useAppLocale()
 const toast = useToastStore()
+const installTasks = useInstallTaskStore()
 const { skin, pluginThemeId, setSkin, setPluginThemesCatalog, clearPluginTheme } = useThemeState()
 
+const cachedPlugins = peekApiCache<{ plugins?: PluginInfo[] }>('/plugins')
+const cachedMarket = peekApiCache<{ items?: MarketplaceItem[]; plugins?: MarketplaceItem[] }>('/plugins/marketplace')
+const cachedContent = peekApiCache<{ items?: Array<Record<string, unknown>> }>('/plugins/content')
+const cachedThemes = peekApiCache<{ themes?: PluginThemeEntry[] }>('/plugins/themes')
+const cachedTools = peekApiCache<{ tools?: Array<Record<string, unknown>> }>('/plugins/tools')
+
 const activeTab = ref<'installed' | 'marketplace' | 'content' | 'themes' | 'tools' | 'ui'>('installed')
-const installed = ref<PluginInfo[]>([])
-const market = ref<MarketplaceItem[]>([])
-const contentItems = ref<Array<Record<string, unknown>>>([])
+const installed = ref<PluginInfo[]>(cachedPlugins?.plugins || [])
+const market = ref<MarketplaceItem[]>(cachedMarket?.items || cachedMarket?.plugins || [])
+const contentItems = ref<Array<Record<string, unknown>>>(cachedContent?.items || [])
 const lorebooks = ref<LorebookCard[]>([])
 const targetBookId = ref('')
-const pluginThemes = ref<PluginThemeEntry[]>([])
-const tools = ref<Array<Record<string, unknown>>>([])
+const pluginThemes = ref<PluginThemeEntry[]>(cachedThemes?.themes || [])
+const tools = ref<Array<Record<string, unknown>>>(cachedTools?.tools || [])
 const uiExtensions = ref<Array<Record<string, unknown>>>([])
 const uiDiagnostics = ref<Array<Record<string, unknown>>>([])
 const tunnelInfo = ref<Record<string, unknown> | null>(null)
@@ -41,13 +51,25 @@ const aiProviders = ref<AiProvider[]>([])
 
 const search = ref('')
 const categoryFilter = ref<'all' | 'channel' | 'ruleset' | 'content' | 'tool' | 'theme'>('all')
-const loading = ref(false)
+const loading = ref(!cachedPlugins)
+const loaded = ref(Boolean(cachedPlugins))
+const loadError = ref('')
 const busyId = ref('')
 const docsModal = ref<{ title: string; content: string } | null>(null)
 const hubDetailModal = ref<HubDetailPayload | null>(null)
 const hubDetailLoading = ref(false)
 const uninstallTarget = ref<PluginInfo | null>(null)
 const uninstallDeleteData = ref(false)
+
+function pluginInstallKey(id: string): string { return `plugin-install:${id}` }
+function pluginUpdateKey(id: string): string { return `plugin-update:${id}` }
+function pluginTaskRunning(id: string): boolean {
+  return installTasks.isRunning(pluginInstallKey(id)) || installTasks.isRunning(pluginUpdateKey(id))
+}
+function pluginBusy(id: string): boolean {
+  return busyId.value === id || pluginTaskRunning(id)
+}
+const hubDetailBusy = computed(() => Boolean(hubDetailModal.value && pluginBusy(String(hubDetailModal.value.id || ''))))
 
 const configModal = ref<PluginConfigModalState | null>(null)
 
@@ -103,21 +125,21 @@ const filteredMarket = computed(() => {
 
 async function loadAll() {
   loading.value = true
+  loadError.value = ''
   try {
     const [ins, mkt, cnt, thm, tls, tun, uiRes, lbRes, cfgRes] = await Promise.allSettled([
-      pluginsApi.list(),
-      pluginsApi.marketplace(),
-      pluginsApi.content(),
-      pluginsApi.themes(),
-      pluginsApi.tools(),
-      systemApi.tunnelStatus(),
-      pluginsApi.uiExtensions(),
-      lorebookApi.books(undefined, true),
-      configApi.get(),
+      pluginsApi.list(), pluginsApi.marketplace(), pluginsApi.content(),
+      pluginsApi.themes(), pluginsApi.tools(), systemApi.tunnelStatus(),
+      pluginsApi.uiExtensions(), lorebookApi.books(undefined, true), configApi.get(),
     ])
+    if (ins.status === 'rejected' && mkt.status === 'rejected' && !loaded.value) {
+      loadError.value = errorMessage(ins.reason)
+      return
+    }
     if (ins.status === 'fulfilled') installed.value = ins.value.plugins || []
     if (mkt.status === 'fulfilled') market.value = mkt.value.items || mkt.value.plugins || []
-    if (cnt.status === 'fulfilled') contentItems.value = cnt.value.items || []
+    if (cnt.status === 'fulfilled') contentItems.value = cnt.value.resources && typeof cnt.value.resources === 'object' ? Object.entries(cnt.value.resources).flatMap(([kind, arr]) => (Array.isArray(arr) ? arr.map(item => ({ kind, ...item })) : [])) : (cnt.value.items || [])
+    loaded.value = true
     if (thm.status === 'fulfilled') {
       pluginThemes.value = (thm.value.themes || []) as unknown as PluginThemeEntry[]
       setPluginThemesCatalog(pluginThemes.value)
@@ -204,8 +226,12 @@ async function openConfig(p: PluginInfo, initialTab: 'config' | 'docs' = 'config
 }
 
 async function updatePlugin(p: PluginInfo) {
-  busyId.value = p.id
-  try { await pluginsApi.updatePlugin(p.id); toast.success(t('settingsSaved')); await loadAll() } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
+  const key = pluginUpdateKey(p.id)
+  if (installTasks.isRunning(key)) return
+  try {
+    await installTasks.start(key, { kind: 'plugin-update', id: p.id, label: String(p.name || p.id) }, () => pluginsApi.updatePlugin(p.id))
+    toast.success(t('settingsSaved'))
+  } catch (err) { toast.error(errorMessage(err)) }
 }
 
 async function submitLocalInstall() {
@@ -339,16 +365,18 @@ async function togglePlugin(p: PluginInfo, next: boolean) {
   } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
-async function installItem(item: { id: string; installed?: boolean }) {
-  busyId.value = item.id
+async function installItem(item: { id: string; installed?: boolean; name?: string }) {
+  const id = String(item.id || '')
+  if (!id) return
+  const key = pluginInstallKey(id)
+  if (installTasks.isRunning(key)) return
   try {
-    await pluginsApi.installMarket(item.id, Boolean(item.installed))
+    await installTasks.start(key, { kind: 'plugin-install', id, label: String(item.name || id) }, () => pluginsApi.installMarket(id, Boolean(item.installed)))
     toast.success(t('installed'))
-    if (hubDetailModal.value?.id === item.id) {
+    if (hubDetailModal.value?.id === id) {
       hubDetailModal.value = { ...hubDetailModal.value, installed: true, has_update: false }
     }
-    await loadAll()
-  } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
+  } catch (err) { toast.error(errorMessage(err)) }
 }
 
 function openUninstallModal(p: PluginInfo) {
@@ -373,6 +401,7 @@ async function confirmUninstallPlugin() {
 }
 
 onMounted(loadAll)
+watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
 
 <template>
@@ -415,175 +444,155 @@ onMounted(loadAll)
       </div>
     </div>
 
-    <!-- Category Filter Pills for Installed & Marketplace -->
-    <div v-if="activeTab === 'installed' || activeTab === 'marketplace'" class="flex flex-wrap items-center gap-1.5">
-      <button
-        v-for="cat in ([
-          { id: 'all', label: t('pluginCatAll') },
-          { id: 'channel', label: t('pluginCatChannel') },
-          { id: 'ruleset', label: t('pluginCatRuleset') },
-          { id: 'content', label: t('pluginCatContent') },
-          { id: 'tool', label: t('pluginCatTool') },
-          { id: 'theme', label: t('pluginCatTheme') },
-        ] as const)"
-        :key="cat.id"
-        type="button"
-        class="h-7 px-3 rounded-lg border text-xs transition-colors cursor-pointer"
-        :class="categoryFilter === cat.id
-          ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
-          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
-        @click="categoryFilter = cat.id"
-      >
-        {{ cat.label }}
-      </button>
-    </div>
+    <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
 
-    <!-- TAB 1: Installed -->
-    <div v-if="activeTab === 'installed'" class="space-y-2.5">
-      <p v-if="!filteredInstalled.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-12 text-center text-xs text-[var(--text-muted)]">{{ t('noPluginsAvailable') }}</p>
-      <article v-for="p in filteredInstalled" :key="p.id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
-        <div class="flex items-start gap-3 min-w-0">
-          <span class="h-9 w-9 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] grid place-items-center text-[var(--accent-strong)] shrink-0"><Puzzle class="h-4 w-4" /></span>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <strong class="text-[14px] font-semibold text-[var(--text-primary)]">{{ p.name }}</strong>
-              <span v-if="p.version" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">v{{ p.version }}</span>
-              <span v-if="p.plugin_type" class="text-[11px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)]">{{ pluginTypeLabel(p.plugin_type) }}</span>
-            </div>
-            <p class="text-xs text-[var(--text-muted)] mt-0.5">{{ p.description || p.id }}</p>
-            <div v-if="p.permissions?.length" class="flex flex-wrap gap-1 mt-1.5">
-              <span v-for="perm in p.permissions" :key="perm" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[10px] font-mono text-[var(--text-muted)]">
-                <Shield class="h-2.5 w-2.5" />{{ perm }}
-              </span>
-            </div>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <DfButton v-if="p.id.includes('napcat')" size="xs" variant="outline" :loading="busyId === p.id" @click="clearPluginCardCache(p)">{{ t('pluginClearCardCache') }}</DfButton>
-          <DfButton size="xs" variant="outline" @click="openDocs(p)"><BookOpen class="h-3.5 w-3.5" /><span>{{ t('pluginDocs') }}</span></DfButton>
-          <DfButton size="xs" variant="outline" @click="openConfig(p)"><Settings2 class="h-3.5 w-3.5" /><span>{{ t('pluginConfig') }}</span></DfButton>
-          <DfButton v-if="p.has_entrypoint && p.running" size="xs" variant="outline" :loading="busyId === p.id" @click="restartPlugin(p)"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t('pluginRestart') }}</span></DfButton>
-          <DfButton size="xs" variant="outline" :loading="busyId === p.id" @click="updatePlugin(p)"><CloudDownload class="h-3.5 w-3.5" /></DfButton>
-          <DfSwitch v-if="p.has_entrypoint" :model-value="Boolean(p.running)" :disabled="busyId === p.id" @update:model-value="togglePlugin(p, $event)" />
-          <DfButton size="xs" variant="danger" :loading="busyId === p.id" @click="openUninstallModal(p)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
-        </div>
-      </article>
-    </div>
-
-    <!-- TAB 2: Marketplace -->
-    <div v-else-if="activeTab === 'marketplace'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-      <article v-for="item in filteredMarket" :key="item.id" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 flex flex-col justify-between gap-3.5 hover:border-[var(--accent-border)] transition-colors cursor-pointer" @click="openHubDetail(item)">
-        <div class="space-y-2">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <h3 class="text-[14px] font-semibold text-[var(--text-primary)] truncate">{{ item.name || item.id }}</h3>
-              <p class="text-[11.5px] text-[var(--text-muted)] truncate">{{ item.id }} · {{ item.version || '-' }}</p>
-            </div>
-            <span v-if="item.stars || item.stats?.rating_average" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-surface-2)] text-[11px] text-[var(--accent-strong)] shrink-0">
-              <Star class="h-3 w-3" />{{ item.stars || item.stats?.rating_average }}
-            </span>
-          </div>
-          <p class="text-xs text-[var(--text-secondary)] line-clamp-3 leading-relaxed">{{ item.description || t('noDescription') }}</p>
-        </div>
-        <div class="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]" @click.stop>
-          <DfButton size="xs" :variant="item.installed ? 'outline' : 'primary'" :disabled="item.installed" :loading="busyId === item.id" class="flex-1" @click="installItem(item)">
-            <CloudDownload class="h-3.5 w-3.5" /><span>{{ item.installed ? t('installed') : t('install') }}</span>
-          </DfButton>
-          <DfButton size="xs" variant="outline" @click="openHubDetail(item)">{{ t('open') }}</DfButton>
-        </div>
-      </article>
-    </div>
-
-    <!-- TAB 3: Plugin Content with Target Lorebook & Import All -->
-    <div v-else-if="activeTab === 'content'" class="space-y-3.5">
-      <div v-if="contentItems.length" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 text-xs">
-        <div class="flex items-center gap-2">
-          <span class="text-[var(--text-secondary)]">{{ t('pluginTargetBook') }}:</span>
-          <div class="w-52">
-            <DfSelect v-model="targetBookId" size="xs">
-              <option value="">{{ t('optional') }}</option>
-              <option v-for="b in lorebooks" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </DfSelect>
-          </div>
-        </div>
-        <DfButton size="xs" variant="primary" :loading="busyId === '__import_all__'" @click="importAllPluginContent">
-          <CloudDownload class="h-3.5 w-3.5" /><span>{{ t('pluginImportAll') }}</span>
-        </DfButton>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-        <p v-if="!contentItems.length" class="col-span-full df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
-        <article v-for="(item, idx) in contentItems" :key="idx" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 flex flex-col justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2"><Package class="h-4 w-4 text-[var(--accent-strong)]" /><strong class="text-sm text-[var(--text-primary)] truncate">{{ item.name || item.title || item.id }}</strong></div>
-            <p class="text-xs text-[var(--text-muted)] line-clamp-2">{{ item.description || item.kind || '' }}</p>
-          </div>
-          <DfButton size="xs" variant="primary" :loading="busyId === String(item.id || item.name)" @click="importPluginContentItem(item)">{{ t('import') }}</DfButton>
-        </article>
-      </div>
-    </div>
-
-    <!-- TAB 4: Themes & Skins -->
-    <div v-else-if="activeTab === 'themes'" class="space-y-4">
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      <!-- Category Filter Pills for Installed & Marketplace -->
+      <div v-if="activeTab === 'installed' || activeTab === 'marketplace'" class="flex flex-wrap items-center gap-1.5">
         <button
-          v-for="s in BUILTIN_SKINS"
-          :key="s.id"
+          v-for="cat in ([
+            { id: 'all', label: t('pluginCatAll') },
+            { id: 'channel', label: t('pluginCatChannel') },
+            { id: 'ruleset', label: t('pluginCatRuleset') },
+            { id: 'content', label: t('pluginCatContent') },
+            { id: 'tool', label: t('pluginCatTool') },
+            { id: 'theme', label: t('pluginCatTheme') },
+          ] as const)"
+          :key="cat.id"
           type="button"
-          class="rounded-2xl border p-4 text-left space-y-2 transition-all cursor-pointer"
-          :class="skin === s.id ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)]/45 ring-2 ring-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--accent-border)]'"
-          @click="setSkin(s.id)"
+          class="h-7 px-3 rounded-lg border text-xs transition-colors cursor-pointer"
+          :class="categoryFilter === cat.id
+            ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+          @click="categoryFilter = cat.id"
         >
-          <div class="flex items-center justify-between">
-            <strong class="text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5"><Palette class="h-4 w-4 text-[var(--accent-strong)]" />{{ t(s.nameKey) }}</strong>
-            <span class="flex gap-1">
-              <span v-for="(sw, i) in s.swatches" :key="i" class="h-3.5 w-3.5 rounded-full border border-white/20" :style="{ backgroundColor: sw }" />
-            </span>
-          </div>
-          <p class="text-xs text-[var(--text-muted)]">{{ t(s.descKey) }}</p>
+          {{ cat.label }}
         </button>
       </div>
-      <PluginThemesPicker :themes="pluginThemes" variant="cards" />
-    </div>
 
-    <!-- TAB 5: Plugin Tools + Tunnel Status Card -->
-    <div v-else-if="activeTab === 'tools'" class="space-y-4">
-      <TunnelStatusCard :tunnel-info="tunnelInfo" :loading="busyId === 'tunnel'" surface="glass" @refresh="refreshTunnelStatus" />
+      <!-- TAB 1: Installed -->
+      <div v-if="activeTab === 'installed'" class="space-y-2.5">
+        <p v-if="!filteredInstalled.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-12 text-center text-xs text-[var(--text-muted)]">{{ t('noPluginsAvailable') }}</p>
+        <PluginInstalledRow
+          v-for="p in filteredInstalled"
+          :key="p.id"
+          :plugin="p"
+          :busy="busyId === p.id"
+          :task-running="pluginTaskRunning(p.id)"
+          :type-label="pluginTypeLabel(p.plugin_type)"
+          @clear-cache="clearPluginCardCache(p)"
+          @docs="openDocs(p)"
+          @config="openConfig(p)"
+          @restart="restartPlugin(p)"
+          @update="updatePlugin(p)"
+          @uninstall="openUninstallModal(p)"
+          @toggle="togglePlugin(p, $event)"
+        />
+      </div>
 
-      <p v-if="!tools.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('pluginNoToolsHint') }}</p>
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        <article v-for="(tool, idx) in tools" :key="idx" class="df-glass-panel rounded-2xl p-4 space-y-2.5">
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <strong class="block text-sm font-semibold text-[var(--text-primary)] truncate">{{ tool.name || tool.tool_name }}</strong>
-              <p class="text-xs text-[var(--text-muted)]">{{ tool.description || tool.plugin_id }}</p>
+      <!-- TAB 2: Marketplace -->
+      <div v-else-if="activeTab === 'marketplace'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <PluginMarketCard
+          v-for="item in filteredMarket"
+          :key="item.id"
+          :item="item"
+          :busy="busyId === item.id"
+          :task-running="pluginTaskRunning(item.id)"
+          @detail="openHubDetail"
+          @install="installItem"
+        />
+      </div>
+
+      <!-- TAB 3: Plugin Content with Target Lorebook & Import All -->
+      <div v-else-if="activeTab === 'content'" class="space-y-3.5">
+        <div v-if="contentItems.length" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="text-[var(--text-secondary)]">{{ t('pluginTargetBook') }}:</span>
+            <div class="w-52">
+              <DfSelect v-model="targetBookId" size="xs">
+                <option value="">{{ t('optional') }}</option>
+                <option v-for="b in lorebooks" :key="b.id" :value="b.id">{{ b.name }}</option>
+              </DfSelect>
             </div>
-            <DfButton size="xs" variant="primary" :loading="busyId === `${tool.plugin_id}:${tool.name || tool.tool_name}`" @click="runPluginTool(tool)">
-              <Play class="h-3.5 w-3.5" /><span>{{ t('pluginRunTool') }}</span>
-            </DfButton>
           </div>
-          <DfInput v-model="toolArgs[`${tool.plugin_id}:${tool.name || tool.tool_name}`]" :placeholder="t('pluginJsonArgsPlaceholder')" />
-        </article>
+          <DfButton size="xs" variant="primary" :loading="busyId === '__import_all__'" @click="importAllPluginContent">
+            <CloudDownload class="h-3.5 w-3.5" /><span>{{ t('pluginImportAll') }}</span>
+          </DfButton>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <p v-if="!contentItems.length" class="col-span-full df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
+          <article v-for="(item, idx) in contentItems" :key="idx" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 flex flex-col justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2"><Package class="h-4 w-4 text-[var(--accent-strong)]" /><strong class="text-sm text-[var(--text-primary)] truncate">{{ item.name || item.title || item.id }}</strong></div>
+              <p class="text-xs text-[var(--text-muted)] line-clamp-2">{{ item.description || item.kind || '' }}</p>
+            </div>
+            <DfButton size="xs" variant="primary" :loading="busyId === String(item.id || item.name)" @click="importPluginContentItem(item)">{{ t('import') }}</DfButton>
+          </article>
+        </div>
       </div>
-      <pre v-if="toolResult" class="df-glass-panel rounded-2xl p-4 text-xs font-mono text-[var(--text-secondary)] overflow-x-auto">{{ toolResult }}</pre>
-    </div>
 
-    <!-- TAB 6: Plugin UI Extensions & Diagnostics -->
-    <div v-else class="space-y-4">
-      <p v-if="!uiExtensions.length && !uiDiagnostics.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
-      <div v-if="uiExtensions.length" class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        <article v-for="(ext, idx) in uiExtensions" :key="idx" class="df-glass-panel rounded-2xl p-4 space-y-1.5 text-xs">
-          <div class="flex items-center justify-between gap-2">
-            <strong class="text-sm font-semibold text-[var(--text-primary)]">{{ ext.title || ext.name || ext.id }}</strong>
-            <span class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-mono text-[10.5px]">{{ ext.slot || ext.plugin_id }}</span>
-          </div>
-          <p class="text-[var(--text-muted)]">{{ ext.description || ext.url || ext.component || '' }}</p>
-        </article>
+      <!-- TAB 4: Themes & Skins -->
+      <div v-else-if="activeTab === 'themes'" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <button
+            v-for="s in BUILTIN_SKINS"
+            :key="s.id"
+            type="button"
+            class="rounded-2xl border p-4 text-left space-y-2 transition-all cursor-pointer"
+            :class="skin === s.id ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)]/45 ring-2 ring-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--accent-border)]'"
+            @click="setSkin(s.id)"
+          >
+            <div class="flex items-center justify-between">
+              <strong class="text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5"><Palette class="h-4 w-4 text-[var(--accent-strong)]" />{{ t(s.nameKey) }}</strong>
+              <span class="flex gap-1">
+                <span v-for="(sw, i) in s.swatches" :key="i" class="h-3.5 w-3.5 rounded-full border border-white/20" :style="{ backgroundColor: sw }" />
+              </span>
+            </div>
+            <p class="text-xs text-[var(--text-muted)]">{{ t(s.descKey) }}</p>
+          </button>
+        </div>
+        <PluginThemesPicker :themes="pluginThemes" variant="cards" />
       </div>
-      <div v-if="uiDiagnostics.length" class="rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-4 space-y-1.5 text-xs">
-        <strong class="text-[var(--warning)]">{{ t('modWarningsTitle') }} ({{ uiDiagnostics.length }})</strong>
-        <pre class="font-mono text-[11px] text-[var(--text-secondary)] overflow-auto max-h-44">{{ JSON.stringify(uiDiagnostics, null, 2) }}</pre>
+
+      <!-- TAB 5: Plugin Tools + Tunnel Status Card -->
+      <div v-else-if="activeTab === 'tools'" class="space-y-4">
+        <TunnelStatusCard :tunnel-info="tunnelInfo" :loading="busyId === 'tunnel'" surface="glass" @refresh="refreshTunnelStatus" />
+
+        <p v-if="!tools.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('pluginNoToolsHint') }}</p>
+        <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <article v-for="(tool, idx) in tools" :key="idx" class="df-glass-panel rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <strong class="block text-sm font-semibold text-[var(--text-primary)] truncate">{{ tool.name || tool.tool_name }}</strong>
+                <p class="text-xs text-[var(--text-muted)]">{{ tool.description || tool.plugin_id }}</p>
+              </div>
+              <DfButton size="xs" variant="primary" :loading="busyId === `${tool.plugin_id}:${tool.name || tool.tool_name}`" @click="runPluginTool(tool)">
+                <Play class="h-3.5 w-3.5" /><span>{{ t('pluginRunTool') }}</span>
+              </DfButton>
+            </div>
+            <DfInput v-model="toolArgs[`${tool.plugin_id}:${tool.name || tool.tool_name}`]" :placeholder="t('pluginJsonArgsPlaceholder')" />
+          </article>
+        </div>
+        <pre v-if="toolResult" class="df-glass-panel rounded-2xl p-4 text-xs font-mono text-[var(--text-secondary)] overflow-x-auto">{{ toolResult }}</pre>
       </div>
-    </div>
+
+      <!-- TAB 6: Plugin UI Extensions & Diagnostics -->
+      <div v-else class="space-y-4">
+        <p v-if="!uiExtensions.length && !uiDiagnostics.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
+        <div v-if="uiExtensions.length" class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <article v-for="(ext, idx) in uiExtensions" :key="idx" class="df-glass-panel rounded-2xl p-4 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <strong class="text-sm font-semibold text-[var(--text-primary)]">{{ ext.title || ext.name || ext.id }}</strong>
+              <span class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-mono text-[10.5px]">{{ ext.slot || ext.plugin_id }}</span>
+            </div>
+            <p class="text-[var(--text-muted)]">{{ ext.description || ext.url || ext.component || '' }}</p>
+          </article>
+        </div>
+        <div v-if="uiDiagnostics.length" class="rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-4 space-y-1.5 text-xs">
+          <strong class="text-[var(--warning)]">{{ t('modWarningsTitle') }} ({{ uiDiagnostics.length }})</strong>
+          <pre class="font-mono text-[11px] text-[var(--text-secondary)] overflow-auto max-h-44">{{ JSON.stringify(uiDiagnostics, null, 2) }}</pre>
+        </div>
+      </div>
+    </DfLoadingState>
 
     <!-- Docs Modal -->
     <DfModal :open="Boolean(docsModal)" :title="docsModal?.title || ''" width="max-w-2xl" @close="docsModal = null">
@@ -594,7 +603,7 @@ onMounted(loadAll)
     <PluginHubDetailModal
       :item="hubDetailModal"
       :loading="hubDetailLoading"
-      :busy="busyId"
+      :busy="hubDetailBusy && hubDetailModal ? String(hubDetailModal.id || '') : busyId"
       :plugin-type-label="pluginTypeLabel"
       @close="hubDetailModal = null"
       @install="installItem"

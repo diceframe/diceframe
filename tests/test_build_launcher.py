@@ -22,6 +22,10 @@ from src.web_transport.certificates.storage import CertificateStore
 from src.webui.services.launcher_link import identity_proof
 
 
+def test_launcher_icon_source_exists_after_shared_asset_move():
+    assert build_launcher.ICON_SOURCE.is_file()
+
+
 def test_launcher_build_compiles_every_partial_source():
     # 启动器是 partial class，按职责拆在多个文件里；漏编任何一个都会在 csc 阶段才炸。
     names = {Path(source).name for source in build_launcher.launcher_sources()}

@@ -340,17 +340,51 @@ def cell_obscurement(
     )
 
 
+def _heavy_zone_covers(combat: Mapping[str, Any], cell: tuple[int, int]) -> bool:
+    """Whether a heavily obscuring grid zone covers one cell.
+
+    A non-raising reader: a zone without a usable board answers "no" rather
+    than turning a pure light query into an error.
+    """
+
+    board = combat.get("board")
+    if not isinstance(board, Mapping) or "cell_size" not in board:
+        return False
+    for zone in (combat.get("zones") or {}).values():
+        if not isinstance(zone, Mapping):
+            continue
+        if zone_projection(zone) != GRID_PROJECTION:
+            continue
+        if str(zone.get("level") or "") != "heavily":
+            continue
+        try:
+            covered = zone_contains_cell(combat, zone, cell)
+        except SpatialError:
+            continue
+        if covered:
+            return True
+    return False
+
+
 def cell_light_tier(
     combat: Mapping[str, Any],
     cell: tuple[int, int],
     *,
     lit: Mapping[tuple[int, int], str] | None = None,
 ) -> str:
-    """The light tier at one cell: board ambient brightened by any lamp."""
+    """The light tier at one cell: board ambient brightened by any lamp.
+
+    A heavily obscuring grid zone covering the cell (fog cloud, ...) ignores
+    lamps and leaves the board's ambient baseline: ambient is not blocked by
+    cloud, while a lamp's glow does not brighten a cell inside it.  A lightly
+    obscuring zone does not hide a lamp.
+    """
 
     board = combat.get("board")
     if not isinstance(board, Mapping):
         board = {}
+    if _heavy_zone_covers(combat, cell):
+        return board_ambient(board)
     lamps = lit_cells(combat) if lit is None else lit
     return brightest_tier(board_ambient(board), lamps.get(cell))
 
@@ -361,10 +395,11 @@ def actor_light_tier(combat: Mapping[str, Any], actor_id: str) -> str | None:
 
     One exit for every light precondition (One with Shadows).  A Darkness zone
     covering any occupied cell counts as Darkness even under bright ambient;
-    fog zones are not light and do not change the tier.  The lamp tier reads
-    the anchor cell, matching ``environment._grid_seat`` and
-    ``cell_obscurement`` -- a multi-cell body spanning bright and dark cells is
-    an approximation recorded in this slice's report.
+    any other heavily obscuring grid zone covering the anchor cell hides the
+    lamps and leaves the board's ambient tier.  The lamp tier reads the anchor
+    cell, matching ``environment._grid_seat`` and ``cell_obscurement`` -- a
+    multi-cell body spanning bright and dark cells is an approximation
+    recorded in this slice's report.
     """
 
     board = combat.get("board")

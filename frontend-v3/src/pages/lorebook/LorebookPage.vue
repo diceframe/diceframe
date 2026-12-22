@@ -20,6 +20,7 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -39,7 +40,7 @@ const importBookInput = ref<HTMLInputElement | null>(null)
 const {
   worlds, books, entries, characters, contentLang, selectedWorldId, selectedBookId, selectedEntryId,
   search, typeFilter, statusFilter, visibilityFilter, triggerFilter, selectedEntryIds,
-  loading, saving, editing, showAdvanced, entryDirty,
+  loading, loaded, loadError, saving, editing, showAdvanced, entryDirty,
   worldModalOpen, worldDraft, createBookOpen, newBookName,
   bookSettingsOpen, bookSettingsDraft, bindingsOpen, bindingsLoading, bookBindings,
   recoveryOpen, batchMoveOpen, batchMoveTarget,
@@ -239,56 +240,58 @@ async function onBookSelectChange(event: Event) {
     </div>
 
     <!-- Master-Detail Workbench -->
-    <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] gap-4 items-start">
-      <div class="space-y-2">
-        <p v-if="!filteredEntries.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-14 text-center text-xs text-[var(--text-muted)]">
-          {{ t('noLoreEntries') }}
-        </p>
-        <article
-          v-for="e in filteredEntries"
-          :key="e.id || e.name"
-          class="rounded-xl border p-3.5 cursor-pointer transition-colors"
-          :class="selectedEntryId === e.id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/45' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--border-default)]'"
-          @click="selectEntry(e.id || '')"
-        >
-          <div class="flex items-start gap-2.5">
-            <input type="checkbox" :checked="Boolean(e.id && selectedEntryIds.includes(e.id))" class="mt-1 accent-[var(--accent)]" @click.stop="toggleEntrySelect(e.id)" />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <strong class="text-[13.5px] font-semibold text-[var(--text-primary)]" :class="e.enabled === false ? 'line-through opacity-55' : ''">{{ e.name }}</strong>
-                <span v-if="e.type" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">{{ loreTypeLabel(e.type, t) }}</span>
-                <span
-                  class="text-[10px] px-1.5 py-0.5 rounded"
-                  :class="(e as Record<string, unknown>).visibility === 'gm' ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--accent-soft)]/50 text-[var(--accent-strong)]'"
-                >
-                  {{ (e as Record<string, unknown>).visibility === 'gm' ? t('visibilityGm') : t('visibilityPublic') }}
-                </span>
+    <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="split" @retry="loadWorldsAndBooks">
+      <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] gap-4 items-start">
+        <div class="space-y-2">
+          <p v-if="!filteredEntries.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-14 text-center text-xs text-[var(--text-muted)]">
+            {{ t('noLoreEntries') }}
+          </p>
+          <article
+            v-for="e in filteredEntries"
+            :key="e.id || e.name"
+            class="rounded-xl border p-3.5 cursor-pointer transition-colors"
+            :class="selectedEntryId === e.id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]/45' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:border-[var(--border-default)]'"
+            @click="selectEntry(e.id || '')"
+          >
+            <div class="flex items-start gap-2.5">
+              <input type="checkbox" :checked="Boolean(e.id && selectedEntryIds.includes(e.id))" class="mt-1 accent-[var(--accent)]" @click.stop="toggleEntrySelect(e.id)" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <strong class="text-[13.5px] font-semibold text-[var(--text-primary)]" :class="e.enabled === false ? 'line-through opacity-55' : ''">{{ e.name }}</strong>
+                  <span v-if="e.type" class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--text-muted)]">{{ loreTypeLabel(e.type, t) }}</span>
+                  <span
+                    class="text-[10px] px-1.5 py-0.5 rounded"
+                    :class="(e as Record<string, unknown>).visibility === 'gm' ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--accent-soft)]/50 text-[var(--accent-strong)]'"
+                  >
+                    {{ (e as Record<string, unknown>).visibility === 'gm' ? t('visibilityGm') : t('visibilityPublic') }}
+                  </span>
+                </div>
+                <p class="text-xs text-[var(--text-secondary)] line-clamp-2 mt-1 leading-relaxed">{{ e.content }}</p>
               </div>
-              <p class="text-xs text-[var(--text-secondary)] line-clamp-2 mt-1 leading-relaxed">{{ e.content }}</p>
+              <div class="flex gap-1 shrink-0" @click.stop>
+                <DfButton size="xs" variant="ghost" @click="startEdit(e)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+                <DfButton size="xs" variant="ghost" @click="removeEntry(e)"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
+              </div>
             </div>
-            <div class="flex gap-1 shrink-0" @click.stop>
-              <DfButton size="xs" variant="ghost" @click="startEdit(e)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
-              <DfButton size="xs" variant="ghost" @click="removeEntry(e)"><Trash2 class="h-3.5 w-3.5 text-[var(--danger)]" /></DfButton>
-            </div>
-          </div>
-        </article>
-      </div>
+          </article>
+        </div>
 
-      <LorebookEditorPane
-        v-model:editing="editing"
-        v-model:show-advanced="showAdvanced"
-        :canonical-types="CANONICAL_TYPES"
-        :selected-entry="selectedEntry"
-        :books="books"
-        :selected-book-id="selectedBookId"
-        :saving="saving"
-        :dirty="entryDirty"
-        @start-edit="startEdit"
-        @save-entry="saveEntry"
-        @cancel-edit="cancelEdit"
-        @move-entry="moveSelectedEntry"
-      />
-    </div>
+        <LorebookEditorPane
+          v-model:editing="editing"
+          v-model:show-advanced="showAdvanced"
+          :canonical-types="CANONICAL_TYPES"
+          :selected-entry="selectedEntry"
+          :books="books"
+          :selected-book-id="selectedBookId"
+          :saving="saving"
+          :dirty="entryDirty"
+          @start-edit="startEdit"
+          @save-entry="saveEntry"
+          @cancel-edit="cancelEdit"
+          @move-entry="moveSelectedEntry"
+        />
+      </div>
+    </DfLoadingState>
 
     <!-- Modals -->
     <DfModal :open="worldModalOpen" :title="t('worldsTitle')" width="max-w-md" @close="worldModalOpen = false">

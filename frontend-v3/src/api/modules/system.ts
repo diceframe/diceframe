@@ -5,7 +5,6 @@ export interface UiPreferencesPayload {
   dock_width?: number
   ornaments_enabled?: boolean
   motion_level?: 'full' | 'low'
-  badge_style?: 'emblem' | 'illustrated'
   completed_tours?: string[]
   setup_wizard_done_at?: string
 }
@@ -157,7 +156,10 @@ export const systemApi = {
     api<{ content?: string; hash?: string; fetched?: boolean; stale?: boolean }>(
       lang ? `/announcements?lang=${encodeURIComponent(lang)}` : '/announcements',
     ),
-  legal: (doc: 'terms' | 'privacy') => api<{ title?: string; content?: string; markdown?: string }>(`/legal/${doc}`),
+  legal: (doc: 'terms' | 'privacy', lang = '') =>
+    api<{ title?: string; content?: string; markdown?: string }>(
+      lang ? `/legal/${doc}?lang=${encodeURIComponent(lang)}` : `/legal/${doc}`,
+    ),
   probeOriginHealth: (targetOrigin: string) =>
     fetch(`${targetOrigin}/api/system/update/health`, { mode: 'no-cors' }),
 }

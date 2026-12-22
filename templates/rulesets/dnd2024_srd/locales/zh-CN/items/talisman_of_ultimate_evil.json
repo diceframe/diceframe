@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "talisman_of_ultimate_evil"
+  },
+  "fields": {
+    "name": "至恶护符",
+    "guided_choice": "玩家：手工记录圣徽使用、8d6 黯蚀触碰伤害与终极终结",
+    "description": "至恶护符：需同调；可作为圣徽使用，法术攻击检定获得 +2 加值；触碰生物可造成 8d6 黯蚀伤害，并具有终末特性，均需手工结算。"
+  }
+}

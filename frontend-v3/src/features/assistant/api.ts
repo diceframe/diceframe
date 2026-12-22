@@ -1,4 +1,4 @@
-import { authHeaders, buildApiUrl } from '@/api/client'
+import { authHeaders, buildApiUrl, invalidateApiCache } from '@/api/client'
 
 export interface AgentChatMessage {
   role: 'user' | 'assistant'
@@ -244,6 +244,7 @@ export async function streamAssistantAgent(
   })
   if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
   await consumeSseResponse(resp, handlers)
+  invalidateApiCache()
 }
 
 export async function streamAssistantAgentConfirm(
@@ -264,6 +265,7 @@ export async function streamAssistantAgentConfirm(
   })
   if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
   await consumeSseResponse(resp, handlers)
+  invalidateApiCache()
 }
 
 export async function streamAssistantAgentResume(
@@ -283,6 +285,7 @@ export async function streamAssistantAgentResume(
   })
   if (!resp.ok || !resp.body) throw new Error(await readErrorMessage(resp))
   await consumeSseResponse(resp, handlers)
+  invalidateApiCache()
 }
 
 export function reviewAssistantAgent(sessionId: string, draftId: string, draft: unknown) {

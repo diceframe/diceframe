@@ -157,3 +157,37 @@ def test_action_deck_combines_combat_extension_top_skills_and_suggestions():
     assert skill_cards[0]["composer_prefill"]["skill_key"] == "spot_hidden"
     suggestion_cards = [card for card in deck if card["source"] == "scene_suggestion"]
     assert [card["title"] for card in suggestion_cards] == ["检查书桌暗格", "询问老板娘"]
+
+
+def test_actor_summary_reads_rule_bundle_special_stats_without_expanded_schema():
+    """RuleSystem templates declare ``special_stats`` and no ``resource_schema``.
+
+    Every ruleset must keep its localized special-stat labels instead of
+    falling back to raw English keys such as ``qi`` or ``humanity``.
+    """
+
+    rule_template = {
+        "special_stats": [
+            {"key": "humanity", "name": "人性", "max": 100},
+            {"key": "heat", "name": "热度", "max": 10},
+        ],
+        "attributes": [{"key": "str", "name": "力量"}],
+    }
+    player = {
+        "character_name": "K",
+        "character_sheet": {
+            "hp": 9,
+            "max_hp": 10,
+            "resources": {
+                "humanity": {"current": 70, "max": 100},
+                "heat": {"current": 2, "max": 10},
+            },
+        },
+    }
+
+    summary = build_actor_summary(player, rule_template, language="zh-CN")
+    assert summary["primary_vital"] == {"key": "hp", "label": "生命", "current": 9, "max": 10, "tone": "hp"}
+    assert summary["summary_stats"] == [
+        {"key": "humanity", "label": "人性", "value": "70/100"},
+        {"key": "heat", "label": "热度", "value": "2/10"},
+    ]

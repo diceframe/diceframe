@@ -43,9 +43,8 @@ from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 import src.rulesets.dnd2024.projections as projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
-
-
 from .effect_items import ORDER_GM, EffectSource, render_effect
+from .grid_view import tactical_view
 from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
@@ -70,7 +69,7 @@ from .primitives import (
     canonical as _canonical,
     current_turn_slot as _current_turn_slot,
     enemy_actor as _enemy_actor,
-    player_actor as _player_actor,
+    player_actor as _player_actor, summon_actor as _summon_actor,
 )
 from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
@@ -176,11 +175,12 @@ class Dnd2024CombatEngine(
         state.setdefault("combat_history", [])
         # AI 队友的权威角色资源挂在 DND 自己的 party 状态下（不进 instance.players）；
         # 旧存档缺省自动补齐，行为不变。
-        state.setdefault("party", {"companions": {}})
+        state.setdefault("party", {"companions": {}, "summons": {}})
         if isinstance(state.get("party"), dict):
             state["party"].setdefault("companions", {})
+            state["party"].setdefault("summons", {})
         else:
-            state["party"] = {"companions": {}}
+            state["party"] = {"companions": {}, "summons": {}}
         state.setdefault("combat", {
             "status": "none", "round": 0, "turn_index": 0,
             "initiative": [], "enemies": {}, "positions": {},
@@ -552,13 +552,12 @@ class Dnd2024CombatEngine(
             _player_actor(str(uid))
             for uid in sorted(getattr(instance, "players", {}) or {})
         ]
-        party = (
-            ruleset_runtime.read_state(instance).get("ruleset_state", {}) or {}
-        ).get("party", {}) or {}
+        party = (ruleset_runtime.read_state(instance) or {}).get("party", {}) or {}
         ids.extend(
             _companion_actor(str(companion_id))
             for companion_id in sorted(party.get("companions", {}) or {})
         )
+        ids.extend(_summon_actor(str(sid)) for sid in sorted(party.get("summons", {}) or {}))
         ids.extend(
             _enemy_actor(str(enemy_id))
             for enemy_id in sorted((combat.get("enemies") or {}))
@@ -845,10 +844,12 @@ class Dnd2024CombatEngine(
         state = self.read_state(instance)
         combat = state["combat"]
         grid = spatial.is_grid(combat)
-        actors: list[dict[str, Any]] = []
+        actors: list[dict[str, Any]] = []; party_views: list[dict[str, Any]] = []
         if combat.get("status") == "active":
             for target in self._all_targets(instance, combat):
                 view = self._actor_view(instance, combat, str(target["actor_id"]))
+                if view.get("side") == "party":
+                    party_views.append(view)
                 actors.append({
                     **target,
                     "armor_class": view["armor_class"],
@@ -856,9 +857,7 @@ class Dnd2024CombatEngine(
                     "conditions": deepcopy(view["conditions"]),
                     "concentration": deepcopy(view.get("concentration")),
                     "death_saves": deepcopy(view.get("death_saves") or {}),
-                    # 职业资源投影永远是一张列表（player / companion 视图给出角色
-                    # 真实条目，enemy 视图没有职业资源，就是空列表）。这里绝不能
-                    # 退回 ``{}``：同一个字段出现两种形状会让客户端把对象当数组用。
+                    # 职业资源投影恒为列表（enemy 无职业资源为空列表，禁止退回 {}）。
                     "class_resources": deepcopy(view.get("class_resources") or []),
                     "spells": self._spell_statuses(instance, view, combat.get("economy", {}), is_current=view["actor_id"] == self._current_actor(combat)),
                     # 坐标 authority 只来自 combat state；场景侧 Token 由应用层
@@ -922,7 +921,7 @@ class Dnd2024CombatEngine(
                    if viewer_is_gm else {}),
                 "actors": actors,
                 # grid 才出现；theater 视图保持原有键集合不变。
-                **(spatial.view(combat) if grid else {}),
+                **(tactical_view(combat, party_views) if grid else {}),
                 # 同一条"grid 才出现"：没有可达格时整条键都不出现，不留空壳
                 # （空对象仍在说"这里本来有东西"）。
                 **({"reachable": reachable} if reachable else {}),
@@ -1461,6 +1460,9 @@ class Dnd2024CombatEngine(
             return companion.setdefault("conditions", {})
         if kind == "enemy":
             return combat["enemies"][raw_id].setdefault("conditions", {})
+        if kind == "summon":
+            summons = snapshot["ruleset_state"].setdefault("party", {}).setdefault("summons", {})
+            return summons[raw_id].setdefault("conditions", {})
         raise EventBatchError("condition target actor is invalid")
 
     def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool:

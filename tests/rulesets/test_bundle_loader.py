@@ -259,7 +259,12 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # 十种抗性护甲——只声明附魔层，实例以 base_item_ref 指向基础物品）
         # + IT-10 的 6 本手册/宝典（强身/健身/迅捷行动手册、明晰思维/统御
         # 影响力/洞察宝典，永久属性 +2 上限 30，研读 48 小时）
-        "item": 183,
+        # + I0-B 的 97 件 guided SRD 魔法物品（C 类 102 个拟定 id 中除已落的
+        # 4 个与暂缓的 dwarven_thrower 之外的全部；含 10 色龙鳞甲、3 种易伤
+        # 护甲、战法师魔杖 +2/+3）
+        # + I0-C 的 3 件 deterministic 物品（爆破头环 +5 命中、魅惑之眼 DC 13
+        # 三档升环、束缚魔杖 DC 17 两法术；首批使用 activation.cast_fixed）
+        "item": 283,
         "tool": 32,
         "quick_character_preset": 6,
     }

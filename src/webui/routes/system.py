@@ -20,7 +20,9 @@ logger = logging.getLogger("trpg")
 async def api_update_check(request: web.Request) -> web.Response:
     raw = request.query.get("prerelease")
     override = raw.strip().lower() in {"1", "true", "yes"} if raw is not None else None
-    return web.json_response(await _get_api(request).check_updates(override))
+    force = str(request.query.get("force") or "").strip().lower() in {"1", "true", "yes"}
+    headers = {"Cache-Control": "no-store"} if force else None
+    return web.json_response(await _get_api(request).check_updates(override), headers=headers)
 
 
 async def api_runtime_log_status(request: web.Request) -> web.Response:

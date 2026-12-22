@@ -42,6 +42,7 @@ from .spatial_walls import (
     point_as_position,
     wall_blocks,
 )
+from .zone_walls import combat_zone_walls
 
 POSITION_MODE_GRID = "grid"
 DEFAULT_CELL_SIZE_FT = 5
@@ -440,6 +441,7 @@ def check_move(
             )
     if wall_blocks(
         board, start, target, channel="move", doors=door_overrides(combat),
+        extra_walls=combat_zone_walls(combat),
     ):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
     cost = move_cost_ft(combat, actor_id, target)
@@ -704,6 +706,7 @@ def forced_target_cell(
     origin_y = int(current.get("y", 0) or 0)
     target = {"x": origin_x, "y": origin_y}
     doors = door_overrides(combat)
+    zone_walls = combat_zone_walls(combat)
     for step in range(1, steps + 1):
         candidate = {
             "x": origin_x + sx * step,
@@ -716,6 +719,7 @@ def forced_target_cell(
             break
         if wall_blocks(
             board, current, candidate, channel="move", doors=doors,
+            extra_walls=zone_walls,
         ):
             break
         target = {"x": candidate["x"], "y": candidate["y"]}
@@ -758,6 +762,42 @@ def teleport_target_cell(
     if not allow_occupied and _occupied_by_other(combat, actor_id, target):
         raise SpatialError(
             "GRID_TELEPORT_CELL_OCCUPIED", "another creature occupies that cell",
+        )
+    return {"x": target["x"], "y": target["y"]}
+
+
+def summon_space_cell(
+    combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
+    *, range_ft: int, footprint: Mapping[str, Any] | None = None,
+) -> dict[str, int]:
+    """Validate a grid ``target_cell`` where a summon arrives.
+
+    A summon is placed by its caster: the cell must be inside the board, within
+    the spell's range of the caster and free of every creature -- the caster
+    included (a summon does not land on its own summoner).
+    """
+
+    board = combat.get("board") or {}
+    if not isinstance(board, Mapping) or "cell_size" not in board:
+        raise SpatialError("INVALID_BOARD", "grid combat has no board")
+    raw = require_target_cell(payload)
+    shape = footprint or {"w": 1, "h": 1}
+    target = normalize_position({**raw, "footprint": shape}, board)
+    caster = position_of(combat, actor_id)
+    distance = distance_ft(board, caster, target)
+    if distance > int(range_ft or 0):
+        raise SpatialError(
+            "GRID_SUMMON_OUT_OF_RANGE",
+            f"summon cell is {distance} feet away, range is {range_ft}",
+        )
+    caster_cells = occupied_cells(caster)
+    if caster_cells & occupied_cells(target):
+        raise SpatialError(
+            "GRID_SUMMON_CELL_OCCUPIED", "the summoner occupies that cell",
+        )
+    if _occupied_by_other(combat, actor_id, target):
+        raise SpatialError(
+            "GRID_SUMMON_CELL_OCCUPIED", "another creature occupies that cell",
         )
     return {"x": target["x"], "y": target["y"]}
 
@@ -828,6 +868,7 @@ def automatic_move_target(
     if wall_blocks(
         board, {**start, "footprint": footprint}, {**best, "footprint": footprint},
         channel="move", doors=door_overrides(combat),
+        extra_walls=combat_zone_walls(combat),
     ):
         # The grid move validator checks the straight start -> target segment;
         # a stepwise path that crosses a wall end-to-end is not a legal move.
@@ -841,6 +882,7 @@ def _greedy_step(
 ) -> dict[str, int] | None:
     here = chebyshev(current, goal)
     doors = door_overrides(combat)
+    zone_walls = combat_zone_walls(combat)
     options: list[tuple[int, int, int, int, dict[str, int]]] = []
     for dx, dy in _NEIGHBORS:
         cell = {
@@ -857,6 +899,7 @@ def _greedy_step(
             continue
         if wall_blocks(
             board, current, cell, channel="move", doors=doors,
+            extra_walls=zone_walls,
         ):
             continue
         # Prefer straight over diagonal, then a stable ordering.

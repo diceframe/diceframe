@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { BookOpen, Coins, Footprints, Heart, Maximize2, Pencil, Shield, Star, Zap } from 'lucide-vue-next'
+import { BookOpen, Coins, Footprints, Heart, HelpCircle, Maximize2, Pencil, Shield, Star, Zap } from 'lucide-vue-next'
+import DfPopover from '@/components/ui/DfPopover.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAttrLabelPref } from '@/composables/useAttrLabelPref'
+import { resolveAttributeHelp } from '@/features/play/attributeGlossary'
 import { useAppLocale } from '@/lib/i18n'
 import {
   buildDossierAttrs,
@@ -42,7 +44,7 @@ const subtitleParts = computed(() => {
 })
 
 const facts = computed(() => buildDossierFacts(props.player, props.game, t))
-const resources = computed(() => buildDossierResources(props.player, props.game))
+const resources = computed(() => buildDossierResources(props.player, props.game, t))
 const attrs = computed(() => buildDossierAttrs(props.player, props.game, t, {
   ruleAttrs: props.ruleAttrs,
   preferEnglish: preferEnglishAttr.value,
@@ -112,6 +114,17 @@ const FACT_ICONS = {
   move: Footprints,
   coins: Coins,
 } as const
+
+function attrTooltip(attr: { key: string; label: string; localizedLabel: string; englishLabel: string }): string {
+  const base = attr.localizedLabel !== attr.englishLabel ? `${attr.localizedLabel} (${attr.englishLabel})` : attr.label
+  const help = resolveAttributeHelp(attr.key, t, props.ruleAttrs)
+  return help ? `${base} — ${help}` : base
+}
+
+function factTooltip(fact: { key: string; label: string }): string {
+  const help = resolveAttributeHelp(fact.key, t, props.ruleAttrs)
+  return help ? `${fact.label} — ${help}` : fact.label
+}
 </script>
 
 <template>
@@ -183,7 +196,7 @@ const FACT_ICONS = {
         class="facts"
         :class="{ single: facts.length === 1, multi: facts.length >= 3, 'odd-count': facts.length === 3 }"
       >
-        <div v-for="fact in facts" :key="fact.key" class="fact" :class="{ gold: fact.gold }" :title="fact.label">
+        <div v-for="fact in facts" :key="fact.key" class="fact" :class="{ gold: fact.gold }" :title="factTooltip(fact)">
           <span class="k">
             <component :is="FACT_ICONS[fact.icon]" class="h-3 w-3 shrink-0" />
             <span>{{ fact.label }}</span>
@@ -246,6 +259,26 @@ const FACT_ICONS = {
       <template v-if="attrs.length">
         <div class="sec-title">
           <span>{{ t('attributes') }}</span>
+          <DfPopover align="start" width="w-64">
+            <template #trigger>
+              <button
+                type="button"
+                class="h-4 w-4 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer"
+                :title="t('attrGlossaryTitle')"
+              >
+                <HelpCircle class="h-3.5 w-3.5" />
+              </button>
+            </template>
+            <div class="space-y-1.5 text-[11.5px] leading-relaxed">
+              <strong class="block text-[var(--text-primary)]">{{ t('attrGlossaryTitle') }}</strong>
+              <p class="text-[var(--text-secondary)]">{{ t('attrGlossaryLead') }}</p>
+              <ul class="space-y-1 pt-1 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] max-h-44 overflow-y-auto">
+                <li v-for="a in attrs" :key="`help-${a.key}`">
+                  <strong class="text-[var(--text-primary)]">{{ a.label }}</strong>: {{ resolveAttributeHelp(a.key, t, props.ruleAttrs) || a.englishLabel }}
+                </li>
+              </ul>
+            </div>
+          </DfPopover>
           <span class="sec-line" aria-hidden="true" />
           <button
             v-if="hasDistinctAttrLang"
@@ -266,7 +299,7 @@ const FACT_ICONS = {
             :key="attr.key"
             class="attr"
             :class="{ prime: attr.prime }"
-            :title="attr.localizedLabel !== attr.englishLabel ? `${attr.localizedLabel} (${attr.englishLabel})` : attr.label"
+            :title="attrTooltip(attr)"
           >
             <Star v-if="attr.prime" class="prime-star h-2.5 w-2.5 fill-current" />
             <span class="k" :class="{ 'font-mono': preferEnglishAttr }">{{ attr.label }}</span>

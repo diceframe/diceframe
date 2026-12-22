@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "rod_of_alertness",
+  "source_ref": "dmg-2024:treasure:rod-of-alertness",
+  "srd_scope": "srd-5.2.1:p241:magic-item:192",
+  "automation_level": "guided",
+  "guided_choice": "player: track Advantage on Perception/Initiative and the 10-minute protective aura, and resolve the detection spells by hand",
+  "item_type": "rod",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "detect_evil_and_good",
+        "charge_cost": 0
+      },
+      {
+        "spell": "detect_magic",
+        "charge_cost": 0
+      },
+      {
+        "spell": "detect_poison_and_disease",
+        "charge_cost": 0
+      },
+      {
+        "spell": "see_invisibility",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

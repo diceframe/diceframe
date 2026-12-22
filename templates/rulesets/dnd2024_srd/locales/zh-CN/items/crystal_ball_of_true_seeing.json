@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_true_seeing"
+  },
+  "fields": {
+    "name": "真实视觉水晶球",
+    "guided_choice": "玩家：手工结算探知术，并记录感知器周围 120 尺的真实视觉",
+    "description": "真实视觉水晶球：触摸时可以动作施放探知（豁免 DC 17）；以传感器为中心 120 尺范围内具有真实视觉，需手工记录；需同调。"
+  }
+}

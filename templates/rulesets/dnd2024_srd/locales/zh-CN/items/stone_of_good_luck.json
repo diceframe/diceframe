@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "stone_of_good_luck"
+  },
+  "fields": {
+    "name": "幸运石",
+    "guided_choice": "玩家：手工为属性检定加 +1",
+    "description": "幸运石：携带时，属性检定与豁免检定获得 +1 加值（属性检定需手工处理）；需同调。"
+  }
+}

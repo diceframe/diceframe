@@ -3,6 +3,10 @@ import type { RuleSummary, TacticalSceneProjection, WorldSummary } from '../type
 
 export const catalogApi = {
   rules: (language?: string) => api<{ rules: RuleSummary[] }>(language ? `/rules?language=${encodeURIComponent(language)}` : '/rules'),
+  ruleDetail: (ruleId: string, language = '') =>
+    api<{ ok?: boolean; rule?: Record<string, unknown> }>(
+      `/rules/${encodeURIComponent(ruleId)}${language ? `?language=${encodeURIComponent(language)}` : ''}`,
+    ),
   gameplays: () => api<{ gameplays?: Array<Record<string, unknown>> }>('/gameplays'),
   createRule: (payload: Record<string, unknown>) => api<{ ok?: boolean }>('/rules', { method: 'POST', body: JSON.stringify(payload) }),
   updateRule: (ruleId: string, payload: Record<string, unknown>) =>
@@ -18,6 +22,10 @@ export const catalogApi = {
     return api<{ ok?: boolean; adventures?: Array<Record<string, unknown>> }>(`/adventures${qs ? `?${qs}` : ''}`)
   },
   createAdventure: (payload: Record<string, unknown>) => api<{ ok?: boolean }>('/adventures', { method: 'POST', body: JSON.stringify(payload) }),
+  adventureDetail: (id: string, language = '') =>
+    api<{ ok?: boolean; adventure?: Record<string, unknown> }>(
+      `/adventures/${encodeURIComponent(id)}${language ? `?language=${encodeURIComponent(language)}` : ''}`,
+    ),
   updateAdventure: (id: string, payload: Record<string, unknown>) =>
     api<{ ok?: boolean }>(`/adventures/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   aiDraftAdventure: (prompt: string, language = 'zh-CN') =>

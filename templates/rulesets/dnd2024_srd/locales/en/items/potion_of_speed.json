@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_speed"
+  },
+  "fields": {
+    "name": "Potion of Speed",
+    "guided_choice": "player: resolve Haste for 1 minute by hand",
+    "description": "Potion of Speed: when you drink this potion, you gain the effect of Haste for 1 minute (no Concentration required) without suffering the lethargy afterward, resolved by hand; consumable; no attunement required."
+  }
+}

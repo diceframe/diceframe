@@ -52,7 +52,10 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
       const clonedId = String(res.world_id || res.world?.id || res.world?.world_id || '')
       deps.toast.success(deps.t('loreWorldCloned'))
       await deps.loadWorldsAndBooks()
-      if (clonedId) deps.selectedWorldId.value = clonedId
+      if (clonedId) {
+        deps.selectedWorldId.value = clonedId
+        await deps.loadBooksForWorld()
+      }
     } catch (err) { deps.toast.error(errorMessage(err)) } finally { deps.saving.value = false }
   }
 
@@ -250,7 +253,9 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
     if (!deps.selectedWorldId.value || !aiGenPrompt.value.trim()) return
     aiGenBusy.value = true
     try {
-      await lorebookApi.generateLore(deps.selectedWorldId.value, aiGenPrompt.value.trim(), aiGenCount.value)
+      await lorebookApi.generateLore(deps.selectedWorldId.value, aiGenPrompt.value.trim(), {
+        bookId: deps.selectedBookId.value || undefined,
+      })
       aiGenOpen.value = false
       aiGenPrompt.value = ''
       deps.toast.success(deps.t('loreAiGenerate'))

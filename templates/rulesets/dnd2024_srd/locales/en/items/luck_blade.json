@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "luck_blade"
+  },
+  "fields": {
+    "name": "Luck Blade",
+    "guided_choice": "player: track the 1/dawn luck reroll and the random 1d3-charge Wish by hand",
+    "description": "Luck Blade: magic weapon with a +1 bonus to attack and damage rolls; while held, grants a +1 bonus to saving throws; once per dawn, you can reroll one d20 for an attack roll, ability check, or save; it has 1d3 charges of Wish, tracked by hand; requires attunement."
+  }
+}

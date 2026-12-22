@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_thunder_and_lightning"
+  },
+  "fields": {
+    "name": "Staff of Thunder and Lightning",
+    "guided_choice": "player: track the five once-per-dawn properties and their DC 17 saves by hand",
+    "description": "Staff of Thunder and Lightning: +2 magic weapon; it has five properties usable once per dawn (Lightning, Thunder, Thunderclap, Lightning Strike, and Combined) with save DC 17, all tracked by hand; requires attunement."
+  }
+}

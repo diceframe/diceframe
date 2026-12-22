@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { apiBlob } from '@/api/client'
+import { downloadResponse } from '@/lib/browser'
 import { renderHd2dPreviewDataUrl } from '../hd2d/hd2dPreview'
 import { townSound } from '../sound'
 import { useTownStore } from '../store'
@@ -206,8 +208,11 @@ async function handleImportPackZip(e: Event) {
   }
 }
 
-function handleExportPackZip() {
-  window.open('/api/town/library/packs/export', '_blank', 'noopener')
+async function handleExportPackZip() {
+  try {
+    const res = await apiBlob('/town/library/packs/export')
+    await downloadResponse(res, 'town-asset-pack.zip')
+  } catch { /* ignore */ }
 }
 
 async function handleInviteVisitor() {

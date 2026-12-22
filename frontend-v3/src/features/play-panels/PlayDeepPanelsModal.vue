@@ -10,8 +10,10 @@ import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/api'
+import { economyProposalActions, isPayerConfirmedProposal } from '@/pages/play/playActionPermissions'
 import AdventureWorkbenchTab from './AdventureWorkbenchTab.vue'
 import MediaWorkbenchTab from './MediaWorkbenchTab.vue'
+import PlayPaymentHistory from './PlayPaymentHistory.vue'
 import RecoveryCheckModesTab from './RecoveryCheckModesTab.vue'
 import RoomTravelWorkbenchTab from './RoomTravelWorkbenchTab.vue'
 import RunStoryWorkbenchTab from './RunStoryWorkbenchTab.vue'
@@ -54,6 +56,16 @@ const healthData = ref<JsonRecord | null>(null)
 const travelData = ref<JsonRecord | null>(null)
 
 const rawGame = computed(() => (props.game || {}) as unknown as JsonRecord)
+const gmUid = computed(() => String(rawGame.value.gm_uid || ''))
+
+function paymentActions(pay: JsonRecord) {
+  return economyProposalActions(pay, String(props.activeUserId || ''), gmUid.value)
+}
+
+function gmCannotConfirm(pay: JsonRecord): boolean {
+  const actions = paymentActions(pay)
+  return isPayerConfirmedProposal(pay) && actions.reject && !actions.approve
+}
 
 const pendingPayments = computed<JsonRecord[]>(() => {
   const list = rawGame.value.economy_proposals || rawGame.value.pending_payments || rawGame.value.payments
@@ -75,6 +87,30 @@ const visibleTabs = computed(() => {
   ]
   return props.isGm ? all : all.filter(tab => !tab.gmOnly)
 })
+
+function runStoryRunId(): string {
+  return String(runStoryData.value?.run_id || rawGame.value.run_id || '')
+}
+
+function runStoryActionPayload(action: 'advance' | 'carry'): JsonRecord {
+  const base: JsonRecord = { run_id: runStoryRunId() }
+  if (action === 'carry') {
+    const deliveries = Array.isArray(runStoryData.value?.carry_deliveries) ? (runStoryData.value!.carry_deliveries as JsonRecord[]) : []
+    const pending = deliveries.find(d => d.status !== 'delivered')
+    base.delivery_id = String(pending?.id || `carry_${Date.now().toString(36)}`)
+  }
+  return base
+}
+
+function runStoryAdventureDraftPayload(): JsonRecord {
+  const storyObj = (runStoryData.value?.story && typeof runStoryData.value.story === 'object' ? runStoryData.value.story : {}) as JsonRecord
+  const slug = props.gameKey.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'story'
+  return {
+    run_id: runStoryRunId(),
+    revision: Number(storyObj.revision ?? 0),
+    directory_id: `${slug}-${Date.now().toString(36)}`,
+  }
+}
 
 function recoveryMeta() {
   const data = (recoveryData.value || {}) as JsonRecord
@@ -246,14 +282,31 @@ watch(activeTab, () => {
             <div>
               <strong class="text-[var(--text-primary)]">{{ pay.reason || pay.title || pay.id }}</strong>
               <span class="ml-2 font-mono text-[var(--accent-strong)]">{{ pay.amount }} {{ pay.currency || '' }}</span>
+              <p v-if="gmCannotConfirm(pay)" class="mt-1 text-[11px] text-[var(--text-muted)]">{{ t('economyPayerConfirmOnlyHint') }}</p>
             </div>
-            <div class="flex gap-1.5">
-              <DfButton size="xs" variant="primary" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: true }))">{{ t('paymentApprove') }}</DfButton>
-              <DfButton size="xs" variant="danger" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: false }))">{{ t('paymentReject') }}</DfButton>
+            <div class="flex items-center gap-1.5">
+              <DfButton v-if="paymentActions(pay).approve" size="xs" variant="primary" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: true }))">{{ t('paymentApprove') }}</DfButton>
+              <DfButton v-if="paymentActions(pay).reject" size="xs" variant="danger" :loading="busy" @click="runOp(() => playDeepApi.resolvePayment(gameKey, String(pay.id || pay.payment_id), { accepted: false }))">{{ t('paymentReject') }}</DfButton>
+              <span v-if="!paymentActions(pay).actionable" class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
             </div>
           </div>
         </div>
-        <p v-else-if="!isGm" class="py-8 text-center text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
+        <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]" data-testid="payment-history-section">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold text-[var(--text-primary)]">{{ t('paymentHistoryTitle') }}</div>
+              <p class="text-[11px] text-[var(--text-muted)] mt-0.5">
+                {{ isGm ? t('paymentHistorySubtitleGm') : t('paymentHistorySubtitleOwn') }}
+              </p>
+            </div>
+          </div>
+          <PlayPaymentHistory
+            :game="game"
+            :players="players"
+            :is-gm="isGm"
+            :active-user-id="activeUserId"
+          />
+        </div>
       </div>
 
       <AdventureWorkbenchTab
@@ -271,9 +324,9 @@ watch(activeTab, () => {
         :data="runStoryData"
         :is-gm="isGm"
         :busy="busy"
-        @generate="(kind) => runOp(() => playDeepApi.runStoryGenerate(gameKey, kind))"
-        @action="(action) => runOp(() => playDeepApi.runStoryAction(gameKey, action))"
-        @adventure-draft="runOp(() => playDeepApi.runStoryAdventureDraft(gameKey))"
+        @generate="(kind) => runOp(() => playDeepApi.runStoryGenerate(gameKey, kind, { run_id: runStoryRunId() }))"
+        @action="(action) => runOp(() => playDeepApi.runStoryAction(gameKey, action, runStoryActionPayload(action)))"
+        @adventure-draft="runOp(() => playDeepApi.runStoryAdventureDraft(gameKey, runStoryAdventureDraftPayload()))"
         @export="exportRunStory"
       />
 

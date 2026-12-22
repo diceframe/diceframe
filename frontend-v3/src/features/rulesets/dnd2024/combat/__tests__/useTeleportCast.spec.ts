@@ -368,4 +368,40 @@ describe('useTeleportCast', () => {
     teleport.reset()
     expect(teleport.valid).toBe(false)
   })
+
+  it('reuses the grid picker and distance state for summon placement', () => {
+    const summon = makeSpell({
+      spell_ref: 'spell:giant_insect',
+      mode: 'summon',
+      range: 60,
+      range_base: 60,
+      summon_kind: 'template',
+      summon_forms: [{ id: 'spider', name: 'Giant Spider' }],
+    })
+    const { teleport, gridRef, spell } = setup(summon)
+    expect(teleport.isTeleport).toBe(false)
+    expect(teleport.isSummon).toBe(true)
+    expect(teleport.pick({ x: 2, y: 2 })).toBe(true)
+    expect(teleport.usableCell).toEqual({ x: 2, y: 2 })
+    expect(teleport.valid).toBe(true)
+
+    gridRef.value = false
+    teleport.setDistance(30)
+    expect(teleport.valid).toBe(true)
+    const payload = buildCastPayload({
+      actorId: 'player:gm',
+      spell: spell.value,
+      slotLevel: 4,
+      targets: ['player:gm'],
+      origin: null,
+      degrees: null,
+      resistType: '',
+      teleportDistance: 0,
+      summonDistance: teleport.distance,
+      summonForm: 'spider',
+      spendLuck: false,
+      overchannel: false,
+    })
+    expect(payload).toMatchObject({ summon_form: 'spider', summon_distance: 30 })
+  })
 })

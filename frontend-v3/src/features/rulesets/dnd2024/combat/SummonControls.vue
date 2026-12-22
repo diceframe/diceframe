@@ -1,0 +1,80 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useAppLocale } from '@/lib/i18n'
+import type { TeleportCast } from './useTeleportCast'
+import type { RulesetCombatSpell } from './types'
+
+const props = defineProps<{
+  spell: RulesetCombatSpell | null | undefined
+  grid: boolean
+  placement: TeleportCast
+}>()
+
+const form = defineModel<string>('form', { default: '' })
+const { t } = useAppLocale()
+
+const forms = computed(() => props.spell?.summon_forms || [])
+const range = computed(() => Math.max(0, Number(props.spell?.range_base ?? props.spell?.range ?? 0) || 0))
+const distance = computed({
+  get: () => props.placement.distance,
+  set: (value: number | string) => props.placement.setDistance(value),
+})
+</script>
+
+<template>
+  <div
+    v-if="spell?.mode === 'summon'"
+    class="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-2.5 text-xs"
+    data-testid="combat-summon-controls"
+  >
+    <label v-if="forms.length" class="block space-y-1">
+      <span class="font-semibold text-[var(--text-secondary)]">{{ t('combatSummonForm') }}</span>
+      <select
+        v-model="form"
+        class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
+        data-testid="summon-form-select"
+      >
+        <option value="" disabled>{{ t('combatSummonFormPlaceholder') }}</option>
+        <option v-for="item in forms" :key="item.id" :value="item.id">{{ item.name }}</option>
+      </select>
+    </label>
+
+    <template v-if="grid">
+      <div class="flex flex-wrap items-center gap-2" data-testid="summon-cell-row">
+        <span class="font-semibold text-[var(--text-secondary)]">{{ t('combatSummonCell') }}</span>
+        <template v-if="placement.usableCell">
+          <code class="font-mono text-[var(--accent-strong)]" data-testid="summon-cell">
+            {{ placement.usableCell.x }}, {{ placement.usableCell.y }}
+          </code>
+          <button
+            type="button"
+            class="h-6 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            data-testid="summon-clear"
+            @click="placement.clearCell()"
+          >
+            {{ t('combatSpellPlaceClear') }}
+          </button>
+        </template>
+        <span v-else class="text-[var(--text-muted)]" data-testid="summon-cell-hint">
+          {{ t('combatSummonCellHint') }}
+        </span>
+      </div>
+    </template>
+
+    <template v-else>
+      <label class="flex flex-wrap items-center gap-2">
+        <span class="text-[var(--text-secondary)]">{{ t('combatSummonDistance') }}</span>
+        <input
+          v-model.number="distance"
+          type="number"
+          step="5"
+          class="w-20 h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)]"
+          data-testid="summon-distance-input"
+        >
+      </label>
+      <p class="text-[var(--text-muted)]" data-testid="summon-distance-hint">
+        {{ t('combatSummonDistanceHint', { range }) }}
+      </p>
+    </template>
+  </div>
+</template>

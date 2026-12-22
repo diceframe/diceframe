@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "chime_of_opening"
+  },
+  "fields": {
+    "name": "开锁铃",
+    "guided_choice": "玩家：手工结算敲击术",
+    "description": "开锁铃：可以动作敲响并指向 120 尺内一个可开启的物体，使其上的一处锁或门闩打开（若已无锁则物体本身打开），效果需手工结算。共有 10 点充能且不会恢复，用尽后铃身开裂失效；无需同调。"
+  }
+}

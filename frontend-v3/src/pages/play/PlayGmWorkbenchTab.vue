@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import {
-  AlertTriangle, BookMarked, BookOpen, Brain, Dices, FastForward, Image,
+  AlertTriangle, BookMarked, BookOpen, Bot, Brain, Dices, FastForward, Image,
   KeyRound, Layers, RotateCcw, ScrollText, Settings2, Share2, Sparkles,
   UserCircle2, Users, Wrench,
 } from 'lucide-vue-next'
-import type { GameDetail } from '@/api/types'
+import PlayGmCommandForm from './PlayGmCommandForm.vue'
+import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import PlayAiSeatsModal from './PlayAiSeatsModal.vue'
 
 defineProps<{
   game: GameDetail
+  gameKey: string
+  players: PlayerSeat[]
   busy?: boolean
 }>()
 
@@ -29,9 +34,12 @@ const emit = defineEmits<{
   'open-memory': []
   'open-lorebook': []
   'open-characters': []
+  refresh: []
+  'gm-command-ran': []
 }>()
 
 const { t } = useAppLocale()
+const aiSeatsOpen = ref(false)
 </script>
 
 <template>
@@ -71,6 +79,14 @@ const { t } = useAppLocale()
         <Layers class="h-3.5 w-3.5" />
         <span>{{ t('playDeepWorkbench') }}</span>
       </button>
+      <button
+        type="button"
+        class="w-full h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 text-xs font-semibold text-[var(--text-primary)] flex items-center justify-center gap-2 hover:border-[var(--accent-border)] cursor-pointer"
+        @click="aiSeatsOpen = true"
+      >
+        <Bot class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+        <span>{{ t('aiSeat_title') }}</span>
+      </button>
       <div class="grid grid-cols-3 gap-1.5">
         <button
           type="button"
@@ -100,6 +116,13 @@ const { t } = useAppLocale()
           <span class="text-[10.5px] truncate max-w-full">{{ t('rollbackRound') }}</span>
         </button>
       </div>
+    </section>
+
+    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-3 space-y-2">
+      <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        {{ t('gmGroupHostCommand') }}
+      </div>
+      <PlayGmCommandForm :game-key="gameKey" :disabled="busy" @ran="emit('gm-command-ran')" />
     </section>
 
     <!-- Group 2: Checks & Narrative Visuals -->
@@ -172,5 +195,13 @@ const { t } = useAppLocale()
         </button>
       </div>
     </section>
+
+    <PlayAiSeatsModal
+      :open="aiSeatsOpen"
+      :game-key="gameKey"
+      :players="players"
+      @close="aiSeatsOpen = false"
+      @changed="emit('refresh')"
+    />
   </div>
 </template>

@@ -69,5 +69,10 @@
   },
   "rule_schema_version": 2,
   "default_locale": "zh-CN",
-  "locale_schema_version": 1
+  "locale_schema_version": 1,
+  "experience": {
+    "tier": "story",
+    "playstyle": "story",
+    "dice_hint_key": "none"
+  }
 }

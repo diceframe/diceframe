@@ -6,6 +6,7 @@ import BoardCellLayer from './BoardCellLayer.vue'
 import GridBoardTokenLayer from './GridBoardTokenLayer.vue'
 import GridFogLayer from './GridFogLayer.vue'
 import GridTerrainLayer from './GridTerrainLayer.vue'
+import GridZoneLayer from './GridZoneLayer.vue'
 import GridTeleportLayer from './GridTeleportLayer.vue'
 import { buildMoveFootprints } from './fogOfWar'
 import { defaultBattlemapForRule } from './battlemapAssets'
@@ -15,6 +16,8 @@ import {
   columnLabel,
   gridCellKey,
   movePriceFt,
+  shortName,
+  tokenHue,
   tokenInitials,
   type BattleToken,
   type DiagonalRule,
@@ -24,11 +27,12 @@ import {
 import { localizeCombatTerm } from './combatSupport'
 import type { Floater } from './feedback'
 import { useTokenPortraitUrls } from './useTokenPortraitUrls'
-import type { RulesetGridBoard } from './types'
+import type { RulesetGridBoard, RulesetGridZone } from './types'
 
 const props = defineProps<{
   gameKey?: string; ruleId?: string; fullscreen?: boolean; isGm?: boolean
-  board: RulesetGridBoard & { visible_cells?: Array<string | [number, number]> }
+  board: RulesetGridBoard
+  zones?: RulesetGridZone[]
   tokens: BattleToken[]
   floaters?: Floater[]
   movementRemaining: number
@@ -146,21 +150,9 @@ const coordRows = computed(() => {
 })
 
 const walls = computed(() => props.board.walls || [])
-const fogEnabled = ref(Boolean((props.board.walls?.length || 0) > 0 || (props.board.visible_cells?.length || 0) > 0))
-watch(() => props.board.id, () => { fogEnabled.value = Boolean((props.board.walls?.length || 0) > 0 || (props.board.visible_cells?.length || 0) > 0) })
+const fogEnabled = ref(Array.isArray(props.board.visible_cells))
+watch(() => props.board.id, () => { fogEnabled.value = Array.isArray(props.board.visible_cells) })
 const previewIds = computed(() => new Set(props.previewAffected || []))
-
-function tokenHue(token: BattleToken): number {
-  let hash = 0
-  for (const char of token.name) hash = (hash * 31 + char.codePointAt(0)!) % 360
-  const hue = token.side === 'enemy' ? 352 + (hash % 20) - 10 : 196 + (hash % 64)
-  return ((hue % 360) + 360) % 360
-}
-
-function shortName(name: string): string {
-  const trimmed = name.trim()
-  return trimmed.length > 10 ? `${trimmed.slice(0, 9)}…` : trimmed
-}
 
 const { urlFor } = useTokenPortraitUrls(() => props.tokens)
 const floatersFor = (id: string): Floater[] => (props.floaters || []).filter(item => item.targetId === id)
@@ -387,6 +379,7 @@ const targetLine = computed(() => {
         <path class="grid-lines" :d="minorGridPath" vector-effect="non-scaling-stroke" />
         <path class="grid-lines-major" :d="majorGridPath" vector-effect="non-scaling-stroke" />
         <GridTerrainLayer :board="board" :cell-size="CELL" />
+        <GridZoneLayer :zones="zones" :cell-size="CELL" />
 
         <g class="grid-coords" pointer-events="none">
           <text v-for="col in coordCols" :key="`gc-${col.label}`" :x="col.x" y="9" text-anchor="middle">{{ col.label }}</text>
@@ -429,7 +422,7 @@ const targetLine = computed(() => {
           @select-token="emit('selectToken', $event)"
         />
 
-        <GridFogLayer :board="board" :tokens="tokens" :cell-size="CELL" :enabled="fogEnabled" :is-gm="isGm" />
+        <GridFogLayer :board="board" :cell-size="CELL" :enabled="fogEnabled" :is-gm="isGm" />
         <GridTeleportLayer
           v-if="teleportCells"
           :cell-size="CELL"

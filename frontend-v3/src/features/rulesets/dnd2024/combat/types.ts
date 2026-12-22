@@ -1,13 +1,41 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 
 export interface RulesetGridWall {
+  id?: string
   x0: number
   y0: number
   x1: number
   y1: number
   blocks_movement?: boolean
+  /** S0-GEO15: default true when absent (old payloads). */
+  blocks_sight?: boolean
+  /** S0-GEO15: default true when absent (old payloads). */
+  blocks_light?: boolean
   door?: boolean
   door_state?: string
+}
+
+/** One projected wall-shaped zone centre line with its three channel facts. */
+export interface RulesetGridZoneWall {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  blocks_movement: boolean
+  blocks_sight: boolean
+  blocks_light: boolean
+}
+
+/** One projected grid zone: what the board draws, never a judgement input. */
+export interface RulesetGridZone {
+  id: string
+  shape: string
+  level: string
+  difficult_terrain: boolean
+  magical: boolean
+  darkness: boolean
+  cells: string[]
+  wall?: RulesetGridZoneWall
 }
 
 export interface RulesetGridTerrain {
@@ -26,6 +54,8 @@ export interface RulesetGridBoard {
   cell_size?: number
   walls?: RulesetGridWall[]
   terrain?: RulesetGridTerrain
+  /** Server-projected party visibility (S0-GEO15); absent on old payloads. */
+  visible_cells?: Array<string | [number, number]>
 }
 
 export interface RulesetRangeScope {
@@ -129,6 +159,9 @@ export interface RulesetCombatSpell {
   failed_arrival?: { damage: string; damage_type: string }
   /** Server-projected ids that may ride along right now (same predicates as validation). */
   teleport_companions?: string[]
+  /** Summon declarations: template kind and selectable forms (when the template has forms). */
+  summon_kind?: string
+  summon_forms?: Array<{ id: string; name: string }>
 }
 
 export interface ItemSpellRow {
@@ -260,6 +293,7 @@ export interface RulesetCombatState {
   position_mode?: string
   board?: RulesetGridBoard | null
   reachable?: { cells: Record<string, number> } | null
+  zones?: RulesetGridZone[]
   initiative?: string[]
   actors?: RulesetCombatActor[]
   economy?: {

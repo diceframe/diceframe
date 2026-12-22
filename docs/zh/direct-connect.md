@@ -47,7 +47,7 @@ DiceFrame Hub 只参与短暂的连接握手，不代理游戏包体或保存跑
 ```powershell
 python web_server.py
 
-cd frontend-v2
+cd frontend-v3
 npm run dev
 ```
 
@@ -56,17 +56,16 @@ npm run dev
 代码边界如下：
 
 - 后端 Hub 路由只负责获取握手配置和创建临时房间。
-- 前端直连协议、会话与游戏桥集中在 `frontend-v2/src/peer/`。
-- `frontend-v2/src/api/client.ts` 只有一个可空的请求拦截点；没有活动直连客户端时立即回到普通网络请求。
+- 前端直连协议、会话与游戏桥集中在 `frontend-v3/src/peer/`（连接界面为 `PeerConnectPage.vue`）。
+- `frontend-v3/src/api/client.ts` 只有一个可空的请求拦截点；没有活动直连客户端时立即回到普通网络请求。
 - 房主桥接层调用已有本地游戏 API，不复制第二套骰子或规则引擎。
 
 ## 开发者回归测试
 
 ```powershell
-cd frontend-v2
-npm run test
-npm run typecheck
+cd frontend-v3
+npm run check
 npm run build
 ```
 
-其中直连协议、邀请码、游戏操作白名单、身份恢复和“无活动直连时回到普通 HTTP”都有独立测试。涉及连接界面或真实浏览器协作时，再运行 `npm run test:e2e`。
+其中直连协议、邀请码、游戏操作白名单、身份恢复和“无活动直连时回到普通 HTTP”都有独立测试。

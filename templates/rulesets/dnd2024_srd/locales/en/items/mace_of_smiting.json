@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "mace_of_smiting"
+  },
+  "fields": {
+    "name": "Mace of Smiting",
+    "guided_choice": "player: use +3 attack/damage against Constructs, the 20 extra 7/14 Bludgeoning damage, and the destroy check by hand",
+    "description": "Mace of Smiting: magic weapon with a +1 bonus to attack and damage rolls (+3 against Constructs); when you hit a Construct, it takes an extra 7 Bludgeoning damage (14 if you roll a 20 on the attack), and it is destroyed if it has 25 Hit Points or fewer afterward, handled by hand; no attunement required."
+  }
+}

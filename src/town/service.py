@@ -81,6 +81,31 @@ class TownService:
         self.asset_library = TownAssetLibrary(self.data_dir)
         self._locks: dict[str, asyncio.Lock] = {}
         self._ws_rooms: dict[str, dict[str, tuple[web.WebSocketResponse, dict[str, Any]]]] = {}
+        self._ws_tickets: dict[str, tuple[str, float]] = {}
+
+    def issue_ws_ticket(self, town_id: str, ttl_seconds: float = 60.0) -> str:
+        clean_id = validate_town_id(town_id)
+        now = time.monotonic()
+        expired = [k for k, (_, exp) in self._ws_tickets.items() if exp <= now]
+        for k in expired:
+            self._ws_tickets.pop(k, None)
+        if len(self._ws_tickets) >= 256:
+            oldest = sorted(self._ws_tickets.items(), key=lambda item: item[1][1])[:64]
+            for k, _ in oldest:
+                self._ws_tickets.pop(k, None)
+        ticket = secrets.token_urlsafe(24)
+        self._ws_tickets[ticket] = (clean_id, now + max(5.0, float(ttl_seconds)))
+        return ticket
+
+    def consume_ws_ticket(self, town_id: str, ticket: str) -> bool:
+        tok = str(ticket or "").strip()
+        if not tok:
+            return False
+        entry = self._ws_tickets.pop(tok, None)
+        if entry is None:
+            return False
+        expected_id, expires_at = entry
+        return expected_id == town_id and time.monotonic() <= expires_at
 
     def verify_share_code(self, town_id: str, share_code: str) -> bool:
         code = str(share_code or "").strip()

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { gridCellKey, type BattleToken } from './battleView'
-import { computeVisibleCells } from './fogOfWar'
+import { gridCellKey } from './battleView'
+import { visibleCells } from './fogOfWar'
 import type { RulesetGridBoard } from './types'
 
 const props = withDefaults(defineProps<{
-  board: RulesetGridBoard & { visible_cells?: Array<string | [number, number]> }
-  tokens: BattleToken[]
+  board: RulesetGridBoard
   cellSize: number
   enabled: boolean
   isGm?: boolean
@@ -18,7 +17,7 @@ const explored = ref<Set<string>>(new Set())
 
 const visibleSet = computed(() => {
   if (!props.enabled) return new Set<string>()
-  return computeVisibleCells(props.board, props.tokens)
+  return visibleCells(props.board)
 })
 
 watch(

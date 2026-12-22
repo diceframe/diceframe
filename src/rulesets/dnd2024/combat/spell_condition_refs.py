@@ -14,6 +14,7 @@ grows in place, and this rule has no reason to share its file.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 #: 法术效果点名的条件码，但只有引擎代码按字面读、目录里没有条目。它们是
@@ -71,4 +72,43 @@ def first_undeclared_spell_condition(
             if code in conditions or code in LEGACY_CODE_ONLY_CONDITIONS:
                 continue
             return f"{spell_id} -> {code}"
+    return ""
+
+
+def first_undeclared_template_condition(
+    templates: Mapping[str, Any], conditions: Mapping[str, Any],
+) -> str:
+    """The first ``template/entry -> code`` a summon template names, or ``""``.
+
+    An attack rider or a condition-only save action applies a condition by
+    code; if no entry in the merged registry answers to that code the summon
+    would emit a ``condition.applied`` for a state nothing defines.  Like
+    :func:`first_undeclared_spell_condition`, a catalog that ships no
+    condition table at all is tolerated as-is.
+    """
+
+    if not conditions:
+        return ""
+    for template_id in sorted(templates):
+        template = templates[template_id]
+        if not isinstance(template, Mapping):
+            continue
+        for attack in template.get("attacks") or []:
+            if not isinstance(attack, Mapping):
+                continue
+            for rider in attack.get("riders") or []:
+                if not isinstance(rider, Mapping):
+                    continue
+                code = str(rider.get("condition") or "")
+                if code and code not in conditions:
+                    return f"{template_id}/{attack.get('id')} -> {code}"
+        for action in template.get("actions") or []:
+            if not isinstance(action, Mapping):
+                continue
+            condition = action.get("condition")
+            if not isinstance(condition, Mapping):
+                continue
+            code = str(condition.get("condition") or "")
+            if code and code not in conditions:
+                return f"{template_id}/{action.get('id')} -> {code}"
     return ""

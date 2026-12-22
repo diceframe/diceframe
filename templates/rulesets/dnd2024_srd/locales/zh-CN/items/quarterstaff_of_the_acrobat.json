@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "quarterstaff_of_the_acrobat"
+  },
+  "fields": {
+    "name": "杂技师长棍",
+    "guided_choice": "玩家：手工记录发光、形态变化、体操优势、+5 AC 反应与投掷返回",
+    "description": "杂技师长棍：+2 魔法武器，具有轻型特性；可以附赠动作改变其形态；进行杂技检定时具有优势；被攻击命中时可以反应使 AC 获得 +5 加值；具有投掷特性且投出后立即回到手中；均需手工记录；需同调。"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "medallion_of_thoughts"
+  },
+  "fields": {
+    "name": "Medallion of Thoughts",
+    "guided_choice": "player: resolve Detect Thoughts (save DC 13) by hand",
+    "description": "Medallion of Thoughts: requires attunement; has 5 charges (regains 1d4 at dawn). While wearing it, you can take an action and spend 1 charge to cast Detect Thoughts (save DC 13), resolved by hand."
+  }
+}

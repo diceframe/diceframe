@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "boots_of_levitation"
+  },
+  "fields": {
+    "name": "Boots of Levitation",
+    "guided_choice": "player: cast Levitate on yourself by hand",
+    "description": "Boots of Levitation: while wearing them, you can cast Levitate on yourself at will, resolved by hand; requires attunement."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_clairvoyance",
+  "source_ref": "dmg-2024:treasure:potion-of-clairvoyance",
+  "srd_scope": "srd-5.2.1:p235:magic-item:145",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Clairvoyance by hand",
+  "item_type": "potion",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "clairvoyance",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "consumable": true,
+  "rarity": "rare",
+  "requires_attunement": false
+}

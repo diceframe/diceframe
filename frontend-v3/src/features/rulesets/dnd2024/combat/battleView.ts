@@ -1,5 +1,5 @@
 import type { CharacterPortrait } from '@/api/types'
-import type { RulesetCombatActor, RulesetGridBoard, RulesetGridWall } from './types'
+import type { RulesetCombatActor } from './types'
 
 export {
   areaOverlay,
@@ -188,131 +188,6 @@ export function gridCellKey(x: number, y: number): string {
   return `${x},${y}`
 }
 
-export function difficultCellKeys(board: RulesetGridBoard): Set<string> {
-  const marked = board.terrain?.difficult || []
-  return new Set(marked.map(([x, y]) => gridCellKey(x, y)))
-}
-
-export function deepWaterCellKeys(board: RulesetGridBoard): Set<string> {
-  const marked = board.terrain?.deep_water || []
-  return new Set(marked.map(([x, y]) => gridCellKey(x, y)))
-}
-
-interface GridPlacement {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
-function placementOf(token: BattleToken): GridPlacement {
-  return {
-    x: token.coord.x,
-    y: token.coord.y ?? 0,
-    w: token.footprint?.w ?? 1,
-    h: token.footprint?.h ?? 1,
-  }
-}
-
-function footprintCells(p: GridPlacement): Array<[number, number]> {
-  const cells: Array<[number, number]> = []
-  for (let dx = 0; dx < p.w; dx += 1) {
-    for (let dy = 0; dy < p.h; dy += 1) cells.push([p.x + dx, p.y + dy])
-  }
-  return cells
-}
-
-function anchorOf(p: GridPlacement): [number, number] {
-  return [p.x + p.w / 2, p.y + p.h / 2]
-}
-
-function orientation(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
-  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-}
-
-function onSegment(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): boolean {
-  return Math.min(ax, bx) <= cx && cx <= Math.max(ax, bx)
-    && Math.min(ay, by) <= cy && cy <= Math.max(ay, by)
-}
-
-function segmentsCross(
-  ax: number, ay: number, bx: number, by: number,
-  cx: number, cy: number, dx: number, dy: number,
-): boolean {
-  const o1 = orientation(ax, ay, bx, by, cx, cy)
-  const o2 = orientation(ax, ay, bx, by, dx, dy)
-  const o3 = orientation(cx, cy, dx, dy, ax, ay)
-  const o4 = orientation(cx, cy, dx, dy, bx, by)
-  if ((o1 > 0) !== (o2 > 0) && (o3 > 0) !== (o4 > 0)) return true
-  if (o1 === 0 && onSegment(ax, ay, bx, by, cx, cy)) return true
-  if (o2 === 0 && onSegment(ax, ay, bx, by, dx, dy)) return true
-  if (o3 === 0 && onSegment(cx, cy, dx, dy, ax, ay)) return true
-  if (o4 === 0 && onSegment(cx, cy, dx, dy, bx, by)) return true
-  return false
-}
-
-function blocksMovement(wall: RulesetGridWall): boolean {
-  if (wall.blocks_movement === false) return false
-  if (wall.door === false) return true
-  return wall.door_state !== 'open'
-}
-
-export function gridWallBlocks(
-  walls: RulesetGridBoard['walls'],
-  start: GridCell,
-  end: GridCell,
-  footprint?: { w: number; h: number },
-): boolean {
-  const w = footprint?.w ?? 1
-  const h = footprint?.h ?? 1
-  const [ax, ay] = anchorOf({ x: start.x, y: start.y, w, h })
-  const [bx, by] = anchorOf({ x: end.x, y: end.y, w, h })
-  return (walls || []).some(wall => (
-    blocksMovement(wall)
-    && segmentsCross(ax, ay, bx, by, wall.x0, wall.y0, wall.x1, wall.y1)
-  ))
-}
-
-export function gridReachableCells(
-  board: RulesetGridBoard,
-  tokens: BattleToken[],
-  actorId: string,
-  movementRemaining: number,
-  diagonal: DiagonalRule = {},
-): Set<string> {
-  const reachable = new Set<string>()
-  const mover = tokens.find(token => token.id === actorId)
-  if (!mover || mover.coord.y === undefined) return reachable
-  const start = placementOf(mover)
-  const cellSize = Math.max(1, Number(board.cell_size) || 5)
-  const budget = Math.max(0, movementRemaining)
-  if (budget < cellSize) return reachable
-  const occupied = new Set<string>()
-  for (const token of tokens) {
-    if (token.id === actorId || token.coord.y === undefined) continue
-    for (const [cx, cy] of footprintCells(placementOf(token))) occupied.add(gridCellKey(cx, cy))
-  }
-  const walls = board.walls || []
-  const bogged = difficultCellKeys(board)
-  const soaked = deepWaterCellKeys(board)
-  for (let x = 0; x + start.w <= board.width; x += 1) {
-    for (let y = 0; y + start.h <= board.height; y += 1) {
-      if (x === start.x && y === start.y) continue
-      const target: GridPlacement = { x, y, w: start.w, h: start.h }
-      const overBog = footprintCells(target).some(([cx, cy]) => bogged.has(gridCellKey(cx, cy)))
-      const overWater = footprintCells(target).some(([cx, cy]) => soaked.has(gridCellKey(cx, cy)))
-      const price = movePriceFt(start, { x, y }, cellSize, diagonal)
-        + (overBog ? cellSize : 0)
-        + (overWater ? cellSize : 0)
-      if (price > budget) continue
-      if (footprintCells(target).some(([cx, cy]) => occupied.has(gridCellKey(cx, cy)))) continue
-      if (gridWallBlocks(walls, start, target, { w: start.w, h: start.h })) continue
-      reachable.add(gridCellKey(x, y))
-    }
-  }
-  return reachable
-}
-
 /** Column label: 0 -> A, 25 -> Z, 26 -> AA. */
 export function columnLabel(index: number): string {
   let n = index
@@ -331,6 +206,20 @@ export function tokenInitials(name: string): string {
   const parts = trimmed.split(/\s+/).filter(Boolean)
   if (parts.length >= 2) return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase()
   return trimmed.slice(0, 2).toUpperCase()
+}
+
+/** Stable per-token hue: enemies warm, allies cool; display only. */
+export function tokenHue(token: BattleToken): number {
+  let hash = 0
+  for (const char of token.name) hash = (hash * 31 + char.codePointAt(0)!) % 360
+  const hue = token.side === 'enemy' ? 352 + (hash % 20) - 10 : 196 + (hash % 64)
+  return ((hue % 360) + 360) % 360
+}
+
+/** Short label under a token medallion (first 9 chars + ellipsis). */
+export function shortName(name: string): string {
+  const trimmed = name.trim()
+  return trimmed.length > 10 ? `${trimmed.slice(0, 9)}…` : trimmed
 }
 
 /** Threshold color for a token HP bar. */

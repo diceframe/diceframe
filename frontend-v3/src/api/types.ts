@@ -176,7 +176,7 @@ export interface CharacterSheet {
   san?: number
   max_san?: number
   gold?: number
-  currency?: { amount?: number }
+  currency?: { amount?: number; label?: string; name?: string; unit?: string; base_unit?: string }
   resources?: Record<string, { current?: number; max?: number; min?: number }>
   attributes?: Record<string, number>
   skills?: Array<string | CharacterSkill>
@@ -381,7 +381,7 @@ export interface GameDetail {
   plot_tracker?: PlotTracker
   table_chronicle?: TableChronicleProjection
   table_surface?: TableSurfaceProjection
-  bonds?: Array<{ name: string; tier: string; score?: number | null; note?: string }>
+  bonds?: Array<{ name?: string; subject?: string; tier: string; score?: number | null; note?: string }>
   pending_luck_decisions?: CheckResult[]
   pending_push_decisions?: CheckResult[]
   round_check_results?: CheckResult[]
@@ -424,10 +424,11 @@ export interface RuleSummary {
   currency_name?: string
   custom?: boolean
   attributes?: Array<Record<string, unknown>> | Record<string, unknown>
-  ruleset_runtime?: {
-    id?: string
-    version?: string
-    capabilities?: Record<string, boolean>
+  ruleset_runtime?: { id?: string; version?: string; capabilities?: Record<string, unknown> } | null
+  experience?: {
+    tier?: 'story' | 'classic' | 'tactical'; playstyle?: 'story' | 'combat' | 'investigation'
+    dice_hint_key?: 'none' | 'd20' | 'd100' | 'generic'; caution_key?: 'investigation'
+    dice_hint?: string | Record<string, string>; caution?: string | Record<string, string>
   } | null
   [key: string]: unknown
 }

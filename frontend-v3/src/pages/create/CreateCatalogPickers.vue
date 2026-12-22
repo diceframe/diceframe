@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BookOpen, Check, Compass, Search } from 'lucide-vue-next'
+import { AlertTriangle, BookOpen, Check, Compass, Dices, Search } from 'lucide-vue-next'
 import DfSectionLink from '@/components/ui/DfSectionLink.vue'
 import CreateLorebookPicker, { type LorebookPolicy } from './CreateLorebookPicker.vue'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
+import { classifyRuleExperience, type RulePlaystyle } from '@/features/create/onboardingCatalog'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
@@ -36,6 +37,7 @@ const { locale, t } = useAppLocale()
 const { resolveCoverUrl } = useThemeState()
 
 const query = ref('')
+const styleFilter = ref<'all' | RulePlaystyle>('all')
 
 const filteredWorlds = computed(() => {
   const list = props.worlds || []
@@ -44,16 +46,35 @@ const filteredWorlds = computed(() => {
   return list.filter(w => `${w.name || ''} ${w.world_name || ''} ${w.description || ''}`.toLowerCase().includes(q))
 })
 
+const ruleMetaMap = computed(() => {
+  const map = new Map<string, ReturnType<typeof classifyRuleExperience>>()
+  for (const r of props.rules || []) map.set(r.rule_id, classifyRuleExperience(r, locale.value))
+  return map
+})
+
+const selectedRuleMeta = computed(() =>
+  props.selectedRuleId ? ruleMetaMap.value.get(props.selectedRuleId) || null : null,
+)
+
 const filteredRules = computed(() => {
   const list = props.rules || []
   const q = query.value.trim().toLowerCase()
-  if (!q) return list
-  return list.filter(r => {
+  return list.filter((r) => {
+    if (styleFilter.value !== 'all' && ruleMetaMap.value.get(r.rule_id)?.playstyle !== styleFilter.value) {
+      return false
+    }
+    if (!q) return true
     const title = resolveRuleTitle(r as unknown as Record<string, unknown>, locale.value, r.rule_id)
     const desc = resolveRuleDescription(r as unknown as Record<string, unknown>, locale.value)
     return `${title} ${desc} ${r.rule_id}`.toLowerCase().includes(q)
   })
 })
+
+function tierBadgeClass(tier: string): string {
+  if (tier === 'tactical') return 'bg-rose-500/25 border-rose-300/40 text-rose-200'
+  if (tier === 'classic') return 'bg-amber-500/25 border-amber-300/40 text-amber-200'
+  return 'bg-emerald-500/25 border-emerald-300/40 text-emerald-200'
+}
 
 const totalCount = computed(() => {
   if (props.section === 'worlds') return (props.worlds || []).length
@@ -72,6 +93,7 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
       <span>{{ t('worldsTitle') }}</span>
       <span v-if="totalCount" class="text-[11px] font-mono text-[var(--text-muted)]">({{ totalCount }})</span>
     </DfSectionLink>
+    <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('createWorldsPlainHint') }}</p>
 
     <div v-if="showSearch" class="relative max-w-xs">
       <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -107,6 +129,27 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
       <span>{{ t('ruleset') }}</span>
       <span v-if="totalCount" class="text-[11px] font-mono text-[var(--text-muted)]">({{ totalCount }})</span>
     </DfSectionLink>
+    <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('createRulesPlainHint') }}</p>
+
+    <div class="flex flex-wrap items-center gap-1.5">
+      <button
+        v-for="tab in ([
+          { id: 'all' as const, label: t('ruleFilterAll') },
+          { id: 'story' as const, label: t('ruleStyleStory') },
+          { id: 'combat' as const, label: t('ruleStyleCombat') },
+          { id: 'investigation' as const, label: t('ruleStyleInvestigation') },
+        ])"
+        :key="tab.id"
+        type="button"
+        class="h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer"
+        :class="styleFilter === tab.id
+          ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold'
+          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'"
+        @click="styleFilter = tab.id"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
 
     <div v-if="showSearch" class="relative max-w-xs">
       <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -135,10 +178,38 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
             <Check class="h-3 w-3" />
           </span>
         </div>
+        <div v-if="ruleMetaMap.get(rule.rule_id)" class="relative z-10 flex flex-wrap items-center gap-1 mt-1">
+          <span
+            class="px-1.5 py-0.5 rounded-full border text-[9.5px] font-semibold"
+            :class="tierBadgeClass(ruleMetaMap.get(rule.rule_id)!.tier)"
+          >
+            {{ t(ruleMetaMap.get(rule.rule_id)!.tierLabelKey) }}
+          </span>
+          <span class="px-1.5 py-0.5 rounded-full bg-black/50 border border-white/15 text-[9.5px] text-slate-200">
+            {{ t(ruleMetaMap.get(rule.rule_id)!.playstyleLabelKey) }}
+          </span>
+        </div>
         <p class="relative z-10 text-[11px] text-slate-300/85 line-clamp-2 mt-1.5">{{ resolveRuleDescription(rule as unknown as Record<string, unknown>, locale) || rule.rule_id }}</p>
       </button>
     </div>
-    <p v-else-if="query" class="text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
+    <p v-else-if="query || styleFilter !== 'all'" class="text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
+
+    <div
+      v-if="selectedRuleMeta"
+      class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 space-y-1 text-[11.5px]"
+    >
+      <div class="flex flex-wrap items-center gap-2 text-[var(--text-primary)] font-medium">
+        <Dices class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
+        <span>{{ t(selectedRuleMeta.playstyleLabelKey) }} · {{ selectedRuleMeta.diceHintText || t(selectedRuleMeta.diceHintKey) }}</span>
+      </div>
+      <p
+        v-if="selectedRuleMeta.cautionText || selectedRuleMeta.cautionKey"
+        class="inline-flex items-start gap-1.5 text-[11px] text-[var(--warning)]"
+      >
+        <AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5" />
+        <span>{{ selectedRuleMeta.cautionText || t(selectedRuleMeta.cautionKey!) }}</span>
+      </p>
+    </div>
   </div>
 
   <!-- LOREBOOKS POLICY & GROUPED PICKER -->

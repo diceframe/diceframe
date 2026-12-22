@@ -40,7 +40,7 @@ from .primitives import (
     enemy_actor as _enemy_actor,
     world_minutes,
 )
-from .stable_wake import stable_wake
+from .revive import revive_spell_events, stabilize_spell_events
 from .check_modes import (
     HUNTERS_MARK_REF,
     condition_check_bonus_rolls,
@@ -56,6 +56,7 @@ from . import invocation_effects
 from . import spell_overchannel
 from .teleport import cast_teleport_events
 from .polymorph import form_cast_events
+from .summoning import cast_summon_events
 from .area_settlement import cast_area_events, move_entry_events, zone_created_event
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
@@ -1221,6 +1222,15 @@ class CombatSpellResolutionMixin:
                                 instance, combat, actor_id, target, total_dealt,
                             ))
                 events.extend(form_cast_events(self, instance, combat, actor_id, target_id, intent, effect, spell, slot_level, metamagic_plan) if shape.form_target and not succeeded else [])
+            elif shape.summon_target:
+                events.extend(cast_summon_events(
+                    self, instance, combat, actor=actor, actor_id=actor_id,
+                    effect=effect, payload=intent, spell_ref=spell_ref,
+                    slot_level=slot_level, rng=rng,
+                    range_ft=int(effect.get("range") or 0),
+                    origin_space_id=origin.space_id,
+                ))
+                succeeded = True
             elif mode == "automatic_damage":
                 damage_node = damage_node_for(
                     damage_item(effect_items, spell_ref),
@@ -1382,33 +1392,11 @@ class CombatSpellResolutionMixin:
                         })
                         dispelled_owners.add(owner)
             elif mode == "stabilize":
-                # Spare the Dying 的落点是"稳定"，与稳定动作同一支形状。
-                # 1d4 小时是「这次稳定」的结果：骰在变成 stable 这一刻掷，
-                # 玩家当场看到，重放也不重掷；渲染层是纯函数、拿不到 rng，
-                # 所以在渲染之后贴——与稳定动作（`_stabilize_events`）同款，
-                # 不挤进 `ORDER_PLAIN` 那道键序检查。
-                wake = stable_wake(world_minutes(instance), rng)
-                for rendered in render_effect(
-                    {"condition": {"code": "stable"},
-                     "lifetime": {"duration": "until_healed"}},
-                    target_id=target_id, source_actor_id=actor_id,
-                    source=EffectSource(order=ORDER_PLAIN),
-                ):
-                    if (
-                        rendered.get("type") == "condition.applied"
-                        and rendered.get("condition") == "stable"
-                    ):
-                        rendered.update(wake)
-                    events.append(rendered)
+                # Spare the Dying 的落点与稳定动作同一支形状（见 `revive.py`）。
+                events.extend(stabilize_spell_events(instance, target_id, actor_id, rng))
                 succeeded = True
             elif mode == "revive":
-                # 复活不是治疗：不经过 healing 管线、不发 resource.changed。
-                # 状态语义（hp=1、清 dead/unconscious/stable/death_saves）由
-                # reducer 的 character.revived 处理器承载，这里只发事件。
-                events.append({
-                    "type": "dnd2024.character.revived",
-                    "actor_id": target_id, "hp": 1,
-                })
+                events.extend(revive_spell_events(target_id))
                 succeeded = True
             elif mode in {"buff", "debuff"}:
                 # 标记类法术也走这条分支：它们不造成伤害、不施加条件，只把

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_gaseous_form"
+  },
+  "fields": {
+    "name": "气化形体药水",
+    "guided_choice": "玩家：手工结算持续 1 小时的气化形体",
+    "description": "气化形体药水：饮用后获得气化形体效果，持续 1 小时（无需专注），也可随时以附赠动作结束，效果需手工结算；一次性消耗；无需同调。"
+  }
+}

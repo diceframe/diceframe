@@ -23,6 +23,11 @@ export interface CastPayloadSpell {
   /** Teleport declarations (S0-MV S3); absent on spells without companions. */
   companions?: { max: number; within_ft: number; arrival_ft: number }
   teleport_companions?: string[]
+  range?: number
+  range_base?: number
+  /** Summon declarations: selectable template forms when the template declares any. */
+  summon_kind?: string
+  summon_forms?: Array<{ id: string; name: string }>
 }
 
 export interface CastPayloadInput {
@@ -38,6 +43,12 @@ export interface CastPayloadInput {
   grid?: boolean
   teleportCell?: GridCell | null
   teleportPassengers?: TeleportPassengerInput[]
+  /** Summon form id (required when the spell projects selectable forms). */
+  summonForm?: string
+  /** Theater summon destination distance from the caster. */
+  summonDistance?: number | string
+  /** Grid summon destination cell. */
+  summonCell?: GridCell | null
   spendLuck: boolean
   overchannel: boolean
   originActorId?: string
@@ -117,6 +128,25 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
   if (input.originActorId) payload.origin_actor_id = input.originActorId
   if (spell.resist_choice?.length) payload.resist_type = input.resistType
   if (spell.mode === 'teleport' && !addTeleportFields(payload, input)) return null
+  if (spell.mode === 'summon') {
+    const forms = Array.isArray(spell.summon_forms) ? spell.summon_forms : []
+    if (forms.length) {
+      const form = String(input.summonForm || '').trim()
+      if (!forms.some(item => item.id === form)) return null
+      payload.summon_form = form
+    }
+    if (input.grid) {
+      if (!input.summonCell) return null
+      payload.target_cell = { x: input.summonCell.x, y: input.summonCell.y }
+    } else {
+      const raw = input.summonDistance
+      const distance = typeof raw === 'number' ? raw : Number(String(raw ?? '').trim())
+      if (!Number.isInteger(distance) || distance === 0) return null
+      const range = Math.max(0, Number(spell.range_base ?? spell.range ?? 0) || 0)
+      if (range > 0 && Math.abs(distance) > range) return null
+      payload.summon_distance = distance
+    }
+  }
   if (input.spendLuck) payload.spend_luck = true
   if (input.overchannel) payload.overchannel = true
   return payload

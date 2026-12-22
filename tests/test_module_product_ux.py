@@ -108,7 +108,7 @@ async def _persist_bound_save(env, *, target_id: str = "room-a") -> str:
 async def test_online_modules_list_only_supported_content_profiles(env) -> None:
     await env.api.import_module(_zip_payload(_module_files(catalog=True)))
     env.host.marketplace = _FakeMarketIndex([
-        _market_item(MODULE_ID, version="1.0.0", latest={"version": "1.2.0"}),
+        _market_item(MODULE_ID, version="1.0.0", latest={"version": "1.2.0", "published_at": "2026-12-01T00:00:00Z"}),
         _market_item("other-module", latest={"version": "0.9.0"}),
         _market_item("rules-content", content_profile="content-pack"),
         _market_item("unknown-profile", content_profile="theme-module"),
@@ -124,6 +124,7 @@ async def test_online_modules_list_only_supported_content_profiles(env) -> None:
     assert installed["installed_version"] == "1.0.0"
     # 已装 1.0.0、市场最新 1.2.0 → 有可用更新（展示级比较，不猜）。
     assert installed["update_available"] is True
+    assert installed["published_at"] == "2026-12-01T00:00:00Z"
     fresh = result["modules"][1]
     assert fresh["installed"] is False
     assert fresh["update_available"] is False

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   FileUp, Layers, Maximize2, Mic, Minimize2,
@@ -37,6 +37,7 @@ import {
   toRouterLocation,
   type SafeAgentNavigation,
 } from './agentNavigation'
+import { ProgressiveTextQueue } from './progressiveTextQueue'
 import { useAssistantVoice } from './useAssistantVoice'
 import { buildAgentContext, resetAssistantGeometry, useAssistantGeometry, type ResizeEdge } from './useAssistantShell'
 import { errorMessage } from '@/api/client'
@@ -97,6 +98,7 @@ const actionBusy = ref(false)
 const speakingId = ref('')
 let activeAudio: HTMLAudioElement | null = null
 let activeAudioUrl = ''
+let activeQueue: ProgressiveTextQueue | null = null
 
 const activeThread = computed(() => threads.value.find(th => th.id === activeThreadId.value) || threads.value[0])
 const messages = computed(() => activeThread.value?.messages || [])
@@ -274,7 +276,7 @@ async function sendPrompt(overrideText?: string) {
   th.messages.push({ id: `u_${Date.now()}`, role: 'user', content: txt })
   if (!overrideText) draft.value = ''
 
-  const replyMsg: UiMessage = { id: `a_${Date.now() + 1}`, role: 'assistant', content: '', tools: [], sources: [] }
+  const replyMsg = reactive<UiMessage>({ id: `a_${Date.now() + 1}`, role: 'assistant', content: '', tools: [], sources: [] })
   th.messages.push(replyMsg)
   th.updatedAt = Date.now()
   persistThreads()
@@ -285,6 +287,13 @@ async function sendPrompt(overrideText?: string) {
   statusText.value = ''
   const ac = new AbortController()
   abortController.value = ac
+  let resolveDisplay!: () => void
+  const displayComplete = new Promise<void>(resolve => { resolveDisplay = resolve })
+  const queue = new ProgressiveTextQueue({
+    onText: (chunk) => { replyMsg.content += chunk; void scrollBottom() },
+    onIdle: () => resolveDisplay(),
+  })
+  activeQueue = queue
 
   try {
     const history = th.messages
@@ -295,15 +304,18 @@ async function sendPrompt(overrideText?: string) {
       history,
       locale.value,
       {
-        onDelta: (delta) => { replyMsg.content += delta; void scrollBottom() },
+        onDelta: (delta) => { queue.push(delta) },
         onSources: (sources) => { replyMsg.sources = sources },
-        onReset: () => { replyMsg.content = '' },
+        onReset: () => { queue.resetPending(); replyMsg.content = '' },
         onAgentEvent: (ev, payload) => { applyAgentEvent(th, replyMsg, ev, payload); void scrollBottom() },
       },
       { signal: ac.signal, sessionId: th.sessionId, context: agentContext.value },
     )
+    queue.closeInput()
+    await displayComplete
     if (!replyMsg.content.trim() && !replyMsg.tools?.length) replyMsg.content = t('done')
   } catch (err) {
+    queue.flush()
     if ((err as Error).name === 'AbortError') {
       replyMsg.stopped = true
     } else {
@@ -313,6 +325,8 @@ async function sendPrompt(overrideText?: string) {
       toast.error(msg)
     }
   } finally {
+    if (activeQueue === queue) activeQueue = null
+    queue.cancel()
     sending.value = false
     statusText.value = ''
     abortController.value = null
@@ -342,6 +356,7 @@ async function continueBudgetedTask() {
 }
 
 async function stopGeneration() {
+  activeQueue?.flush()
   abortController.value?.abort()
   const sid = activeThread.value?.sessionId
   if (sid) await cancelAssistantAgent(sid).catch(() => null)
@@ -452,7 +467,11 @@ async function handleServerAttach(e: Event) {
   if (!file) return
   try {
     const res = await uploadAssistantAttachment(file, activeThread.value?.sessionId)
-    const refId = String(res.attachment_id || res.id || file.name)
+    if (typeof res.session_id === 'string' && res.session_id && activeThread.value) {
+      activeThread.value.sessionId = res.session_id
+    }
+    const att = res.attachment && typeof res.attachment === 'object' ? (res.attachment as Record<string, unknown>) : null
+    const refId = String(att?.id || res.attachment_id || res.id || file.name)
     draft.value = `${draft.value ? `${draft.value}\n` : ''}[attachment: ${file.name} (${refId})]`
     toast.success(file.name)
   } catch (err) {
@@ -518,6 +537,7 @@ watch(open, (v) => {
 
 onMounted(() => { initThreads() })
 onBeforeUnmount(() => {
+  activeQueue?.cancel()
   abortController.value?.abort()
   stopAgentAudio()
 })

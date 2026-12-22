@@ -5,7 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { generationApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
-import { fileToBase64 } from '@/api/sceneImages'
+import { fileToBase64, resolveAuthBlobUrl } from '@/api/sceneImages'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -30,11 +30,22 @@ const { t } = useAppLocale()
 const toast = useToastStore()
 
 const items = ref<AssetRecord[]>([])
+const previewUrls = ref<Record<string, string>>({})
 const genKind = ref<'cover' | 'portrait' | 'battlemap'>('cover')
 const genTitle = ref('')
 const genPrompt = ref('')
 const generating = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
+
+function resolveAssetPreviews(list: AssetRecord[]) {
+  for (const a of list) {
+    if (!a.url.startsWith('/api/') || previewUrls.value[a.id]) continue
+    const apiPath = a.url.replace(/^\/api/, '')
+    void resolveAuthBlobUrl(apiPath).then((blobUrl) => {
+      previewUrls.value = { ...previewUrls.value, [a.id]: blobUrl }
+    }).catch(() => {})
+  }
+}
 
 function syncFromContent(raw: string) {
   try {
@@ -47,6 +58,7 @@ function syncFromContent(raw: string) {
         url: String(row.url || ''),
         prompt: typeof row.prompt === 'string' ? row.prompt : undefined,
       }))
+      resolveAssetPreviews(items.value)
       return
     }
   } catch { /* ignore */ }
@@ -57,18 +69,25 @@ watch(() => props.content, syncFromContent, { immediate: true })
 
 function persist(nextItems: AssetRecord[]) {
   items.value = nextItems
+  resolveAssetPreviews(nextItems)
   emit('save', `${JSON.stringify({ schema_version: 1, items: nextItems }, null, 2)}\n`)
 }
 
-const sizeForKind = computed(() => (genKind.value === 'portrait' ? 'square' : 'landscape'))
+const imageRequestOptions = computed(() =>
+  genKind.value === 'portrait'
+    ? { purpose: 'avatar', aspect_ratio: '1:1' }
+    : genKind.value === 'battlemap'
+      ? { purpose: 'map', aspect_ratio: '16:9' }
+      : { purpose: 'scene', aspect_ratio: '16:9' },
+)
 
 async function generateArt() {
   const prompt = genPrompt.value.trim()
   if (!prompt || generating.value) return
   generating.value = true
   try {
-    const res = await generationApi.generateImage(prompt, sizeForKind.value)
-    const url = String(res.url || res.image_url || '')
+    const res = await generationApi.generateImage(prompt, imageRequestOptions.value)
+    const url = String(res.url || res.image_url || (res.asset_id ? `/api/generated-images/${encodeURIComponent(res.asset_id)}` : ''))
     if (!url) throw new Error(t('requestFailed'))
     persist([
       ...items.value,
@@ -170,7 +189,7 @@ function removeAsset(id: string) {
         class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 overflow-hidden flex flex-col"
       >
         <div class="aspect-video bg-[var(--bg-canvas)] overflow-hidden relative">
-          <img :src="asset.url" :alt="asset.title" class="w-full h-full object-cover" />
+          <img :src="previewUrls[asset.id] || asset.url" :alt="asset.title" class="w-full h-full object-cover" />
           <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-[var(--bg-canvas)]/80 text-[10px] font-semibold text-[var(--text-primary)]">
             {{ t(`creatorAssetKind_${asset.kind}`) }}
           </span>

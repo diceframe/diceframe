@@ -4,7 +4,6 @@ import type { RulesetCombatAction, RulesetCombatState, RulesetRangeScope } from 
 import {
   areaOverlay,
   gridCellKey,
-  gridReachableCells,
   movePriceFt,
   tokenAnchor,
   turnedApex,
@@ -48,7 +47,6 @@ export function useGridCombat(options: GridCombatOptions) {
   const {
     combat,
     moveAction,
-    tokens,
     currentToken,
     isOwnTurn,
     placeable: placeableSpell,
@@ -72,17 +70,9 @@ export function useGridCombat(options: GridCombatOptions) {
 
   const reachable = computed<Set<string>>(() => {
     if (!canMove.value || !board.value) return new Set<string>()
-    const fromServer = combat.value?.reachable
-    if (fromServer && fromServer.cells) {
-      return new Set(Object.keys(fromServer.cells))
-    }
-    return gridReachableCells(
-      board.value,
-      tokens.value,
-      String(combat.value?.current_actor_id || ''),
-      Number(moveAction.value?.movement_remaining || 0),
-      diagonalRule.value,
-    )
+    // Server-authoritative click gate (S0-GEO13): never approximate locally.
+    const cells = combat.value?.reachable?.cells
+    return cells ? new Set(Object.keys(cells)) : new Set<string>()
   })
 
   const moveCost = computed(() => {
@@ -143,17 +133,19 @@ export function useGridCombat(options: GridCombatOptions) {
   const canPlace = computed(() => Boolean(placeable.value))
 
   const rangeCells = computed<Set<string> | null>(() => {
-    if (options.teleport?.isTeleport) return options.teleport.rangeCells
+    if (options.teleport?.isTeleport || options.teleport?.isSummon) return options.teleport.rangeCells
     const scope = placeable.value?.range_scope
     if (!scope || scope.kind !== 'cells' || !Array.isArray(scope.cells)) return null
     if (!scope.cells.every(cell => typeof cell === 'string')) return null
     return new Set(scope.cells.map(String))
   })
-  const teleportCells = computed(() => (
-    options.teleport?.isTeleport
-      ? { caster: options.teleport.usableCell, companions: options.teleport.usablePassengers }
-      : null
-  ))
+  const teleportCells = computed(() => {
+    const placement = options.teleport
+    if (!placement?.isTeleport && !placement?.isSummon) return null
+    return placement.isTeleport
+      ? { caster: placement.usableCell, companions: placement.usablePassengers }
+      : { caster: placement.usableCell, companions: [] }
+  })
   const rangeGates = computed(() => (
     canPlace.value && placeable.value?.area_aim !== 'angle' && rangeCells.value !== null
   ))

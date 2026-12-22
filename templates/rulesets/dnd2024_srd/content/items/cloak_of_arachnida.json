@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "cloak_of_arachnida",
+  "source_ref": "dmg-2024:treasure:cloak-of-arachnida",
+  "srd_scope": "srd-5.2.1:p215:magic-item:40",
+  "automation_level": "guided",
+  "guided_choice": "player: track Climb Speed, spider climb, web immunity, and spellcasting by hand",
+  "item_type": "wondrous",
+  "worn": [
+    {
+      "mode": "resistance",
+      "damage_type": "poison"
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

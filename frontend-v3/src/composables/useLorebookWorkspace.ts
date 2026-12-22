@@ -2,7 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { gamesApi } from '@/api/modules/games'
 import { lorebookApi } from '@/api/modules/lorebook'
-import { errorMessage } from '@/api/client'
+import { errorMessage, peekApiCache } from '@/api/client'
 import type { LoreEntry, LorebookCard, PlayerSeat, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { normalizeLoreType } from '@/lib/ruleDisplay'
@@ -18,13 +18,26 @@ function splitCsv(val: unknown): string[] {
   return String(val || '').split(/[,，]/).map(s => s.trim()).filter(Boolean)
 }
 
+function resolveEntryVisibility(rec: Record<string, unknown>): 'public' | 'gm' | 'characters' {
+  if (Array.isArray(rec.visible_to)) {
+    const list = rec.visible_to.map(String).filter(Boolean)
+    if (list.includes('*')) return 'public'
+    if (list.length === 0) return 'gm'
+    return 'characters'
+  }
+  const vis = String(rec.visibility || 'public')
+  if (vis === 'gm' || vis === 'characters') return vis
+  return 'public'
+}
+
 export function useLorebookWorkspace() {
   const route = useRoute()
   const { locale, t } = useAppLocale()
   const gamesStore = useGamesStore()
   const toast = useToastStore()
 
-  const worlds = ref<WorldSummary[]>([])
+  const cachedWorlds = peekApiCache<{ templates?: WorldSummary[]; worlds?: WorldSummary[] }>('/worlds')
+  const worlds = ref<WorldSummary[]>(cachedWorlds?.templates || cachedWorlds?.worlds || [])
   const books = ref<LorebookCard[]>([])
   const entries = ref<LoreEntry[]>([])
   const characters = ref<PlayerSeat[]>([])
@@ -40,7 +53,9 @@ export function useLorebookWorkspace() {
   const triggerFilter = ref<'all' | 'keyword' | 'always' | 'hybrid' | 'semantic'>('all')
   const selectedEntryIds = ref<string[]>([])
 
-  const loading = ref(false)
+  const loading = ref(true)
+  const loaded = ref(false)
+  const loadError = ref('')
   const saving = ref(false)
   const editing = ref<Record<string, unknown> | null>(null)
   const initialDraftSnapshot = ref('')
@@ -87,7 +102,7 @@ export function useLorebookWorkspace() {
       if (typeFilter.value !== 'all' && normalizeLoreType(e.type) !== typeFilter.value) return false
       if (statusFilter.value === 'enabled' && e.enabled === false) return false
       if (statusFilter.value === 'disabled' && e.enabled !== false) return false
-      const vis = String(rec.visibility || 'public')
+      const vis = resolveEntryVisibility(rec)
       if (visibilityFilter.value !== 'all' && vis !== visibilityFilter.value) return false
       const trig = String(rec.trigger_mode || (rec.constant ? 'always' : 'keyword'))
       if (triggerFilter.value !== 'all' && trig !== triggerFilter.value) return false
@@ -103,6 +118,8 @@ export function useLorebookWorkspace() {
   )
 
   let loadSeq = 0
+  let booksSeq = 0
+  let entriesSeq = 0
 
   async function confirmDiscardUnsaved(): Promise<boolean> {
     if (!entryDirty.value) return true
@@ -127,26 +144,30 @@ export function useLorebookWorkspace() {
   }
 
   async function loadEntries() {
+    const seq = ++entriesSeq
+    const bookId = selectedBookId.value
     selectedEntryIds.value = []
-    if (!selectedBookId.value) {
+    if (!bookId) {
       entries.value = []
       return
     }
     try {
-      const res = await lorebookApi.entries(selectedBookId.value)
+      const res = await lorebookApi.entries(bookId)
+      if (seq !== entriesSeq || bookId !== selectedBookId.value) return
       entries.value = res.entries || []
       if (!entries.value.some(e => e.id === selectedEntryId.value)) {
         selectedEntryId.value = entries.value[0]?.id || ''
       }
     } catch (err) {
-      toast.error(errorMessage(err))
+      if (seq === entriesSeq) toast.error(errorMessage(err))
     }
   }
 
   async function loadBooksForWorld() {
-    const seq = ++loadSeq
-    const bRes = await lorebookApi.books(selectedWorldId.value || undefined)
-    if (seq !== loadSeq) return
+    const seq = ++booksSeq
+    const worldId = selectedWorldId.value
+    const bRes = await lorebookApi.books(worldId || undefined)
+    if (seq !== booksSeq || worldId !== selectedWorldId.value) return
     books.value = bRes.books || bRes.lorebooks || []
     selectedBookId.value = books.value.some(b => b.id === selectedBookId.value)
       ? selectedBookId.value
@@ -157,6 +178,7 @@ export function useLorebookWorkspace() {
   async function loadWorldsAndBooks() {
     const seq = ++loadSeq
     loading.value = true
+    loadError.value = ''
     try {
       if (!gamesStore.games.length) {
         await gamesStore.load().catch(() => undefined)
@@ -172,8 +194,11 @@ export function useLorebookWorkspace() {
           ? String(preferred.id || preferred.world_id)
           : String(pool[0]?.id || pool[0]?.world_id || '')
       }
+      if (seq !== loadSeq) return
       await loadBooksForWorld()
+      if (seq === loadSeq) loaded.value = true
     } catch (err) {
+      if (seq === loadSeq) loadError.value = errorMessage(err)
       toast.error(errorMessage(err))
     } finally {
       if (seq === loadSeq) loading.value = false
@@ -208,6 +233,11 @@ export function useLorebookWorkspace() {
     editing.value = null
     initialDraftSnapshot.value = ''
     selectedWorldId.value = nextWorldId
+    try {
+      await loadBooksForWorld()
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
   }
 
   async function selectBookSafe(nextBookId: string) {
@@ -216,6 +246,7 @@ export function useLorebookWorkspace() {
     editing.value = null
     initialDraftSnapshot.value = ''
     selectedBookId.value = nextBookId
+    await loadEntries()
   }
 
   async function startNew() {
@@ -241,9 +272,9 @@ export function useLorebookWorkspace() {
       keywords: Array.isArray(e.keywords) ? e.keywords.join(', ') : String(e.keywords || ''),
       secondary_keys: Array.isArray(rec.secondary_keys) ? rec.secondary_keys.join(', ') : String(rec.secondary_keys || ''),
       connected_to: Array.isArray(rec.connected_to) ? rec.connected_to.join(', ') : String(rec.connected_to || ''),
-      visible_to: Array.isArray(rec.visible_to) ? rec.visible_to.join(', ') : String(rec.visible_to || ''),
+      visible_to: Array.isArray(rec.visible_to) ? rec.visible_to.filter(v => String(v) !== '*').join(', ') : String(rec.visible_to || ''),
       trigger_mode: String(rec.trigger_mode || 'keyword'),
-      visibility: String(rec.visibility || 'public'),
+      visibility: resolveEntryVisibility(rec),
       tier: String(rec.tier || 'normal'),
       order: Number(rec.order ?? 100),
       priority: Number(rec.priority ?? 10),
@@ -272,13 +303,20 @@ export function useLorebookWorkspace() {
     if (!editing.value || !selectedBookId.value || !String(editing.value.name || '').trim()) return
     saving.value = true
     try {
+      const vis = String(editing.value.visibility || 'public')
+      const resolvedVisibleTo = vis === 'public'
+        ? ['*']
+        : vis === 'gm'
+          ? []
+          : splitCsv(editing.value.visible_to)
       const payload: Record<string, unknown> = {
         ...editing.value,
         name: String(editing.value.name).trim(),
         keywords: splitCsv(editing.value.keywords),
         secondary_keys: splitCsv(editing.value.secondary_keys),
         connected_to: splitCsv(editing.value.connected_to),
-        visible_to: splitCsv(editing.value.visible_to),
+        visibility: vis,
+        visible_to: resolvedVisibleTo,
       }
       if (editing.value.id) {
         await lorebookApi.updateEntry(selectedBookId.value, String(editing.value.id), payload as Partial<LoreEntry>)
@@ -348,7 +386,12 @@ export function useLorebookWorkspace() {
         } else if (action === 'enable' || action === 'disable') {
           await lorebookApi.updateEntry(selectedBookId.value, id, { ...entry, enabled: action === 'enable' })
         } else {
-          await lorebookApi.updateEntry(selectedBookId.value, id, { ...entry, visibility: action === 'public' ? 'public' : 'gm' } as Partial<LoreEntry>)
+          const isPub = action === 'public'
+          await lorebookApi.updateEntry(selectedBookId.value, id, {
+            ...entry,
+            visibility: isPub ? 'public' : 'gm',
+            visible_to: isPub ? ['*'] : [],
+          } as Partial<LoreEntry>)
         }
       }
       selectedEntryIds.value = []
@@ -380,8 +423,6 @@ export function useLorebookWorkspace() {
   }
 
   watch(contentLang, () => { selectedWorldId.value = ''; void loadWorldsAndBooks() })
-  watch(selectedWorldId, () => { void loadBooksForWorld() })
-  watch(selectedBookId, () => { editing.value = null; initialDraftSnapshot.value = ''; void loadEntries() })
   onMounted(() => {
     window.addEventListener('beforeunload', onBeforeUnload)
     void loadWorldsAndBooks()
@@ -393,7 +434,7 @@ export function useLorebookWorkspace() {
   return {
     worlds, books, entries, characters, contentLang, selectedWorldId, selectedBookId, selectedEntryId,
     search, typeFilter, statusFilter, visibilityFilter, triggerFilter, selectedEntryIds,
-    loading, saving, editing, showAdvanced, entryDirty,
+    loading, loaded, loadError, saving, editing, showAdvanced, entryDirty,
     recoveryOpen, batchMoveOpen, batchMoveTarget, previewOpen,
     ...actions,
     activeGameKey, games: computed(() => gamesStore.games),

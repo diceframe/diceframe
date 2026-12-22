@@ -47,6 +47,7 @@ const openingPrompt = ref('')
 const acts = ref<ActDraft[]>([])
 const encounters = ref<EncounterDraft[]>([])
 const rawJson = ref('{}')
+const packageFiles = ref<Record<string, unknown> | null>(null)
 
 function parseActs(raw: unknown): ActDraft[] {
   if (!Array.isArray(raw)) return []
@@ -91,20 +92,67 @@ function buildPayload(): Record<string, unknown> {
   }
 }
 
-watch(() => [props.open, props.adventure] as const, ([isOpen, adv]) => {
+function buildUpdateFilesPayload(): Record<string, unknown> {
+  const baseFiles = packageFiles.value
+    ? (JSON.parse(JSON.stringify(packageFiles.value)) as Record<string, unknown>)
+    : {}
+  const advJson = (baseFiles['adventure.json'] && typeof baseFiles['adventure.json'] === 'object'
+    ? (baseFiles['adventure.json'] as Record<string, unknown>)
+    : {})
+  if (title.value.trim()) advJson.name = title.value.trim()
+  advJson.summary = description.value.trim()
+  if (openingPrompt.value.trim()) advJson.opening_prompt = openingPrompt.value.trim()
+  if (acts.value.length) advJson.acts = acts.value.map((a, i) => ({ id: `act_${i + 1}`, title: a.title, goal: a.goal, summary: a.summary }))
+  if (encounters.value.length) advJson.encounters = encounters.value.map((e, i) => ({ id: `enc_${i + 1}`, name: e.name, difficulty: e.difficulty, description: e.enemies }))
+  baseFiles['adventure.json'] = advJson
+  for (const [pathKey, val] of Object.entries(baseFiles)) {
+    if (!pathKey.startsWith('locales/') || !val || typeof val !== 'object') continue
+    const rec = val as Record<string, unknown>
+    const target = rec.target as Record<string, unknown> | undefined
+    if (target?.kind === 'adventure') {
+      const fields = (rec.fields && typeof rec.fields === 'object' ? rec.fields : {}) as Record<string, unknown>
+      if (title.value.trim()) fields.name = title.value.trim()
+      fields.summary = description.value.trim()
+      rec.fields = fields
+    }
+  }
+  return { files: baseFiles, language: locale.value }
+}
+
+watch(() => [props.open, props.adventure] as const, async ([isOpen, adv]) => {
   if (!isOpen) return
   tab.value = 'overview'
-  id.value = adv ? String(adv.id || adv.adventure_id || '') || undefined : undefined
+  const advId = adv ? String(adv.adventure_id || adv.id || '') || undefined : undefined
+  id.value = advId
+  packageFiles.value = null
   title.value = String(adv?.title || adv?.name || '')
   description.value = String(adv?.description || adv?.summary || '')
   openingPrompt.value = String(adv?.opening_prompt || '')
   acts.value = parseActs(adv?.acts)
   encounters.value = parseEncounters(adv?.encounters)
   rawJson.value = JSON.stringify(adv || {}, null, 2)
+  if (advId) {
+    try {
+      const detail = await catalogApi.adventureDetail(advId, locale.value)
+      const pkg = detail.adventure
+      if (pkg && typeof pkg.files === 'object' && pkg.files) {
+        packageFiles.value = pkg.files as Record<string, unknown>
+        const advJson = (packageFiles.value['adventure.json'] || {}) as Record<string, unknown>
+        if (advJson.name) title.value = String(advJson.name)
+        if (advJson.summary !== undefined) description.value = String(advJson.summary || '')
+        if (advJson.opening_prompt !== undefined) openingPrompt.value = String(advJson.opening_prompt || '')
+        if (Array.isArray(advJson.acts)) acts.value = parseActs(advJson.acts)
+        if (Array.isArray(advJson.encounters)) encounters.value = parseEncounters(advJson.encounters)
+        rawJson.value = JSON.stringify({ files: packageFiles.value, language: locale.value }, null, 2)
+      }
+    } catch { /* fallback to summary fields */ }
+  }
 }, { immediate: true })
 
 function switchTab(next: 'overview' | 'flow' | 'encounters' | 'json') {
-  if (next === 'json') rawJson.value = JSON.stringify(buildPayload(), null, 2)
+  if (next === 'json') {
+    rawJson.value = JSON.stringify(id.value && packageFiles.value ? buildUpdateFilesPayload() : buildPayload(), null, 2)
+  }
   tab.value = next
 }
 
@@ -141,7 +189,7 @@ async function save() {
   try {
     const payload = tab.value === 'json'
       ? (JSON.parse(rawJson.value || '{}') as Record<string, unknown>)
-      : buildPayload()
+      : (id.value && packageFiles.value ? buildUpdateFilesPayload() : buildPayload())
     if (id.value) await catalogApi.updateAdventure(id.value, payload)
     else await catalogApi.createAdventure(payload)
     toast.success(t('settingsSaved'))

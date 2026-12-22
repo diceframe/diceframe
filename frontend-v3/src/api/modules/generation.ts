@@ -59,9 +59,24 @@ export const generationApi = {
       method: 'POST',
       body: JSON.stringify({ prompt, system_hint: systemHint, language }),
     }),
-  generateImage: (prompt: string, size = 'square') =>
-    api<{ ok?: boolean; asset_id?: string; url?: string; image_url?: string }>('/generated-images', {
+  generateImage: (
+    prompt: string,
+    sizeOrOptions: 'square' | 'landscape' | 'portrait' | { purpose?: string; aspect_ratio?: string } = 'square',
+  ) => {
+    const body = typeof sizeOrOptions === 'string'
+      ? {
+          prompt,
+          purpose: sizeOrOptions === 'landscape' ? 'scene' : 'avatar',
+          aspect_ratio: sizeOrOptions === 'landscape' ? '16:9' : sizeOrOptions === 'portrait' ? '3:4' : '1:1',
+        }
+      : {
+          prompt,
+          purpose: sizeOrOptions.purpose || 'freeform',
+          aspect_ratio: sizeOrOptions.aspect_ratio || '1:1',
+        }
+    return api<{ ok?: boolean; asset_id?: string; reference?: string; url?: string; image_url?: string }>('/generated-images', {
       method: 'POST',
-      body: JSON.stringify({ prompt, size, kind: 'portrait' }),
-    }),
+      body: JSON.stringify(body),
+    })
+  },
 }

@@ -257,6 +257,15 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
   'combat.ended': 'combatEvtEnded',
 }
 
+/** Label key for the server's `resistance` source tag on a damage event. */
+export function defenseLabelKey(resistance: unknown): string | null {
+  const raw = String(resistance || '').trim()
+  if (!raw) return null
+  if (raw.startsWith('statblock:immune') || raw.startsWith('item_immunity:')) return 'defenseImmune'
+  if (raw.startsWith('statblock:vulnerable')) return 'defenseVulnerable'
+  return 'defenseResisted'
+}
+
 export function formatCombatEventSummary(
   ev: JsonRecord,
   t: (key: string, params?: Record<string, unknown>) => string,
@@ -271,9 +280,17 @@ export function formatCombatEventSummary(
   if (ev.condition) details.push(localizeCombatTerm(ev.condition, t))
   if (ev.to_position !== undefined) details.push(`${ev.to_position} ${t('combatFeetUnit')}`)
   else if (ev.position !== undefined) details.push(`${ev.position} ${t('combatFeetUnit')}`)
-  if (ev.damage !== undefined && typeof ev.damage !== 'object') details.push(`-${ev.damage} HP`)
-  else if (ev.amount !== undefined && normalized.includes('damage')) details.push(`-${ev.amount} HP`)
+  const damageAmount = ev.damage !== undefined && typeof ev.damage !== 'object'
+    ? ev.damage
+    : normalized === 'resource.changed' && ev.resource === 'hp' && Number(ev.delta || 0) < 0
+      ? (ev.amount !== undefined ? ev.amount : Math.abs(Number(ev.delta)))
+      : ev.amount !== undefined && normalized.includes('damage')
+        ? ev.amount
+        : undefined
+  if (damageAmount !== undefined) details.push(`-${damageAmount} HP`)
   if (ev.total !== undefined && normalized === 'check.resolved') details.push(String(ev.total))
+  const defenseKey = damageAmount !== undefined ? defenseLabelKey(ev.resistance) : null
+  if (defenseKey) details.push(t(defenseKey))
   return details.length ? `${base} · ${details.join(' · ')}` : base
 }
 

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Compass, MessageSquare, Sliders, User, Users, X } from 'lucide-vue-next'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import PlayAuxModals from './PlayAuxModals.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayCombatSplitPane from './PlayCombatSplitPane.vue'
@@ -20,7 +21,7 @@ import CombatDecisionBanner from '@/features/rulesets/dnd2024/combat/CombatDecis
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
-import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, setCurrentGameKey } from '@/api/client'
+import { ApiError, errorMessage, getCurrentGameKey, hasAccessToken, peekApiCache, setCurrentGameKey } from '@/api/client'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import type { CheckResult, GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary } from '@/api/types'
 import { useGameAudio, useGameStream, useSidebarResize, useTacticalSceneState } from '@/composables'
@@ -41,6 +42,7 @@ import {
   resolveActiveSeatUid,
   type InlineAdventureChoice,
 } from './playAdventureHelpers'
+import { usePlayBackdrop } from './usePlayBackdrop'
 import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
@@ -50,12 +52,13 @@ const route = useRoute()
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
-const { mode, previews, toggleThemeMode } = useThemeState()
+const { mode, toggleThemeMode } = useThemeState()
 const toast = useToastStore()
 
 const gameKey = computed(() => String(route.query.game || getCurrentGameKey() || ''))
-const game = ref<GameDetail | null>(null)
-const rulesList = ref<RuleSummary[]>([])
+const cachedGame = gameKey.value ? peekApiCache<GameDetail>(`/games/${encodeURIComponent(gameKey.value)}`) : undefined
+const game = ref<GameDetail | null>(cachedGame || null)
+const rulesList = ref<RuleSummary[]>(peekApiCache<{ rules?: RuleSummary[] }>('/rules')?.rules || [])
 const players = ref<PlayerSeat[]>([])
 const activeUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
@@ -64,7 +67,8 @@ const gameLog = ref<LogEntry[]>([])
 const checkReveals = ref<Record<string, unknown>>({})
 const logDiceRevealMode = ref('')
 const privateMessages = ref<PrivateMessage[]>([])
-const sceneBackdropUrl = ref(previews.atmosphere)
+const sceneBackdropUrl = ref('')
+const { playBackdropUrl } = usePlayBackdrop(game, sceneBackdropUrl)
 const loading = ref(false)
 const loadError = ref('')
 const submitting = ref(false)
@@ -122,6 +126,7 @@ const lorebookSelectOpen = ref(false)
 const storyboardModalOpen = ref(false)
 const manualRollsOpen = ref(false)
 const storyPortraitsOpen = ref(false)
+const sceneImageModalOpen = ref(false)
 const roomPasswordOpen = ref(false)
 const roomPasswordMode = ref<'verify' | 'manage'>('verify')
 const rulesetDrawerOpen = ref(false)
@@ -271,6 +276,9 @@ async function loadGame(scope?: GameRefreshScope[]) {
     if (pl && prSeq === domainSeq.private) {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
     }
+    if (want('gameplay')) {
+      void loadGameplay(targetKey)
+    }
     if (full) {
       void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => {
         if (grouped) roundImages.value = grouped
@@ -278,7 +286,6 @@ async function loadGame(scope?: GameRefreshScope[]) {
       if (!route.query.user && !route.query.share && !activePeerGameClient()) {
         void playDeepApi.claimGm(targetKey).catch(() => {})
       }
-      void loadGameplay(targetKey)
       void playDeepApi.adventure(targetKey)
         .then((res) => { if (epoch === loadEpoch) adventureChoice.value = extractPendingAdventureChoice(res) })
         .catch(() => { if (epoch === loadEpoch) adventureChoice.value = null })
@@ -409,18 +416,18 @@ onBeforeUnmount(() => {
   <div class="relative h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <!-- Atmospheric Scene Backdrop -->
     <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      <div class="absolute inset-0 bg-cover bg-center scale-[1.03]" :class="mode === 'dark' ? 'opacity-[0.18]' : 'opacity-[0.06]'" :style="{ backgroundImage: `url('${sceneBackdropUrl}')` }" />
+      <div class="absolute inset-0 bg-cover bg-center scale-[1.03]" :class="mode === 'dark' ? 'opacity-[0.30]' : 'opacity-[0.20]'" :style="{ backgroundImage: `url('${playBackdropUrl}')` }" />
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: radial-gradient(ellipse 75% 45% at 50% 0%, var(--accent-glow), transparent 60%), linear-gradient(180deg, rgba(8,11,19,0.55) 0%, rgba(8,11,19,0.92) 52%, rgba(8,11,19,0.98) 100%);'
-          : 'background: linear-gradient(180deg, rgba(243,241,235,0.75) 0%, rgba(243,241,235,0.95) 100%);'"
+          ? 'background: radial-gradient(ellipse 75% 45% at 50% 0%, var(--accent-glow), transparent 60%), linear-gradient(180deg, rgba(8,11,19,0.40) 0%, rgba(8,11,19,0.74) 52%, rgba(8,11,19,0.88) 100%);'
+          : 'background: linear-gradient(180deg, rgba(243,241,235,0.46) 0%, rgba(243,241,235,0.78) 100%);'"
       />
     </div>
 
     <PlayHeaderBar
       :game="game" :game-key="gameKey" :players="players"
-      :rule-display-name="ruleDisplayName" :scene-backdrop-url="sceneBackdropUrl"
+      :rule-display-name="ruleDisplayName" :scene-backdrop-url="playBackdropUrl"
       :mode="mode"
       :board-open="boardOpen"
       :cinema-mode="cinemaMode"
@@ -441,14 +448,8 @@ onBeforeUnmount(() => {
     />
 
     <!-- Empty / Error Recovery State -->
-    <PlayEmptyState
-      v-if="!gameKey || (!loading && !game)"
-      :game-key="gameKey"
-      :load-error="loadError"
-      :show-eyebrow="showEyebrow"
-      @back="router.push('/overview')"
-      @retry="loadGame()"
-    />
+    <PlayEmptyState v-if="!gameKey || (!loading && !game)" :game-key="gameKey" :load-error="loadError" :show-eyebrow="showEyebrow" @back="router.push('/overview')" @retry="loadGame()" />
+    <DfLoadingState v-else-if="!game" :loading="loading" :loaded="false" :error="loadError" variant="play" @retry="loadGame()" />
 
     <!-- Main Play Workspace Body -->
     <div v-else class="relative z-10 flex-1 min-h-0 flex overflow-hidden" :class="dockSide === 'right' ? 'flex-row-reverse' : 'flex-row'">
@@ -496,8 +497,9 @@ onBeforeUnmount(() => {
             :private-messages="privateMessages"
             :scenes="scenesList"
             :active-scene-id="activeScene?.canonical_id"
-            :scene-backdrop-url="sceneBackdropUrl"
+            :scene-backdrop-url="playBackdropUrl"
             :active-user-id="activeUserId"
+            :viewer-query="viewerQuery"
             :game-key="gameKey"
             :active-tab="activeTab"
             :party-split-opposite="partySplitOpposite"
@@ -513,7 +515,7 @@ onBeforeUnmount(() => {
             @open-board="mobileDrawerOpen = false; toggleBoard()"
             @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
             @select-user="selectPlayUser"
-            @open-map-page="router.push({ name: 'map', query: { game: gameKey } })"
+            @open-map-page="router.push({ name: 'map', query: { game: gameKey, ...(route.query.share ? { share: String(route.query.share) } : {}), ...(route.query.user ? { user: String(route.query.user) } : {}), ...(route.query.delegate ? { delegate: String(route.query.delegate) } : {}) } })"
             @traveled="loadGame()"
             @open-edit-char="mobileDrawerOpen = false; editingPlayer = $event"
             @open-dossier="mobileDrawerOpen = false; dossierPlayer = $event"
@@ -531,7 +533,8 @@ onBeforeUnmount(() => {
             @open-storyboard="mobileDrawerOpen = false; storyboardModalOpen = true"
             @open-manual-rolls="mobileDrawerOpen = false; manualRollsOpen = true"
             @open-story-portraits="mobileDrawerOpen = false; storyPortraitsOpen = true"
-            @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey), 'generateSceneArt')"
+            @generate-scene-art="runGmAction(() => gamesApi.generateSceneImage(gameKey, String(game?.scene || game?.world_name || '')), 'generateSceneArt')"
+            @open-scene-image="mobileDrawerOpen = false; sceneImageModalOpen = true"
             @open-memory="router.push({ name: 'memory', query: { game: gameKey } })"
             @open-lorebook="router.push({ name: 'lorebook', query: { game: gameKey } })"
             @open-characters="router.push({ name: 'characters', query: { game: gameKey } })"
@@ -689,7 +692,7 @@ onBeforeUnmount(() => {
           @open-combat="rulesetDrawerOpen = true" @toggle-split="toggleCombatSplit"
           @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
         />
-        <PlayPendingBanner :game-key="gameKey" :game="game" @refresh="loadGame()" />
+        <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" @refresh="loadGame()" />
 
         <PlayComposer
           :game-key="gameKey"
@@ -755,6 +758,7 @@ onBeforeUnmount(() => {
       v-model:storyboard-open="storyboardModalOpen"
       v-model:manual-rolls-open="manualRollsOpen"
       v-model:story-portraits-open="storyPortraitsOpen"
+      v-model:scene-image-open="sceneImageModalOpen"
       v-model:editing-player="editingPlayer"
       v-model:dossier-player="dossierPlayer"
       :game-key="gameKey" :rule-attrs="ruleAttrs"
@@ -764,6 +768,7 @@ onBeforeUnmount(() => {
       :active-user-id="activeUserId"
       :is-gm="isGm"
       :room-password-mode="roomPasswordMode"
+      :scene-backdrop-url="playBackdropUrl"
       @refresh="loadGame()"
       @open-room-password="roomPasswordMode = 'manage'; roomPasswordOpen = true"
       @password-verified="loadGame().then(() => reconnectNow())"

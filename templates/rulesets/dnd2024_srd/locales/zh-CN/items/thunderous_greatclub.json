@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "thunderous_greatclub"
+  },
+  "fields": {
+    "name": "雷鸣巨棒",
+    "guided_choice": "玩家：手工处理额外雷鸣伤害、雷霆霹雳与地震术",
+    "description": "雷鸣巨棒：需同调；持握时力量变为 20；命中时额外造成雷鸣伤害，并具有雷鸣拍击与地震特性，均需手工处理。"
+  }
+}

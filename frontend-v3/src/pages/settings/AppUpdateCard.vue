@@ -11,7 +11,7 @@ import { renderMarkdown } from '@/lib/markdown'
 import { selectReleaseNotes } from '@/lib/releaseNotes'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
-import { useUpdateStore } from '@/stores/useUpdateStore'
+import { displayedAppUpdateState, useUpdateStore } from '@/stores/useUpdateStore'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,7 +28,11 @@ const cardEl = ref<HTMLElement | null>(null)
 const actionBusy = ref(false)
 let autoDownloadHandled = false
 
-const appState = computed(() => String(updateStore.appStatus?.state || 'idle'))
+const appState = computed(() => displayedAppUpdateState(updateStore.appStatus, {
+  currentVersion: updateStore.appCheck?.current_version || updateStore.appStatus?.current_version || '',
+  latestVersion: updateStore.appLatestVersion,
+  hasUpdate: updateStore.hasAppUpdate,
+}))
 const canSelfUpdate = computed(() => updateStore.appStatus?.self_update?.supported !== false)
 const selfUpdateHint = computed(() => String(updateStore.appStatus?.self_update?.hint || ''))
 const isStaged = computed(() => appState.value === 'staged')

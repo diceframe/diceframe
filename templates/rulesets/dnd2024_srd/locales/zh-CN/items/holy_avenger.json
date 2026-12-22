@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "holy_avenger"
+  },
+  "fields": {
+    "name": "神圣复仇者",
+    "guided_choice": "玩家：手工处理额外 2d10 光耀伤害以及 10/30 尺光环",
+    "description": "神圣复仇者：+3 魔法武器；命中邪魔或亡灵时额外造成 2d10 点光耀伤害；持握时，你与 10 尺内（圣武士为 30 尺）的友好生物对抗法术与其他魔法效应的豁免具有优势，需手工处理；需同调（圣武士）。"
+  }
+}

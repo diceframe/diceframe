@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle, BookOpen, CloudDownload, Hammer, Heart, Play,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfFilePicker from '@/components/ui/DfFilePicker.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
@@ -15,27 +16,33 @@ import ModuleInstalledGrid from './ModuleInstalledGrid.vue'
 import ModuleMarketDetailModal from './ModuleMarketDetailModal.vue'
 import ModuleStoreCardGrid from './ModuleStoreCardGrid.vue'
 import { modulesFeatureApi, type ModuleMarketItem, type ModuleSummary } from './api'
+import { sortModuleMarketItems, type ModuleSortMode } from './moduleSort'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
-import { errorMessage, invalidateApiCache } from '@/api/client'
+import { errorMessage, invalidateApiCache, peekApiCache } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
+import { useInstallTaskStore } from '@/stores/useInstallTaskStore'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useAppLocale()
 const toast = useToastStore()
+const installTasks = useInstallTaskStore()
 
+const cachedInstalled = peekApiCache<{ modules?: ModuleSummary[] }>('/modules')
+const cachedMarket = peekApiCache<{ modules?: ModuleMarketItem[]; items?: ModuleMarketItem[] }>('/modules/marketplace')
 const activeTab = ref<'store' | 'installed'>('store')
-const installed = ref<ModuleSummary[]>([])
-const market = ref<ModuleMarketItem[]>([])
-const loading = ref(false)
-const busyId = ref('')
+const installed = ref<ModuleSummary[]>(cachedInstalled?.modules || [])
+const market = ref<ModuleMarketItem[]>(cachedMarket?.modules || cachedMarket?.items || [])
+const loading = ref(!(cachedInstalled || cachedMarket))
+const loaded = ref(Boolean(cachedInstalled || cachedMarket))
+const loadError = ref('')
 const search = ref('')
 const filterKind = ref<'all' | 'adventure' | 'rules' | 'pack' | 'official'>('all')
 const filterRuleset = ref('all')
 const filterLanguage = ref('all')
 const filterTag = ref('all')
-const sortMode = ref<'recommended' | 'downloads' | 'likes' | 'rating' | 'name'>('recommended')
+const sortMode = ref<ModuleSortMode>('recommended')
 const showAdvancedFilters = ref(false)
 const detailItem = ref<ModuleMarketItem | null>(null)
 const spotlightIndex = ref(0)
@@ -51,6 +58,8 @@ const compendiumOpen = ref(false)
 const recoveryGame = computed(() => String(route.query.game || ''))
 const recoveryAdventure = computed(() => String(route.query.adventure || ''))
 const updatableCount = computed(() => market.value.filter(m => m.installed && m.update_available).length)
+const moduleRunningIds = computed(() => installTasks.runningTasks(['module-install', 'module-update']).map(task => task.id))
+const modulesBusy = computed(() => installTasks.hasRunning(['module-install', 'module-update']))
 
 function shortRuleset(target: string): string {
   const s = String(target || '').trim()
@@ -132,15 +141,7 @@ const filteredMarket = computed(() => {
     if (!q) return true
     return `${m.name} ${m.id} ${m.description} ${m.author || ''} ${(m.tags || []).join(' ')}`.toLowerCase().includes(q)
   })
-  return [...list].sort((a, b) => {
-    if (sortMode.value === 'downloads') return (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)
-    if (sortMode.value === 'likes') return (b.stats?.likes || 0) - (a.stats?.likes || 0)
-    if (sortMode.value === 'rating') return (b.stats?.rating_average || b.stars || 0) - (a.stats?.rating_average || a.stars || 0)
-    if (sortMode.value === 'name') return a.name.localeCompare(b.name)
-    const ta = a.trust_level === 'official' ? 2 : a.trust_level === 'verified' ? 1 : 0
-    const tb = b.trust_level === 'official' ? 2 : b.trust_level === 'verified' ? 1 : 0
-    return tb - ta || (b.stats?.downloads_total || 0) - (a.stats?.downloads_total || 0)
-  })
+  return sortModuleMarketItems(list, sortMode.value)
 })
 
 const featuredCoverUrl = computed(() => {
@@ -169,63 +170,67 @@ const filteredInstalled = computed(() => {
 
 async function loadAll() {
   loading.value = true
+  loadError.value = ''
   try {
-    const [ins, mkt] = await Promise.allSettled([
-      modulesFeatureApi.list(),
-      modulesFeatureApi.marketplace(),
-    ])
+    const [ins, mkt] = await Promise.allSettled([modulesFeatureApi.list(), modulesFeatureApi.marketplace()])
     if (ins.status === 'fulfilled') {
       installed.value = ins.value.modules || []
       loadInstalledCovers(installed.value)
     } else toast.error(errorMessage(ins.reason))
     if (mkt.status === 'fulfilled') {
       market.value = mkt.value.modules || mkt.value.items || []
-      if (spotlightPool.value.length > 1) {
-        spotlightIndex.value = Math.floor(Math.random() * spotlightPool.value.length)
-      }
+      if (spotlightPool.value.length > 1) spotlightIndex.value = Math.floor(Math.random() * spotlightPool.value.length)
     } else toast.error(errorMessage(mkt.reason))
+    if (ins.status === 'rejected' && mkt.status === 'rejected' && !loaded.value) {
+      loadError.value = errorMessage(mkt.reason)
+      return
+    }
+    loaded.value = true
     if (!market.value.length && installed.value.length) activeTab.value = 'installed'
-  } finally {
-    loading.value = false
-  }
+  } finally { loading.value = false }
+}
+
+function moduleTaskKey(id: string, updating: boolean): string {
+  return `${updating ? 'module-update' : 'module-install'}:${id}`
 }
 
 async function installOrUpdate(item: ModuleMarketItem) {
-  busyId.value = item.id
+  const updating = Boolean(item.installed && item.update_available)
+  const key = moduleTaskKey(item.id, updating)
+  if (installTasks.isRunning(key)) return
+  const meta = { kind: updating ? 'module-update' as const : 'module-install' as const, id: item.id, label: String(item.name || item.id) }
   try {
-    if (item.installed && item.update_available) {
-      await modulesFeatureApi.update(item.id)
+    if (updating) {
+      await installTasks.start(key, meta, () => modulesFeatureApi.update(item.id))
       toast.success(t('settingsSaved'))
     } else {
-      const res = await modulesFeatureApi.installMarket(item.id, false)
+      const res = await installTasks.start(key, meta, () => modulesFeatureApi.installMarket(item.id, false))
       if (res.enabled === false) {
         const enableNow = await toast.confirm({ title: item.name, content: t('modInstallEnablePrompt', { name: item.name }) })
-        if (enableNow) await modulesFeatureApi.enable(item.id)
+        if (enableNow) {
+          await modulesFeatureApi.enable(item.id)
+          await loadAll()
+        }
       }
       toast.success(t('installed'))
     }
     detailItem.value = null
-    await loadAll()
   } catch (err) {
     toast.error(errorMessage(err))
-  } finally {
-    busyId.value = ''
   }
 }
 
 async function updateAll() {
-  const targets = market.value.filter(m => m.installed && m.update_available)
+  const targets = market.value.filter(m => m.installed && m.update_available && !installTasks.isRunning(moduleTaskKey(m.id, true)))
   if (!targets.length) return
-  busyId.value = '__all__'
-  try {
-    const results = await Promise.allSettled(targets.map(item => modulesFeatureApi.update(item.id)))
-    const failed = results.filter(r => r.status === 'rejected').length
-    if (failed) toast.warning(`${results.length - failed}/${results.length}`)
-    else toast.success(t('settingsSaved'))
-    await loadAll()
-  } finally {
-    busyId.value = ''
-  }
+  const results = await Promise.allSettled(targets.map(item => installTasks.start(
+    moduleTaskKey(item.id, true),
+    { kind: 'module-update', id: item.id, label: String(item.name || item.id) },
+    () => modulesFeatureApi.update(item.id),
+  )))
+  const failed = results.filter(r => r.status === 'rejected').length
+  if (failed) toast.warning(`${results.length - failed}/${results.length}`)
+  else toast.success(t('settingsSaved'))
 }
 
 async function onPickPackage(file: File | null) {
@@ -268,12 +273,13 @@ async function commitLocalPackage() {
   }
 }
 onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
+watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
 
 <template>
   <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('pluginContentPackBoundary')">
     <template #actions>
-      <DfButton v-if="updatableCount > 0" size="sm" variant="accent-soft" :loading="busyId === '__all__'" @click="updateAll">
+      <DfButton v-if="updatableCount > 0" size="sm" variant="accent-soft" :loading="modulesBusy" @click="updateAll">
         <CloudDownload class="h-4 w-4" />
         <span>{{ t('modUpdateAll') }} ({{ updatableCount }})</span>
       </DfButton>
@@ -358,7 +364,7 @@ onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') 
           <span>{{ t('modShuffleSpotlight') }}</span>
         </DfButton>
         <DfButton size="sm" variant="outline" @click="detailItem = featuredPack">{{ t('details') }}</DfButton>
-        <DfButton size="md" variant="primary" :loading="busyId === featuredPack.id" @click="installOrUpdate(featuredPack)">
+        <DfButton size="md" variant="primary" :loading="moduleRunningIds.includes(featuredPack.id)" @click="installOrUpdate(featuredPack)">
           <CloudDownload class="h-4 w-4" />
           <span>{{ featuredPack.installed ? (featuredPack.update_available ? t('modUpdateAll') : t('installed')) : t('install') }}</span>
         </DfButton>
@@ -387,6 +393,7 @@ onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') 
             <div class="w-36 shrink-0">
               <DfSelect v-model="sortMode" size="sm">
                 <option value="recommended">{{ t('modSortRecommended') }}</option>
+                <option value="newest">{{ t('modSortNewest') }}</option>
                 <option value="downloads">{{ t('modSortDownloads') }}</option>
                 <option value="likes">{{ t('modSortLikes') }}</option>
                 <option value="rating">{{ t('modSortStars') }}</option>
@@ -451,26 +458,12 @@ onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') 
       </div>
     </div>
 
-    <!-- STORE TAB -->
-    <ModuleStoreCardGrid
-      v-if="activeTab === 'store'"
-      :items="filteredMarket"
-      :cover-urls="coverUrls"
-      :loading="loading"
-      :busy-id="busyId"
-      @detail="detailItem = $event"
-      @install="installOrUpdate"
-    />
+    <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="6" @retry="loadAll">
+      <ModuleStoreCardGrid v-if="activeTab === 'store'" :items="filteredMarket" :cover-urls="coverUrls" :loading="loading" :busy-ids="moduleRunningIds" @detail="detailItem = $event" @install="installOrUpdate" />
+      <ModuleInstalledGrid v-else :items="filteredInstalled" :cover-urls="coverUrls" :loading="loading" />
+    </DfLoadingState>
 
-    <!-- INSTALLED TAB -->
-    <ModuleInstalledGrid
-      v-else
-      :items="filteredInstalled"
-      :cover-urls="coverUrls"
-      :loading="loading"
-    />
-
-    <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && busyId === detailItem.id)" @close="detailItem = null" @install="installOrUpdate" />
+    <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && moduleRunningIds.includes(detailItem.id))" @close="detailItem = null" @install="installOrUpdate" />
     <!-- Local 2-Step .dfplugin Import Modal -->
     <DfModal :open="importOpen" :title="t('import')" width="max-w-md" @close="importOpen = false">
       <div class="space-y-3 text-xs">

@@ -50,7 +50,7 @@ const healthEvents = computed<JsonRecord[]>(() => {
 })
 
 const pendingTravel = computed<JsonRecord | null>(() => {
-  const p = props.travelData?.pending
+  const p = props.travelData?.request || props.travelData?.pending
   return p && typeof p === 'object' ? (p as JsonRecord) : null
 })
 

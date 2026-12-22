@@ -90,16 +90,16 @@ function seatStatusFor(userId: string): JsonRecord | undefined {
           >
             {{ t('recoveryReward') }}
           </DfButton>
+          <DfButton
+            size="xs"
+            variant="outline"
+            :loading="busy"
+            :disabled="!intermissions.length"
+            @click="emit('recovery-action', 'luck', { intermission_id: String(intermissions[0]?.id || '') })"
+          >
+            {{ t('recoveryLuck') }}
+          </DfButton>
         </template>
-        <DfButton
-          size="xs"
-          variant="outline"
-          :loading="busy"
-          :disabled="!intermissions.length"
-          @click="emit('recovery-action', 'luck', { intermission_id: String(intermissions[0]?.id || '') })"
-        >
-          {{ t('recoveryLuck') }}
-        </DfButton>
       </div>
 
       <div v-if="!recoveryPending.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</div>

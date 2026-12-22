@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_magic_detection"
+  },
+  "fields": {
+    "name": "魔法侦测魔杖",
+    "guided_choice": "玩家：手工结算侦测魔法，并在黎明恢复 1d3 点充能",
+    "description": "魔法侦测魔杖：拥有 3 点充能（黎明恢复 1d3）；可以动作消耗 1 点充能施放侦测魔法，法术需手工结算；无需同调。"
+  }
+}

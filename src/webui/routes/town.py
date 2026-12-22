@@ -399,14 +399,32 @@ async def api_town_sandbox_chat(request: web.Request) -> web.Response:
     return web.json_response(result, status=status)
 
 
+async def api_town_ws_ticket(request: web.Request) -> web.Response:
+    """Mint a single-use short-lived WebSocket ticket for the authenticated host."""
+    denied = require_content_owner(request)
+    if denied is not None:
+        return denied
+    town_id = request.match_info["town_id"]
+    service = _get_service(request)
+    if service.get_town(town_id) is None:
+        return web.json_response({"ok": False, "error_code": "town_not_found"}, status=404)
+    try:
+        ticket = service.issue_ws_ticket(town_id)
+    except ValueError:
+        return web.json_response({"ok": False, "error_code": "invalid_town_id"}, status=400)
+    return web.json_response({"ok": True, "ticket": ticket})
+
+
 async def ws_town_room(request: web.Request) -> web.StreamResponse:
     """Real-time single-port WebSocket sync for multiplayer peers & live state updates."""
     town_id = request.match_info["town_id"]
-    denied = _require_town_access(request, town_id)
-    if denied is not None:
-        return denied
-
     service = _get_service(request)
+    ws_ticket = str(request.query.get("ticket") or "").strip()
+    if not (ws_ticket and service.consume_ws_ticket(town_id, ws_ticket)):
+        denied = _require_town_access(request, town_id)
+        if denied is not None:
+            return denied
+
     town = service.get_town(town_id)
     if town is None:
         return web.json_response({"ok": False, "error_code": "town_not_found"}, status=404)
@@ -480,7 +498,7 @@ async def api_town_skill_check(request: web.Request) -> web.Response:
 
 async def api_town_resolve_case(request: web.Request) -> web.Response:
     town_id = request.match_info["town_id"]
-    denied = require_content_owner(request)
+    denied = _require_town_access(request, town_id)
     if denied is not None:
         return denied
     body = await _read_json_dict(request)
@@ -1145,6 +1163,7 @@ def register_town(app: web.Application) -> None:
     app.router.add_post("/api/town/saves/{town_id}/zones/switch", api_town_switch_zone)
     app.router.add_post("/api/town/saves/{town_id}/visitors", api_town_invite_visitor)
     app.router.add_post("/api/town/saves/{town_id}/share", api_town_share)
+    app.router.add_post("/api/town/saves/{town_id}/ws-ticket", api_town_ws_ticket)
     app.router.add_get("/api/town/df/lorebooks", api_town_df_lorebooks)
     app.router.add_get("/api/town/df/adventures", api_town_df_adventures)
     app.router.add_post("/api/town/saves/{town_id}/lorebooks", api_town_set_lorebooks)

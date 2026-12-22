@@ -3,32 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { prefetchRouteByName } from '@/router'
 import {
-  Bell,
-  BookOpen,
-  Brain,
-  ChevronDown,
-  Compass,
-  FileText,
-  FolderKanban,
-  Gamepad2,
-  Hammer,
-  LayoutGrid,
-  Menu,
-  Package,
-  Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Puzzle,
-  QrCode,
-  Search,
-  Settings,
-  Shield,
-  Users,
-  X,
+  Bell, BookOpen, Brain, ChevronDown, Compass, FileText, FolderKanban, Gamepad2,
+  Hammer, HelpCircle, LayoutGrid, Menu, Package, Palette, PanelLeftClose,
+  PanelLeftOpen, Plus, Puzzle, QrCode, Search, Settings, Shield, Users, X,
 } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
+import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
@@ -38,7 +19,7 @@ import StartupPrivacyModal from './StartupPrivacyModal.vue'
 import ThemePanelDrawer from './ThemePanelDrawer.vue'
 import UpdatePromptModal from './UpdatePromptModal.vue'
 import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
-import { useStartupFlow, useUiPreferences } from '@/composables'
+import { useGlobalNetworkActivity, useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { renderMarkdown } from '@/lib/markdown'
 import { platformShortcut } from '@/lib/ruleDisplay'
@@ -55,6 +36,7 @@ const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
 const { syncFromServer: syncUiPreferences } = useUiPreferences()
+const { visible: networkBusy } = useGlobalNetworkActivity(220)
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
@@ -62,6 +44,7 @@ const paletteOpen = ref(false)
 const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
 const pairingModalOpen = ref(false)
+const playbookOpen = ref(false)
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
@@ -69,16 +52,9 @@ const aiReady = computed(() => settingsStore.hasConfiguredProvider)
 const recentGames = computed(() => gamesStore.games.slice(0, 10))
 
 const {
-  updatePromptEnabled,
-  announcementsOpen,
-  announcementMarkdown,
-  announcementStale,
-  hasUnreadAnnouncement,
-  onPrivacySettled,
-  onUpdateSettled,
-  fetchAnnouncement,
-  openAnnouncements,
-  closeAnnouncements,
+  updatePromptEnabled, announcementsOpen, announcementMarkdown, announcementStale,
+  hasUnreadAnnouncement, onPrivacySettled, onUpdateSettled, fetchAnnouncement,
+  openAnnouncements, closeAnnouncements,
 } = useStartupFlow({ locale, routeName })
 
 try {
@@ -192,14 +168,14 @@ onBeforeUnmount(() => {
     <div v-if="!isPlayRoute" class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div
         class="absolute inset-0 bg-cover bg-center scale-[1.03] transition-opacity duration-300"
-        :class="mode === 'dark' ? 'opacity-[0.22]' : 'opacity-[0.07]'"
+        :class="mode === 'dark' ? 'opacity-[0.32]' : 'opacity-[0.22]'"
         :style="{ backgroundImage: `url('${previews.atmosphere}')` }"
       />
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 62%), radial-gradient(ellipse 52% 42% at 14% 96%, var(--ambient-orb-2), transparent 60%), linear-gradient(180deg, rgba(7,10,18,0.48) 0%, rgba(7,10,18,0.88) 58%, rgba(7,10,18,0.97) 100%);'
-          : 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 60%), linear-gradient(180deg, rgba(244,241,234,0.68) 0%, rgba(244,241,234,0.92) 60%, rgba(244,241,234,0.98) 100%);'"
+          ? 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 62%), radial-gradient(ellipse 52% 42% at 14% 96%, var(--ambient-orb-2), transparent 60%), linear-gradient(180deg, rgba(7,10,18,0.36) 0%, rgba(7,10,18,0.72) 58%, rgba(7,10,18,0.86) 100%);'
+          : 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 60%), linear-gradient(180deg, rgba(244,241,234,0.40) 0%, rgba(244,241,234,0.68) 60%, rgba(244,241,234,0.82) 100%);'"
       />
       <div v-if="mode === 'dark'" class="df-ambient-glow df-starlight-dust absolute inset-0" />
     </div>
@@ -256,11 +232,7 @@ onBeforeUnmount(() => {
           >
             <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" />
             <span v-if="!collapsed" class="truncate">{{ item.label }}</span>
-            <span
-              v-if="item.name === 'settings' && updateStore.hasAnyUpdate"
-              class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0"
-              :class="collapsed ? 'absolute top-2 right-2.5' : 'ml-auto'"
-            />
+            <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" :class="collapsed ? 'absolute top-2 right-2.5' : 'ml-auto'" />
           </RouterLink>
         </div>
       </nav>
@@ -287,10 +259,15 @@ onBeforeUnmount(() => {
           class="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 px-3 py-2 text-[11.5px] hover:border-[var(--accent-border)] transition-colors"
         >
           <span class="text-[var(--text-muted)]">{{ t('statsAiStatus') }}</span>
-          <span class="inline-flex items-center gap-1.5 font-semibold" :class="aiReady ? 'text-[var(--success)]' : 'text-[var(--warning)]'">
+          <span
+            v-if="settingsStore.loaded"
+            class="inline-flex items-center gap-1.5 font-semibold"
+            :class="aiReady ? 'text-[var(--success)]' : 'text-[var(--warning)]'"
+          >
             <span class="h-1.5 w-1.5 rounded-full" :class="aiReady ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'" />
             <span>{{ aiReady ? t('ready') : t('unconfigured') }}</span>
           </span>
+          <span v-else class="h-3 w-12 rounded bg-[var(--bg-surface-3)]/80 animate-pulse" />
         </RouterLink>
       </div>
 
@@ -367,10 +344,7 @@ onBeforeUnmount(() => {
               >
                 <component :is="item.icon" class="h-4 w-4 shrink-0" />
                 <span>{{ item.label }}</span>
-                <span
-                  v-if="item.name === 'settings' && updateStore.hasAnyUpdate"
-                  class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0"
-                />
+                <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
               </RouterLink>
             </div>
           </nav>
@@ -380,6 +354,9 @@ onBeforeUnmount(() => {
 
     <!-- Main Column -->
     <div class="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden">
+      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-40 h-[2px] overflow-hidden bg-transparent">
+        <div class="h-full w-full bg-gradient-to-r from-transparent via-[var(--accent-strong)] to-transparent animate-pulse" />
+      </div>
       <header
         v-if="!isPlayRoute"
         class="h-[64px] shrink-0 px-3 sm:px-6 md:px-8 border-b border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-xl flex items-center justify-between gap-2 sm:gap-4"
@@ -391,10 +368,7 @@ onBeforeUnmount(() => {
             @click="mobileOpen = true"
           >
             <Menu class="h-5 w-5" />
-            <span
-              v-if="updateStore.hasAnyUpdate || hasUnreadAnnouncement"
-              class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]"
-            />
+            <span v-if="updateStore.hasAnyUpdate || hasUnreadAnnouncement" class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--danger)]" />
           </button>
           <button
             type="button"
@@ -436,6 +410,10 @@ onBeforeUnmount(() => {
           <DfButton variant="outline" size="sm" class="hidden sm:inline-flex" @click="router.push('/town')">
             <Compass class="h-4 w-4 text-[var(--accent-strong)]" />
             <span>{{ t('navTownWorlds') }}</span>
+          </DfButton>
+
+          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" :title="t('playbookTitle')" @click="playbookOpen = true">
+            <HelpCircle class="h-4 w-4" />
           </DfButton>
 
           <DfButton variant="outline" size="icon" class="relative hidden sm:inline-flex" :title="t('announcementsTitle')" @click="openAnnouncements">
@@ -480,6 +458,7 @@ onBeforeUnmount(() => {
     <UpdatePromptModal :enabled="updatePromptEnabled" @settled="onUpdateSettled" />
     <V3UpgradeNoticeModal :enabled="updatePromptEnabled && !announcementsOpen" />
     <DevicePairingModal :open="pairingModalOpen" @close="pairingModalOpen = false" />
+    <PlaybookGuideModal :open="playbookOpen" @close="playbookOpen = false" />
     <DfAgentShell v-if="route.name !== 'creator-studio'" />
 
     <!-- Announcements Modal (Real Markdown + Stale Badge) -->

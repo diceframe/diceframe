@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "circlet_of_blasting",
+  "source_ref": "dmg-2024:treasure:circlet-of-blasting",
+  "srd_scope": "srd-5.2.1:p215:magic-item:39",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "charges": { "max": 1 },
+  "recharge": { "on": "dawn", "amount": 1 },
+  "activation": {
+    "cost": "action",
+    "spells": [
+      { "spell": "scorching_ray", "charge_cost": 1 }
+    ],
+    "cast_fixed": { "attack_bonus": 5 }
+  }
+}

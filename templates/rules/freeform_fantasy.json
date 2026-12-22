@@ -378,5 +378,10 @@
     "sneak_attack": {
       "name": "偷袭"
     }
+  },
+  "experience": {
+    "tier": "classic",
+    "playstyle": "combat",
+    "dice_hint_key": "d20"
   }
 }

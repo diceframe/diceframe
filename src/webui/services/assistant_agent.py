@@ -833,14 +833,14 @@ class AgentRuntime:
                         if reason == 'tokens':
                             message = (f'本轮任务 token 预算已用完（已用 '
                                        f'{task["used_tokens"]}/{task["token_budget"]}）；'
-                                       '可以在设置 → DF Agent 调整单次任务预算。')
+                                       '可以在设置 → 游玩默认与助手 调整单次任务预算。')
                         else:
                             message = '本轮已达到工具往返上限。'
                         message += '已有结果已保留；点击“继续任务”可继续。'
                     else:
                         if reason == 'tokens':
                             message = (f'Task token budget exhausted ({task["used_tokens"]}/'
-                                       f'{task["token_budget"]}); adjust it in Settings → DF Agent.')
+                                       f'{task["token_budget"]}); adjust it in Settings → Gameplay & Assistant.')
                         else:
                             message = 'This run reached its tool iteration limit. '
                         message += 'Results are retained; select Continue task to proceed.'

@@ -146,10 +146,11 @@ async function openLorebook(lb: NonNullable<ModuleDetail['lorebooks']>[number]) 
   if (!key) return
   try {
     const res = await modulesFeatureApi.lorebookContent(moduleId.value, key)
+    const body = res.content || res
     lorebookPreview.value = {
-      name: res.name || lb.name || key,
-      entries: res.entries || [],
-      hiddenCount: Number(res.hidden_count || 0),
+      name: body.name || lb.name || key,
+      entries: body.entries || [],
+      hiddenCount: Number(body.hidden_entries ?? body.hidden_count ?? 0),
     }
   } catch (err) {
     toast.error(errorMessage(err))

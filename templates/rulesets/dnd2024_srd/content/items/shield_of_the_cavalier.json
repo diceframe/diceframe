@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "shield_of_the_cavalier",
+  "source_ref": "dmg-2024:treasure:shield-of-the-cavalier",
+  "srd_scope": "srd-5.2.1:p243:magic-item:205",
+  "automation_level": "guided",
+  "guided_choice": "player: track Forceful Bash and the Protective Field Emanation by hand",
+  "item_type": "shield",
+  "ac_bonus": 4,
+  "rarity": "very_rare",
+  "requires_attunement": true
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "glamoured_studded_leather"
+  },
+  "fields": {
+    "name": "幻化镶钉皮甲",
+    "guided_choice": "玩家：手工记录幻象外观变化",
+    "description": "幻化镶钉皮甲：+1 镶钉皮甲（AC 13 + 敏捷调整值）；可以动作让护甲呈现为任意普通衣物或其他护甲的外观，需手工记录；无需同调。"
+  }
+}

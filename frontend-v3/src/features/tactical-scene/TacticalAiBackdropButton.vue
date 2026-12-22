@@ -30,7 +30,7 @@ async function generateBattlemapBackdrop() {
       `scene: ${label},`,
       'painterly high-detail lighting, atmospheric tactical terrain, NO grid lines, NO text, NO characters or tokens.',
     ].join(' ')
-    const res = await generationApi.generateImage(prompt, 'landscape')
+    const res = await generationApi.generateImage(prompt, { purpose: 'map', aspect_ratio: '16:9' })
     const url = res.url || res.image_url || (res.asset_id ? `/api/generated-images/${encodeURIComponent(res.asset_id)}` : '')
     if (!url) throw new Error(t('requestFailed'))
     emit('applied', { background: { source_path: url } })

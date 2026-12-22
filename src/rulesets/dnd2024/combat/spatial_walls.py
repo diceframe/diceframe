@@ -7,6 +7,7 @@ and door state overlay resolution.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any, Mapping
 
 #: The three states an FVTT door can be in (``CONST.WALL_DOOR_STATES``). The
@@ -100,24 +101,33 @@ def _segments_cross(
 def wall_blocks(
     board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any],
     *, channel: str, doors: Mapping[str, Any] | None = None,
+    extra_walls: Iterable[Mapping[str, Any]] = (),
 ) -> bool:
     """Whether the segment between two anchors is blocked, on one channel."""
 
     return first_blocking_wall(
         board, start, end, channel=channel, doors=doors,
+        extra_walls=extra_walls,
     ) is not None
 
 
 def first_blocking_wall(
     board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any],
     *, channel: str, doors: Mapping[str, Any] | None = None,
+    extra_walls: Iterable[Mapping[str, Any]] = (),
 ) -> Mapping[str, Any] | None:
-    """The wall on this segment that blocks the channel, or ``None``."""
+    """The wall on this segment that blocks the channel, or ``None``.
+
+    ``extra_walls`` are wall-shaped zone segments (``zone_walls``) in the same
+    mapping shape the board uses.  They sit after the board's own walls and
+    carry no door state.
+    """
 
     ax, ay = _anchor(start)
     bx, by = _anchor(end)
     overrides = _normalised_doors(doors)
-    for wall in board.get("walls") or []:
+    walls = [*(board.get("walls") or ()), *(extra_walls or ())]
+    for wall in walls:
         if not _blocks_on_channel(wall, channel, overrides):
             continue
         if _segments_cross(

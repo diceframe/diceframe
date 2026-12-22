@@ -28,7 +28,6 @@ def test_ui_preferences_store_roundtrip_and_validation(tmp_path: Path):
             "dock_width": 420,
             "ornaments_enabled": False,
             "motion_level": "low",
-            "badge_style": "illustrated",
             "completed_tours": ["overview", "play", "overview"],
             "setup_wizard_done_at": "2026-12-13T15:00:00Z",
         },
@@ -37,7 +36,6 @@ def test_ui_preferences_store_roundtrip_and_validation(tmp_path: Path):
     assert updated["dock_width"] == 420
     assert updated["ornaments_enabled"] is False
     assert updated["motion_level"] == "low"
-    assert updated["badge_style"] == "illustrated"
     assert updated["completed_tours"] == ["overview", "play"]
     assert read_ui_preferences(tmp_path) == updated
 
@@ -49,6 +47,8 @@ def test_ui_preferences_store_roundtrip_and_validation(tmp_path: Path):
         write_ui_preferences(tmp_path, {"dock_width": True})
     with pytest.raises(ValueError):
         write_ui_preferences(tmp_path, {"unknown_key": True})
+    with pytest.raises(ValueError):
+        write_ui_preferences(tmp_path, {"badge_style": "illustrated"})
 
 
 @pytest.mark.asyncio
@@ -76,12 +76,12 @@ async def test_ui_preferences_routes_enforce_owner_access(tmp_path: Path):
         ok = await client.post(
             "/api/system/ui-preferences",
             headers={"X-Owner": "1"},
-            json={"dock_side": "right", "badge_style": "illustrated"},
+            json={"dock_side": "right", "ornaments_enabled": False},
         )
         assert ok.status == 200
         body = await ok.json()
         assert body["preferences"]["dock_side"] == "right"
-        assert body["preferences"]["badge_style"] == "illustrated"
+        assert body["preferences"]["ornaments_enabled"] is False
 
         bad = await client.post(
             "/api/system/ui-preferences",

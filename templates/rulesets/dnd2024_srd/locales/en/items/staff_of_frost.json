@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_frost"
+  },
+  "fields": {
+    "name": "Staff of Frost",
+    "guided_choice": "player: resolve Cone of Cold, Ice Storm, Fog Cloud, and Wall of Ice by hand",
+    "description": "Staff of Frost: requires attunement (Druid, Sorcerer, Warlock, or Wizard); has 10 charges (regains 1d6+4 at dawn). While held, grants Resistance to Cold damage; you can take an action and spend 1 charge to cast Fog Cloud, 4 charges to cast Ice Storm or Wall of Ice, or 5 charges to cast Cone of Cold, resolved by hand. If you expend the last charge, roll 1d20: on a 1 the staff is destroyed."
+  }
+}

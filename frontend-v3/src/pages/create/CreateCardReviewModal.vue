@@ -13,11 +13,13 @@ const props = defineProps<{
   targetRuleName: string
   presets: RuleQuickPreset[]
   initialPresetId?: string
+  requireAuthoritative?: boolean
 }>()
 
 const emit = defineEmits<{
   convert: [presetId: string]
   keep: []
+  'open-builder': []
   cancel: []
 }>()
 
@@ -41,8 +43,8 @@ watch(
         <AlertTriangle class="h-4 w-4 text-[var(--warning)] shrink-0 mt-0.5" />
         <div class="space-y-1 text-[var(--text-secondary)] leading-relaxed">
           <strong class="block text-[var(--text-primary)]">{{ characterName || t('player') }}</strong>
-          <p>{{ t('cardRuleMismatchContent', { source: sourceRuleName, target: targetRuleName }) }}</p>
-          <p>{{ t('cardConversionNoSilentOverwriteHint') }}</p>
+          <p>{{ requireAuthoritative ? t('cardRuleAuthRequiredContent', { target: targetRuleName }) : t('cardRuleMismatchContent', { source: sourceRuleName, target: targetRuleName }) }}</p>
+          <p>{{ requireAuthoritative ? t('cardRuleAuthRequiredHint') : t('cardConversionNoSilentOverwriteHint') }}</p>
         </div>
       </div>
 
@@ -69,7 +71,10 @@ watch(
 
     <template #footer>
       <DfButton size="sm" variant="ghost" @click="emit('cancel')">{{ t('cancel') }}</DfButton>
-      <DfButton size="sm" variant="outline" @click="emit('keep')">{{ t('cardConversionKeepAsIs') }}</DfButton>
+      <DfButton v-if="requireAuthoritative" size="sm" variant="outline" @click="emit('open-builder')">
+        <Sparkles class="h-3.5 w-3.5" /><span>{{ t('createSeatRuleBuilder') }}</span>
+      </DfButton>
+      <DfButton v-else size="sm" variant="outline" @click="emit('keep')">{{ t('cardConversionKeepAsIs') }}</DfButton>
       <DfButton v-if="presets.length" size="sm" variant="primary" :disabled="!chosenPresetId" @click="emit('convert', chosenPresetId)">
         <Sparkles class="h-3.5 w-3.5" /><span>{{ t('cardConversionUsePreset') }}</span>
       </DfButton>

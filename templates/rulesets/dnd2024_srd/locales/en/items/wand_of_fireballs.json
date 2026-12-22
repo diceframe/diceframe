@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_fireballs"
+  },
+  "fields": {
+    "name": "Wand of Fireballs",
+    "guided_choice": "player: resolve Fireball at the chosen level (save DC 15) by hand",
+    "description": "Wand of Fireballs: requires attunement (Spellcaster); has 7 charges (regains 1d6+1 at dawn). You can take an action and spend 1, 2, or 3 charges to cast Fireball at 3rd, 4th, or 5th level respectively (save DC 15), resolved by hand. If you expend the last charge, roll 1d20: on a 1 the wand is destroyed."
+  }
+}

@@ -1,89 +1,131 @@
-# DiceFrame v4.1.0
+# DiceFrame v4.5.0-beta.1
 
-4.1.0 把跑团体验、D&D 2024 内容与阅读体验一起推进一步。
+4.5.0-beta.1 带来了全新的 DiceFrame 界面，并一起升级了跑团、车卡、创作工坊和 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
 
 ## 中文
 
-### 跑团体验
-- **裁决申诉**（#1040 / #1068）：对 GM 的判法有异议时，可以发起一次申诉，每人每回合最多两次；GM 必须给出维持原判、规则依据或澄清，全队可见。已经结算的结果不会被悄悄改掉。
-- **角色说话方式**（#1067）：在角色卡和完整人物志里填写说话风格、口头禅、社交倾向和示例台词，AI 托管时会照着演。
-- **AI 席位性格**（#1068）：托管角色可以选择「好奇」「戏剧化」等性格，也能补充自定义备注。
-- **阅读模式**（#1078）：点顶部「阅读」，两侧面板收起，故事居中成书页宽度；鼠标移到顶部工具栏时恢复操作；打开人物、队伍或 GM 面板会自动退出阅读模式。
-- **新内容入场**（#1075）：队友行动、GM 叙事和检定结果出现时轻轻上浮淡入；进入进行中的团、翻看旧记录时不会整屏跳动，系统开启「减少动态效果」时保持静止。
-- **侧栏更清爽**（#1079）：「角色状态」标题去掉了多余的骰子装饰。
+### 全新界面
+- 整个界面重做：总览、游玩、角色、世界与资料、内容库、创作工坊、扩展中心、插件和设置都换了新样子，新增日间/夜间双主题、命令面板和更统一的页面布局（#1123 / #1192 / #1205 / #1215 / #1226）。
+- 从旧版本升级后第一次打开，会看到一次新界面介绍；新安装不会弹出。想回旧版时，可在「系统 → 设置 → 关于与维护」临时切回旧版界面（`/legacy/`）（#1199 / #1215）。
+- 只改界面的更新可以单独下载并直接生效，不用重装或重启；也可以导入本地界面包。若界面被自己或 AI 改过，会先自动备份，随时能一键还原（#1122 / #1123）。
+- 公告、更新日志和插件说明恢复完整排版；更新日志会按界面语言只显示中文或英文。发现新版本时侧边栏会出现红点，弹窗里就能看更新内容并下载（#1218）。
+- 安装包更轻：重复的美术文件只保留一份，图片换成更省空间的格式，安装版、便携版和界面更新包都明显变小（#1216）。
 
-### 新手引导与操作
-- **页面帮助**（#1080）：每页标题旁多了一个 **?**。点开是本页能做的事，也可以直接搜索全站功能——不再用一整块「功能速览」把内容往下挤。
-- **发送提示**（#1077）：行动和战斗交流的输入框会提示 ⌘/Ctrl+Enter 发送；手机上不显示。
-- **游戏内对话框**（#1076）：所有浏览器原生确认框、命名框都换成游戏内样式。回车确认、Esc 取消；用中文输入法选词时按回车不会误提交。
+### 新手引导与首次启动
+- 第一次在本机启动时，可以直接在浏览器里设置访问密码，不用再翻控制台找随机码；控制台底部会显示可点击的访问地址，在桌面系统单独运行时还会自动打开默认浏览器（#1199 / #1214）。
+- 给不熟悉 AI 接口的玩家准备了 DeepSeek 获取 API Key 的四步图文指引；选择服务商时会自动填好默认模型，填错 Key 或余额不足也有排查提示（#1220）。
+- 给不熟悉跑团的玩家准备了「世界 + 规则 + 世界资料 + 冒险模组」四件套说明、每个玩法的大白话介绍和筛选，以及《30 秒玩法入门》与术语表（#1220）。
+- 属性名词点开有白话解释，检定结果会说明是怎么算出来的（#1220）。
+- 本地向量模型和 Kokoro 语音可以自定义下载地址，也能使用 GitHub 镜像（#1199）。
+- 开着 Clash / Mihomo / Sing-box 这类代理的 TUN Fake-IP 模式时，也能正常检查和下载更新（#1214）。
 
-### D&D 2024 内容
-- **荒野遭遇**：遇敌预算、生物引用、过门代价、道路触发与 GM 确认，以及带 AOE 落点预览的施法。
-- **法术**：L2–L8 的范围伤害、可改变 AC 或延后结算的持续效果、L4/L6/L7 的豁免半伤规则，以及会授予动作的法术。
-- **战斗细节**：锥形/线形从角色占位顶点张开并支持转向；困难地形按实际走过去的路线计费，只有步行才付费。
-- **骰子更公平**（#1059 / #1065 / #1070）：你的动作只用自己的手掷自己的骰；敌人的豁免、队友的豁免记录在「该掷它的人」名下，AI 托管和没有人类 GM 的 NPC 由系统掷。别人的骰不受你的手势熵影响。
-- **流畅度**：规则面板不再反复深拷贝整份快照，文案加载不再互相抢跑。
+### 游玩与联机
+- 游玩页新增「完整人物志」：GM 和受邀玩家点开就能看角色属性、豁免、技能、资源、状态、装备、法术、休整与进阶、背景故事，属性名可以一键切换中英文（#1205）。
+- 重新整理邀请、入桌、暂离重返和换设备接管；房主可以把角色卡设为共享，受邀玩家入桌时直接选（#1205）。
+- 新增「桌边闲聊」：玩家之间可以随时聊天，不占行动，全桌实时可见（#1090 / #1093 / #1226）。
+- 修复了受邀玩家遇到的一系列问题：`/map` 可以直接打开，GM 专属按钮只对 GM 显示，行动气泡不会重复出现，战斗和规则状态变化会自动刷新，切页时先显示已有内容、不再闪一下（#1226）。
+- 修复总览页存档操作菜单被裁切的问题（#1086）。
 
-### 性能与长局（#1060 / #1063 / #1064）
-- 长团跑得更稳：历史长度有上限、旧 NPC 自动折叠、支持 Anthropic 提示缓存、审阅内容按 JSON 边界截断。
-- 截断重试与非流式调用都会完整计费，费用不会再悄悄漏记。
+### 创建角色与创作工坊
+- 「创建你的冒险者」D&D 2024 车卡器重做：构建、升级、休整和法术选择在同一流程完成，背景故事会正确保存到角色卡（#1205 / #1166 / #1212）。
+- 创作工坊翻新：按用途分组的导航、总览仪表盘和发布前检查清单；可以随时给项目添加章节、世界、NPC、物品、法术、规则、工具等模块，也能导入本地资料册和角色卡；另有可视化场景流程画布、规则模拟器、资产画廊、工具运行器和 AI 共创面板（支持先看计划再修改、一键撤销 AI 改动）（#1200）。
+- 新建冒险的流程与世界模板不再互相串选，草稿会自动保存（#1199 / #1212）。
 
-### 界面与内容
-- **地图**（#1055）：新的交通站牌与分区/图例，需要地图声明后才启用；旧地图在所有视图保持经典圆点。
-- **角色库**（#1069）：头像式卡片、常显换头像按钮、升级按钮描边、列表布局和统一排序控件。
-- **主题**（#1069）：扩展中心新增「更多主题」，直接跳到主题市场并按主题筛选。
-- **其他修复**：荣誉陈列柜重复链接（#1034）、Kokoro 离线语音的来源与本地 ZIP 安装（#1035）、同一段回复里 NPC 首次登场身份稳定（#1039）、草稿恢复后的规则详情（#1054）。
+### D&D 2024 战斗与棋盘
+- 战斗棋盘完整支持战争迷雾、视线、光照和墙体遮挡，能走到的格子和法术区域都会标出来；墙会挡住移动、视线和后方区域，灯光会真实照亮格子，黑暗视觉等感官也会生效（#1098 / #1099 / #1101 / #1102 / #1107 / #1142 / #1143 / #1144 / #1224）。
+- 施法范围和区域会在棋盘上预览；远程攻击紧挨敌人时会有劣势，投掷武器和近战攻击按各自距离判定；斜向移动、夹击等桌面规则可作为选项开启（#1087 / #1094 / #1145 / #1146 / #1147 / #1152）。
+- 荒野遭遇会生成战术地图；旅途中加入旅程时钟、扎营与长休、道路事件表和随机场景，道路事件会给出选择和线索，GM 可以撤销或替换随机场景（#1089 / #1100 / #1106 / #1117 / #1127 / #1128 / #1130 / #1132 / #1133 / #1138 / #1140）。
 
-### 世界志（#1067）
-- **一座会自己运转的小镇**：居民有自己的作息、目标、记忆和关系，会主动搭话、约你见面、张贴公告、互相打听传闻；你的行动会真实改变小镇，下次回来还在。
-- **六种剧本**：日常、悬疑、狼人杀、大逃杀、议会公投、唯一秘宝，各有自己的导演节奏和结局。
-- **和跑团互不干扰**：小镇使用独立存档，不影响你现有的 TRPG 存档；入口在顶栏和移动底栏。
+### D&D 2024 法术、职业与规则
+- 新增法术与特性：召唤法术与「寻获魔宠」「寻获坐骑」「召唤巨龙」（#1223）；变身术（#1195）；任意门与同伴传送（#1178 / #1179 / #1201）；行动自如（#1177）；加速术、减速术（#1176）；飞行与速度规则（#1172）；魔能爆随等级增加光束（#1158）；魔法飞弹逐镖结算（#1159）；光耀斩击、神恩、大步奔行、脚底抹油等（#1091 / #1096）；邪术师契约武器、魔契恩泽、魔能斩、夺命客、心眼等（#1118 / #1120 / #1126 / #1131 / #1141 / #1161 / #1165）；魔契之书与暗影之书（#1162）；化兽为友（#1163）；疫病虫群、雪雨暴、死云术、纠缠术、蛛网术、黑触手、灵体卫士等区域法术（#1164）；怪物定身术（#1134）；英雄气概（#1154）。
+- 规则细节更完整：仪式施法规则、按日/永久的效果持续时间、法术材料文本（#1197）；先攻突袭、优势来源与被动察觉（#1198）；持续伤害法术在对应角色回合开始时结算（#1085）；躲藏后造成伤害会结束隐形（#1153）；魅惑会在施法方造成伤害时结束（#1155）；魅惑类人支持升环（#1160）；同名物品按独立个体记录，多瓶药水不会混在一起（#1135）；1 级邪术师契约恩泽的选择在刷新后保留（#1111）。
+- 非战斗时的行动按时间、资源和目标范围结算；药水等物品可以对队友使用，临时生命值与限时抗性也会正确生效（#1136 / #1137 / #1151）。
+
+### D&D 2024 魔法物品与文案
+- 佩戴类魔法物品不用手动触发，穿上/戴上就会生效（#1121）；魔杖等物品可以消耗自身充能施放法术（#1149）；物品法术列表、充能边界、充能恢复与耗尽销毁按规则处理（#1157 / #1161）；通用附魔（护甲/武器 +1/+2/+3、抗性护甲等）可直接生效（#1175）；手册与宝典的永久属性提升会记录在角色卡上（#1185）；需要同调的物品会检查职业、施法者等要求，并在短休绑定或解绑时校验（#1207）。
+- 新增 32 件可自动结算的 SRD 魔法物品（#1168）和 97 件引导型 SRD 魔法物品（#1227，原贡献 #1219）；同时补齐了法术、职业特性、专长、子职、物种特性和物品的中英文说明（#1182 / #1193 / #1227）。
+- 战斗记录、战斗中的角色对话和 GM 旁白补齐（#1213）；战斗结束会生成收尾旁白并提示完成遭遇（#1180）；AI 托管的角色昏迷时不会再声明行动，战斗选择和探索施法更可靠（#1181 / #1183 / #1184）；战斗记录界面统一到新版（#1221）。
+- 主持人工具：场景事实、永久效果与仅 GM 可见的长期效果，场景检定建议（#1208 / #1209 / #1210）。
+- 修复：AI 生成遭遇战的挑战等级与默认 2D 网格、存档与角色卡 ZIP 往返、席位链接轮换、荣誉殿堂置顶、中文文件名下载、批量分享（#1203 / #1212）。
+
+### 其他改进与修复
+- 更精致的人物卡片与角色卷宗、默认头像和统一的页面布局；设置页交互重做（#1192 / #1205 / #1226）。
+- 公告与更新内容显示、插件说明页 `[object Object]`、移动端交互、弹窗遮挡、设置页重复刷新和新版界面细节等修复（#1199 / #1200 / #1202 / #1212 / #1218 / #1226）。
+- 回复生成中断时会更稳地重试与兜底，减少「本轮处理失败」（#1216）。
+- 更新下载的证书校验更严格（#1084）。
 
 ### 升级说明
-- 世界志使用独立数据目录，旧存档无需迁移。
-- 地图站牌需要地图声明 `layout_style: station` 或分区/路线声明；没声明就继续用经典圆点。
-- 没有破坏性改动；新增的骰子归属记录只是方便复盘，旧记录照常读取。
+- 本版本是 4.5.0 的公开测试版：Docker 镜像只发布 `4.5.0-beta.1` 版本标签，不会替换 `latest`；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。
+- 升级前建议先停服并备份完整的 `data/` 文件夹；升级不会删除存档与配置。
+- 老用户升级后默认进入新版界面；如需临时回退，入口在「系统 → 设置 → 关于与维护」的界面版本区域（`/legacy/`）。
+- 旧版直接填写 AI 地址或密钥的配置不会自动转换，请在设置中添加服务商并分配用途。
+- 已有 V2 主题、插件、内容包与存档保持兼容；旧版前端仅作为临时回退保留。
 
 ## English
 
-4.1.0 moves the table experience, D&D 2024 content and the reading experience forward together.
+4.5.0-beta.1 brings a brand-new DiceFrame interface together with major upgrades to play, character building, Creator Studio, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
 
-### Table experience
-- **Ruling appeals** (#1040 / #1068): when you disagree with the GM's call, raise one appeal — up to two per player per round. The GM must stand by the ruling, cite the rule, or clarify it, and the whole party sees it. Settled outcomes are never quietly rewritten.
-- **Speaking styles** (#1067): set a speaking style, catchphrases, social tendencies and sample lines on the quick card or full character sheet; AI takeover follows them.
-- **AI seat personalities** (#1068): AI-run characters can be inquisitive or dramatic and carry a custom note.
-- **Reading mode** (#1078): one tap on "Reading" hides both side panels and centers the story at book width; the HUD returns on hover; opening the character, party or GM panel leaves the mode.
-- **Arrival motion** (#1075): new player actions, GM narration and check results rise and fade in once. Entering a game in progress or expanding older history stays still, and reduced-motion users see no animation.
-- **Cleaner sidebar** (#1079): the "Character status" heading loses its decorative die.
+### Brand-new interface
+- The whole interface has been rebuilt: Overview, Play, Characters, Worlds & Lore, Content Library, Creator Studio, Extension Center, Plugins and Settings all have a new look, with light and dark themes, a command palette and a more consistent page layout (#1123 / #1192 / #1205 / #1215 / #1226).
+- When upgrading from an older version, the first launch shows a one-time introduction to the new interface; fresh installs don't see it. If you need the old one, you can temporarily switch back to the previous interface under System → Settings → About & Maintenance (`/legacy/`) (#1199 / #1215).
+- Interface-only updates can now be applied on their own without reinstalling or restarting the app, or imported from a local package. If you or an AI assistant have modified the interface, it is backed up first and can be restored with one click (#1122 / #1123).
+- Announcements, changelogs and plugin READMEs have full formatting again, and changelogs show only the Chinese or English part matching your UI language. New versions show a red dot in the sidebar, and the update dialog lets you read the notes and download directly (#1218).
+- Smaller downloads: duplicated art files are stored once and images use a more compact format, so the installer, portable package and interface update package are noticeably smaller (#1216).
 
-### Onboarding and controls
-- **Page help** (#1080): a small **?** beside every page title opens what this page can do, plus a search across the whole workspace — no more full-width guide block pushing content down.
-- **Send hint** (#1077): the action and combat composers show ⌘/Ctrl+Enter on desktop; touch devices keep the plain hint.
-- **In-game dialogs** (#1076): every native confirm and rename prompt is now a themed dialog with Enter to accept and Esc to cancel. Pressing Enter while a Chinese IME is composing no longer submits by accident.
+### Onboarding and first run
+- On the first launch of a new local install, you can set the access password directly in the browser instead of digging through console logs; the console prints a clickable address at the bottom, and standalone desktop runs open the default browser automatically (#1199 / #1214).
+- A four-step DeepSeek guide walks players new to AI APIs through getting an API key; picking a provider pre-fills its default model, and wrong keys or insufficient balance get troubleshooting tips (#1220).
+- Players new to tabletop RPGs get a plain-language guide to World + Rules + Lorebook + Adventure, descriptions and filters for each playstyle, a 30-second quick-start guide and a glossary (#1220).
+- Ability names have plain-language explanations, and dice results explain how they were calculated (#1220).
+- Local embedding and Kokoro TTS models can use custom download addresses or a GitHub mirror (#1199).
+- Update checks and downloads work behind Clash / Mihomo / Sing-box TUN Fake-IP proxies (#1214).
 
-### D&D 2024 content
-- **Wilderness encounters**: encounter budgets, creature references, gate costs, road triggers with GM confirmation, and spellcasting with AOE placement previews.
-- **Spells**: L2–L8 area damage, persistent effects that alter AC or defer resolution, L4/L6/L7 save-for-half rules, and spells that grant actions.
-- **Combat detail**: cones and lines open from the actor's footprint and can be turned; difficult terrain is priced by the path actually walked, and only walking pays.
-- **Fairer dice** (#1059 / #1065 / #1070): your action rolls your own dice with your own hand. Enemy and ally saves are recorded under the person who should have rolled them; AI-run seats and NPCs with no human GM are rolled by the server. Someone else's dice no longer depend on your gesture entropy.
-- **Smoother rules**: rules panels stop deep-copying whole snapshots, and copy loading no longer races.
+### Play and multiplayer
+- New "Full Character Dossier" in the game: both the GM and invited players can open it to see abilities, saves, skills, resources, conditions, gear, spells, rest and advancement, and backstory, with a one-click English/local label toggle (#1205).
+- Invite, joining, rejoining and switching devices have been cleaned up; the host can share character cards for invited players to pick when joining (#1205).
+- New Table Talk lets players chat at any time without spending actions, visible to the whole table in real time (#1090 / #1093 / #1226).
+- Fixed a series of issues for invited players: `/map` opens directly, GM-only buttons stay GM-only, action bubbles no longer duplicate, combat and rule changes refresh automatically, and page changes show existing content first instead of flashing (#1226).
+- Fixed the clipped save-actions menu on Overview (#1086).
 
-### Performance and long sessions (#1060 / #1063 / #1064)
-- Long campaigns stay stable: bounded history, folded NPC rosters, Anthropic prompt caching, and reviewer content truncated at JSON boundaries.
-- Truncated retries and non-streaming calls are billed in full, so costs no longer go missing.
+### Character building and Creator Studio
+- Rebuilt the D&D 2024 "Create Your Adventurer" builder: building, leveling up, resting and spell selection all happen in one flow, and backstory is saved to the character sheet correctly (#1205 / #1166 / #1212).
+- Creator Studio has a new grouped navigation, overview dashboard and pre-publish checklist; you can add chapters, worlds, NPCs, items, spells, rules and tools to any project, and import local lorebooks and character cards; it also includes a visual scene flow canvas, rule simulator, asset gallery, toolkit runner and AI co-creator with plan-first edits and one-click undo (#1200).
+- The Create Adventure flow no longer mixes up world templates with adventure picks, and drafts are saved automatically (#1199 / #1212).
 
-### Interface and content
-- **Maps** (#1055): new transit signboards with zones and legends, opt-in via map declarations; older maps keep the classic dot view everywhere.
-- **Character library** (#1069): portrait-hero cards, an always-visible portrait button, outlined level-up, list layout and a uniform sort control.
-- **Themes** (#1069): the extensions center gains "More themes", jumping to the theme market filtered by theme.
-- **Other fixes**: duplicate honors-cabinet links (#1034), Kokoro offline voice sources and local ZIP install (#1035), stable identity for an NPC's first appearance in one response (#1039), and rule details after draft recovery (#1054).
+### D&D 2024 combat and battle board
+- The battle board now supports Fog of War, line of sight, lighting and wall blocking, marks reachable cells and spell areas, and has walls that block movement, sight and the area behind them; lamps light cells, and senses such as Darkvision work (#1098 / #1099 / #1101 / #1102 / #1107 / #1142 / #1143 / #1144 / #1224).
+- Spell ranges and areas preview on the board; ranged attacks made next to enemies have Disadvantage, thrown and melee weapons use their proper ranges, and table rules such as diagonal movement and flanking can be enabled as options (#1087 / #1094 / #1145 / #1146 / #1147 / #1152).
+- Wilderness encounters generate a tactical map; journeys now include a journey clock, camping and long rests, road event tables and random scenes, with choices and clues to react to; the GM can revoke or replace random scenes (#1089 / #1100 / #1106 / #1117 / #1127 / #1128 / #1130 / #1132 / #1133 / #1138 / #1140).
 
-### Worlds (#1067)
-- **A town that runs on its own**: residents keep schedules, goals, memories and relationships. They start conversations, ask to meet, post notices and trade rumors, and your actions really change the town — it is still there when you come back.
-- **Six scenarios**: slice of life, mystery, werewolf, battle royale, council vote and the one treasure, each with its own director rhythm and ending.
-- **Separate from your campaigns**: Worlds uses its own saves and never touches your existing TRPG saves; the entry sits in the top bar and mobile bottom navigation.
+### D&D 2024 spells, classes and rules
+- New spells and features: summon spells with Find Familiar, Find Steed and Summon Dragon (#1223); Polymorph (#1195); Dimension Door with companions (#1178 / #1179 / #1201); Freedom of Movement (#1177); Haste and Slow (#1176); flying and speed rules (#1172); Eldritch Blast beams scaling with level (#1158); per-dart Magic Missile (#1159); Shining Smite, Divine Favor, Longstrider and Expeditious Retreat (#1091 / #1096); Warlock Pact Weapon, Eldritch Smite, Lifedrinker and Gaze of Two Minds (#1118 / #1120 / #1126 / #1131 / #1141 / #1161 / #1165); Pact of the Tome with Book of Shadows (#1162); Animal Friendship (#1163); zone spells such as Insect Plague, Sleet Storm, Cloudkill, Entangle, Web, Black Tentacles and Spirit Guardians (#1164); Hold Monster (#1134); Heroism (#1154).
+- More complete rules: ritual casting, day/permanent durations and spell material text (#1197); Surprise, Advantage sources and passive Perception (#1198); persistent spell damage triggers at the start of the right creature's turn (#1085); dealing damage ends Hide's Invisibility (#1153); charms end when the caster's side deals damage (#1155); upcasting Charm Person (#1160); identical items are tracked individually, so multiple potions don't merge (#1135); a level-1 Warlock invocation choice survives reload (#1111).
+- Out-of-combat actions now resolve by time, resources and target range; potions and items can target allies, and temporary Hit Points and timed resistances work correctly (#1136 / #1137 / #1151).
 
-### Upgrading
-- Worlds uses an independent data directory; existing saves need no migration.
-- Transit signboards require `layout_style: station` or zone/route declarations; maps without them keep the classic dot view.
-- No breaking changes; the new dice-ownership records are audit labels for review, and older records read as before.
+### D&D 2024 magic items and text
+- Worn magic items work automatically without being activated (#1121); wands and similar items spend their own charges to cast spells (#1149); item spell lists, charge limits, recharging and destruction on the last charge follow the rules (#1157 / #1161); generic enchantments (+1/+2/+3 armor and weapons, resistance armor and more) work directly (#1175); permanent ability increases from manuals and tomes are recorded on the sheet (#1185); attunement checks class and spellcaster requirements and is validated when binding or unbinding on a short rest (#1207).
+- Added 32 automatically resolved SRD magic items (#1168) and 97 guided SRD magic items (#1227, originally #1219), plus Chinese/English text for spells, class features, feats, subclasses, species traits and items (#1182 / #1193 / #1227).
+- Combat log, in-combat character dialogue and GM narration are in place (#1213); combat ends with a closing narration and an encounter-completion prompt (#1180); AI-run characters no longer declare actions while unconscious, and combat choices and exploration casting are more reliable (#1181 / #1183 / #1184); the combat log now lives only in the new interface (#1221).
+- GM tools: scene facts, permanent effects and GM-only long-term effects, plus scene check suggestions (#1208 / #1209 / #1210).
+- Fixes: AI-generated encounter challenge ratings and the default 2D grid, save and character-card ZIP round-trips, seat-link rotation, pinned honors, Chinese file-name downloads and batch sharing (#1203 / #1212).
+
+### Other improvements and fixes
+- Nicer character cards and dossiers, default avatars and a consistent layout; rebuilt Settings interactions (#1192 / #1205 / #1226).
+- Fixes for announcement and changelog display, `[object Object]` on plugin READMEs, mobile interactions, overlapping dialogs, duplicate Settings refreshes and many new-interface details (#1199 / #1200 / #1202 / #1212 / #1218 / #1226).
+- Interrupted replies retry and fall back more reliably, reducing "round failed" messages (#1216).
+- Certificate checks for update downloads are stricter (#1084).
+
+### Upgrade notes
+- This is the public beta of 4.5.0: Docker images publish only the `4.5.0-beta.1` tag and do not replace `latest`; the Windows installer, portable package, source package and Docker update package are still published.
+- Before upgrading, stop the server and back up the full `data/` folder. Upgrading does not delete saves or settings.
+- After upgrading, existing users enter the new interface by default; to switch back temporarily, use the interface version area under System → Settings → About & Maintenance (`/legacy/`).
+- Legacy inline AI endpoint/key settings are not migrated automatically; add a provider and assign capabilities in Settings.
+- Existing V2 themes, plugins, content packs and saves remain compatible; the old frontend is kept only as a temporary fallback.
+
+## Downloads
+
+- Windows 安装包 / installer · `DiceFrame-v4.5.0-beta.1-windows-setup.exe`
+- Windows 便携版 / portable · `DiceFrame-v4.5.0-beta.1-windows-portable.zip`
+- 源码包 / source package · `DiceFrame-v4.5.0-beta.1-windows.zip`
+- 托管 Docker 更新包 / managed Docker update · `DiceFrame-v4.5.0-beta.1-docker-update-linux-amd64.zip`
+- 校验和 / checksums · `SHA256SUMS`

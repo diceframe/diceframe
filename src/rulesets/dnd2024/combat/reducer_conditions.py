@@ -16,6 +16,7 @@ from .reducer_common import (
     canonical_actor_character,
     release_grapples_of,
 )
+from .reducer_summons import dismiss_owned
 
 
 def _reduce_long_effect(
@@ -299,6 +300,7 @@ def _reduce_concentration_ended(
         forms.pop("active", None)
         if not forms:
             character.pop("forms", None)
+    dismiss_owned(snapshot, combat, owner, "spell_end")
 
 
 CONDITION_HANDLERS: dict[str, EventHandler] = {

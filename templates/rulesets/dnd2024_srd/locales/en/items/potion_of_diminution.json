@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_diminution"
+  },
+  "fields": {
+    "name": "Potion of Diminution",
+    "guided_choice": "player: resolve the reduce effect of Enlarge/Reduce for 1d4 hours by hand",
+    "description": "Potion of Diminution: when you drink this potion, you gain the reduce effect of Enlarge/Reduce for 1d4 hours (no Concentration required), resolved by hand; consumable; no attunement required."
+  }
+}

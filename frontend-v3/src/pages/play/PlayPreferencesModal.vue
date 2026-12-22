@@ -3,7 +3,6 @@ import { ref, watch } from 'vue'
 import { KeyRound } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfInput from '@/components/ui/DfInput.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -26,7 +25,6 @@ const toast = useToastStore()
 
 const prefs = ref<Record<string, unknown>>({})
 const contextTrace = ref<Record<string, unknown> | null>(null)
-const gmCmdInput = ref('')
 const busy = ref(false)
 
 async function loadPrefs() {
@@ -49,21 +47,6 @@ async function savePreferences() {
     toast.success(t('settingsSaved'))
     emit('refresh')
     emit('update:open', false)
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
-}
-
-async function runGmCommand() {
-  if (!props.isGm || !gmCmdInput.value.trim() || busy.value) return
-  busy.value = true
-  try {
-    await gamesApi.gmCommand(props.gameKey, gmCmdInput.value.trim())
-    gmCmdInput.value = ''
-    toast.success(t('settingsSaved'))
-    emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -102,7 +85,7 @@ watch(() => props.open, (isOpen) => { if (isOpen) void loadPrefs() })
         </div>
       </div>
 
-      <!-- GM-only Room Password & Console Command Line -->
+      <!-- GM-only Room Password -->
       <div v-if="isGm" class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('roomPassword') }}</span>
@@ -110,15 +93,6 @@ watch(() => props.open, (isOpen) => { if (isOpen) void loadPrefs() })
             <KeyRound class="h-3.5 w-3.5" />
             <span>{{ t('roomPassword') }}</span>
           </DfButton>
-        </div>
-        <div class="space-y-1.5">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('gmWorkbench') }}</label>
-          <div class="flex gap-2">
-            <DfInput v-model="gmCmdInput" :placeholder="t('gmCommandPlaceholder')" @keydown.enter.prevent="runGmCommand" />
-            <DfButton size="md" variant="outline" :loading="busy" :disabled="!gmCmdInput.trim()" @click="runGmCommand">
-              {{ t('gmCommandRun') }}
-            </DfButton>
-          </div>
         </div>
       </div>
 

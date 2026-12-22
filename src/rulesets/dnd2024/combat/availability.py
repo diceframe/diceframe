@@ -18,6 +18,7 @@ from .pact_conjure import conjure_weapon_options
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
 from . import apex, spatial
+from .summoning import summon_owner_actor_id
 from .capability_projection import project_capability_action
 from .item_dock import project_item_activation_rows
 from .terrain import diagonal_mode
@@ -415,7 +416,11 @@ class CombatAvailabilityMixin:
         if current.startswith("enemy:") and not viewer_is_gm:
             return communication
         requested = _player_actor(actor_id)
-        if requested != current and not (viewer_is_gm and current.startswith("enemy:")):
+        if current.startswith("summon:"):
+            owner = summon_owner_actor_id(instance, current.removeprefix("summon:"))
+            if not (viewer_is_gm or (owner and requested == owner)):
+                return [*communication, *gm_end_combat]
+        elif requested != current and not (viewer_is_gm and current.startswith("enemy:")):
             return [*communication, *gm_end_combat]
         pending = [
             item for item in combat.get("pending_decisions", [])
@@ -465,7 +470,7 @@ class CombatAvailabilityMixin:
             or int(economy.get("attacks_remaining", 0) or 0) > 0
         )
         if has_action:
-            weapons = self._available_attacks(actor)
+            weapons = self._available_attacks(actor) if actor.get("can_attack", True) else []
             if weapons:
                 actions.append({
                     "type": "attack", "label": "Attack", "actor_id": current,
@@ -505,7 +510,7 @@ class CombatAvailabilityMixin:
             self.catalog, actor, current=current, version=version, economy=economy,
             hide_gate=lambda: self.hide_preconditions(instance, combat, current),
         ))
-        if actor["kind"] == "enemy":
+        if actor["kind"] in {"enemy", "summon"}:
             targets = self._hostile_targets(instance, combat, current)
             for declaration in actor.get("actions") or []:
                 if not isinstance(declaration, dict):
@@ -516,6 +521,8 @@ class CombatAvailabilityMixin:
                     "multiattack", "save_action", "form_change", "grant_move",
                     "convert_action",
                 }:
+                    continue
+                if actor.get("can_attack") is False and kind == "multiattack":
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
                     continue
@@ -1184,7 +1191,7 @@ class CombatAvailabilityMixin:
             }
         actor_id = self._current_actor(combat)
         actor_kind, actor_raw_id = _actor_kind(actor_id)
-        if actor_kind not in {"enemy", "companion", "player"}:
+        if actor_kind not in {"enemy", "companion", "player", "summon"}:
             return None
         base = {
             "intent_id": (
@@ -1224,7 +1231,8 @@ class CombatAvailabilityMixin:
             action_pool_available(economy, "action", "attack")
             or int(economy.get("attacks_remaining", 0) or 0) > 0
         )
-        if can_act and targets:
+        can_attack = bool(actor.get("can_attack", True))
+        if can_attack and can_act and targets:
             # 同一个落点判定，对敌人与盟友一视同仁：side 决定谁算"友军"，几何
             # 决定谁在圈里。敌人若带着区域法术，这里就是它第一次会用它们的地方。
             area_cast = self._automatic_area_spell(instance, combat, base, actor)
@@ -1289,6 +1297,13 @@ class CombatAvailabilityMixin:
                             "type": "move",
                             "distance": signed,
                         }
+            return {
+                **base,
+                "intent_id": f"{base['intent_id']}:dodge",
+                "type": "dodge",
+            }
+        if actor_kind == "summon":
+            # 无可用动作（或不能攻击）的召唤物按原文采取 Dodge。
             return {
                 **base,
                 "intent_id": f"{base['intent_id']}:dodge",

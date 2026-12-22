@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_polymorph"
+  },
+  "fields": {
+    "name": "Wand of Polymorph",
+    "guided_choice": "player: resolve Polymorph (save DC 15) by hand",
+    "description": "Wand of Polymorph: requires attunement (Spellcaster); has 7 charges (regains 1d6+1 at dawn). You can take an action and spend 1 charge to cast Polymorph (save DC 15), resolved by hand. If you expend the last charge, roll 1d20: on a 1 the wand is destroyed."
+  }
+}

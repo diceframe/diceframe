@@ -31,6 +31,7 @@ from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui.character_card_projection import display_level
 from src.webui.errors import error_payload
 from src.webui.services._common import _GAME_KEY_SEP
+from src.webui.economy_history import project_economy_transactions
 from src.webui.services.rest_activity import rest_activity
 from src.webui.table_surface_projection import table_surface_projection
 from src.webui.ruleset_rest_projection import public_rest_session
@@ -340,14 +341,16 @@ def game_detail(
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
         return None
+    effective_gm = bool(
+        viewer_is_gm or (bool(viewer_uid) and viewer_uid == (instance.gm_uid or ""))
+    )
     economy_proposals = [
         dict(proposal)
         for proposal in (economy_state.state(instance).get("proposals", []) or [])
         if isinstance(proposal, dict)
         and proposal.get("status") == "pending"
         and proposal_visible_to(
-            proposal, viewer_uid=viewer_uid,
-            viewer_is_gm=viewer_is_gm or (bool(viewer_uid) and viewer_uid == instance.gm_uid),
+            proposal, viewer_uid=viewer_uid, viewer_is_gm=effective_gm,
         )
     ]
     detail = {
@@ -388,6 +391,9 @@ def game_detail(
         "quick_actions": module_hooks.read(instance, module_hooks.QUICK_ACTIONS),
         "quick_actions_enabled": module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.QUICK_ACTIONS_ENABLED, default=True),
         "economy_proposals": economy_proposals,
+        "economy_transactions": project_economy_transactions(
+            instance, viewer_uid=viewer_uid, viewer_is_gm=effective_gm,
+        ),
         # 未定价购买意图（只读投影，回合内存，不入库）：前端渲染成“待报价”
         # 卡片，GM 一键开单 / 玩家自助出价，把静默断链变成可完成的操作。
         "pending_purchase_quotes": [

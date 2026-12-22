@@ -23,8 +23,8 @@ const props = defineProps<{
 
 const { locale, t, options: localeOptions } = useAppLocale()
 const {
-  mode, skin, iconStyle, ornaments, effects, pluginThemes, skins, previews, customFlags, backgroundOptions,
-  setThemeMode, setSkin, setIconStyle, setOrnaments, setEffects, setPluginThemesCatalog, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
+  mode, skin, ornaments, effects, pluginThemes, skins, previews, customFlags, backgroundOptions,
+  setThemeMode, setSkin, setOrnaments, setEffects, setPluginThemesCatalog, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
 } = useThemeState()
 const store = useSettingsStore()
 const toast = useToastStore()
@@ -481,15 +481,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Pure-Frontend Craft Controls (Icon Style / Ornaments / Effects) -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[var(--border-subtle)]">
-        <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 space-y-2">
-          <span class="block text-xs font-semibold text-[var(--text-secondary)]">{{ t('iconStyleLabel') }}</span>
-          <div class="grid grid-cols-2 gap-1.5">
-            <button type="button" class="h-7 rounded-lg text-xs cursor-pointer" :class="iconStyle === 'etched' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="setIconStyle('etched')">{{ t('iconEtched') }}</button>
-            <button type="button" class="h-7 rounded-lg text-xs cursor-pointer" :class="iconStyle === 'painterly' ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)]'" @click="setIconStyle('painterly')">{{ t('iconPainterly') }}</button>
-          </div>
-        </div>
+      <!-- Pure-Frontend Craft Controls (Ornaments / Effects) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
         <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('ornamentsLabel') }}</span>
           <DfSwitch :model-value="ornaments" @update:model-value="setOrnaments" />

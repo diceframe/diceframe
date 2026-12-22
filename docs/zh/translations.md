@@ -40,6 +40,17 @@ purchase_balance
 
 报价语义不依赖翻译后的关键词作为权威。结构化报价可携带 `evidence` 原文证据，服务端校验证据是否来自可信玩家行动或 GM 叙事；无法验证时只保留无价意图，不创建订单。
 
+## 前端语言目录（V3 默认前端与 V2 冻结快照）
+
+默认前端 `frontend-v3/` 使用独立的五语 JSON 目录：`frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`，**禁止**耦合回旧版 `frontend-v2` 的词条。改动 V3 界面文案后需运行：
+
+```bash
+cd frontend-v3
+npm run check   # 包含 typecheck、lint、test、locales:check 与 audit:ui
+```
+
+旧版 `frontend-v2/` 已作为 `/legacy/` 兼容快照冻结，仅在维护必要修复时更新下方所列的 `frontend-v2/src/i18n/` 与 `source-review.json`。
+
 ## 状态与回退
 
 `src/localization/registry.json` 登记语言层级 `core` / `community`、状态 `active` / `paused` 及本人同意登记的维护者。社区维护者列表为空表示欢迎志愿者接手，现有目录暂作为已接受基线继续启用。新增社区语言需要志愿维护者、回退验证和接入 PR。
@@ -70,15 +81,15 @@ npm run locales:queue          # 列出各语言缺哪些 API 错误键、哪些
 不得为了消除过时提示而批量重签。
 ## 贡献流程
 
-1. 修改 `frontend-v2/src/i18n/messages/<locale>.ts`，保留参数名、协议标签和持久化身份。
-2. 英文来源有变化时，先核对译文，再只登记这些已经核对的键：
+1. **默认 V3 前端**：修改 `frontend-v3/src/i18n/locales/<locale>.json`（保留插值参数、协议标签与持久化身份），并运行 `cd frontend-v3 && npm run check` 验证五语键集与静态审计通过。
+2. **旧版 V2 兼容快照**（仅维护必要修复时）：修改 `frontend-v2/src/i18n/messages/<locale>.ts`，若英文来源有变化先核对译文再登记已核对键：
 
    ```bash
    cd frontend-v2
    npm run locales:review -- --locale de --keys scriptImportHint,apiErrors.WORLD_NOT_FOUND
+   npm run locales:check
    ```
 
-3. 运行 `npm run locales:check`、类型检查和相关测试。核心目录缺少或多余的键会失败；社区缺失、未核对的键会报告并回退英文，不阻止无关功能开发。
-4. 译文与核对记录一起提交，不要重新生成整份已接受基线来消除过时提示。
+3. 译文与核对记录一起提交，不要重新生成整份已接受基线来消除过时提示。
 
 官方用户文档只发布英文和简体中文，其他文档翻译可由社区独立维护，不成为核心发布要求。修改显示语言不得悄悄改写对局语言、规则 ID、角色 ID 或数值机制。

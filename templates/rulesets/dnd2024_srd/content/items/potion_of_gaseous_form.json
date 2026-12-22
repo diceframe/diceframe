@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_gaseous_form",
+  "source_ref": "dmg-2024:treasure:potion-of-gaseous-form",
+  "srd_scope": "srd-5.2.1:p235:magic-item:149",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Gaseous Form for 1 hour by hand",
+  "item_type": "potion",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "gaseous_form",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "consumable": true,
+  "rarity": "rare",
+  "requires_attunement": false
+}

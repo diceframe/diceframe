@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "elven_chain"
+  },
+  "fields": {
+    "name": "Elven Chain",
+    "guided_choice": "player: treat yourself as trained with this armor by hand",
+    "description": "Elven Chain: +1 chain mail (AC 17, Strength 13, Stealth Disadvantage); you are considered trained with this armor even if you lack heavy armor proficiency, handled by hand; no attunement required."
+  }
+}

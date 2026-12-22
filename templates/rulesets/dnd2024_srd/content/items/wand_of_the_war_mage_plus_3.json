@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_the_war_mage_plus_3",
+  "source_ref": "dmg-2024:treasure:wand-of-the-war-mage-plus-3",
+  "srd_scope": "srd-5.2.1:p251:magic-item:250",
+  "automation_level": "guided",
+  "guided_choice": "player: at attack time, apply ignoring half cover by hand",
+  "item_type": "focus",
+  "worn": [
+    {
+      "mode": "spell_bonus",
+      "attack": 3,
+      "dc": 0
+    }
+  ],
+  "rarity": "very_rare",
+  "requires_attunement": true,
+  "attunement_requirement": {
+    "any_of": [
+      {
+        "kind": "spellcaster"
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "crystal_ball_of_mind_reading",
+  "source_ref": "dmg-2024:treasure:crystal-ball-of-mind-reading",
+  "srd_scope": "srd-5.2.1:p216:magic-item:48",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Scrying and Detect Thoughts by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "scrying",
+        "charge_cost": 0
+      },
+      {
+        "spell": "detect_thoughts",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "rarity": "legendary",
+  "requires_attunement": true
+}

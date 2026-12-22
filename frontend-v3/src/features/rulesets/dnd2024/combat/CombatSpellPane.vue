@@ -6,6 +6,7 @@ import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGamepl
 import { useAppLocale } from '@/lib/i18n'
 import CastOriginSelect from './CastOriginSelect.vue'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
+import SummonControls from './SummonControls.vue'
 import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
 import { formatCombatError, formatSpellBlockedReason, localizeCombatTerm } from './combatSupport'
@@ -40,6 +41,7 @@ const selectedSlot = ref(0)
 const selectedTargets = ref<string[]>([''])
 const selectedTargetCount = ref(1)
 const selectedResistType = ref('')
+const selectedSummonForm = ref('')
 const declareLuck = ref(false)
 const declareMaximize = ref(false)
 
@@ -106,6 +108,10 @@ watch(selectedSpell, spell => {
   selectedTargets.value = [firstLegal]
 }, { immediate: true })
 
+watch(() => selectedSpell.value?.spell_ref, () => {
+  selectedSummonForm.value = ''
+})
+
 watch(spellTargetLimit, limit => {
   if (selectedTargetCount.value > limit) {
     selectedTargetCount.value = limit
@@ -133,6 +139,11 @@ const spellTargetsValid = computed(() => {
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
   if (spell.mode === 'teleport' && !tp.value.valid) return false
+  if (
+    spell.mode === 'summon'
+    && spell.summon_forms?.length
+    && !spell.summon_forms.some(item => item.id === selectedSummonForm.value)
+  ) return false
   return true
 })
 
@@ -151,6 +162,9 @@ const castPayload = computed<JsonRecord | null>(() => {
     grid: props.grid.isGrid,
     teleportCell: tp.value.usableCell,
     teleportPassengers: tp.value.usablePassengers,
+    summonForm: selectedSummonForm.value,
+    summonDistance: tp.value.distance,
+    summonCell: tp.value.usableCell,
     spendLuck: declareLuck.value,
     overchannel: declareMaximize.value,
     originActorId: castOriginId.value,
@@ -261,6 +275,14 @@ function stageSpell(): void {
         :targets="spellAction?.targets || []"
         :preview-error="spellPreview.error"
         :preview-pending="spellPreview.loading"
+      />
+
+      <SummonControls
+        v-if="selectedSpell?.mode === 'summon'"
+        v-model:form="selectedSummonForm"
+        :spell="selectedSpell"
+        :grid="grid.isGrid"
+        :placement="tp"
       />
 
       <!-- Extra spell parameters: resist type, luck, overchannel -->

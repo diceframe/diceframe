@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "cloak_of_arachnida"
+  },
+  "fields": {
+    "name": "Cloak of Arachnida",
+    "guided_choice": "player: track Climb Speed, spider climb, web immunity, and spellcasting by hand",
+    "description": "Cloak of Arachnida: while worn, grants Resistance to Poison damage, a Climb Speed equal to your Speed, and the ability to move on vertical surfaces and ceilings with your hands free; you can't be caught in webs and treat webs as Difficult Terrain; once per dawn, you can take an action to cast Web (save DC 13, twice the normal area), resolved by hand; requires attunement."
+  }
+}

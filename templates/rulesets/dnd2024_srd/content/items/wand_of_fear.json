@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_fear",
+  "source_ref": "dmg-2024:treasure:wand-of-fear",
+  "srd_scope": "srd-5.2.1:p250:magic-item:242",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Command (flee/grovel only) and Fear (60-foot Cone, save DC 15) by hand",
+  "item_type": "wand",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "command",
+        "charge_cost": 1
+      },
+      {
+        "spell": "fear",
+        "charge_cost": 3
+      }
+    ]
+  },
+  "charges": {
+    "max": 7
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d6+1"
+  },
+  "destroy_on_empty": {
+    "die": "1d20",
+    "threshold": 1
+  },
+  "rarity": "rare",
+  "requires_attunement": true
+}

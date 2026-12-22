@@ -14,7 +14,6 @@
   "description": "基于龙与地下城第五版SRD风格的轻量辅助规则：12职业、熟练加值、d20检定与简化战斗；适合叙事跑团，不承诺完整RAW复刻。",
   "mechanics": "dnd5e_core",
   "ruleset_level": "assisted",
-  "gm_title": "DM",
   "map_preset": "fantasy",
   "level_hp_gain": "class_hit_die",
   "check_mechanic": {
@@ -766,5 +765,10 @@
     "轻松": "怪物CR低于队伍1级，DC-2，战利品丰富",
     "标准": "怪物CR等于队伍等级，DC如常，战利品合理",
     "硬核": "怪物CR高于队伍1-2级，DC+2，资源稀缺"
+  },
+  "experience": {
+    "tier": "classic",
+    "playstyle": "combat",
+    "dice_hint_key": "d20"
   }
 }

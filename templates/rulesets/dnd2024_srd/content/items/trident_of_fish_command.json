@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "trident_of_fish_command",
+  "source_ref": "dmg-2024:treasure:trident-of-fish-command",
+  "srd_scope": "srd-5.2.1:p250:magic-item:236",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Dominate Beast (save DC 15, swim-speed Beasts only) and recharge 1d3 charges at dawn by hand",
+  "item_type": "weapon",
+  "damage": "1d8",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "dominate_beast",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 3
+  },
+  "rarity": "uncommon",
+  "requires_attunement": true
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "rod_of_resurrection"
+  },
+  "fields": {
+    "name": "Rod of Resurrection",
+    "guided_choice": "player: resolve Heal and Resurrection by hand",
+    "description": "Rod of Resurrection: requires attunement; has 5 charges (regains 1 charge at dawn). You can take an action and spend 1 charge to cast Heal or 5 charges to cast Resurrection, resolved by hand; if you expend the last charge, roll 1d20: on a 1 the rod is destroyed."
+  }
+}

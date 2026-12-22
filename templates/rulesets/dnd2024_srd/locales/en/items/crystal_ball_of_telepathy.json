@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "crystal_ball_of_telepathy"
+  },
+  "fields": {
+    "name": "Crystal Ball of Telepathy",
+    "guided_choice": "player: resolve Scrying, telepathy, and Suggestion by hand",
+    "description": "Crystal Ball of Telepathy: while touching it, you can take an action to cast Scrying (save DC 17); you can communicate telepathically with creatures within 30 feet of the sensor and cast Suggestion (save DC 17) on them; resolved by hand; requires attunement."
+  }
+}

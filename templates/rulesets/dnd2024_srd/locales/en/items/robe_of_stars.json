@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "robe_of_stars"
+  },
+  "fields": {
+    "name": "Robe of Stars",
+    "guided_choice": "player: track the six stars (level 5 Magic Missile), dusk replenishment, and Astral Plane travel by hand",
+    "description": "Robe of Stars: requires attunement; while worn, grants a +1 bonus to saving throws. Six large stars decorate the robe: you can take an action to pull off one and cast Magic Missile as a 5th-level spell, and 1d6 expended stars reappear at dusk; you can also take an action to travel to the Astral Plane; tracked by hand."
+  }
+}

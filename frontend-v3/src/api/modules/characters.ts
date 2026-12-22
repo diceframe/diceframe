@@ -59,7 +59,7 @@ export const charactersApi = {
   listAvatars: () =>
     api<{ ok?: boolean; avatars?: Array<{ asset_id: string; url?: string; file_name?: string; created_at?: string }> }>('/avatars'),
   uploadAvatar: (payload: { file_data: string; file_name: string }) =>
-    api<{ ok?: boolean; asset_id?: string; url?: string; path?: string }>('/avatars', {
+    api<{ ok?: boolean; asset_id?: string; url?: string; path?: string; portrait?: { kind?: string; asset_id?: string; url?: string; path?: string } }>('/avatars', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

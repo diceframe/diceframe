@@ -103,7 +103,7 @@ export async function loadGroupedRoundImages(
       const rn = Number(item.round_number ?? item.round ?? 0)
       const assetId = String(item.asset_id || item.id || '')
       if (rn <= 0 || !assetId) continue
-      const url = await resolveAuthBlobUrl(`/generated-images/${encodeURIComponent(assetId)}`).catch(() => '')
+      const url = await resolveAuthBlobUrl(`/games/${encodeURIComponent(gameKey)}/generated-images/${encodeURIComponent(assetId)}`).catch(() => '')
       if (url && isCurrent()) grouped[rn] = [...(grouped[rn] || []), url]
     }
     return isCurrent() ? grouped : null

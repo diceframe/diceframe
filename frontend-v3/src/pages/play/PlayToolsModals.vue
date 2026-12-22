@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfDiceTray from '@/components/common/DfDiceTray.vue'
 import InviteShareModal from '@/components/common/InviteShareModal.vue'
+import PlayKpDialog from './PlayKpDialog.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { sampleGestureEntropy } from '@/lib/gestureEntropy'
@@ -13,6 +14,7 @@ import type { DiceSoundOutcome } from '@/features/play/dice/sound'
 import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { canResolveManualRoll, manualRollTargetFor } from './playActionPermissions'
 
 interface RollResultEntry { id: number; formula: string; reason: string; rolls: number[]; sides: number; total: number; outcome: DiceSoundOutcome; visibility: 'party' | 'private' }
 
@@ -51,9 +53,19 @@ const includeInAi = ref(true)
 const rollBusy = ref(false)
 const latestRoll = ref<RollResultEntry | null>(null)
 const rollHistory = ref<RollResultEntry[]>([])
-const pendingRolls = ref<Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; status?: string }>>([])
+interface PendingRollRequest {
+  id: string
+  label?: string
+  formula?: string
+  skill?: string
+  reason?: string
+  status?: string
+  target_uids?: string[]
+  results?: Record<string, unknown>
+}
+const pendingRolls = ref<PendingRollRequest[]>([])
 
-watch(() => props.gameKey, () => { latestRoll.value = null; rollHistory.value = []; pendingRolls.value = []; askGmAnswer.value = ''; recapText.value = '' })
+watch(() => props.gameKey, () => { latestRoll.value = null; rollHistory.value = []; pendingRolls.value = []; recapText.value = '' })
 
 const DIE_FACES = [4, 6, 8, 10, 12, 20, 100] as const
 
@@ -151,11 +163,21 @@ async function doFreeRoll(overrideFormula?: string, overrideReason?: string) {
   }
 }
 
-async function resolvePending(id: string) {
+function pendingRollTarget(req: PendingRollRequest): string {
+  return manualRollTargetFor(req, props.activeUserId || '', Boolean(props.isGm))
+}
+
+function canRollPending(req: PendingRollRequest): boolean {
+  return canResolveManualRoll(req, props.activeUserId || '', Boolean(props.isGm))
+}
+
+async function resolvePending(req: PendingRollRequest) {
+  const targetUid = pendingRollTarget(req)
+  if (!targetUid) return
   try {
-    await gamesApi.resolveRoll(props.gameKey, id, {
+    await gamesApi.resolveRoll(props.gameKey, req.id, {
       ...(props.runId ? { run_id: props.runId } : {}),
-      ...(props.activeUserId ? { target_uid: props.activeUserId } : {}),
+      target_uid: targetUid,
     })
     await loadPendingRolls()
     emit('refresh')
@@ -172,47 +194,6 @@ async function cancelPending(id: string) {
     await loadPendingRolls()
   } catch (err) {
     toast.error(errorMessage(err))
-  }
-}
-
-// 2. Ask GM + Negotiation / Appeal Flow
-const askGmQuestion = ref('')
-const askGmAnswer = ref('')
-const askGmBusy = ref(false)
-const negotiateProposal = ref('')
-const negotiateReply = ref('')
-const negotiateBusy = ref(false)
-
-async function doAskGm() {
-  if (!props.gameKey || !askGmQuestion.value.trim()) return
-  askGmBusy.value = true
-  negotiateReply.value = ''
-  try {
-    const res = await gamesApi.askGm(props.gameKey, askGmQuestion.value.trim(), props.activeUserId)
-    askGmAnswer.value = res.answer || res.reply || res.text || ''
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    askGmBusy.value = false
-  }
-}
-
-async function doNegotiateGm() {
-  if (!props.gameKey || !negotiateProposal.value.trim()) return
-  negotiateBusy.value = true
-  try {
-    const res = await gamesApi.negotiateGm(props.gameKey, {
-      message: negotiateProposal.value.trim(),
-      topic: askGmQuestion.value.trim(),
-      history: [],
-    })
-    negotiateReply.value = String(res.answer || res.reply || res.decision || res.text || t('settingsSaved'))
-    negotiateProposal.value = ''
-    emit('refresh')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    negotiateBusy.value = false
   }
 }
 
@@ -310,10 +291,11 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
             <span v-if="req.reason" class="text-[11px] text-[var(--text-muted)]">{{ req.reason }}</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <DfButton size="xs" variant="primary" @click="resolvePending(req.id)">
+            <DfButton v-if="canRollPending(req)" size="xs" variant="primary" @click="resolvePending(req)">
               <Dices class="h-3.5 w-3.5" />
               <span>{{ t('rollAction') }}</span>
             </DfButton>
+            <span v-else class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
             <button v-if="isGm" type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="cancelPending(req.id)">
               <X class="h-3.5 w-3.5" />
             </button>
@@ -443,33 +425,14 @@ watch(() => props.recapOpen, (v) => { if (v && !recapText.value) void generateRe
     </template>
   </DfModal>
 
-  <!-- Ask GM Modal -->
-  <DfModal :open="askGmOpen" :title="t('askGmWithTitle', { title: gmTitle })" width="max-w-xl" @close="emit('update:askGmOpen', false)">
-    <div class="space-y-3">
-      <textarea
-        v-model="askGmQuestion"
-        rows="3"
-        :placeholder="t('askGmPlaceholder')"
-        class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[13.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-      />
-      <div v-if="askGmAnswer" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-4 df-prose text-[13.5px]" v-html="renderMarkdown(askGmAnswer)" />
-      <!-- Negotiation / Appeal Bar -->
-      <div v-if="askGmAnswer" class="pt-2 border-t border-[var(--border-subtle)] space-y-2">
-        <label class="text-xs font-semibold text-[var(--accent-strong)]">{{ t('kpNegotiateAction') }}</label>
-        <div class="flex gap-2">
-          <DfInput v-model="negotiateProposal" :placeholder="t('kpNegotiatePlaceholder')" @keydown.enter.prevent="doNegotiateGm" />
-          <DfButton size="md" variant="outline" :loading="negotiateBusy" :disabled="!negotiateProposal.trim()" @click="doNegotiateGm">{{ t('send') }}</DfButton>
-        </div>
-        <div v-if="negotiateReply" class="rounded-xl border border-[var(--accent-border)]/60 bg-[var(--accent-soft)]/35 p-3 text-xs text-[var(--text-primary)]">
-          {{ negotiateReply }}
-        </div>
-      </div>
-    </div>
-    <template #footer>
-      <DfButton variant="ghost" @click="emit('update:askGmOpen', false)">{{ t('close') }}</DfButton>
-      <DfButton variant="primary" :loading="askGmBusy" @click="doAskGm">{{ t('send') }}</DfButton>
-    </template>
-  </DfModal>
+  <PlayKpDialog
+    :open="askGmOpen"
+    :game-key="gameKey"
+    :gm-title="gmTitle"
+    :active-user-id="activeUserId"
+    @update:open="emit('update:askGmOpen', $event)"
+    @shared="emit('refresh')"
+  />
 
   <!-- Director Steer Modal (GM Only) -->
   <DfModal :open="directorOpen && isGm" :title="t('directorSteer')" width="max-w-lg" @close="emit('update:directorOpen', false)">

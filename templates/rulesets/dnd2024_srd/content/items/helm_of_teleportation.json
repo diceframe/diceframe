@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "helm_of_teleportation",
+  "source_ref": "dmg-2024:treasure:helm-of-teleportation",
+  "srd_scope": "srd-5.2.1:p226:magic-item:100",
+  "automation_level": "guided",
+  "guided_choice": "player: resolve Teleport and recharge 1d3 charges at dawn by hand",
+  "item_type": "wondrous",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "teleport",
+        "charge_cost": 1
+      }
+    ]
+  },
+  "charges": {
+    "max": 3
+  },
+  "rarity": "rare",
+  "requires_attunement": true
+}

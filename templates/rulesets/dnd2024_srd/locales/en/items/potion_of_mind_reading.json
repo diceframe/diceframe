@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_mind_reading"
+  },
+  "fields": {
+    "name": "Potion of Mind Reading",
+    "guided_choice": "player: resolve Detect Thoughts (save DC 13) for 10 minutes by hand",
+    "description": "Potion of Mind Reading: when you drink this potion, you gain the effect of Detect Thoughts (save DC 13) for 10 minutes (no Concentration required), resolved by hand; consumable; no attunement required."
+  }
+}

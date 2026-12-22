@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_jumping"
+  },
+  "fields": {
+    "name": "Ring of Jumping",
+    "guided_choice": "player: cast Jump on yourself by hand",
+    "description": "Ring of Jumping: while wearing it, you can take an action to cast Jump on yourself at will, resolved by hand; requires attunement."
+  }
+}

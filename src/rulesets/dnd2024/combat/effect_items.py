@@ -5,9 +5,9 @@
 
 形状分两层：
 
-* **原子载荷**（17 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
+* **原子载荷**（18 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
   ``condition`` ``remove_condition`` ``push`` ``teleport`` ``modifier`` ``mark``
-  ``grant`` ``zone`` ``dispel`` ``revive`` ``area`` ``end_concentration`` ``form``。每个
+  ``grant`` ``zone`` ``dispel`` ``revive`` ``area`` ``end_concentration`` ``form`` ``summon``。每个
   自带闭集。``end_concentration`` 不落状态，它结束目标正在维持的那段专注
   （Sleet Storm 的"have the Prone condition and lose Concentration"）。
   ``zone`` 是"留下来的一个遮蔽/几何事实"，``area`` 是"这块地在什么时候对谁结算
@@ -35,6 +35,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
+from .effect_legacy import (
+    LEGACY_ONLY_FIELDS,
+    LEGACY_RIDER_KINDS,
+    legacy_to_v2,
+    looks_like_v2 as _looks_like_v2,
+)
 from .primitives import CombatIntentError
 from .spatial import AREA_GEOMETRY_KEYS
 
@@ -60,6 +66,7 @@ CONDITION_FIELDS = frozenset({"code", "escape_dc", "escape_checks", "while_in_zo
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})
 TELEPORT_FIELDS = frozenset({"feet"})
 FORM_FIELDS = frozenset({"creature_type", "ends_on_temp_hp"})
+SUMMON_FIELDS = frozenset({"kind"})
 MODIFIER_FIELDS = frozenset({
     "armor_class", "resistance", "resistance_choice", "resistance_except",
     "obscurement", "speed", "roll", "sense", "light", "attack_bonus",
@@ -81,7 +88,7 @@ ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical", "darkness"})
 AREA_ORDER = (
     *AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain", "level",
     "anchor", "self_driven_ft", "once_per_turn", "speed_halved",
-    "designates_unaffected",
+    "designates_unaffected", "blocks_movement", "blocks_sight", "blocks_light",
 )
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
@@ -101,6 +108,7 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
     "push": PUSH_FIELDS,
     "teleport": TELEPORT_FIELDS,
     "form": FORM_FIELDS,
+    "summon": SUMMON_FIELDS,
     "modifier": MODIFIER_FIELDS,
     "mark": MARK_FIELDS,
     "grant": GRANT_FIELDS,
@@ -159,15 +167,6 @@ EFFECT_DIMENSIONS = frozenset({"scope", "gate", "lifetime", "upkeep", "face"})
 #: 效果项顶层字段闭集。少一个意味着某条规则表达不了；多一个意味着有数据
 #: 会静默失效——所以未知字段一律拒绝，不做"尽力而为"。
 EFFECT_FIELDS_V2 = EFFECT_PAYLOADS | EFFECT_DIMENSIONS
-
-#: 旧 rider 的四种 kind。读的一方要一直认识它们。
-LEGACY_RIDER_KINDS = frozenset({"condition", "prone", "grapple", "push"})
-
-#: 旧 rider / 旧平铺 item 才有的键。出现即走归一路径，不当作 v2 直接收。
-LEGACY_ONLY_FIELDS = frozenset({
-    "kind", "distance", "duration", "escape_dc", "max_target_size",
-    "save", "half_on_success", "save_repeat",
-})
 
 #: `save_action` 结果行**输入方言**允许的平铺字段。这是客户端提交的形状，
 #: 不是 v2 item——归一器负责把它翻成 v2，两个闭集因此可以各自演进。
@@ -514,6 +513,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         raise CombatIntentError(f"{label} effect item teleport needs a distance")
     if key == "form" and (not str(value.get("creature_type") or "") or not isinstance(value.get("ends_on_temp_hp", False), bool)):
         raise CombatIntentError(f"{label} effect item form needs a creature_type and a boolean ends_on_temp_hp")
+    if key == "summon" and str(value.get("kind") or "") not in {"statblock", "template"}:
+        raise CombatIntentError(f"{label} effect item summon needs a statblock or template kind")
     if key == "zone":
         # 区域是"留下的一个事实"：几何（半径）与"是否魔法"都是这个事实的属性，
         # 不是施放程序的一部分——同样一个 20 尺球，是雾还是火墙，差别在效应里。
@@ -725,83 +726,6 @@ def extra_damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any]
 # ---------------------------------------------------------------------------
 
 
-def _looks_like_v2(raw: dict[str, Any]) -> bool:
-    if set(raw) & LEGACY_ONLY_FIELDS:
-        return False
-    condition = raw.get("condition")
-    if condition is not None and not isinstance(condition, dict):
-        return False
-    push = raw.get("push")
-    return not (push is not None and not isinstance(push, dict))
-
-
-def _legacy_to_v2(raw: dict[str, Any]) -> dict[str, Any] | None:
-    """旧 flat item / 旧 rider → v2。认不出就返回 None。"""
-
-    unknown = sorted(set(raw) - EFFECT_FIELDS_V2 - LEGACY_ONLY_FIELDS)
-    if unknown:
-        # 静默丢弃未知字段等于把数据错误藏起来：调用方以为施加了，其实没有。
-        raise CombatIntentError(f"effect item has unknown field(s): {unknown[0]}")
-    kind = raw.get("kind")
-    if kind is not None and kind not in LEGACY_RIDER_KINDS:
-        return None
-
-    item: dict[str, Any] = {}
-    damage = raw.get("damage")
-    if isinstance(damage, dict) and str(damage.get("dice") or ""):
-        part: dict[str, Any] = {
-            "dice": str(damage["dice"]),
-            "type": str(damage.get("type") or ""),
-        }
-        if damage.get("half") or raw.get("half_on_success"):
-            part["half_on_success"] = True
-        item["damage"] = part
-
-    push = raw.get("push", raw.get("distance"))
-    if kind == "push" or push is not None:
-        if not isinstance(push, int) or isinstance(push, bool) or push == 0:
-            return None
-        item["push"] = {"feet": push}
-
-    code = raw.get("condition")
-    if code is None and kind == "prone":
-        code = "prone"
-    elif code is None and kind == "grapple":
-        code = "grappled"
-    if code is not None:
-        if not str(code or ""):
-            return None
-        condition: dict[str, Any] = {"code": str(code)}
-        if raw.get("escape_dc") is not None:
-            condition["escape_dc"] = int(raw["escape_dc"])
-        item["condition"] = condition
-
-    gate: dict[str, Any] = {}
-    save = raw.get("save")
-    if isinstance(save, dict) and save.get("ability"):
-        gate["save"] = {
-            "ability": str(save["ability"]),
-            **({"dc": int(save["dc"])} if save.get("dc") is not None else {}),
-        }
-    if str(raw.get("max_target_size") or ""):
-        gate["size_at_most"] = str(raw["max_target_size"])
-    if gate:
-        item["gate"] = gate
-
-    lifetime: dict[str, Any] = {}
-    if raw.get("duration") not in (None, ""):
-        lifetime["duration"] = str(raw["duration"])
-    if lifetime:
-        item["lifetime"] = lifetime
-
-    if raw.get("save_repeat") not in (None, "", {}):
-        item["upkeep"] = {"repeat_save": raw["save_repeat"]}
-
-    if not item:
-        return None
-    return item
-
-
 def normalize_effect_item(raw: Any) -> dict[str, Any] | None:
     """任意一种旧形状 → v2。认不出来返回 None；形状错则拒绝。
 
@@ -815,7 +739,7 @@ def normalize_effect_item(raw: Any) -> dict[str, Any] | None:
             return None
         validate_effect_item(raw, "normalized")
         return dict(raw)
-    return _legacy_to_v2(raw)
+    return legacy_to_v2(raw, EFFECT_FIELDS_V2)
 
 
 def normalize_effect_items(raw_items: Any) -> list[dict[str, Any]]:
@@ -1031,7 +955,12 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # S0-SP zone_cells S5（spirit_guardians）：区域内的他人速度减半
     # （`speed_halved`），以及"施放时指定不受影响的生物"（`designates_unaffected`
     # 声明 + 意图的 `unaffected_ids`）。两者都是区域事实，不再是结算载荷。
-    "speed_halved", "designates_unaffected", "companions", "failed_arrival", "form_creature_type", "form_ends_on_temp_hp",  # S0-MV S3 teleport / S4 form
+    "speed_halved", "designates_unaffected", "companions", "failed_arrival", "form_creature_type", "form_ends_on_temp_hp", "blocks_movement", "blocks_sight", "blocks_light",  # S0-MV S3 teleport / S4 form / S0-GEO15 wall channels
+    # S0-SUMMON S1：召唤声明。九键全由 `summon_declarations.validate_summon_declaration`
+    # 读取；归一只收 `summon_kind` 成一个 `summon` 载荷。
+    "summon_kind", "summon_form_pool", "summon_template", "summon_creature_types",
+    "summon_initiative", "summon_can_attack", "summon_dismiss_on",
+    "summon_replaces", "summon_shares_resist",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，
@@ -1212,6 +1141,8 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         items.append(_stamp({"teleport": {"feet": int(effect["range"])}}))
     if "form_creature_type" in effect:  # 载荷键即分派键：只有 form 形状收它且 required 必在；不比较 mode 名（棘轮），也不 import spell_shapes（与 AREA_ORDER 成环）
         items.append(_stamp({"form": {"creature_type": str(effect.get("form_creature_type") or ""), "ends_on_temp_hp": bool(effect.get("form_ends_on_temp_hp"))}}))
+    if "summon_kind" in effect:  # S0-SUMMON S1：同一个按载荷键分派的规矩
+        items.append(_stamp({"summon": {"kind": str(effect.get("summon_kind") or "")}}))
     return casting, items
 
 

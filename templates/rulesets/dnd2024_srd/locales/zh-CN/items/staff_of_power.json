@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_power"
+  },
+  "fields": {
+    "name": "威力法杖",
+    "guided_choice": "玩家：手工记录 +2 AC 与长棍 +2 攻击/伤害，结算法术清单并处理报复打击",
+    "description": "威力法杖：需同调（术士、邪术师或法师）；持握时 AC、豁免检定与法术攻击检定获得 +2 加值，并可作为 +2 硬头锤使用；可施放其法术列表中的法术，并拥有复仇打击特性，均需手工结算。"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "brooch_of_shielding"
+  },
+  "fields": {
+    "name": "护盾胸针",
+    "guided_choice": "玩家：手工处理对魔法飞弹伤害的免疫",
+    "description": "护盾胸针：佩戴时，具有力场伤害抗性，且免疫魔法飞弹造成的伤害，需手工处理；需同调。"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "oil_of_etherealness",
+  "source_ref": "dmg-2024:treasure:oil-of-etherealness",
+  "srd_scope": "srd-5.2.1:p233:magic-item:132",
+  "automation_level": "guided",
+  "guided_choice": "player: apply the oil (10 minutes) and resolve Etherealness by hand",
+  "item_type": "potion",
+  "activation": {
+    "cost": "action",
+    "spells": [
+      {
+        "spell": "etherealness",
+        "charge_cost": 0
+      }
+    ]
+  },
+  "consumable": true,
+  "rarity": "rare",
+  "requires_attunement": false
+}

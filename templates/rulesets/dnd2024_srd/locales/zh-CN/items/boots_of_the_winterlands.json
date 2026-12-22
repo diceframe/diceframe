@@ -1,0 +1,13 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "boots_of_the_winterlands"
+  },
+  "fields": {
+    "name": "寒冬之靴",
+    "guided_choice": "玩家：手工处理无视冰雪造成的困难地形以及耐受极寒",
+    "description": "寒冬之靴：穿着时，具有寒冷伤害抗性，无视冰雪造成的困难地形，并能耐受低至 −45°C 的严寒；需同调。"
+  }
+}

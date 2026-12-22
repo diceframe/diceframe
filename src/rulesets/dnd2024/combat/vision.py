@@ -36,8 +36,9 @@ The tier-to-level mapping and the sense resolution both come from
 ``obscurement`` (``light_obscurement`` / ``effective_level``) and the cell
 assembly is shared with ``effective_obscurement``, so this function cannot
 drift from the exit.  Obstruction is asked on the
-``sight`` wall channel with the same door overlay the other channels use, and
-a creature always sees its own cells.
+``sight`` wall channel with the same door overlay the other channels use --
+board walls and wall-shaped zone segments alike -- and a creature always sees
+its own cells.
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ from .spatial_walls import (
     point_as_position,
     wall_blocks,
 )
+from .zone_walls import combat_zone_walls
 
 
 def visible_cells(
@@ -94,6 +96,7 @@ def visible_cells(
         return set()
     senses = sense_map(observer.get("senses"))
     doors = door_overrides(combat)
+    zone_walls = combat_zone_walls(combat)
     lit = lit_cells(combat)
     footprint = seat.get("footprint")
     own_cells = set(footprint_cells(
@@ -109,7 +112,10 @@ def visible_cells(
                 visible.add(cell)
                 continue
             centre = point_as_position({"x": cx + 0.5, "y": cy + 0.5})
-            if wall_blocks(board, seat, centre, channel="sight", doors=doors):
+            if wall_blocks(
+                board, seat, centre, channel="sight", doors=doors,
+                extra_walls=zone_walls,
+            ):
                 continue
             distance = int(round(
                 max(abs(anchor_x - (cx + 0.5)), abs(anchor_y - (cy + 0.5)))

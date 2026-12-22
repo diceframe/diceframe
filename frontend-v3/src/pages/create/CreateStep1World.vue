@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookOpen, ChevronDown, ChevronUp, Compass, ExternalLink, KeyRound, ScrollText, Sparkles, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import CreateConceptGuide from '@/features/create/CreateConceptGuide.vue'
 import CreateAdventureSection from './CreateAdventureSection.vue'
 import CreateCatalogPickers, { type LorebookPolicy } from './CreateCatalogPickers.vue'
 import type { GeneratedWorldLoreEntry } from '@/api/modules/generation'
@@ -23,8 +24,9 @@ export interface GeneratedWorldPreview {
   entries: GeneratedWorldLoreEntry[]
 }
 
-defineProps<{
+const props = defineProps<{
   launchMode: LaunchMode
+  isNewcomer?: boolean
   seedCode: string
   creatingFromSeed: boolean
   worlds: WorldSummary[]
@@ -70,26 +72,37 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const aiAssistOpen = ref(true)
+const modeHintKey = computed(() => ({
+  template: 'launchModeTemplateHint',
+  custom: 'launchModeCustomHint',
+  adventure: 'launchModeAdventureHint',
+  seed: 'launchModeSeedHint',
+}[props.launchMode]))
 </script>
 
 <template>
   <div class="space-y-6">
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-      <button
-        v-for="m in ([
-          { id: 'template' as const, label: t('launchModeTemplate'), icon: Compass },
-          { id: 'custom' as const, label: t('launchModeCustom'), icon: Sparkles },
-          { id: 'adventure' as const, label: t('launchModeAdventure'), icon: ScrollText },
-          { id: 'seed' as const, label: t('launchModeSeed'), icon: KeyRound },
-        ])"
-        :key="m.id"
-        type="button"
-        class="h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-        :class="launchMode === m.id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--accent-border)]'"
-        @click="emit('switch-mode', m.id)"
-      >
-        <component :is="m.icon" class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{{ m.label }}</span>
-      </button>
+    <CreateConceptGuide :default-open="Boolean(isNewcomer)" />
+
+    <div class="space-y-2">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button
+          v-for="m in ([
+            { id: 'template' as const, label: t('launchModeTemplate'), icon: Compass },
+            { id: 'custom' as const, label: t('launchModeCustom'), icon: Sparkles },
+            { id: 'adventure' as const, label: t('launchModeAdventure'), icon: ScrollText },
+            { id: 'seed' as const, label: t('launchModeSeed'), icon: KeyRound },
+          ])"
+          :key="m.id"
+          type="button"
+          class="h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          :class="launchMode === m.id ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--accent-border)]'"
+          @click="emit('switch-mode', m.id)"
+        >
+          <component :is="m.icon" class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{{ m.label }}</span>
+        </button>
+      </div>
+      <p class="text-[11.5px] text-[var(--text-muted)] px-0.5">{{ t(modeHintKey) }}</p>
     </div>
 
     <div v-if="launchMode === 'seed'" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-5 space-y-3">
@@ -116,8 +129,12 @@ const aiAssistOpen = ref(true)
             <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('aiAssistHint') }}</p>
             <div class="flex flex-col sm:flex-row gap-2">
               <DfInput :model-value="aiSeed" :placeholder="t('openingPromptPlaceholder')" class="flex-1" @update:model-value="emit('update:aiSeed', String($event))" @keydown.enter.prevent="emit('ai-craft-world')" />
-              <DfButton size="sm" variant="primary" :loading="craftingWorld" @click="emit('ai-craft-world')">{{ t('aiGenerateWorld') }}</DfButton>
-              <DfButton size="sm" variant="outline" :loading="craftingRule" @click="emit('ai-craft-rule')">{{ t('createCustomRule') }}</DfButton>
+              <DfButton size="sm" variant="primary" :loading="craftingWorld" @click="emit('ai-craft-world')">
+                <Sparkles class="h-3.5 w-3.5" /><span>{{ t('aiGenerateWorld') }}</span>
+              </DfButton>
+              <DfButton size="sm" variant="outline" :loading="craftingRule" @click="emit('ai-craft-rule')">
+                <Sparkles class="h-3.5 w-3.5" /><span>{{ t('aiGenerateRule') }}</span>
+              </DfButton>
             </div>
           </template>
         </div>

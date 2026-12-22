@@ -103,4 +103,54 @@ describe('characterDossier projections', () => {
     expect(english.map(a => a.label)).toEqual(['STR', 'DEX'])
     expect(english.map(a => a.localizedLabel)).toEqual(['Stärke', 'Geschicklichkeit'])
   })
+  it('localizes sanity and luck resource labels according to UI language', () => {
+    const player: PlayerSeat = {
+      user_id: 'u4',
+      character_name: 'Investigator',
+      character_sheet: {
+        hp: 12,
+        max_hp: 12,
+        resources: {
+          sanity: { current: 55, max: 99 },
+          luck: { current: 60, max: 99 },
+        },
+      },
+    }
+    const game = {
+      game_key: 'coc-4',
+      table_surface: {
+        actor_summaries: {
+          u4: {
+            resource_chips: [
+              { key: 'sanity', label: 'Sanity', current: 55, max: 99 },
+              { key: 'luck', label: 'Luck', current: 60, max: 99 },
+            ],
+          },
+        },
+      },
+    } as unknown as GameDetail
+    const zhT = (key: string) => ({ attrSan: '理智', attrLuck: '幸运' }[key] || key)
+    expect(buildDossierResources(player, game, zhT).map(r => r.label)).toEqual(['理智', '幸运'])
+    expect(buildDossierResources(player, game).map(r => r.label)).toEqual(['Sanity', 'Luck'])
+  })
+
+  it('uses the rule and sheet currency label instead of always falling back to gold', () => {
+    const game = {
+      game_key: 'wuxia-1',
+      rule_meta: { currency: '灵石', ui_schema: { currency_label: '灵石' } },
+    } as unknown as GameDetail
+    const sheetPlayer: PlayerSeat = {
+      user_id: 'u5',
+      character_name: 'Lin',
+      character_sheet: { gold: 30, currency: { amount: 3000, label: '灵石', base_unit: 'unit' } },
+    }
+    expect(buildDossierFacts(sheetPlayer, game, t).find(f => f.key === 'currency')?.label).toBe('灵石')
+
+    const metaOnly: PlayerSeat = {
+      user_id: 'u6',
+      character_name: 'Rui',
+      character_sheet: { gold: 20, currency: { amount: 20 } },
+    }
+    expect(buildDossierFacts(metaOnly, game, t).find(f => f.key === 'currency')?.label).toBe('灵石')
+  })
 })
