@@ -277,7 +277,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
 
 <template>
-  <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('pluginContentPackBoundary')">
+  <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('modulesMarketLead')">
     <template #actions>
       <DfButton v-if="updatableCount > 0" size="sm" variant="accent-soft" :loading="modulesBusy" @click="updateAll">
         <CloudDownload class="h-4 w-4" />

@@ -59,7 +59,7 @@ def materialize_rule(core: dict[str, Any], overlay: dict[str, Any]) -> dict[str,
             raise ValueError(f"rule locale {key} must be an object")
         if key == "attributes":
             allowed = {str(item.get("key")) for item in result.get("attributes", []) if isinstance(item, dict) and item.get("key")}
-            nested_allowed = {"name", "label", "hint"}
+            nested_allowed = {"name", "label", "hint", "description"}
         elif key == "classes":
             allowed = {str(item.get("id")) for item in result.get("classes", []) if isinstance(item, dict) and item.get("id")}
             nested_allowed = {"name", "description"}
@@ -95,7 +95,7 @@ def materialize_rule(core: dict[str, Any], overlay: dict[str, Any]) -> dict[str,
             by_key = {str(item.get("key")): item for item in result.get("attributes", []) if isinstance(item, dict)}
             for identity, data in values.items():
                 if identity in by_key and isinstance(data, dict):
-                    by_key[identity].update({k: v for k, v in data.items() if k in {"name", "label", "hint"}})
+                    by_key[identity].update({k: v for k, v in data.items() if k in {"name", "label", "hint", "description"}})
         elif key == "classes":
             by_id = {str(item.get("id")): item for item in result.get("classes", []) if isinstance(item, dict) and item.get("id")}
             for identity, data in values.items():

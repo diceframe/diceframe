@@ -81,7 +81,6 @@ function onEnter(e: KeyboardEvent) {
         {{ t('gmCommandMore') }}
       </button>
     </div>
-    <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]">{{ t('gmCommandHint') }}</p>
   </div>
 
   <DfModal :open="helpOpen" :title="t('gmCommandHelpTitle')" size="lg" @update:open="helpOpen = $event">

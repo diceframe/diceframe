@@ -18,7 +18,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
-import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
+import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { charactersApi, gamesApi } from '@/api/endpoints'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
@@ -162,8 +162,12 @@ async function submitGmProposal() {
   }
 }
 
+function canLevelUp(p: PlayerSeat): boolean {
+  return Boolean((p.character_sheet as Record<string, unknown> | undefined)?.ruleset_character)
+}
+
 function openLevelUp(p: PlayerSeat) {
-  if (!props.gameKey) return
+  if (!props.gameKey || !canLevelUp(p)) return
   levelUpTarget.value = p
 }
 
@@ -314,7 +318,7 @@ async function saveNpcVoice() {
           <DfButton size="xs" @click="openEditPlayer(p)">
             <Edit3 class="h-3 w-3" /><span>{{ t('edit') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="accent-soft" @click="openLevelUp(p)">
+          <DfButton v-if="canLevelUp(p)" size="xs" variant="accent-soft" @click="openLevelUp(p)">
             <ArrowUpCircle class="h-3 w-3" /><span>{{ t('levelUpAction') }}</span>
           </DfButton>
           <DfButton size="xs" variant="outline" :loading="busyKey === `lib:${p.user_id}`" @click="savePlayerToLibrary(p)">
@@ -415,7 +419,7 @@ async function saveNpcVoice() {
     </DfModal>
 
     <!-- Live Level-Up Modal (P0-21) -->
-    <AdvancementChoiceModal
+    <AdvancementWorkbenchHost
       v-if="levelUpTarget"
       :open="Boolean(levelUpTarget)"
       :character="((levelUpTarget.character_sheet || {}) as JsonRecord)"

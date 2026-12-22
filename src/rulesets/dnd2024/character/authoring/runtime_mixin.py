@@ -209,6 +209,7 @@ def _plan(
         preview = runtime.preview_advancement(rule, target_character, {})
         requirements = advancement_requirements(
             preview.get("requirements") or [], bundle,
+            class_ref=preview.get("class_ref"),
         )
     except Exception as exc:
         return _error(

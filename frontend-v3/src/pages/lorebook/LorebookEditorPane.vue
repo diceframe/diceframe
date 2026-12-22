@@ -29,7 +29,7 @@ const { t } = useAppLocale()
 </script>
 
 <template>
-  <aside class="lg:sticky lg:top-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-4">
+  <aside data-guide-target="lore-editor" class="lg:sticky lg:top-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-4">
     <template v-if="editing">
       <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
         <div class="flex items-center gap-2">

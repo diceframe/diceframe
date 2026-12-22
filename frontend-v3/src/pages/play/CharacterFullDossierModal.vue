@@ -137,6 +137,7 @@ watch(tabs, (items) => {
         <RestAndAdvancementPanel
           v-else-if="activeTab === 'rest'"
           :game-key="gameKey"
+          :rule-id="String(game.rule_id || '')"
           :players="[player]"
           :active-user-id="player.user_id"
           @refresh="emit('refresh')"

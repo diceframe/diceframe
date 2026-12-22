@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { CheckCircle2, CircleAlert, Shield } from 'lucide-vue-next'
-import type { CharacterSheetProjection, EvaluationStatus } from '@/features/rulesets/workbench'
+import SheetManual from '@/features/rulesets/workbench/components/SheetManual.vue'
+import type { CharacterSheetProjection, EvaluationStatus, WorkbenchPage } from '@/features/rulesets/workbench'
 import { useAppLocale } from '@/lib/i18n'
 
 const props = defineProps<{
@@ -13,8 +14,9 @@ const props = defineProps<{
 
 const { t } = useAppLocale()
 
-const visibleSections = computed(() =>
-  (props.sheet?.sections || []).filter(sec => (sec.entries?.length || 0) > 0),
+const activePage = ref<WorkbenchPage | null>(null)
+const hasContent = computed(() =>
+  (props.sheet?.sections || []).some(sec => (sec.entries?.length || 0) > 0),
 )
 </script>
 
@@ -34,24 +36,17 @@ const visibleSections = computed(() =>
       </span>
     </div>
 
-    <p v-if="!visibleSections.length" class="text-[11.5px] text-[var(--text-muted)] py-6 text-center">
+    <p v-if="!hasContent" class="text-[11.5px] text-[var(--text-muted)] py-6 text-center">
       {{ evaluationStatus === 'pending' ? t('loading') : t('builderPreviewPlaceholder') }}
     </p>
 
-    <div v-else class="space-y-3">
-      <section v-for="sec in visibleSections" :key="sec.id" class="space-y-1.5">
-        <h5 class="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ sec.title }}</h5>
-        <div class="space-y-1">
-          <div
-            v-for="entry in (sec.entries || []).slice(0, 10)"
-            :key="entry.id"
-            class="flex items-baseline justify-between gap-2 rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1 text-[11.5px]"
-          >
-            <span class="text-[var(--text-secondary)] truncate">{{ entry.label }}</span>
-            <strong class="font-mono text-[var(--text-primary)] shrink-0 text-right">{{ entry.value }}</strong>
-          </div>
-        </div>
-      </section>
-    </div>
+    <SheetManual
+      v-else
+      :projection="sheet"
+      :active-page="activePage"
+      compact
+      readonly
+      @update:active-page="activePage = $event"
+    />
   </aside>
 </template>

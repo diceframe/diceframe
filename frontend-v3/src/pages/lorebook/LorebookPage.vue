@@ -30,11 +30,13 @@ import { loreTypeLabel } from '@/lib/ruleDisplay'
 import LorebookBindingsModal from './LorebookBindingsModal.vue'
 import LorebookEditorPane from './LorebookEditorPane.vue'
 import LorebookImportModal from './LorebookImportModal.vue'
+import { useLorebookPageGuide } from './useLorebookPageGuide'
 import LorebookPreviewModal from './LorebookPreviewModal.vue'
 import LorebookRecoveryDialog from './LorebookRecoveryDialog.vue'
 
 const CANONICAL_TYPES = LORE_CANONICAL_TYPES
 const { t } = useAppLocale()
+useLorebookPageGuide()
 const importBookInput = ref<HTMLInputElement | null>(null)
 
 const {
@@ -78,37 +80,39 @@ async function onBookSelectChange(event: Event) {
   <DfPageShell eyebrow="WORLD LOREBOOK" :title="t('lorebook')" :subtitle="t('lorebookSubtitle')">
     <input ref="importBookInput" type="file" accept=".json,application/json" class="hidden" @change="handleImportBookSelect" />
     <template #actions>
-      <DfButton size="sm" variant="accent-soft" :disabled="!selectedWorldId" @click="aiGenOpen = true">
-        <Sparkles class="h-4 w-4" />
-        <span>{{ t('loreAiGenerate') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="recoveryOpen = true">
-        <History class="h-4 w-4" />
-        <span>{{ t('loreRecoveryAction') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="createBookOpen = true">
-        <Plus class="h-4 w-4" />
-        <span>{{ t('createLorebook') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="importBookInput?.click()">
-        <Upload class="h-4 w-4" />
-        <span>{{ t('import') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" :disabled="!selectedBookId" @click="exportCurrentBook">
-        <Download class="h-4 w-4" />
-        <span>{{ t('export') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" :disabled="!selectedWorldId && !selectedBookId" @click="previewOpen = true">
-        <FlaskConical class="h-4 w-4 text-[var(--accent-strong)]" />
-        <span>{{ t('activationPreview') }}</span>
-      </DfButton>
-      <DfButton size="sm" :loading="loading" @click="loadWorldsAndBooks">
-        <RefreshCw class="h-4 w-4" />
-      </DfButton>
-      <DfButton size="sm" variant="primary" :disabled="!selectedBookId" @click="startNew">
-        <Plus class="h-4 w-4" />
-        <span>{{ t('addLoreEntry') }}</span>
-      </DfButton>
+      <div data-guide-target="lore-actions" class="flex flex-wrap items-center gap-2.5">
+        <DfButton size="sm" variant="accent-soft" :disabled="!selectedWorldId" @click="aiGenOpen = true">
+          <Sparkles class="h-4 w-4" />
+          <span>{{ t('loreAiGenerate') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" @click="recoveryOpen = true">
+          <History class="h-4 w-4" />
+          <span>{{ t('loreRecoveryAction') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" @click="createBookOpen = true">
+          <Plus class="h-4 w-4" />
+          <span>{{ t('createLorebook') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" @click="importBookInput?.click()">
+          <Upload class="h-4 w-4" />
+          <span>{{ t('import') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" :disabled="!selectedBookId" @click="exportCurrentBook">
+          <Download class="h-4 w-4" />
+          <span>{{ t('export') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" :disabled="!selectedWorldId && !selectedBookId" @click="previewOpen = true">
+          <FlaskConical class="h-4 w-4 text-[var(--accent-strong)]" />
+          <span>{{ t('activationPreview') }}</span>
+        </DfButton>
+        <DfButton size="sm" :loading="loading" @click="loadWorldsAndBooks">
+          <RefreshCw class="h-4 w-4" />
+        </DfButton>
+        <DfButton size="sm" variant="primary" :disabled="!selectedBookId" @click="startNew">
+          <Plus class="h-4 w-4" />
+          <span>{{ t('addLoreEntry') }}</span>
+        </DfButton>
+      </div>
     </template>
 
     <!-- Built-in Read-Only World Clone Prompt Banner -->
@@ -142,7 +146,7 @@ async function onBookSelectChange(event: Event) {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div data-guide-target="lore-context" class="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div class="space-y-1">
           <div class="flex items-center justify-between">
             <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('worldsTitle') }}</label>
@@ -182,7 +186,7 @@ async function onBookSelectChange(event: Event) {
       </div>
 
       <!-- Type Tabs + Status/Visibility/Trigger Filters -->
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+      <div data-guide-target="lore-filters" class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
         <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
           <button
             v-for="tp in (['all', ...CANONICAL_TYPES] as const)"
@@ -242,7 +246,7 @@ async function onBookSelectChange(event: Event) {
     <!-- Master-Detail Workbench -->
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="split" @retry="loadWorldsAndBooks">
       <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] gap-4 items-start">
-        <div class="space-y-2">
+        <div data-guide-target="lore-entries" class="space-y-2">
           <p v-if="!filteredEntries.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-14 text-center text-xs text-[var(--text-muted)]">
             {{ t('noLoreEntries') }}
           </p>

@@ -1,7 +1,10 @@
 {
   "locale_schema_version": 1,
   "locale": "en",
-  "target": {"kind": "rule", "id": "dnd2024_srd"},
+  "target": {
+    "kind": "rule",
+    "id": "dnd2024_srd"
+  },
   "rule": {
     "rule_name": "5E 2024 SRD Advanced Rules",
     "description": "An isolated SRD 5.2.1 advanced experience with guided character creation, versioned characters, authoritative actions, and server-resolved combat. It does not replace D&D 5e Lite.",
@@ -13,8 +16,29 @@
     }
   },
   "attributes": {
-    "str": {"name": "Strength"}, "dex": {"name": "Dexterity"},
-    "con": {"name": "Constitution"}, "int": {"name": "Intelligence"},
-    "wis": {"name": "Wisdom"}, "cha": {"name": "Charisma"}
+    "str": {
+      "name": "Strength",
+      "description": "melee attacks, forcing doors, lifting heavy objects, and grappling."
+    },
+    "dex": {
+      "name": "Dexterity",
+      "description": "dodging, stealth, lockpicking, ranged aim, and turn order."
+    },
+    "con": {
+      "name": "Constitution",
+      "description": "max HP, endurance, and resisting poison or harsh environments."
+    },
+    "int": {
+      "name": "Intelligence",
+      "description": "deduction, lore recall, arcane spellcasting, and investigation."
+    },
+    "wis": {
+      "name": "Wisdom",
+      "description": "spotting ambushes, reading lies, perception, and wilderness tracking."
+    },
+    "cha": {
+      "name": "Charisma",
+      "description": "persuasion, bluffing, intimidation, bargaining, and inspiring allies."
+    }
   }
 }
