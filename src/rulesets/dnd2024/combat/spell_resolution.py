@@ -18,6 +18,7 @@ from .effect_items import (
     ORDER_SPELL,
     EffectSource,
     damage_item,
+    declared_condition_codes,
     normalize_spell_effect,
     render_effect,
 )
@@ -155,7 +156,7 @@ class CombatSpellResolutionMixin:
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             actor_id: str, ability: str, dc: int, source_actor_id: str,
             events: list[dict[str, Any]], rng: Any, *, against_spell: bool = False,
-            forced_outcome: str = "",
+            forced_outcome: str = "", purpose: Any = "",
         ) -> dict[str, Any]: ...
         @staticmethod
         def _spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]: ...
@@ -1120,6 +1121,8 @@ class CombatSpellResolutionMixin:
                     # 产出的豁免，其余的（呼吸、rider）不享受它。
                     against_spell=True,
                     forced_outcome=forced,
+                    # 豁免目的是"避免这次施放会落下的状态"：由权威效果项推出。
+                    purpose=declared_condition_codes(effect_items),
                 )
                 if spell_dc != base_dc:
                     # Innate Sorcery 的 +1 要能在日志里对账：`target` 是实际 DC，

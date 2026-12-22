@@ -9,6 +9,7 @@ from typing import Any, Mapping
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import attuned_refs
 from src.rulesets.dnd2024.character.builder import ABILITY_IDS, ability_modifier
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.forms import (
     cr_cap, eligible_forms, known_form_count, validate_selection,
 )
@@ -1635,6 +1636,9 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         species = self.bundle.get("species", species_ref) if species_ref else None
         base_speed = int((species or {}).get("speed", 0) or 0)
         if base_speed > 0:
+            base_speed = SpeciesTraitResolver(self.bundle).base_speed(
+                character, base_speed,
+            )
             derived["speed"] = derive_speed(
                 base_speed,
                 feature_bonus=self._feature_resolver.speed_bonus(character),

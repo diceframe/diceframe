@@ -39,5 +39,22 @@
       "source_ref": "srd-5.2.1:p85-86:goliath",
       "automation_level": "guided"
     }
+  ],
+  "trait_rules": [
+    {
+      "id": "powerful_build",
+      "trait_id": "powerful_build",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "check_advantage",
+          "abilities": [
+            "str",
+            "dex"
+          ],
+          "purpose": "end_grapple"
+        }
+      ]
+    }
   ]
 }

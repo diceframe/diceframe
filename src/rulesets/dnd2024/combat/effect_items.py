@@ -29,7 +29,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Container, Sequence
+from collections.abc import Container, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -740,6 +740,33 @@ def normalize_effect_item(raw: Any) -> dict[str, Any] | None:
         validate_effect_item(raw, "normalized")
         return dict(raw)
     return legacy_to_v2(raw, EFFECT_FIELDS_V2)
+
+
+def declared_condition_codes(items: Any) -> list[str]:
+    """Condition codes an effect-item list would apply once its gate is passed.
+
+    The saving-throw purpose is derived from the authoritative pending effect
+    (spell effect items, save-action outcome rows, zone settlement rules),
+    never from a client-supplied intent field.  Both the normalized v2 shape
+    (``{"condition": {"code": ...}}``) and a legacy bare string are read.
+    """
+
+    codes: list[str] = []
+    if isinstance(items, (str, bytes, Mapping)):
+        return codes
+    if not isinstance(items, Sequence):
+        return codes
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        condition = item.get("condition")
+        if isinstance(condition, Mapping):
+            code = condition.get("code")
+        else:
+            code = condition
+        if isinstance(code, str) and code and code not in codes:
+            codes.append(code)
+    return codes
 
 
 def normalize_effect_items(raw_items: Any) -> list[dict[str, Any]]:

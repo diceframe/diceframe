@@ -40,12 +40,29 @@
     {
       "id": "gnomish_cunning",
       "source_ref": "srd-5.2.1:p85:gnome",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "gnomish_lineage",
       "source_ref": "srd-5.2.1:p85:gnome",
       "automation_level": "guided"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "gnomish_cunning",
+      "trait_id": "gnomish_cunning",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "save_advantage",
+          "abilities": [
+            "int",
+            "wis",
+            "cha"
+          ]
+        }
+      ]
     }
   ]
 }

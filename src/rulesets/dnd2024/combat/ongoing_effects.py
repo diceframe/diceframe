@@ -325,7 +325,10 @@ class CombatOngoingEffectsMixin:
         _condition_immunity_blocker: Callable[[Any, dict[str, Any], dict[str, Any], str], dict[str, str] | None]
         _condition_gain_cleanup_events: Callable[[Any, dict[str, Any], str], list[dict[str, Any]]]
         _rider_move_events: Callable[[dict[str, Any], dict[str, Any], str, dict[str, Any]], list[dict[str, Any]]]
-        _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
+        def _saving_throw_check(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+            actor_id: str, ability: str, dc: int, source_actor_id: str, events: list[dict[str, Any]], rng: Any,
+            *, against_spell: bool = False, forced_outcome: str = "", purpose: Any = "") -> dict[str, Any]: ...
         _resist_damage: Callable[[dict[str, Any], int, str], tuple[int, str]]
         _spell_end_trigger_events: Callable[[dict[str, Any], str], list[dict[str, Any]]]
         _concentration_events: Callable[
@@ -1084,7 +1087,7 @@ class CombatOngoingEffectsMixin:
             # 传说抗性都在其中结算，不再绕开豁免管线手写 d20。
             check = self._saving_throw_check(
                 instance, combat, target, target_id,
-                save_ability, dc, actor_id, events, rng,
+                save_ability, dc, actor_id, events, rng, purpose=condition,
             )
             check["feature_id"] = feature_id
             check["channel_effect"] = "intimidating_presence"

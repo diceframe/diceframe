@@ -53,6 +53,8 @@ from .action_adapter import (
 )
 from ..features.resources import long_effect_active, resource_state
 from ..character.derivation import proficiency_bonus
+from ..character.heroic_inspiration import grant_heroic_inspiration
+from ..character.species_rules import SpeciesTraitResolver
 from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
     world_minutes,
@@ -81,6 +83,7 @@ from .check_modes import (
     check_disadvantage_sources,
     condition_check_bonus_rolls,
     condition_flags,
+    d20_check_roll,
     effective_speed,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
@@ -756,10 +759,15 @@ class CombatResolutionMixin(
             "type": "dnd2024.action.spent", "actor_id": actor_id,
             "resource": str(declared.get("cost") or "action"), "amount": 1,
         }]
+        species_sources = SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
+            self._feature_character(actor) if actor.get("kind") in {"player", "companion"} else None,
+            chosen, purpose="end_grapple" if condition_id == "grappled" else "",
+        )
         if skill:
             events, check = self._skill_check_events(
                 instance, combat, actor, rng, skill=skill, dc=dc, kind="escape",
                 events=events, intent_id=str(intent.get("intent_id") or ""),
+                sources=species_sources,
                 context={
                     "condition": condition_id, "source_actor_id": source_actor_id,
                 },
@@ -769,6 +777,7 @@ class CombatResolutionMixin(
         else:
             check = self._ability_only_escape_check(
                 actor, actor_id, chosen, dc, events, rng,
+                sources=species_sources,
             )
         check["condition"] = condition_id
         check["source_actor_id"] = source_actor_id
@@ -783,18 +792,19 @@ class CombatResolutionMixin(
     def _ability_only_escape_check(
         self, actor: dict[str, Any], actor_id: str, ability: str, dc: int,
         events: list[dict[str, Any]], rng: Any,
+        *, sources: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """The bare ability-modifier branch for escape rows that name no skill."""
 
         bonus = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
-        disadvantage = check_disadvantage_sources(
-            self.catalog.conditions, actor.get("conditions") or {},
-            surface="ability_check", ability=ability,
-        )
-        first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if disadvantage else None
-        rolls = [first] if second is None else [first, second]
-        natural = min(rolls) if disadvantage else first
+        declared = list(sources or ()) + [
+            {"code": condition_id, "mode": "disadvantage"}
+            for condition_id in check_disadvantage_sources(
+                self.catalog.conditions, actor.get("conditions") or {},
+                surface="ability_check", ability=ability,
+            )
+        ]
+        rolls, natural, mode = d20_check_roll(declared, rng)
         total = natural + bonus
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
@@ -803,11 +813,9 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
-        if disadvantage:
-            check["advantage_mode"] = "disadvantage"
-            check["advantage_sources"] = [
-                {"code": cid, "mode": "disadvantage"} for cid in disadvantage
-            ]
+        if mode:
+            check["advantage_mode"] = mode
+            check["advantage_sources"] = declared
         return check
 
     def _stand_up_events(
@@ -1793,14 +1801,11 @@ class CombatResolutionMixin(
         character = self._feature_character(actor)
         if not self.features.has_feature(character, "heroic_warrior"):
             return []
-        current = character.get("heroic_inspiration")
-        if isinstance(current, dict) and current.get("granted") is True:
-            return []
-        return [{
-            "type": "dnd2024.heroic_inspiration.changed",
-            "actor_id": str(actor["actor_id"]), "granted": True,
-            "feature_id": "heroic_warrior",
-        }]
+        return grant_heroic_inspiration(
+            character,
+            source="heroic_warrior",
+            actor_id=str(actor["actor_id"]),
+        )
 
     def _turn_start_regen_events(
         self, actor: dict[str, Any],

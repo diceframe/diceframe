@@ -529,6 +529,13 @@ class CombatViewMixin(CombatFormViewMixin):
             "size": str(
                 ((character.get("identity") or {}).get("size") or "")
             ),
+            # 物种身份随视图走：战斗里的静态物种规则（抗性、豁免优势、受擒
+            # 检定优势）都从它解析；`_feature_character` 把它带进切片。
+            "species_ref": str(
+                (character.get("sources") or {}).get("species_ref")
+                or (character.get("identity") or {}).get("species_ref")
+                or ""
+            ),
             "alignment": str((character.get("identity") or {}).get("alignment") or "neutral"),
             "hp": int(resources.get("hp", 0) or 0),
             "max_hp": int(resources.get("max_hp", 0) or 0),
@@ -1138,6 +1145,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 features[feature_id] = deepcopy(stored)
         return {
             "build": actor.get("build") or {},
+            "species_ref": str(actor.get("species_ref") or ""),
             "features": features,
             "abilities": actor.get("abilities") or {},
             "resources": {"class": class_state, "hit_dice": deepcopy(actor.get("hit_dice") or {})},

@@ -625,17 +625,25 @@ def validate_species_trait_rule_references(bundle: Any) -> None:
                 )
 
 
-def _purpose_condition(purpose: Any) -> str:
+def _purpose_conditions(purpose: Any) -> set[str]:
+    """Normalize a save purpose into the condition codes it is avoiding/ending."""
+
     if purpose is None:
-        return ""
+        return set()
     if isinstance(purpose, str):
-        return purpose
+        return {purpose} if purpose else set()
     if isinstance(purpose, Mapping):
         for key in ("condition", "against_condition", "code"):
             value = purpose.get(key)
             if isinstance(value, str) and value:
-                return value
-    return ""
+                return {value}
+        return set()
+    if isinstance(purpose, (list, tuple, set, frozenset)):
+        codes: set[str] = set()
+        for item in purpose:
+            codes.update(_purpose_conditions(item))
+        return codes
+    return set()
 
 
 class SpeciesTraitResolver:
@@ -791,19 +799,44 @@ class SpeciesTraitResolver:
                 rows.append(self._effect_row(rule, effect))
         return rows
 
+    def resistance_source(
+        self, character: Mapping[str, Any] | None, damage_type: str,
+    ) -> str:
+        """The winning active ``damage_resistance`` declaration for ``damage_type``."""
+
+        rows = self.damage_resistances(character)
+        for row in rows:
+            if str(row.get("damage_type") or "") == damage_type:
+                return str(row.get("source_ref") or "")
+        return ""
+
+    def check_advantage_event_sources(
+        self, character: Mapping[str, Any] | None, ability: str, *,
+        purpose: str = "",
+    ) -> list[dict[str, str]]:
+        """``check_advantage`` rows shaped as check event ``advantage_sources``."""
+
+        return [
+            {"code": str(row.get("source_ref") or ""), "mode": "advantage"}
+            for row in self.check_advantage_sources(
+                character, ability, purpose=purpose,
+            )
+            if row.get("source_ref")
+        ]
+
     def save_advantage_sources(
         self, character: Mapping[str, Any] | None, ability: str, *,
         purpose: Any = "",
     ) -> list[dict[str, Any]]:
         """Advantage sources on a saving throw.
 
-        ``purpose`` names the condition the save is made to avoid or end; an
+        ``purpose`` names the condition(s) the save is made to avoid or end; an
         ``against_condition`` row only applies when it matches that purpose.
         """
 
         if ability not in ABILITY_IDS:
             return []
-        condition = _purpose_condition(purpose)
+        conditions = _purpose_conditions(purpose)
         rows: list[dict[str, Any]] = []
         for rule in self.active_rules(character):
             for effect in self._effects(rule, "save_advantage"):
@@ -811,7 +844,7 @@ class SpeciesTraitResolver:
                 if isinstance(abilities, list):
                     if ability not in abilities:
                         continue
-                elif condition != effect.get("against_condition"):
+                elif effect.get("against_condition") not in conditions:
                     continue
                 row = self._effect_row(rule, effect)
                 row["mode"] = "advantage"
@@ -850,6 +883,36 @@ class SpeciesTraitResolver:
         rows: list[dict[str, Any]] = []
         for rule in self.active_rules(character):
             for effect in self._effects(rule, "speed_set"):
+                rows.append(self._effect_row(rule, effect))
+        return rows
+
+    def base_speed(
+        self, character: Mapping[str, Any] | None, base_speed: int,
+    ) -> int:
+        """Effective base Speed: the original value or any active ``speed_set``.
+
+        The maximum is taken *before* feature bonuses and armor penalties are
+        added by ``derive_speed``, so a higher species value is never added
+        twice.
+        """
+
+        best = int(base_speed)
+        for row in self.speed_modifiers(character):
+            feet = row.get("feet")
+            if _is_positive_int(feet) and feet > best:
+                best = feet
+        return best
+
+    def triggered_effect_rows(
+        self, character: Mapping[str, Any] | None, trigger: str, kind: str,
+    ) -> list[dict[str, Any]]:
+        """Effects of one kind on active rules with the given trigger."""
+
+        rows: list[dict[str, Any]] = []
+        for rule in self.active_rules(character):
+            if rule.get("trigger") != trigger:
+                continue
+            for effect in self._effects(rule, kind):
                 rows.append(self._effect_row(rule, effect))
         return rows
 

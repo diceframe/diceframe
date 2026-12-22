@@ -7,7 +7,7 @@ from typing import Any
 
 from src.engine.modules.check_modes import scoped
 
-from ..character.species import sense_rows
+from ..character.species_rules import SpeciesTraitResolver
 from ..features.feat_parameters import grapple_attack_advantage
 from .flanking import _positions_known, flanking_source
 from .obscurement import SENSE_KINDS
@@ -547,6 +547,21 @@ def mode_from_sources(sources: list[dict]) -> str:
     return next(iter(modes)) if len(modes) == 1 else ""
 
 
+def d20_check_roll(sources: list[dict], rng: Any) -> tuple[list[int], int, str]:
+    """Roll one d20 check under the aggregated mode and return its dice."""
+
+    mode = mode_from_sources(sources)
+    first = int(rng.randint(1, 20))
+    rolls = [first] if not mode else [first, int(rng.randint(1, 20))]
+    if mode == "advantage":
+        natural = max(rolls)
+    elif mode == "disadvantage":
+        natural = min(rolls)
+    else:
+        natural = first
+    return rolls, natural, mode
+
+
 #: The only spell whose instance carries a ``mark_target_id`` today.  Foe Slayer,
 #: Precise Hunter and the extra damage all read this one instance, so the ref
 #: lives here instead of being spelled out at each reader.
@@ -580,15 +595,12 @@ def species_senses(engine: Any, character: Any) -> list[dict[str, Any]]:
     The number lives on the species entity, not on the sheet: the sheet records
     *which* species (`sources.species_ref`) and keeps its trait refs as bare
     references, so reading the range from the entity is what makes a corrected
-    entry reach every character grown from it.
+    entry reach every character grown from it.  S2 adds active ``sense_override``
+    rows (Drow Darkvision 120): the effective row per sense code is the highest
+    range, and ``source`` names the declaration that won.
     """
 
-    sources = character.get("sources")
-    ref = str((sources if isinstance(sources, dict) else {}).get("species_ref") or "")
-    if not ref:
-        return []
-    species = engine.bundle.get("species", ref.removeprefix("species:"))
-    return sense_rows(species or {}, source=ref)
+    return SpeciesTraitResolver(engine.bundle).effective_sense_rows(character)
 
 
 def sense_declarations(

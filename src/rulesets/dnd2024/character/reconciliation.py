@@ -45,6 +45,7 @@ from .derivation import (
     rederive_skill_values,
 )
 from .primitives import ABILITY_IDS, derived_save, ref_id as _ref_id
+from .species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.items.charges import initialize_item_state
 from src.rulesets.dnd2024.items.composition import (
@@ -280,14 +281,20 @@ def _resolve_base_speed(
 
     stored_base = derived.get("speed_base")
     if isinstance(stored_base, int) and not isinstance(stored_base, bool) and stored_base > 0:
-        return stored_base
-    base = _base_speed(canonical, bundle)
-    if base > 0:
-        return base
-    stored = derived.get("speed")
-    if isinstance(stored, int) and not isinstance(stored, bool):
-        return stored
-    return 0
+        base = stored_base
+    else:
+        base = _base_speed(canonical, bundle)
+        if base <= 0:
+            stored = derived.get("speed")
+            base = (
+                stored
+                if isinstance(stored, int) and not isinstance(stored, bool)
+                else 0
+            )
+    if base <= 0:
+        return 0
+    # S2：有效基础速度取原值与激活 `speed_set` 的最大值，再进唯一公式。
+    return SpeciesTraitResolver(bundle).base_speed(canonical, base)
 
 
 def build_item_identity_index(bundles: Iterable[Any]) -> dict[str, str]:

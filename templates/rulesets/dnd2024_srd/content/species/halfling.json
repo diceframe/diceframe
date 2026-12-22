@@ -13,7 +13,7 @@
     {
       "id": "brave",
       "source_ref": "srd-5.2.1:p86:halfling",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "halfling_nimbleness",
@@ -29,6 +29,19 @@
       "id": "naturally_stealthy",
       "source_ref": "srd-5.2.1:p86:halfling",
       "automation_level": "guided"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "brave",
+      "trait_id": "brave",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "save_advantage",
+          "against_condition": "frightened"
+        }
+      ]
     }
   ]
 }
