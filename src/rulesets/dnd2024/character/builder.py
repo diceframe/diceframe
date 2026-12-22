@@ -871,6 +871,13 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
     ) -> dict[tuple[str, str], str]:
         """``{(owner, feature id): choice kind}`` for the choices creation can answer.
 
+        Only level-1 features belong here: creation is level 1, and any later
+        slot is replayed from the advancement history.  Moving a higher-level
+        slot (Wizard ``scholar``, Barbarian ``primal_knowledge``, ...) into the
+        level-1 rebuild makes ``plan_feature_choices`` reject it as a slot the
+        level-1 character does not have, which refuses every such sheet above
+        level 1.
+
         ``include_pools`` adds the counted pools (``eldritch_invocations``).
         Their record belongs to creation only at level 1, where the pick is a
         creation answer and nothing else carries it; from level 2 on the replay
@@ -884,6 +891,8 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             self.bundle,
         ).catalog.features_by_key.values():
             if definition.choice is None:
+                continue
+            if definition.minimum_level > 1:
                 continue
             if definition.choice.count_track and not include_pools:
                 continue

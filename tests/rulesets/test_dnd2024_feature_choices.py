@@ -636,6 +636,50 @@ def test_rebuilding_from_history_reproduces_the_same_selection() -> None:
     )
 
 
+def test_level_up_skill_slot_survives_normalization() -> None:
+    """A slot granted above level 1 must replay, not be re-validated at level 1.
+
+    Regression: ``normalize_character_submission`` lowers the sheet to level 1
+    before replaying the history, and the level-1 rebuild used to move every
+    skill/language/feature-option slot in the catalog into that draft.  Slots
+    owned by higher-level features (Barbarian ``primal_knowledge``, Wizard
+    ``scholar``, ...) were then rejected as "a slot this character does not
+    have", so a card above level 1 could not be normalized at all.
+    """
+
+    runtime = _runtime()
+    preset = next(
+        item for item in runtime.builder_choices(None, {"locale": "en"})[
+            "quick_presets"
+        ]
+        if item["id"] == "relentless_vanguard"
+    )
+    sheet = runtime.finalize_character(
+        None, {**preset["draft"], "locale": "en", "name": "Primal"},
+    )
+    while int(sheet["ruleset_character"]["build"]["level"]) < 3:
+        preview = runtime.preview_advancement(None, sheet, {})
+        picks = advancement_choices(preview)
+        preview = runtime.preview_advancement(None, sheet, picks)
+        assert preview["ok"] is True, preview["errors"]
+        sheet = runtime.apply_advancement(None, sheet, picks)
+
+    canonical = sheet["ruleset_character"]
+    assert any(
+        record["owner"] == "class:barbarian"
+        and record["feature_id"] == "primal_knowledge"
+        for record in canonical["features"]["feature_choices"]
+    )
+    rebuilt = runtime.normalize_character_submission(None, sheet, "en")[
+        "ruleset_character"
+    ]
+    assert rebuilt["features"]["feature_choices"] == canonical["features"][
+        "feature_choices"
+    ]
+    assert rebuilt["proficiencies"] == canonical["proficiencies"]
+    assert rebuilt["derived"]["armor_class"] == canonical["derived"]["armor_class"]
+
+
 @pytest.mark.parametrize(
     "forged",
     [
