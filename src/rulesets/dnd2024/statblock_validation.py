@@ -11,8 +11,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .abilities.errors import AbilityRuleError
+from .abilities.schema import validate_ability_rules
 from .statblock_schema import CREATURE_TYPES, ENEMY_KEYS
 from .combat.action_adapter import validate_damage_formula
+from .combat.effect_items import validate_effect_item
 from .combat.primitives import (
     CONDITION_CODES,
     MAX_ATTACK_DAMAGE_PARTS,
@@ -253,6 +256,7 @@ def validate_enemy_profiles(enemies: Any) -> None:
                 known_refs.add(name)
         _validate_enemy_actions(enemy, f"enemy {enemy_id}", known_refs)
         _validate_enemy_traits(enemy, f"enemy {enemy_id}")
+        _validate_enemy_ability_rules(enemy, f"enemy {enemy_id}")
         if not isinstance(enemy.get("creature_type", ""), str) or (enemy.get("creature_type") and enemy["creature_type"] not in CREATURE_TYPES):
             raise CombatIntentError("enemy creature_type must be a canonical creature type")
         # ``speeds`` 在场时旧标量 ``speed`` 不再参与校验：结构形式才是权威，
@@ -461,6 +465,27 @@ def _validate_enemy_traits(enemy: dict[str, Any], label: str) -> None:
     """
 
     validate_trait_rows(enemy.get("traits"), label)
+
+
+def _validate_enemy_ability_rules(enemy: dict[str, Any], label: str) -> None:
+    """MONSTER-ABILITIES S0：``ability_rules`` 加载期契约。
+
+    行形状、触发/目标/次数与启用表在纯叶包 ``abilities``；效果项校验与原文
+    校验由这里注入，保持 ``abilities`` 不 import combat。
+    """
+
+    from .combat.catalog import DAMAGE_TYPES
+
+    try:
+        validate_ability_rules(
+            enemy,
+            validate_effect=validate_effect_item,
+            validate_text=validate_statblock_text,
+            damage_types=DAMAGE_TYPES,
+            label=label,
+        )
+    except AbilityRuleError as exc:
+        raise CombatIntentError(str(exc)) from exc
 
 
 def _validate_enemy_actions(

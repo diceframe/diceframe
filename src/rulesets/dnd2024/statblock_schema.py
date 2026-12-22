@@ -43,6 +43,8 @@ ENEMY_KEYS = frozenset({
     "traits",
     # S0-MM6：反应容器。规则字段，不是内容缺口标记。
     "reactions",
+    # MONSTER-ABILITIES S0：数据驱动的自定义怪物能力规则（闭集，缺省合法）。
+    "ability_rules",
 })
 
 # 只属于"一次战斗里的实例"，不是印刷出来的 stat block 事实。

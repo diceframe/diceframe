@@ -338,6 +338,7 @@ class CombatResolutionMixin(
                 # S0-MM3d：特质是事实声明。未知 id 已在装载期拒绝，所以这里
                 # 原样落地即可——消费者各自来查，引擎不替它们改数值。
                 "traits": deepcopy(raw.get("traits") or []),
+                "ability_rules": deepcopy(raw.get("ability_rules") or []),
                 # S0-MM6：反应是规则字段，快照漏掉它 = Parry 永远不可达。
                 **({"reactions": deepcopy(raw["reactions"])} if raw.get("reactions") else {}),
                 "creature_type": str(raw.get("creature_type") or ""),

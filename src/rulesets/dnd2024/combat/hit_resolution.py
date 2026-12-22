@@ -200,6 +200,9 @@ class CombatHitResolutionMixin:
             return amount * 2, "statblock:vulnerable"
         if damage_type in (target.get("resist_damage_types") or ()):
             return max(0, amount // 2), "statblock:resist"
+        excepted = target.get("resist_all_except") or ()
+        if excepted and damage_type not in excepted:
+            return max(0, amount // 2), "statblock:resist"
         # 物品抗性与 statblock 三档同层（都是目标自身携带的静态事实），所以排在
         # 临时 condition 之前；数值上仍然只减半一次。
         worn_resistance = (worn.get("resistance") or {}).get(damage_type)

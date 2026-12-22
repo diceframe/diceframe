@@ -41,6 +41,7 @@ from .effect_legacy import (
     legacy_to_v2,
     looks_like_v2 as _looks_like_v2,
 )
+from .modifier_values import validate_modifier_values
 from .primitives import CombatIntentError
 from .spatial import AREA_GEOMETRY_KEYS
 
@@ -531,6 +532,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
             raise CombatIntentError(f"{label} effect item area needs settlements")
     if key == "grant" and not str(value.get("resource") or ""):
         raise CombatIntentError(f"{label} effect item grant needs a resource")
+    if key == "modifier":
+        validate_modifier_values(value, label)
 
 
 def valid_ends_on_damage(value: Any) -> bool:

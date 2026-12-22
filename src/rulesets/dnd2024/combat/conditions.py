@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from ..abilities.resolver import passive_facts
 from .check_modes import condition_flags
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
@@ -59,7 +60,10 @@ class CombatConditionsMixin:
 
         immunities: dict[str, set[str]] = {}
         for enemy_id, enemy in (combat.get("enemies") or {}).items():
-            codes = enemy.get("condition_immunities") or ()
+            if not isinstance(enemy, dict):
+                continue
+            codes = list(enemy.get("condition_immunities") or ())
+            codes.extend(passive_facts(enemy)["condition_immunities"])
             if codes:
                 immunities[f"enemy:{enemy_id}"] = {str(code) for code in codes}
         if not immunities:
