@@ -124,6 +124,7 @@ function gameSnapshot(c: AppConfig) {
     advancement_mode: normStr(gd.advancement_mode ?? 'milestone'),
     quick_actions_enabled: Boolean(gd.quick_actions_enabled ?? true),
     push_enabled: Boolean(gd.push_enabled ?? true),
+    push_quick_confirm: Boolean(gd.push_quick_confirm ?? true),
     assistant_agent_max_tokens: Number(c.assistant_agent_max_tokens ?? 0) || 0,
     assistant_agent_task_max_tokens: Number(c.assistant_agent_task_max_tokens ?? 256000) || 0,
   }

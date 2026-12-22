@@ -6447,6 +6447,11 @@
   "importerGuideGoLocalImport": "ローカルインポートを開く",
   "importerGuideRetry": "別の plan.json を選ぶ",
   "modulesMarketLead": "冒険・ルール・リソースのコンテンツパックを閲覧・インストール・管理できます。冒険を含むパックは詳細で選択できます。",
+  "pushQuickConfirm": "GM兼任時のプッシュ簡略化",
+  "pushQuickConfirmHint": "行動者がキーパーを兼任している場合、申請・リスク提示・確認を1回にまとめます。オフにすると従来の複数ステップになります。",
+  "pushQuickHint": "あなたはこの判定の行動者とキーパーを兼任しています。新しい方法と失敗時の結果を入力し、確認すると再ロールします。",
+  "pushQuickAiBtn": "AI にリスクを判定",
+  "pushQuickAiFailed": "AI からリスク案が返りませんでした。手入力してください。",
   "updateReadyApplyTitle": "更新の準備ができました",
   "updateReadyApplyBody": "バージョン v{version} をダウンロードして検証しました。今すぐ更新を適用しますか？"
 }

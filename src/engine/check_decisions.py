@@ -157,9 +157,39 @@ def _language(inst: Any) -> str:
     return str(getattr(inst, "language", "") or "")
 
 
+def _resolve_reroll(inst: Any, check: dict, push: dict, rng: Any) -> None:
+    """Replace the failed result after Push consent has been recorded."""
+    original = deepcopy({k: v for k, v in check.items() if k != "push"})
+    mode = str(check.get("advantage_mode") or "")
+    threshold = check.get("threshold")
+    if type(threshold) is not int or not 1 <= threshold <= 99 or mode not in {"", "advantage", "disadvantage"}:
+        raise ValueError("invalid original check parameters")
+    if rng is None:
+        rolled, verdict = check_d100_bonus(threshold, int(mode == "advantage"), int(mode == "disadvantage"))
+        value, rolls = rolled.natural, rolled.rolls
+    else:
+        value = rng()
+        if type(value) is not int or not 1 <= value <= 100 or mode:
+            raise ValueError("invalid injected percentile roll")
+        rolls, verdict = [value], coc_success_level(value, threshold)
+    achieved = verdict
+    if check.get("difficulty"):
+        # 推骰沿用原检定的难度要求：困难检定推骰后也必须达到困难成功。
+        verdict = apply_required_level(verdict, normalize_difficulty(check.get("difficulty")))
+    check.pop("achieved_verdict", None)
+    if verdict != achieved:
+        check["achieved_verdict"] = achieved
+    push.update(status="resolved", original=original,
+                failed=verdict in {check_verdict.FAILURE, check_verdict.CRITICAL_FAILURE})
+    check.update(roll=value, rolls=rolls, verdict=check_verdict.render(verdict, _language(inst)),
+                 verdict_code=verdict, percentile_dice=project_percentile_dice(rolls, value, mode),
+                 is_critical=check_verdict.is_critical(verdict),
+                 is_fumble=check_verdict.is_fumble(verdict), luck_cost=None)
+
+
 def change(inst: Any, check_id: str, uid: str, operation: str, *, run_id: str,
            round_number: int, expected_revision: int, reason: Any = None,
-           consequence: Any = None, rng: Any = None) -> dict:
+           consequence: Any = None, rng: Any = None, viewer_is_gm: bool = False) -> dict:
     if not module_hooks.ask(module_hooks.STATE_READ, inst, module_hooks.PUSH_ENABLED, default=True):
         raise ValueError('Push is disabled for this table')
     checks.require_writable(inst)
@@ -178,6 +208,11 @@ def change(inst: Any, check_id: str, uid: str, operation: str, *, run_id: str,
     if operation in {"offer", "reject"}:
         if uid != inst.gm_uid:
             raise PermissionError("only the Keeper can adjudicate a Push request")
+    elif operation == "self":
+        if uid != owner or not (viewer_is_gm or uid == str(inst.gm_uid or "")):
+            raise PermissionError("only a Keeper who owns this check can use quick self Push")
+        if not module_hooks.ask(module_hooks.STATE_READ, inst, module_hooks.PUSH_QUICK_CONFIRM, default=True):
+            raise ValueError("Push quick confirm is disabled for this table")
     elif uid != owner:
         raise PermissionError("only the check owner can choose Push")
 
@@ -189,34 +224,16 @@ def change(inst: Any, check_id: str, uid: str, operation: str, *, run_id: str,
         push.update(status="rejected", decision_reason=_text(reason))
     elif operation == "decline":
         push.update(status="declined")
+    elif operation == "self" and push["status"] == "pending":
+        # Solo / self-GM shortcut: state the new approach and failure consequence
+        # together, then resolve with one server-side re-roll.
+        reason_text = _text(reason)
+        consequence_text = _text(consequence)
+        push["reason"] = reason_text
+        push["consequence"] = consequence_text
+        _resolve_reroll(inst, check, push, rng)
     elif operation == "confirm" and push["status"] == "offered":
-        # Preserve the original record before replacing the current outcome.
-        original = deepcopy({k: v for k, v in check.items() if k != "push"})
-        mode = str(check.get("advantage_mode") or "")
-        threshold = check.get("threshold")
-        if type(threshold) is not int or not 1 <= threshold <= 99 or mode not in {"", "advantage", "disadvantage"}:
-            raise ValueError("invalid original check parameters")
-        if rng is None:
-            rolled, verdict = check_d100_bonus(threshold, int(mode == "advantage"), int(mode == "disadvantage"))
-            value, rolls = rolled.natural, rolled.rolls
-        else:
-            value = rng()
-            if type(value) is not int or not 1 <= value <= 100 or mode:
-                raise ValueError("invalid injected percentile roll")
-            rolls, verdict = [value], coc_success_level(value, threshold)
-        achieved = verdict
-        if check.get("difficulty"):
-            # 推骰沿用原检定的难度要求：困难检定推骰后也必须达到困难成功。
-            verdict = apply_required_level(verdict, normalize_difficulty(check.get("difficulty")))
-        check.pop("achieved_verdict", None)
-        if verdict != achieved:
-            check["achieved_verdict"] = achieved
-        push.update(status="resolved", original=original,
-                    failed=verdict in {check_verdict.FAILURE, check_verdict.CRITICAL_FAILURE})
-        check.update(roll=value, rolls=rolls, verdict=check_verdict.render(verdict, _language(inst)),
-                     verdict_code=verdict, percentile_dice=project_percentile_dice(rolls, value, mode),
-                     is_critical=check_verdict.is_critical(verdict),
-                     is_fumble=check_verdict.is_fumble(verdict), luck_cost=None)
+        _resolve_reroll(inst, check, push, rng)
     else:
         raise ValueError("invalid Push transition")
     # Requesting Push irrevocably chooses it over Luck; declining accepts failure.

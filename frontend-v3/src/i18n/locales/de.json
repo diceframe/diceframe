@@ -6447,6 +6447,11 @@
   "importerGuideGoLocalImport": "Lokalen Import öffnen",
   "importerGuideRetry": "Andere plan.json wählen",
   "modulesMarketLead": "Abenteuer-, Regel- und Ressourcen-Inhaltspakete durchsuchen, installieren und verwalten; bei Paketen mit Abenteuern wählst du eines in den Details.",
+  "pushQuickConfirm": "Vereinfachter Selbst-Spielleiter-Push",
+  "pushQuickConfirmHint": "Wenn die handelnde Person auch Spielleitung ist, werden Antrag, Risiko und Bestätigung zu einem Schritt zusammengefasst. Ausgeschaltet bleibt der bisherige Ablauf.",
+  "pushQuickHint": "Du bist für diese Probe sowohl handelnde Person als auch Spielleitung: Nenne den neuen Ansatz und die Folge bei Fehlschlag und bestätige dann den erneuten Wurf.",
+  "pushQuickAiBtn": "KI-Risiko vorschlagen",
+  "pushQuickAiFailed": "Die KI hat keinen Risikovorschlag geliefert. Bitte manuell eingeben.",
   "updateReadyApplyTitle": "Update bereit zur Anwendung",
   "updateReadyApplyBody": "Version v{version} wurde heruntergeladen und geprüft. Update jetzt anwenden?"
 }

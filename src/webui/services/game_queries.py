@@ -390,6 +390,7 @@ def game_detail(
         "combat_extension": _combat_extension_projection(instance, dependencies, viewer_uid),
         "quick_actions": module_hooks.read(instance, module_hooks.QUICK_ACTIONS),
         "quick_actions_enabled": module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.QUICK_ACTIONS_ENABLED, default=True),
+        "push_quick_confirm": module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.PUSH_QUICK_CONFIRM, default=True),
         "economy_proposals": economy_proposals,
         "economy_transactions": project_economy_transactions(
             instance, viewer_uid=viewer_uid, viewer_is_gm=effective_gm,

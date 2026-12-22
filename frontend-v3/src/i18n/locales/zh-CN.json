@@ -6447,6 +6447,11 @@
   "importerGuideGoLocalImport": "打开本地导入",
   "importerGuideRetry": "重新选择 plan.json",
   "modulesMarketLead": "浏览、安装和管理冒险、规则与资源内容包；含冒险的包可在详情中选择具体冒险。",
+  "pushQuickConfirm": "简化自任 GM 孤注一掷",
+  "pushQuickConfirmHint": "当行动者同时也是主持人时，把申请、告知风险和确认重掷合并成一次确认；关闭后仍按原来的多步流程。",
+  "pushQuickHint": "你同时是本次检定的行动者与主持人：填写新的尝试方法和失败后果，确认后直接重掷。",
+  "pushQuickAiBtn": "AI 判断风险",
+  "pushQuickAiFailed": "AI 没有返回风险建议，请手动填写。",
   "updateReadyApplyTitle": "更新包已准备好",
   "updateReadyApplyBody": "新版本 v{version} 已下载并通过完整性校验，现在应用更新吗？"
 }
