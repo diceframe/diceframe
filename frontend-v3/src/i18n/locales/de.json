@@ -366,6 +366,7 @@
   "androidClient": "Android-Client",
   "androidClientLabel": "Mobile",
   "announcementCached": "Zeigt zwischengespeicherten Inhalt aus einer früheren Synchronisierung",
+  "announcementOutline": "Inhalt",
   "announcementsStaleHint": "Showing cached announcement",
   "announcementsTitle": "Announcements",
   "apiErrors": {

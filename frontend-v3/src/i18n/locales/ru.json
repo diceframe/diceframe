@@ -366,6 +366,7 @@
   "androidClient": "Клиент для Android",
   "androidClientLabel": "Mobile",
   "announcementCached": "Показано сохранённое содержимое из прошлой синхронизации",
+  "announcementOutline": "Содержание",
   "announcementsStaleHint": "Showing cached announcement",
   "announcementsTitle": "Announcements",
   "apiErrors": {
