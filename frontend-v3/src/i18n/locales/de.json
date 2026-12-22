@@ -6282,6 +6282,8 @@
   "createGuideRulesBody": "Regeln bestimmen, wie die KI deine Aktionen bewertet; bei Unsicherheit hilft der Spilstil-Filter unten.",
   "createGuideLorebooksTitle": "Lorebooks sind das Einstellungslexikon der KI",
   "createGuideLorebooksBody": "Nachschlagewerk für die KI. Neueinsteiger können einfach die Weltstandardauswahl behalten.",
+  "guideAgentTitle": "Frag DF Agent, wenn du unsicher bist",
+  "guideAgentBody": "Bei Fragen zu Regeln, Bedienung oder Geschichte klicke jederzeit auf diese schwebende Kugel, um DF Agent zu fragen; du kannst sie auch an eine passende Stelle ziehen.",
   "createGuideHelpTitle": "Hier findest du mich",
   "createGuideHelpBody": "Unsicher? Klicke oben rechts auf „?“, um den 30-Sekunden-Guide und die Seitentour erneut zu öffnen. Wenn etwas unklar bleibt, frag jederzeit DF Agent.",
   "createAdventureRequiredRule": "Regel: {rule}",

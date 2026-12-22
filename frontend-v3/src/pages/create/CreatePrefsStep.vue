@@ -50,6 +50,7 @@ const { t } = useAppLocale()
 
 usePageGuide('create-prefs', [
   { id: 'map-background', titleKey: 'createGuideMapTitle', bodyKey: 'mapBackgroundHint', target: '[data-guide-target="create-map-background"]', placement: 'top' },
+  { id: 'agent', titleKey: 'guideAgentTitle', bodyKey: 'guideAgentBody', target: '[data-guide-target="df-agent-launcher"]' },
   { id: 'help', titleKey: 'createGuideHelpTitle', bodyKey: 'createGuideHelpBody', target: '[data-guide-target="help-button"]', placement: 'bottom' },
 ], { delayMs: 500 })
 const coverInput = ref<HTMLInputElement | null>(null)

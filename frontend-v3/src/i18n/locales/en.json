@@ -6282,6 +6282,8 @@
   "createGuideRulesBody": "Rules decide how the AI referee judges your actions; if unsure, use the playstyle filter below.",
   "createGuideLorebooksTitle": "Lorebooks are the AI's setting encyclopedia",
   "createGuideLorebooksBody": "Reference material the AI host can look up. Newcomers can simply keep the world default.",
+  "guideAgentTitle": "Ask DF Agent if you get stuck",
+  "guideAgentBody": "If a rule, control or story question comes up, click this floating orb to ask DF Agent anytime; you can also drag it wherever it is convenient.",
   "createGuideHelpTitle": "Find me here",
   "createGuideHelpBody": "Lost again? Click the ? in the top-right corner to reopen the 30-second guide and replay this page tour. If anything is still unclear, ask DF Agent anytime.",
   "createAdventureRequiredRule": "Rule: {rule}",

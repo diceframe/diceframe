@@ -7,6 +7,7 @@ const steps: ContextualGuideStep[] = [
   { id: 'rail', titleKey: 'playGuideRailTitle', bodyKey: 'playGuideRailBody', target: '[data-guide-target="play-rail"]', placement: 'right' },
   { id: 'chronicle', titleKey: 'playGuideChronicleTitle', bodyKey: 'playGuideChronicleBody', target: '[data-guide-target="play-chronicle"]', placement: 'right' },
   { id: 'composer', titleKey: 'playGuideComposerTitle', bodyKey: 'playGuideComposerBody', target: '[data-guide-target="play-composer"]', placement: 'top' },
+  { id: 'agent', titleKey: 'guideAgentTitle', bodyKey: 'guideAgentBody', target: '[data-guide-target="df-agent-launcher"]' },
   { id: 'help', titleKey: 'createGuideHelpTitle', bodyKey: 'createGuideHelpBody', target: '[data-guide-target="help-button"]', placement: 'bottom' },
 ]
 
