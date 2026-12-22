@@ -41,6 +41,7 @@ export interface PushDecisionPermissions {
   canConfirm: boolean
   canDecline: boolean
   canDraft: boolean
+  canSelf: boolean
   actionable: boolean
 }
 
@@ -48,6 +49,7 @@ export function pushDecisionPermissions(
   check: Record<string, unknown>,
   actorId: string,
   isGm: boolean,
+  quickConfirm = true,
 ): PushDecisionPermissions {
   const rawPush = (check.push && typeof check.push === 'object' ? check.push : {}) as Record<string, unknown>
   const status = String(rawPush.status || 'pending')
@@ -61,6 +63,7 @@ export function pushDecisionPermissions(
   const canConfirm = open && status === 'offered' && owner
   const canDecline = open && owner
   const canDraft = owner && status === 'pending' || keeper && ['requested', 'offered'].includes(status)
+  const canSelf = open && status === 'pending' && owner && keeper && quickConfirm
   return {
     owner,
     keeper,
@@ -70,7 +73,8 @@ export function pushDecisionPermissions(
     canConfirm,
     canDecline,
     canDraft,
-    actionable: canRequest || canOffer || canReject || canConfirm || canDecline,
+    canSelf,
+    actionable: canRequest || canOffer || canReject || canConfirm || canDecline || canSelf,
   }
 }
 

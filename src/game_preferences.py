@@ -18,7 +18,7 @@ ENUMS = {
 
 def default_preferences() -> dict[str, Any]:
     return {
-        'push_enabled': True, 'quick_actions_enabled': True, 'dice_reveal_mode': 'auto', 'luck_timeout_seconds': 60,
+        'push_enabled': True, 'push_quick_confirm': True, 'quick_actions_enabled': True, 'dice_reveal_mode': 'auto', 'luck_timeout_seconds': 60,
         'narrative_perspective': 'auto', 'story_mode': 'prose', 'gm_style_override': None,
         'advancement_mode': 'milestone', 'advancement_authority': 'ai_gm',
     }
@@ -31,7 +31,7 @@ def validate_preferences(raw: Any, *, partial: bool = False) -> dict[str, Any]:
         raise ValueError('unknown game preference fields: ' + ', '.join(sorted(raw.keys() - default_preferences().keys())))
     result = {} if partial else default_preferences()
     for key, value in raw.items():
-        if key in {'push_enabled', 'quick_actions_enabled'} and type(value) is not bool:
+        if key in {'push_enabled', 'push_quick_confirm', 'quick_actions_enabled'} and type(value) is not bool:
             raise ValueError(f'{key} must be a boolean')
         if key == 'luck_timeout_seconds' and (type(value) is not int or not 0 <= value <= 3600):
             raise ValueError('luck_timeout_seconds must be an integer between 0 and 3600')

@@ -50,6 +50,10 @@ describe('play action permissions', () => {
       canOffer: true, canReject: true, canDraft: true, canConfirm: false,
     })
 
+    expect(pushDecisionPermissions(pending, 'p1', true)).toMatchObject({ canSelf: true, actionable: true })
+    expect(pushDecisionPermissions(pending, 'p1', true, false)).toMatchObject({ canSelf: false })
+    expect(pushDecisionPermissions(pending, 'gm', true).canSelf).toBe(false)
+
     const offered = { actor_uid: 'p1', push: { status: 'offered' } }
     expect(pushDecisionPermissions(offered, 'p1', false)).toMatchObject({
       canConfirm: true, canDecline: true, canOffer: false,

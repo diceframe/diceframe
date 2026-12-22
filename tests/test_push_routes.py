@@ -105,3 +105,47 @@ async def test_owner_credentials_do_not_take_the_push_decision_away_from_the_sea
         response = await client.post(base + "confirm", headers=host_seat, json=body())
         assert response.status == 200 and (await response.json())["advanced"]
         process.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_self_push_route_allows_keeper_owning_the_check_and_resumes(web_api):
+    api, _, registry, _, worlds = web_api
+    for path in (ROOT / "templates/rules").glob("*.json"):
+        shutil.copyfile(path, worlds.parent / "rules" / path.name)
+    inst, _ = prepared()
+    inst.world_id = "template_world"
+    inst.rule_id = "freeform_coc"
+    registry.register(inst)
+    process = AsyncMock(return_value=("resolved story", None))
+    api._turn_dependencies = replace(api._turn_dependencies, process_round=process)
+
+    @web.middleware
+    async def identity(request, handler):
+        request["user_id"] = request.headers.get("User", "")
+        request["owner_authenticated"] = request.headers.get("Owner") == "yes"
+        request["player_preview"] = request.headers.get("Preview") == "yes"
+        request["player_delegate"] = request.headers.get("Delegate") == "yes"
+        return await handler(request)
+
+    app = web.Application(middlewares=[identity])
+    app["api"] = api
+    register(app)
+    base = "/api/games/web%7Cpush%7Cbot/checks/c1/push/"
+    def body(**extra):
+        return {"run_id": inst.run_id, "round_number": inst.round_number,
+                "expected_revision": checks.last_checks(inst)[0]["push"]["revision"], **extra}
+
+    async with TestClient(TestServer(app)) as client:
+        denied = await client.post(base + "self", headers={"User": "a"},
+                                   json=body(reason="new approach", consequence="alarm"))
+        assert denied.status == 403
+        response = await client.post(
+            base + "self",
+            headers={"User": "a", "Owner": "yes"},
+            json=body(reason="new approach", consequence="alarm"),
+        )
+        assert response.status == 200 and (await response.json())["advanced"]
+        process.assert_awaited_once()
+        refreshed = await registry.load(inst.game_key)
+        push = checks.last_checks(refreshed)[0]["push"]
+        assert push["status"] == "resolved" and push["consequence"] == "alarm"

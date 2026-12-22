@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<{
   ruleId?: string
   actorId?: string
   isGm?: boolean
+  pushQuickConfirm?: boolean
   readonly?: boolean
   optimisticAction?: { user_id: string; character_name?: string; text: string } | null
   submittedActions?: Array<{ user_id: string; character_name?: string; text: string; revision_count?: number }>
@@ -59,6 +60,7 @@ const props = withDefaults(defineProps<{
   directorProposal?: JsonRecord | null
 }>(), {
   isGm: false,
+  pushQuickConfirm: true,
   readonly: false,
 })
 
@@ -340,6 +342,8 @@ watch(
             :round-number="roundNum(entry, idx)"
             :actor-id="actorId"
             :is-gm="isGm"
+            :push-quick-confirm="pushQuickConfirm"
+            :scene="String(game?.scene || '')"
             :readonly="readonly"
             :animate="isCheckAnimated(chk, roundNum(entry, idx), cIdx)"
             :busy="busy"
@@ -541,7 +545,7 @@ watch(
         <CheckRevealCard
           v-for="(chk, cIdx) in activeRoundChecks" :key="chk.check_id || `live-${cIdx}`"
           :check="chk" :game-key="gameKey" :run-id="game?.run_id" :round-number="activeRoundNumber"
-          :actor-id="actorId" :is-gm="isGm" :readonly="readonly" :busy="busy"
+          :actor-id="actorId" :is-gm="isGm" :push-quick-confirm="pushQuickConfirm" :scene="String(game?.scene || '')" :readonly="readonly" :busy="busy"
           :animate="isLiveCheckAnimated(chk, cIdx)"
           :click-mode="diceRevealMode === 'click'" :reveal="revealRecordFor(chk)"
           :can-reveal="Boolean(chk.check_id && (!chk.actor_uid || chk.actor_uid === actorId || isGm))"

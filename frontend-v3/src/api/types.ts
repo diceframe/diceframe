@@ -378,6 +378,7 @@ export interface GameDetail {
   }
   quick_actions?: string[]
   quick_actions_enabled?: boolean
+  push_quick_confirm?: boolean
   plot_tracker?: PlotTracker
   table_chronicle?: TableChronicleProjection
   table_surface?: TableSurfaceProjection

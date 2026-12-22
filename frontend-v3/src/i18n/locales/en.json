@@ -6446,5 +6446,10 @@
   "importerGuideGoModules": "Open content packs",
   "importerGuideGoLocalImport": "Open local import",
   "importerGuideRetry": "Choose another plan.json",
-  "modulesMarketLead": "Browse, install, and manage adventure, rules, and resource content packs; packages with adventures let you choose one in the details."
+  "modulesMarketLead": "Browse, install, and manage adventure, rules, and resource content packs; packages with adventures let you choose one in the details.",
+  "pushQuickConfirm": "Simplified self-GM Push",
+  "pushQuickConfirmHint": "When the actor is also the Keeper, merge request, risk, and confirmation into one step. Turn off to use the original multi-step flow.",
+  "pushQuickHint": "You are both the actor and the Keeper for this check: enter the new approach and the failure consequence, then confirm to re-roll.",
+  "pushQuickAiBtn": "AI Suggest Risk",
+  "pushQuickAiFailed": "AI returned no risk suggestion. Enter one manually."
 }

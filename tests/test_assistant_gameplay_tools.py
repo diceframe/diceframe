@@ -63,7 +63,7 @@ def test_room_preferences_and_policy_are_disjoint_and_policy_is_never_automatic(
         "quick_actions_enabled", "dice_reveal_mode", "narrative_perspective", "story_mode"}
     assert set(policy.schema["properties"]["preferences"]["properties"]) == {
         "advancement_authority", "advancement_mode", "gm_style_override",
-        "push_enabled", "luck_timeout_seconds"}
+        "push_enabled", "push_quick_confirm", "luck_timeout_seconds"}
     with pytest.raises(ValueError):
         validate_arguments({"game_key": "game", "run_id": "run-1",
                             "preferences": {"advancement_authority": "gm"}}, prefs.schema)

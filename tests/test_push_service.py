@@ -58,6 +58,24 @@ async def test_owner_authenticated_seat_still_decides_its_own_push():
 
 
 @pytest.mark.asyncio
+async def test_owner_keeper_can_use_atomic_self_push_but_seat_cannot():
+    inst, service, _ = setup()
+    denied = await service.update("g", "c1", Viewer("seat", "a"), "self", body(inst, reason="new", consequence="risk"))
+    assert not denied["ok"] and denied["code"] == "PUSH_FORBIDDEN"
+    from src.engine.dice_rng import DiceResult
+    import src.engine.check_decisions as engine_decisions
+    original = engine_decisions.check_d100_bonus
+    engine_decisions.check_d100_bonus = lambda *_args: (DiceResult("d100", [23], 0, 23, 23), "普通成功")
+    try:
+        result = await service.update("g", "c1", Viewer("gm", "a"), "self", body(inst, reason="new", consequence="risk"))
+    finally:
+        engine_decisions.check_d100_bonus = original
+    assert result["ok"] and result["ready_to_resolve"]
+    assert checks.last_checks(inst)[0]["push"]["status"] == "resolved"
+    assert checks.last_checks(inst)[0]["push"]["consequence"] == "risk"
+
+
+@pytest.mark.asyncio
 async def test_keeper_authority_never_decides_for_a_seat():
     inst, service, save = setup()
     before = deepcopy(inst.to_dict())

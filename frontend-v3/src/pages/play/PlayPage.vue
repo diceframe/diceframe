@@ -647,6 +647,7 @@ onBeforeUnmount(() => {
               :rule-id="String(game?.rule_id || '')"
               :actor-id="activeUserId"
               :is-gm="isGm"
+              :push-quick-confirm="game?.push_quick_confirm !== false"
               :readonly="viewerReadonly"
               :optimistic-action="optimisticAction"
               :submitted-actions="game?.multiplayer?.submitted_actions || []"
@@ -692,7 +693,7 @@ onBeforeUnmount(() => {
           @open-combat="rulesetDrawerOpen = true" @toggle-split="toggleCombatSplit"
           @open-fullscreen="boardOpen = false; openCombatFullscreen()" @end-combat="handleEndCombat"
         />
-        <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" @refresh="loadGame()" />
+        <PlayPendingBanner :game-key="gameKey" :game="game" :actor-id="activeUserId" :is-gm="isGm" :push-quick-confirm="game?.push_quick_confirm !== false" @refresh="loadGame()" />
 
         <PlayComposer
           :game-key="gameKey"

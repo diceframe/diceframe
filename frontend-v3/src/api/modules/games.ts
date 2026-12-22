@@ -167,7 +167,7 @@ export const gamesApi = {
       method: 'POST',
       body: '{}',
     }),
-  checkPush: (gameKey: string, checkId: string, op: 'request' | 'offer' | 'reject' | 'decline' | 'confirm') =>
+  checkPush: (gameKey: string, checkId: string, op: 'request' | 'offer' | 'reject' | 'decline' | 'confirm' | 'self') =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/checks/${encodeURIComponent(checkId)}/push/${op}`, {
       method: 'POST',
       body: '{}',
