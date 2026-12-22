@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
-import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -45,8 +44,7 @@ async function confirmApply() {
   applying.value = true
   applyError.value = ''
   try {
-    const res = await systemApi.updateApply()
-    await updateStore.refreshAppStatus()
+    const res = await updateStore.applyAppUpdate()
     if (res && res.ok === false) {
       applyError.value = String(res.error || t('updateApplyFailed'))
       return
@@ -80,4 +78,13 @@ onMounted(() => {
       </DfButton>
     </template>
   </DfModal>
+  <div
+    v-if="updateStore.reloadCountdown !== null"
+    role="status"
+    aria-live="polite"
+    class="fixed left-1/2 -translate-x-1/2 bottom-20 z-60 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)]/95 backdrop-blur-md px-4 py-2.5 shadow-xl text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-2.5"
+  >
+    <RefreshCw class="h-4 w-4 animate-spin text-[var(--accent-strong)] shrink-0" />
+    <span>{{ t('updateReloadCountdown', { seconds: updateStore.reloadCountdown }) }}</span>
+  </div>
 </template>

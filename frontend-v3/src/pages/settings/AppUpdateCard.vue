@@ -78,8 +78,7 @@ async function applyAction(kind: 'apply' | 'rollback') {
   }
   actionBusy.value = true
   try {
-    const res = kind === 'apply' ? await systemApi.updateApply() : await systemApi.updateRollback()
-    await updateStore.refreshAppStatus()
+    const res = kind === 'apply' ? await updateStore.applyAppUpdate() : await updateStore.rollbackAppUpdate()
     if (res && res.ok === false) toast.error(String(res.error || t('error')))
     else toast.success(t('settingsSaved'))
   } catch (err) {
@@ -92,11 +91,20 @@ async function applyAction(kind: 'apply' | 'rollback') {
 async function restartApp() {
   const ok = await toast.confirm({ title: t('restartProgram'), content: t('restartProgramConfirm'), danger: true })
   if (!ok) return
+  actionBusy.value = true
   try {
-    await systemApi.restart()
+    const result = await systemApi.restart()
     toast.info(t('restartProgramStarted'))
+    const ready = await updateStore.waitForApplicationRestart(String(result?.boot_id || ''))
+    if (ready) {
+      window.location.reload()
+      return
+    }
+    toast.warning(t('restartProgramTimeout'))
   } catch (err) {
     toast.error(errorMessage(err))
+  } finally {
+    actionBusy.value = false
   }
 }
 
@@ -174,7 +182,7 @@ watch(() => route.query.focus, () => {
         >
           <RotateCcw class="h-3.5 w-3.5" /><span>{{ t('rollbackAction') }}</span>
         </DfButton>
-        <DfButton size="xs" variant="danger" @click="restartApp">
+        <DfButton size="xs" variant="danger" :loading="actionBusy" @click="restartApp">
           <Power class="h-3.5 w-3.5" /><span>{{ t('restartProgram') }}</span>
         </DfButton>
       </div>
@@ -192,7 +200,7 @@ watch(() => route.query.focus, () => {
     </div>
 
     <div v-else-if="isStaged || isDone" class="rounded-xl border border-[color-mix(in_srgb,var(--success)_40%,transparent)] bg-[var(--success-soft)] px-3 py-2 text-xs text-[var(--success)]">
-      {{ t('updateStagedReady') }}
+      {{ isDone && updateStore.appStatus?.restart_needed ? t('updateRestartNeeded') : t('updateStagedReady') }}
     </div>
     <p v-else-if="isFailed && updateStore.appStatus?.error" class="text-xs text-[var(--danger)]">{{ updateStore.appStatus.error }}</p>
     <p v-else-if="!canSelfUpdate && selfUpdateHint" class="text-xs text-[var(--text-muted)]">{{ selfUpdateHint }}</p>

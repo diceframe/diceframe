@@ -29,6 +29,7 @@ export interface AppDownloadState {
   mirror_used?: string
   error?: string
   current_version?: string
+  restart_needed?: boolean
   self_update?: { supported?: boolean; mode?: 'source' | 'portable' | 'docker'; reason?: string; hint?: string }
   rollback?: { available?: boolean; target_version?: string }
 }
@@ -66,6 +67,7 @@ export interface UiRemoteDownloadState {
 }
 
 const NOTIFIED_KEY = 'df_v3_update_notified_fingerprint'
+const APP_RELOAD_DELAY_SECONDS = 5
 
 function normalizeVersion(value?: string): string {
   return String(value || '').trim().replace(/^v/i, '')
@@ -97,6 +99,7 @@ export const useUpdateStore = defineStore('update', () => {
   const appStatus = ref<AppDownloadState | null>(null)
   const uiCheck = ref<UiRemoteCheckInfo | null>(null)
   const uiStatus = ref<Record<string, unknown> | null>(null)
+  const reloadCountdown = ref<number | null>(null)
 
   const checkingApp = ref(false)
   const checkingUi = ref(false)
@@ -107,6 +110,8 @@ export const useUpdateStore = defineStore('update', () => {
 
   let appPollTimer: ReturnType<typeof setTimeout> | null = null
   let uiPollTimer: ReturnType<typeof setTimeout> | null = null
+  let reloadTimer: ReturnType<typeof setTimeout> | null = null
+  let reloadAfterLauncherUpdate = false
   let appPollErrors = 0
   let uiPollErrors = 0
   let appCheckInFlight: Promise<AppUpdateInfo | null> | null = null
@@ -183,8 +188,39 @@ export const useUpdateStore = defineStore('update', () => {
 
   function scheduleAppPoll() {
     if (appPollTimer) { clearTimeout(appPollTimer); appPollTimer = null }
-    if (isAppBusy.value && appPollErrors < 5) {
+    // During a portable/Docker switchover the old process and the launcher hand
+    // off over a few seconds; keep polling through transient connection errors.
+    if (isAppBusy.value) {
       appPollTimer = setTimeout(() => { void refreshAppStatus() }, 1200)
+    }
+  }
+
+  function startReloadCountdown() {
+    if (reloadTimer || typeof window === 'undefined') return
+    reloadCountdown.value = APP_RELOAD_DELAY_SECONDS
+    const tick = () => {
+      const remaining = reloadCountdown.value
+      if (remaining === null) return
+      if (remaining <= 1) {
+        reloadCountdown.value = 0
+        reloadTimer = null
+        window.location.reload()
+        return
+      }
+      reloadCountdown.value = remaining - 1
+      reloadTimer = setTimeout(tick, 1000)
+    }
+    reloadTimer = setTimeout(tick, 1000)
+  }
+
+  function observeLauncherUpdateCompletion() {
+    if (!reloadAfterLauncherUpdate) return
+    const state = appStatus.value?.state
+    if (state === 'done') {
+      reloadAfterLauncherUpdate = false
+      startReloadCountdown()
+    } else if (state === 'failed' || state === 'rolled-back') {
+      reloadAfterLauncherUpdate = false
     }
   }
 
@@ -200,6 +236,7 @@ export const useUpdateStore = defineStore('update', () => {
     try {
       appStatus.value = await systemApi.updateStatus() as AppDownloadState
       appPollErrors = 0
+      observeLauncherUpdateCompletion()
       if (wasBusy && !isAppBusy.value && appStatus.value?.state === 'done') {
         void checkAppUpdate(true)
       }
@@ -311,11 +348,49 @@ export const useUpdateStore = defineStore('update', () => {
     return res
   }
 
+  function launcherManagedUpdate(): boolean {
+    const kind = appStatus.value?.kind || appStatus.value?.self_update?.mode
+    return kind === 'portable' || kind === 'docker'
+  }
+
+  async function applyAppUpdate() {
+    const res = await systemApi.updateApply()
+    if (!res || res.ok !== false) {
+      reloadAfterLauncherUpdate = launcherManagedUpdate()
+      await refreshAppStatus()
+    }
+    return res
+  }
+
+  async function rollbackAppUpdate() {
+    const res = await systemApi.updateRollback()
+    if (!res || res.ok !== false) {
+      reloadAfterLauncherUpdate = true
+      await refreshAppStatus()
+    }
+    return res
+  }
+
+  async function waitForApplicationRestart(previousBootId: string, timeoutMs = 90_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 800))
+      try {
+        const health = await systemApi.updateHealth()
+        if (health.ok && health.boot_id && health.boot_id !== previousBootId) return true
+      } catch {
+        // The connection is expected to fail while the old process releases the port.
+      }
+    }
+    return false
+  }
+
   return {
     appCheck,
     appStatus,
     uiCheck,
     uiStatus,
+    reloadCountdown,
     checkingApp,
     checkingUi,
     appLatestVersion,
@@ -342,5 +417,8 @@ export const useUpdateStore = defineStore('update', () => {
     startAppDownload,
     startUiDownload,
     applyStagedUi,
+    applyAppUpdate,
+    rollbackAppUpdate,
+    waitForApplicationRestart,
   }
 })
