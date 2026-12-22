@@ -71,6 +71,12 @@ def _barbarian_sheet(runtime: Dnd2024Runtime, *, level: int = 5) -> dict:
     feats = sheet["ruleset_character"]["features"].setdefault("feat_refs", [])
     if "feat:savage_attacker" in feats:
         feats.remove("feat:savage_attacker")
+    # 这些用例测试野蛮人特性，不是兽人「坚韧不屈」；先用掉物种次数，
+    # 避免首次 0 HP 被自动改写成 1 HP（物种特性有专门用例覆盖）。
+    species_resources = sheet["ruleset_character"]["resources"].get("species") or {}
+    endurance = species_resources.get("relentless_endurance")
+    if isinstance(endurance, dict):
+        endurance["current"] = 0
     return sheet
 
 
