@@ -2202,6 +2202,8 @@
   "encounterAiFailed": "Не удалось создать временную встречу.",
   "encounterAiPreviewTag": "Черновик встречи от ИИ",
   "encounterAiRegenerate": "Перегенерировать",
+  "encounterAiBuildingScene": "Собираем поле боя и врагов…",
+  "encounterAiSceneFallback": "Не удалось подготовить поле боя ИИ; бой начался без карты, её можно настроить на доске.",
   "encounterCancelReady": "Отменить готовность",
   "encounterEditEnemies": "Изменить противников",
   "encounterEditorAddAttack": "Добавить атаку",

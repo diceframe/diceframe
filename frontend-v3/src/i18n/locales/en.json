@@ -2202,6 +2202,8 @@
   "encounterAiFailed": "Failed to draft temporary encounter.",
   "encounterAiPreviewTag": "AI Encounter Draft",
   "encounterAiRegenerate": "Regenerate",
+  "encounterAiBuildingScene": "Building battlefield and enemies…",
+  "encounterAiSceneFallback": "AI battlefield setup failed; combat started without the map and can be adjusted on the board.",
   "encounterCancelReady": "Cancel Ready",
   "encounterEditEnemies": "Edit enemies",
   "encounterEditorAddAttack": "Add Attack",

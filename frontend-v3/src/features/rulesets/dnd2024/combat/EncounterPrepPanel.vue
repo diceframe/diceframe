@@ -22,9 +22,10 @@ import {
 } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
-import EncounterEnemyEditorModal, { type DraftEnemy } from './EncounterEnemyEditorModal.vue'
+import EncounterEnemyEditorModal from './EncounterEnemyEditorModal.vue'
 import EncounterSurpriseSection, { type SurpriseTargetOption } from './EncounterSurpriseSection.vue'
 import { buildDraftEnemies, expandDraftEnemies } from './encounterDraftHelper'
+import { useEncounterAiProposal } from './useEncounterAiProposal'
 import { localizeCombatTerm } from './combatSupport'
 import type { RulesetCombatAction } from './types'
 
@@ -51,16 +52,25 @@ const selectedPresetId = ref('')
 const useGridCombat = ref(true)
 const mapPrepBusy = ref(false)
 const activeScene = ref<TacticalSceneProjection | null>(null)
-const aiProposal = ref<JsonRecord | null>(null)
-const aiDraft = ref<DraftEnemy[]>([])
-const aiBusy = ref(false)
-const aiError = ref('')
 const editorOpen = ref(false)
 const surpriseActorIds = ref<string[]>([])
 const surpriseReason = ref('')
 const surprisePlayers = ref<Array<{ uid: string; name: string }>>([])
+const surpriseCompanions = ref<Array<{ id: string; name: string }>>([])
 let sceneSeq = 0
 let rosterSeq = 0
+
+const { aiProposal, aiDraft, aiBusy, aiSceneBusy, aiError, aiSummary, planAiEncounter, confirmAiEncounter } = useEncounterAiProposal({
+  gameKey: () => props.gameKey,
+  useGridCombat,
+  mapBusy: mapPrepBusy,
+  players: surprisePlayers,
+  companions: surpriseCompanions,
+  ensureRoster: loadSurpriseRoster,
+  attachSurprise,
+  resetSurprise,
+  submit: payload => emit('submit', payload),
+})
 
 const gameplay = computed<JsonRecord>(() => {
   const res = props.gameplayRes
@@ -168,6 +178,7 @@ watch(encounterPresets, list => {
 async function loadSurpriseRoster(): Promise<void> {
   if (!props.isGm || !props.gameKey) {
     surprisePlayers.value = []
+    surpriseCompanions.value = []
     return
   }
   const seq = ++rosterSeq
@@ -178,8 +189,14 @@ async function loadSurpriseRoster(): Promise<void> {
       uid: String(p.user_id),
       name: String(p.character_name || p.user_id),
     }))
+    surpriseCompanions.value = (res.companions || [])
+      .map(c => ({ id: String(c.id || ''), name: String(c.name || c.id || '') }))
+      .filter(c => c.id)
   } catch {
-    if (seq === rosterSeq) surprisePlayers.value = []
+    if (seq === rosterSeq) {
+      surprisePlayers.value = []
+      surpriseCompanions.value = []
+    }
   }
 }
 
@@ -229,36 +246,6 @@ function attachSurprise(payload: JsonRecord): boolean {
   return true
 }
 
-const aiSummary = computed(() => {
-  const map = new Map<string, number>()
-  for (const e of aiDraft.value) {
-    if (!e.selected) continue
-    const key = e.name.trim() || '?'
-    map.set(key, (map.get(key) || 0) + Math.max(1, Math.floor(Number(e.quantity) || 1)))
-  }
-  return [...map].map(([name, quantity]) => ({ name, quantity }))
-})
-
-async function planAiEncounter(): Promise<void> {
-  if (!props.gameKey || aiBusy.value) return
-  aiBusy.value = true
-  aiError.value = ''
-  try {
-    const res = await rulesetGameplayApi.planTemporaryEncounter(props.gameKey)
-    const enc = (res.encounter && typeof res.encounter === 'object' ? res.encounter : null) as JsonRecord | null
-    if (enc) {
-      aiProposal.value = enc
-      aiDraft.value = buildDraftEnemies(enc)
-    } else {
-      aiError.value = String(res.error || t('encounterAiFailed'))
-    }
-  } catch (err) {
-    aiError.value = errorMessage(err)
-  } finally {
-    aiBusy.value = false
-  }
-}
-
 async function resolveGridLaunchOptions(): Promise<{ position_mode?: 'grid'; scene_ref?: string }> {
   if (!useGridCombat.value) return {}
   if (gridSceneStatus.value.ready) return { position_mode: 'grid' }
@@ -304,24 +291,6 @@ async function confirmWildernessEncounter(): Promise<void> {
   if (!attachSurprise(payload)) return
   const gridOpts = await resolveGridLaunchOptions()
   emit('submit', { ...payload, ...gridOpts })
-  resetSurprise()
-}
-
-async function confirmAiEncounter(): Promise<void> {
-  if (mapPrepBusy.value) return
-  const enemies = expandDraftEnemies(aiDraft.value)
-  if (!enemies.length) return
-  const payload: JsonRecord = {
-    type: 'combat.start',
-    mode: 'sandbox',
-    temporary_encounter: true,
-    enemies,
-  }
-  if (!attachSurprise(payload)) return
-  const gridOpts = await resolveGridLaunchOptions()
-  emit('submit', { ...payload, ...gridOpts })
-  aiProposal.value = null
-  aiDraft.value = []
   resetSurprise()
 }
 
@@ -457,9 +426,9 @@ function toggleReady(): void {
             <Sparkles class="h-3.5 w-3.5" />
             <span>{{ t('encounterAiRegenerate') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="primary" :disabled="busy || mapPrepBusy || !aiSummary.length" :loading="busy || mapPrepBusy" @click="confirmAiEncounter">
+          <DfButton size="xs" variant="primary" :disabled="busy || mapPrepBusy || aiSceneBusy || !aiSummary.length" :loading="busy || mapPrepBusy || aiSceneBusy" @click="confirmAiEncounter">
             <Swords class="h-3.5 w-3.5" />
-            <span>{{ t('combatStartAiEncounter') }}</span>
+            <span>{{ aiSceneBusy ? t('encounterAiBuildingScene') : t('combatStartAiEncounter') }}</span>
           </DfButton>
           <DfButton size="xs" variant="ghost" @click="aiProposal = null; aiDraft = []">
             {{ t('cancel') }}

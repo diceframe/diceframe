@@ -76,6 +76,7 @@ from src.rulesets.dnd2024.director.planner import (
     plan_encounter_preset,
 )
 from src.rulesets.dnd2024.director.temporary_encounter import plan_temporary_encounter
+from src.rulesets.dnd2024.companions import project_party_companions
 from src.rulesets.dnd2024.director.turn import plan_director_fallback, request_enemies
 from src.rulesets.dnd2024.play import (
     EncounterAccess,
@@ -533,7 +534,10 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def game_detail_projection(self, instance: Any) -> dict[str, Any]:
         """Contribute D&D-only detail fields through the generic read boundary."""
 
-        return {"advancement": advancement_access.project(instance)}
+        return {
+            "advancement": advancement_access.project(instance),
+            "companions": project_party_companions(instance),
+        }
 
     def project_intent_result(
         self, instance: Any, result: dict[str, Any], viewer_id: str, viewer_is_gm: bool,
