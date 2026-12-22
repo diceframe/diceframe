@@ -44,7 +44,7 @@
     {
       "id": "damage_resistance",
       "source_ref": "srd-5.2.1:p84:dragonborn",
-      "automation_level": "deterministic"
+      "automation_level": "guided"
     },
     {
       "id": "darkvision_60",
