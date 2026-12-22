@@ -55,7 +55,6 @@ function setValue(key: PersonaSlot, value: string): void {
         <textarea
           :data-testid="`persona-profile-input-${slot.key}`"
           :rows="slot.key === 'backstory' ? 3 : 2"
-          :maxlength="slot.limit"
           :value="model[slot.key] || ''"
           class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)] resize-y"
           @input="setValue(slot.key, ($event.target as HTMLTextAreaElement).value)"

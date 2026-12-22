@@ -79,7 +79,7 @@ describe('PersonaProfileEditor', () => {
     expect(wrapper.findAll('[data-testid^="persona-profile-input-"]')).toHaveLength(PERSONA_SLOTS.length)
     expect(wrapper.find('[data-testid="persona-profile-counter-personality"]').text()).toContain('7 / 120')
     expect(wrapper.find('[data-testid="persona-profile-total"]').text()).toContain(`7 / ${PERSONA_TOTAL_LIMIT}`)
-    expect((wrapper.find('[data-testid="persona-profile-input-backstory"]').element as HTMLTextAreaElement).maxLength).toBe(160)
+    expect(wrapper.find('[data-testid="persona-profile-input-backstory"]').attributes('maxlength')).toBeUndefined()
     expect(wrapper.find('[data-testid="persona-profile-total-over"]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -90,6 +90,16 @@ describe('PersonaProfileEditor', () => {
     const emitted = wrapper.emitted('update:modelValue')!
     expect(emitted[emitted.length - 1]).toEqual([{ ...blankPersonaProfile(), pronouns: 'they/them', personality: 'Steady' }])
     expect(wrapper.find('[data-testid="persona-profile-counter-personality"]').text()).toContain('6 / 120')
+    wrapper.unmount()
+  })
+
+  it('allows a field to exceed its GM summary cap because the card still saves it', async () => {
+    const wrapper = mountEditor()
+    const long = 'x'.repeat(125)
+    await wrapper.find('[data-testid="persona-profile-input-personality"]').setValue(long)
+    const emitted = wrapper.emitted('update:modelValue')!
+    expect(emitted[emitted.length - 1]).toEqual([{ ...blankPersonaProfile(), personality: long }])
+    expect(wrapper.find('[data-testid="persona-profile-counter-personality"]').text()).toContain('125 / 120')
     wrapper.unmount()
   })
 
