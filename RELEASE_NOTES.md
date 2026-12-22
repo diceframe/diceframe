@@ -4,9 +4,12 @@
 
 ## 中文
 
-### 本次新增（自 4.5.0-beta.1 起）
-
-#### 界面与交互
+### 全新界面与交互
+- 整个界面重做：总览、游玩、角色、世界与资料、内容库、创作工坊、扩展中心、插件和设置都换了新样子，新增日间/夜间双主题、命令面板和更统一的页面布局（#1123 / #1192 / #1205 / #1215 / #1226）。
+- 从旧版本升级后第一次打开，会看到一次新界面介绍；新安装不会弹出。想回旧版时，可在「系统 → 设置 → 关于与维护」临时切回旧版界面（`/legacy/`）（#1199 / #1215）。
+- 只改界面的更新可以单独下载并直接生效，不用重装或重启；也可以导入本地界面包。若界面被自己或 AI 改过，会先自动备份，随时能一键还原（#1122 / #1123）。
+- 公告、更新日志和插件说明恢复完整排版；更新日志会按界面语言只显示中文或英文。发现新版本时侧边栏会出现红点，弹窗里就能看更新内容并下载（#1218）。
+- 安装包更轻：重复的美术文件只保留一份，图片换成更省空间的格式，安装版、便携版和界面更新包都明显变小（#1216）。
 - 首次启动新增语言选择页，支持简体中文、English、日本語、Deutsch、Русский；确认后才进入登录或首次设密，之后可随时更改（#1266）。
 - 系统公告改为宽窗口，新增侧边标题目录与滚动高亮；手机端显示横向目录（#1269）。
 - 内容包入口改名「内容包集市」并更新页面简介，移除插件页里过时的内容包管理提示；修复界面更新包发布脚本参数（#1262）。
@@ -14,46 +17,6 @@
 - 游玩、创建、创作工坊与世界资料页面加入可重看的遮罩式导览，《30 秒玩法入门》入口保留并指向当前页面导览与 DF Agent；GAL 示例冒险限制到对应规则（#1252 / #1253）。
 - 设置中新增 DF Agent 悬浮球位置重置；登录页场景图支持预加载、交叉淡入与自动轮播（#1241 / #1249）。
 - 新增 Seedream 背景预设，登录页、主界面与场景背景可选用更多 1920×1080 背景（#1250）。
-
-#### 游玩与联机
-- 角色面板与工作台新增支付记录，按玩家可见范围展示付款、购买与退款（#1240）。
-- 经济提案、幸运、推撞与手动掷骰按所属角色权限校验，修复玩家越权或错误提示不准确的问题（#1236）。
-- 剧情回顾正确显示后端返回的结构化文本，嵌套 API 错误信息更易读（#1258）。
-- 属性名词说明优先读取规则自带描述，DIY 规则可填写属性说明；GM 指令提示移入输入框，帮助链接改名「使用帮助」，并补齐主机指令说明与恢复/检定协商分页（#1242 / #1257 / #1259）。
-- 新增 AI 席位策略面板，可在 GM 工作台为角色配置模型、风格与表达方式（#1238）。
-- 修复邀请/入桌/换设备与高等级角色卡重建细节，1 级重建不再被高等级选择槽阻塞（#1255）。
-- 修复自定义场景背景、主题亮度、HP 复活、骰子节奏与 SAN/幸运标签显示（#1235）；修复更新就绪状态过期提示、GM 指令入口与裁决申诉恢复（#1234）；修复世界资料卡加载、内容包最新排序与地图/联机加载状态（#1239）。
-
-#### 创建、角色与导入
-- 角色工作台升级编辑完善：支持编辑升级要求、一次选择目标等级进行链式升级、修复待补专长/属性提升/法术；建卡起始等级 >1 会先创建 1 级角色再自动链式升级；预设建卡统一走工作台创建提交（#1254 / #1261 / #1271）。
-- 角色背景故事写入权威档案 `ruleset_character.profile.backstory`，建卡、角色卡编辑与入桌回填不再与背景名互相覆盖（#1263）。
-- 权威角色卡编辑弹窗支持随时修改七项 canonical 人设（代词、外貌、性格、背景故事、理想、羁绊、缺陷），清空槽位即删除且不触碰私密备注；旧角色卡保留原有背景故事编辑（#1272）。
-- 角色工作台质量收口：按角色与版本记录每页已读状态并兼容迁移旧已读标记，升级后新内容页徽标会重新提示；书签、详情抽屉与要求说明补齐键盘操作与折叠；人物志展示现行角色扮演设定并本地化表达风格标签（#1275）。
-- 随机属性掷骰会收敛到规则点数预算内，避免超预算（#1243）；默认 NPC 头像替换硬编码剪影（#1244）。
-- 新增 `df-import` 模组导入器：支持 PDF → `plan.json` → 校验/构建/装配/战斗烟测 → 打包，并提供 WebUI 导入向导与导入助手包；后台任务会限制并发、清理过期产物并输出零剧透报告（#1229）。
-
-#### D&D 2024 规则与内容
-- 内容包怪物与 NPC statblock 对齐战斗 MM 契约：`actions`、`traits`、`reactions`、`speeds`、抗性、感官、豁免、CR/XP 等字段会进入真实战斗；旧格式 attack/speed 缺失字段保持兼容（#1264）。
-- 新增物种 `trait_rules` 声明与校验底座，并校准龙裔、人类的特性自动化等级（#1268）。
-- 新增召唤模板形态与巨虫术，召唤施法在战斗面板同步支持（#1237）；补全 I0-C 可自动结算魔法物品（#1232）。
-- 背景属性加值与起源专长解耦，切换背景专长会清理旧选择（#1246）；修复棱彩法术多伤害类型提案与导入文本规范化（#1245）；资源标签补齐人性、义体占用、热度、内力本地化（#1247）。
-
-#### 战术棋盘与遭遇
-- 新增规则中立的手动回合追踪器、玩家移动当前绑定 token 与 AI 场景布局提案（#1248）。
-- AI 临时遭遇会准备并激活完整战术场景与网格战斗，必要时自动生成 2D 底图；未配置生图 API 时跳过生图并回退内置底图（#1251）。
-- 战术棋盘工具栏新增「更换底图」上传/重置入口，支持 AI 布阵与场景底图选择（#1248）。
-
-#### 其他改进与修复
-- 下载/安装进度在切换页面时持续显示（#1233）；恢复 DF Agent 渐进显示并清理无效的主题设置项（#1239）。
-- 修复 AI 席位编辑器过期版本刷新、剧情回顾与插件说明中的 `[object Object]`、文档与说明细节（#1238 / #1258）。
-- README 主图与游玩示例 GIF 更新为 V3 实际界面（#1256 / #1270）。
-
-### 全新界面
-- 整个界面重做：总览、游玩、角色、世界与资料、内容库、创作工坊、扩展中心、插件和设置都换了新样子，新增日间/夜间双主题、命令面板和更统一的页面布局（#1123 / #1192 / #1205 / #1215 / #1226）。
-- 从旧版本升级后第一次打开，会看到一次新界面介绍；新安装不会弹出。想回旧版时，可在「系统 → 设置 → 关于与维护」临时切回旧版界面（`/legacy/`）（#1199 / #1215）。
-- 只改界面的更新可以单独下载并直接生效，不用重装或重启；也可以导入本地界面包。若界面被自己或 AI 改过，会先自动备份，随时能一键还原（#1122 / #1123）。
-- 公告、更新日志和插件说明恢复完整排版；更新日志会按界面语言只显示中文或英文。发现新版本时侧边栏会出现红点，弹窗里就能看更新内容并下载（#1218）。
-- 安装包更轻：重复的美术文件只保留一份，图片换成更省空间的格式，安装版、便携版和界面更新包都明显变小（#1216）。
 
 ### 新手引导与首次启动
 - 第一次在本机启动时，可以直接在浏览器里设置访问密码，不用再翻控制台找随机码；控制台底部会显示可点击的访问地址，在桌面系统单独运行时还会自动打开默认浏览器（#1199 / #1214）。
@@ -69,23 +32,45 @@
 - 新增「桌边闲聊」：玩家之间可以随时聊天，不占行动，全桌实时可见（#1090 / #1093 / #1226）。
 - 修复了受邀玩家遇到的一系列问题：`/map` 可以直接打开，GM 专属按钮只对 GM 显示，行动气泡不会重复出现，战斗和规则状态变化会自动刷新，切页时先显示已有内容、不再闪一下（#1226）。
 - 修复总览页存档操作菜单被裁切的问题（#1086）。
+- 角色面板与工作台新增支付记录，按玩家可见范围展示付款、购买与退款（#1240）。
+- 经济提案、幸运、推撞与手动掷骰按所属角色权限校验，修复玩家越权或错误提示不准确的问题（#1236）。
+- 剧情回顾正确显示后端返回的结构化文本，嵌套 API 错误信息更易读（#1258）。
+- 属性名词说明优先读取规则自带描述，DIY 规则可填写属性说明；GM 指令提示移入输入框，帮助链接改名「使用帮助」，并补齐主机指令说明与恢复/检定协商分页（#1242 / #1257 / #1259）。
+- 新增 AI 席位策略面板，可在 GM 工作台为角色配置模型、风格与表达方式（#1238）。
+- 修复邀请/入桌/换设备与高等级角色卡重建细节，1 级重建不再被高等级选择槽阻塞（#1255）。
+- 修复自定义场景背景、主题亮度、HP 复活、骰子节奏与 SAN/幸运标签显示（#1235）；修复更新就绪状态过期提示、GM 指令入口与裁决申诉恢复（#1234）；修复世界资料卡加载、内容包最新排序与地图/联机加载状态（#1239）。
 
-### 创建角色与创作工坊
+### 创建角色、车卡与创作工坊
 - 「创建你的冒险者」D&D 2024 车卡器重做：构建、升级、休整和法术选择在同一流程完成，背景故事会正确保存到角色卡（#1205 / #1166 / #1212）。
 - 创作工坊翻新：按用途分组的导航、总览仪表盘和发布前检查清单；可以随时给项目添加章节、世界、NPC、物品、法术、规则、工具等模块，也能导入本地资料册和角色卡；另有可视化场景流程画布、规则模拟器、资产画廊、工具运行器和 AI 共创面板（支持先看计划再修改、一键撤销 AI 改动）（#1200）。
 - 新建冒险的流程与世界模板不再互相串选，草稿会自动保存（#1199 / #1212）。
+- 角色工作台升级编辑完善：支持编辑升级要求、一次选择目标等级进行链式升级、修复待补专长/属性提升/法术；建卡起始等级 >1 会先创建 1 级角色再自动链式升级；预设建卡统一走工作台创建提交（#1254 / #1261 / #1271）。
+- 角色背景故事写入权威档案 `ruleset_character.profile.backstory`，建卡、角色卡编辑与入桌回填不再与背景名互相覆盖（#1263）。
+- 权威角色卡编辑弹窗支持随时修改七项 canonical 人设（代词、外貌、性格、背景故事、理想、羁绊、缺陷），清空槽位即删除且不触碰私密备注；旧角色卡保留原有背景故事编辑（#1272）。
+- 角色工作台质量收口：按角色与版本记录每页已读状态并兼容迁移旧已读标记，升级后新内容页徽标会重新提示；书签、详情抽屉与要求说明补齐键盘操作与折叠；人物志展示现行角色扮演设定并本地化表达风格标签（#1275）。
+- 随机属性掷骰会收敛到规则点数预算内，避免超预算（#1243）；默认 NPC 头像替换硬编码剪影（#1244）。
+- 新增 `df-import` 模组导入器：支持 PDF → `plan.json` → 校验/构建/装配/战斗烟测 → 打包，并提供 WebUI 导入向导与导入助手包；后台任务会限制并发、清理过期产物并输出零剧透报告（#1229）。
 
-### D&D 2024 战斗与棋盘
+### D&D 2024 战斗、棋盘与遭遇
 - 战斗棋盘完整支持战争迷雾、视线、光照和墙体遮挡，能走到的格子和法术区域都会标出来；墙会挡住移动、视线和后方区域，灯光会真实照亮格子，黑暗视觉等感官也会生效（#1098 / #1099 / #1101 / #1102 / #1107 / #1142 / #1143 / #1144 / #1224）。
 - 施法范围和区域会在棋盘上预览；远程攻击紧挨敌人时会有劣势，投掷武器和近战攻击按各自距离判定；斜向移动、夹击等桌面规则可作为选项开启（#1087 / #1094 / #1145 / #1146 / #1147 / #1152）。
 - 荒野遭遇会生成战术地图；旅途中加入旅程时钟、扎营与长休、道路事件表和随机场景，道路事件会给出选择和线索，GM 可以撤销或替换随机场景（#1089 / #1100 / #1106 / #1117 / #1127 / #1128 / #1130 / #1132 / #1133 / #1138 / #1140）。
+- 新增规则中立的手动回合追踪器、玩家移动当前绑定 token 与 AI 场景布局提案（#1248）。
+- AI 临时遭遇会准备并激活完整战术场景与网格战斗，必要时自动生成 2D 底图；未配置生图 API 时跳过生图并回退内置底图（#1251）。
+- 战术棋盘工具栏新增「更换底图」上传/重置入口，支持 AI 布阵与场景底图选择（#1248）。
 
-### D&D 2024 法术、职业与规则
+### D&D 2024 规则、法术与魔法物品
+
+#### 法术、职业与规则
 - 新增法术与特性：召唤法术与「寻获魔宠」「寻获坐骑」「召唤巨龙」（#1223）；变身术（#1195）；任意门与同伴传送（#1178 / #1179 / #1201）；行动自如（#1177）；加速术、减速术（#1176）；飞行与速度规则（#1172）；魔能爆随等级增加光束（#1158）；魔法飞弹逐镖结算（#1159）；光耀斩击、神恩、大步奔行、脚底抹油等（#1091 / #1096）；邪术师契约武器、魔契恩泽、魔能斩、夺命客、心眼等（#1118 / #1120 / #1126 / #1131 / #1141 / #1161 / #1165）；魔契之书与暗影之书（#1162）；化兽为友（#1163）；疫病虫群、雪雨暴、死云术、纠缠术、蛛网术、黑触手、灵体卫士等区域法术（#1164）；怪物定身术（#1134）；英雄气概（#1154）。
 - 规则细节更完整：仪式施法规则、按日/永久的效果持续时间、法术材料文本（#1197）；先攻突袭、优势来源与被动察觉（#1198）；持续伤害法术在对应角色回合开始时结算（#1085）；躲藏后造成伤害会结束隐形（#1153）；魅惑会在施法方造成伤害时结束（#1155）；魅惑类人支持升环（#1160）；同名物品按独立个体记录，多瓶药水不会混在一起（#1135）；1 级邪术师契约恩泽的选择在刷新后保留（#1111）。
 - 非战斗时的行动按时间、资源和目标范围结算；药水等物品可以对队友使用，临时生命值与限时抗性也会正确生效（#1136 / #1137 / #1151）。
+- 内容包怪物与 NPC statblock 对齐战斗 MM 契约：`actions`、`traits`、`reactions`、`speeds`、抗性、感官、豁免、CR/XP 等字段会进入真实战斗；旧格式 attack/speed 缺失字段保持兼容（#1264）。
+- 新增物种 `trait_rules` 声明与校验底座，并校准龙裔、人类的特性自动化等级（#1268）。
+- 新增召唤模板形态与巨虫术，召唤施法在战斗面板同步支持（#1237）；补全 I0-C 可自动结算魔法物品（#1232）。
+- 背景属性加值与起源专长解耦，切换背景专长会清理旧选择（#1246）；修复棱彩法术多伤害类型提案与导入文本规范化（#1245）；资源标签补齐人性、义体占用、热度、内力本地化（#1247）。
 
-### D&D 2024 魔法物品与文案
+#### 魔法物品与文案
 - 佩戴类魔法物品不用手动触发，穿上/戴上就会生效（#1121）；魔杖等物品可以消耗自身充能施放法术（#1149）；物品法术列表、充能边界、充能恢复与耗尽销毁按规则处理（#1157 / #1161）；通用附魔（护甲/武器 +1/+2/+3、抗性护甲等）可直接生效（#1175）；手册与宝典的永久属性提升会记录在角色卡上（#1185）；需要同调的物品会检查职业、施法者等要求，并在短休绑定或解绑时校验（#1207）。
 - 新增 32 件可自动结算的 SRD 魔法物品（#1168）和 97 件引导型 SRD 魔法物品（#1227，原贡献 #1219）；同时补齐了法术、职业特性、专长、子职、物种特性和物品的中英文说明（#1182 / #1193 / #1227）。
 - 战斗记录、战斗中的角色对话和 GM 旁白补齐（#1213）；战斗结束会生成收尾旁白并提示完成遭遇（#1180）；AI 托管的角色昏迷时不会再声明行动，战斗选择和探索施法更可靠（#1181 / #1183 / #1184）；战斗记录界面统一到新版（#1221）。
@@ -97,6 +82,9 @@
 - 公告与更新内容显示、插件说明页 `[object Object]`、移动端交互、弹窗遮挡、设置页重复刷新和新版界面细节等修复（#1199 / #1200 / #1202 / #1212 / #1218 / #1226）。
 - 回复生成中断时会更稳地重试与兜底，减少「本轮处理失败」（#1216）。
 - 更新下载的证书校验更严格（#1084）。
+- 下载/安装进度在切换页面时持续显示（#1233）；恢复 DF Agent 渐进显示并清理无效的主题设置项（#1239）。
+- 修复 AI 席位编辑器过期版本刷新、剧情回顾与插件说明中的 `[object Object]`、文档与说明细节（#1238 / #1258）。
+- README 主图与游玩示例 GIF 更新为 V3 实际界面（#1256 / #1270）。
 
 ### 升级说明
 - 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.0` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
@@ -109,9 +97,12 @@
 
 5.0.0 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
 
-### New since 4.5.0-beta.1
-
-#### Interface and interaction
+### Brand-new interface and interaction
+- The whole interface has been rebuilt: Overview, Play, Characters, Worlds & Lore, Content Library, Creator Studio, Extension Center, Plugins and Settings all have a new look, with light and dark themes, a command palette and a more consistent page layout (#1123 / #1192 / #1205 / #1215 / #1226).
+- When upgrading from an older version, the first launch shows a one-time introduction to the new interface; fresh installs don't see it. If you need the old one, you can temporarily switch back to the previous interface under System → Settings → About & Maintenance (`/legacy/`) (#1199 / #1215).
+- Interface-only updates can now be applied on their own without reinstalling or restarting the app, or imported from a local package. If you or an AI assistant have modified the interface, it is backed up first and can be restored with one click (#1122 / #1123).
+- Announcements, changelogs and plugin READMEs have full formatting again, and changelogs show only the Chinese or English part matching your UI language. New versions show a red dot in the sidebar, and the update dialog lets you read the notes and download directly (#1218).
+- Smaller downloads: duplicated art files are stored once and images use a more compact format, so the installer, portable package and interface update package are noticeably smaller (#1216).
 - Added a first-launch language selection screen for Simplified Chinese, English, Japanese, German and Russian; it appears before sign-in or first-run password setup and can be changed later (#1266).
 - Widened the announcements dialog and added a side table of contents with scroll highlighting and horizontal mobile navigation (#1269).
 - Renamed the content pack entry to "Content Pack Market", updated its description, removed the stale content-pack notice from the Plugins page and fixed the UI bundle release workflow argument (#1262).
@@ -119,46 +110,6 @@
 - Added reusable spotlight guided tours for Play, Create, Creator Studio and the world lorebook page; kept the 30-second guide entry and linked it to the current-page tour and DF Agent; restricted GAL sample adventures to their rule (#1252 / #1253).
 - Added a reset control for the DF Agent floating launcher in Settings; login scene art now preloads, crossfades and auto-rotates (#1241 / #1249).
 - Added Seedream background presets with more 1920×1080 choices for the login screen, main interface and scene backdrops (#1250).
-
-#### Play and multiplayer
-- Added viewer-scoped payment history to the character panel and workbench for payments, purchases and refunds (#1240).
-- Gated economy proposals, luck, push and manual-roll actions by the owning character's permissions and fixed misleading permission messages (#1236).
-- Fixed story recap rendering for the backend's structured response and improved nested API error messages (#1258).
-- Attribute help now prefers the rule-provided description and DIY rules can edit attribute descriptions; moved the GM command hint into the placeholder and renamed the help link to "Usage Help", plus clearer host-command help and split recovery/check-mode workbench tabs (#1242 / #1257 / #1259).
-- Added the AI seat policy panel for configuring model, style and expression mode from the GM workbench (#1238).
-- Fixed invite/join/device-switch details and level-1 rebuilds no longer get blocked by higher-level choice slots (#1255).
-- Fixed custom scene backdrops, theme brightness, HP revival, dice pacing and SAN/Luck labels (#1235); stale update-ready state, host command entry and ruling appeal restoration (#1234); world lore loading, newest content-pack sorting and map/peer loading state (#1239).
-
-#### Characters, creation and importing
-- Expanded the character workbench: editable advancement requirements, chained multi-level advancement to a chosen target level, repair for pending feat/ability/spell choices, starting level > 1 creates a level-1 card and chains advancement automatically, and preset characters commit through the workbench creation path (#1254 / #1261 / #1271).
-- Authored backstory is stored in the canonical `ruleset_character.profile.backstory` and is no longer overwritten by the background name during creation, card editing or join backfill (#1263).
-- Authoritative character card editing now lets you edit the seven canonical persona slots at any time (pronouns, appearance, personality, backstory, ideals, bonds and flaws); clearing a slot deletes it without touching private notes, while legacy cards keep the original background editor (#1272).
-- Character workbench quality closeout: per-page seen/new badges are tracked per character and revision with backwards-compatible migration of old seen markers, bookmarks, detail drawer and requirement details have fuller keyboard support and collapsible descriptions, and the dossier shows current roleplay profile fields with localized speech-style labels (#1275).
-- Random attribute rolls stay within the rule's point budget (#1243); replaced hardcoded NPC silhouettes with default portrait images (#1244).
-- Added the `df-import` module importer: PDF → `plan.json` → validation/build/assembly/combat smoke → packaging, with a WebUI wizard and author skill package; background jobs are bounded, prune old artifacts and emit a zero-spoiler report (#1229).
-
-#### D&D 2024 rules and content
-- Aligned content-pack monster and NPC statblocks with the combat MM contract so `actions`, `traits`, `reactions`, `speeds`, resistances, senses, saves, CR/XP and more reach real combat; legacy attack/speed defaults remain accepted (#1264).
-- Added the species `trait_rules` declaration and validation foundation and calibrated automation levels for dragonborn and human traits (#1268).
-- Added summon template forms and Giant Insect with combat-panel support (#1237); completed I0-C automatically resolved magic items (#1232).
-- Decoupled background ability bonuses from origin feats and clear stale feat choices when switching background feats (#1246); fixed prismatic multi-damage proposals and normalized imported prose (#1245); localized Humanity, Cyberware Load, Heat and Qi resource labels (#1247).
-
-#### Tactical board and encounters
-- Added a rule-neutral manual turn tracker, player movement of their own bound token and AI scene layout proposals (#1248).
-- AI temporary encounters prepare and activate a full tactical scene and grid combat, generating a 2D backdrop when possible and skipping image generation with a built-in fallback when no image API is configured (#1251).
-- Added a direct "Replace backdrop" upload/reset entry to the tactical board toolbar alongside AI encounter setup (#1248).
-
-#### Other improvements and fixes
-- Download and install progress now remains visible across page navigation (#1233); restored progressive DF Agent display and removed dead theme settings (#1239).
-- Fixed stale AI seat editor reloads, `[object Object]` in story recaps and plugin docs, and documentation/visual details (#1238 / #1258).
-- Updated README hero images and the play-round GIF to current V3 screenshots (#1256 / #1270).
-
-### Brand-new interface
-- The whole interface has been rebuilt: Overview, Play, Characters, Worlds & Lore, Content Library, Creator Studio, Extension Center, Plugins and Settings all have a new look, with light and dark themes, a command palette and a more consistent page layout (#1123 / #1192 / #1205 / #1215 / #1226).
-- When upgrading from an older version, the first launch shows a one-time introduction to the new interface; fresh installs don't see it. If you need the old one, you can temporarily switch back to the previous interface under System → Settings → About & Maintenance (`/legacy/`) (#1199 / #1215).
-- Interface-only updates can now be applied on their own without reinstalling or restarting the app, or imported from a local package. If you or an AI assistant have modified the interface, it is backed up first and can be restored with one click (#1122 / #1123).
-- Announcements, changelogs and plugin READMEs have full formatting again, and changelogs show only the Chinese or English part matching your UI language. New versions show a red dot in the sidebar, and the update dialog lets you read the notes and download directly (#1218).
-- Smaller downloads: duplicated art files are stored once and images use a more compact format, so the installer, portable package and interface update package are noticeably smaller (#1216).
 
 ### Onboarding and first run
 - On the first launch of a new local install, you can set the access password directly in the browser instead of digging through console logs; the console prints a clickable address at the bottom, and standalone desktop runs open the default browser automatically (#1199 / #1214).
@@ -174,23 +125,45 @@
 - New Table Talk lets players chat at any time without spending actions, visible to the whole table in real time (#1090 / #1093 / #1226).
 - Fixed a series of issues for invited players: `/map` opens directly, GM-only buttons stay GM-only, action bubbles no longer duplicate, combat and rule changes refresh automatically, and page changes show existing content first instead of flashing (#1226).
 - Fixed the clipped save-actions menu on Overview (#1086).
+- Added viewer-scoped payment history to the character panel and workbench for payments, purchases and refunds (#1240).
+- Gated economy proposals, luck, push and manual-roll actions by the owning character's permissions and fixed misleading permission messages (#1236).
+- Fixed story recap rendering for the backend's structured response and improved nested API error messages (#1258).
+- Attribute help now prefers the rule-provided description and DIY rules can edit attribute descriptions; moved the GM command hint into the placeholder and renamed the help link to "Usage Help", plus clearer host-command help and split recovery/check-mode workbench tabs (#1242 / #1257 / #1259).
+- Added the AI seat policy panel for configuring model, style and expression mode from the GM workbench (#1238).
+- Fixed invite/join/device-switch details and level-1 rebuilds no longer get blocked by higher-level choice slots (#1255).
+- Fixed custom scene backdrops, theme brightness, HP revival, dice pacing and SAN/Luck labels (#1235); stale update-ready state, host command entry and ruling appeal restoration (#1234); world lore loading, newest content-pack sorting and map/peer loading state (#1239).
 
-### Character building and Creator Studio
+### Character building, creation and Creator Studio
 - Rebuilt the D&D 2024 "Create Your Adventurer" builder: building, leveling up, resting and spell selection all happen in one flow, and backstory is saved to the character sheet correctly (#1205 / #1166 / #1212).
 - Creator Studio has a new grouped navigation, overview dashboard and pre-publish checklist; you can add chapters, worlds, NPCs, items, spells, rules and tools to any project, and import local lorebooks and character cards; it also includes a visual scene flow canvas, rule simulator, asset gallery, toolkit runner and AI co-creator with plan-first edits and one-click undo (#1200).
 - The Create Adventure flow no longer mixes up world templates with adventure picks, and drafts are saved automatically (#1199 / #1212).
+- Expanded the character workbench: editable advancement requirements, chained multi-level advancement to a chosen target level, repair for pending feat/ability/spell choices, starting level > 1 creates a level-1 card and chains advancement automatically, and preset characters commit through the workbench creation path (#1254 / #1261 / #1271).
+- Authored backstory is stored in the canonical `ruleset_character.profile.backstory` and is no longer overwritten by the background name during creation, card editing or join backfill (#1263).
+- Authoritative character card editing now lets you edit the seven canonical persona slots at any time (pronouns, appearance, personality, backstory, ideals, bonds and flaws); clearing a slot deletes it without touching private notes, while legacy cards keep the original background editor (#1272).
+- Character workbench quality closeout: per-page seen/new badges are tracked per character and revision with backwards-compatible migration of old seen markers, bookmarks, detail drawer and requirement details have fuller keyboard support and collapsible descriptions, and the dossier shows current roleplay profile fields with localized speech-style labels (#1275).
+- Random attribute rolls stay within the rule's point budget (#1243); replaced hardcoded NPC silhouettes with default portrait images (#1244).
+- Added the `df-import` module importer: PDF → `plan.json` → validation/build/assembly/combat smoke → packaging, with a WebUI wizard and author skill package; background jobs are bounded, prune old artifacts and emit a zero-spoiler report (#1229).
 
-### D&D 2024 combat and battle board
+### D&D 2024 combat, battle board and encounters
 - The battle board now supports Fog of War, line of sight, lighting and wall blocking, marks reachable cells and spell areas, and has walls that block movement, sight and the area behind them; lamps light cells, and senses such as Darkvision work (#1098 / #1099 / #1101 / #1102 / #1107 / #1142 / #1143 / #1144 / #1224).
 - Spell ranges and areas preview on the board; ranged attacks made next to enemies have Disadvantage, thrown and melee weapons use their proper ranges, and table rules such as diagonal movement and flanking can be enabled as options (#1087 / #1094 / #1145 / #1146 / #1147 / #1152).
 - Wilderness encounters generate a tactical map; journeys now include a journey clock, camping and long rests, road event tables and random scenes, with choices and clues to react to; the GM can revoke or replace random scenes (#1089 / #1100 / #1106 / #1117 / #1127 / #1128 / #1130 / #1132 / #1133 / #1138 / #1140).
+- Added a rule-neutral manual turn tracker, player movement of their own bound token and AI scene layout proposals (#1248).
+- AI temporary encounters prepare and activate a full tactical scene and grid combat, generating a 2D backdrop when possible and skipping image generation with a built-in fallback when no image API is configured (#1251).
+- Added a direct "Replace backdrop" upload/reset entry to the tactical board toolbar alongside AI encounter setup (#1248).
 
-### D&D 2024 spells, classes and rules
+### D&D 2024 rules, spells and magic items
+
+#### Spells, classes and rules
 - New spells and features: summon spells with Find Familiar, Find Steed and Summon Dragon (#1223); Polymorph (#1195); Dimension Door with companions (#1178 / #1179 / #1201); Freedom of Movement (#1177); Haste and Slow (#1176); flying and speed rules (#1172); Eldritch Blast beams scaling with level (#1158); per-dart Magic Missile (#1159); Shining Smite, Divine Favor, Longstrider and Expeditious Retreat (#1091 / #1096); Warlock Pact Weapon, Eldritch Smite, Lifedrinker and Gaze of Two Minds (#1118 / #1120 / #1126 / #1131 / #1141 / #1161 / #1165); Pact of the Tome with Book of Shadows (#1162); Animal Friendship (#1163); zone spells such as Insect Plague, Sleet Storm, Cloudkill, Entangle, Web, Black Tentacles and Spirit Guardians (#1164); Hold Monster (#1134); Heroism (#1154).
 - More complete rules: ritual casting, day/permanent durations and spell material text (#1197); Surprise, Advantage sources and passive Perception (#1198); persistent spell damage triggers at the start of the right creature's turn (#1085); dealing damage ends Hide's Invisibility (#1153); charms end when the caster's side deals damage (#1155); upcasting Charm Person (#1160); identical items are tracked individually, so multiple potions don't merge (#1135); a level-1 Warlock invocation choice survives reload (#1111).
 - Out-of-combat actions now resolve by time, resources and target range; potions and items can target allies, and temporary Hit Points and timed resistances work correctly (#1136 / #1137 / #1151).
+- Aligned content-pack monster and NPC statblocks with the combat MM contract so `actions`, `traits`, `reactions`, `speeds`, resistances, senses, saves, CR/XP and more reach real combat; legacy attack/speed defaults remain accepted (#1264).
+- Added the species `trait_rules` declaration and validation foundation and calibrated automation levels for dragonborn and human traits (#1268).
+- Added summon template forms and Giant Insect with combat-panel support (#1237); completed I0-C automatically resolved magic items (#1232).
+- Decoupled background ability bonuses from origin feats and clear stale feat choices when switching background feats (#1246); fixed prismatic multi-damage proposals and normalized imported prose (#1245); localized Humanity, Cyberware Load, Heat and Qi resource labels (#1247).
 
-### D&D 2024 magic items and text
+#### Magic items and text
 - Worn magic items work automatically without being activated (#1121); wands and similar items spend their own charges to cast spells (#1149); item spell lists, charge limits, recharging and destruction on the last charge follow the rules (#1157 / #1161); generic enchantments (+1/+2/+3 armor and weapons, resistance armor and more) work directly (#1175); permanent ability increases from manuals and tomes are recorded on the sheet (#1185); attunement checks class and spellcaster requirements and is validated when binding or unbinding on a short rest (#1207).
 - Added 32 automatically resolved SRD magic items (#1168) and 97 guided SRD magic items (#1227, originally #1219), plus Chinese/English text for spells, class features, feats, subclasses, species traits and items (#1182 / #1193 / #1227).
 - Combat log, in-combat character dialogue and GM narration are in place (#1213); combat ends with a closing narration and an encounter-completion prompt (#1180); AI-run characters no longer declare actions while unconscious, and combat choices and exploration casting are more reliable (#1181 / #1183 / #1184); the combat log now lives only in the new interface (#1221).
@@ -202,6 +175,9 @@
 - Fixes for announcement and changelog display, `[object Object]` on plugin READMEs, mobile interactions, overlapping dialogs, duplicate Settings refreshes and many new-interface details (#1199 / #1200 / #1202 / #1212 / #1218 / #1226).
 - Interrupted replies retry and fall back more reliably, reducing "round failed" messages (#1216).
 - Certificate checks for update downloads are stricter (#1084).
+- Download and install progress now remains visible across page navigation (#1233); restored progressive DF Agent display and removed dead theme settings (#1239).
+- Fixed stale AI seat editor reloads, `[object Object]` in story recaps and plugin docs, and documentation/visual details (#1238 / #1258).
+- Updated README hero images and the play-round GIF to current V3 screenshots (#1256 / #1270).
 
 ### Upgrade notes
 - This is the stable 5.0 release: Docker images publish both the `5.0.0` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
