@@ -113,9 +113,10 @@ def _runtime_for_rule(
 
 def _compatibility(
     bundle: LoadedAdventureBundle, runtime: Any | None, world_id: str,
+    rule_id: str = "",
 ) -> tuple[str, list[str]]:
     from src.adventures.compatibility import compatibility_reasons
-    reasons = compatibility_reasons(bundle.manifest, runtime, world_id)
+    reasons = compatibility_reasons(bundle.manifest, runtime, world_id, rule_id)
     return ("compatible" if not reasons else "incompatible", reasons)
 
 
@@ -131,21 +132,33 @@ def list_adventures(
     except AdventureBundleError as exc:
         return {"ok": False, "error_code": "ADVENTURE_CATALOG_INVALID", "error": str(exc)}
     items: list[dict[str, Any]] = []
+    required_rule_names: dict[str, str] = {}
     for resolution in resolutions:
         bundle = resolution.bundle
-        status, reasons = _compatibility(bundle, runtime, world_id)
+        status, reasons = _compatibility(bundle, runtime, world_id, rule_id)
         adventure = bundle.adventure
         usages = _bound_games(dependencies, bundle.manifest.adventure_id)
         builtin = resolution.source_kind == "builtin" or _is_builtin_bundle(
             dependencies, bundle,
         )
         name, summary = adventure_display_text(adventure, str(adventure["id"]))
+        required_rule_id = bundle.manifest.required_rule_id
+        required_rule_name = ""
+        if required_rule_id:
+            if required_rule_id not in required_rule_names:
+                rule = dependencies.load_rule_by_id(required_rule_id, language)
+                required_rule_names[required_rule_id] = str(
+                    getattr(rule, "rule_name", "") or required_rule_id
+                )
+            required_rule_name = required_rule_names[required_rule_id]
         items.append({
             "adventure_id": bundle.manifest.adventure_id,
             "version": bundle.manifest.version,
             "format": bundle.manifest.format,
             "world_policy": bundle.manifest.world_policy,
             "recommended_world_id": bundle.manifest.recommended_world_id,
+            "required_rule_id": required_rule_id,
+            "required_rule_name": required_rule_name,
             "required_runtime": {
                 "id": bundle.manifest.required_runtime_id,
                 "minimum_version": bundle.manifest.required_runtime_version,
@@ -865,7 +878,7 @@ def resolve_binding(
     runtime = _runtime_for_rule(dependencies, rule_id, language)
     return resolve_binding_for_runtime(
         dependencies, adventure_id, runtime, world_id, language,
-        source_kind=source_kind, source_id=source_id,
+        source_kind=source_kind, source_id=source_id, rule_id=rule_id,
     )
 
 
@@ -874,7 +887,7 @@ def resolve_binding_for_runtime(
     adventure_id: str,
     runtime: Any | None,
     world_id: str, language: str,
-    *, source_kind: str = "", source_id: str = "",
+    *, source_kind: str = "", source_id: str = "", rule_id: str = "",
 ) -> dict[str, Any]:
     """Resolve the package for a NEW binding and return its source-aware identity.
 
@@ -892,7 +905,7 @@ def resolve_binding_for_runtime(
         )
     except ValueError as exc:
         raise ValueError(str(exc)) from exc
-    status, reasons = _compatibility(resolution.bundle, runtime, world_id)
+    status, reasons = _compatibility(resolution.bundle, runtime, world_id, rule_id)
     if status != "compatible":
         raise ValueError(f"adventure package is incompatible: {', '.join(reasons)}")
     return resolution.binding(world_id)

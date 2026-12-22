@@ -376,26 +376,27 @@ async def _ensure_compatible_adventure_binding(
     if not binding:
         return None
     try:
+        args = (
+            str(binding.get("adventure_id") or ""),
+            runtime,
+            str(getattr(instance, "world_id", "") or ""),
+            str(getattr(instance, "language", "") or ""),
+            str(binding.get("source_kind") or ""),
+            str(binding.get("source_id") or ""),
+        )
         try:
             expected = dependencies.resolve_adventure_binding(
-                str(binding.get("adventure_id") or ""),
-                runtime,
-                str(getattr(instance, "world_id", "") or ""),
-                str(getattr(instance, "language", "") or ""),
-                str(binding.get("source_kind") or ""),
-                str(binding.get("source_id") or ""),
+                *args, rule_id=str(getattr(instance, "rule_id", "") or ""),
             )
         except TypeError:
-            # Older standalone harnesses expose the original four-argument
-            # resolver.  Production composition always uses the source-aware
-            # signature above; this compatibility branch cannot select a
-            # source in a real WebAPI process.
-            expected = dependencies.resolve_adventure_binding(
-                str(binding.get("adventure_id") or ""),
-                runtime,
-                str(getattr(instance, "world_id", "") or ""),
-                str(getattr(instance, "language", "") or ""),
-            )
+            try:
+                expected = dependencies.resolve_adventure_binding(*args)
+            except TypeError:
+                # Older standalone harnesses expose the original four-argument
+                # resolver.  Production composition always uses the rule-aware
+                # signature above; this branch cannot select a rule in a real
+                # WebAPI process.
+                expected = dependencies.resolve_adventure_binding(*args[:4])
     except ValueError as exc:
         return _error("INCOMPATIBLE_ADVENTURE", str(exc))
     # FIX-02 §4.2：形状感知比较——旧存档的 5 字段绑定与重新解析出的来源感知

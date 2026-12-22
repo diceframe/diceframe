@@ -17,8 +17,13 @@ def narrative_requirement_supported(runtime_id: str, minimum: int) -> bool:
     return runtime_id == NARRATIVE_RUNTIME_ID and type(minimum) is int and 1 <= minimum <= NARRATIVE_RUNTIME_VERSION
 
 
-def compatibility_reasons(manifest: Any, runtime: Any | None, world_id: str) -> list[str]:
+def compatibility_reasons(
+    manifest: Any, runtime: Any | None, world_id: str, rule_id: str = "",
+) -> list[str]:
     reasons: list[str] = []
+    required_rule_id = str(getattr(manifest, "required_rule_id", "") or "").strip()
+    if required_rule_id and rule_id and str(rule_id) != required_rule_id:
+        reasons.append("rule_mismatch")
     if runtime is None:
         reasons.append('ruleset_runtime_unavailable')
     else:

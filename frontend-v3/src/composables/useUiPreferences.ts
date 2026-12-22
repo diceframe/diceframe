@@ -36,6 +36,8 @@ const DEFAULT_PREFS: UiPreferencesState = {
 
 const state = ref<UiPreferencesState>({ ...DEFAULT_PREFS, completed_tours: [] })
 const synced = ref(false)
+let syncPending = 0
+const syncWaiters = new Set<() => void>()
 let bridgeInstalled = false
 let unregisterThemeBridge: (() => void) | null = null
 let activeClient: UiPreferencesClient = {
@@ -73,12 +75,22 @@ export function sanitizeUiPreferencesPatch(raw: UiPreferencesPayload): UiPrefere
   return patch
 }
 
+function mergeCompletedTours(server: string[], local: string[]): string[] {
+  const merged = [...server]
+  for (const id of local) {
+    if (!merged.includes(id)) merged.push(id)
+  }
+  return merged.slice(-32)
+}
+
 function applyServerPreferences(prefs: UiPreferencesPayload) {
   const clean = sanitizeUiPreferencesPatch(prefs)
   state.value = {
     ...state.value,
     ...clean,
-    completed_tours: clean.completed_tours ? [...clean.completed_tours] : [...state.value.completed_tours],
+    completed_tours: clean.completed_tours
+      ? mergeCompletedTours(clean.completed_tours, state.value.completed_tours)
+      : [...state.value.completed_tours],
   }
   if (typeof clean.ornaments_enabled === 'boolean') {
     setOrnaments(clean.ornaments_enabled, { silent: true })
@@ -122,6 +134,7 @@ export async function syncUiPreferencesFromServer(
   client: UiPreferencesClient = activeClient,
 ): Promise<boolean> {
   ensureThemeSyncBridge()
+  syncPending += 1
   try {
     const res = await client.get()
     if (res?.preferences) {
@@ -131,7 +144,46 @@ export async function syncUiPreferencesFromServer(
     return true
   } catch {
     return false
+  } finally {
+    syncPending -= 1
+    if (syncPending <= 0) {
+      syncPending = 0
+      for (const finish of [...syncWaiters]) finish()
+    }
   }
+}
+
+export function waitForUiPreferencesSync(timeoutMs = 1500): Promise<void> {
+  if (syncPending === 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      syncWaiters.delete(finish)
+      resolve()
+    }
+    const timer = window.setTimeout(finish, timeoutMs)
+    syncWaiters.add(finish)
+  })
+}
+
+export function hasCompletedTour(id: string): boolean {
+  const clean = id.trim().slice(0, 64)
+  return Boolean(clean && state.value.completed_tours.includes(clean))
+}
+
+export function markTourCompleted(id: string): void {
+  const clean = id.trim().slice(0, 64)
+  if (!clean || state.value.completed_tours.includes(clean)) return
+  state.value = {
+    ...state.value,
+    completed_tours: [...state.value.completed_tours, clean].slice(-32),
+  }
+  void waitForUiPreferencesSync().then(() => {
+    void pushUiPreferences({ completed_tours: [...state.value.completed_tours] })
+  })
 }
 
 export function ensureThemeSyncBridge() {
@@ -150,6 +202,9 @@ export function resetUiPreferencesForTest(client?: UiPreferencesClient) {
   unregisterThemeBridge = null
   bridgeInstalled = false
   synced.value = false
+  syncPending = 0
+  for (const finish of [...syncWaiters]) finish()
+  syncWaiters.clear()
   state.value = { ...DEFAULT_PREFS, completed_tours: [] }
   activeClient = client ?? {
     get: () => systemApi.uiPreferences(),

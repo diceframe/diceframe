@@ -129,6 +129,7 @@ async def create_from_seed(
                 runtime,
                 world_id,
                 resolved_language,
+                rule_id=str(rule_id or ""),
             )
             migrated = migrate_instance(target_inst, adventure_expected=current_binding)
             if migrated is None:

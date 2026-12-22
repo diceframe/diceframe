@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  hasCompletedTour,
+  markTourCompleted,
   pushUiPreferences,
   resetUiPreferencesForTest,
   sanitizeUiPreferencesPatch,
   syncUiPreferencesFromServer,
   useUiPreferences,
 } from '../useUiPreferences'
+import type { UiPreferencesPayload } from '@/api/modules/system'
 import { setEffects, setOrnaments, useThemeState } from '@/lib/theme'
 
 describe('useUiPreferences', () => {
@@ -63,6 +66,26 @@ describe('useUiPreferences', () => {
     const theme = useThemeState()
     expect(theme.ornaments.value).toBe(false)
     expect(theme.effects.value).toBe('low')
+  })
+
+  it('merges local tour completion with server preferences after startup sync', async () => {
+    let resolveGet!: (value: { ok: true; preferences: UiPreferencesPayload }) => void
+    getMock.mockImplementation(() => new Promise<{ ok: true; preferences: UiPreferencesPayload }>((resolve) => { resolveGet = resolve }))
+    updateMock.mockImplementation(async (patch: Record<string, unknown>) => ({ ok: true, preferences: patch }))
+
+    const pending = syncUiPreferencesFromServer({ get: getMock, update: updateMock })
+    markTourCompleted('local-guide')
+    expect(hasCompletedTour('local-guide')).toBe(true)
+    resolveGet({ ok: true, preferences: { completed_tours: ['server-guide'] } })
+    await pending
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(hasCompletedTour('server-guide')).toBe(true)
+    expect(hasCompletedTour('local-guide')).toBe(true)
+    expect(updateMock).toHaveBeenCalledWith({
+      completed_tours: ['server-guide', 'local-guide'],
+    })
   })
 
   it('pushes theme mutations to server and degrades gracefully on error', async () => {

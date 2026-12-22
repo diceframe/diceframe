@@ -355,6 +355,7 @@ async def create_game(
             resolved_language,
             str(adventure_source_kind or ""),
             str(adventure_source_id or ""),
+            str(rule_id or ""),
         )
         if runtime and runtime.capabilities.character_builder == "professional":
             players = [

@@ -51,6 +51,7 @@ class AdventureBundleManifest:
     default_locale: str
     supported_locales: tuple[str, ...]
     reference_policy: str = ""
+    required_rule_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,6 +320,9 @@ class AdventureBundleLoader:
         reference_policy = str(raw.get("reference_policy") or "")
         if reference_policy not in {"", "adventure-local"}:
             raise AdventureBundleError("unsupported adventure reference policy")
+        required_rule_id = str(raw.get("required_rule_id") or "").strip()
+        if required_rule_id and _PACKAGE_ID_RE.fullmatch(required_rule_id) is None:
+            raise AdventureBundleError("required_rule_id has an invalid format")
         if world_policy == "fixed" and not recommended_world_id:
             raise AdventureBundleError("fixed adventures require recommended_world_id")
         return AdventureBundleManifest(
@@ -337,6 +341,7 @@ class AdventureBundleLoader:
             default_locale=default_locale,
             supported_locales=parsed_locales,
             reference_policy=reference_policy,
+            required_rule_id=required_rule_id,
         )
 
     @staticmethod

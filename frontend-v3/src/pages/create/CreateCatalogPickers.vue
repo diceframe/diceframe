@@ -93,8 +93,6 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
       <span>{{ t('worldsTitle') }}</span>
       <span v-if="totalCount" class="text-[11px] font-mono text-[var(--text-muted)]">({{ totalCount }})</span>
     </DfSectionLink>
-    <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('createWorldsPlainHint') }}</p>
-
     <div v-if="showSearch" class="relative max-w-xs">
       <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
       <input
@@ -129,8 +127,6 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
       <span>{{ t('ruleset') }}</span>
       <span v-if="totalCount" class="text-[11px] font-mono text-[var(--text-muted)]">({{ totalCount }})</span>
     </DfSectionLink>
-    <p class="text-[11.5px] text-[var(--text-muted)]">{{ t('createRulesPlainHint') }}</p>
-
     <div class="flex flex-wrap items-center gap-1.5">
       <button
         v-for="tab in ([

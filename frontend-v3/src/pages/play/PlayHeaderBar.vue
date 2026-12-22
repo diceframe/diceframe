@@ -18,6 +18,7 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
+import PlayPageGuide from './PlayPageGuide.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -59,7 +60,7 @@ const playbookOpen = ref(false)
 
 <template>
   <!-- Play Header -->
-  <header class="relative z-10 h-[54px] shrink-0 px-3.5 md:px-5 border-b border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex items-center justify-between gap-3">
+  <header data-guide-target="play-header" class="relative z-10 h-[54px] shrink-0 px-3.5 md:px-5 border-b border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">
       <DfButton size="icon" variant="outline" @click="emit('back')">
         <ArrowLeft class="h-4 w-4" />
@@ -125,7 +126,7 @@ const playbookOpen = ref(false)
           {{ unreadTableTalk > 9 ? '9+' : unreadTableTalk }}
         </span>
       </DfButton>
-      <DfButton size="xs" :variant="boardOpen ? 'primary' : 'outline'" @click="emit('toggle-board')">
+      <DfButton data-guide-target="play-board-toggle" size="xs" :variant="boardOpen ? 'primary' : 'outline'" @click="emit('toggle-board')">
         <Compass class="h-3.5 w-3.5" />
         <span class="hidden sm:inline">{{ t('tacticalBoard') }}</span>
       </DfButton>
@@ -137,7 +138,7 @@ const playbookOpen = ref(false)
         <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
         <PanelLeft v-else class="h-4 w-4" />
       </DfButton>
-      <DfButton size="icon" variant="ghost" :title="t('playbookTitle')" @click="playbookOpen = true">
+      <DfButton size="icon" variant="ghost" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="playbookOpen = true">
         <HelpCircle class="h-4 w-4" />
       </DfButton>
       <DfButton size="icon" variant="ghost" @click="emit('toggle-theme')">
@@ -146,6 +147,7 @@ const playbookOpen = ref(false)
       </DfButton>
     </div>
   </header>
+  <PlayPageGuide v-if="game" />
 
   <!-- Atmospheric Scene Banner with Reconnect Now & Active Judgment Force-Advance -->
   <div

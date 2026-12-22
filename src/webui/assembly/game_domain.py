@@ -689,6 +689,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         language: str,
         source_kind: str = "",
         source_id: str = "",
+        rule_id: str = "",
     ) -> Any:
         adventure_deps = get_adventure_dependencies()
         if adventure_deps is None:
@@ -701,6 +702,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             language,
             source_kind=source_kind,
             source_id=source_id,
+            rule_id=rule_id,
         )
 
     ruleset_gameplay_deps = ruleset_gameplay.RulesetGameplayDependencies(

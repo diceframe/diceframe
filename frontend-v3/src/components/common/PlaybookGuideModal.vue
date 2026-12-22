@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { BookOpen, Compass, Dices, Gamepad2, ScrollText, Shield, Sparkles, Swords } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import { useAppLocale } from '@/lib/i18n'
+import { useGuidedTour } from '@/components/guide/useGuidedTour'
 
 defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
 const { t } = useAppLocale()
+const { hasCurrentGuide, startCurrent } = useGuidedTour()
+
+function startPageTour() {
+  emit('close')
+  void nextTick(() => startCurrent())
+}
 const tab = ref<'concepts' | 'rules' | 'dice' | 'play'>('concepts')
 
 const TABS = [
@@ -114,6 +121,7 @@ const TABS = [
     </div>
 
     <template #footer>
+      <DfButton v-if="hasCurrentGuide" size="sm" variant="outline" @click="startPageTour">{{ t('guidePlayPageTour') }}</DfButton>
       <DfButton size="sm" variant="primary" @click="emit('close')">{{ t('playbookGotIt') }}</DfButton>
     </template>
   </DfModal>

@@ -18,6 +18,7 @@ import CreatorRuleDesigner from './studio/CreatorRuleDesigner.vue'
 import CreatorSceneFlowCanvas from './studio/CreatorSceneFlowCanvas.vue'
 import CreatorStudioHeader from './studio/CreatorStudioHeader.vue'
 import CreatorToolkitPanel from './studio/CreatorToolkitPanel.vue'
+import { useCreatorStudioGuide } from './useCreatorStudioGuide'
 import { detectStudioProjectKind, type CreatorFileChange } from './useCreatorCopilot'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -43,6 +44,7 @@ const route = useRoute()
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
+useCreatorStudioGuide()
 
 const projectId = computed(() => String(route.params.projectId || ''))
 const initialPrompt = computed(() => String(route.query.prompt || ''))
@@ -363,7 +365,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
         @delete-file="deleteProjectFile"
       />
 
-      <section class="flex-1 min-w-0 flex flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden">
+      <section data-guide-target="studio-workspace" class="flex-1 min-w-0 flex flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden">
         <div v-if="activeView !== 'overview' && activeView !== 'assets' && activeView !== 'toolkit'" class="shrink-0 px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-2)]/40">
           <h3 class="text-xs font-mono font-semibold text-[var(--text-primary)] truncate">
             {{ selectedFileKey }}<span v-if="isDirty" class="text-[var(--accent-strong)]"> *</span>
@@ -425,7 +427,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
         </div>
 
         <!-- Collapsible Bottom Diagnostics Drawer -->
-        <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/35">
+        <div data-guide-target="studio-diagnostics" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/35">
           <button type="button" class="w-full h-8 px-3.5 flex items-center justify-between text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" @click="outputOpen = !outputOpen">
             <span class="inline-flex items-center gap-1.5">
               <Terminal class="h-3.5 w-3.5" :class="hasOutputError ? 'text-[var(--danger)]' : 'text-[var(--accent-strong)]'" />

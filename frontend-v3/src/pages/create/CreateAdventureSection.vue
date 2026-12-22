@@ -98,7 +98,7 @@ const worldPolicyLabel = computed(() => {
       <option value="">{{ t('createAdventureChoose') }}</option>
       <optgroup v-for="group in adventureGroups" :key="group.key" :label="group.label">
         <option v-for="item in group.items" :key="adventureKey(item)" :value="adventureKey(item)">
-          {{ item.name || item.title || item.adventure_id }}
+          {{ item.name || item.title || item.adventure_id }}{{ item.required_rule_id ? ` · ${item.required_rule_name || item.required_rule_id}` : '' }}
         </option>
       </optgroup>
     </select>
@@ -112,6 +112,9 @@ const worldPolicyLabel = computed(() => {
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--accent-soft)] text-[11px] text-[var(--accent-strong)]">
           <Compass class="h-3 w-3" />
           <span>{{ worldPolicyLabel }}</span>
+        </span>
+        <span v-if="selectedAdventure.required_rule_id" class="px-2 py-0.5 rounded-md bg-[var(--warning-soft)] text-[11px] font-medium text-[var(--warning)]">
+          {{ t('createAdventureRequiredRule', { rule: String(selectedAdventure.required_rule_name || selectedAdventure.required_rule_id) }) }}
         </span>
       </div>
       <p v-if="selectedAdventure.summary || selectedAdventure.description" class="text-[var(--text-muted)] leading-relaxed">
