@@ -31,6 +31,7 @@ from .spell_healing import healing_spell_events
 from .action_adapter import (
     double_dice_counts,
     formula_node_from_dice_formula,
+    heal_ability_modifier_node,
     maximize_dice_nodes,
     roll_damage_node,
     spell_formula_node,
@@ -58,6 +59,7 @@ from . import spell_overchannel
 from .teleport import cast_teleport_events
 from .polymorph import form_cast_events
 from .summoning import cast_summon_events
+from .spell_constructs import construct_cast_events
 from .area_settlement import cast_area_events, move_entry_events, zone_created_event
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
@@ -796,6 +798,12 @@ class CombatSpellResolutionMixin:
                 origin_actor_id=origin.origin_actor_id,
             ),
         ]
+        if shape.construct_target and not repeat:
+            # A construct cast places the object; the optional first strike is
+            # the ordinary attack branch below (a repeat never re-places it).
+            events.extend(construct_cast_events(
+                self, instance, combat, actor=actor, effect=effect,
+                payload=intent, spell_ref=spell_ref, slot_level=slot_level, plan=metamagic_plan))
         if shape.zone is ZoneKind.SETTLED:
             events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
@@ -847,7 +855,7 @@ class CombatSpellResolutionMixin:
             # 光环免疫拦截要把来源写回本次豁免事件；非 saving_throw 路径为 None。
             save_check_index: int | None = None
             # 前两格按分辨率分派；后面那些 `elif mode == ...` 是按载荷族分派。
-            if shape.resolution is Resolution.ATTACK:
+            if shape.resolution is Resolution.ATTACK or shape.construct_target:
                 from .check_modes import attack_mode, spell_attack_is_ranged
 
                 visible_actor = _without_consumed_conditions(actor, consumed_conditions)
@@ -957,6 +965,8 @@ class CombatSpellResolutionMixin:
                     )
                     # Potent Spellcasting 是加值不是骰：先翻倍骰数再追加，
                     # 否则重击会把这个固定加值也一起翻倍。
+                    if effect.get("add_spell_ability"):
+                        damage_node = heal_ability_modifier_node(damage_node, actor)
                     damage_node = self._add_cantrip_damage_bonus(
                         actor, spell, spell_ref, damage_node,
                     )

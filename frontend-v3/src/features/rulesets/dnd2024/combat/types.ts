@@ -295,9 +295,13 @@ export interface RulesetCombatAction {
   label?: string
   name?: string
   requires_target?: boolean
+  /** Construct maneuver (S0-SUMMON S3): the strike is optional, a move-only press is legal. */
+  optional_target?: boolean
   requires_active_form?: boolean
   target_kind?: string
   origin_limit_ft?: number
+  /** Construct maneuver (S0-SUMMON S3): the position the origin is measured from. */
+  origin_anchor_ft?: number
   costs?: Array<{ kind?: string; name: string; amount?: number; current?: number; maximum?: number }>
   payload?: {
     field: string

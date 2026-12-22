@@ -489,6 +489,52 @@ def validate_summon_actor_intent(actor: Mapping[str, Any], intent_type: str) -> 
         raise CombatIntentError("the summon cannot attack")
 
 
+#: Intents a summon still owes while its owner cannot issue commands.  Moving
+#: and ending the turn are not actions: the turn slot still exists, and the
+#: automatic fallback for "no orders" is Dodge, not a stuck turn.
+SUMMON_UNCOMMANDED_INTENTS = frozenset({"move", "end_turn"})
+
+
+def summon_owner_view(
+    instance: Any, combat: Mapping[str, Any], summon_id: str, actor_view: Any,
+) -> Mapping[str, Any] | None:
+    """The owner's actor view when the owner is a player or a companion.
+
+    ``None`` covers a missing record, a GM-owned summon (the GM has no
+    creature view) and an owner that already left the fight; the caller treats
+    that as "no owner gate applies".
+    """
+
+    owner_id = summon_owner_actor_id(instance, summon_id)
+    if not owner_id or actor_kind(owner_id)[0] not in {"player", "companion"}:
+        return None
+    try:
+        return actor_view(instance, combat, owner_id)
+    except CombatIntentError:
+        return None
+
+
+def summon_owner_can_command(
+    owner: Mapping[str, Any] | None, flag_values: Mapping[str, Any],
+) -> bool:
+    """Whether the owner can issue commands right now.
+
+    The summon obeys the owner's commands; an owner who is Incapacitated,
+    at 0 Hit Points or dead cannot give any, so the summon only gets what "no
+    orders" grants: movement (to avoid danger) and ending its turn.  This is a
+    fact about the owner, not about who submits the intent -- a GM relaying a
+    command for an incapacitated owner is refused the same way.
+    """
+
+    if owner is None:
+        return True
+    return not (
+        flag_values.get("incapacitated")
+        or "dead" in (owner.get("conditions") or {})
+        or int(owner.get("hp", 0) or 0) <= 0
+    )
+
+
 
 def summon_owner_actor_id(instance: Any, summon_id: str) -> str:
     """The owner actor id of one stored summon record, or ``""``."""

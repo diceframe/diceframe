@@ -75,6 +75,14 @@ class CapabilityOperations(
         context: KindContext,
     ) -> None: ...
 
+    def _validate_construct_maneuver(
+        self, capability: FeatureCapability, context: KindContext,
+    ) -> None: ...
+
+    def _construct_maneuver_events(
+        self, capability: FeatureCapability, context: KindContext, rng: Any,
+    ) -> list[dict[str, Any]]: ...
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +191,18 @@ def _resolve_repeat_spell(
     )
 
 
+def _validate_construct_maneuver(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> None:
+    context.operations._validate_construct_maneuver(capability, context)
+
+
+def _resolve_construct_maneuver(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._construct_maneuver_events(capability, context, rng)
+
+
 KIND_HANDLERS: dict[str, KindHandler] = {
     "hide": KindHandler(resolve=_resolve_hide, validate=_validate_hide),
     "steady_aim": KindHandler(resolve=_resolve_steady_aim, validate=_validate_steady_aim),
@@ -192,6 +212,13 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     # the only one that may be declared from a concentration instance.
     "repeat_spell": KindHandler(
         resolve=_resolve_repeat_spell, validate_available=_validate_repeat_spell_target,
+        spell_only=True,
+    ),
+    # S0-SUMMON S3: move a spell construct and repeat its strike.  Declared
+    # only from a live construct record, never by a class feature.
+    "construct_maneuver": KindHandler(
+        resolve=_resolve_construct_maneuver,
+        validate_available=_validate_construct_maneuver,
         spell_only=True,
     ),
     "dash": KindHandler(resolve=effects.basic_action),

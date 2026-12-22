@@ -266,7 +266,10 @@ def _line_result(
     reach = int(action.get("origin_limit_ft") or 0)
     long_reach = int(action.get("origin_move_limit_ft") or 0)
     origin: Any = None
-    if from_actor_position and isinstance(actor, Mapping):
+    anchor = action.get("origin_anchor_ft")
+    if isinstance(anchor, int) and not isinstance(anchor, bool):
+        origin = anchor
+    if origin is None and from_actor_position and isinstance(actor, Mapping):
         origin = actor.get("position")
     if isinstance(origin, bool) or not isinstance(origin, int):
         origin = _theater_position(combat, actor_id)
@@ -357,9 +360,14 @@ def action_range_scope(
             shape = shape_of(action)
         except KeyError as error:
             raise ValueError("cast_spell action has an unknown mode") from error
-        if shape.cell_target:
+        if shape.cell_target or shape.construct_target:
             base = _area_base_range(action)
-            cells = _teleport_cells(combat, actor_id, base, space_id=space_id)
+            # A construct cast refuses an occupied cell outright; teleports keep
+            # their declaration's own landing rules (occupied allowed here).
+            cells = _teleport_cells(
+                combat, actor_id, base, space_id=space_id,
+                allow_occupied=not shape.construct_target,
+            )
             return _cell_result(cells, base)
         if shape.zone is ZoneKind.SETTLED:
             base = _area_base_range(action)

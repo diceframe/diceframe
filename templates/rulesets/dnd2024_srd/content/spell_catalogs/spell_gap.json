@@ -88,7 +88,6 @@
     "arcane_eye": "narrative",
     "arcane_hand": "summon",
     "arcane_lock": "narrative",
-    "arcane_sword": "summon",
     "arcanist_s_magic_aura": "narrative",
     "astral_projection": "movement",
     "augury": "narrative",
@@ -278,7 +277,6 @@
     "speak_with_plants": "narrative",
     "spider_climb": "movement",
     "spike_growth": "zone",
-    "spiritual_weapon": "zone",
     "stone_shape": "narrative",
     "storm_of_vengeance": "zone",
     "suggestion": "control",
@@ -299,7 +297,6 @@
     "true_seeing": "counter",
     "true_strike": "direct_fill",
     "tsunami": "zone",
-    "unseen_servant": "summon",
     "vitriolic_sphere": "direct_fill",
     "wall_of_force": "zone",
     "wall_of_ice": "zone",
@@ -320,9 +317,6 @@
       "magic_suppression"
     ],
     "arcane_hand": [
-      "movable_summons"
-    ],
-    "arcane_sword": [
       "movable_summons"
     ],
     "astral_projection": [
@@ -430,9 +424,6 @@
     ],
     "spike_growth": [
       "movement_triggered_damage"
-    ],
-    "spiritual_weapon": [
-      "movable_summons"
     ],
     "storm_of_vengeance": [
       "zone_script"

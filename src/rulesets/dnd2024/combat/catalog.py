@@ -42,6 +42,7 @@ from .spatial import WALL_SIDES
 from .zone_walls import WALL_CHANNEL_FIELDS
 from .teleport import validate_teleport_declaration
 from .summon_declarations import validate_summon_declaration, validate_template_catalog
+from .construct_declarations import validate_construct_declaration
 from .spell_condition_refs import (
     first_undeclared_spell_condition,
     first_undeclared_template_condition,
@@ -135,6 +136,8 @@ SPELL_MODES = frozenset({
     "form",
     # 召唤（S0-SUMMON S1）：造一个友方 stat-block 演员并让它参战。
     "summon",
+    # 造物（S0-SUMMON S3）：在场上留一个非演员的造物定位与攻击。
+    "construct",
 })
 #: 生物类型的全集（规则词汇，不是某条法术的适用对象），单源在
 #: ``statblock_schema``；这里保留同名 re-export 供既有导入方使用。
@@ -336,6 +339,7 @@ class Dnd2024CombatCatalog:
             validate_teleport_declaration(effect, spell_id)
             validate_summon_declaration(effect, spell_id, summon_templates)
             validate_healing_declaration(effect, spell_id, conditions)
+            validate_construct_declaration(effect, spell_id)
             # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
             # 不再参与机制判定，缺键不能靠猜默认值补上。
             range_kind = effect.get("range_kind")

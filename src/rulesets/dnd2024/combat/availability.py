@@ -18,7 +18,9 @@ from .pact_conjure import conjure_weapon_options
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
 from . import apex, spatial
-from .summoning import summon_owner_actor_id
+from .summoning import (
+    summon_owner_actor_id, summon_owner_can_command, summon_owner_view,
+)
 from .capability_projection import project_capability_action
 from .item_dock import project_item_activation_rows
 from .terrain import diagonal_mode
@@ -134,6 +136,11 @@ class CombatAvailabilityMixin:
             self, actor: dict[str, Any], economy: dict[str, Any],
             *, include_unavailable: bool = False,
         ) -> tuple[CombatCapabilityView, ...]: ...
+        # 造物（S0-SUMMON S3）是 capability 的第三个来源：随场上造物记录生灭。
+        def _construct_views(
+            self, actor: dict[str, Any], economy: dict[str, Any],
+            *, include_unavailable: bool = False,
+        ) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -192,6 +199,9 @@ class CombatAvailabilityMixin:
             # S0-SP7：法术也是 capability 的一个来源。它随专注实例生灭，
             # 所以与职业能力进同一张候选表，而不是另开一个面板。
             *self._spell_repeat_views(
+                actor, economy, include_unavailable=include_unavailable,
+            ),
+            *self._construct_views(
                 actor, economy, include_unavailable=include_unavailable,
             ),
         )
@@ -1248,6 +1258,16 @@ class CombatAvailabilityMixin:
             # 失能单位不能执行动作，但它的回合照常存在（回合结束的重复豁免
             # 也靠 end_turn 触发）；直接结束回合，否则校验拒绝会卡住整条自动化。
             return end_turn
+        if actor_kind == "summon":
+            owner = summon_owner_view(instance, combat, actor_raw_id, self._actor_view)
+            owner_flags = (
+                condition_flags(self.catalog.conditions, owner.get("conditions") or {})
+                if owner is not None else {}
+            )
+            if not summon_owner_can_command(owner, owner_flags):
+                # 主人失能不能下令：召唤物按原文自行守势，回合照常存在并结束；
+                # 否则自动链路会发出一个必然被校验拒绝的攻击而卡死。
+                return end_turn
         if actor_kind == "companion":
             # AI 队友第一阶段：确定性优先级（治疗濒危 → 攻击 → 移动 → Dodge →
             # End Turn），由 GM/server automation authority 提交，走同一权威链。
