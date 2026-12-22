@@ -129,6 +129,28 @@ def _project_walls(placeables: Any) -> dict[str, Any]:
     return projected
 
 
+def _project_turn_tracker(document: Mapping[str, Any], visible_token_ids: set[str]) -> dict[str, Any] | None:
+    flags = document.get("flags")
+    block = flags.get("table_turn") if isinstance(flags, Mapping) else None
+    if not isinstance(block, Mapping):
+        return None
+    raw_order = [str(item) for item in (block.get("order") or []) if isinstance(item, str)]
+    order = [tid for tid in raw_order if tid in visible_token_ids]
+    current_raw = block.get("current")
+    current_token = raw_order[current_raw] if isinstance(current_raw, int) and not isinstance(current_raw, bool) and 0 <= current_raw < len(raw_order) else ""
+    current_visible = current_token in order
+    current = order.index(current_token) if current_visible else 0
+    acted = [str(item) for item in (block.get("acted") or []) if isinstance(item, str) and item in order]
+    round_raw = block.get("round")
+    return {
+        "active": bool(block.get("active", bool(order))) and bool(order) and current_visible,
+        "order": order,
+        "current": current,
+        "round": round_raw if isinstance(round_raw, int) and not isinstance(round_raw, bool) and round_raw >= 1 else 1,
+        "acted": acted,
+    }
+
+
 def project_tactical_scene_player(
     document: Mapping[str, Any],
     *,
@@ -163,6 +185,9 @@ def project_tactical_scene_player(
             placeables, "lights", LIGHT_PLAYER_FIELDS, skip_hidden=True,
         ),
     }
+    turn_tracker = _project_turn_tracker(document, set(tokens))
+    if turn_tracker is not None:
+        projection["turn_tracker"] = turn_tracker
     return projection
 
 
@@ -174,6 +199,7 @@ __all__ = [
     "TOKEN_PLAYER_EXCLUDED_FIELDS",
     "TOKEN_PLAYER_FIELDS",
     "WALL_PLAYER_FIELDS",
+    "_project_turn_tracker",
     "actor_ref_key",
     "project_tactical_scene_gm",
     "project_tactical_scene_player",

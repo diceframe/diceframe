@@ -29,6 +29,7 @@ TACTICAL_SCENE_SET_ACTIVE: Final = "tactical_scene_set_active"
 PLACEABLE_CREATE: Final = "tactical_scene_placeable_create"
 PLACEABLE_UPDATE: Final = "tactical_scene_placeable_update"
 PLACEABLE_DELETE: Final = "tactical_scene_placeable_delete"
+TURN_SET: Final = "tactical_scene_turn_set"
 
 CODE_NOT_FOUND: Final = "tactical_scene_not_found"
 CODE_STALE: Final = "tactical_scene_stale_revision"
@@ -193,6 +194,65 @@ def _delete_placeable(draft: dict[str, Any], op: dict[str, Any]) -> dict[str, An
     return {"scene_id": scene_id, "collection": collection, "placeable_id": placeable_id}
 
 
+_TURN_FIELDS: Final = frozenset({"active", "order", "current", "round", "acted"})
+
+
+def _turn_block(raw: Any, scene: dict[str, Any]) -> dict[str, Any] | None:
+    """Validate the rule-neutral manual turn tracker stored on a scene."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) - _TURN_FIELDS:
+        _fail(CODE_INVALID, "turn tracker must be an object with known fields")
+    order_raw = raw.get("order")
+    if not isinstance(order_raw, list) or len(order_raw) > 200:
+        _fail(CODE_INVALID, "turn order must be a list")
+    token_ids = set(scene.get("placeables", {}).get("tokens", {}).keys())
+    order: list[str] = []
+    for item in order_raw:
+        if not isinstance(item, str) or not is_canonical_id(item):
+            _fail(CODE_INVALID, f"turn order contains invalid token id: {item!r}")
+        if item in token_ids and item not in order:
+            order.append(item)
+    current_raw = raw.get("current", 0)
+    round_raw = raw.get("round", 1)
+    if isinstance(current_raw, bool) or not isinstance(current_raw, int) or current_raw < 0:
+        _fail(CODE_INVALID, "turn current must be a nonnegative integer")
+    if isinstance(round_raw, bool) or not isinstance(round_raw, int) or not 1 <= round_raw <= 9999:
+        _fail(CODE_INVALID, "turn round must be an integer from 1 to 9999")
+    acted_raw = raw.get("acted", [])
+    if not isinstance(acted_raw, list):
+        _fail(CODE_INVALID, "turn acted must be a list")
+    acted = []
+    for item in acted_raw:
+        if isinstance(item, str) and item in order and item not in acted:
+            acted.append(item)
+    current = min(current_raw, len(order) - 1) if order else 0
+    active = raw.get("active", bool(order))
+    if not isinstance(active, bool):
+        _fail(CODE_INVALID, "turn active must be a boolean")
+    return {
+        "active": active and bool(order),
+        "order": order,
+        "current": current,
+        "round": round_raw,
+        "acted": acted,
+    }
+
+
+def _set_turn_tracker(draft: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
+    scene_id = _tactical_scene_ref(op.get("scene_id"))
+    scene = _tactical_scene_document(_existing_tactical_scene(draft, scene_id))
+    block = _turn_block(op.get("turn"), scene)
+    flags = scene.setdefault("flags", {})
+    if block is None:
+        flags.pop("table_turn", None)
+    else:
+        flags["table_turn"] = block
+    _bump_tactical_scene_revision(draft, scene)
+    draft["scenes"][scene_id] = scene
+    return {"scene_id": scene_id}
+
+
 _HANDLERS: Final[dict[str, Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]]] = {
     TACTICAL_SCENE_CREATE: _create_tactical_scene,
     TACTICAL_SCENE_UPDATE: _update_tactical_scene,
@@ -201,6 +261,7 @@ _HANDLERS: Final[dict[str, Callable[[dict[str, Any], dict[str, Any]], dict[str, 
     PLACEABLE_CREATE: _create_placeable,
     PLACEABLE_UPDATE: _update_placeable,
     PLACEABLE_DELETE: _delete_placeable,
+    TURN_SET: _set_turn_tracker,
 }
 
 
@@ -267,6 +328,7 @@ __all__ = [
     "TACTICAL_SCENE_DELETE",
     "TACTICAL_SCENE_SET_ACTIVE",
     "TACTICAL_SCENE_UPDATE",
+    "TURN_SET",
     "TacticalSceneOpError",
     "apply_tactical_scene_op",
 ]

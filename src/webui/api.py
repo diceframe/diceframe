@@ -41,6 +41,7 @@ from src.webui.services import lorebook_usage
 from src.webui.services import foundry_import as foundry_import_service
 from src.webui.services import tactical_scene_read as tactical_scene_read_service
 from src.webui.services import tactical_scene_ops as tactical_scene_ops_service
+from src.webui.services import tactical_scene_proposal as tactical_scene_proposal_service
 from src.webui.services import map_scene_conversion
 from src.webui.services.ui_actions import UiActionDependencies, dispatch_ui_action
 from src.webui.services import combat_extension as combat_extension_service
@@ -1716,6 +1717,15 @@ class WebAPI:
             self._tactical_scene_ops_dependencies, game_key, viewer, op,
             expected_revision=expected_revision,
             broadcast=self._write_broadcast(broadcast),
+        )
+
+    async def propose_tactical_scene(self, game_key: str, viewer: Viewer, *, hint: str = "") -> dict[str, Any]:
+        service = tactical_scene_proposal_service
+        return await service.propose_tactical_scene(
+            service.TacticalSceneProposalDependencies(
+                get_instance=self.get_game_instance, generate_text=self.generate_text,
+            ),
+            game_key, viewer, hint=hint,
         )
 
     async def convert_map_background_to_tactical_scene(

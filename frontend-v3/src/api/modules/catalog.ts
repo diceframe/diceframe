@@ -152,6 +152,11 @@ export const catalogApi = {
       method: 'POST',
       body: JSON.stringify(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
     }),
+  proposeTacticalScene: (gameKey: string, hint = '') =>
+    api<{ ok?: boolean; proposal?: Record<string, unknown> }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/propose`, {
+      method: 'POST',
+      body: JSON.stringify({ hint }),
+    }),
   quickBattleScene: (gameKey: string) =>
     api<{ ok?: boolean; scene_id?: string; token_count?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/quick-battle`, {
       method: 'POST',
@@ -227,6 +232,11 @@ export const catalogApi = {
     api<{ ok?: boolean; revision?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/${encodeURIComponent(sceneId)}`, {
       method: 'PATCH',
       body: JSON.stringify({ scene: payload, ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}) }),
+    }),
+  updateTacticalTurn: (gameKey: string, sceneId: string, turn: unknown, expectedRevision?: number) =>
+    api<{ ok?: boolean; revision?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/${encodeURIComponent(sceneId)}/turn`, {
+      method: 'POST',
+      body: JSON.stringify({ turn, ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}) }),
     }),
   addTacticalWall: (gameKey: string, sceneId: string, payload: Record<string, unknown>, expectedRevision?: number) =>
     api<{ ok?: boolean; revision?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/${encodeURIComponent(sceneId)}/placeables/walls`, {
