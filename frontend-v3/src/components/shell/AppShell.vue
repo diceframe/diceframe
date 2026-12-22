@@ -110,7 +110,7 @@ function isActive(name: string) {
   if (route.name === name) return true
   if (name === 'library' && route.name === 'adventures') return true
   if (name === 'lorebook' && route.name === 'worlds') return true
-  if (name === 'modules' && route.name === 'module-detail') return true
+  if (name === 'modules' && (route.name === 'module-detail' || route.name === 'module-import-guide')) return true
   if (name === 'creator' && route.name === 'creator-studio') return true
   return false
 }

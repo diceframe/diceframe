@@ -1,0 +1,11 @@
+# src/webui/routes/importer.py error messages.
+"en":
+  skill_unavailable: "The bundled importer author skill is missing from this installation"
+  multipart_required: "Plan upload must use multipart/form-data"
+  plan_missing: "Choose a plan.json file to upload"
+  plan_too_large: "plan.json is too large"
+  plan_not_json: "Only a .json plan file is accepted"
+  plan_invalid: "The uploaded plan.json could not be read"
+  job_not_found: "Import task not found or expired"
+  package_not_found: "Import package is not ready"
+  queue_full: "Too many import tasks are running. Wait for one to finish and try again"

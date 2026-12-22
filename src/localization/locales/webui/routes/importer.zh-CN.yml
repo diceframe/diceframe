@@ -1,0 +1,11 @@
+# src/webui/routes/importer.py 返回给请求方的提示。
+"zh-CN":
+  skill_unavailable: "当前安装缺少内置的导入助手指引包"
+  multipart_required: "上传 Plan 需使用 multipart/form-data"
+  plan_missing: "请选择要上传的 plan.json 文件"
+  plan_too_large: "plan.json 文件过大"
+  plan_not_json: "只接受 .json 格式的 Plan 文件"
+  plan_invalid: "上传的 plan.json 无法读取"
+  job_not_found: "导入任务不存在或已失效"
+  package_not_found: "导入内容包尚未生成"
+  queue_full: "导入任务过多，请先等待一个任务完成后再试"

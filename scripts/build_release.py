@@ -66,6 +66,12 @@ ROOT_DIRS = [
     "templates",
 ]
 
+#: Runtime subset of tools/ needed by the in-product adventure importer.
+RUNTIME_IMPORTER_SCRIPTS = (
+    "scripts/package_plugin.py",
+    "scripts/validate_content_module.py",
+)
+
 FRONTEND_FILES = [
     ".npmrc",
     "index.html",
@@ -268,6 +274,7 @@ def prepare_package_tree(package_dir: Path, *, include_cloudflared: bool = False
         copy_file(ROOT / rel, package_dir / rel)
     for rel in ROOT_DIRS:
         copy_tree(ROOT / rel, package_dir / rel)
+    copy_tree(ROOT / "tools" / "df_import", package_dir / "tools" / "df_import")
 
     frontend_dir = package_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)
@@ -298,6 +305,9 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
     copy_file(ROOT / "web_server.py", app_dir / "web_server.py")
     for rel in ("legal", "plugins", "prompts", "src", "static-shared", "templates"):
         copy_tree(ROOT / rel, app_dir / rel)
+    for rel in RUNTIME_IMPORTER_SCRIPTS:
+        copy_file(ROOT / rel, app_dir / rel)
+    copy_tree(ROOT / "tools" / "df_import", app_dir / "tools" / "df_import")
     frontend_dir = app_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)
     for rel in FRONTEND_FILES:
