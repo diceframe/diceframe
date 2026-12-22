@@ -259,7 +259,6 @@ async function saveCard() {
             character_name: draft.value.character_name.trim(),
             ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}),
             ...(roleplayProfile.value ? { roleplay_profile: roleplayProfile.value } : {}),
-            ...(draft.value.background?.trim() ? { background: draft.value.background.trim() } : {}),
             ...(editingPortrait.value ? { portrait: editingPortrait.value } : {}),
           }
         }

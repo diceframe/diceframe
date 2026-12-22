@@ -3,6 +3,7 @@ import type { CharacterCard, CharacterPortrait, LorebookCard } from '@/api/types
 import type { LorebookPolicy } from '@/pages/create/CreateCatalogPickers.vue'
 import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
 import type { GeneratedWorldPreview } from '@/pages/create/CreateStep1World.vue'
+import { characterBackstoryOf } from '@/features/rulesets/builderHelper'
 
 export const CREATE_DRAFT_KEY = 'df_v3_create_wizard_draft_v2'
 
@@ -144,7 +145,7 @@ export function hydrateSeatFromCard(seat: PartyDraft, card: CharacterCard, activ
   seat.character_name = card.character_name || seat.character_name
   seat.race = String(card.race || identity.race || '')
   seat.class = String(card.class || identity.class || '')
-  seat.background = String(card.background || '')
+  seat.background = characterBackstoryOf(rec)
   seat.level = Number(card.level ?? 1) || 1
   seat.hp = rec.hp !== undefined && rec.hp !== null ? Number(rec.hp) : ''
   seat.max_hp = rec.max_hp !== undefined && rec.max_hp !== null ? Number(rec.max_hp) : ''

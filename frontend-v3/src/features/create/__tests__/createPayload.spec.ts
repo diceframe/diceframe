@@ -185,4 +185,22 @@ describe('features/create/buildCreateGamePayload', () => {
     expect(player.skills).toEqual([{ name: 'Spot Hidden', value: 75 }])
     expect(player.portrait).toEqual({ url: '/api/portraits/arthur.png' })
   })
+
+  it('hydrates authoritative seat background from canonical profile.backstory instead of the legacy background name', () => {
+    const seat: PartyDraft = { id: 'seat-2', character_name: '', race: '', class: '', background: '', control: 'human' }
+    const card = {
+      id: 'card-2',
+      card_id: 'card-2',
+      character_name: 'Aria',
+      rule_id: 'dnd2024_srd',
+      background: 'Soldier',
+      ruleset_character: {
+        build: { level: 1 },
+        profile: { backstory: 'Raised by wolves' },
+      },
+    } as unknown as CharacterCard
+    hydrateSeatFromCard(seat, card, 'dnd2024_srd')
+    expect(seat.background).toBe('Raised by wolves')
+    expect(seat.ruleset_character).toBeTruthy()
+  })
 })

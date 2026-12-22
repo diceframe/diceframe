@@ -28,7 +28,7 @@ import { gamesApi } from '@/api/endpoints'
 import type { CharacterCard, GameDetail, PlayerSeat } from '@/api/types'
 import { cardHasCompatibleAuth } from '@/features/create/createDraftStorage'
 import { buildJoinPlayerPayload, cardKeyOf, extractSeatTokenInput, normalizeRuleAttributes, seedDefaultAttributes } from '@/features/player/joinHelpers'
-import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
+import { characterBackstoryOf, discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 import { activePeerGameClient } from '@/peer/game/bridge'
@@ -161,7 +161,7 @@ function applySharedCard(cardId: string) {
   draft.value.character_name = card.character_name || draft.value.character_name
   draft.value.race = card.race || ''
   draft.value.class = card.class || ''
-  draft.value.background = card.background || ''
+  draft.value.background = characterBackstoryOf(card as unknown as Record<string, unknown>)
   draft.value.portrait = card.portrait || null
   if (card.attributes && typeof card.attributes === 'object') draft.value.attributes = { ...draft.value.attributes, ...(card.attributes as Record<string, number>) }
   if (Array.isArray(card.skills) && card.skills.length) {
