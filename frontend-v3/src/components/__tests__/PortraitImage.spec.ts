@@ -24,23 +24,30 @@ describe('PortraitImage', () => {
     expect(wrapper.get('[data-testid="portrait-initials"]').text()).toBe('AE')
   })
 
-  it('renders distinct male/female/neutral silhouettes and infers gender from context pronouns', () => {
+  it('renders distinct male/female/neutral default portrait images, infers gender from context pronouns, and falls back to initials on error', async () => {
     const female = mount(PortraitImage, {
       props: { name: '莉莉小姐', fallbackMode: 'silhouette', size: 40 },
     })
-    expect(female.find('img').exists()).toBe(false)
-    expect(female.find('[data-testid="portrait-silhouette-female"]').exists()).toBe(true)
+    const femaleImg = female.find('[data-testid="portrait-silhouette-female"]')
+    expect(femaleImg.exists()).toBe(true)
+    expect(femaleImg.attributes('src')).toBe('/v2-assets/avatars/v3/default/female.webp')
 
     const male = mount(PortraitImage, {
       props: { name: '老佩里', contextText: '老佩里？他这人古怪得很。', fallbackMode: 'silhouette', size: 40 },
     })
-    expect(male.find('img').exists()).toBe(false)
-    expect(male.find('[data-testid="portrait-silhouette-male"]').exists()).toBe(true)
+    const maleImg = male.find('[data-testid="portrait-silhouette-male"]')
+    expect(maleImg.exists()).toBe(true)
+    expect(maleImg.attributes('src')).toBe('/v2-assets/avatars/v3/default/male.webp')
 
     const neutral = mount(PortraitImage, {
       props: { name: '站务员', fallbackMode: 'silhouette', size: 40 },
     })
-    expect(neutral.find('img').exists()).toBe(false)
-    expect(neutral.find('[data-testid="portrait-silhouette-neutral"]').exists()).toBe(true)
+    const neutralImg = neutral.find('[data-testid="portrait-silhouette-neutral"]')
+    expect(neutralImg.exists()).toBe(true)
+    expect(neutralImg.attributes('src')).toBe('/v2-assets/avatars/v3/default/neutral.webp')
+
+    await neutralImg.trigger('error')
+    expect(neutral.find('[data-testid="portrait-silhouette-neutral"]').exists()).toBe(false)
+    expect(neutral.get('[data-testid="portrait-initials"]').text()).toBe('站')
   })
 })
