@@ -48,10 +48,10 @@ function confirm() {
 </script>
 
 <template>
-  <main class="relative min-h-dvh w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-    <div class="grid min-h-dvh w-full grid-cols-1 lg:grid-cols-[minmax(0,1.18fr)_minmax(440px,0.82fr)]">
+  <main class="relative min-h-dvh w-full overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div class="grid min-h-dvh w-full grid-cols-1 lg:h-dvh lg:min-h-0 lg:grid-cols-[minmax(0,1.18fr)_minmax(440px,0.82fr)]">
       <aside
-        class="relative hidden overflow-hidden bg-[#090b10] lg:block"
+        class="relative hidden h-dvh overflow-hidden bg-[#090b10] lg:block"
         @mouseenter="scenesHovered = true"
         @mouseleave="scenesHovered = false"
         @focusin="scenesFocused = true"
@@ -109,10 +109,10 @@ function confirm() {
         </div>
       </aside>
 
-      <section class="relative flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-14 xl:px-20">
+      <section class="relative flex min-h-0 flex-col px-6 py-10 sm:px-12 lg:h-dvh lg:overflow-y-auto lg:px-14 xl:px-20">
         <div class="pointer-events-none absolute -top-20 right-0 h-72 w-72 rounded-full bg-[var(--ambient-orb-1)] blur-3xl lg:hidden" />
 
-        <div class="relative z-10 mx-auto w-full max-w-[420px] lg:mx-0">
+        <div class="relative z-10 mx-auto my-auto w-full max-w-[420px] lg:mx-0">
           <div class="mb-8 lg:hidden">
             <BrandLogo :size="34" :subtitle="t('projectTagline')" />
           </div>
