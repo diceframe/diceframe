@@ -6274,7 +6274,6 @@
   "loadingRetryNow": "重新加载",
   "guideSkip": "跳过",
   "guideDone": "知道了",
-  "createGuideStart": "这里是什么？",
   "createGuideModesTitle": "先选怎么开局",
   "createGuideModesBody": "选一个内置背景舞台直接开局（适合大多数玩家；开局后依然完全自由行动）。也可以切到自定义、冒险模组或种子码。",
   "createGuideStageTitle": "这里只是开场设定",

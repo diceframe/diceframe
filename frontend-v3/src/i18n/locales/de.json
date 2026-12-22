@@ -6274,7 +6274,6 @@
   "loadingRetryNow": "Erneut laden",
   "guideSkip": "Überspringen",
   "guideDone": "Fertig",
-  "createGuideStart": "Was ist das?",
   "createGuideModesTitle": "Startmethode wählen",
   "createGuideModesBody": "Wähle eine eingebaute Hintergrundbühne für einen direkten Start (für die meisten geeignet; danach handelst du weiterhin frei). Du kannst auch zu Eigene Welt, Abenteuer oder Seed-Code wechseln.",
   "createGuideStageTitle": "Nur die Eröffnung",

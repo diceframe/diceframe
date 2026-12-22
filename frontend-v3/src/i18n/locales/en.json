@@ -6274,7 +6274,6 @@
   "loadingRetryNow": "Retry",
   "guideSkip": "Skip",
   "guideDone": "Got it",
-  "createGuideStart": "What is this?",
   "createGuideModesTitle": "Pick how to start",
   "createGuideModesBody": "Pick a built-in background stage to start right away (best for most players; you can still act freely). You can also switch to Custom, Adventure, or a seed code.",
   "createGuideStageTitle": "This is only the opening setup",

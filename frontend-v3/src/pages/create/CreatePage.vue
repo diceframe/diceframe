@@ -10,7 +10,7 @@ import type { LorebookPolicy } from './CreateCatalogPickers.vue'
 import CreateGeneratedPasswordModal from './CreateGeneratedPasswordModal.vue'
 import CreatePartyStep, { type PartyDraft } from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
-import CreateGuideTour from './CreateGuideTour.vue'
+import { useCreatePageGuide } from './useCreatePageGuide'
 import CreateStep1World, { type GeneratedWorldPreview, type LaunchMode } from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
@@ -39,6 +39,7 @@ const { locale, t } = useAppLocale()
 const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
+useCreatePageGuide()
 
 const gameLanguage = ref<string>(locale.value)
 const cachedRules = peekApiCache<{ rules?: RuleSummary[] }>(`/rules?language=${encodeURIComponent(gameLanguage.value)}`) || peekApiCache<{ rules?: RuleSummary[] }>('/rules')
@@ -671,9 +672,6 @@ onBeforeUnmount(() => { revokeCoverPreview() })
   <DfPageShell eyebrow="NEW CAMPAIGN" :title="t('createNewGame')" :subtitle="t('createGameSubtitle')">
     <template #leading>
       <DfButton size="icon" variant="outline" @click="navigateBack"><ArrowLeft class="h-4 w-4" /></DfButton>
-    </template>
-    <template #actions>
-      <CreateGuideTour :step="step" @go-step1="step = 1" />
     </template>
 
     <div v-if="settingsStore.loaded && !aiConfigured" class="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">

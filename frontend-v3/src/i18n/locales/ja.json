@@ -6274,7 +6274,6 @@
   "loadingRetryNow": "再読み込み",
   "guideSkip": "スキップ",
   "guideDone": "完了",
-  "createGuideStart": "ここは何？",
   "createGuideModesTitle": "開始方法を選ぶ",
   "createGuideModesBody": "内蔵の背景ステージを選んですぐ開始できます（多くの人におすすめ。開始後も自由に行動できます）。カスタム、アドベンチャー、シードコードにも切り替えられます。",
   "createGuideStageTitle": "ここは冒頭設定だけ",
