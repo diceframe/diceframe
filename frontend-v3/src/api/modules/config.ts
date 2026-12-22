@@ -56,14 +56,18 @@ export const configApi = {
       method: 'POST',
       body: JSON.stringify(customSourceUrl?.trim() ? { custom_source_url: customSourceUrl.trim() } : {}),
     }),
-  activateEmbedding: (modelId: string) =>
-    api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}/activate`, { method: 'POST', body: '{}' }),
+  activateEmbedding: (modelId: string, expectedRevision: string) =>
+    api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}/activate`, {
+      method: 'POST',
+      body: JSON.stringify({ expected_revision: expectedRevision }),
+    }),
   uninstallEmbedding: (modelId: string, expectedRevision?: number) =>
     api<Record<string, unknown>>(`/embedding/models/${encodeURIComponent(modelId)}`, {
       method: 'DELETE',
       body: JSON.stringify(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
     }),
-  refreshEmbeddingCatalog: () => api<Record<string, unknown>>('/embedding/catalog/refresh', { method: 'POST', body: '{}' }),
+  refreshEmbeddingCatalog: (url: string) =>
+    api<Record<string, unknown>>('/embedding/catalog/refresh', { method: 'POST', body: JSON.stringify({ url }) }),
   rebuildEmbedding: () => api<Record<string, unknown>>('/embedding/rebuild', { method: 'POST', body: '{}' }),
   ttsVoices: () => api<{ voices?: Array<Record<string, unknown>> }>('/tts/voices'),
   refreshTtsVoices: () => api<{ voices?: Array<Record<string, unknown>> }>('/tts/voices/refresh', { method: 'POST', body: '{}' }),

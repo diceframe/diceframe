@@ -101,3 +101,35 @@ async def test_config_verifies_installed_model_once_off_the_event_loop(tmp_path,
     assert body["embedding_model_catalog"][0]["status"] == "installed"
     assert len(thread_ids) == 1
     assert thread_ids[0] != get_ident()
+
+
+@pytest.mark.asyncio
+async def test_embedding_models_route_exposes_installed_and_active_flags(tmp_path):
+    from src.webui.routes.embedding_models import api_embedding_models
+
+    model_id = "bge-small-zh-v1.5"
+    _manifest(tmp_path / "models", model_id=model_id)
+
+    class FakeRequest:
+        owner_authenticated = True
+        app = {
+            "subsystems": SimpleNamespace(memory_store=SimpleNamespace(
+                db_path=tmp_path / "memory.db", embedding_client=None,
+            )),
+            "config_state": {
+                "embedding_enabled": True,
+                "embedding_source": "local",
+                "embedding_local_model_id": model_id,
+            },
+        }
+
+        def get(self, key, default=None):
+            return self.owner_authenticated if key == "owner_authenticated" else default
+
+    response = await api_embedding_models(FakeRequest())
+    import json
+    payload = json.loads(response.text)
+    model = next(item for item in payload["models"] if item["id"] == model_id)
+    assert model["status"] == "installed"
+    assert model["installed"] is True
+    assert model["active"] is True
