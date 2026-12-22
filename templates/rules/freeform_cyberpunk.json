@@ -14,37 +14,43 @@
       "key": "str",
       "name": "力量",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响近战搏斗、负重与体力对抗。"
     },
     {
       "key": "dex",
       "name": "敏捷",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响枪械射击、潜入、驾驶与先攻。"
     },
     {
       "key": "con",
       "name": "体质",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响生命值、抗伤能力与义体承受。"
     },
     {
       "key": "int",
       "name": "智力",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响黑客入侵、技术操作与调查推理。"
     },
     {
       "key": "wis",
       "name": "感知",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响侦察、察觉埋伏与读取局势。"
     },
     {
       "key": "cha",
       "name": "魅力",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响街头话术、交易砍价与威吓。"
     }
   ],
   "special_stats": [

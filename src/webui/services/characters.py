@@ -451,7 +451,7 @@ def _format_rule_attr(attr: dict) -> dict:
     key = attr["key"]
     name = attr.get("name") or _ATTR_NAME_ZH.get(key, key)
     name_en = attr.get("name_en") or _ATTR_NAME_EN.get(key, key.upper())
-    return {
+    row = {
         "key": key,
         "name": name,
         "name_en": name_en,
@@ -459,6 +459,10 @@ def _format_rule_attr(attr: dict) -> dict:
         "min": attr.get("min", 3),
         "max": attr.get("max", 18),
     }
+    description = str(attr.get("description") or attr.get("desc") or attr.get("hint") or "").strip()
+    if description:
+        row["description"] = description
+    return row
 
 
 def _fallback_rule_attrs() -> list[dict[str, Any]]:

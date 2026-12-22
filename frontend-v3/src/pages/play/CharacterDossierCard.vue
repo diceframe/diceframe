@@ -274,7 +274,7 @@ function factTooltip(fact: { key: string; label: string }): string {
               <p class="text-[var(--text-secondary)]">{{ t('attrGlossaryLead') }}</p>
               <ul class="space-y-1 pt-1 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] max-h-44 overflow-y-auto">
                 <li v-for="a in attrs" :key="`help-${a.key}`">
-                  <strong class="text-[var(--text-primary)]">{{ a.label }}</strong>: {{ resolveAttributeHelp(a.key, t, props.ruleAttrs) || a.englishLabel }}
+                  <strong class="text-[var(--text-primary)]">{{ a.label }}</strong>: {{ resolveAttributeHelp(a.key, t, props.ruleAttrs) || t('attrHelpUnavailable') }}
                 </li>
               </ul>
             </div>
