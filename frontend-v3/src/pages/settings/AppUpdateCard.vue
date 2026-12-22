@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Download, Power, RotateCcw } from 'lucide-vue-next'
+import { CheckCircle2, Download, ExternalLink, Power, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi } from '@/api/endpoints'
@@ -38,6 +38,13 @@ const selfUpdateHint = computed(() => String(updateStore.appStatus?.self_update?
 const isStaged = computed(() => appState.value === 'staged')
 const isDone = computed(() => appState.value === 'done')
 const isFailed = computed(() => appState.value === 'failed')
+const releasePageUrl = computed(() => String(
+  updateStore.appCheck?.release_url
+  || updateStore.appCheck?.latest?.html_url
+  || updateStore.appCheck?.releases_url
+  || updateStore.appCheck?.source_url
+  || '',
+))
 
 async function checkUpdates() {
   try {
@@ -87,6 +94,12 @@ async function applyAction(kind: 'apply' | 'rollback') {
   } finally {
     actionBusy.value = false
   }
+}
+
+function openReleasePage() {
+  const url = releasePageUrl.value
+  if (!/^https?:\/\//i.test(url)) return
+  window.open(url, '_blank', 'noopener,noreferrer')
 }
 
 async function restartApp() {
@@ -147,6 +160,9 @@ watch(() => route.query.focus, () => {
           </DfSelect>
         </div>
         <DfButton size="xs" :loading="updateStore.checkingApp" @click="checkUpdates">{{ t('checkUpdate') }}</DfButton>
+        <DfButton size="xs" variant="outline" :disabled="!releasePageUrl" @click="openReleasePage">
+          <ExternalLink class="h-3.5 w-3.5" /><span>{{ t('openReleasePage') }}</span>
+        </DfButton>
         <DfButton
           v-if="updateStore.hasAppUpdate && canSelfUpdate && !isStaged"
           size="xs"
