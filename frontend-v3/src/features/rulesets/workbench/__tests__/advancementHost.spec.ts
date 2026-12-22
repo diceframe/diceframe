@@ -10,6 +10,10 @@ import {
   pendingInfoRows,
   pendingSelectedAbility,
   pendingSelectedFeat,
+  pendingSpellChoices,
+  pendingSpellComplete,
+  pendingSpellDeficit,
+  pendingSpellRows,
   pendingSubclassOptions,
   resolveAdvancementContentLocale,
   resolveAdvancementRuleId,
@@ -304,5 +308,64 @@ describe('pending advancement repair helpers', () => {
     expect(group.featId).toBe('epic_boon_ref')
     expect(pendingAdvancementRepairEntry(group, { featRef: 'feat:boon_of_fate', increments: {} }))
       .toEqual({ level: 19, epic_boon_ref: 'feat:boon_of_fate' })
+  })
+})
+
+describe('pending spell repair helpers', () => {
+  const spellRow = (over: Record<string, unknown> = {}) => ({
+    id: 'prepared_spell_count',
+    kind: 'spell_selection',
+    level: 5,
+    expected: 2,
+    actual: 1,
+    list_key: 'prepared_spell_refs',
+    selected_refs: ['spell:light'],
+    options: [
+      { value: 'spell:light', name: 'Light', level: 0 },
+      { value: 'spell:mage_armor', name: 'Mage Armor', level: 1 },
+    ],
+    reason: 'level 5 expects two prepared spells',
+    ...over,
+  })
+
+  it('parses only spell rows that carry a list and options', () => {
+    const rows = [
+      spellRow(),
+      { id: 'cantrip_count', kind: 'spell_selection', level: 5, expected: 3, actual: 2, reason: 'legacy notice' },
+      spellRow({ id: 'cantrip_count', list_key: 'cantrip_refs', options: [] }),
+      spellRow({ id: 'cantrip_count', list_key: 'unknown_list' }),
+      { id: 'feat_ref', kind: 'single', level: 4, options: [] },
+    ]
+    const parsed = pendingSpellRows(rows)
+    expect(parsed).toHaveLength(1)
+    expect(parsed[0]).toMatchObject({
+      id: 'prepared_spell_count',
+      listKey: 'prepared_spell_refs',
+      expected: 2,
+      selected: ['spell:light'],
+    })
+    expect(parsed[0]!.options[1]).toEqual({ value: 'spell:mage_armor', name: 'Mage Armor', level: 1 })
+    expect(pendingInfoRows(rows).map((row) => row.reason)).toEqual([
+      'legacy notice',
+      'level 5 expects two prepared spells',
+      'level 5 expects two prepared spells',
+    ])
+  })
+
+  it('requires exactly the missing count and builds the complete list', () => {
+    const row = pendingSpellRows([spellRow({ expected: 3 })])[0]!
+    expect(pendingSpellDeficit(row)).toBe(2)
+    expect(pendingSpellComplete(row, [])).toBe(false)
+    expect(pendingSpellComplete(row, ['spell:mage_armor'])).toBe(false)
+    expect(pendingSpellComplete(row, ['spell:mage_armor', 'spell:sleep'])).toBe(true)
+    expect(pendingSpellComplete(row, ['spell:mage_armor', 'spell:sleep', 'spell:shield'])).toBe(false)
+    expect(pendingSpellComplete(row, ['spell:light'])).toBe(false)
+    expect(pendingSpellChoices(row, ['spell:mage_armor', 'spell:mage_armor', 'spell:light']))
+      .toEqual(['spell:light', 'spell:mage_armor'])
+  })
+
+  it('reports no spell rows for an empty or non-spell payload', () => {
+    expect(pendingSpellRows(null)).toEqual([])
+    expect(pendingSpellRows([{ id: 'subclass_ref', kind: 'single', level: 3, options: [] }])).toEqual([])
   })
 })

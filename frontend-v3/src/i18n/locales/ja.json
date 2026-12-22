@@ -5706,6 +5706,7 @@
     "pendingInfoLine": "レベル {level}：{reason}",
     "pendingInfoTitle": "その他の未完了項目（ここでは編集できません）",
     "pendingLevel": "レベル {level}",
+    "pendingSpellExisting": "記録済み：",
     "replaceAdd": "新しい選択肢",
     "replaceClear": "クリア",
     "replaceDrop": "置き換える選択肢",

@@ -265,14 +265,28 @@ describe('AdvancementWorkbenchHost chain', () => {
     wrapper.unmount()
   })
 
-  it('repairs pending advancements together with read-only spell notices', async () => {
+  it('repairs pending advancements and spell picks together', async () => {
     vi.mocked(rulesetGameplayApi.fetchCardPendingChoices).mockResolvedValue({
       ok: true,
       revision: 4,
       missing: [
         pendingAbilityRow(),
         pendingAdvancementRow(),
-        { id: 'cantrip_count', kind: 'spell_selection', level: 5, expected: 3, actual: 2, reason: 'level 5 needs three cantrips' },
+        { id: 'spellbook_minimum', kind: 'spell_selection', level: 5, expected: 6, actual: 5, reason: 'level 5 needs a larger book' },
+        {
+          id: 'prepared_spell_count',
+          kind: 'spell_selection',
+          level: 5,
+          expected: 2,
+          actual: 1,
+          list_key: 'prepared_spell_refs',
+          selected_refs: ['spell:light'],
+          options: [
+            { value: 'spell:light', name: 'Light', level: 0 },
+            { value: 'spell:mage_armor', name: 'Mage Armor', level: 1 },
+          ],
+          reason: 'level 5 expects two prepared spells',
+        },
       ],
     })
     const repaired = { ruleset_character: { build: { level: 4 } }, ruleset_revision: 5 }
@@ -290,7 +304,9 @@ describe('AdvancementWorkbenchHost chain', () => {
     })
     await flushPromises()
     expect(query('advancement-workbench-session')).toBeNull()
-    expect(query('advancement-pending-info')?.textContent).toContain('level 5 needs three cantrips')
+    expect(query('advancement-pending-info')?.textContent).toContain('level 5 needs a larger book')
+    expect(query('advancement-pending-info')?.textContent).not.toContain('two prepared spells')
+    expect(query('advancement-pending-spell-prepared_spell_refs')).not.toBeNull()
     const block = query('advancement-pending-advancement')
     expect(block?.getAttribute('data-level')).toBe('4')
     const button = query('advancement-complete-pending') as HTMLButtonElement
@@ -304,17 +320,80 @@ describe('AdvancementWorkbenchHost chain', () => {
     strSelect.value = '2'
     strSelect.dispatchEvent(new Event('change'))
     await flushPromises()
+    expect(button.disabled).toBe(true)
+
+    const spellOption = query('advancement-pending-spell-prepared_spell_refs')!
+      .querySelector('[data-testid="option-spell:mage_armor"]') as HTMLButtonElement
+    spellOption.click()
+    await flushPromises()
     expect(button.disabled).toBe(false)
     button.click()
     await flushPromises()
     expect(rulesetGameplayApi.completeCardChoices).toHaveBeenCalledWith(
       'card-1',
-      { advancements: [{ level: 4, feat_ref: 'feat:asi', ability_score_increases: { str: 2 } }] },
+      {
+        advancements: [{ level: 4, feat_ref: 'feat:asi', ability_score_increases: { str: 2 } }],
+        spellcasting: { prepared_spell_refs: ['spell:light', 'spell:mage_armor'] },
+      },
       4,
       expect.any(String),
     )
     expect(wrapper.emitted('applied')?.[0]).toEqual([repaired])
     expect(wrapper.emitted('update:open')).toContainEqual([false])
+    wrapper.unmount()
+  })
+
+  it('shows the spell repair form when only a spell count is pending', async () => {
+    vi.mocked(rulesetGameplayApi.fetchCardPendingChoices).mockResolvedValue({
+      ok: true,
+      revision: 2,
+      missing: [{
+        id: 'cantrip_count',
+        kind: 'spell_selection',
+        level: 4,
+        expected: 2,
+        actual: 1,
+        list_key: 'cantrip_refs',
+        selected_refs: ['spell:light'],
+        options: [
+          { value: 'spell:light', name: 'Light', level: 0 },
+          { value: 'spell:mage_hand', name: 'Mage Hand', level: 0 },
+        ],
+        reason: 'level 4 expects two cantrips',
+      }],
+    })
+    const repaired = { ruleset_character: { build: { level: 4 } }, ruleset_revision: 3 }
+    vi.mocked(rulesetGameplayApi.completeCardChoices).mockResolvedValue({ ok: true, revision: 3, character: repaired })
+    const h = makeApi(5)
+    const wrapper = mount(AdvancementWorkbenchHost, {
+      props: {
+        open: true,
+        character: authoritative(),
+        cardId: 'card-1',
+        ruleId: 'dnd2024_srd',
+        api: h.api,
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(query('advancement-workbench-session')).toBeNull()
+    expect(query('advancement-pending-repair')).not.toBeNull()
+    expect(query('advancement-pending-info')).toBeNull()
+    const button = query('advancement-complete-pending') as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    const option = query('advancement-pending-spell-cantrip_refs')!
+      .querySelector('[data-testid="option-spell:mage_hand"]') as HTMLButtonElement
+    option.click()
+    await flushPromises()
+    expect(button.disabled).toBe(false)
+    button.click()
+    await flushPromises()
+    expect(rulesetGameplayApi.completeCardChoices).toHaveBeenCalledWith(
+      'card-1',
+      { spellcasting: { cantrip_refs: ['spell:light', 'spell:mage_hand'] } },
+      2,
+      expect.any(String),
+    )
     wrapper.unmount()
   })
 

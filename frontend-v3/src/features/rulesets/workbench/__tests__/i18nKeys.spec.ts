@@ -79,6 +79,7 @@ const GROUPS: Record<string, string[]> = {
     'pendingInfoLine',
     'pendingInfoTitle',
     'pendingLevel',
+    'pendingSpellExisting',
     'replaceAdd',
     'replaceClear',
     'replaceDrop',

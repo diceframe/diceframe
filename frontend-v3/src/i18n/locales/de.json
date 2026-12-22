@@ -5706,6 +5706,7 @@
     "pendingInfoLine": "Stufe {level}: {reason}",
     "pendingInfoTitle": "Weitere offene Punkte (hier nicht bearbeitbar)",
     "pendingLevel": "Stufe {level}",
+    "pendingSpellExisting": "Bereits eingetragen:",
     "replaceAdd": "Neue Option",
     "replaceClear": "Leeren",
     "replaceDrop": "Zu ersetzende Option",

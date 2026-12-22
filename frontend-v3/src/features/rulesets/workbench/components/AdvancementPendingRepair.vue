@@ -18,11 +18,15 @@ import {
   pendingAdvancementRepairEntry,
   pendingSelectedAbility,
   pendingSelectedFeat,
+  pendingSpellChoices,
+  pendingSpellComplete,
+  pendingSpellRows,
   pendingSubclassOptions,
   pendingSubclassRow,
   type PendingAdvancementGroup,
   type PendingAdvancementSelection,
 } from '../advancementHost'
+import PendingSpellRepair from './PendingSpellRepair.vue'
 
 const props = withDefaults(defineProps<{
   missing: JsonRecord[]
@@ -41,12 +45,18 @@ const { t } = useAppLocale()
 
 const selectedSubclass = ref('')
 const selections = ref<Record<number, PendingAdvancementSelection>>({})
+const spellPicks = ref<Record<string, string[]>>({})
 
 const subclassRow = computed(() => pendingSubclassRow(props.missing))
 const subclassOptions = computed(() => pendingSubclassOptions(subclassRow.value) ?? [])
 const groups = computed(() => pendingAdvancementGroups(props.missing))
-const hasActionable = computed(() => Boolean(subclassRow.value) || groups.value.length > 0)
-const onlySubclass = computed(() => Boolean(subclassRow.value) && groups.value.length === 0)
+const spellRows = computed(() => pendingSpellRows(props.missing))
+const hasActionable = computed(() => (
+  Boolean(subclassRow.value) || groups.value.length > 0 || spellRows.value.length > 0
+))
+const onlySubclass = computed(() => (
+  Boolean(subclassRow.value) && groups.value.length === 0 && spellRows.value.length === 0
+))
 
 function selectionOf(group: PendingAdvancementGroup): PendingAdvancementSelection | undefined {
   return selections.value[group.level]
@@ -128,9 +138,14 @@ function groupComplete(group: PendingAdvancementGroup): boolean {
   return pendingAdvancementComplete(group, selectionOf(group))
 }
 
+const spellsComplete = computed(() => spellRows.value.every((row) => (
+  pendingSpellComplete(row, spellPicks.value[row.listKey])
+)))
+
 const canSubmit = computed(() => {
   if (!hasActionable.value || props.busy) return false
   if (subclassRow.value && !selectedSubclass.value) return false
+  if (!spellsComplete.value) return false
   return groups.value.every((group) => groupComplete(group))
 })
 
@@ -143,6 +158,13 @@ function submit(): void {
       .map((group) => pendingAdvancementRepairEntry(group, selectionOf(group)))
       .filter((entry): entry is Record<string, unknown> => entry !== null)
     if (entries.length) repairs.advancements = entries
+  }
+  if (spellRows.value.length) {
+    const spellcasting: Record<string, string[]> = {}
+    for (const row of spellRows.value) {
+      spellcasting[row.listKey] = pendingSpellChoices(row, spellPicks.value[row.listKey])
+    }
+    repairs.spellcasting = spellcasting
   }
   if (!Object.keys(repairs).length) return
   emit('submit', repairs)
@@ -231,6 +253,13 @@ function submit(): void {
         <p v-else class="text-[11px] text-[var(--text-muted)]">{{ t('workbenchAdvancement.asiHint') }}</p>
       </template>
     </div>
+
+    <PendingSpellRepair
+      v-if="spellRows.length"
+      v-model="spellPicks"
+      :rows="spellRows"
+      :disabled="busy"
+    />
 
     <div class="flex flex-wrap items-center gap-2">
       <DfButton

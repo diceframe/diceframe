@@ -14,6 +14,7 @@ import {
   clampGoalLevel,
   pendingAdvancementGroups,
   pendingInfoRows,
+  pendingSpellRows,
   pendingSubclassRow,
   resolveAdvancementSession,
 } from '../advancementHost'
@@ -76,9 +77,12 @@ const pendingChecked = ref(false)
 let pendingSeq = 0
 
 const pendingGroups = computed(() => pendingAdvancementGroups(pendingRows.value))
+const pendingSpells = computed(() => pendingSpellRows(pendingRows.value))
 const pendingInfo = computed(() => pendingInfoRows(pendingRows.value))
 const pendingHasActionable = computed(() => (
-  pendingSubclassRow(pendingRows.value) !== null || pendingGroups.value.length > 0
+  pendingSubclassRow(pendingRows.value) !== null
+  || pendingGroups.value.length > 0
+  || pendingSpells.value.length > 0
 ))
 
 function resetPending(): void {

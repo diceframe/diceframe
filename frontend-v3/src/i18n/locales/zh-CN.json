@@ -5706,6 +5706,7 @@
     "pendingInfoLine": "第 {level} 级：{reason}",
     "pendingInfoTitle": "其他未补齐项（此处暂不可直接修复）",
     "pendingLevel": "第 {level} 级",
+    "pendingSpellExisting": "已记录：",
     "replaceAdd": "新选项",
     "replaceClear": "清空",
     "replaceDrop": "被替换的选项",

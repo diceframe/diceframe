@@ -5706,6 +5706,7 @@
     "pendingInfoLine": "Level {level}: {reason}",
     "pendingInfoTitle": "Other outstanding items (not editable here)",
     "pendingLevel": "Level {level}",
+    "pendingSpellExisting": "Recorded:",
     "replaceAdd": "New option",
     "replaceClear": "Clear",
     "replaceDrop": "Option to replace",

@@ -381,44 +381,9 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
     def _missing_spell_slots(
         self, class_ref: str, level: int, character: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        snapshot = self.catalog.snapshot(class_ref, level)
-        if not snapshot["slot_profile"]:
-            return []
-        required = Dnd2024SpellSelection(self.bundle).requirements(class_ref, level, character)
-        spellcasting = character.get("spellcasting")
-        spell_class = (
-            spellcasting.get("class") if isinstance(spellcasting, dict) else None
+        return Dnd2024SpellSelection(self.bundle).pending_rows(
+            class_ref, level, character,
         )
-        spell_class = spell_class if isinstance(spell_class, dict) else {}
-
-        checks = (
-            ("cantrip_refs", "cantrip_count", "cantrips"),
-            ("prepared_spell_refs", "prepared_spell_count", "prepared spells"),
-        )
-        # 有法术书的职业才审计法术书数量；"有没有法术书"是内容说的，不是职业名字。
-        policy = PreparationPolicy.for_class(self.bundle, class_ref)
-        if policy is not None and policy.source == "spellbook":
-            checks = (*checks, ("spellbook_refs", "spellbook_minimum", "spellbook spells"))
-
-        missing: list[dict[str, Any]] = []
-        for ref_key, count_key, label in checks:
-            expected = int(required.get(count_key, 0) or 0)
-            actual = len([ref for ref in (spell_class.get(ref_key) or []) if ref])
-            if actual >= expected:
-                continue
-            missing.append({
-                "id": count_key,
-                "kind": "spell_selection",
-                "enforced": True,
-                "required": True,
-                "level": level,
-                "expected": expected,
-                "actual": actual,
-                "reason": (
-                    f"level {level} expects {expected} {label}, {actual} selected"
-                ),
-            })
-        return missing
 
     def _ledger_entries(self, character: dict[str, Any]) -> list[dict[str, Any]] | None:
         """The growth ledger, derived from the audit history.

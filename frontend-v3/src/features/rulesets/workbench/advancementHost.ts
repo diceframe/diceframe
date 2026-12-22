@@ -64,6 +64,22 @@ export interface PendingAdvancementSelection {
   increments: Record<string, number>
 }
 
+export type PendingSpellListKey = 'cantrip_refs' | 'prepared_spell_refs' | 'spellbook_refs'
+
+export interface PendingSpellOption {
+  value: string
+  name: string
+  level: number
+}
+
+export interface PendingSpellRow {
+  id: string
+  listKey: PendingSpellListKey
+  expected: number
+  selected: string[]
+  options: PendingSpellOption[]
+}
+
 function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -272,7 +288,82 @@ export function pendingAdvancementGroups(rows: JsonRecord[] | null | undefined):
     }))
 }
 
-/** Pending rows with no repair interface (spell counts etc.), read-only in the host. */
+const SPELL_LIST_KEYS: readonly PendingSpellListKey[] = [
+  'cantrip_refs', 'prepared_spell_refs', 'spellbook_refs',
+]
+
+function spellListKeyOf(value: unknown): PendingSpellListKey | null {
+  return typeof value === 'string' && (SPELL_LIST_KEYS as readonly string[]).includes(value)
+    ? (value as PendingSpellListKey)
+    : null
+}
+
+function parseSpellOption(raw: unknown): PendingSpellOption | null {
+  if (!isPlainObject(raw)) return null
+  const value = trimmed(raw.value)
+  if (!value) return null
+  const level = Number(raw.level)
+  return {
+    value,
+    name: trimmed(raw.name) || value,
+    level: Number.isFinite(level) ? Math.floor(level) : 0,
+  }
+}
+
+function parseSpellRow(row: JsonRecord): PendingSpellRow | null {
+  if (trimmed(row.kind) !== 'spell_selection') return null
+  const listKey = spellListKeyOf(row.list_key)
+  if (!listKey || !Array.isArray(row.options)) return null
+  const options = row.options
+    .map(parseSpellOption)
+    .filter((option): option is PendingSpellOption => option !== null)
+  if (!options.length) return null
+  const expected = Number(row.expected)
+  if (!Number.isFinite(expected) || expected <= 0) return null
+  const selected = Array.isArray(row.selected_refs)
+    ? row.selected_refs.filter((ref): ref is string => typeof ref === 'string' && ref.length > 0)
+    : []
+  return {
+    id: trimmed(row.id) || listKey,
+    listKey,
+    expected: Math.floor(expected),
+    selected,
+    options,
+  }
+}
+
+/** Pending spell-count rows that carry the lists and options a repair form needs. */
+export function pendingSpellRows(rows: JsonRecord[] | null | undefined): PendingSpellRow[] {
+  if (!Array.isArray(rows)) return []
+  const out: PendingSpellRow[] = []
+  for (const row of rows) {
+    if (!isPlainObject(row)) continue
+    const parsed = parseSpellRow(row)
+    if (parsed) out.push(parsed)
+  }
+  return out
+}
+
+/** How many more spells this row still needs. */
+export function pendingSpellDeficit(row: PendingSpellRow): number {
+  return Math.max(0, row.expected - row.selected.length)
+}
+
+/** True when the picks fill exactly the deficit. */
+export function pendingSpellComplete(row: PendingSpellRow, picks: string[] | undefined): boolean {
+  const deficit = pendingSpellDeficit(row)
+  if (deficit <= 0) return true
+  const fresh = new Set((picks ?? []).filter((ref) => ref && !row.selected.includes(ref)))
+  return fresh.size === deficit
+}
+
+/** The complete list a repair submits: recorded spells first, then new picks. */
+export function pendingSpellChoices(row: PendingSpellRow, picks: string[] | undefined): string[] {
+  const extra = (picks ?? []).filter((ref) => ref && !row.selected.includes(ref))
+  return [...row.selected, ...Array.from(new Set(extra))]
+}
+
+/** Pending rows with no repair interface, read-only in the host. */
 export function pendingInfoRows(rows: JsonRecord[] | null | undefined): PendingInfoRow[] {
   if (!Array.isArray(rows)) return []
   const out: PendingInfoRow[] = []
@@ -280,6 +371,7 @@ export function pendingInfoRows(rows: JsonRecord[] | null | undefined): PendingI
     if (!isPlainObject(row)) continue
     const id = trimmed(row.id)
     if (!id || id === 'subclass_ref' || isAdvancementRowId(id)) continue
+    if (parseSpellRow(row)) continue
     const rawLevel = Number(row.level)
     out.push({
       id,
