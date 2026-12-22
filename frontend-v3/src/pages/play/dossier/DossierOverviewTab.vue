@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Coins, Footprints, Heart, Shield, Sparkles, Star, Zap } from 'lucide-vue-next'
+import ListExpandToggle from '@/components/common/ListExpandToggle.vue'
 import { useAttrLabelPref } from '@/composables/useAttrLabelPref'
 import { useAppLocale } from '@/lib/i18n'
 import { clampPercent, hpToneClass } from '../characterDossier'
@@ -18,6 +19,16 @@ const hasDistinctAttrLang = computed(() =>
 )
 const hpPct = computed(() => clampPercent(props.model.hp, props.model.maxHp))
 const hpTone = computed(() => hpToneClass(props.model.hp, props.model.maxHp))
+const SKILL_PREVIEW_LIMIT = 12
+const GENERIC_SKILL_PREVIEW_LIMIT = 6
+const skillsExpanded = ref(false)
+const genericSkillsExpanded = ref(false)
+const visibleRulesetSkills = computed(() => (
+  skillsExpanded.value ? props.model.rulesetSkills : props.model.rulesetSkills.slice(0, SKILL_PREVIEW_LIMIT)
+))
+const visibleGenericSkills = computed(() => (
+  genericSkillsExpanded.value ? props.model.genericSkills : props.model.genericSkills.slice(0, GENERIC_SKILL_PREVIEW_LIMIT)
+))
 
 const FACT_ICONS = {
   shield: Shield,
@@ -145,7 +156,7 @@ const FACT_ICONS = {
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
         <div
-          v-for="sk in model.rulesetSkills"
+          v-for="sk in visibleRulesetSkills"
           :key="sk.key"
           class="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
           :class="sk.proficient || sk.expertise ? 'border-[var(--accent-border)]/65 bg-[var(--accent-soft)]/20' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45'"
@@ -158,6 +169,12 @@ const FACT_ICONS = {
           <b class="ml-auto font-mono tabular-nums text-[var(--text-primary)]">{{ sk.bonus }}</b>
         </div>
       </div>
+      <ListExpandToggle
+        v-if="model.rulesetSkills.length > SKILL_PREVIEW_LIMIT"
+        :total="model.rulesetSkills.length"
+        :expanded="skillsExpanded"
+        @toggle="skillsExpanded = !skillsExpanded"
+      />
     </section>
 
     <!-- Generic / Custom Skills -->
@@ -167,7 +184,7 @@ const FACT_ICONS = {
       </h4>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div
-          v-for="(sk, idx) in model.genericSkills"
+          v-for="(sk, idx) in visibleGenericSkills"
           :key="`${sk.name}-${idx}`"
           class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 px-3 py-2 text-xs"
         >
@@ -178,6 +195,12 @@ const FACT_ICONS = {
           <p v-if="sk.effect" class="mt-1 text-[11px] text-[var(--text-muted)]">{{ sk.effect }}</p>
         </div>
       </div>
+      <ListExpandToggle
+        v-if="model.genericSkills.length > GENERIC_SKILL_PREVIEW_LIMIT"
+        :total="model.genericSkills.length"
+        :expanded="genericSkillsExpanded"
+        @toggle="genericSkillsExpanded = !genericSkillsExpanded"
+      />
     </section>
 
     <!-- Class & Rule Resources -->

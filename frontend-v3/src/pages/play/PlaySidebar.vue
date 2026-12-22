@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-vue-next'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
+import ListExpandToggle from '@/components/common/ListExpandToggle.vue'
 import SceneCard, { type RulesetGameplayScene } from '@/features/rulesets/SceneCard.vue'
 import MapGraphPanel from './MapGraphPanel.vue'
 import CharacterDossierCard from './CharacterDossierCard.vue'
@@ -149,6 +150,18 @@ const activeEquipment = computed(() => (Array.isArray(activePlayer.value?.charac
 const activeInventory = computed(() => (Array.isArray(activePlayer.value?.character_sheet?.inventory) ? activePlayer.value!.character_sheet!.inventory! : []))
 const activeKeyItems = computed(() => (Array.isArray(activePlayer.value?.character_sheet?.key_items) ? activePlayer.value!.character_sheet!.key_items! : []))
 const totalItemCount = computed(() => activeEquipment.value.length + activeInventory.value.length + activeKeyItems.value.length)
+const SIDEBAR_LIST_LIMIT = 8
+const skillsExpanded = ref(false)
+const inventoryExpanded = ref(false)
+const visibleSkills = computed(() => (skillsExpanded.value ? activeSkills.value : activeSkills.value.slice(0, SIDEBAR_LIST_LIMIT)))
+const visibleEquipment = computed(() => (inventoryExpanded.value ? activeEquipment.value : activeEquipment.value.slice(0, SIDEBAR_LIST_LIMIT)))
+const visibleInventory = computed(() => (inventoryExpanded.value ? activeInventory.value : activeInventory.value.slice(0, SIDEBAR_LIST_LIMIT)))
+const visibleKeyItems = computed(() => (inventoryExpanded.value ? activeKeyItems.value : activeKeyItems.value.slice(0, SIDEBAR_LIST_LIMIT)))
+const inventoryHasOverflow = computed(() => (
+  activeEquipment.value.length > SIDEBAR_LIST_LIMIT
+  || activeInventory.value.length > SIDEBAR_LIST_LIMIT
+  || activeKeyItems.value.length > SIDEBAR_LIST_LIMIT
+))
 
 const quests = computed(() => (Array.isArray(props.game.plot_tracker?.quests) ? props.game.plot_tracker!.quests! : []))
 const relations = computed(() => (Array.isArray(props.game.plot_tracker?.relations) ? props.game.plot_tracker!.relations! : []))
@@ -191,6 +204,10 @@ watch(
   ([tab]) => { if (tab === 'scene') void loadGallery() },
   { immediate: true },
 )
+watch(() => activePlayer.value?.user_id, () => {
+  skillsExpanded.value = false
+  inventoryExpanded.value = false
+})
 </script>
 
 <template>
@@ -251,10 +268,18 @@ watch(
                 <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="openAccordion.skills ? 'rotate-180' : ''" />
               </span>
             </button>
-            <div v-if="openAccordion.skills" class="px-3 pb-2.5 pt-1.5 border-t border-[var(--border-subtle)] flex flex-wrap gap-1.5">
-              <span v-for="(sk, i) in activeSkills" :key="i" :title="sk.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
-                {{ sk.name }}<strong v-if="sk.value !== undefined" class="ml-1 font-mono text-[var(--accent-strong)]">{{ sk.value }}</strong>
-              </span>
+            <div v-if="openAccordion.skills" class="px-3 pb-2.5 pt-1.5 border-t border-[var(--border-subtle)] space-y-1.5">
+              <div class="flex flex-wrap gap-1.5">
+                <span v-for="(sk, i) in visibleSkills" :key="i" :title="sk.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
+                  {{ sk.name }}<strong v-if="sk.value !== undefined" class="ml-1 font-mono text-[var(--accent-strong)]">{{ sk.value }}</strong>
+                </span>
+              </div>
+              <ListExpandToggle
+                v-if="activeSkills.length > SIDEBAR_LIST_LIMIT"
+                :total="activeSkills.length"
+                :expanded="skillsExpanded"
+                @toggle="skillsExpanded = !skillsExpanded"
+              />
             </div>
           </section>
 
@@ -326,20 +351,26 @@ watch(
             </button>
             <div v-if="openAccordion.inventory" class="px-3 pb-2.5 pt-2 border-t border-[var(--border-subtle)] space-y-2">
               <div v-if="activeEquipment.length" class="flex flex-wrap gap-1.5">
-                <span v-for="(item, i) in activeEquipment" :key="`eq-${i}`" :title="item.effect || item.damage_dice || ''" class="px-2 py-0.5 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-border)]/50 text-[11px] text-[var(--accent-strong)]">
+                <span v-for="(item, i) in visibleEquipment" :key="`eq-${i}`" :title="item.effect || item.damage_dice || ''" class="px-2 py-0.5 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-border)]/50 text-[11px] text-[var(--accent-strong)]">
                   {{ item.name }}<span v-if="item.damage_dice" class="ml-1 font-mono opacity-80">{{ item.damage_dice }}</span>
                 </span>
               </div>
               <div v-if="activeInventory.length" class="flex flex-wrap gap-1.5">
-                <span v-for="(item, i) in activeInventory" :key="`inv-${i}`" :title="item.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
+                <span v-for="(item, i) in visibleInventory" :key="`inv-${i}`" :title="item.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
                   {{ item.name }}<span v-if="item.qty && item.qty > 1" class="ml-1 font-mono text-[var(--text-muted)]">×{{ item.qty }}</span>
                 </span>
               </div>
               <div v-if="activeKeyItems.length" class="flex flex-wrap gap-1.5">
-                <span v-for="(item, i) in activeKeyItems" :key="`ki-${i}`" :title="item.note || item.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--info-soft)] text-[11px] text-[var(--info)]">
+                <span v-for="(item, i) in visibleKeyItems" :key="`ki-${i}`" :title="item.note || item.effect || ''" class="px-2 py-0.5 rounded-md bg-[var(--info-soft)] text-[11px] text-[var(--info)]">
                   {{ item.name }}
                 </span>
               </div>
+              <ListExpandToggle
+                v-if="inventoryHasOverflow"
+                :total="totalItemCount"
+                :expanded="inventoryExpanded"
+                @toggle="inventoryExpanded = !inventoryExpanded"
+              />
             </div>
           </section>
 
