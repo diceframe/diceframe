@@ -819,6 +819,7 @@ class CharacterDerivationMixin:
         abilities = {key: int(base[key]) + int(bonuses.get(key, 0) or 0) for key in ABILITY_IDS}
 
         species_feat_refs = list(draft.get("species_feat_refs") or [])
+        background_feat_ref = str(draft.get("background_feat_ref") or "")
         class_feature_feat_choices = deepcopy(draft.get("class_feature_feat_choices") or {})
         # 来源是派生视图、不落盘：``feat_refs`` 仍是扁平字符串列表，但每条
         # 都由一个带出处的 grant 归并而来，重复不再被 ``dict.fromkeys`` 静默
@@ -1134,6 +1135,7 @@ class CharacterDerivationMixin:
                 "species_choice_answers": deepcopy(draft.get("species_choice_answers") or {}),
                 "species_skill_refs": species_skills,
                 "species_feat_refs": species_feat_refs,
+                "background_feat_ref": background_feat_ref,
                 "class_feature_feat_choices": class_feature_feat_choices,
                 "feat_choice_answers": feat_choice_answers,
                 "class_tool_refs": list(draft.get("class_tool_refs") or []),

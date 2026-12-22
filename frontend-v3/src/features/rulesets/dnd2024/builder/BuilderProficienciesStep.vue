@@ -5,6 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { BuilderChoicesCatalog, BuilderInvocationOption, BuilderInvocationSlot, BuilderSpellOption } from './builderTypes'
+import BuilderBackgroundFeatPicker from './BuilderBackgroundFeatPicker.vue'
 
 const props = defineProps<{
   catalog: BuilderChoicesCatalog
@@ -231,6 +232,11 @@ function humanizeSlug(slug: string): string {
         </button>
       </div>
     </section>
+
+    <BuilderBackgroundFeatPicker
+      v-if="catalog.origin_feats.length" :catalog="catalog" :draft="draft"
+      @select="(ref) => emit('set-field', 'background_feat_ref', ref)"
+    />
 
     <!-- Feat Sub-Choices -->
     <section

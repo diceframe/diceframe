@@ -93,6 +93,7 @@ export interface BuilderChoicesCatalog {
   quick_presets: BuilderQuickPreset[]
   recommended_base_abilities: Record<string, number>
   background_ability_refs: string[]
+  background_bonus_ability_refs: string[]
   class_skills: BuilderChoiceOption[]
   class_skill_count: number
   species_sizes: string[]
@@ -101,6 +102,8 @@ export interface BuilderChoicesCatalog {
   species_skill_count: number
   species_feats: BuilderChoiceOption[]
   species_feat_count: number
+  origin_feats: BuilderChoiceOption[]
+  default_background_feat_ref: string
   class_tools: BuilderChoiceOption[]
   class_tool_count: number
   feat_choices: BuilderFeatChoiceEntry[]
@@ -130,6 +133,7 @@ export function emptyBuilderChoices(): BuilderChoicesCatalog {
     quick_presets: [],
     recommended_base_abilities: {},
     background_ability_refs: [],
+    background_bonus_ability_refs: [],
     class_skills: [],
     class_skill_count: 0,
     species_sizes: [],
@@ -138,6 +142,8 @@ export function emptyBuilderChoices(): BuilderChoicesCatalog {
     species_skill_count: 0,
     species_feats: [],
     species_feat_count: 0,
+    origin_feats: [],
+    default_background_feat_ref: '',
     class_tools: [],
     class_tool_count: 0,
     feat_choices: [],
@@ -184,6 +190,7 @@ export function parseBuilderChoicesResponse(raw: Record<string, unknown> | null 
     quick_presets: arr<BuilderQuickPreset>(src.quick_presets),
     recommended_base_abilities: obj<Record<string, number>>(src.recommended_base_abilities),
     background_ability_refs: arr<string>(src.background_ability_refs),
+    background_bonus_ability_refs: arr<string>(src.background_bonus_ability_refs),
     class_skills: arr<BuilderChoiceOption>(src.class_skills),
     class_skill_count: num(src.class_skill_count),
     species_sizes: arr<string>(src.species_sizes),
@@ -192,6 +199,8 @@ export function parseBuilderChoicesResponse(raw: Record<string, unknown> | null 
     species_skill_count: num(src.species_skill_count),
     species_feats: arr<BuilderChoiceOption>(src.species_feats),
     species_feat_count: num(src.species_feat_count),
+    origin_feats: arr<BuilderChoiceOption>(src.origin_feats),
+    default_background_feat_ref: typeof src.default_background_feat_ref === 'string' ? src.default_background_feat_ref : '',
     class_tools: arr<BuilderChoiceOption>(src.class_tools),
     class_tool_count: num(src.class_tool_count),
     feat_choices: arr<BuilderFeatChoiceEntry>(src.feat_choices),

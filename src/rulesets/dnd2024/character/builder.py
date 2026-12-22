@@ -206,6 +206,7 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 for item in self.bundle.list("feat")
                 if item.get("category") == "origin"
             ],
+            "default_background_feat_ref": str((background or {}).get("feat_ref") or ""),
             "class_skills": [
                 present(item, "skill")
                 for item in self.bundle.list("skill")
@@ -223,6 +224,9 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 if f"equipment_package:{item['id']}" in background_package_refs
             ],
             "background_ability_refs": list((background or {}).get("ability_refs") or []),
+            # 背景属性加值不再限定在背景列出的三项内：DMG 的“创建背景”
+            # 让玩家自选三项属性，这里给出全部六项供建卡界面分配。
+            "background_bonus_ability_refs": [f"ability:{ability}" for ability in ABILITY_IDS],
             "species_sizes": list((species or {}).get("size_options") or []),
             "species_choices": deepcopy((species or {}).get("choice_specs") or []),
             "species_skills": [
@@ -258,11 +262,12 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
         draft: dict[str, Any],
         background: dict[str, Any] | None,
     ) -> list[str]:
-        background_refs = (
-            [str(background["feat_ref"])]
-            if background is not None and background.get("feat_ref")
-            else []
+        override = draft.get("background_feat_ref")
+        background_feat_ref = (
+            override if isinstance(override, str) and override
+            else ((background or {}).get("feat_ref") if background is not None else "")
         )
+        background_refs = [str(background_feat_ref)] if background_feat_ref else []
         species_refs = [
             str(ref) for ref in (draft.get("species_feat_refs") or [])
             if isinstance(ref, str)
@@ -947,6 +952,7 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             "species_choice_answers": deepcopy(build.get("species_choice_answers") or {}),
             "species_skill_refs": deepcopy(build.get("species_skill_refs") or []),
             "species_feat_refs": deepcopy(build.get("species_feat_refs") or []),
+            "background_feat_ref": str(build.get("background_feat_ref") or ""),
             "class_feature_feat_choices": deepcopy(
                 build.get("class_feature_feat_choices") or {}
             ),
