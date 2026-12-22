@@ -10,7 +10,7 @@
 DiceFrame 是一个可以自己部署的 **AI 跑团引擎**，支持 **D&D / CoC / 自定义规则**与**多人 WebUI**。
 
 ![一轮游玩：在日间模式输入行动并收到 GM 回复](docs/assets/diceframe-play-round.gif)
-*真实 WebUI 日间模式录制；演示对局使用预设 GM 回复。*
+*新版界面日间模式游玩演示。*
 
 ## 功能
 
