@@ -2209,6 +2209,8 @@
   "encounterAiFailed": "一時遭遇の生成に失敗しました。",
   "encounterAiPreviewTag": "AI遭遇ドラフト",
   "encounterAiRegenerate": "再生成",
+  "encounterAiBuildingScene": "戦場と敵を準備しています…",
+  "encounterAiSceneFallback": "AI 戦場の準備に失敗したため、マップなしで戦闘を開始しました。ボード上で調整できます。",
   "encounterCancelReady": "準備取消",
   "encounterEditEnemies": "敵を編集",
   "encounterEditorAddAttack": "攻撃を追加",

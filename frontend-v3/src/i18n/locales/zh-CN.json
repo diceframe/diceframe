@@ -2209,6 +2209,8 @@
   "encounterAiFailed": "生成临时遭遇失败。",
   "encounterAiPreviewTag": "AI 临时遭遇草稿",
   "encounterAiRegenerate": "重新生成",
+  "encounterAiBuildingScene": "正在搭建战场与敌人…",
+  "encounterAiSceneFallback": "AI 战场搭建失败，已直接开始战斗，可在棋盘界面继续调整。",
   "encounterCancelReady": "取消准备",
   "encounterEditEnemies": "编辑敌人",
   "encounterEditorAddAttack": "添加攻击",

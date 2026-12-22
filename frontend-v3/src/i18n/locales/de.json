@@ -2209,6 +2209,8 @@
   "encounterAiFailed": "Temporäre Begegnung fehlgeschlagen.",
   "encounterAiPreviewTag": "KI-Begegnungsentwurf",
   "encounterAiRegenerate": "Neu generieren",
+  "encounterAiBuildingScene": "Schlachtfeld und Gegner werden vorbereitet…",
+  "encounterAiSceneFallback": "KI-Schlachtfeld fehlgeschlagen; der Kampf wurde ohne Karte gestartet und kann auf dem Brett angepasst werden.",
   "encounterCancelReady": "Bereitschaft aufheben",
   "encounterEditEnemies": "Gegner bearbeiten",
   "encounterEditorAddAttack": "Angriff hinzufügen",
