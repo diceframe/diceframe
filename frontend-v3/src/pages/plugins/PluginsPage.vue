@@ -415,18 +415,6 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
       <DfButton size="sm" :loading="loading" @click="loadAll"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
     </template>
 
-    <!-- Dedicated Content Packs Boundary Notice -->
-    <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-      <span class="text-[var(--text-secondary)] inline-flex items-center gap-2">
-        <Package class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />
-        <span>{{ t('pluginContentPackBoundary') }}</span>
-      </span>
-      <RouterLink to="/modules" class="font-semibold text-[var(--accent-strong)] hover:underline inline-flex items-center gap-1">
-        <span>{{ t('openModulesCenter') }}</span>
-        <ExternalLink class="h-3 w-3" />
-      </RouterLink>
-    </div>
-
     <!-- 5 Segmented Tabs + Search -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="inline-flex flex-wrap items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
