@@ -95,7 +95,7 @@ const aiSeatsOpen = ref(false)
           @click="emit('toggle-pause')"
         >
           <Sparkles class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-          <span class="text-[10.5px] truncate max-w-full">{{ game.state === 'paused' ? t('resume') : t('pause') }}</span>
+          <span class="text-[10.5px] truncate max-w-full">{{ game.state === 'paused' ? t('gmResumeGame') : t('pause') }}</span>
         </button>
         <button
           type="button"

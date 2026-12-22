@@ -179,7 +179,7 @@ const navTabs = computed(() => {
     { id: 'party' as const, label: t('party'), icon: Users },
     { id: 'scene' as const, label: t('scene'), icon: Compass },
   ]
-  return isGm.value ? [...base, { id: 'gm' as const, label: t('gmWorkbench'), icon: Sliders }] : base
+  return isGm.value ? [...base, { id: 'gm' as const, label: t('gmWorkbenchTab'), icon: Sliders }] : base
 })
 
 watch(isGm, (gm) => {
