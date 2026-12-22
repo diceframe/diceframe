@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
 import { isRequirementExpanded } from '../uiState'
+import { formatWorkbenchIssue } from '../errors'
+import AdvancementRequirementBlock from './AdvancementRequirementBlock.vue'
 import IdentityStep from './IdentityStep.vue'
 import RequirementBlock from './RequirementBlock.vue'
 import type { BuilderChoices, BuilderChoicesStatus } from '../choices'
@@ -32,6 +34,10 @@ const root = ref<HTMLElement | null>(null)
 const plan = computed(() => props.workbench.plan.value)
 const requirements = computed(() => plan.value?.requirements ?? [])
 const isCreation = computed(() => props.workbench.mode === 'creation')
+const isAdvancement = computed(() => props.workbench.mode === 'advancement')
+const globalIssues = computed(() => props.workbench.issues.value.filter(
+  (issue) => !issue.requirement_id && (issue.severity ?? 'error') !== 'info',
+))
 const showEvaluating = computed(() => props.workbench.planStatus.value === 'loading' && !plan.value)
 const showEmpty = computed(() => (
   !showEvaluating.value
@@ -67,9 +73,14 @@ watch(
       @retry="emit('retry-choices')"
     />
 
-    <p v-if="!isCreation" data-testid="advancement-readonly" class="text-xs text-[var(--text-muted)]">
-      {{ t('workbenchWorkspace.advancementReadOnly') }}
-    </p>
+    <section v-if="isAdvancement && globalIssues.length > 0" data-testid="advancement-issues" class="space-y-1 rounded-xl border border-[var(--accent-border)] p-2">
+      <h3 class="text-xs font-medium text-[var(--accent-strong)]">{{ t('workbenchAdvancement.issuesTitle') }}</h3>
+      <ul class="space-y-0.5">
+        <li v-for="(issue, index) in globalIssues" :key="index" class="text-xs text-[var(--text-secondary)]">
+          {{ formatWorkbenchIssue(t, issue) }}
+        </li>
+      </ul>
+    </section>
 
     <p v-if="showEvaluating" data-testid="workspace-evaluating" class="text-xs text-[var(--text-muted)]">
       {{ t('workbenchWorkspace.evaluating') }}
@@ -78,14 +89,26 @@ watch(
       {{ t('workbenchWorkspace.noRequirements') }}
     </p>
     <div v-else class="space-y-3">
-      <RequirementBlock
-        v-for="requirement in requirements"
-        :key="requirement.id"
-        :workbench="workbench"
-        :requirement="requirement"
-        :data-requirement-id="requirement.id"
-        @inspect-option="(option) => emit('inspect-option', option)"
-      />
+      <template v-if="isAdvancement">
+        <AdvancementRequirementBlock
+          v-for="requirement in requirements"
+          :key="requirement.id"
+          :workbench="workbench"
+          :requirement="requirement"
+          :data-requirement-id="requirement.id"
+          @inspect-option="(option) => emit('inspect-option', option)"
+        />
+      </template>
+      <template v-else>
+        <RequirementBlock
+          v-for="requirement in requirements"
+          :key="requirement.id"
+          :workbench="workbench"
+          :requirement="requirement"
+          :data-requirement-id="requirement.id"
+          @inspect-option="(option) => emit('inspect-option', option)"
+        />
+      </template>
     </div>
   </div>
 </template>
