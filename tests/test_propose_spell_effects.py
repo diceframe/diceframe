@@ -132,6 +132,14 @@ def test_the_second_half_saving_throw_wording_is_recognised() -> None:
     assert proposal is not None
     assert proposal["fields"].get("half_on_success") is True
 
+def test_multi_damage_type_tables_do_not_pick_the_first_row() -> None:
+    for spell_id in ("prismatic_spray", "prismatic_wall"):
+        proposal = _propose(spell_id)
+        assert proposal is not None
+        assert "damage" not in proposal["fields"]
+        assert "damage_type" not in proposal["fields"]
+        assert proposal["fields"].get("half_on_success") is True
+
 
 def test_the_table_half_saving_throw_wording_is_recognised() -> None:
     """`prismatic_spray` 的彩表写 "Successful Save: Half as much damage."。"""

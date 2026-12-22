@@ -55,6 +55,7 @@ def test_no_description_is_empty_and_paragraphs_are_strings() -> None:
     for spell_id, prose in _descriptions()["spells"].items():
         assert prose["desc"], spell_id
         assert all(isinstance(part, str) and part.strip() for part in prose["desc"])
+        assert all("\r" not in part for part in prose["desc"]), spell_id
 
 
 def test_the_file_states_its_own_license_and_source() -> None:

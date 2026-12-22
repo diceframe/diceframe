@@ -305,6 +305,11 @@ def _damage_from_prose(text: str) -> tuple[str, str] | None:
     damage at all, which is the correct answer for all of those.
     """
 
+    if _HALF_ON_SUCCESS_TABLE.search(text) is not None:
+        # 一张彩表列出多种伤害类型（prismatic_spray / prismatic_wall）：
+        # 第一条命中只是表格第一行，不能当成整条法术唯一的 damage_type。
+        return "", ""
+
     for match in _DAMAGE.finditer(text):
         kind = match.group("kind").lower()
         if kind not in DAMAGE_TYPES:
