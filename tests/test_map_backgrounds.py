@@ -212,3 +212,47 @@ def test_map_background_asset_is_scoped_to_the_game_selection(tmp_path):
         "web|map-asset|web_bot",
         "another-upload",
     ) is None
+
+
+def test_scene_background_asset_is_served_without_changing_map_selection(tmp_path):
+    from src.engine.modules import tactical_scene
+
+    registry = GameRegistry(tmp_path / "saves")
+    backgrounds = map_backgrounds.MapBackgroundService(
+        tmp_path / "map-backgrounds", lambda _asset_id: None,
+    )
+    uploaded = backgrounds.save_upload(png_payload(), "map.png")
+    asset_id = uploaded["map_background"]["asset_id"]
+    instance = GameInstance(
+        game_key=("web", "map-scene-bg", "web_bot"),
+        world_id="default_fantasy",
+    )
+    instance.set_map_background({"kind": "none"})
+    tactical_scene.apply_op(
+        instance,
+        {
+            "kind": "tactical_scene_create",
+            "scene": {
+                "schema_version": 1,
+                "kind": "scene",
+                "canonical_id": "scene_bg",
+                "display_name": "Scene BG",
+                "background": {
+                    "asset_id": asset_id,
+                    "digest": asset_id,
+                    "source_path": f"map-backgrounds/{asset_id}.webp",
+                    "mime": "image/webp",
+                },
+                "placeables": {},
+            },
+        },
+        expected_revision=0,
+    )
+    registry.register(instance)
+    dependencies = _persistent_map_dependencies(registry, backgrounds)
+
+    assert map_service.map_background_asset(
+        dependencies,
+        "web|map-scene-bg|web_bot",
+        asset_id,
+    ) == backgrounds.file(asset_id)

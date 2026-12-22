@@ -10,6 +10,7 @@ import { catalogApi } from '@/api/modules/catalog'
 import { generationApi } from '@/api/endpoints'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { generatedBackgroundAssetRef } from './tacticalBackground'
 import {
   buildProposalSceneDocument,
   type ProposalBackground,
@@ -88,15 +89,11 @@ async function apply(withImage: boolean) {
         purpose: 'map',
         aspect_ratio: '16:9',
       })
-      const assetId = String(generated.asset_id || '')
-      const url = String(generated.url || generated.image_url || '')
-      if (!assetId && !url) throw new Error(t('requestFailed'))
-      background = {
-        asset_id: assetId || 'generated',
-        digest: assetId,
-        source_path: assetId ? `/api/generated-images/${assetId}` : url,
-        mime: 'image/webp',
-      }
+      background = generatedBackgroundAssetRef(
+        String(generated.asset_id || ''),
+        String(generated.url || generated.image_url || ''),
+      )
+      if (!background) throw new Error(t('requestFailed'))
     }
     const doc = buildProposalSceneDocument(proposal.value, background)
     const list = await catalogApi.tacticalScenes(props.gameKey)

@@ -5,6 +5,7 @@ import { errorMessage } from '@/api/client'
 import { generationApi } from '@/api/endpoints'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import { generatedBackgroundAssetRef } from './tacticalBackground'
 
 const props = defineProps<{
   sceneTitle?: string
@@ -36,9 +37,9 @@ async function generateBattlemapBackdrop() {
       'painterly high-detail lighting, atmospheric tactical terrain, NO grid lines, NO text, NO characters or tokens.',
     ].join(' ')
     const res = await generationApi.generateImage(prompt, { purpose: 'map', aspect_ratio: '16:9' })
-    const url = res.url || res.image_url || (res.asset_id ? `/api/generated-images/${encodeURIComponent(res.asset_id)}` : '')
-    if (!url) throw new Error(t('requestFailed'))
-    emit('applied', { background: { source_path: url } })
+    const background = generatedBackgroundAssetRef(String(res.asset_id || ''), String(res.url || res.image_url || ''))
+    if (!background) throw new Error(t('requestFailed'))
+    emit('applied', { background })
     toast.success(t('tacticalAiBackdropSuccess'))
   } catch (err) {
     toast.error(errorMessage(err) || t('tacticalAiBackdropNeedConfig'))

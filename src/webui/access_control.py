@@ -733,6 +733,15 @@ class WebAccessControl:
             and parts[5] in {"luck", "reveal"}
         ):
             return "seat"
+        if (
+            request.method == "PATCH"
+            and tail == "tactical-scenes"
+            and len(parts) == 8
+            and parts[5] == "placeables"
+            and parts[6] == "tokens"
+            and bool(parts[7])
+        ):
+            return "seat"
         if request.method in {"PUT", "PATCH"} and tail == "character":
             return "seat"
         return ""

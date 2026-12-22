@@ -138,11 +138,12 @@ def _project_turn_tracker(document: Mapping[str, Any], visible_token_ids: set[st
     order = [tid for tid in raw_order if tid in visible_token_ids]
     current_raw = block.get("current")
     current_token = raw_order[current_raw] if isinstance(current_raw, int) and not isinstance(current_raw, bool) and 0 <= current_raw < len(raw_order) else ""
-    current = order.index(current_token) if current_token in order else 0
+    current_visible = current_token in order
+    current = order.index(current_token) if current_visible else 0
     acted = [str(item) for item in (block.get("acted") or []) if isinstance(item, str) and item in order]
     round_raw = block.get("round")
     return {
-        "active": bool(block.get("active", bool(order))) and bool(order),
+        "active": bool(block.get("active", bool(order))) and bool(order) and current_visible,
         "order": order,
         "current": current,
         "round": round_raw if isinstance(round_raw, int) and not isinstance(round_raw, bool) and round_raw >= 1 else 1,
