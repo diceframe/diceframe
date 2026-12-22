@@ -84,6 +84,7 @@
     background_bonus_not_allowed: "背景属性加值包含未知属性"
     background_bonus_pattern: "背景属性加值必须分配为 +2/+1 或 +1/+1/+1（共 3 点）"
     background_feat_not_origin: "背景专长必须选择一项起源专长"
+    background_feat_invalid: "背景专长必须是有效的起源专长"
     class_skills_count: "请为职业选择恰好 %{count} 项技能熟练"
     class_skills_duplicate: "职业技能熟练不能重复选择"
     class_skills_not_allowed: "所选职业技能不在该职业可选列表中"

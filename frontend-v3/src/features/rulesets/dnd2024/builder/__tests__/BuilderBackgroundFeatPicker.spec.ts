@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { parseBuilderChoicesResponse } from '../builderTypes'
 import BuilderBackgroundFeatPicker from '../BuilderBackgroundFeatPicker.vue'
+import BuilderProficienciesStep from '../BuilderProficienciesStep.vue'
 
 function catalog() {
   return parseBuilderChoicesResponse({
@@ -36,5 +37,28 @@ describe('BuilderBackgroundFeatPicker', () => {
     })
     await wrapper.find('[data-testid="background-feat-feat:savage_attacker"]').trigger('click')
     expect(wrapper.emitted('select')?.[0]).toEqual([undefined])
+  })
+})
+
+describe('BuilderProficienciesStep background feat override', () => {
+  it('clears guided answers belonging to the previous background feat', async () => {
+    const parsed = catalog()
+    const wrapper = mount(BuilderProficienciesStep, {
+      props: {
+        catalog: parsed,
+        draft: {
+          background_ref: 'background:soldier',
+          background_feat_ref: 'feat:magic_initiate_wizard',
+          feat_choice_answers: {
+            'feat:magic_initiate_wizard': { spellcasting_ability: ['int'] },
+          },
+        },
+      },
+    })
+    await wrapper.find('[data-testid="background-feat-feat:alert"]').trigger('click')
+    expect(wrapper.emitted('set-field')).toEqual(expect.arrayContaining([
+      ['background_feat_ref', 'feat:alert'],
+      ['feat_choice_answers', {}],
+    ]))
   })
 })

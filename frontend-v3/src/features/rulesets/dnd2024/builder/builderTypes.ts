@@ -262,3 +262,22 @@ export function stepForIssueField(field?: string | null, requirementId?: string 
   }
   return 4
 }
+
+export function backgroundFeatFieldPatch(
+  draft: Record<string, unknown>,
+  catalog: BuilderChoicesCatalog,
+  ref: string | undefined,
+): Record<string, unknown> {
+  const oldRef = String(draft.background_feat_ref || '') || catalog.default_background_feat_ref || ''
+  const nextRef = ref || catalog.default_background_feat_ref || ''
+  const patch: Record<string, unknown> = { background_feat_ref: ref }
+  const root = (draft.feat_choice_answers && typeof draft.feat_choice_answers === 'object'
+    ? draft.feat_choice_answers
+    : {}) as Record<string, unknown>
+  if (oldRef && oldRef !== nextRef && oldRef in root) {
+    const next = { ...root }
+    delete next[oldRef]
+    patch.feat_choice_answers = next
+  }
+  return patch
+}

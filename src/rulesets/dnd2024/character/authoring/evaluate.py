@@ -76,6 +76,8 @@ def issue_from_validation_error(raw: str, locale: str) -> Issue:
         field, msg = "background_ability_bonuses", _text("draft_error.ability_over_20", locale)
     elif "background ability bonuses contain" in low:
         field, msg = "background_ability_bonuses", _text("draft_error.background_bonus_not_allowed", locale)
+    elif low.startswith("background feat choice must use") or low.startswith("background feat choice must be a feat reference"):
+        field, msg = "background_feat_ref", _text("draft_error.background_feat_invalid", locale)
     elif low.startswith("background feat"):
         field, msg = "background_feat_ref", _text("draft_error.background_feat_not_origin", locale)
     elif low.startswith("background_ability_bonuses") or "background ability bonuses must be" in low:

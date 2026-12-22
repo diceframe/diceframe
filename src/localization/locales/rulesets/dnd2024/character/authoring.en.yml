@@ -84,6 +84,7 @@
     background_bonus_not_allowed: "Background ability bonuses include an unknown ability"
     background_bonus_pattern: "Assign background ability bonuses as +2/+1 or +1/+1/+1 (3 points total)"
     background_feat_not_origin: "Background feat must be an origin feat"
+    background_feat_invalid: "Background feat must reference an origin feat"
     class_skills_count: "Choose exactly %{count} class skill proficiencies"
     class_skills_duplicate: "Class skill choices cannot contain duplicates"
     class_skills_not_allowed: "A selected class skill is not allowed for this class"

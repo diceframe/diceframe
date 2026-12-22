@@ -316,3 +316,8 @@ async def test_actor_with_unmapped_class_species_background_fails_closed(web_api
     fields = {entry["field"] for entry in result["missing"]}
     assert {"class_ref", "species_ref", "background_ref"} <= fields
     assert "character" not in result
+
+def test_background_feat_override_is_an_allowed_selection() -> None:
+    from src.compat.dnd5e.creation import DRAFT_SELECTION_FIELDS
+
+    assert "background_feat_ref" in DRAFT_SELECTION_FIELDS

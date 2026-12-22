@@ -4,7 +4,7 @@ import { Search, Sparkles, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { useAppLocale } from '@/lib/i18n'
-import type { BuilderChoicesCatalog, BuilderInvocationOption, BuilderInvocationSlot, BuilderSpellOption } from './builderTypes'
+import { backgroundFeatFieldPatch, type BuilderChoicesCatalog, type BuilderInvocationOption, type BuilderInvocationSlot, type BuilderSpellOption } from './builderTypes'
 import BuilderBackgroundFeatPicker from './BuilderBackgroundFeatPicker.vue'
 
 const props = defineProps<{
@@ -235,7 +235,7 @@ function humanizeSlug(slug: string): string {
 
     <BuilderBackgroundFeatPicker
       v-if="catalog.origin_feats.length" :catalog="catalog" :draft="draft"
-      @select="(ref) => emit('set-field', 'background_feat_ref', ref)"
+      @select="(ref) => { for (const [key, value] of Object.entries(backgroundFeatFieldPatch(props.draft, props.catalog, ref))) emit('set-field', key, value) }"
     />
 
     <!-- Feat Sub-Choices -->

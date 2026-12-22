@@ -36,6 +36,7 @@ DRAFT_SELECTION_FIELDS: frozenset[str] = frozenset({
     "species_feat_refs",
     "class_skill_refs",
     "class_tool_refs",
+    "background_feat_ref",
     "feat_choice_answers",
     "feature_choices",
     "class_spell_choices",

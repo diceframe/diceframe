@@ -622,3 +622,26 @@ async def test_builder_http_contract_and_request_size_limit(runtime, valid_draft
             data=b" " * (ruleset_builder.MAX_BUILDER_DRAFT_BYTES + 1),
         )
         assert too_large.status == 413
+
+def test_background_feat_override_rejects_invalid_refs_and_keeps_legacy_default() -> None:
+    runtime = Dnd2024Runtime()
+    draft = _real_bundle_draft(runtime, "class:fighter", "species:human")
+
+    malformed = deepcopy(draft)
+    malformed["background_feat_ref"] = "not-a-feat"
+    assert any(
+        "background feat choice must be a feat reference" in error
+        for error in runtime.validate_character(None, malformed)
+    )
+
+    non_origin = deepcopy(draft)
+    non_origin["background_feat_ref"] = "feat:grappler"
+    assert any(
+        "background feat choice must be an origin feat" in error
+        for error in runtime.validate_character(None, non_origin)
+    )
+
+    legacy = deepcopy(draft)
+    legacy.pop("background_feat_ref", None)
+    character = runtime.finalize_character(None, legacy)
+    assert "feat:savage_attacker" in character["ruleset_character"]["features"]["feat_refs"]
