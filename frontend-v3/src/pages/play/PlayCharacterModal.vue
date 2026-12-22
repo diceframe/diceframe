@@ -178,7 +178,7 @@ watch(() => props.open, (v) => {
       </div>
 
       <!-- Character Advancement / Level-Up (P0-21) -->
-      <div v-if="player" class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+      <div v-if="player && isAuthoritative" class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
         <strong class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5">
           <ArrowUpCircle class="h-4 w-4" />{{ t('levelUpAction') }}
         </strong>
@@ -208,7 +208,7 @@ watch(() => props.open, (v) => {
   </DfModal>
 
   <AdvancementWorkbenchHost
-    v-if="player"
+    v-if="player && isAuthoritative"
     v-model:open="advModalOpen"
     :character="((player.character_sheet || {}) as JsonRecord)"
     :game-key="gameKey"

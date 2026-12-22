@@ -44,6 +44,7 @@ const pendingSubclass = ref('')
 const pendingRevision = ref(0)
 const pendingBusy = ref(false)
 const pendingError = ref('')
+const pendingChecked = ref(false)
 let pendingSeq = 0
 
 function resetPending(): void {
@@ -53,11 +54,15 @@ function resetPending(): void {
   pendingRevision.value = 0
   pendingBusy.value = false
   pendingError.value = ''
+  pendingChecked.value = false
 }
 
 async function refreshPending(): Promise<void> {
   resetPending()
-  if (!props.cardId) return
+  if (!props.cardId) {
+    pendingChecked.value = true
+    return
+  }
   const seq = pendingSeq
   try {
     const res = await rulesetGameplayApi.fetchCardPendingChoices(props.cardId)
@@ -68,11 +73,14 @@ async function refreshPending(): Promise<void> {
     pendingRow.value = row ? (row as JsonRecord) : null
   } catch {
     if (seq === pendingSeq) pendingRow.value = null
+  } finally {
+    if (seq === pendingSeq) pendingChecked.value = true
   }
 }
 
 async function completePending(): Promise<void> {
   if (!props.cardId || !pendingSubclass.value || pendingBusy.value) return
+  const seq = pendingSeq
   pendingBusy.value = true
   pendingError.value = ''
   try {
@@ -83,12 +91,13 @@ async function completePending(): Promise<void> {
       pendingRevision.value,
       opId,
     )
+    if (seq !== pendingSeq || !props.open) return
     emit('applied', (res.character || props.character) as JsonRecord)
     emit('update:open', false)
   } catch (err) {
-    pendingError.value = errorMessage(err)
+    if (seq === pendingSeq) pendingError.value = errorMessage(err)
   } finally {
-    pendingBusy.value = false
+    if (seq === pendingSeq) pendingBusy.value = false
   }
 }
 
@@ -152,7 +161,7 @@ watch(
       </section>
 
       <AdvancementWorkbenchSession
-        v-if="session"
+        v-if="session && pendingChecked && !pendingOptions"
         :key="session.key"
         :rule-id="session.ruleId"
         :content-locale="session.contentLocale"
@@ -161,6 +170,13 @@ watch(
         :api="api"
         @applied="onApplied"
       />
+      <p
+        v-else-if="session && !pendingChecked"
+        data-testid="advancement-host-loading"
+        class="text-xs text-[var(--text-muted)]"
+      >
+        {{ t('loading') }}…
+      </p>
       <p
         v-else-if="resolution && resolution.kind === 'unavailable'"
         data-testid="advancement-host-unavailable"

@@ -45,6 +45,7 @@ const hasContent = computed(() =>
       :projection="sheet"
       :active-page="activePage"
       compact
+      readonly
       @update:active-page="activePage = $event"
     />
   </aside>

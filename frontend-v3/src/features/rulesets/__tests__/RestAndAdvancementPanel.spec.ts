@@ -79,4 +79,24 @@ describe('RestAndAdvancementPanel advancement entry', () => {
     expect(body.target_level).toBe(5)
     wrapper.unmount()
   })
+
+  it('hides the advancement entry for a non-authoritative sheet', async () => {
+    const legacy = {
+      user_id: 'u2',
+      character_name: 'Legacy',
+      character_sheet: { level: 4, hp: 20, max_hp: 28, race: 'Human', class: 'Fighter' },
+    } as unknown as PlayerSeat
+    const wrapper = mount(RestAndAdvancementPanel, {
+      props: {
+        gameKey: 'g1',
+        ruleId: 'game_rule',
+        players: [legacy],
+        activeUserId: 'u2',
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="open-advancement-modal"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

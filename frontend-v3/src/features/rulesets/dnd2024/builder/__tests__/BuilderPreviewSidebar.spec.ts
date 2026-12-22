@@ -40,6 +40,7 @@ describe('BuilderPreviewSidebar', () => {
     expect(manual.exists()).toBe(true)
     expect(manual.attributes('data-compact')).toBe('true')
     expect(wrapper.find('[data-page="overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="sheet-entry-name"]').element.tagName).toBe('DIV')
 
     await wrapper.find('[data-testid="sheet-bookmark-spells"]').trigger('click')
     await nextTick()

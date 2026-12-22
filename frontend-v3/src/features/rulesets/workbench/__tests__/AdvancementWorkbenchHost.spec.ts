@@ -196,6 +196,7 @@ describe('AdvancementWorkbenchHost', () => {
     await flushPromises()
     const repair = query('advancement-pending-repair')
     expect(repair).not.toBeNull()
+    expect(query('advancement-workbench-session')).toBeNull()
     const select = repair!.querySelector('select') as HTMLSelectElement
     select.value = 'subclass:champion'
     select.dispatchEvent(new Event('change'))

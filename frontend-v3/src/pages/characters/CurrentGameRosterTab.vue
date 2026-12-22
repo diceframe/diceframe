@@ -162,8 +162,12 @@ async function submitGmProposal() {
   }
 }
 
+function canLevelUp(p: PlayerSeat): boolean {
+  return Boolean((p.character_sheet as Record<string, unknown> | undefined)?.ruleset_character)
+}
+
 function openLevelUp(p: PlayerSeat) {
-  if (!props.gameKey) return
+  if (!props.gameKey || !canLevelUp(p)) return
   levelUpTarget.value = p
 }
 
@@ -314,7 +318,7 @@ async function saveNpcVoice() {
           <DfButton size="xs" @click="openEditPlayer(p)">
             <Edit3 class="h-3 w-3" /><span>{{ t('edit') }}</span>
           </DfButton>
-          <DfButton size="xs" variant="accent-soft" @click="openLevelUp(p)">
+          <DfButton v-if="canLevelUp(p)" size="xs" variant="accent-soft" @click="openLevelUp(p)">
             <ArrowUpCircle class="h-3 w-3" /><span>{{ t('levelUpAction') }}</span>
           </DfButton>
           <DfButton size="xs" variant="outline" :loading="busyKey === `lib:${p.user_id}`" @click="savePlayerToLibrary(p)">

@@ -58,6 +58,7 @@ const canonical = computed<JsonRecord>(() => {
   const rc = sheet.value.ruleset_character
   return rc && typeof rc === 'object' ? (rc as JsonRecord) : {}
 })
+const canAdvance = computed(() => Boolean(sheet.value.ruleset_character))
 const resources = computed<JsonRecord>(() => {
   const r = canonical.value.resources
   return r && typeof r === 'object' ? (r as JsonRecord) : {}
@@ -458,7 +459,7 @@ watch(targetUid, () => { void loadData() })
       </div>
 
       <!-- Interactive Requirements-Driven Character Advancement -->
-      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
+      <div v-if="canAdvance" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
             <ArrowUpCircle class="h-4 w-4 text-[var(--accent-strong)]" />
