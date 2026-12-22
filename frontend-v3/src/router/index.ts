@@ -21,6 +21,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/rules', name: 'rules', props: { mode: 'rules' }, component: () => import('@/pages/workspace/ContentPages.vue') },
   { path: '/adventures', name: 'adventures', props: { mode: 'adventures' }, component: () => import('@/pages/workspace/ContentPages.vue') },
   { path: '/modules', name: 'modules', component: () => import('@/features/modules/ModulesStorePage.vue') },
+  { path: '/modules/import', name: 'module-import-guide', component: () => import('@/features/modules/ImporterGuidePage.vue') },
   { path: '/modules/:moduleId', name: 'module-detail', component: () => import('@/pages/workspace/ModuleDetailPage.vue') },
   { path: '/creator', name: 'creator', component: () => import('@/pages/workspace/CreatorPage.vue') },
   { path: '/creator/studio/:projectId', name: 'creator-studio', component: () => import('@/pages/workspace/CreatorStudioPage.vue') },

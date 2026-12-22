@@ -18,6 +18,18 @@ description: 用 `df-import` CLI 把一份外部冒险模组 PDF 导入为 dicef
 - **不发明内容**：不编数值、不构造原文没有的分支或结局、不补写未给出的隐藏真相。缺失/不会建模的内容走 `degradations`，规则不清的走 `decisions`，真阻断的才走 `open_questions(blocking=true)`。
 - **对玩家零剧透**：见 §6。给玩家的每条消息都只能来自 `report.json`。
 
+## 0.5 产品托管模式（DiceFrame WebUI 导入向导，推荐给普通用户）
+
+当用户是从 DiceFrame「内容包 → 从模组 PDF 导入」打开的这份指引，或明确说由 DiceFrame 页面来校验/打包时：
+
+- 你**只需要读 PDF 并交付一份 `plan.json`**（UTF-8 JSON，单文件）。不要尝试安装 Python、找仓库或运行 `df-import` CLI。
+- 仍然遵守本文全部硬规则、字段契约、默认政策与非剧透要求；PDF 文本请用你自己的文件/视觉/OCR 工具在用户本机读取。
+- 数值以原文为准；没有把握建模的能力写成 `description` 并登记 `degradations`（按字段契约，不编造）。
+- 如果用户把 DiceFrame 返回的 `issues`（JSON 数组，每条含 `code`/`path`/`expected`/`actual`/`fix`）贴回来，按 `fix` 修改 `plan.json` 并重新交付完整文件；不要只回补丁片段，除非用户明确要求。
+- 不要问用户剧情取舍（按默认政策写进 `decisions`）；允许确认的只有是否安装、安装位置、语言、是否现在开局这类非剧透选择。
+
+命令行模式（维护者 / 自带终端的高级用户）沿用 §1 起的工作流。
+
 ## 1. 引擎硬规则（写 Plan 前必须记住）
 
 1. **runtime 固定**：`module.runtime` 永远是 `core:dnd2024`（build 自动写死；不要写别的）。带遭遇、`rules.*` gate 或 `item_reward` 的包必须有它。

@@ -37,6 +37,8 @@ files = [
     "tools/df_import/report.py",
     "tools/df_import/revision.py",
     "tools/df_import/smoke.py",
+    "src/webui/routes/importer.py",
+    "src/webui/services/adventure_importer.py",
     "src/commands/round_checks.py",
     "src/commands/round_media.py",
     "src/engine/action_gate.py",

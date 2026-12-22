@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import time
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aiohttp import FormData, web
+from aiohttp.test_utils import TestClient, TestServer
+
+from df_import_fixture import sample_plan
+from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
+from src.webui.routes.importer import register_importer
+from src.webui.services import adventure_importer
+from src.webui.services.adventure_importer import (
+    AdventureImporterManager,
+    decode_plan,
+    skill_archive,
+)
+from tools.df_import.plan import plan_digest
+
+
+def _app(api, *, password: bool = False, owner: bool = True) -> web.Application:
+    @web.middleware
+    async def auth(request, handler):
+        request[ACCESS_PASSWORD_CONFIGURED_KEY] = password
+        request["owner_authenticated"] = owner
+        return await handler(request)
+
+    app = web.Application(middlewares=[auth])
+    app["api"] = api
+    register_importer(app, data_dir=api.data_dir)
+    return app
+
+
+async def _wait_job(client: TestClient, job_id: str, timeout: float = 20) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        response = await client.get(f"/api/importer/jobs/{job_id}")
+        assert response.status == 200
+        job = (await response.json())["job"]
+        if job["status"] in {"needs_fix", "succeeded", "failed"}:
+            return job
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"job {job_id} did not finish in time")
+
+
+def _fake_doctor(plan, build_dir, *, work_root=None, run_dir=None, run_smoke_checks=True):
+    return {
+        "ok": True,
+        "issues": [],
+        "checks": {"plan": True},
+        "plan_digest": plan_digest(plan),
+        "package_digest": "sha256:" + "0" * 64,
+        "smoke": {
+            "ok": True,
+            "combat": [{
+                "preset_id": "cellar_rats",
+                "started": True,
+                "outcome": "ended",
+                "rounds": 2,
+                "errors": [],
+            }],
+        },
+    }
+
+
+def test_skill_archive_contains_the_author_contract() -> None:
+    filename, payload = skill_archive()
+    assert filename == "df-import-skill.zip"
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        names = set(archive.namelist())
+    assert "df-import-skill/SKILL.md" in names
+    assert "df-import-skill/references/plan-fields.md" in names
+    assert "df-import-skill/references/issue-codes.md" in names
+    assert "df-import-skill/references/example-plan.json" in names
+
+
+def test_decode_plan_rejects_bad_payloads() -> None:
+    with pytest.raises(ValueError, match="empty"):
+        decode_plan(b"")
+    with pytest.raises(ValueError, match="UTF-8 JSON"):
+        decode_plan(b"{bad")
+    with pytest.raises(ValueError, match="JSON object"):
+        decode_plan(b"[]")
+    with pytest.raises(ValueError, match="too large"):
+        decode_plan(b" " * (adventure_importer.MAX_PLAN_BYTES + 1))
+
+
+def test_manager_reports_plan_blockers_without_building(tmp_path) -> None:
+    plan = sample_plan()
+    plan["open_questions"][0]["blocking"] = True
+    manager = AdventureImporterManager(tmp_path / "data")
+    job = manager.submit(json.dumps(plan).encode("utf-8"))
+    for _ in range(100):
+        current = manager.get(job["job_id"])
+        assert current is not None
+        if current["status"] in {"needs_fix", "failed"}:
+            break
+        time.sleep(0.05)
+    assert current["status"] == "needs_fix"
+    assert current["stage"] == "validating"
+    assert current["blockers"] >= 1
+    assert "open_question_blocking" in current["codes"]
+    assert current["issues"]
+    assert manager.package_path(job["job_id"]) is None
+
+
+@pytest.mark.asyncio
+async def test_http_importer_skill_upload_poll_and_package(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(adventure_importer, "doctor", _fake_doctor)
+    api = SimpleNamespace(data_dir=tmp_path / "data")
+    async with TestClient(TestServer(_app(api))) as client:
+        skill = await client.get("/api/importer/skill.zip")
+        assert skill.status == 200
+        assert "df-import-skill.zip" in skill.headers["Content-Disposition"]
+        with zipfile.ZipFile(io.BytesIO(await skill.read())) as archive:
+            assert "df-import-skill/SKILL.md" in archive.namelist()
+
+        form = FormData()
+        form.add_field("plan", json.dumps(sample_plan()).encode("utf-8"), filename="plan.json")
+        response = await client.post(
+            "/api/importer/jobs", data=form, headers={"X-TRPG-Confirm": "true"},
+        )
+        assert response.status == 202
+        created = await response.json()
+        assert created["ok"] is True
+        job = await _wait_job(client, created["job"]["job_id"])
+        assert job["status"] == "succeeded"
+        assert job["package"]["filename"] == "demo-isle-ch1-0.1.0.dfplugin"
+        assert job["report"]["module"]["title"] == "Demo Isle Chapter One"
+        assert job["report"]["doctor"]["smoke"]["combat_settled"] == 1
+        assert job["report"]["artifacts"][0].get("path") is None
+
+        package = await client.get(f"/api/importer/jobs/{created['job']['job_id']}/package")
+        assert package.status == 200
+        body = await package.read()
+        assert len(body) == job["package"]["bytes"]
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            assert any(name.endswith("/plugin.json") for name in archive.namelist())
+
+
+@pytest.mark.asyncio
+async def test_http_importer_needs_fix_and_owner_guards(tmp_path) -> None:
+    api = SimpleNamespace(data_dir=tmp_path / "data")
+    async with TestClient(TestServer(_app(api))) as client:
+        plan = sample_plan()
+        plan["open_questions"][0]["blocking"] = True
+        form = FormData()
+        form.add_field("plan", json.dumps(plan).encode("utf-8"), filename="plan.json")
+        response = await client.post(
+            "/api/importer/jobs", data=form, headers={"X-TRPG-Confirm": "true"},
+        )
+        assert response.status == 202
+        job = await _wait_job(client, (await response.json())["job"]["job_id"])
+        assert job["status"] == "needs_fix"
+        assert "open_question_blocking" in job["codes"]
+        assert job["report"] is None
+        assert (await client.get(f"/api/importer/jobs/{job['job_id']}/package")).status == 404
+
+        missing = await client.get("/api/importer/jobs/" + "0" * 32)
+        assert missing.status == 404
+        form = FormData()
+        form.add_field("plan", b"{bad", filename="plan.json")
+        response = await client.post(
+            "/api/importer/jobs", data=form, headers={"X-TRPG-Confirm": "true"},
+        )
+        assert response.status == 400
+        form = FormData()
+        form.add_field("plan", b"{}", filename="plan.txt")
+        response = await client.post(
+            "/api/importer/jobs", data=form, headers={"X-TRPG-Confirm": "true"},
+        )
+        assert response.status == 400
+        response = await client.post("/api/importer/jobs", json={})
+        assert response.status == 403
+        response = await client.post("/api/importer/jobs", json={}, headers={"X-TRPG-Confirm": "true"})
+        assert response.status == 400
+
+    async with TestClient(TestServer(_app(api, password=True, owner=False))) as client:
+        assert (await client.get("/api/importer/skill.zip")).status == 403
+        assert (await client.post("/api/importer/jobs", json={})).status == 403
+        assert (await client.get("/api/importer/jobs/" + "0" * 32)).status == 403
+        assert (await client.get("/api/importer/jobs/" + "0" * 32 + "/package")).status == 403

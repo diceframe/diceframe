@@ -1,0 +1,300 @@
+"""Owner-facing background jobs for the in-product adventure importer.
+
+The browser wizard collects an author-agent ``plan.json`` and hands it to this
+service.  Each job runs the same deterministic pipeline as the ``df-import``
+CLI in a worker thread (no model calls, no network): plan validation, build,
+doctor (including assembly and headless combat smoke), package and a
+zero-spoiler report.  Only the job directory under the user's data folder is
+written.
+
+Job state lives in memory for the lifetime of the server; artifacts stay on
+disk so a succeeded job can still be downloaded after the process restarts
+(its in-memory status is simply gone).  Raw plans, doctor reports and import
+records stay under ``<job>/private`` or ``doctor_report.json``; the job API
+returns only the zero-spoiler report, package metadata and fixable issues.
+"""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import logging
+import threading
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from scripts.package_plugin import make_zip
+from scripts.validate_content_module import validate_package_archive
+from tools.df_import.build import build
+from tools.df_import.doctor import doctor
+from tools.df_import.plan import blocker_issues, check_plan, require_valid_plan
+from tools.df_import.report import (
+    artifact_entry,
+    build_import_record,
+    build_report,
+    scan_report_payload,
+    write_json,
+)
+
+logger = logging.getLogger("trpg")
+
+MAX_PLAN_BYTES = 8 * 1024 * 1024
+SKILL_ARCHIVE_NAME = "df-import-skill.zip"
+SKILL_ARCHIVE_ROOT = "df-import-skill"
+SKILL_DIR = Path(__file__).resolve().parents[3] / "tools" / "df_import" / "skill"
+
+
+def skill_archive() -> tuple[str, bytes]:
+    """Return ``(filename, zip_bytes)`` for the author skill shipped with the app."""
+
+    if not (SKILL_DIR / "SKILL.md").is_file():
+        raise FileNotFoundError(f"author skill is not installed: {SKILL_DIR}")
+    files = sorted(path for path in SKILL_DIR.rglob("*") if path.is_file())
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in files:
+            relative = path.relative_to(SKILL_DIR).as_posix()
+            archive.writestr(f"{SKILL_ARCHIVE_ROOT}/{relative}", path.read_bytes())
+    return SKILL_ARCHIVE_NAME, output.getvalue()
+
+
+def decode_plan(payload: bytes) -> dict[str, Any]:
+    """Decode an uploaded ``plan.json``; raise ``ValueError`` for bad input."""
+
+    if not payload:
+        raise ValueError("plan file is empty")
+    if len(payload) > MAX_PLAN_BYTES:
+        raise ValueError("plan file is too large")
+    try:
+        raw = json.loads(payload.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("plan file must be UTF-8 JSON") from exc
+    if not isinstance(raw, dict):
+        raise ValueError("plan root must be a JSON object")
+    return raw
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _issue_counts(issues: list[Any]) -> tuple[int, int, list[str]]:
+    clean = [item for item in issues if isinstance(item, dict)]
+    blockers = [item for item in clean if item.get("severity") == "blocker"]
+    warnings = [item for item in clean if item.get("severity") == "warning"]
+    codes = sorted({str(item.get("code") or "") for item in clean if item.get("code")})
+    return len(blockers), len(warnings), codes
+
+
+class AdventureImporterManager:
+    """In-memory job registry with serialised worker threads."""
+
+    def __init__(self, data_dir: str | Path) -> None:
+        self.root = Path(data_dir) / "adventure_imports"
+        self._lock = threading.RLock()
+        self._run_lock = threading.Lock()
+        self._jobs: dict[str, dict[str, Any]] = {}
+
+    # ---- public API -----------------------------------------------------
+
+    def submit(self, payload: bytes) -> dict[str, Any]:
+        raw = decode_plan(payload)
+        job_id = uuid.uuid4().hex
+        now = _now()
+        with self._lock:
+            self._jobs[job_id] = {
+                "job_id": job_id,
+                "status": "queued",
+                "stage": "queued",
+                "created_at": now,
+                "updated_at": now,
+                "issues": [],
+                "report": None,
+                "package": None,
+                "error_code": "",
+                "message": "",
+            }
+        thread = threading.Thread(
+            target=self._run,
+            args=(job_id, raw),
+            name=f"adventure-import-{job_id[:8]}",
+            daemon=True,
+        )
+        thread.start()
+        return self.get(job_id) or {}
+
+    def get(self, job_id: str) -> dict[str, Any] | None:
+        if not isinstance(job_id, str) or len(job_id) != 32:
+            return None
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return None
+            return self._public_job(job)
+
+    def package_path(self, job_id: str) -> Path | None:
+        if not isinstance(job_id, str) or len(job_id) != 32:
+            return None
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.get("status") != "succeeded":
+                return None
+            package = job.get("package")
+            if not isinstance(package, dict):
+                return None
+            filename = str(package.get("filename") or "")
+            if not filename or "/" in filename or "\\" in filename or ".." in filename:
+                return None
+            path = self.root / job_id / "dist" / filename
+            return path if path.is_file() else None
+
+    # ---- worker ---------------------------------------------------------
+
+    def _run(self, job_id: str, raw: dict[str, Any]) -> None:
+        with self._run_lock:
+            self._update(job_id, status="running", stage="validating")
+            job_dir = self.root / job_id
+            try:
+                job_dir.mkdir(parents=True, exist_ok=True)
+                write_json(job_dir / "private" / "plan.json", raw)
+                issues = check_plan(raw)
+                if blocker_issues(issues):
+                    self._mark_issues(job_id, "validating", issues)
+                    return
+                plan = require_valid_plan(raw)
+                plugin_id = str(plan["module"]["plugin_id"])
+                version = str(plan["module"]["version"])
+                build_dir = job_dir / "build" / plugin_id
+                self._update(job_id, stage="building")
+                build(plan, build_dir)
+                self._update(job_id, stage="doctor")
+                doctor_report = doctor(
+                    plan,
+                    build_dir,
+                    work_root=job_dir,
+                    run_dir=job_dir,
+                    run_smoke_checks=True,
+                )
+                write_json(job_dir / "doctor_report.json", doctor_report)
+                if not doctor_report.get("ok"):
+                    self._mark_issues(job_id, "doctor", list(doctor_report.get("issues") or []))
+                    return
+                self._update(job_id, stage="packaging")
+                zip_path = job_dir / "dist" / f"{plugin_id}-{version}.dfplugin"
+                make_zip(build_dir, zip_path, overwrite=True)
+                archive_report = validate_package_archive(zip_path)
+                if not archive_report.get("ok"):
+                    self._fail(
+                        job_id,
+                        "package_invalid",
+                        "; ".join(str(item) for item in archive_report.get("errors") or [])[:300],
+                    )
+                    return
+                package_entry = artifact_entry("plugin_package", zip_path) or {}
+                doctor_entry = artifact_entry("doctor_report", job_dir / "doctor_report.json") or {}
+                report = build_report(
+                    plan,
+                    doctor_report=doctor_report,
+                    artifacts=[package_entry, doctor_entry],
+                )
+                found = scan_report_payload(report, plan)
+                if found:
+                    self._fail(job_id, "report_contains_spoiler", f"{len(found)} token(s)")
+                    return
+                write_json(job_dir / "report.json", report)
+                record = build_import_record(
+                    plan,
+                    doctor_report=doctor_report,
+                    artifacts=[package_entry, doctor_entry],
+                )
+                write_json(job_dir / "private" / "import_record.json", record)
+                package = {
+                    "filename": zip_path.name,
+                    "bytes": int(package_entry.get("bytes") or zip_path.stat().st_size),
+                    "sha256": str(package_entry.get("sha256") or ""),
+                    "plugin_id": plugin_id,
+                    "version": version,
+                }
+                self._update(
+                    job_id,
+                    status="succeeded",
+                    stage="done",
+                    issues=[],
+                    report=_public_report(report),
+                    package=package,
+                )
+            except Exception as exc:  # noqa: BLE001 - a failed job must stay queryable
+                logger.exception("adventure import job %s failed", job_id)
+                self._fail(job_id, "import_failed", str(exc)[:300])
+
+    def _update(self, job_id: str, **fields: Any) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return
+            job.update(fields)
+            job["updated_at"] = _now()
+
+    def _mark_issues(self, job_id: str, stage: str, issues: list[Any]) -> None:
+        clean = [copy.deepcopy(item) for item in issues if isinstance(item, dict)]
+        self._update(job_id, status="needs_fix", stage=stage, issues=clean)
+
+    def _fail(self, job_id: str, error_code: str, message: str) -> None:
+        self._update(job_id, status="failed", stage="failed", error_code=error_code, message=message)
+
+    def _public_job(self, job: dict[str, Any]) -> dict[str, Any]:
+        status = str(job.get("status") or "")
+        report = job.get("report")
+        issues = job.get("issues") or []
+        if isinstance(report, dict):
+            raw_doctor = report.get("doctor")
+            doctor_summary: dict[str, Any] = raw_doctor if isinstance(raw_doctor, dict) else {}
+            blockers = int(doctor_summary.get("blockers") or 0)
+            warnings = int(doctor_summary.get("warnings") or 0)
+            codes = [str(item) for item in doctor_summary.get("warning_codes") or []]
+        else:
+            blockers, warnings, codes = _issue_counts(issues)
+        return {
+            "job_id": str(job.get("job_id") or ""),
+            "status": status,
+            "stage": str(job.get("stage") or ""),
+            "created_at": str(job.get("created_at") or ""),
+            "updated_at": str(job.get("updated_at") or ""),
+            "blockers": blockers,
+            "warnings": warnings,
+            "codes": codes,
+            "issues": copy.deepcopy(issues) if status == "needs_fix" else [],
+            "report": copy.deepcopy(report) if isinstance(report, dict) else None,
+            "package": copy.deepcopy(job.get("package")) if isinstance(job.get("package"), dict) else None,
+            "error_code": str(job.get("error_code") or ""),
+            "message": str(job.get("message") or ""),
+        }
+
+
+def _public_report(report: dict[str, Any]) -> dict[str, Any]:
+    """Strip local filesystem paths from artifact entries before returning to the browser."""
+
+    public = copy.deepcopy(report)
+    artifacts = public.get("artifacts")
+    if isinstance(artifacts, list):
+        public["artifacts"] = [
+            {key: value for key, value in item.items() if key != "path"}
+            for item in artifacts
+            if isinstance(item, dict)
+        ]
+    return public
+
+
+__all__ = [
+    "MAX_PLAN_BYTES",
+    "SKILL_ARCHIVE_NAME",
+    "SKILL_ARCHIVE_ROOT",
+    "SKILL_DIR",
+    "AdventureImporterManager",
+    "decode_plan",
+    "skill_archive",
+]

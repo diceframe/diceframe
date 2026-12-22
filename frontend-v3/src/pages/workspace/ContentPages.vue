@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ArrowRight, BookOpen, Compass, Copy, Download, Edit3, Globe, Hammer, Package, Play, Plus, RefreshCw, ScrollText, Search, Shield, Trash2, Upload, Users } from 'lucide-vue-next'
+import { ArrowRight, BookOpen, Compass, Copy, Download, Edit3, Globe, Hammer, Package, Play, Plus, RefreshCw, ScrollText, Search, Shield, Sparkles, Trash2, Upload, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
@@ -273,9 +273,13 @@ onMounted(load)
         <DfButton size="sm" variant="primary" @click="openWorldModal()"><Plus class="h-4 w-4" /><span>{{ t('worldsTitle') }}</span></DfButton>
       </template>
       <template v-else-if="props.mode === 'adventures'">
+        <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
         <DfButton size="sm" variant="outline" @click="advScriptImportOpen = true"><BookOpen class="h-4 w-4" /><span>{{ t('advScriptImportTitle') }}</span></DfButton>
         <DfButton size="sm" variant="outline" @click="advImportInput?.click()"><Upload class="h-4 w-4" /><span>{{ t('importAdventure') }}</span></DfButton>
         <DfButton size="sm" variant="primary" @click="openAdvModal()"><Plus class="h-4 w-4" /><span>{{ t('createAdventure') }}</span></DfButton>
+      </template>
+      <template v-else-if="props.mode === 'library'">
+        <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
       </template>
       <template v-else-if="props.mode === 'rules'">
         <DfButton size="sm" variant="primary" @click="openRuleModal()"><Plus class="h-4 w-4" /><span>{{ t('createCustomRule') }}</span></DfButton>

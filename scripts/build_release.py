@@ -64,6 +64,7 @@ ROOT_DIRS = [
     "src",
     "static-shared",
     "templates",
+    "tools",
 ]
 
 FRONTEND_FILES = [
@@ -296,7 +297,7 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
         shutil.rmtree(app_dir)
     app_dir.mkdir(parents=True)
     copy_file(ROOT / "web_server.py", app_dir / "web_server.py")
-    for rel in ("legal", "plugins", "prompts", "src", "static-shared", "templates"):
+    for rel in ("legal", "plugins", "prompts", "scripts", "src", "static-shared", "templates", "tools"):
         copy_tree(ROOT / rel, app_dir / rel)
     frontend_dir = app_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)

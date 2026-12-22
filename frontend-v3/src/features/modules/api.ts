@@ -1,4 +1,4 @@
-import { api } from '@/api/client'
+import { api, apiBlob } from '@/api/client'
 
 export type ModuleCapability = 'adventure' | 'rules' | 'ui' | 'materials'
 
@@ -151,4 +151,55 @@ export const modulesFeatureApi = {
     }),
   externalModulePreview: (form: FormData) =>
     api<Record<string, unknown>>('/modules/external/preview', { method: 'POST', body: form }),
+}
+
+export interface ImporterIssue {
+  code?: string
+  severity?: string
+  path?: string
+  message?: string
+  expected?: string
+  actual?: string
+  fix?: string
+  [key: string]: unknown
+}
+
+export interface ImporterReport {
+  module?: { title?: string; language?: string; version?: string }
+  counts?: Record<string, number>
+  doctor?: {
+    ok?: boolean
+    blockers?: number
+    warnings?: number
+    warning_codes?: string[]
+    smoke?: { ok?: boolean; combat_encounters?: number; combat_settled?: number }
+  }
+  known_limitations?: string[]
+  [key: string]: unknown
+}
+
+export interface ImporterJob {
+  job_id: string
+  status: 'queued' | 'running' | 'needs_fix' | 'succeeded' | 'failed' | string
+  stage: string
+  created_at: string
+  updated_at: string
+  blockers: number
+  warnings: number
+  codes: string[]
+  issues: ImporterIssue[]
+  report: ImporterReport | null
+  package: { filename: string; bytes: number; sha256: string; plugin_id: string; version: string } | null
+  error_code: string
+  message: string
+}
+
+export const importerApi = {
+  downloadSkill: () => apiBlob('/importer/skill.zip'),
+  submitPlan: (form: FormData) =>
+    api<{ ok?: boolean; job: ImporterJob }>('/importer/jobs', { method: 'POST', body: form }),
+  job: (jobId: string) =>
+    api<{ ok?: boolean; job: ImporterJob }>(`/importer/jobs/${encodeURIComponent(jobId)}`),
+  packageBlob: (jobId: string) =>
+    apiBlob(`/importer/jobs/${encodeURIComponent(jobId)}/package`),
 }

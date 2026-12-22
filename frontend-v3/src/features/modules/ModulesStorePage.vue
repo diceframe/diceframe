@@ -267,8 +267,7 @@ async function commitLocalPackage() {
     importBusy.value = false
   }
 }
-
-onMounted(loadAll)
+onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 </script>
 
 <template>
@@ -286,6 +285,7 @@ onMounted(loadAll)
         <BookOpen class="h-4 w-4" />
         <span>{{ t('modCompendiumImport') }}</span>
       </DfButton>
+      <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
       <DfButton size="sm" variant="outline" @click="importOpen = true">
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
@@ -471,7 +471,6 @@ onMounted(loadAll)
     />
 
     <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && busyId === detailItem.id)" @close="detailItem = null" @install="installOrUpdate" />
-
     <!-- Local 2-Step .dfplugin Import Modal -->
     <DfModal :open="importOpen" :title="t('import')" width="max-w-md" @close="importOpen = false">
       <div class="space-y-3 text-xs">

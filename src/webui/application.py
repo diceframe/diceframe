@@ -47,6 +47,7 @@ from src.webui.routes.embedding_models import register_embedding_models
 from src.webui.routes.generation import register_generation
 from src.webui.routes.honors import HONORS_SERVICE_KEY, register_honors
 from src.webui.routes.hub import register_hub
+from src.webui.routes.importer import register_importer
 from src.webui.routes.launcher import LAUNCHER_DATA_DIR_KEY, register_launcher
 from src.webui.routes.legal import register_legal
 from src.webui.routes.lorebooks import register_lorebooks
@@ -214,6 +215,7 @@ def register_routes(
     register_ruleset_workbench(application)
     register_adventures(application)
     register_modules(application)
+    register_importer(application, data_dir=dependencies.data_dir)
     register_character_cards(application)
     register_content(application)
     register_creator(application)
