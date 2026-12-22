@@ -253,7 +253,11 @@ def journey_issues_for_module(
     typo look like a working reference.
     """
 
-    from src.rulesets.dnd2024.content.catalog import DndContentCatalog, load_catalog_dir
+    from src.rulesets.dnd2024.content.catalog import (
+        DndContentCatalog,
+        core_catalog_sources,
+        load_catalog_dir,
+    )
     from src.rulesets.dnd2024.content.journey_authoring import journey_issues
 
     declared = manifest.get("ruleset_catalogs")
@@ -272,7 +276,9 @@ def journey_issues_for_module(
         maps.extend(sorted(plugin_dir.glob(str(pattern))))
     if not maps:
         return []
-    catalog = DndContentCatalog(sources) if sources else None
+    catalog = (
+        DndContentCatalog([*sources, *core_catalog_sources()]) if sources else None
+    )
     issues: list[dict[str, Any]] = []
     for path in maps:
         try:

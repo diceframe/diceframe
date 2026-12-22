@@ -156,6 +156,7 @@ files = [
     "src/rulesets/dnd2024/exploration/scene_revision.py",
     "src/rulesets/dnd2024/exploration/event_tables.py",
     "src/rulesets/dnd2024/exploration/journey_preview.py",
+    "src/rulesets/dnd2024/content/core_sources.py",
     "src/rulesets/dnd2024/content/journey_authoring.py",
     "src/rulesets/dnd2024/exploration/travel_options.py",
     "src/rulesets/dnd2024/exploration/travel.py",

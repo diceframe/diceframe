@@ -80,6 +80,7 @@ def resolve_preset_enemies(
         content_catalog,
         refs,
         default_source=str(preset.get("source_ref") or content_source or ""),
+        encounter_id=str(preset.get("id") or ""),
     )
 
 

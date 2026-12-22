@@ -43,7 +43,11 @@ def _load_manifest(module_dir: Path) -> dict[str, Any]:
 
 
 def _catalog(module_dir: Path, manifest: dict[str, Any]) -> Any:
-    from src.rulesets.dnd2024.content.catalog import DndContentCatalog, load_catalog_dir
+    from src.rulesets.dnd2024.content.catalog import (
+        DndContentCatalog,
+        core_catalog_sources,
+        load_catalog_dir,
+    )
 
     declared = manifest.get("ruleset_catalogs")
     sources = []
@@ -52,7 +56,9 @@ def _catalog(module_dir: Path, manifest: dict[str, Any]) -> Any:
         if module_dir.resolve() not in directory.parents:
             continue
         sources.append(load_catalog_dir(directory, source_label=f"module:{manifest.get('id')}"))
-    return DndContentCatalog(sources) if sources else None
+    return (
+        DndContentCatalog([*sources, *core_catalog_sources()]) if sources else None
+    )
 
 
 def _map_definition(module_dir: Path, manifest: dict[str, Any], map_id: str) -> dict[str, Any]:

@@ -61,6 +61,8 @@ def ordered_sources(
 
 def adventure_local_records(
     entities: Mapping[str, Mapping[str, Any]] | None,
+    *,
+    source_label: str = "",
 ) -> dict[str, dict[str, Any]]:
     """Catalog-shaped records inside one loaded adventure bundle (§5.1 chain head).
 
@@ -83,7 +85,9 @@ def adventure_local_records(
             continue
         for record_id, record in bucket.items():
             try:
-                validated = validate_catalog_record(kind, record)
+                validated = validate_catalog_record(
+                    kind, record, owner_source=source_label,
+                )
             except Exception:  # noqa: BLE001 - 非 catalog 形状的冒险实体跳过
                 continue
             records.setdefault(kind, {})[str(record_id)] = validated

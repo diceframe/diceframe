@@ -34,8 +34,11 @@ class ModuleCatalogError(ValueError):
 
 # loader: (directory: Path, *, source_label: str) -> loaded source object
 ModuleCatalogLoader = Callable[..., Any]
+# validator: (loaded source) -> None；失败抛异常（由调用方转成 blocker）
+ModuleCatalogValidator = Callable[[Any], None]
 
 _LOADERS: dict[str, ModuleCatalogLoader] = {}
+_VALIDATORS: dict[str, ModuleCatalogValidator] = {}
 
 
 def register_module_catalog_loader(
@@ -53,6 +56,36 @@ def module_catalog_loader_for(runtime_id: str) -> ModuleCatalogLoader | None:
     """The registered loader for a runtime id, or ``None`` = unsupported."""
 
     return _LOADERS.get(str(runtime_id or "").strip())
+
+
+def register_module_catalog_validator(
+    runtime_id: str, validator: ModuleCatalogValidator,
+) -> None:
+    """Register the post-load catalog validator for one runtime id."""
+
+    normalized = str(runtime_id or "").strip()
+    if not normalized:
+        raise ValueError("module catalog validator requires a runtime id")
+    _VALIDATORS[normalized] = validator
+
+
+def module_catalog_validator_for(runtime_id: str) -> ModuleCatalogValidator | None:
+    """The registered catalog validator for a runtime id, or ``None``."""
+
+    return _VALIDATORS.get(str(runtime_id or "").strip())
+
+
+def validate_module_catalog_source(runtime_id: str, source: Any) -> None:
+    """Run the runtime's catalog-level validation on one loaded source.
+
+    Generic callers use this to apply runtime-owned cross-record checks (for
+    example resolving stat-block variants against core SRD) with no rule
+    knowledge here.  Runtimes that register no validator are a no-op.
+    """
+
+    validator = _VALIDATORS.get(str(runtime_id or "").strip())
+    if validator is not None:
+        validator(source)
 
 
 def load_declared_module_catalog(
@@ -78,7 +111,11 @@ def load_declared_module_catalog(
 __all__ = [
     "ModuleCatalogError",
     "ModuleCatalogLoader",
+    "ModuleCatalogValidator",
     "load_declared_module_catalog",
     "module_catalog_loader_for",
+    "module_catalog_validator_for",
     "register_module_catalog_loader",
+    "register_module_catalog_validator",
+    "validate_module_catalog_source",
 ]

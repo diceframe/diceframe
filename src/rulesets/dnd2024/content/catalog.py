@@ -30,12 +30,17 @@ from src.content_modules.refs import ContentRef, ContentRefChain, parse_content_
 from src.rulesets.dnd2024.content.contracts import (
     CATALOG_KINDS,
     CatalogContractError,
+    apply_encounter_overrides,
+    build_variant_statblock,
     validate_encounter_profile,
     validate_event_table,
     validate_item_record,
     validate_monster_profile,
     validate_npc_statblock,
 )
+
+VARIANT_KINDS = ("monster", "npc_statblock")
+MAX_VARIANT_CHAIN_DEPTH = 8
 
 _VALIDATORS = {
     "monster": validate_monster_profile,
@@ -69,6 +74,17 @@ class CatalogSource:
         return self.records.get((kind, record_id))
 
 
+def _run_validator(
+    kind: str, record: Any, *, owner_source: str = "",
+) -> dict[str, Any]:
+    """Validate one raw record; stat-block validators receive the owning label."""
+
+    validator = _VALIDATORS[kind]
+    if kind in VARIANT_KINDS:
+        return validator(record, owner_source=owner_source)
+    return validator(record)
+
+
 def load_catalog_dir(path: Path, *, source_label: str) -> CatalogSource:
     """Load one catalog directory (``*.json``, each record self-describing)."""
 
@@ -92,7 +108,7 @@ def load_catalog_dir(path: Path, *, source_label: str) -> CatalogSource:
                     f"catalog entry kind is invalid: {kind!r} ({json_path.name})"
                 )
             try:
-                validated = _VALIDATORS[kind](entry)
+                validated = _run_validator(kind, entry, owner_source=source_label)
             except CatalogContractError as exc:
                 raise CatalogLoadError(f"catalog record invalid ({json_path.name}): {exc}") from exc
             record_id = str(validated[_RECORD_ID_FIELDS[kind]])
@@ -106,7 +122,9 @@ def load_catalog_dir(path: Path, *, source_label: str) -> CatalogSource:
     return CatalogSource(label=source_label, records=records)
 
 
-def validate_catalog_record(kind: str, record: Any) -> dict[str, Any]:
+def validate_catalog_record(
+    kind: str, record: Any, *, owner_source: str = "",
+) -> dict[str, Any]:
     """Validate one in-memory catalog record of ``kind`` (fail closed).
 
     FIX-03 §5.1：adventure-local 内容要作为链首来源时，必须过与模块目录同一套
@@ -119,14 +137,179 @@ def validate_catalog_record(kind: str, record: Any) -> dict[str, Any]:
     if not isinstance(record, Mapping):
         raise CatalogLoadError(f"catalog entry must be an object: {kind}")
     payload = {key: value for key, value in record.items() if key != "kind"}
-    return validator(payload)
+    return _run_validator(kind, payload, owner_source=owner_source)
+
+
+def _is_variant_record(record: Any) -> bool:
+    return isinstance(record, dict) and (
+        "base" in record or "overrides" in record
+    )
+
+
+def _nested_records(source: CatalogSource) -> dict[str, dict[str, Any]]:
+    nested: dict[str, dict[str, Any]] = {}
+    for (kind, record_id), record in source.records.items():
+        nested.setdefault(str(kind), {})[str(record_id)] = record
+    return nested
+
+
+def _resolve_catalog_sources(
+    sources: Sequence[CatalogSource],
+) -> list[CatalogSource]:
+    """Resolve every stat-block variant after sources are merged.
+
+    Resolution is deterministic DFS by ``base`` ref: an explicit source is
+    looked up only in that source; a bare ref only in the record's own source
+    (never chained back to core).  Self references, cycles, depth > 8, missing
+    targets/sources and merged-invalid records all fail closed.
+    """
+
+    by_label: dict[str, list[CatalogSource]] = {}
+    for source in sources:
+        by_label.setdefault(source.label, []).append(source)
+    available_labels = set(by_label)
+
+    def lookup_raw(source_label: str, kind: str, record_id: str) -> dict[str, Any] | None:
+        for candidate in by_label.get(source_label, ()):
+            record = candidate.records.get((kind, record_id))
+            if record is not None:
+                return record
+        return None
+
+    def resolve_variant(
+        source_label: str,
+        kind: str,
+        record_id: str,
+        *,
+        stack: tuple[tuple[str, str, str], ...],
+        depth: int,
+    ) -> dict[str, Any]:
+        key = (source_label, kind, record_id)
+        if depth > MAX_VARIANT_CHAIN_DEPTH:
+            raise CatalogLoadError(
+                f"{kind} {record_id} base: variant chain exceeds depth "
+                f"{MAX_VARIANT_CHAIN_DEPTH}"
+            )
+        if key in stack:
+            chain = " -> ".join(f"{item[1]}:{item[2]}" for item in (*stack, key))
+            raise CatalogLoadError(
+                f"{kind} {record_id} base: variant cycle: {chain}"
+            )
+        # 缓存只用于同一根链内已算出的结果；链深不能因缓存命中而绕过检查，
+        # 因此缓存不短路递归——每次解析按当前根重新数 base 跳数。
+        raw = lookup_raw(source_label, kind, record_id)
+        if raw is None:  # pragma: no cover - callers always pass a loaded key
+            raise CatalogLoadError(f"{kind} {record_id}: catalog record disappeared")
+        base = raw.get("base") if isinstance(raw, dict) else None
+        if isinstance(base, str):
+            base_kind, _, base_id = base.partition(":")
+            base_source = source_label
+        else:
+            base_ref = base if isinstance(base, dict) else {}
+            base_kind = str(base_ref.get("kind") or kind)
+            base_id = str(base_ref.get("id") or "")
+            base_source = str(base_ref.get("source") or source_label)
+        if base_source == source_label and base_kind == kind and base_id == record_id:
+            raise CatalogLoadError(f"{kind} {record_id} base: self reference")
+        if base_source not in available_labels:
+            raise CatalogLoadError(
+                f"{kind} {record_id} base: source {base_source!r} is not available"
+            )
+        base_raw = lookup_raw(base_source, base_kind, base_id)
+        if base_raw is None:
+            raise CatalogLoadError(
+                f"{kind} {record_id} base: unresolved {base_kind}:{base_id} "
+                f"in source {base_source!r}"
+            )
+        if _is_variant_record(base_raw):
+            base_resolved = resolve_variant(
+                base_source, base_kind, base_id,
+                stack=(*stack, key), depth=depth + 1,
+            )
+        else:
+            base_resolved = base_raw
+        try:
+            return build_variant_statblock(base_resolved, raw, kind=kind)
+        except CatalogContractError as exc:
+            raise CatalogLoadError(str(exc)) from exc
+
+    resolved_sources: list[CatalogSource] = []
+    for source in sources:
+        records: dict[tuple[str, str], dict[str, Any]] = {}
+        for (kind, record_id), record in source.records.items():
+            if kind in VARIANT_KINDS and _is_variant_record(record):
+                records[(kind, record_id)] = resolve_variant(
+                    source.label, kind, record_id, stack=(), depth=0,
+                )
+            else:
+                records[(kind, record_id)] = record
+        resolved_sources.append(CatalogSource(label=source.label, records=records))
+    return resolved_sources
+
+
+def _validate_encounter_overrides(
+    catalog: "DndContentCatalog", source: CatalogSource,
+) -> None:
+    for (kind, record_id), record in source.records.items():
+        if kind != "encounter_profile" or not isinstance(record, dict):
+            continue
+        enemies = record.get("enemies")
+        if not isinstance(enemies, list):
+            continue
+        default_source = str(record.get("source_ref") or "")
+        for index, entry in enumerate(enemies):
+            if not isinstance(entry, dict) or "overrides" not in entry:
+                continue
+            try:
+                ref = parse_content_ref(entry.get("ref"), default_source=default_source)
+            except ValueError:
+                continue  # raw contract already reported the ref syntax
+            if ref.kind != "monster":
+                continue
+            profile = catalog.resolve(ref)
+            if profile is None:
+                # Unresolved cross-source refs are left to runtime chain lookup.
+                continue
+            location = f"encounter {record_id} enemies[{index}].overrides"
+            try:
+                apply_encounter_overrides(profile, entry.get("overrides"), location=location)
+            except CatalogContractError as exc:
+                raise CatalogLoadError(str(exc)) from exc
+
+
+def validate_catalog_source(source: CatalogSource) -> None:
+    """Offline validation of one declared module catalog (with core SRD injected).
+
+    Resolves variants against the same ``core:srd`` source the runtime uses and
+    rejects encounter entries whose overrides merge into an invalid stat block.
+    """
+
+    from src.rulesets.dnd2024.content.core_sources import core_content_sources
+
+    catalog = catalog_from_sources([
+        (source.label, _nested_records(source)),
+        *core_content_sources(),
+    ])
+    _validate_encounter_overrides(catalog, source)
+
+
+def core_catalog_sources() -> list[CatalogSource]:
+    """The first-party ``core:srd`` source as loaded :class:`CatalogSource` objects."""
+
+    from src.rulesets.dnd2024.content.core_sources import core_content_sources
+
+    loaded: list[CatalogSource] = []
+    for label, records in core_content_sources():
+        source = _source_from_mapping(label, records)
+        loaded.append(source)
+    return loaded
 
 
 class DndContentCatalog:
     """Aggregated, source-aware view over loaded catalog sources."""
 
     def __init__(self, sources: Sequence[CatalogSource]) -> None:
-        self._sources: list[CatalogSource] = list(sources)
+        self._sources: list[CatalogSource] = _resolve_catalog_sources(sources)
         self._validate_cross_source_duplicates()
 
     @staticmethod
@@ -218,7 +401,7 @@ def _source_from_mapping(label: str, records: Mapping[str, Mapping[str, Any]]) -
                 {key: value for key, value in record.items() if key != "kind"}
                 if isinstance(record, Mapping) else record
             )
-            validated = _VALIDATORS[kind](payload)
+            validated = _run_validator(kind, payload, owner_source=label)
             key = (kind, str(record_id))
             if key in normalized:
                 raise CatalogLoadError(f"catalog duplicate ref in {label}: {key[0]}:{key[1]}")
@@ -254,5 +437,8 @@ __all__ = [
     "CatalogSource",
     "DndContentCatalog",
     "catalog_from_sources",
+    "core_catalog_sources",
     "load_catalog_dir",
+    "validate_catalog_record",
+    "validate_catalog_source",
 ]

@@ -67,8 +67,9 @@ def load_module_catalogs(runtimes: Iterable[PluginRuntime]) -> list[tuple[str, A
 
 def module_catalog(sources: list[tuple[str, Any]]) -> DndContentCatalog:
     from src.rulesets.dnd2024.content.catalog import catalog_from_sources
+    from src.rulesets.dnd2024.content.core_sources import core_content_sources
 
-    return catalog_from_sources(sources or [])
+    return catalog_from_sources([*(sources or []), *core_content_sources()])
 
 
 def ordered_module_sources(

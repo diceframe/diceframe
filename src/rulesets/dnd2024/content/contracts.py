@@ -34,8 +34,11 @@ from src.rulesets.dnd2024.statblock_schema import (
     ABILITY_SCORES,
     CREATURE_TYPES,
     DAMAGE_DICE_RE,
+    STATBLOCK_OVERRIDE_KEYS,
     STATBLOCK_PROFILE_KEYS,
+    VARIANT_AUTHOR_KEYS,
     StatblockSchemaError,
+    apply_statblock_overrides,
     profile_to_enemy_profile,
     valid_profile_id,
     validate_abilities,
@@ -74,11 +77,199 @@ def _optional_source_ref(value: Any, label: str) -> str | None:
         raise CatalogContractError(f"{label}: {exc}") from exc
 
 
-def _validate_statblock(record: Any, *, kind: str) -> dict[str, Any]:
+def validate_statblock_overrides(value: Any, *, label: str) -> dict[str, Any]:
+    """Validate one flat stat-block override object (variant or encounter entry).
+
+    Only mechanic keys derived from :data:`STATBLOCK_OVERRIDE_KEYS` are
+    allowed; identity, display, provenance, runtime-only and unknown keys are
+    refused by name, and ``null`` is never a replacement value.
+    """
+
+    if not isinstance(value, dict):
+        raise CatalogContractError(f"{label} must be an object")
+    extra = sorted(set(value) - STATBLOCK_OVERRIDE_KEYS)
+    if extra:
+        raise CatalogContractError(
+            f"{label}.{extra[0]} is not an overridable stat block field"
+        )
+    for key, item in value.items():
+        if item is None:
+            raise CatalogContractError(f"{label}.{key} must not be null")
+    return copy.deepcopy(value)
+
+
+def _override_field_hint(overrides: dict[str, Any], message: str) -> str:
+    """Best-effort field name for a merged-stat-block validation failure."""
+
+    keys = sorted(str(key) for key in overrides)
+    if not keys:
+        return ""
+    if len(keys) == 1:
+        return keys[0]
+    lowered = message.lower()
+    for key in keys:
+        if key.lower() in lowered:
+            return key
+        if key.endswith("s") and key[:-1].lower() in lowered:
+            return key
+    return ""
+
+
+def build_variant_statblock(
+    base_record: Any,
+    variant: dict[str, Any],
+    *,
+    kind: str,
+) -> dict[str, Any]:
+    """Resolve one validated variant over an already resolved base record.
+
+    The variant's own identity, optional ``name`` / ``description`` and
+    provenance overlay the merged base; every failure is located at
+    ``<kind> <id> overrides[.<field>]`` so it never reads like a base error.
+    """
+
+    id_field = "profile_id" if kind == "monster" else "statblock_id"
+    record_id = str(variant[id_field])
+    location = f"{kind} {record_id} overrides"
+    overrides = validate_statblock_overrides(
+        variant.get("overrides", {}), label=location,
+    )
+    merged = apply_statblock_overrides(base_record, overrides)
+    merged[id_field] = record_id
+    if "name" in variant:
+        merged["name"] = variant["name"]
+    if "description" in variant:
+        merged["description"] = variant["description"]
+    # Variant provenance is its own (possibly absent); never inherit base's.
+    merged["source_ref"] = variant.get("source_ref")
+    try:
+        if kind == "monster":
+            return validate_monster_profile(merged)
+        return validate_npc_statblock(merged)
+    except CatalogContractError as exc:
+        field = _override_field_hint(overrides, str(exc))
+        where = f"{location}.{field}" if field else location
+        raise CatalogContractError(f"{where}: {exc}") from exc
+
+
+def apply_encounter_overrides(
+    base_profile: Any,
+    overrides: Any,
+    *,
+    location: str,
+) -> dict[str, Any]:
+    """Apply one encounter entry's overrides and re-run the full stat-block check."""
+
+    normalized = validate_statblock_overrides(overrides, label=location)
+    merged = apply_statblock_overrides(base_profile, normalized)
+    try:
+        return validate_monster_profile(merged)
+    except CatalogContractError as exc:
+        field = _override_field_hint(normalized, str(exc))
+        where = f"{location}.{field}" if field else location
+        raise CatalogContractError(f"{where}: {exc}") from exc
+
+
+def _validate_variant_base(
+    raw: Any, *, kind: str, label: str, owner_source: str,
+) -> Any:
+    """Validate a variant's ``base`` ref syntax, kind and source whitelist."""
+
+    base_label = f"{label} base"
+    expected_kind = "monster" if kind == "monster" else "npc_statblock"
+    if isinstance(raw, str):
+        try:
+            ref = parse_content_ref(
+                raw, default_source=owner_source or "module:unowned",
+            )
+        except ValueError as exc:
+            raise CatalogContractError(f"{base_label}: {exc}") from exc
+        if ref.kind != expected_kind:
+            raise CatalogContractError(
+                f"{base_label}: base kind must match {expected_kind!r}, got {ref.kind!r}"
+            )
+        # 裸 kind:id 归本记录所属来源，不回溯、不猜；保留裸拼法供审计/再校验。
+        return f"{ref.kind}:{ref.id}"
+    if isinstance(raw, dict):
+        try:
+            ref = parse_content_ref(raw, default_source="")
+        except ValueError as exc:
+            raise CatalogContractError(f"{base_label}: {exc}") from exc
+        if not ref.explicit:
+            raise CatalogContractError(
+                f"{base_label}: content ref has no source: {raw!r}"
+            )
+        if ref.kind != expected_kind:
+            raise CatalogContractError(
+                f"{base_label}: base kind must match {expected_kind!r}, got {ref.kind!r}"
+            )
+        core_allowed = kind == "monster" and ref.source == "core:srd"
+        own_allowed = bool(owner_source) and ref.source == owner_source
+        if not (core_allowed or own_allowed):
+            raise CatalogContractError(
+                f"{base_label}: base source is not allowed: {ref.source!r}"
+            )
+        return {"source": ref.source, "kind": ref.kind, "id": ref.id}
+    raise CatalogContractError(
+        f"{base_label}: content ref must be an object or string: {raw!r}"
+    )
+
+
+def _validate_statblock_variant(
+    record: dict[str, Any], *, kind: str, owner_source: str,
+) -> dict[str, Any]:
+    """Raw shape check for a catalog variant record (may not be complete yet)."""
+
+    if kind == "monster":
+        record_noun, label, id_field = "monster profile", "monster", "profile_id"
+    else:
+        record_noun, label, id_field = "npc statblock", "npc", "statblock_id"
+    allowed = {id_field, "name", "description", "source_ref", *VARIANT_AUTHOR_KEYS}
+    extra = sorted(set(record) - allowed)
+    if extra:
+        raise CatalogContractError(f"{record_noun} has unknown field: {extra[0]!r}")
+    record_id = _required_text(record.get(id_field), f"{label} {id_field}", maximum=64)
+    if not valid_profile_id(record_id):
+        raise CatalogContractError(f"{label} {id_field} is invalid: {record_id!r}")
+    if "base" not in record:
+        raise CatalogContractError(f"{label} {record_id} base is required")
+    resolved_owner = owner_source or str(record.get("source_ref") or "").strip()
+    base = _validate_variant_base(
+        record.get("base"),
+        kind=kind,
+        label=f"{label} {record_id}",
+        owner_source=resolved_owner,
+    )
+    if "overrides" in record:
+        overrides = validate_statblock_overrides(
+            record.get("overrides"), label=f"{label} {record_id} overrides",
+        )
+    else:
+        overrides = {}
+    normalized: dict[str, Any] = {
+        id_field: record_id,
+        "base": base,
+        "overrides": overrides,
+    }
+    if "name" in record:
+        normalized["name"] = _required_text(record.get("name"), f"{label} name")
+    if "description" in record:
+        normalized["description"] = str(record.get("description") or "")
+    normalized["source_ref"] = _optional_source_ref(
+        record.get("source_ref"), f"{label} source_ref",
+    )
+    return normalized
+
+
+def _validate_statblock(
+    record: Any, *, kind: str, owner_source: str = "",
+) -> dict[str, Any]:
     """Validate one content-pack stat block through the canonical schema.
 
-    Mechanics acceptance is delegated to the combat validator; this adapter
-    owns only catalog identity/provenance fields and the abilities shape.
+    Non-variant records (the common path) are validated completely and
+    mechanics acceptance is delegated to the combat validator.  Variant
+    records (``base`` / ``overrides``) are only shape-checked here and fully
+    resolved + re-validated after catalog sources are merged.
     """
 
     if kind == "monster":
@@ -89,6 +280,10 @@ def _validate_statblock(record: Any, *, kind: str) -> dict[str, Any]:
         allowed = (set(STATBLOCK_PROFILE_KEYS) - {"profile_id"}) | {"statblock_id"}
     if not isinstance(record, dict):
         raise CatalogContractError(f"{record_noun} must be an object")
+    if "base" in record or "overrides" in record:
+        return _validate_statblock_variant(
+            record, kind=kind, owner_source=owner_source,
+        )
     extra = sorted(set(record) - allowed)
     if extra:
         raise CatalogContractError(f"{record_noun} has unknown field: {extra[0]!r}")
@@ -134,13 +329,17 @@ def _validate_statblock(record: Any, *, kind: str) -> dict[str, Any]:
     return normalized
 
 
-def validate_monster_profile(record: Any) -> dict[str, Any]:
+def validate_monster_profile(
+    record: Any, *, owner_source: str = "",
+) -> dict[str, Any]:
     """Validate one module monster profile (mechanics authority: D&D runtime)."""
 
-    return _validate_statblock(record, kind="monster")
+    return _validate_statblock(record, kind="monster", owner_source=owner_source)
 
 
-def validate_npc_statblock(record: Any) -> dict[str, Any]:
+def validate_npc_statblock(
+    record: Any, *, owner_source: str = "",
+) -> dict[str, Any]:
     """Validate one module NPC statblock.
 
     NPC statblock = monster mechanics + 剧情身份字段；它与 world 侧的
@@ -148,7 +347,7 @@ def validate_npc_statblock(record: Any) -> dict[str, Any]:
     经 Adventure definition 绑定）。
     """
 
-    return _validate_statblock(record, kind="npc")
+    return _validate_statblock(record, kind="npc", owner_source=owner_source)
 
 
 ITEM_CATEGORIES = ("equipment", "consumable", "treasure", "tool", "key_item")
@@ -228,10 +427,10 @@ def validate_encounter_profile(record: Any) -> dict[str, Any]:
     # （母方案 §9：v1 引用解释为"当前 Adventure/包 本地"）。
     default_ref_source = str(record.get("source_ref") or "") or None
     normalized_enemies: list[dict[str, Any]] = []
-    for enemy in enemies:
+    for index, enemy in enumerate(enemies):
         if not isinstance(enemy, dict):
             raise CatalogContractError("encounter enemy entry must be an object")
-        allowed_enemy = {"ref", "count"}
+        allowed_enemy = {"ref", "count", "overrides"}
         extra_enemy = sorted(set(enemy) - allowed_enemy)
         if extra_enemy:
             raise CatalogContractError(
@@ -241,10 +440,16 @@ def validate_encounter_profile(record: Any) -> dict[str, Any]:
             ref = parse_content_ref(enemy.get("ref"), default_source=default_ref_source)
         except ValueError as exc:
             raise CatalogContractError(f"encounter enemy ref: {exc}") from exc
-        normalized_enemies.append({
+        normalized_entry: dict[str, Any] = {
             "ref": {"source": ref.source, "kind": ref.kind, "id": ref.id},
             "count": _bounded_int(enemy.get("count", 1), "encounter enemy count", 1, 20),
-        })
+        }
+        if "overrides" in enemy:
+            normalized_entry["overrides"] = validate_statblock_overrides(
+                enemy.get("overrides"),
+                label=f"encounter {encounter_id} enemies[{index}].overrides",
+            )
+        normalized_enemies.append(normalized_entry)
     return {
         "encounter_id": encounter_id,
         "name": _required_text(record.get("name"), "encounter name"),
@@ -341,11 +546,15 @@ __all__ = [
     "ABILITY_SCORES",
     "CATALOG_KINDS",
     "ITEM_CATEGORIES",
+    "STATBLOCK_OVERRIDE_KEYS",
     "CatalogContractError",
     "DAMAGE_DICE_RE",
+    "apply_encounter_overrides",
+    "build_variant_statblock",
     "validate_encounter_profile",
     "validate_event_table",
     "validate_item_record",
     "validate_monster_profile",
     "validate_npc_statblock",
+    "validate_statblock_overrides",
 ]

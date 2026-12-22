@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import re
+from collections.abc import Mapping
 from typing import Any
 
 DAMAGE_DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -53,6 +54,21 @@ RUNTIME_ONLY_KEYS = frozenset({
 # 内容包 monster / npc_statblock 可写的 stat block 字段（身份字段另行处理）。
 STATBLOCK_PROFILE_KEYS = ENEMY_KEYS - RUNTIME_ONLY_KEYS
 
+# V1 目录变体的作者字段：只存在于内容记录层，绝不加入 ENEMY_KEYS /
+# STATBLOCK_PROFILE_KEYS，也不进入战斗状态或 validate_enemy_profiles。
+VARIANT_AUTHOR_KEYS = frozenset({"base", "overrides"})
+
+# 变体 / 遭遇条目覆写只改机制字段：身份、展示名、描述与 provenance 由记录
+# 自己的顶层字段负责（或从 base 继承），不能通过平铺覆写改写。
+STATBLOCK_OVERRIDE_EXCLUDED_KEYS = frozenset({
+    "profile_id", "statblock_id", "name", "description", "source_ref",
+})
+
+# 平铺覆写允许的键：从 canonical stat block 字段派生，禁止第二份字段表。
+# 运行时字段（id/max_hp/position/initiative_modifier/counterspell_dc）已不在
+# STATBLOCK_PROFILE_KEYS 里，因此天然不在覆写白名单内。
+STATBLOCK_OVERRIDE_KEYS = STATBLOCK_PROFILE_KEYS - STATBLOCK_OVERRIDE_EXCLUDED_KEYS
+
 _PROFILE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
 
 
@@ -83,6 +99,36 @@ def validate_abilities(value: Any, label: str) -> dict[str, int]:
             raise StatblockSchemaError(f"{label}.{score} must be an integer")
         normalized[score] = number
     return normalized
+
+
+def apply_statblock_overrides(
+    base: Mapping[str, Any],
+    overrides: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Flat, whole-value override merge: no deep merge, never mutates inputs.
+
+    Every override key replaces the base value as a whole (arrays and objects
+    included); there is no delete operator (clear a collection by replacing it
+    with ``[]`` / ``{}``).  ``override`` keys are validated against
+    :data:`STATBLOCK_OVERRIDE_KEYS` and may not be ``null``; nested mechanics
+    validity is left to the full stat-block validator after the merge.
+    """
+
+    merged = copy.deepcopy(dict(base))
+    if overrides is None:
+        return merged
+    if not isinstance(overrides, Mapping):
+        raise StatblockSchemaError("overrides must be an object")
+    for key, value in overrides.items():
+        name = str(key)
+        if name not in STATBLOCK_OVERRIDE_KEYS:
+            raise StatblockSchemaError(
+                f"overrides.{name} is not an overridable stat block field"
+            )
+        if value is None:
+            raise StatblockSchemaError(f"overrides.{name} must not be null")
+        merged[name] = copy.deepcopy(value)
+    return merged
 
 
 def profile_to_enemy_profile(record: dict[str, Any], identity: str) -> dict[str, Any]:

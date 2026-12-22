@@ -40,6 +40,7 @@ from src.plugin_host.requirements import parse_ruleset_requirements
 from src.rulesets.module_catalogs import (
     ModuleCatalogError,
     load_declared_module_catalog,
+    validate_module_catalog_source,
 )
 from src.localization.messages import t
 
@@ -258,6 +259,7 @@ def _validate_declared_catalogs(
             source = load_declared_module_catalog(
                 runtime_id, root / name, source_label=f"module:{plugin_id}",
             )
+            validate_module_catalog_source(runtime_id, source)
         except ModuleCatalogError:
             # runtime 不支持声明式 catalog：不能猜契约，直接阻断。
             blockers.append(f"ruleset_catalog_unsupported:{runtime_id or 'unknown'}")
