@@ -110,6 +110,16 @@ def _validate_statblock(record: Any, *, kind: str) -> dict[str, Any]:
     normalized["description"] = str(record.get("description") or "")
     if "creature_type" in normalized and not normalized["creature_type"]:
         normalized.pop("creature_type")
+    if "speed" not in normalized and "speeds" not in normalized:
+        normalized["speed"] = 30
+    attacks = normalized.get("attacks")
+    if isinstance(attacks, list):
+        for attack in attacks:
+            if not isinstance(attack, dict):
+                continue
+            attack.setdefault("name", str(attack.get("id") or ""))
+            attack.setdefault("attack_bonus", 0)
+            attack.setdefault("range", 5)
 
     # Lazy import: combat modules may import the content package during
     # startup; the dependency is intentionally one-way at call time.

@@ -92,6 +92,16 @@ def test_monster_rejects_runtime_only_and_unknown_fields() -> None:
             validate_monster_profile(_monster(**extra))
 
 
+def test_monster_accepts_legacy_attack_and_speed_defaults() -> None:
+    legacy = _monster(attacks=[{"id": "bite", "damage": "1d6"}])
+    legacy.pop("speed")
+    validated = validate_monster_profile(legacy)
+    assert validated["speed"] == 30
+    assert validated["attacks"][0]["name"] == "bite"
+    assert validated["attacks"][0]["attack_bonus"] == 0
+    assert validated["attacks"][0]["range"] == 5
+
+
 def test_monster_engine_contract_errors_are_wrapped() -> None:
     with pytest.raises(CatalogContractError, match="trait"):
         validate_monster_profile(_monster(traits=[{"id": "not_a_trait"}]))
