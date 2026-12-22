@@ -1099,6 +1099,8 @@
   "characterNamePlaceholder": "e.g. Lyra Starweaver",
   "characterPerception": "キャラクターの知覚",
   "characterPerspective": "キャラクター視点",
+  "characterPersonaTitle": "キャラクター設定",
+  "characterPersonaHint": "いつでも編集できます。設定はルールの数値に影響しません。各項目や合計の上限を超えた部分はキャラクターカードに保存されますが、GM の要約には含まれません。",
   "characterProfileSaved": "キャラクタープロフィールを保存しました",
   "characterSaved": "キャラクターを保存しました",
   "characterSortLabel": "Sort characters",

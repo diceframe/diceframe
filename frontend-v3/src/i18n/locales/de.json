@@ -1099,6 +1099,8 @@
   "characterNamePlaceholder": "e.g. Lyra Starweaver",
   "characterPerception": "Charakterwahrnehmung",
   "characterPerspective": "Charakteransicht",
+  "characterPersonaTitle": "Persona",
+  "characterPersonaHint": "Jederzeit änderbar; die Persona beeinflusst keine Regelwerte. Text über einem Feld- oder Gesamtlimit bleibt auf dem Charakterbogen, wird aber nicht in die GM-Zusammenfassung übernommen.",
   "characterProfileSaved": "Charakterprofil gespeichert",
   "characterSaved": "Charakter gespeichert",
   "characterSortLabel": "Sort characters",

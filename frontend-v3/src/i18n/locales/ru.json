@@ -1099,6 +1099,8 @@
   "characterNamePlaceholder": "e.g. Lyra Starweaver",
   "characterPerception": "Восприятие персонажа",
   "characterPerspective": "Взгляд персонажа",
+  "characterPersonaTitle": "Персона",
+  "characterPersonaHint": "Можно менять в любой момент; описание не влияет на игровые параметры. Текст сверх лимита поля или общего лимита остаётся в листе персонажа, но не попадает в сводку для ГМ.",
   "characterProfileSaved": "Профиль персонажа сохранён",
   "characterSaved": "Персонаж сохранён",
   "characterSortLabel": "Sort characters",

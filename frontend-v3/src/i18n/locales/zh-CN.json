@@ -1099,6 +1099,8 @@
   "characterNamePlaceholder": "例如：艾琳·星语者",
   "characterPerception": "角色感知",
   "characterPerspective": "角色视角",
+  "characterPersonaTitle": "人设",
+  "characterPersonaHint": "可随时修改；人设不影响规则数值。超出单段或总长度上限的部分仍保存在角色卡，但不会进入 GM 摘要。",
   "characterProfileSaved": "角色资料已保存",
   "characterSaved": "角色已保存",
   "characterSortLabel": "角色排序",

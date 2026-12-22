@@ -1099,6 +1099,8 @@
   "characterNamePlaceholder": "e.g. Lyra Starweaver",
   "characterPerception": "Character Perception",
   "characterPerspective": "Character View",
+  "characterPersonaTitle": "Persona",
+  "characterPersonaHint": "Editable at any time; persona does not affect rule stats. Text beyond a field or total limit stays on the card but is left out of the GM summary.",
   "characterProfileSaved": "Character profile saved",
   "characterSaved": "Character saved",
   "characterSortLabel": "Sort characters",
