@@ -14,7 +14,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
-import { filterModelsByCapability, findProviderDependencies, MODEL_CAPABILITIES } from '@/utils/providerModels'
+import { filterModelsByCapability, findProviderDependencies, MODEL_CAPABILITIES, providerTestTarget } from '@/utils/providerModels'
 import { SETTINGS_PROVIDER_PRESETS as PRESETS, type ProviderPreset } from '@/utils/providerPresets'
 import { isProvidersDirty } from './settingsDirty'
 
@@ -66,8 +66,6 @@ const filteredDrafts = computed(() => {
 const activeProvider = computed(() => drafts.value.find(p => p.id === activeId.value) || null)
 
 const activeChatModels = computed(() => filterModelsByCapability(activeProvider.value, 'chat'))
-const activeImageModels = computed(() => filterModelsByCapability(activeProvider.value, 'image'))
-
 const catalogModels = computed(() => {
   const p = activeProvider.value
   if (!p) return []
@@ -186,17 +184,8 @@ async function fetchModels() {
 async function testConnection() {
   const p = activeProvider.value
   if (!p) return
-  // Connection test only exercises chat completions; never send an image model to that endpoint.
-  const chatModel = activeChatModels.value.includes(primaryModelDraft.value)
-    ? primaryModelDraft.value
-    : activeChatModels.value[0] || ''
-  if (!chatModel) {
-    testMsg.value = {
-      ok: false,
-      text: t(activeImageModels.value.length ? 'testConnectionImageOnly' : 'testConnectionNoChatModel'),
-    }
-    return
-  }
+  const target = providerTestTarget(p, primaryModelDraft.value)
+  if (!target.model) { testMsg.value = { ok: false, text: t(target.imageOnly ? 'testConnectionImageOnly' : 'testConnectionNoChatModel') }; return }
   testing.value = true
   testMsg.value = null
   try {
@@ -205,7 +194,7 @@ async function testConnection() {
       base_url: p.base_url,
       api_format: p.api_format,
       api_key: secrets.value[p.id] || undefined,
-      model: chatModel,
+      model: target.model,
     })
     testMsg.value = { ok: res.ok, text: res.message || res.error || (res.ok ? t('testSucceeded') : t('testFailed')) }
   } catch (err) {
