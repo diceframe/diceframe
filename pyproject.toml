@@ -102,6 +102,7 @@ files = [
     "src/rulesets/dnd2024/character/pact_weapon.py",
     "src/rulesets/dnd2024/character/book_of_shadows.py",
     "src/rulesets/dnd2024/character/species.py",
+    "src/rulesets/dnd2024/character/species_rules.py",
     "src/rulesets/dnd2024/character/authoring/contracts.py",
     "src/rulesets/dnd2024/character/authoring/error_codes.py",
     "src/rulesets/dnd2024/character/authoring/runtime_mixin.py",

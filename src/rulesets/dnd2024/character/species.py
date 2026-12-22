@@ -20,6 +20,14 @@ from typing import Any
 
 from src.rulesets.bundle import LOCALE_FIELDS
 
+from .species_rules import (
+    SENSE_CODES,
+    SpeciesDeclarationError,
+    sense_rows,
+    validate_species_trait_rule_references,
+    validate_trait_rules,
+)
+
 __all__ = [
     "SENSE_CODES",
     "SPECIES_FIELDS",
@@ -28,51 +36,14 @@ __all__ = [
     "validate_species_declarations",
 ]
 
-#: 感官的封闭取值，是 ``combat.obscurement.SENSE_KINDS`` 里物种可声明的
-#: 那一部分：``devils_sight`` 只能由特性参数 ``devils_sight_range_ft`` 授予，
-#: 物种不能写。这里是内容侧的受理口，那里是战斗侧的消费口；物种数据不许反向
-#: 依赖战斗模块，两者的包含关系由测试盯着
-#: （``test_the_species_vocabulary_is_the_combat_vocabulary``）。
-SENSE_CODES = ("darkvision", "blindsight", "truesight")
-
 #: 物种实体允许出现的字段（闭合集合）。新增字段必须同时改这里：拼错的
 #: ``sence`` 不会被静默忽略成"这个种族没有感官"。
 SPECIES_FIELDS = frozenset({
     "id", "kind", "schema_version", "source_ref", "automation_level",
     "content_pack", "creature_type", "size_options", "speed", "traits",
     "choice_specs", "skill_choice", "feat_choice", "hp_per_level_bonus",
-    "senses",
+    "senses", "trait_rules",
 })
-
-
-class SpeciesDeclarationError(ValueError):
-    """A species entity declares something this ruleset cannot honour."""
-
-
-def sense_rows(species: Mapping[str, Any], *, source: str) -> list[dict[str, Any]]:
-    """The senses a species owns, as declaration rows.
-
-    Same row shape ``combat.check_modes.sense_declarations`` produces, so a
-    species sense merges with a feature sense downstream without a second
-    vocabulary.  Bad values are dropped rather than raised: this runs while a
-    view is being built, and ``validate_species_declarations`` is the gate
-    that refuses them before the bundle is ever used.
-    """
-
-    senses = species.get("senses")
-    if not isinstance(senses, Mapping):
-        return []
-    rows: list[dict[str, Any]] = []
-    for code, range_ft in senses.items():
-        if str(code) not in SENSE_CODES:
-            continue
-        # ``true`` is a flag, not a range: reading it as one invents a
-        # one-foot sense.  ``sense_map`` refuses the same shape for the same
-        # reason.
-        if isinstance(range_ft, bool) or not isinstance(range_ft, int) or range_ft <= 0:
-            continue
-        rows.append({"code": str(code), "range_ft": range_ft, "source": source})
-    return rows
 
 
 def validate_species_declarations(bundle: Any) -> None:
@@ -92,23 +63,24 @@ def validate_species_declarations(bundle: Any) -> None:
             raise SpeciesDeclarationError(
                 f"species {species_id} has unknown field: {unknown[0]!r}"
             )
+        validate_trait_rules(species)
         senses = species.get("senses")
-        if senses is None:
-            continue
-        if not isinstance(senses, Mapping):
-            raise SpeciesDeclarationError(
-                f"species {species_id} senses must be an object"
-            )
-        for code, range_ft in senses.items():
-            if str(code) not in SENSE_CODES:
+        if senses is not None:
+            if not isinstance(senses, Mapping):
                 raise SpeciesDeclarationError(
-                    f"species {species_id} declares an unknown sense: {code!r}"
+                    f"species {species_id} senses must be an object"
                 )
-            if isinstance(range_ft, bool) or not isinstance(range_ft, int):
-                raise SpeciesDeclarationError(
-                    f"species {species_id} sense {code} must be a whole number of feet"
-                )
-            if range_ft <= 0:
-                raise SpeciesDeclarationError(
-                    f"species {species_id} sense {code} must be a positive range"
-                )
+            for code, range_ft in senses.items():
+                if str(code) not in SENSE_CODES:
+                    raise SpeciesDeclarationError(
+                        f"species {species_id} declares an unknown sense: {code!r}"
+                    )
+                if isinstance(range_ft, bool) or not isinstance(range_ft, int):
+                    raise SpeciesDeclarationError(
+                        f"species {species_id} sense {code} must be a whole number of feet"
+                    )
+                if range_ft <= 0:
+                    raise SpeciesDeclarationError(
+                        f"species {species_id} sense {code} must be a positive range"
+                    )
+    validate_species_trait_rule_references(bundle)
