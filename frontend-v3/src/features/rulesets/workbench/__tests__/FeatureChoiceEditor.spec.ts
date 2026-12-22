@@ -113,6 +113,27 @@ describe('FeatureChoiceEditor', () => {
     wrapper.unmount()
   })
 
+  it('resets replacement selectors when the draft pair is cleared externally', async () => {
+    const { h, wrapper } = await mountEditor(poolRequirement())
+    await wrapper.find('[data-testid="feature-replace-drop"] select').setValue(
+      JSON.stringify(['feature:armor_of_shadows', '']),
+    )
+    await wrapper.find('[data-testid="feature-replace-add"] select').setValue(
+      JSON.stringify(['feature:agonizing_blast', '']),
+    )
+    await wrapper.find('[data-testid="feature-replace-bind"] select').setValue('spell:eldritch_blast')
+    await nextTick()
+    expect((h.store.draft.value.choices as Record<string, unknown>).feature_choice_replace).toBeDefined()
+    h.store.setDraftField('choices', {})
+    await nextTick()
+    const drop = wrapper.find('[data-testid="feature-replace-drop"] select').element as HTMLSelectElement
+    const add = wrapper.find('[data-testid="feature-replace-add"] select').element as HTMLSelectElement
+    expect(drop.value).toBe('')
+    expect(add.value).toBe('')
+    expect(wrapper.find('[data-testid="feature-replace-bind"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps legacy pools editable and emits inspect events', async () => {
     const legacy = poolRequirement({
       required: false,

@@ -97,9 +97,19 @@ const listMax = computed<number | null>(() => {
 
 const storedReplace = computed(() => metamagicReplaceState(draft.value))
 const replaceLocal = ref(metamagicReplaceState(draft.value))
-watch(storedReplace, (value) => {
-  if (value.drop || value.add) replaceLocal.value = value
-}, { immediate: true })
+watch(
+  () => [storedReplace.value.drop, storedReplace.value.add] as const,
+  ([drop, add]) => {
+    if (drop || add) {
+      replaceLocal.value = { drop, add }
+      return
+    }
+    if (replaceLocal.value.drop && replaceLocal.value.add) {
+      replaceLocal.value = { drop: '', add: '' }
+    }
+  },
+  { immediate: true },
+)
 const knownOptions = computed(() => {
   const raw = payload.value.known_options
   if (!Array.isArray(raw)) return []

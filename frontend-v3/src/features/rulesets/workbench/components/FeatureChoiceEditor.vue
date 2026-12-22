@@ -125,9 +125,29 @@ function syncReplaceFromDraft(draftValue: WorkbenchDraft): void {
   addBind.value = binds.length > 0 ? sel.add.object_ref : ''
 }
 
+function resetReplaceLocal(): void {
+  dropKey.value = ''
+  addKey.value = ''
+  addBind.value = ''
+  replaceBindOptions.value = []
+}
+
+const storedReplaceDrop = computed(() => (
+  storedReplace.value.drop ? encodePick(storedReplace.value.drop) : ''
+))
+const storedReplaceAdd = computed(() => (
+  storedReplace.value.add ? encodePick(storedReplace.value.add) : ''
+))
+
 watch(
-  () => storedReplace.value,
-  () => { syncReplaceFromDraft(draft.value) },
+  [storedReplaceDrop, storedReplaceAdd],
+  ([drop, add], previous) => {
+    if (drop && add) {
+      syncReplaceFromDraft(draft.value)
+      return
+    }
+    if (previous?.[0] && previous[1] && dropKey.value && addKey.value) resetReplaceLocal()
+  },
   { immediate: true },
 )
 
@@ -258,10 +278,7 @@ function applyReplace(): void {
 }
 
 function clearReplace(): void {
-  dropKey.value = ''
-  addKey.value = ''
-  addBind.value = ''
-  replaceBindOptions.value = []
+  resetReplaceLocal()
   if (storedHasValue.value) {
     write(setFeatureReplace(props.requirement, draft.value, { drop: null, add: null }))
   }

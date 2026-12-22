@@ -75,11 +75,11 @@ function onToggle(group: SpellGroup, refs: string[]): void {
 }
 
 function currentFreeSpell(row: FreeCastRow): string {
-  return selection.value.free_cast[row.slot_id]?.spell ?? row.spell_ref
+  return selection.value.free_cast[row.slot_id]?.spell ?? ''
 }
 
 function freeSpellName(row: FreeCastRow): string {
-  const ref = currentFreeSpell(row)
+  const ref = currentFreeSpell(row) || row.spell_ref
   if (!ref) return t('workbenchAdvancement.spellFreeCastPlaceholder')
   return row.options.find((option) => option.ref === ref)?.name
     ?? t('workbenchAdvancement.spellFreeCastPlaceholder')

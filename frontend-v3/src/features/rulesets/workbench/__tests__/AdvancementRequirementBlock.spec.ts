@@ -161,12 +161,18 @@ describe('AdvancementRequirementBlock', () => {
     expect(wrapper.find('[data-testid="spell-free-cast"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="free-cast-slot_fixed"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="spell-grants"]').exists()).toBe(true)
-    await wrapper.find('[data-testid="free-cast-slot_1"] select').setValue('spell:light')
+    const select = wrapper.find('[data-testid="free-cast-slot_1"] select')
+    expect((select.element as HTMLSelectElement).value).toBe('')
+    expect(wrapper.find('[data-testid="free-cast-label-slot_1"]').text()).toContain('Ray of Frost')
+    await select.setValue('spell:light')
     let choices = h.store.draft.value.choices as Record<string, unknown>
     expect((choices.class_spell_choices as Record<string, unknown>).free_cast).toEqual({ slot_1: { spell: 'spell:light' } })
-    await wrapper.find('[data-testid="free-cast-slot_1"] select').setValue('')
+    expect((select.element as HTMLSelectElement).value).toBe('spell:light')
+    await select.setValue('')
     choices = h.store.draft.value.choices as Record<string, unknown>
     expect((choices.class_spell_choices as Record<string, unknown>).free_cast).toBeUndefined()
+    expect((select.element as HTMLSelectElement).value).toBe('')
+    expect(wrapper.find('[data-testid="free-cast-label-slot_1"]').text()).toContain('Ray of Frost')
     wrapper.unmount()
   })
 
@@ -222,6 +228,20 @@ describe('AdvancementRequirementBlock', () => {
     await wrapper.find('[data-testid="metamagic-replace-add"] select').setValue('empowered_spell')
     await nextTick()
     expect(choicesOf().metamagic_replace).toEqual({ drop: 'careful_spell', add: 'empowered_spell' })
+    wrapper.unmount()
+  })
+
+  it('resets metamagic replacement selectors when the draft pair is cleared externally', async () => {
+    const { h, wrapper } = await mountBlock(metamagicReplaceRequirement())
+    await wrapper.find('[data-testid="metamagic-replace-drop"] select').setValue('careful_spell')
+    await wrapper.find('[data-testid="metamagic-replace-add"] select').setValue('empowered_spell')
+    await nextTick()
+    h.store.setDraftField('choices', {})
+    await nextTick()
+    const drop = wrapper.find('[data-testid="metamagic-replace-drop"] select').element as HTMLSelectElement
+    const add = wrapper.find('[data-testid="metamagic-replace-add"] select').element as HTMLSelectElement
+    expect(drop.value).toBe('')
+    expect(add.value).toBe('')
     wrapper.unmount()
   })
 
