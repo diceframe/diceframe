@@ -466,6 +466,32 @@ def test_p3_creation_plan_for_wizard() -> None:
     assert result.target_level == 1
 
 
+def test_p3_creation_plan_exposes_optional_background_feat_override() -> None:
+    runtime = _runtime()
+    draft, _choices = _draft(runtime, locale="en")
+    response = _plan(runtime, draft)
+    assert response["ok"] is True
+    foreground = next(
+        item for item in response["result"]["requirements"]
+        if item["id"] == "background_feat"
+    )
+    assert foreground["required"] is False
+    assert foreground["min_selections"] == 0
+    assert foreground["max_selections"] == 1
+    assert foreground["recommended_refs"] == ["feat:magic_initiate_wizard"]
+    assert {"feat:alert", "feat:lucky"}.issubset(
+        {option["ref"] for option in foreground["options"]}
+    )
+
+    changed = copy.deepcopy(draft)
+    changed["background_feat_ref"] = "feat:lucky"
+    changed.pop("feat_choice_answers", None)
+    plan = _plan(runtime, changed)
+    result = _evaluate(runtime, plan, changed)
+    assert result["issues"] == []
+    assert result["readiness"] == "ready"
+
+
 def test_p4_creation_plan_for_non_caster_fighter() -> None:
     runtime = _runtime()
     draft, _choices = _draft(runtime, class_ref="class:fighter", locale="en")

@@ -39,6 +39,17 @@ describe('dnd2024 builder helpers', () => {
     expect(parsed.class_spells?.requirements.cantrip_count).toBe(3)
   })
 
+  it('parses origin feats and background default feat ref', () => {
+    const parsed = parseBuilderChoicesResponse({
+      choices: {
+        origin_feats: [{ ref: 'feat:alert', name: 'Alert' }],
+        default_background_feat_ref: 'feat:savage_attacker',
+      },
+    })
+    expect(parsed.origin_feats).toEqual([{ ref: 'feat:alert', name: 'Alert' }])
+    expect(parsed.default_background_feat_ref).toBe('feat:savage_attacker')
+  })
+
   it('routes issue fields to the right builder step', () => {
     expect(stepForIssueField('class_ref')).toBe(1)
     expect(stepForIssueField('base_abilities')).toBe(2)
