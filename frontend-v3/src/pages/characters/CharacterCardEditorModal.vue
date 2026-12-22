@@ -32,20 +32,18 @@ import { resolveRuleTitle } from '@/lib/ruleDisplay'
 import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 import StartingLevelAdvanceHost from './StartingLevelAdvanceHost.vue'
-
+import PersonaProfileEditor from './PersonaProfileEditor.vue'
+import { blankPersonaProfile, personaProfileOf, personaProfilePayload, type PersonaProfileFields } from './personaProfile'
 const props = defineProps<{
   card: CharacterCard | null
   rules: RuleSummary[]
 }>()
-
 const emit = defineEmits<{
   close: []
   saved: []
 }>()
-
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
-
 const draft = ref<CharacterCard | null>(null)
 const editStep = ref<1 | 2 | 3 | 4>(1)
 const useGenericBuilder = ref(false)
@@ -64,13 +62,13 @@ const roleplayProfile = ref<RoleplayProfile | null>(null)
 const portraitPickerOpen = ref(false)
 const cardAdvOpen = ref(false)
 const startLevelAdv = ref<InstanceType<typeof StartingLevelAdvanceHost> | null>(null)
+const personaProfile = ref<PersonaProfileFields>(blankPersonaProfile())
 
 const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 const selectedPresetId = ref('')
 const ruleAttrs = ref<RuleAttrSpec[]>([])
 const ruleAttrsTotal = ref<number | null>(null)
 const ruleMeta = ref<Record<string, unknown>>({})
-
 function cardId(c: CharacterCard | null): string {
   return String(c?.card_id || c?.id || '')
 }
@@ -149,6 +147,7 @@ watch(
     editingPortrait.value = (parsed.portrait || null) as CharacterPortrait | null
     voiceProfile.value = parsed.voice_profile
     roleplayProfile.value = parsed.roleplay_profile as RoleplayProfile | null
+    personaProfile.value = personaProfileOf(c)
     draft.value = { ...c }
     const rid = String(c.rule_id || props.rules[0]?.rule_id || '')
     if (rid) void loadRuleSchemaAndBuilder(rid, !existing)
@@ -241,6 +240,7 @@ async function saveCard() {
           character_name: draft.value.character_name.trim(),
           portrait: editingPortrait.value,
           roleplay_profile: roleplayProfile.value,
+          profile: personaProfilePayload(personaProfile.value),
         })
       } else {
         await charactersApi.updateCard(id, basePayload)
@@ -388,9 +388,10 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('originIdentity') }}</label><DfInput v-model="draft.race" /></div>
             <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('classRole') }}</label><DfInput v-model="draft.class" /></div>
           </div>
-          <div class="space-y-1">
+          <PersonaProfileEditor v-if="editingIsAuthoritative" v-model="personaProfile" />
+          <div v-else class="space-y-1">
             <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('background') }}</label>
-            <textarea v-model="draft.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[13px] text-[var(--text-primary)] outline-none" />
+            <textarea data-testid="card-editor-background" v-model="draft.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[13px] text-[var(--text-primary)] outline-none" />
           </div>
           <VoicePicker v-if="!editingIsAuthoritative" v-model="voiceProfile" :language="locale" compact />
           <RoleplayProfileEditor v-model="roleplayProfile" compact />
