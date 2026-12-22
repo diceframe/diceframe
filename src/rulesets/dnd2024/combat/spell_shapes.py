@@ -322,6 +322,9 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "summon_kind", "summon_form_pool", "summon_template",
             "summon_creature_types", "summon_initiative", "summon_can_attack",
             "summon_dismiss_on", "summon_replaces", "summon_shares_resist",
+            # S0-SUMMON S4: remains summons (animate_dead / create_undead).
+            "summon_remains_forms", "summon_counts", "summon_control",
+            "summon_night_only",
         }),
         required=frozenset({
             "summon_kind", "summon_creature_types", "summon_initiative",

@@ -83,6 +83,14 @@ class CapabilityOperations(
         self, capability: FeatureCapability, context: KindContext, rng: Any,
     ) -> list[dict[str, Any]]: ...
 
+    def _validate_command_summon(
+        self, capability: FeatureCapability, context: KindContext,
+    ) -> None: ...
+
+    def _command_summon_events(
+        self, capability: FeatureCapability, context: KindContext, rng: Any,
+    ) -> list[dict[str, Any]]: ...
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +211,18 @@ def _resolve_construct_maneuver(
     return context.operations._construct_maneuver_events(capability, context, rng)
 
 
+def _validate_command_summon(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> None:
+    context.operations._validate_command_summon(capability, context)
+
+
+def _resolve_command_summon(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._command_summon_events(capability, context, rng)
+
+
 KIND_HANDLERS: dict[str, KindHandler] = {
     "hide": KindHandler(resolve=_resolve_hide, validate=_validate_hide),
     "steady_aim": KindHandler(resolve=_resolve_steady_aim, validate=_validate_steady_aim),
@@ -219,6 +239,12 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     "construct_maneuver": KindHandler(
         resolve=_resolve_construct_maneuver,
         validate_available=_validate_construct_maneuver,
+        spell_only=True,
+    ),
+    # S0-SUMMON S4: a Bonus Action command over the undead raised by a spell.
+    "command_summon": KindHandler(
+        resolve=_resolve_command_summon,
+        validate_available=_validate_command_summon,
         spell_only=True,
     ),
     "dash": KindHandler(resolve=effects.basic_action),

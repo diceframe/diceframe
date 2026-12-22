@@ -18,9 +18,8 @@ from .pact_conjure import conjure_weapon_options
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
 from . import apex, spatial
-from .summoning import (
-    summon_owner_actor_id, summon_owner_can_command, summon_owner_view,
-)
+from .summoning import summon_owner_actor_id
+from .summon_command import forced_automatic_intent, locked_summon_rows
 from .capability_projection import project_capability_action
 from .item_dock import project_item_activation_rows
 from .terrain import diagonal_mode
@@ -479,6 +478,9 @@ class CombatAvailabilityMixin:
             "type": "end_turn", "label": "End turn", "actor_id": current,
             "expected_version": version,
         }
+        locked = locked_summon_rows(self, instance, current, version)
+        if locked is not None:
+            return [*communication, *locked, *gm_end_combat]
         if "dead" in actor["conditions"]:
             return [*communication, end_turn_entry, *gm_end_combat]
         if actor["hp"] <= 0 and actor["kind"] == "player":
@@ -1259,15 +1261,11 @@ class CombatAvailabilityMixin:
             # 也靠 end_turn 触发）；直接结束回合，否则校验拒绝会卡住整条自动化。
             return end_turn
         if actor_kind == "summon":
-            owner = summon_owner_view(instance, combat, actor_raw_id, self._actor_view)
-            owner_flags = (
-                condition_flags(self.catalog.conditions, owner.get("conditions") or {})
-                if owner is not None else {}
+            forced = forced_automatic_intent(
+                self, instance, combat, actor_raw_id, base,
             )
-            if not summon_owner_can_command(owner, owner_flags):
-                # 主人失能不能下令：召唤物按原文自行守势，回合照常存在并结束；
-                # 否则自动链路会发出一个必然被校验拒绝的攻击而卡死。
-                return end_turn
+            if forced is not None:
+                return forced
         if actor_kind == "companion":
             # AI 队友第一阶段：确定性优先级（治疗濒危 → 攻击 → 移动 → Dodge →
             # End Turn），由 GM/server automation authority 提交，走同一权威链。

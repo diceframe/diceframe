@@ -76,7 +76,7 @@ from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
-from .spell_repeat import CombatSpellRepeatMixin, construct_expiry_events
+from .spell_repeat import CombatSpellRepeatMixin, combat_expiry_events
 from .species_effects import CombatSpeciesEffectsMixin
 from .turn_start import CombatTurnStartMixin
 from .hit_resolution import CombatHitResolutionMixin
@@ -1426,7 +1426,7 @@ class Dnd2024CombatEngine(
                     "reason": reason,
                 })
                 events.extend(zone_expiry_ends_concentration(zone, reason, events))
-        events.extend(construct_expiry_events(self, instance, combat, end_concentration=zone_expiry_ends_concentration))
+        events.extend(combat_expiry_events(self, instance, combat, end_concentration=zone_expiry_ends_concentration))
         return events
     def _self_restoration_choice(
         self, actor: dict[str, Any],

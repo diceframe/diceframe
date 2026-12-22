@@ -13,6 +13,7 @@ from ..character.item_targets import (
 from .action_adapter import validate_damage_formula
 from . import spatial
 from . import terrain as terrain_rules
+from .summon_command import validate_summon_control
 from .summoning import (
     SUMMON_UNCOMMANDED_INTENTS, summon_owner_can_command, summon_owner_view,
     validate_summon_actor_intent, validate_summon_command,
@@ -520,6 +521,7 @@ class CombatValidationMixin(
         actor = self._actor_view(instance, combat, actor_id)
         if kind == "summon":
             validate_summon_actor_intent(actor, intent_type)
+            validate_summon_control(instance, combat, raw_id, intent_type)
         if "dead" in actor["conditions"]:
             if intent_type == "end_turn":
                 return

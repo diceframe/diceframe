@@ -534,8 +534,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         raise CombatIntentError(f"{label} effect item teleport needs a distance")
     if key == "form" and (not str(value.get("creature_type") or "") or not isinstance(value.get("ends_on_temp_hp", False), bool)):
         raise CombatIntentError(f"{label} effect item form needs a creature_type and a boolean ends_on_temp_hp")
-    if key == "summon" and str(value.get("kind") or "") not in {"statblock", "template"}:
-        raise CombatIntentError(f"{label} effect item summon needs a statblock or template kind")
+    if key == "summon" and str(value.get("kind") or "") not in {"statblock", "template", "remains"}:
+        raise CombatIntentError(f"{label} effect item summon needs a statblock, template or remains kind")
     if key == "construct":
         if str(value.get("cost") or "") not in ACTION_COSTS:
             raise CombatIntentError(f"{label} effect item construct cost is invalid")
@@ -1021,6 +1021,8 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "summon_kind", "summon_form_pool", "summon_template", "summon_creature_types",
     "summon_initiative", "summon_can_attack", "summon_dismiss_on",
     "summon_replaces", "summon_shares_resist",
+    # S0-SUMMON S4: remains summons (animate_dead / create_undead).
+    "summon_remains_forms", "summon_counts", "summon_control", "summon_night_only",
     # S0-SUMMON S3：造物声明。三键由 `construct_declarations.validate_construct_declaration`
     # 读取；归一只在 `construct_cost` 在时收成一个 `construct` 载荷。
     "construct_cost", "construct_move_ft", "construct_reach_ft",

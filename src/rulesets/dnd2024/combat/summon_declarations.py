@@ -27,18 +27,28 @@ from .primitives import (
     SIZE_CODES,
 )
 
-#: The two summon sources: a catalogue stat block or a slot-scaled template.
-SUMMON_KINDS = frozenset({"statblock", "template"})
+#: The three summon sources: a catalogue stat block, a slot-scaled template, or
+#: the remains of a defeated humanoid on the battlefield.
+SUMMON_KINDS = frozenset({"statblock", "template", "remains"})
 #: How the summon's turn joins the order.
 SUMMON_INITIATIVE_MODES = frozenset({"own", "linked_same_count", "linked_after"})
 #: What ends a summon in v1.
 SUMMON_DISMISS_CAUSES = frozenset({"zero_hp", "caster_death", "spell_end"})
-#: The nine declaration keys every summon spell is validated through.
+#: The declaration keys every summon spell is validated through.
 SUMMON_DECLARATION_KEYS = (
     "summon_kind", "summon_form_pool", "summon_template", "summon_creature_types",
     "summon_initiative", "summon_can_attack", "summon_dismiss_on",
     "summon_replaces", "summon_shares_resist",
+    # S0-SUMMON S4: remains summons (animate_dead / create_undead).
+    "summon_remains_forms", "summon_counts", "summon_control", "summon_night_only",
 )
+#: The only action cost a summon command may charge in v1.
+SUMMON_COMMAND_COSTS = frozenset({"bonus_action"})
+#: The declared remains kinds a `summon_remains_forms` entry may name.
+REMAINS_FORM_KEYS = frozenset({"id", "name", "statblock"})
+SUMMON_COUNT_KEYS = frozenset({"animate", "reassert"})
+SUMMON_COUNT_BUCKET_KEYS = frozenset({"base", "per_slot"})
+SUMMON_CONTROL_KEYS = frozenset({"cost", "range_ft", "hours"})
 
 #: Keys a template entry must declare, and the only optional ones.
 TEMPLATE_REQUIRED = frozenset({
@@ -350,6 +360,61 @@ def _validate_form_visibility(
                     )
 
 
+def _validate_remains_forms(raw: Any, label: str) -> None:
+    """The forms a remains summon may raise: 1-4 `{id, name, statblock}` rows."""
+
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 4:
+        raise CombatCatalogError(f"{label} remains forms must list 1 to 4 choices")
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, Mapping) or set(item) != REMAINS_FORM_KEYS:
+            raise CombatCatalogError(f"{label} remains form fields are invalid")
+        form_id = item.get("id")
+        if (
+            not isinstance(form_id, str)
+            or FORM_ID_RE.fullmatch(form_id) is None
+            or form_id.endswith(("_ref", "_refs"))
+        ):
+            raise CombatCatalogError(f"{label} remains form id is invalid")
+        if form_id in seen:
+            raise CombatCatalogError(f"{label} remains form id is duplicated: {form_id}")
+        seen.add(form_id)
+        _require_text(item.get("name"), f"{label} remains form {form_id} name")
+        _require_text(item.get("statblock"), f"{label} remains form {form_id} statblock")
+
+
+def _validate_summon_counts(raw: Any, label: str) -> None:
+    """`{animate: {base, per_slot}, reassert: {base, per_slot}}`."""
+
+    if not isinstance(raw, Mapping) or set(raw) != SUMMON_COUNT_KEYS:
+        raise CombatCatalogError(f"{label} summon counts must name animate and reassert")
+    for bucket in sorted(SUMMON_COUNT_KEYS):
+        entry = raw.get(bucket)
+        if not isinstance(entry, Mapping) or set(entry) != SUMMON_COUNT_BUCKET_KEYS:
+            raise CombatCatalogError(f"{label} summon count {bucket} fields are invalid")
+        base = entry.get("base")
+        if not _is_int(base) or not 1 <= base <= 20:
+            raise CombatCatalogError(f"{label} summon count {bucket} base is invalid")
+        per_slot = entry.get("per_slot")
+        if not _is_int(per_slot) or not 0 <= per_slot <= 20:
+            raise CombatCatalogError(f"{label} summon count {bucket} per_slot is invalid")
+
+
+def _validate_summon_control(raw: Any, label: str) -> None:
+    """`{cost, range_ft, hours}` for the bonus-action command + 24h control."""
+
+    if not isinstance(raw, Mapping) or set(raw) != SUMMON_CONTROL_KEYS:
+        raise CombatCatalogError(f"{label} summon control fields are invalid")
+    if str(raw.get("cost") or "") not in SUMMON_COMMAND_COSTS:
+        raise CombatCatalogError(f"{label} summon control cost is invalid")
+    range_ft = raw.get("range_ft")
+    if not _is_int(range_ft) or not 5 <= range_ft <= 600:
+        raise CombatCatalogError(f"{label} summon control range_ft is invalid")
+    hours = raw.get("hours")
+    if not _is_int(hours) or not 1 <= hours <= 24:
+        raise CombatCatalogError(f"{label} summon control hours is invalid")
+
+
 def validate_template(entry: Any, label: str = "summon template") -> None:
     """Reject anything the derivation or the engine could not honour."""
 
@@ -597,6 +662,20 @@ def validate_summon_declaration(
                 raise _form_pool_error(spell_id, f"form pool {key} is invalid")
         if pool["creature_type"] not in CREATURE_TYPES:
             raise _form_pool_error(spell_id, "form pool creature_type is invalid")
+    elif kind == "remains":
+        if "summon_template" in effect:
+            raise _form_pool_error(spell_id, "remains kind cannot declare a template")
+        if "summon_form_pool" in effect:
+            raise _form_pool_error(spell_id, "remains kind cannot declare a form pool")
+        if "summon_remains_forms" not in effect:
+            raise _form_pool_error(spell_id, "remains kind needs summon_remains_forms")
+        _validate_remains_forms(effect.get("summon_remains_forms"), f"combat spell summon {spell_id}")
+        if "summon_counts" not in effect:
+            raise _form_pool_error(spell_id, "remains kind needs summon_counts")
+        _validate_summon_counts(effect.get("summon_counts"), f"combat spell summon {spell_id}")
+        if "summon_control" not in effect:
+            raise _form_pool_error(spell_id, "remains kind needs summon_control")
+        _validate_summon_control(effect.get("summon_control"), f"combat spell summon {spell_id}")
     else:
         if "summon_form_pool" in effect:
             raise _form_pool_error(spell_id, "template kind cannot declare a form pool")
@@ -608,6 +687,12 @@ def validate_summon_declaration(
         if not isinstance(found, Mapping):
             raise _form_pool_error(spell_id, f"template is not in the catalog: {template_id}")
         template = found
+    if kind != "remains":
+        for key in ("summon_remains_forms", "summon_counts", "summon_control"):
+            if key in effect:
+                raise _form_pool_error(spell_id, f"{key} is only valid for a remains summon")
+    if "summon_night_only" in effect and not isinstance(effect.get("summon_night_only"), bool):
+        raise _form_pool_error(spell_id, "night_only must be a boolean")
 
     declared_types = effect.get("summon_creature_types")
     if (
@@ -635,7 +720,12 @@ def validate_summon_declaration(
         raise _form_pool_error(
             spell_id, "dismiss on spell_end requires concentration",
         )
-    if effect.get("summon_replaces") is not True:
+    if kind == "remains":
+        if effect.get("summon_replaces") is not False:
+            raise _form_pool_error(
+                spell_id, "a remains summon requires summon_replaces to be false",
+            )
+    elif effect.get("summon_replaces") is not True:
         raise _form_pool_error(
             spell_id, "multiple summons per caster are not supported yet",
         )

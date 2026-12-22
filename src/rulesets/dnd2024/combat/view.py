@@ -36,6 +36,7 @@ from .action_adapter import spell_target_limit
 from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .spell_constructs import owned_constructs
+from .summon_command import commandable_summons
 from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .chain_familiar import chain_familiar_forms_for_spell
@@ -261,6 +262,9 @@ class CombatViewMixin(CombatFormViewMixin):
             view["can_attack"] = bool(record.get("can_attack", True))
             if "form_id" in record:
                 view["form_id"] = str(record["form_id"])
+            if record.get("command_cost"):
+                view["command_cost"] = str(record["command_cost"])
+                view["commanded"] = bool(record.get("commanded"))
             return view, None
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)
@@ -312,6 +316,10 @@ class CombatViewMixin(CombatFormViewMixin):
         # S0-SUMMON S3：场上的造物是战斗内状态（像区域一样活在本场战斗里），
         # 投影到主人视图上供能力投影与面板显示位置。
         view["constructs"] = owned_constructs(combat, str(view["actor_id"]))
+        if view.get("kind") in {"player", "companion"}:
+            commands = commandable_summons(instance, str(view["actor_id"]))
+            if commands:
+                view["commandable_summons"] = commands
         if character is not None:
             resolved_actor_id = str(view["actor_id"])
             view["ward_resistance_type"] = self._ward_resistance_type(
@@ -1314,11 +1322,15 @@ class CombatViewMixin(CombatFormViewMixin):
                         if template_id else None
                     )
                     forms = template.get("forms") if isinstance(template, Mapping) else None
+                    if not isinstance(forms, list) or not forms:
+                        forms = effect.get("summon_remains_forms")
                     if isinstance(forms, list) and forms:
                         row["summon_forms"] = [
                             {"id": str(item.get("id") or ""), "name": str(item.get("name") or "")}
                             for item in forms if isinstance(item, Mapping)
                         ]
+                    if isinstance(effect.get("summon_control"), Mapping):
+                        row["summon_control"] = deepcopy(dict(effect["summon_control"]))
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
                 elif not spell_slot_route(actor, ref):
