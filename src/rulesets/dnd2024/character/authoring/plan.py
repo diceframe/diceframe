@@ -374,6 +374,25 @@ def creation_requirements(
             payload={"draft_key": "species_feat_refs"},
         ))
 
+    origin_feat_options = _ref_options(choices.get("origin_feats"), locale)
+    if origin_feat_options:
+        option_refs = {option.ref for option in origin_feat_options}
+        default_feat_ref = str(choices.get("default_background_feat_ref") or "")
+        default_refs = [default_feat_ref] if default_feat_ref in option_refs else []
+        requirements.append(Requirement(
+            id="background_feat",
+            kind=RequirementKind.FEAT,
+            title=_text("requirement.background_feat", locale),
+            description=_text("requirement.background_feat_description", locale),
+            required=False,
+            min_selections=0,
+            max_selections=1,
+            options=origin_feat_options,
+            recommended_refs=list(default_refs),
+            default_refs=list(default_refs),
+            payload={"draft_key": "background_feat_ref"},
+        ))
+
     tool_count = _as_int(choices.get("class_tool_count"))
     if tool_count > 0:
         requirements.append(Requirement(

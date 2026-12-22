@@ -10,6 +10,7 @@ import type { LorebookPolicy } from './CreateCatalogPickers.vue'
 import CreateGeneratedPasswordModal from './CreateGeneratedPasswordModal.vue'
 import CreatePartyStep, { type PartyDraft } from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
+import { useCreatePageGuide } from './useCreatePageGuide'
 import CreateStep1World, { type GeneratedWorldPreview, type LaunchMode } from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
@@ -38,6 +39,7 @@ const { locale, t } = useAppLocale()
 const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
+useCreatePageGuide()
 
 const gameLanguage = ref<string>(locale.value)
 const cachedRules = peekApiCache<{ rules?: RuleSummary[] }>(`/rules?language=${encodeURIComponent(gameLanguage.value)}`) || peekApiCache<{ rules?: RuleSummary[] }>('/rules')
@@ -694,7 +696,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
         <section class="df-glass-panel rounded-2xl p-5 md:p-6 space-y-6">
           <CreateStep1World
             v-if="step === 1"
-            :launch-mode="launchMode" :is-newcomer="isNewcomer" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
+            :launch-mode="launchMode" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
             :worlds="worlds" :selected-world-id="activeWorldId" :has-world-default-lore="hasWorldDefaultLore"
             :rules="rules" :selected-rule-id="selectedRuleId" :displayed-lorebooks="displayedLorebooks"
             :selected-lorebook-ids="selectedLorebookIds" :excluded-default-lorebook-ids="excludedDefaultLorebookIds"

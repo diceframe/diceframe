@@ -93,6 +93,7 @@ export function pageForDraftField(path: string): WorkbenchPage | null {
     || clean.startsWith('species_choice_answers')
     || clean === 'species_skill_refs'
     || clean === 'species_feat_refs'
+    || clean === 'background_feat_ref'
     || clean === 'class_skill_refs'
     || clean === 'class_tool_refs'
     || clean === 'feat_choice_answers'

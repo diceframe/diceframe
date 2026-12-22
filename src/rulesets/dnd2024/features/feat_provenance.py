@@ -90,8 +90,11 @@ def feat_provenance(
     items: list[FeatProvenance] = []
 
     if background_ref:
-        background = bundle.get("background", _ref_id(background_ref))
-        feat_ref = _text(background.get("feat_ref")) if isinstance(background, Mapping) else ""
+        # 背景专长可被草稿显式替换；没有替换时才读取背景自带的专长。
+        feat_ref = _text(build_map.get("background_feat_ref"))
+        if not feat_ref:
+            background = bundle.get("background", _ref_id(background_ref))
+            feat_ref = _text(background.get("feat_ref")) if isinstance(background, Mapping) else ""
         if feat_ref:
             items.append(FeatProvenance(feat_ref, "background", background_ref))
 

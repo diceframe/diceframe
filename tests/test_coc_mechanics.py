@@ -12,7 +12,8 @@ import pytest
 
 from src.commands.check_planner import normalize_check_specs
 from src.engine import check_decisions, checks as checks_engine
-from src.engine.character_utils import roll_attribute_formula, roll_attributes, roll_special_stat_value
+from src.engine import character_utils
+from src.engine.character_utils import make_default_character, roll_attribute_formula, roll_attributes, roll_special_stat_value
 from src.engine import check_verdict
 from src.engine.dice_rng import DiceResult
 from src.engine.dice_rules_coc import apply_required_level, opposed_outcome, required_threshold
@@ -294,6 +295,23 @@ def test_attribute_formulas_and_luck_follow_7e_dice():
     assert sum(1 for value in luck if 40 <= value <= 65) > sum(1 for value in luck if value < 40 or value > 65)
     rolled = roll_attributes(specs=coc().attributes, total=460)
     assert set(rolled) == {"str", "con", "siz", "dex", "app", "int", "pow", "edu"}
+
+
+def test_formula_rolls_stay_within_attribute_budget(monkeypatch):
+    rule = coc()
+    monkeypatch.setattr(character_utils, "roll_attribute_formula", lambda _formula: 90)
+    rolled = roll_attributes(specs=rule.attributes, total=rule.attribute_points)
+    assert sum(rolled.values()) <= rule.attribute_points
+    for spec in rule.attributes:
+        assert spec["min"] <= rolled[spec["key"]] <= spec["max"]
+    assert not [error for error in rule.validate_character({"attributes": rolled}) if "属性点" in error]
+
+
+def test_default_coc_characters_never_exceed_attribute_budget():
+    rule = coc()
+    for _ in range(40):
+        character = make_default_character("T", "freeform_coc")
+        assert not [error for error in rule.validate_character(character) if "属性点" in error]
 
 
 def test_join_clamps_attributes_and_skills_to_rule_bounds():

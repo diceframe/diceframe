@@ -20,6 +20,7 @@ export function buildDraftEnemies(proposal: JsonRecord): DraftEnemy[] {
     ...(typeof e.monster_ref === 'string' && e.monster_ref.trim()
       ? { monster_ref: e.monster_ref.trim() }
       : {}),
+    ...(typeof e.size === 'string' && e.size.trim() ? { size: e.size.trim() } : {}),
     raw: { ...e },
     attacks: Array.isArray(e.attacks)
       ? (e.attacks as JsonRecord[]).map((a, ai) => ({
@@ -63,6 +64,7 @@ export function expandDraftEnemies(draft: DraftEnemy[]): JsonRecord[] {
         ...(enemy.challenge_rating !== undefined ? { challenge_rating: enemy.challenge_rating } : {}),
         ...(enemy.cr !== undefined ? { cr: enemy.cr } : {}),
         ...(enemy.monster_ref ? { monster_ref: enemy.monster_ref } : {}),
+        ...(enemy.size || typeof base.size === 'string' ? { size: enemy.size || base.size } : {}),
         attacks: enemy.attacks.map(a => ({ ...a })),
       })
     }

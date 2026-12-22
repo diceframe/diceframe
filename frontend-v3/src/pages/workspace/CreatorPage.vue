@@ -10,6 +10,7 @@ import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import ContentTextReviewModal from '@/features/content-review/ContentTextReviewModal.vue'
 import CreatorPackageExportDialog from './CreatorPackageExportDialog.vue'
+import { useCreatorPageGuide } from './useCreatorPageGuide'
 import {
   buildCreatorScaffold,
   CREATOR_SCAFFOLD_KINDS,
@@ -23,6 +24,7 @@ import { useToastStore } from '@/stores/useToastStore'
 const router = useRouter()
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
+useCreatorPageGuide()
 
 const cachedProjects = peekApiCache<{ projects?: Array<Record<string, unknown>> }>('/creator/projects')
 const projects = ref<Array<Record<string, unknown>>>(cachedProjects?.projects || [])
@@ -142,14 +144,16 @@ onMounted(load)
 <template>
   <DfPageShell eyebrow="CREATOR STUDIO" :title="t('creatorStudio')" :subtitle="`${t('contentLibrary')} · ${projects.length}`">
     <template #actions>
-      <DfButton size="sm" variant="outline" @click="exportOpen = true"><Package class="h-4 w-4" /><span>{{ t('creatorExportPackageBtn') }}</span></DfButton>
-      <DfButton size="sm" variant="outline" @click="reviewOpen = true"><FileText class="h-4 w-4" /><span>{{ t('contentReviewTitle') }}</span></DfButton>
-      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
-      <DfButton size="sm" variant="primary" @click="createOpen = true"><Plus class="h-4 w-4" /><span>{{ t('create') }}</span></DfButton>
+      <div data-guide-target="creator-actions" class="flex flex-wrap items-center gap-2.5">
+        <DfButton size="sm" variant="outline" @click="exportOpen = true"><Package class="h-4 w-4" /><span>{{ t('creatorExportPackageBtn') }}</span></DfButton>
+        <DfButton size="sm" variant="outline" @click="reviewOpen = true"><FileText class="h-4 w-4" /><span>{{ t('contentReviewTitle') }}</span></DfButton>
+        <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
+        <DfButton size="sm" variant="primary" @click="createOpen = true"><Plus class="h-4 w-4" /><span>{{ t('create') }}</span></DfButton>
+      </div>
     </template>
 
     <!-- Hero Natural-Language Creator Bar with Unified Starter Goals -->
-    <section class="df-glass-panel rounded-2xl p-5 space-y-3">
+    <section data-guide-target="creator-hero" class="df-glass-panel rounded-2xl p-5 space-y-3">
       <div class="space-y-1">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-semibold text-[var(--text-primary)]">{{ t('creatorStarterGoalTitle') }}</span>
@@ -178,7 +182,8 @@ onMounted(load)
       </div>
     </section>
 
-    <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="3" @retry="load">
+    <div data-guide-target="creator-projects">
+      <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="cards" :count="3" @retry="load">
       <div v-if="!projects.length" class="df-glass-panel rounded-2xl py-16 px-6 text-center space-y-2.5">
         <Hammer class="h-8 w-8 mx-auto text-[var(--accent-strong)]" />
         <p class="df-display text-lg font-bold text-[var(--text-primary)]">{{ t('creatorStudio') }}</p>
@@ -218,6 +223,7 @@ onMounted(load)
         </article>
       </div>
     </DfLoadingState>
+    </div>
 
     <DfModal :open="createOpen" :title="t('creatorStudio')" width="max-w-md" @close="createOpen = false">
       <div class="space-y-3">

@@ -6,6 +6,7 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { BUILTIN_MAP_BACKGROUNDS, MAP_BACKGROUND_ACCEPT } from '@/api/mapBackgrounds'
 import { LOCALE_OPTIONS, useAppLocale } from '@/lib/i18n'
+import { usePageGuide } from '@/components/guide/useGuidedTour'
 
 defineProps<{
   gameLanguage: string
@@ -46,6 +47,12 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+usePageGuide('create-prefs', [
+  { id: 'map-background', titleKey: 'createGuideMapTitle', bodyKey: 'mapBackgroundHint', target: '[data-guide-target="create-map-background"]', placement: 'top' },
+  { id: 'agent', titleKey: 'guideAgentTitle', bodyKey: 'guideAgentBody', target: '[data-guide-target="df-agent-launcher"]' },
+  { id: 'help', titleKey: 'createGuideHelpTitle', bodyKey: 'createGuideHelpBody', target: '[data-guide-target="help-button"]', placement: 'bottom' },
+], { delayMs: 500 })
 const coverInput = ref<HTMLInputElement | null>(null)
 const mapBgInput = ref<HTMLInputElement | null>(null)
 
@@ -189,13 +196,12 @@ function onPickMapBg(e: Event) {
     </div>
 
     <!-- Map Background Picker -->
-    <div v-if="!isSeedMode" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4 space-y-3">
+    <div v-if="!isSeedMode" data-guide-target="create-map-background" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4 space-y-3">
       <input ref="mapBgInput" type="file" :accept="MAP_BACKGROUND_ACCEPT" class="hidden" @change="onPickMapBg" />
       <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
         <MapIcon class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
         <span>{{ t('mapBackgroundTitle') }}</span>
       </div>
-      <p class="text-[11px] text-[var(--text-muted)]">{{ t('mapBackgroundHint') }}</p>
       <div class="flex flex-wrap items-center gap-2">
         <DfSelect
           :model-value="mapBackgroundChoice"

@@ -28,6 +28,8 @@ export interface AdventureSummary {
   compatibility?: 'compatible' | 'incompatible' | string
   incompatibility_reasons?: string[]
   required_runtime?: AdventureRequiredRuntime | null
+  required_rule_id?: string
+  required_rule_name?: string
   [key: string]: unknown
 }
 
@@ -62,6 +64,7 @@ export type AdventureIssueKey =
 
 /** Discovery advice only; the server remains the compatibility authority. */
 export function adventureMatchesRule(item: AdventureSummary, rule: RuleSummary): boolean {
+  if (item.required_rule_id && item.required_rule_id !== rule.rule_id) return false
   const required = item.required_runtime
   const runtime = rule.ruleset_runtime
   const formats = (runtime?.capabilities as Record<string, unknown> | undefined)?.adventure_formats

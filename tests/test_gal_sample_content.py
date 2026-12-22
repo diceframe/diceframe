@@ -9,6 +9,7 @@ P7（scene 推进 + 终局守卫）与新的 `affection.score` gate 串联成一
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -71,6 +72,24 @@ def test_sample_package_is_chinese_only_until_npc_identity_is_locale_neutral():
     assert bundle.manifest.supported_locales == ("zh-CN",)
     assert bundle.locale == "zh-CN"
     assert not (TEMPLATES_ADVENTURES.parent / "worlds" / "horizon_strait_en.json").exists()
+
+
+def test_sample_package_requires_gal_narrative_rule() -> None:
+    from src.adventures.compatibility import compatibility_reasons
+
+    bundle = AdventureBundleLoader(TEMPLATES_ADVENTURES).load("lighthouse_summer", "zh-CN")
+    assert bundle.manifest.required_rule_id == "gal_narrative"
+    runtime = SimpleNamespace(
+        runtime_id="core:legacy",
+        runtime_version=1,
+        capabilities=SimpleNamespace(adventure_formats=("diceframe:adventure-graph-v2",)),
+    )
+    assert "rule_mismatch" in compatibility_reasons(
+        bundle.manifest, runtime, "horizon_strait", "freeform_fantasy",
+    )
+    assert "rule_mismatch" not in compatibility_reasons(
+        bundle.manifest, runtime, "horizon_strait", "gal_narrative",
+    )
 
 
 def test_sample_package_contract():
@@ -242,3 +261,34 @@ def test_silence_choice_reaches_the_summer_ending_and_freezes():
     assert progress["active_nodes"] == []
     with pytest.raises(ValueError, match="has ended"):
         progression.ensure_advancement_allowed(instance)
+
+def test_sample_package_binding_is_gated_by_required_rule() -> None:
+    from src.adventures import AdventureResolver
+    from src.rulesets.registry import RulesetRuntimeRegistry
+    from src.webui.services import adventures
+
+    resolver = AdventureResolver.single_directory(
+        TEMPLATES_ADVENTURES, source_kind="builtin",
+    )
+    deps = adventures.AdventureDependencies(
+        adventure_loader=resolver,
+        list_instances=lambda: [],
+        load_rule_by_id=lambda rule_id, _language: SimpleNamespace(rule_name=rule_id),
+        ruleset_registry=RulesetRuntimeRegistry([]),
+        default_runtime_requirement=lambda: {"id": "core:adventure", "minimum_version": 1},
+    )
+    runtime = SimpleNamespace(
+        runtime_id="core:legacy",
+        runtime_version=1,
+        capabilities=SimpleNamespace(adventure_formats=("diceframe:adventure-graph-v2",)),
+    )
+    with pytest.raises(ValueError, match="rule_mismatch"):
+        adventures.resolve_binding_for_runtime(
+            deps, ADVENTURE_ID, runtime, "horizon_strait", "zh-CN",
+            rule_id="freeform_fantasy",
+        )
+    binding = adventures.resolve_binding_for_runtime(
+        deps, ADVENTURE_ID, runtime, "horizon_strait", "zh-CN",
+        rule_id="gal_narrative",
+    )
+    assert binding["adventure_id"] == ADVENTURE_ID

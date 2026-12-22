@@ -127,6 +127,7 @@ watch(
     String(draftObj.value.species_ref || ''),
     String(draftObj.value.background_ref || ''),
     JSON.stringify(draftObj.value.species_feat_refs || []),
+    String(draftObj.value.background_feat_ref || ''),
   ] as const,
   () => { void refreshCatalog() },
 )
@@ -134,7 +135,7 @@ watch(
 onMounted(() => { void refreshCatalog() })
 
 function recommendedBonusesFromCatalog(): Record<string, number> {
-  const allowed = catalog.value.background_ability_refs
+  const allowed = catalog.value.background_bonus_ability_refs
     .map(r => (r.includes(':') ? r.split(':').at(-1) || '' : r).toLowerCase())
     .filter(Boolean)
   allowed.sort((a, b) => Number(baseAbilities.value[b] || 0) - Number(baseAbilities.value[a] || 0))
@@ -182,6 +183,7 @@ async function handleSelectBackground(refId: string) {
     class_skill_refs: [],
     species_skill_refs: [],
     background_equipment_package_ref: '',
+    background_feat_ref: undefined,
     feat_choice_answers: {},
   })
   await refreshCatalog()
@@ -415,7 +417,7 @@ const errorMessageText = computed(() =>
           :ability-method="abilityMethod"
           :base-abilities="baseAbilities"
           :background-bonuses="backgroundBonuses"
-          :background-allowed-refs="catalog.background_ability_refs"
+          :background-allowed-refs="catalog.background_bonus_ability_refs"
           :ability-roll="abilityRoll"
           :ability-roll-state="wb.abilityRollState.value"
           :is-rolling="wb.isRolling.value"

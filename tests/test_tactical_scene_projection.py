@@ -306,3 +306,49 @@ def test_projection_never_mutates_the_normalized_document():
     seat["grid"]["type"] = "hex"
 
     assert document == snapshot
+
+
+def test_player_projection_exposes_filtered_manual_turn_tracker():
+    scene = _scene_payload()
+    scene["flags"]["table_turn"] = {
+        "active": True,
+        "order": ["token_hidden", "token_hero", "token_secret"],
+        "current": 1,
+        "round": 3,
+        "acted": ["token_hidden", "token_secret"],
+    }
+    document = validate_tactical_scene_payload(scene)
+    player = project_tactical_scene_player(document, uid="p1", owned_actor_refs=set())
+    assert player["turn_tracker"] == {
+        "active": True,
+        "order": ["token_hero", "token_secret"],
+        "current": 0,
+        "round": 3,
+        "acted": ["token_secret"],
+    }
+    assert "table_turn" not in player.get("flags", {})
+    gm = project_tactical_scene_gm(document)
+    assert gm["flags"]["table_turn"]["order"] == ["token_hidden", "token_hero", "token_secret"]
+
+
+def test_player_turn_tracker_hides_active_hidden_token():
+    scene = _scene_payload()
+    scene["flags"]["table_turn"] = {
+        "active": True,
+        "order": ["token_hidden", "token_hero"],
+        "current": 0,
+        "round": 1,
+        "acted": [],
+    }
+    document = validate_tactical_scene_payload(scene)
+    player = project_tactical_scene_player(document, uid="p1", owned_actor_refs=set())
+    assert player["turn_tracker"] == {
+        "active": False,
+        "order": ["token_hero"],
+        "current": 0,
+        "round": 1,
+        "acted": [],
+    }
+    gm = project_tactical_scene_gm(document)
+    assert gm["flags"]["table_turn"]["active"] is True
+    assert gm["flags"]["table_turn"]["order"] == ["token_hidden", "token_hero"]

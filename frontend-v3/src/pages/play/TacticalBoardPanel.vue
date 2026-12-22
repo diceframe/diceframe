@@ -31,9 +31,14 @@ import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { TacticalSceneProjection } from '@/api/types'
 import CreateSceneDialog from '@/features/tactical-scene/CreateSceneDialog.vue'
 import TacticalAiBackdropButton from '@/features/tactical-scene/TacticalAiBackdropButton.vue'
+import TacticalBackdropButton from '@/features/tactical-scene/TacticalBackdropButton.vue'
 import TacticalImportModal from '@/features/tactical-scene/TacticalImportModal.vue'
 import TacticalPlaceableInspector, { type SelectedPlaceableKind } from '@/features/tactical-scene/TacticalPlaceableInspector.vue'
 import TokenBindDialog from '@/features/tactical-scene/TokenBindDialog.vue'
+import TacticalTurnTracker from '@/features/tactical-scene/TacticalTurnTracker.vue'
+import TacticalSceneProposalButton from '@/features/tactical-scene/TacticalSceneProposalButton.vue'
+import { canMoveTurnToken } from '@/features/tactical-scene/tacticalTurn'
+import { resolveTacticalBackgroundUrl } from '@/features/tactical-scene/tacticalBackground'
 import { defaultBattlemapForRule } from '@/features/rulesets/dnd2024/combat/battlemapAssets'
 import {
   WALL_BLOCKS_RESTRICTION,
@@ -56,6 +61,7 @@ const props = withDefaults(defineProps<{
   canUndo?: boolean
   canRedo?: boolean
   managedByParent?: boolean
+  isGm?: boolean; showManualTurn?: boolean; showEncounterCr?: boolean; activeUserId?: string
 }>(), {
   scenes: () => [],
   gameKey: '',
@@ -65,6 +71,7 @@ const props = withDefaults(defineProps<{
   canUndo: false,
   canRedo: false,
   managedByParent: false,
+  isGm: false, showManualTurn: false, showEncounterCr: false, activeUserId: '',
 })
 
 const emit = defineEmits<{
@@ -89,7 +96,8 @@ const emit = defineEmits<{
   'update-light': [lightId: string, patch: Record<string, unknown>]
   'delete-light': [lightId: string]
   'update-scene': [patch: Record<string, unknown>]
-  'add-encounter': [payload: { name: string; count: number; challenge_rating: string }]
+  'add-encounter': [payload: { name: string; count: number; challenge_rating?: string }]
+  'set-turn': [tracker: { active: boolean; order: string[]; current: number; round: number; acted: string[] }]
   'convert-map': []
   'scene-created': [sceneId: string]
   'scene-imported': []
@@ -260,7 +268,6 @@ function openBindDialog(token: Record<string, unknown>) {
 function onTokenBound() {
   if (props.scene) emit('select-scene', props.scene.canonical_id)
 }
-
 const zoom = ref(1)
 const cx = ref(500)
 const cy = ref(350)
@@ -324,25 +331,11 @@ const gridLines = computed(() => {
   }
   return lines
 })
-
 const resolvedBgUrl = ref('')
 
 watch(
   () => [props.scene?.background?.asset_id, props.scene?.background?.source_path, props.gameKey],
-  async () => {
-    const bg = props.scene?.background
-    if (!bg) { resolvedBgUrl.value = ''; return }
-    if (bg.asset_id && props.gameKey) {
-      try {
-        resolvedBgUrl.value = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(bg.asset_id)}`)
-        return
-      } catch { /* fallback below */ }
-    }
-    if (bg.source_path?.startsWith('/api/')) {
-      try { resolvedBgUrl.value = await resolveAuthBlobUrl(bg.source_path.slice(4)); return } catch { /* fallback */ }
-    }
-    resolvedBgUrl.value = bg.source_path || ''
-  },
+  async () => { resolvedBgUrl.value = await resolveTacticalBackgroundUrl(props.gameKey || '', props.scene?.background) },
   { immediate: true },
 )
 
@@ -516,16 +509,15 @@ function colLetter(idx: number): string {
   }
   return out
 }
-
 function onTokenPointerDown(e: PointerEvent, tok: { id: string; x: number; y: number }) {
   if (rulerActive.value) return
   e.stopPropagation()
   selectPlaceable('token', tok.id, false)
+  if (!canMoveTurnToken(props.scene, tok.id, Boolean(props.isGm), props.activeUserId)) return
   const pt = toWorld(e.clientX, e.clientY)
   draggingTokenId.value = tok.id
   dragOffset.value = { x: pt.x - tok.x, y: pt.y - tok.y }
 }
-
 function onPointerDown(e: PointerEvent) {
   const pt = toWorld(e.clientX, e.clientY)
   if (editMode.value && editTool.value === 'light') {
@@ -632,7 +624,7 @@ function submitAddToken() {
 }
 function submitEncounter() {
   if (!encName.value.trim()) return
-  emit('add-encounter', { name: encName.value.trim(), count: Math.max(1, Number(encCount.value) || 1), challenge_rating: encCr.value.trim() || '1/2' })
+  emit('add-encounter', { name: encName.value.trim(), count: Math.max(1, Number(encCount.value) || 1), ...(props.showEncounterCr ? { challenge_rating: encCr.value.trim() || '1/2' } : {}) })
   encName.value = ''; encounterOpen.value = false
 }
 watch(() => props.scene?.canonical_id, () => { ruler.value = null; localTokenPos.value = {}; clearSelection(); scheduleTimer(fitView, 30) })
@@ -668,9 +660,11 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
         <button v-if="managedByParent" type="button" :disabled="!canRedo" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" :title="t('tacticalRedo')" @click="emit('redo')"><Redo2 class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalCreateSceneTitle')" @click="createSceneOpen = true"><FolderPlus class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" :disabled="convertingMap" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalConvertFromMap')" @click="handleConvertMap"><MapIcon class="h-3.5 w-3.5" /></button>
+        <TacticalBackdropButton v-if="scene && gameKey" :scene="scene" :game-key="gameKey" :preview-url="resolvedBgUrl" :default-url="defaultBattlemapForRule(ruleId)" :disabled="Boolean(creating)" @applied="emit('update-scene', $event)" />
         <TacticalAiBackdropButton v-if="scene" :scene-title="sceneName || scene.display_name" :rule-id="ruleId" @applied="emit('update-scene', $event)" />
+        <TacticalSceneProposalButton v-if="isGm && gameKey" :game-key="gameKey" :disabled="creating" @applied="onSceneCreated" />
         <button v-if="scene" type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addToken')" @click="addTokenOpen = true"><UserPlus class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addToken') }}</span></button>
-        <button type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addEncounter')" @click="encounterOpen = true"><Swords class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addEncounter') }}</span></button>
+        <button type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t(showEncounterCr ? 'addEncounter' : 'addEnemyTokens')" @click="encounterOpen = true"><Swords class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t(showEncounterCr ? 'addEncounter' : 'addEnemyTokens') }}</span></button>
         <button type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('importScene')" @click="importModalOpen = true"><Upload class="h-3.5 w-3.5" /><span class="hidden 2xl:inline">{{ t('importScene') }}</span></button>
         <button v-if="scene" type="button" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :title="t('delete')" @click="emit('delete-scene', scene.canonical_id)"><Trash2 class="h-3.5 w-3.5" /></button>
         <button v-if="selectedId" type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] cursor-pointer" :title="t('tacticalInspector')" @click="inspectorOpen = !inspectorOpen"><SlidersHorizontal class="h-3.5 w-3.5" /></button>
@@ -686,12 +680,14 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
       </div>
     </header>
 
+    <TacticalTurnTracker v-if="showManualTurn && scene" :scene="scene" :is-gm="isGm" @set-turn="emit('set-turn', $event)" />
+
     <!-- Empty No-Scene Prompt -->
     <div v-if="!scene" class="flex-1 grid place-items-center p-8 text-center">
       <div class="space-y-3.5 max-w-md">
         <p class="df-display text-base font-bold text-[var(--text-primary)]">{{ t('noTacticalSceneYet') }}</p>
         <div class="flex flex-wrap items-center justify-center gap-2">
-          <button type="button" :disabled="creating" class="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-semibold cursor-pointer hover:brightness-110 disabled:opacity-50" @click="emit('quick-battle')"><Zap class="h-3.5 w-3.5" /><span>{{ t('quickBattleScene') }}</span></button>
+          <button type="button" :disabled="creating" class="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-semibold cursor-pointer hover:brightness-110 disabled:opacity-50" @click="emit('quick-battle')"><Zap class="h-3.5 w-3.5" /><span>{{ t(showEncounterCr ? 'quickBattleScene' : 'quickBoardScene') }}</span></button>
           <button v-if="gameKey" type="button" class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-border)] cursor-pointer" @click="createSceneOpen = true"><FolderPlus class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('tacticalCreateSceneTitle') }}</span></button>
           <button v-if="gameKey" type="button" :disabled="convertingMap" class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-border)] cursor-pointer" @click="handleConvertMap"><MapIcon class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('tacticalConvertFromMap') }}</span></button>
           <button type="button" class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-border)] cursor-pointer" @click="importModalOpen = true"><Upload class="h-3.5 w-3.5 text-[var(--accent-strong)]" /><span>{{ t('importScene') }}</span></button>
@@ -889,12 +885,12 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
     </DfModal>
 
     <!-- Quick Temporary Encounter Modal -->
-    <DfModal :open="encounterOpen" :title="t('addEncounter')" width="max-w-sm" @close="encounterOpen = false">
+    <DfModal :open="encounterOpen" :title="t(showEncounterCr ? 'addEncounter' : 'addEnemyTokens')" width="max-w-sm" @close="encounterOpen = false">
       <div class="space-y-3">
         <div class="space-y-1"><label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('characterName') }}</label><DfInput v-model="encName" :placeholder="t('tokenNamePlaceholder')" /></div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid gap-3" :class="showEncounterCr ? 'grid-cols-2' : 'grid-cols-1'">
           <div class="space-y-1"><label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('tacticalCount') }}</label><input v-model.number="encCount" type="number" min="1" max="12" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-xs text-[var(--text-primary)] outline-none" /></div>
-          <div class="space-y-1"><label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('challengeRating') }}</label><DfInput v-model="encCr" placeholder="1/2" /></div>
+          <div v-if="showEncounterCr" class="space-y-1"><label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('challengeRating') }}</label><DfInput v-model="encCr" placeholder="1/2" /></div>
         </div>
       </div>
       <template #footer>

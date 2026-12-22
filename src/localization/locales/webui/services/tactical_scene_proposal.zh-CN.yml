@@ -1,0 +1,7 @@
+# Messages returned by src/webui/services/tactical_scene_proposal.py.
+"zh-CN":
+  tactical_scene_forbidden: "只有 GM 可以请求 AI 布阵提案"
+  game_not_found: "游戏不存在"
+  llm_unavailable: "尚未配置可用于布阵提案的 AI 文本模型"
+  proposal_llm_failed: "AI 布阵提案生成失败"
+  proposal_invalid_output: "AI 返回的布阵提案格式不正确"

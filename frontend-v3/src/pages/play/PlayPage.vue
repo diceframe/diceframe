@@ -155,7 +155,7 @@ const {
   selectScene: handleSelectScene, importScene: handleImportScene, deleteScene: handleDeleteScene,
   moveToken: handleMoveToken, updateToken: handleUpdateToken, addWall: handleAddWall,
   addLight: handleAddLight, updateScene: handleUpdateScene, addToken: handleAddToken,
-  deleteToken: handleDeleteToken, addEncounter: handleAddEncounter,
+  deleteToken: handleDeleteToken, addEncounter: handleAddEncounter, setTurn,
 } = useTacticalSceneState(gameKey, () => loadGame())
 
 const {
@@ -179,7 +179,7 @@ const navTabs = computed(() => {
     { id: 'party' as const, label: t('party'), icon: Users },
     { id: 'scene' as const, label: t('scene'), icon: Compass },
   ]
-  return isGm.value ? [...base, { id: 'gm' as const, label: t('gmWorkbench'), icon: Sliders }] : base
+  return isGm.value ? [...base, { id: 'gm' as const, label: t('gmWorkbenchTab'), icon: Sliders }] : base
 })
 
 watch(isGm, (gm) => {
@@ -454,7 +454,7 @@ onBeforeUnmount(() => {
     <!-- Main Play Workspace Body -->
     <div v-else class="relative z-10 flex-1 min-h-0 flex overflow-hidden" :class="dockSide === 'right' ? 'flex-row-reverse' : 'flex-row'">
       <template v-if="!cinemaMode">
-        <nav class="w-14 shrink-0 border-x border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex flex-col items-center py-2.5 gap-1.5 select-none">
+        <nav data-guide-target="play-rail" class="w-14 shrink-0 border-x border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl flex flex-col items-center py-2.5 gap-1.5 select-none">
           <button
             v-for="tab in navTabs"
             :key="tab.id"
@@ -614,7 +614,7 @@ onBeforeUnmount(() => {
               :game-key="gameKey"
               :rule-id="String(game?.rule_id || '')"
               :scene-name="String(game?.scene || game?.world_name || '')"
-              :creating="creatingBoard"
+              :creating="creatingBoard" :is-gm="isGm" :show-manual-turn="!hasAuthoritativeCombat" :show-encounter-cr="hasAuthoritativeCombat" :active-user-id="activeUserId"
               @quick-battle="createQuickBattle"
               @select-scene="handleSelectScene"
               @import-scene="handleImportScene"
@@ -626,7 +626,7 @@ onBeforeUnmount(() => {
               @add-wall="handleAddWall"
               @add-light="handleAddLight"
               @update-scene="handleUpdateScene"
-              @add-encounter="handleAddEncounter"
+              @add-encounter="handleAddEncounter" @set-turn="setTurn"
               @close="boardOpen = false"
             />
           </div>

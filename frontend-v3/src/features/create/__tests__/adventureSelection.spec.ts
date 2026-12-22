@@ -70,6 +70,25 @@ describe('features/create/adventureSelection', () => {
     })
   })
 
+  it('restricts adventures that declare required_rule_id to that rule', () => {
+    const locked: AdventureSummary = {
+      ...sampleBuiltinAdv,
+      adventure_id: 'gal_sample',
+      required_rule_id: 'gal_narrative',
+      required_rule_name: 'GAL Narrative',
+    }
+    const galRule: RuleSummary = {
+      rule_id: 'gal_narrative',
+      rule_name: 'GAL Narrative',
+      ruleset_runtime: {
+        id: 'core:legacy',
+        capabilities: { adventure_formats: ['diceframe:adventure-graph-v2'] },
+      } as unknown as RuleSummary['ruleset_runtime'],
+    }
+    expect(adventureMatchesRule(locked, sampleRule)).toBe(false)
+    expect(adventureMatchesRule(locked, galRule)).toBe(true)
+  })
+
   it('checks rule compatibility and validates fixed world availability in composable', async () => {
     expect(adventureMatchesRule(sampleBuiltinAdv, sampleRule)).toBe(true)
 

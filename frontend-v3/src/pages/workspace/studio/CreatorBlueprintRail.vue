@@ -57,6 +57,7 @@ function isItemActive(item: BlueprintNavItem, activeView: StudioViewKind, select
 
 <template>
   <section
+    data-guide-target="studio-blueprint"
     class="lg:w-[244px] shrink-0 flex flex-col min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden"
     data-testid="creator-blueprint-rail"
   >

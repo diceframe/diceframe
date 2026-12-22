@@ -92,7 +92,7 @@ const currentItem = computed(() => allItems.value.find(i => i.id === activeSecti
 const SEARCH_INDEX: Array<{ section: SectionId; keywords: string }> = [
   { section: 'api', keywords: 'provider api key base url openai anthropic deepseek ollama gemini 模型 服务商 密钥' },
   { section: 'models', keywords: 'model fallback reasoning effort check embedding vector imagegen tts asr temperature top_p tokens 推理 备用 向量 检定 生图 预算' },
-  { section: 'game', keywords: 'game defaults narrative perspective story mode push dice reveal assistant agent tokens 默认 视角 助手 推骰' },
+  { section: 'game', keywords: 'game defaults narrative perspective story mode push dice reveal assistant agent tokens floating launcher reset position 默认 视角 助手 推骰 悬浮球 重置 位置 图标' },
   { section: 'general', keywords: 'voice tts speed rate auto speak asr microphone 音色 朗读 语速 语音 录音' },
   { section: 'appearance', keywords: 'theme dark light skin color background wallpaper login language ornaments effects 外观 皮肤 壁纸 登录 语言 纹样 动效' },
   { section: 'network', keywords: 'proxy mirror speed github 代理 镜像 测速 网络' },

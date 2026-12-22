@@ -76,6 +76,7 @@ from src.rulesets.dnd2024.director.planner import (
     plan_encounter_preset,
 )
 from src.rulesets.dnd2024.director.temporary_encounter import plan_temporary_encounter
+from src.rulesets.dnd2024.companions import project_party_companions
 from src.rulesets.dnd2024.director.turn import plan_director_fallback, request_enemies
 from src.rulesets.dnd2024.play import (
     EncounterAccess,
@@ -481,7 +482,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         resolution = self._adventure_loader.resolve_binding(binding, locale)
         bundle = resolution.bundle
         from src.adventures.compatibility import compatibility_reasons
-        reasons = compatibility_reasons(bundle.manifest, self, str(getattr(instance, 'world_id', '') or ''))
+        reasons = compatibility_reasons(bundle.manifest, self, str(getattr(instance, 'world_id', '') or ''), str(getattr(instance, 'rule_id', '') or ''))
         if reasons:
             raise ValueError("bound adventure package is incompatible with this rules runtime")
         if (
@@ -533,7 +534,10 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def game_detail_projection(self, instance: Any) -> dict[str, Any]:
         """Contribute D&D-only detail fields through the generic read boundary."""
 
-        return {"advancement": advancement_access.project(instance)}
+        return {
+            "advancement": advancement_access.project(instance),
+            "companions": project_party_companions(instance),
+        }
 
     def project_intent_result(
         self, instance: Any, result: dict[str, Any], viewer_id: str, viewer_is_gm: bool,

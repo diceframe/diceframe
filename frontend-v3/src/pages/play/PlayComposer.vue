@@ -280,7 +280,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 md:px-6 py-3">
+  <div data-guide-target="play-composer" class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 md:px-6 py-3">
     <div class="mx-auto w-full max-w-[840px] space-y-2.5">
       <!-- Director Steer Armed Banner (GM-visible) -->
       <div

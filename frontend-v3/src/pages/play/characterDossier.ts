@@ -71,6 +71,10 @@ const RESOURCE_LABEL_I18N: Record<string, string> = {
   sanity: 'attrSan',
   san: 'attrSan',
   luck: 'attrLuck',
+  humanity: 'resourceHumanity',
+  cyberware_load: 'resourceCyberwareLoad',
+  heat: 'resourceHeat',
+  qi: 'resourceQi',
 }
 
 export function localizeResourceLabel(

@@ -218,7 +218,7 @@ def test_normalize_submission_rederives_and_rejects_binding_tampering(
     [
         (lambda draft: draft.update(name=""), "character name is required"),
         (lambda draft: draft["base_abilities"].update(str=14), "standard_array"),
-        (lambda draft: draft.update(background_ability_bonuses={"wis": 2, "con": 1}), "not allowed"),
+        (lambda draft: draft.update(background_ability_bonuses={"luck": 2, "con": 1}), "unknown ability"),
         (lambda draft: draft.update(class_skill_refs=["skill:intimidation", "skill:survival"]), "not allowed"),
         (lambda draft: draft.update(equipment_package_ref="equipment_package:missing"), "unknown equipment_package"),
     ],
@@ -391,6 +391,82 @@ def test_magic_initiate_requires_complete_choices_and_is_preserved_canonically()
     )
 
 
+def test_background_bonuses_are_not_restricted_to_background_abilities(runtime, valid_draft) -> None:
+    draft = deepcopy(valid_draft)
+    draft["background_ability_bonuses"] = {"wis": 2, "cha": 1}
+    choices = runtime.builder_choices(None, draft)
+    assert choices["background_bonus_ability_refs"] == [
+        "ability:str", "ability:dex", "ability:con",
+        "ability:int", "ability:wis", "ability:cha",
+    ]
+
+    assert runtime.validate_character(None, draft) == []
+    character = runtime.derive_character(None, draft)
+    assert character["abilities"]["wis"] == 14
+    assert character["abilities"]["cha"] == 9
+
+
+def test_background_feat_can_be_replaced_with_any_origin_feat() -> None:
+    runtime = Dnd2024Runtime()
+    draft = _real_bundle_draft(runtime, "class:fighter", "species:human")
+    draft["background_feat_ref"] = "feat:lucky"
+
+    assert runtime.validate_character(None, draft) == []
+    character = runtime.finalize_character(None, draft)
+    canonical = character["ruleset_character"]
+    assert canonical["build"]["background_feat_ref"] == "feat:lucky"
+    assert "feat:lucky" in canonical["features"]["feat_refs"]
+    assert "feat:savage_attacker" not in canonical["features"]["feat_refs"]
+
+    normalized = runtime.normalize_character_submission(None, character, "en")
+    assert normalized["ruleset_character"]["build"]["background_feat_ref"] == "feat:lucky"
+
+    invalid = deepcopy(draft)
+    invalid["background_feat_ref"] = "feat:grappler"
+    assert any(
+        "background feat choice must be an origin feat" in error
+        for error in runtime.validate_character(None, invalid)
+    )
+
+    duplicate = deepcopy(draft)
+    duplicate["species_feat_refs"] = ["feat:lucky"]
+    assert any(
+        "not repeatable" in error
+        for error in runtime.validate_character(None, duplicate)
+    )
+
+
+def test_replacement_background_feat_keeps_its_guided_choices() -> None:
+    runtime = Dnd2024Runtime()
+    draft = _real_bundle_draft(runtime, "class:fighter", "species:human")
+    draft["background_feat_ref"] = "feat:magic_initiate_wizard"
+    choices = runtime.builder_choices(None, draft)
+
+    entry = next(
+        item for item in choices["feat_choices"]
+        if item["feat_ref"] == "feat:magic_initiate_wizard"
+    )
+    assert [spec["count"] for spec in entry["specs"]] == [1, 2, 1]
+    assert any(
+        "requires its guided choices" in error
+        for error in runtime.validate_character(None, draft)
+    )
+
+    draft["feat_choice_answers"] = {
+        "feat:magic_initiate_wizard": {
+            "spellcasting_ability": ["int"],
+            "cantrips": ["fire_bolt", "light"],
+            "level_1_spell": ["shield"],
+        },
+    }
+    assert runtime.validate_character(None, draft) == []
+    character = runtime.derive_character(None, draft)
+    initiate = character["spellcasting"]["magic_initiate"][0]
+    assert initiate["feat_ref"] == "feat:magic_initiate_wizard"
+    assert initiate["cantrip_ids"] == ["fire_bolt", "light"]
+    assert initiate["level_1_spell_id"] == "shield"
+
+
 def test_skilled_choices_grant_three_nonduplicate_proficiencies() -> None:
     runtime = Dnd2024Runtime()
     draft = _real_bundle_draft(runtime, "class:fighter", "species:human")
@@ -546,3 +622,26 @@ async def test_builder_http_contract_and_request_size_limit(runtime, valid_draft
             data=b" " * (ruleset_builder.MAX_BUILDER_DRAFT_BYTES + 1),
         )
         assert too_large.status == 413
+
+def test_background_feat_override_rejects_invalid_refs_and_keeps_legacy_default() -> None:
+    runtime = Dnd2024Runtime()
+    draft = _real_bundle_draft(runtime, "class:fighter", "species:human")
+
+    malformed = deepcopy(draft)
+    malformed["background_feat_ref"] = "not-a-feat"
+    assert any(
+        "background feat choice must be a feat reference" in error
+        for error in runtime.validate_character(None, malformed)
+    )
+
+    non_origin = deepcopy(draft)
+    non_origin["background_feat_ref"] = "feat:grappler"
+    assert any(
+        "background feat choice must be an origin feat" in error
+        for error in runtime.validate_character(None, non_origin)
+    )
+
+    legacy = deepcopy(draft)
+    legacy.pop("background_feat_ref", None)
+    character = runtime.finalize_character(None, legacy)
+    assert "feat:savage_attacker" in character["ruleset_character"]["features"]["feat_refs"]

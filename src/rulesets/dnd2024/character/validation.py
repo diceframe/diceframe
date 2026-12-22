@@ -83,12 +83,11 @@ class CharacterValidationMixin:
         if not isinstance(bonuses, dict):
             errors.append("background_ability_bonuses must be an object")
             bonuses = {}
-        allowed_bonus_ids = {
-            _ref_id(str(ref), "ability")
-            for ref in (background or {}).get("ability_refs", [])
-        }
-        if any(key not in allowed_bonus_ids for key in bonuses):
-            errors.append("background ability bonuses contain an ability not allowed by the background")
+        unknown_bonus_ids = sorted(key for key in bonuses if key not in ABILITY_IDS)
+        if unknown_bonus_ids:
+            errors.append(
+                f"background ability bonuses contain an unknown ability: {unknown_bonus_ids[0]}"
+            )
         bonus_values = list(bonuses.values())
         if (
             any(isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 2
@@ -188,6 +187,17 @@ class CharacterValidationMixin:
             label="species feat",
             errors=errors,
         )
+
+        # 背景专长可替换为任意起源专长；省略字段时沿用背景自带专长。
+        background_feat_ref = draft.get("background_feat_ref")
+        if background_feat_ref not in (None, ""):
+            if not isinstance(background_feat_ref, str) or not background_feat_ref.startswith("feat:"):
+                errors.append("background feat choice must be a feat reference")
+            else:
+                feat_id = _ref_id(background_feat_ref, "feat")
+                background_feat = self.bundle.get("feat", feat_id) if feat_id else None
+                if background_feat is None or str(background_feat.get("category") or "") != "origin":
+                    errors.append("background feat choice must be an origin feat")
 
         class_feat_choices = draft.get("class_feature_feat_choices")
         if class_feat_choices is not None and not isinstance(class_feat_choices, dict):
@@ -405,7 +415,11 @@ def _draft_feat_refs(
     """
 
     refs: list[str] = []
-    background_ref = (background or {}).get("feat_ref")
+    override = draft.get("background_feat_ref")
+    background_ref = (
+        override if isinstance(override, str) and override
+        else (background or {}).get("feat_ref")
+    )
     if background_ref:
         refs.append(str(background_ref))
     refs.extend(str(ref) for ref in draft.get("species_feat_refs") or [])

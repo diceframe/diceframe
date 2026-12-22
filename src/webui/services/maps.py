@@ -20,6 +20,8 @@ from src.webui.map_presets import builtin_map_preset
 from src.content_modules.projection import ContentProjectionService
 from src.engine.participant_view import Viewer
 from src.engine import module_hooks
+from src.engine.module_state import ModuleStateError
+from src.engine.modules import tactical_scene
 
 from src.knowledge.visibility import entry_visible_to_viewer
 from src.localization.messages import t
@@ -164,12 +166,33 @@ async def update_map_background(
     }
 
 
+def _scene_background_uses_map_asset(instance: Any, asset_id: str) -> bool:
+    try:
+        scenes = tactical_scene.scenes(instance)
+    except ModuleStateError:
+        return False
+    if not isinstance(scenes, dict):
+        return False
+    for scene in scenes.values():
+        if not isinstance(scene, dict):
+            continue
+        background = scene.get("background")
+        if not isinstance(background, dict):
+            continue
+        if (
+            str(background.get("asset_id") or "") == asset_id
+            and str(background.get("source_path") or "").startswith("map-backgrounds/")
+        ):
+            return True
+    return False
+
+
 def map_background_asset(
     dependencies: MapDependencies,
     game_key: str,
     asset_id: str,
 ) -> Path | None:
-    """Resolve only the upload currently selected by this game."""
+    """Resolve this game's selected map upload or a tactical scene backdrop."""
     instance = dependencies.get_instance(
         dependencies.parse_game_key(game_key)
     )
@@ -182,6 +205,8 @@ def map_background_asset(
     except ValueError:
         return None
     if selection.get("kind") not in {"upload", "generated"} or selection.get("asset_id") != asset_id:
+        if _scene_background_uses_map_asset(instance, asset_id):
+            return dependencies.map_background_file(asset_id)
         return None
     if selection.get("kind") == "generated":
         return dependencies.generated_image_file(asset_id)

@@ -16,6 +16,7 @@ import { type BackgroundSlot, type PluginThemeEntry, useThemeState } from '@/lib
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { isGameSectionDirty, isVoiceSectionDirty } from './settingsDirty'
+import { resetAssistantGeometry } from '@/features/assistant/useAssistantShell'
 
 const props = defineProps<{
   section: 'game' | 'general' | 'appearance'
@@ -24,7 +25,8 @@ const props = defineProps<{
 const { locale, t, options: localeOptions } = useAppLocale()
 const {
   mode, skin, ornaments, effects, pluginThemes, skins, previews, customFlags, backgroundOptions,
-  setThemeMode, setSkin, setOrnaments, setEffects, setPluginThemesCatalog, setBackgroundImage, resetBackgroundImage, resetAllBackgroundImages,
+  selectedPresets, backgroundPresets, setThemeMode, setSkin, setOrnaments, setEffects,
+  setPluginThemesCatalog, setBackgroundImage, selectBackgroundPreset, resetBackgroundImage, resetAllBackgroundImages,
 } = useThemeState()
 const store = useSettingsStore()
 const toast = useToastStore()
@@ -348,6 +350,22 @@ onBeforeUnmount(() => {
         <DfButton size="sm" variant="primary" :loading="saving" @click="saveGameDefaults">{{ t('saveAction') }}</DfButton>
       </footer>
     </section>
+
+    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">
+      <header class="px-4 py-3">
+        <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('agentPrefsTitle') }}</h3>
+      </header>
+      <div class="px-4 py-3 flex items-center justify-between gap-4">
+        <div>
+          <strong class="block text-[13px] font-medium">{{ t('assistantResetPosition') }}</strong>
+          <small class="text-xs text-[var(--text-muted)]">{{ t('assistantResetPositionHint') }}</small>
+        </div>
+        <DfButton size="sm" data-testid="assistant-reset-position" @click="resetAssistantGeometry">
+          <RotateCcw class="h-3.5 w-3.5" />
+          <span>{{ t('reset') }}</span>
+        </DfButton>
+      </div>
+    </section>
   </div>
 
   <!-- VOICE, TTS RATE & REAL MIC RECORD ASR TEST -->
@@ -542,6 +560,21 @@ onBeforeUnmount(() => {
               {{ customFlags[opt.id] ? t('localCustomImage') : t('builtin') }}
             </span>
           </div>
+          <div class="px-3 pt-2.5 flex items-center gap-1.5">
+            <button
+              v-for="preset in backgroundPresets[opt.id]"
+              :key="preset.id"
+              type="button"
+              class="h-9 w-14 shrink-0 rounded-md border bg-cover bg-center cursor-pointer transition-opacity"
+              :class="selectedPresets[opt.id] === preset.id && !customFlags[opt.id] ? 'border-[var(--accent-border)] ring-1 ring-[var(--accent-border)] opacity-100' : 'border-[var(--border-subtle)] opacity-75 hover:opacity-100'"
+              :title="t(preset.labelKey)"
+              :aria-label="`${t(opt.titleKey)} · ${t(preset.labelKey)}`"
+              :aria-pressed="selectedPresets[opt.id] === preset.id && !customFlags[opt.id]"
+              :data-testid="`background-preset-${opt.id}-${preset.id}`"
+              :style="{ backgroundImage: `url('${preset.thumb}')` }"
+              @click="selectBackgroundPreset(opt.id, preset.id)"
+            />
+          </div>
           <div class="p-3 flex-1 flex flex-col justify-between gap-2">
             <div>
               <strong class="block text-xs font-semibold text-[var(--text-primary)]">{{ t(opt.titleKey) }}</strong>
@@ -553,7 +586,7 @@ onBeforeUnmount(() => {
                 <span>{{ t('chooseImage') }}</span>
                 <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" class="hidden" @change="onBgPick(opt.id, $event)" />
               </label>
-              <DfButton v-if="customFlags[opt.id]" size="xs" variant="ghost" @click="resetBackgroundImage(opt.id)">{{ t('reset') }}</DfButton>
+              <DfButton v-if="customFlags[opt.id] || selectedPresets[opt.id] !== backgroundPresets[opt.id][0]?.id" size="xs" variant="ghost" @click="resetBackgroundImage(opt.id)">{{ t('reset') }}</DfButton>
             </div>
           </div>
         </article>
