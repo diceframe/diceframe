@@ -3424,7 +3424,7 @@
   "modulesIntro": "冒険モジュールとリソースパックを管理します。シナリオを含むパックでは詳細から冒険を選べます。",
   "modulesKicker": "ライブラリ",
   "modulesLanguagesUndeclared": "未宣言",
-  "modulesLibrary": "Content Packs",
+  "modulesLibrary": "コンテンツパック市場",
   "modulesLoading": "モジュールを読み込んでいます…",
   "modulesLorebookClose": "Hide entries",
   "modulesLorebookEntries": "{count} entries",
@@ -3667,7 +3667,7 @@
   "open": "Open",
   "openAccess": "入り口を開放",
   "openAppearancePanel": "外観と質感",
-  "openModulesCenter": "Open Content Packs",
+  "openModulesCenter": "コンテンツパック市場へ",
   "openReleasePage": "リリースページを開く",
   "openRepository": "リポジトリを開く",
   "openStudio": "Open Studio",
@@ -3987,7 +3987,7 @@
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "コンテンツパックの読み込みに失敗",
   "pluginContentOpenCreator": "Open Workshop",
-  "pluginContentPackBoundary": "Pure data content packs live in the dedicated Content Packs section; Plugins manages runtime extensions.",
+  "pluginContentPackBoundary": "純粋なデータのコンテンツパックは「コンテンツパック市場」に移動しました。プラグインでは実行時拡張のみを管理します。",
   "pluginContentTab": "Plugin Content",
   "pluginDedicatedUiEmpty": "このプラグインは専用画面を宣言していますが、現在利用可能なツールがありません。",
   "pluginDependencyDisabled": "{id}（インストール済みですが無効です）",
@@ -6361,5 +6361,6 @@
   "playGuideChronicleTitle": "物語の記録はここに残ります",
   "playGuideChronicleBody": "ゲームマスターの語り、ダイスの結果、仲間の行動がラウンドごとにここへ記録され、いつでも見返したり大事な場面を保存できます。",
   "playGuideComposerTitle": "行動はここから",
-  "playGuideComposerBody": "やりたいことや話したいことを入力して Enter で送信します。上にはクイックアクション、フリーロール、ゲームマスターへの質問、戦闘ツールがあります。"
+  "playGuideComposerBody": "やりたいことや話したいことを入力して Enter で送信します。上にはクイックアクション、フリーロール、ゲームマスターへの質問、戦闘ツールがあります。",
+  "modulesMarketLead": "冒険・ルール・リソースのコンテンツパックを閲覧・インストール・管理できます。冒険を含むパックは詳細で選択できます。"
 }

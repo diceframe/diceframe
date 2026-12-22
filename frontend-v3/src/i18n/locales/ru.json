@@ -3424,7 +3424,7 @@
   "modulesIntro": "Установка модулей приключений и пакетов ресурсов. Приключение из сюжетного пакета можно выбрать в его описании.",
   "modulesKicker": "Библиотека",
   "modulesLanguagesUndeclared": "Не указан",
-  "modulesLibrary": "Content Packs",
+  "modulesLibrary": "Рынок контент-паков",
   "modulesLoading": "Загрузка модулей…",
   "modulesLorebookClose": "Hide entries",
   "modulesLorebookEntries": "{count} entries",
@@ -3667,7 +3667,7 @@
   "open": "Open",
   "openAccess": "Открыть вход",
   "openAppearancePanel": "Оформление и материалы",
-  "openModulesCenter": "Open Content Packs",
+  "openModulesCenter": "Открыть рынок контент-паков",
   "openReleasePage": "Открыть страницу релиза",
   "openRepository": "Открыть репозиторий",
   "openStudio": "Open Studio",
@@ -3987,7 +3987,7 @@
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "Не удалось загрузить пакеты контента",
   "pluginContentOpenCreator": "Open Workshop",
-  "pluginContentPackBoundary": "Pure data content packs live in the dedicated Content Packs section; Plugins manages runtime extensions.",
+  "pluginContentPackBoundary": "Чистые контент-паки данных находятся на отдельном Рынке контент-паков; раздел плагинов управляет только расширениями среды выполнения.",
   "pluginContentTab": "Plugin Content",
   "pluginDedicatedUiEmpty": "Этот плагин объявляет собственный интерфейс, но пока не предоставляет ни одного инструмента.",
   "pluginDependencyDisabled": "{id} (установлен, но не включён)",
@@ -6361,5 +6361,6 @@
   "playGuideChronicleTitle": "История остаётся здесь",
   "playGuideChronicleBody": "Повествование ведущего, результаты бросков и действия группы записываются здесь по раундам — их можно перечитывать и сохранять важные моменты.",
   "playGuideComposerTitle": "Здесь вы действуете",
-  "playGuideComposerBody": "Введите, что хотите сказать или сделать, и нажмите Enter, чтобы отправить. Сверху доступны быстрые действия, свободные броски, вопросы ведущему и боевые инструменты."
+  "playGuideComposerBody": "Введите, что хотите сказать или сделать, и нажмите Enter, чтобы отправить. Сверху доступны быстрые действия, свободные броски, вопросы ведущему и боевые инструменты.",
+  "modulesMarketLead": "Просматривайте, устанавливайте и управляйте контент-паками приключений, правил и ресурсов; в паках с приключениями можно выбрать одно в подробностях."
 }
