@@ -1,0 +1,174 @@
+"""Species trait active / triggered mechanics resolved by the combat engine (S3a).
+
+The capability chain already knows how to price and declare a capability; this
+mixin turns the declared species rule's effect payload into the shared event
+vocabulary (a Temporary HP grant, a timed long effect, a footprint change) and
+answers the board-space question for ``large_form``.  It never names a species
+or trait id: every fact comes from the active rule's ``effects`` entry.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+
+from .primitives import world_minutes
+from .spatial import (
+    fits_board,
+    footprint_for_size,
+    is_grid,
+    occupied_cells,
+    swarm_actor_ids,
+)
+
+
+class CombatSpeciesEffectsMixin:
+    """Species active effect handlers; composed into ``Dnd2024CombatEngine``."""
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+        bundle: Any
+
+        def _feature_character(self, actor: dict[str, Any]) -> dict[str, Any]: ...
+
+    def _species_rule_effect(
+        self, actor: dict[str, Any], capability: Any, kind: str,
+    ) -> dict[str, Any]:
+        _rule, effect = SpeciesTraitResolver(self.bundle).active_rule_effect(
+            self._feature_character(actor), capability.id, kind,
+        )
+        return effect
+
+    def _species_temp_hp_events(
+        self, actor: dict[str, Any], capability: Any, rng: Any,
+    ) -> list[dict[str, Any]]:
+        del rng
+        effect = self._species_rule_effect(actor, capability, "temp_hp")
+        amount = effect.get("amount")
+        if amount == "proficiency_bonus":
+            bonus = actor.get("proficiency_bonus")
+            value = int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 2
+        elif isinstance(amount, int) and not isinstance(amount, bool):
+            value = amount
+        else:
+            value = 0
+        amount = max(0, value)
+        actor_id = str(actor["actor_id"])
+        return [{
+            "type": "resource.changed", "resource": "temp_hp",
+            "target_id": actor_id, "source_actor_id": actor_id,
+            "delta": amount, "amount": amount,
+            "feature_id": capability.feature_id,
+            "rule_id": capability.id,
+        }]
+
+    def _species_flight_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any], capability: Any,
+    ) -> list[dict[str, Any]]:
+        del combat
+        effect = self._species_rule_effect(actor, capability, "grant_flight")
+        raw_minutes = effect.get("minutes")
+        minutes = (
+            raw_minutes
+            if isinstance(raw_minutes, int) and not isinstance(raw_minutes, bool)
+            and raw_minutes > 0
+            else 10
+        )
+        ends_on = [
+            str(reason) for reason in (effect.get("ends_on") or [])
+            if isinstance(reason, str) and reason
+        ]
+        fly_speed = max(0, int(actor.get("speed", 0) or 0))
+        return [{
+            "type": "dnd2024.long_effect.applied",
+            "actor_id": actor_id,
+            "effect_id": capability.feature_id,
+            "effect": {
+                "feature_id": capability.feature_id,
+                "expires_at": world_minutes(instance) + minutes,
+                "detail": {
+                    "fly_speed": fly_speed,
+                    "ends_on": ends_on,
+                    "source_ref": capability.feature_id,
+                    "rule_id": capability.id,
+                },
+            },
+        }]
+
+    def _species_large_form_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any], capability: Any,
+    ) -> list[dict[str, Any]]:
+        del combat
+        effect = self._species_rule_effect(actor, capability, "large_form")
+        raw_minutes = effect.get("minutes")
+        minutes = (
+            raw_minutes
+            if isinstance(raw_minutes, int) and not isinstance(raw_minutes, bool)
+            and raw_minutes > 0
+            else 10
+        )
+        raw_bonus = effect.get("speed_bonus")
+        speed_bonus = (
+            raw_bonus
+            if isinstance(raw_bonus, int) and not isinstance(raw_bonus, bool)
+            and raw_bonus > 0
+            else 0
+        )
+        check_advantage = [
+            str(ability) for ability in (effect.get("check_advantage") or [])
+            if isinstance(ability, str) and ability
+        ]
+        return [{
+            "type": "dnd2024.long_effect.applied",
+            "actor_id": actor_id,
+            "effect_id": capability.feature_id,
+            "effect": {
+                "feature_id": capability.feature_id,
+                "expires_at": world_minutes(instance) + minutes,
+                "detail": {
+                    "size": "large",
+                    "speed_bonus": speed_bonus,
+                    "check_advantage": check_advantage,
+                    "source_ref": capability.feature_id,
+                    "rule_id": capability.id,
+                },
+            },
+        }]
+
+    def _validate_species_large_form(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: Any,
+    ) -> str:
+        """Reject a Large form that cannot fit the board or its neighbours."""
+
+        del instance, capability
+        if not is_grid(combat):
+            return ""
+        actor_id = str(actor.get("actor_id") or "")
+        positions = combat.get("spatial_position")
+        if not isinstance(positions, dict):
+            return ""
+        position = positions.get(actor_id)
+        if not isinstance(position, dict):
+            return ""
+        candidate = {**position, "footprint": footprint_for_size("large")}
+        board = combat.get("board")
+        if not isinstance(board, dict) or not fits_board(board, candidate):
+            return "there is not enough room to become Large"
+        sharing = swarm_actor_ids(combat)
+        if actor_id in sharing:
+            return ""
+        claimed: set[tuple[int, int]] = set()
+        for other_id, other in positions.items():
+            if str(other_id) == actor_id or not isinstance(other, dict):
+                continue
+            if str(other_id) in sharing:
+                continue
+            claimed.update(occupied_cells(other))
+        if claimed & occupied_cells(candidate):
+            return "there is not enough room to become Large"
+        return ""

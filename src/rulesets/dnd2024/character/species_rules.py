@@ -854,25 +854,69 @@ class SpeciesTraitResolver:
     def check_advantage_sources(
         self, character: Mapping[str, Any] | None, ability: str, *,
         purpose: str = "", against_condition: str = "",
+        now_minutes: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Advantage sources on an ability check with a declared purpose."""
+        """Advantage sources on an ability check.
 
-        if ability not in ABILITY_IDS or not purpose:
+        Two sources live here: static ``check_advantage`` rows with a declared
+        purpose (escape checks), and an active long effect whose detail carries
+        ``check_advantage`` abilities (Large Form's Strength checks).  The long
+        effect is evaluated against the character's projected ``long_effects``;
+        combat passes the already-expired-filtered view, while other callers
+        may pass ``now_minutes`` to drop entries whose ``expires_at`` passed.
+        """
+
+        if ability not in ABILITY_IDS:
             return []
         rows: list[dict[str, Any]] = []
-        for rule in self.active_rules(character):
-            for effect in self._effects(rule, "check_advantage"):
-                abilities = effect.get("abilities")
-                if not isinstance(abilities, list) or ability not in abilities:
-                    continue
-                if effect.get("purpose") != purpose:
-                    continue
-                required = effect.get("against_condition")
-                if required is not None and required != against_condition:
-                    continue
-                row = self._effect_row(rule, effect)
-                row["mode"] = "advantage"
-                rows.append(row)
+        if purpose:
+            for rule in self.active_rules(character):
+                for effect in self._effects(rule, "check_advantage"):
+                    abilities = effect.get("abilities")
+                    if not isinstance(abilities, list) or ability not in abilities:
+                        continue
+                    if effect.get("purpose") != purpose:
+                        continue
+                    required = effect.get("against_condition")
+                    if required is not None and required != against_condition:
+                        continue
+                    row = self._effect_row(rule, effect)
+                    row["mode"] = "advantage"
+                    rows.append(row)
+        if isinstance(character, Mapping):
+            raw_effects = character.get("long_effects")
+            if isinstance(raw_effects, Mapping):
+                for effect_id, effect in raw_effects.items():
+                    if not isinstance(effect, Mapping):
+                        continue
+                    if now_minutes is not None:
+                        expires = effect.get("expires_at")
+                        if (
+                            _is_int(expires)
+                            and now_minutes >= expires
+                        ):
+                            continue
+                    detail = effect.get("detail")
+                    if not isinstance(detail, Mapping):
+                        continue
+                    abilities = detail.get("check_advantage")
+                    if not isinstance(abilities, list) or ability not in abilities:
+                        continue
+                    source_ref = str(
+                        detail.get("source_ref")
+                        or effect.get("feature_id")
+                        or ""
+                    )
+                    if not source_ref:
+                        continue
+                    rows.append({
+                        "kind": "check_advantage",
+                        "abilities": list(abilities),
+                        "rule_id": str(detail.get("rule_id") or ""),
+                        "source_ref": source_ref,
+                        "effect_id": str(effect_id),
+                        "mode": "advantage",
+                    })
         return rows
 
     def speed_modifiers(
@@ -985,6 +1029,51 @@ class SpeciesTraitResolver:
                 "source_ref": str(rule.get("source_ref") or ""),
             })
         return rows
+
+    def trait_labels(
+        self, character: Mapping[str, Any] | None,
+    ) -> dict[str, str]:
+        """Localized trait labels from the species entity overlay, when present."""
+
+        species = self._species(character)
+        if species is None:
+            return {}
+        raw = species.get("labels")
+        if not isinstance(raw, Mapping):
+            return {}
+        return {
+            str(key): str(value)
+            for key, value in raw.items()
+            if isinstance(key, str) and isinstance(value, str) and value
+        }
+
+    def active_rule_effect(
+        self, character: Mapping[str, Any] | None, rule_id: str, kind: str,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """The active rule named ``rule_id`` and its first effect of ``kind``."""
+
+        wanted = str(rule_id or "")
+        for rule in self.active_rules(character):
+            if str(rule.get("rule_id") or "") != wanted:
+                continue
+            effects = self._effects(rule, kind)
+            return rule, (deepcopy(dict(effects[0])) if effects else {})
+        return None, {}
+
+    def drop_to_one_resource(
+        self, character: Mapping[str, Any] | None,
+    ) -> str:
+        """Resource id of the active ``on_reduced_to_0`` rule that drops to 1 HP."""
+
+        for rule in self.active_rules(character):
+            if str(rule.get("trigger") or "") != "on_reduced_to_0":
+                continue
+            if not self._effects(rule, "drop_to_one_hp"):
+                continue
+            uses = rule.get("uses")
+            if isinstance(uses, Mapping) and uses.get("resource_id"):
+                return str(uses["resource_id"])
+        return ""
 
     def capabilities(
         self, character: Mapping[str, Any] | None,

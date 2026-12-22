@@ -349,6 +349,20 @@ def _reduce_class_resource_spent(
     if kind not in {"player", "companion"}:
         raise EventBatchError("only player/companion class resources are canonical")
     character = canonical_actor_character(snapshot, kind, raw_id)
+    resource_id = str(event.get("resource_id") or "")
+    species_state = (character.get("resources") or {}).get("species")
+    if isinstance(species_state, dict) and resource_id in species_state:
+        entry = species_state.get(resource_id)
+        if not isinstance(entry, dict):
+            raise EventBatchError(f"species resource is not initialized: {resource_id}")
+        amount = int(event.get("amount", 1) or 1)
+        if amount < 1:
+            raise EventBatchError("spent amount must be positive")
+        current = int(entry.get("current", 0) or 0)
+        if current < amount:
+            raise EventBatchError(f"not enough species resource: {resource_id}")
+        entry["current"] = current - amount
+        return
     try:
         apply_free_cast_cost(character, event)
     except ValueError as exc:

@@ -198,6 +198,10 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     "dodge": KindHandler(resolve=effects.basic_action),
     "disengage": KindHandler(resolve=effects.basic_action),
     "temp_hp": KindHandler(resolve=effects.temp_hp),
+    "grant_flight": KindHandler(resolve=effects.grant_flight),
+    "large_form": KindHandler(
+        resolve=effects.large_form, validate=effects.validate_large_form,
+    ),
     "invisible": KindHandler(resolve=effects.invisible),
     # F34a：绑定一把已经拥有的近战武器。合法性由武器本身与角色持有清单回答，
     # 所以校验挂在 handler 上，而不是在 capability 声明里写四种拒绝理由。

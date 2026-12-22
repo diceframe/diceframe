@@ -76,6 +76,7 @@ from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_repeat import CombatSpellRepeatMixin
+from .species_effects import CombatSpeciesEffectsMixin
 from .turn_start import CombatTurnStartMixin
 from .hit_resolution import CombatHitResolutionMixin
 from .validation import CombatValidationMixin
@@ -138,7 +139,7 @@ class Dnd2024CombatEngine(
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
-    CombatDefensiveTacticsMixin,
+    CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin,
 ):
     bundle: LoadedRulesetBundle
     encounter_access: EncounterAccess = field(default_factory=EncounterAccess.blocked)

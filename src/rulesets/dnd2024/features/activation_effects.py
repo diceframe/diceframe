@@ -38,6 +38,25 @@ class EffectOperations(Protocol):
         self, actor: dict[str, Any], feature_id: str, rng: Any,
     ) -> list[dict[str, Any]]: ...
 
+    def _species_temp_hp_events(
+        self, actor: dict[str, Any], capability: FeatureCapability, rng: Any,
+    ) -> list[dict[str, Any]]: ...
+
+    def _species_flight_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any], capability: FeatureCapability,
+    ) -> list[dict[str, Any]]: ...
+
+    def _species_large_form_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+        actor: dict[str, Any], capability: FeatureCapability,
+    ) -> list[dict[str, Any]]: ...
+
+    def _validate_species_large_form(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: FeatureCapability,
+    ) -> str: ...
+
     def _steady_aim_events(
         self, actor: dict[str, Any],
     ) -> list[dict[str, Any]]: ...
@@ -104,7 +123,33 @@ def basic_action(
 def temp_hp(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
 ) -> list[dict[str, Any]]:
+    if capability.feature_id.startswith("species:"):
+        return context.operations._species_temp_hp_events(context.actor, capability, rng)
     return context.operations._temp_hp_grant_events(context.actor, capability.feature_id, rng)
+
+
+def grant_flight(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_flight_events(
+        context.instance, context.combat, context.actor_id, context.actor, capability,
+    )
+
+
+def validate_large_form(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    return context.operations._validate_species_large_form(
+        context.instance, context.combat, context.actor, capability,
+    )
+
+
+def large_form(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_large_form_events(
+        context.instance, context.combat, context.actor_id, context.actor, capability,
+    )
 
 
 def invisible(

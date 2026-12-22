@@ -13,6 +13,9 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping, Protocol
 
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+
+from .capability_costs import CapabilityCost, ResourceCost
 from .capability_range import capability_range_ft
 from .kinds import KIND_HANDLERS
 from .models import (
@@ -20,12 +23,149 @@ from .models import (
     ClassFeatureDefinition,
     CombatCapabilityView,
     Dnd2024ClassFeatureCatalog,
+    CapabilityAction,
     CapabilityCostView,
     FeatureCapability,
     SpellSlotCost,
     TURN_START_TIMING,
 )
 from .resources import ResourceDefinition
+
+#: Species trait effect kinds that run as active capability actions.  A new
+#: kind joins the registry in ``features/kinds.py`` and this set together.
+_SPECIES_ACTIVE_EFFECT_KINDS = frozenset({"dash", "temp_hp", "grant_flight", "large_form"})
+#: Active kinds that create a timed long effect and can therefore be ended
+#: early through an ``end_long_effect`` capability.
+_SPECIES_TIMED_EFFECT_KINDS = frozenset({"grant_flight", "large_form"})
+_SPECIES_RECOVERY_POLICIES: dict[str, dict[str, str]] = {
+    "long_rest": {"long_rest": "all"},
+    "short_or_long_rest": {"short_rest": "all", "long_rest": "all"},
+}
+
+
+@dataclass(frozen=True, slots=True)
+class SpeciesCapabilityOwner:
+    """One active species rule presented as a capability owner."""
+
+    id: str
+    parameters: Mapping[str, Any]
+    capabilities: tuple[FeatureCapability, ...]
+
+
+def _species_humanize(identifier: str) -> str:
+    return str(identifier).replace("_", " ").strip().title()
+
+
+def species_capability_projection(
+    bundle: Any, character: Mapping[str, Any] | None,
+) -> tuple[tuple[SpeciesCapabilityOwner, ...], dict[str, str], dict[str, ResourceDefinition]]:
+    """Resolve active species trait rules into the shared capability vocabulary.
+
+    A rule with trigger ``bonus_action`` becomes one capability (bonus action,
+    plus its ``uses.resource_id`` cost); timed effects add an ``*_end``
+    capability gated on the live long effect, the same shape class features use.
+    Species resources become ``ResourceDefinition`` rows reading the canonical
+    ``resources.species`` state.
+    """
+
+    resolver = SpeciesTraitResolver(bundle)
+    trait_labels = resolver.trait_labels(character)
+    owners: list[SpeciesCapabilityOwner] = []
+    labels: dict[str, str] = {}
+    minimum_levels: dict[str, int] = {}
+    for rule in resolver.active_rules(character):
+        rule_id = str(rule.get("rule_id") or "")
+        source_ref = str(rule.get("source_ref") or "")
+        if not rule_id or not source_ref:
+            continue
+        minimum_levels[rule_id] = int(rule.get("minimum_level", 1) or 1)
+        if str(rule.get("trigger") or "") != "bonus_action":
+            continue
+        kinds: list[str] = []
+        effects = rule.get("effects")
+        for effect in effects if isinstance(effects, list) else ():
+            if not isinstance(effect, Mapping):
+                continue
+            kind = str(effect.get("kind") or "")
+            if kind in _SPECIES_ACTIVE_EFFECT_KINDS and kind not in kinds:
+                kinds.append(kind)
+        if not kinds:
+            continue
+        uses = rule.get("uses")
+        resource_id = (
+            str(uses.get("resource_id") or "") if isinstance(uses, Mapping) else ""
+        )
+        resource_costs = (ResourceCost(resource_id, 1),) if resource_id else ()
+        capabilities: list[FeatureCapability] = [FeatureCapability(
+            id=rule_id,
+            feature_id=source_ref,
+            cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
+            requires_hostile_target=False,
+            actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+        )]
+        if any(kind in _SPECIES_TIMED_EFFECT_KINDS for kind in kinds):
+            capabilities.append(FeatureCapability(
+                id=f"{rule_id}_end",
+                feature_id=source_ref,
+                cost=CapabilityCost(),
+                requires_hostile_target=False,
+                actions=(CapabilityAction(
+                    kind="end_long_effect", effect_id=source_ref,
+                ),),
+                requires=(ACTIVE_LONG_EFFECT_REQUIREMENT + source_ref,),
+            ))
+        trait_id = str(rule.get("trait_id") or "")
+        label = trait_labels.get(trait_id) or _species_humanize(trait_id or rule_id)
+        labels[rule_id] = label
+        labels[f"{rule_id}_end"] = label
+        if resource_id:
+            labels[resource_id] = label
+        owners.append(SpeciesCapabilityOwner(source_ref, {}, tuple(capabilities)))
+
+    resources_state: Any = None
+    if isinstance(character, Mapping):
+        resources = character.get("resources")
+        if isinstance(resources, Mapping):
+            resources_state = resources.get("species")
+    resources_state = resources_state if isinstance(resources_state, Mapping) else {}
+    definitions: dict[str, ResourceDefinition] = {}
+    for row in resolver.resources(character):
+        resource_id = str(row.get("resource_id") or "")
+        if not resource_id:
+            continue
+        entry = resources_state.get(resource_id)
+        entry = entry if isinstance(entry, Mapping) else {}
+        resolved_max = row.get("maximum")
+        resolved_max = (
+            int(resolved_max)
+            if isinstance(resolved_max, int) and not isinstance(resolved_max, bool)
+            else 0
+        )
+        raw_max = entry.get("maximum", resolved_max)
+        raw_current = entry.get("current", raw_max)
+        maximum = (
+            int(raw_max)
+            if isinstance(raw_max, int) and not isinstance(raw_max, bool)
+            else resolved_max
+        )
+        current = (
+            int(raw_current)
+            if isinstance(raw_current, int) and not isinstance(raw_current, bool)
+            else maximum
+        )
+        trait_id = str(row.get("trait_id") or "")
+        name = trait_labels.get(trait_id) or _species_humanize(trait_id or resource_id)
+        labels.setdefault(resource_id, name)
+        definitions[resource_id] = ResourceDefinition(
+            id=resource_id,
+            name=name,
+            current=current,
+            maximum=maximum,
+            minimum_level=minimum_levels.get(str(row.get("rule_id") or ""), 1),
+            source_ref=str(row.get("source_ref") or ""),
+            recovery=dict(_SPECIES_RECOVERY_POLICIES.get(str(row.get("recovery") or ""), {})),
+        )
+    return tuple(owners), labels, definitions
 
 
 _DICE_FORMULA_RE = re.compile(r"^(\d+)d(\d+)(?:\+(\d+))?$")
@@ -119,11 +259,23 @@ class CombatContext:
         return 0
 
 
+def _label(
+    catalog: Dnd2024ClassFeatureCatalog,
+    labels: Mapping[str, str] | None,
+    key: str,
+) -> str:
+    declared = (labels or {}).get(str(key))
+    if isinstance(declared, str) and declared:
+        return declared
+    return catalog.label(key, key)
+
+
 def _cost_views(
     catalog: Dnd2024ClassFeatureCatalog,
     capability: FeatureCapability,
     context: CombatContext,
     definitions: Mapping[str, ResourceDefinition],
+    labels: Mapping[str, str] | None = None,
 ) -> tuple[CapabilityCostView, ...]:
     views: list[CapabilityCostView] = []
     if capability.cost.timing == TURN_START_TIMING:
@@ -159,7 +311,7 @@ def _cost_views(
         definition = definitions.get(resource_cost.resource_id)
         views.append(CapabilityCostView(
             kind="resource",
-            name=catalog.label(resource_cost.resource_id, resource_cost.resource_id),
+            name=_label(catalog, labels, resource_cost.resource_id),
             amount=resource_cost.amount,
             current=int(definition.current) if definition is not None else 0,
             maximum=int(definition.maximum) if definition is not None else 0,
@@ -196,6 +348,7 @@ def _blocked_reason(
     definitions: Mapping[str, ResourceDefinition],
     owned_ids: frozenset[str] = frozenset(),
     relaxed_slots: Mapping[str, str] | None = None,
+    labels: Mapping[str, str] | None = None,
 ) -> str:
     if (
         capability.requires_feature_id
@@ -213,7 +366,7 @@ def _blocked_reason(
                 return f"no level {resource_cost.level} spell slot is available"
             continue
         definition = definitions.get(resource_cost.resource_id)
-        name = catalog.label(resource_cost.resource_id, resource_cost.resource_id)
+        name = _label(catalog, labels, resource_cost.resource_id)
         if definition is None:
             return f"{name} is not available to this character"
         if int(definition.current) < resource_cost.amount:
@@ -226,7 +379,7 @@ def _blocked_reason(
         # 池的支出额由意图决定，所以这里只回答"池里还有没有至少一点"：
         # 空池的能力照样要被列出来带着原因，而不是变成一个可点的按钮。
         pool = definitions.get(pool_id)
-        name = catalog.label(pool_id, pool_id)
+        name = _label(catalog, labels, pool_id)
         if pool is None:
             return f"{name} is not available to this character"
         if int(pool.current) < 1:
@@ -235,7 +388,7 @@ def _blocked_reason(
     if exhausted_id:
         # 与池相反的前置：还有余额时这条价格根本不成立。
         pool = definitions.get(exhausted_id)
-        name = catalog.label(exhausted_id, exhausted_id)
+        name = _label(catalog, labels, exhausted_id)
         if pool is None:
             return f"{name} is not available to this character"
         if int(pool.current) > 0:
@@ -316,6 +469,7 @@ def combat_capabilities(
         for capability in definition.capabilities:
             blocked = _blocked_reason(
                 catalog, capability, context, definitions, owned_ids, relaxed_slots,
+                labels,
             )
             if blocked and not include_unavailable:
                 continue
@@ -341,7 +495,7 @@ def combat_capabilities(
                 blocked_reason=blocked,
                 requires_hostile_target=capability.requires_hostile_target,
                 requires_target=capability.target_kind == "creature",
-                costs=_cost_views(catalog, capability, context, definitions),
+                costs=_cost_views(catalog, capability, context, definitions, labels),
                 target_kind=capability.target_kind,
                 range_ft=range_ft,
                 range_kind=range_kind,

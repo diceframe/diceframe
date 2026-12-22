@@ -8,6 +8,7 @@ from typing import Any
 from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
 from src.rulesets.dnd2024.character.book_of_shadows import clear_book_of_shadows
 from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.events import EventBatchError
 
 from .effect_items import CAST_OR_ALLIES
@@ -144,7 +145,9 @@ def _declares_swarm(enemy: dict[str, Any]) -> bool:
     return "swarm" in trait_ids(enemy.get("traits"))
 
 
-def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
+def apply_hp_change(
+    snapshot: dict[str, Any], event: dict[str, Any], bundle: Any = None,
+) -> None:
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
     delta = int(event["delta"])
@@ -175,6 +178,26 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
             # 狂暴都还没发生。伤害随决策挂起，等本人决定是否用这次特性。
             open_relentless_rage(snapshot, target_id, before, event, relentless)
             return
+        conditions = character.get("conditions")
+        if (
+            next_hp <= 0
+            and before > 0
+            and bundle is not None
+            and not (isinstance(conditions, dict) and "dead" in conditions)
+        ):
+            drop_id = SpeciesTraitResolver(bundle).drop_to_one_resource(character)
+            species_state = (
+                (resources.get("species") or {}).get(drop_id) if drop_id else None
+            )
+            # 立即死亡（溢出伤害 >= 生命值上限）先判，不触发“改为 1 HP”。
+            overflow_death = maximum > 0 and max(0, -delta) - before >= maximum
+            if (
+                not overflow_death
+                and isinstance(species_state, dict)
+                and int(species_state.get("current", 0) or 0) >= 1
+            ):
+                species_state["current"] = int(species_state["current"]) - 1
+                next_hp = 1
         resources["hp"] = next_hp
         conditions = character.setdefault("conditions", {})
         end_damage_conditions(conditions, before, next_hp, event)
@@ -256,7 +279,7 @@ def _reduce_resource_changed(
     if str(event.get("resource") or "hp") == "temp_hp":
         apply_temp_hp_change(snapshot, event)
     else:
-        apply_hp_change(snapshot, event)
+        apply_hp_change(snapshot, event, _ctx.bundle)
 
 
 def _reduce_character_revived(

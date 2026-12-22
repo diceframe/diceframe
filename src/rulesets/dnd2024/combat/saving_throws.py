@@ -388,22 +388,23 @@ class CombatSavingThrowsMixin:
                 "resource": cost, "amount": 1,
             })
         modifier = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
-        # S0-SP2：条件施加的属性检定劣势。没有此类条件时不掷第二颗骰，
-        # 既有检定的骰序完全不变。
-        disadvantage = check_disadvantage_sources(
-            self.catalog.conditions,
-            actor.get("conditions") or {},
-            surface="ability_check",
-            ability=ability,
-        )
-        if disadvantage:
-            first = int(rng.randint(1, 20))
-            second = int(rng.randint(1, 20))
-            rolls = [first, second]
-            roll = min(rolls)
-        else:
-            rolls = [int(rng.randint(1, 20))]
-            roll = rolls[0]
+        # S0-SP2：条件施加的属性检定劣势；S3a：物种长时效果授予的属性检定
+        # 优势（大型形态的力量检定）。无来源时仍只掷一颗骰，既有的骰序不变。
+        declared: list[dict[str, Any]] = [
+            {"code": condition_id, "mode": "disadvantage"}
+            for condition_id in check_disadvantage_sources(
+                self.catalog.conditions,
+                actor.get("conditions") or {},
+                surface="ability_check",
+                ability=ability,
+            )
+        ]
+        for source in SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
+            self._feature_character(actor), ability,
+        ):
+            if source not in declared:
+                declared.append(source)
+        rolls, roll, mode = d20_check_roll(declared, rng)
         total = roll + modifier
         event: dict[str, Any] = {
             "type": "check.resolved", "kind": "ability_check", "actor_id": actor_id,
@@ -412,11 +413,9 @@ class CombatSavingThrowsMixin:
             "success": total >= dc,
             "roll_id": self._roll_id(events, "ability_check", actor_id),
         }
-        if disadvantage:
-            event["advantage_mode"] = "disadvantage"
-            event["advantage_sources"] = [
-                {"code": cid, "mode": "disadvantage"} for cid in disadvantage
-            ]
+        if mode:
+            event["advantage_mode"] = mode
+            event["advantage_sources"] = declared
         events.append(event)
         return events
 
@@ -502,6 +501,12 @@ class CombatSavingThrowsMixin:
             ability=check_ability or self._skill_default_ability(skill),
         ):
             declared.append({"code": condition_id, "mode": "disadvantage"})
+        for source in SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
+            self._feature_character(actor),
+            check_ability or self._skill_default_ability(skill),
+        ):
+            if source not in declared:
+                declared.append(source)
         rolls, natural, mode = d20_check_roll(declared, rng)
         floor, floor_sources = self._skill_check_floor(actor, skill)
         effective = max(natural, floor) if floor else natural
