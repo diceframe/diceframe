@@ -25,6 +25,7 @@ export interface DraftEnemy {
   challenge_rating?: string | number
   cr?: string | number
   monster_ref?: string
+  size?: string
   raw?: Record<string, unknown>
   attacks: DraftEnemyAttack[]
   selected: boolean

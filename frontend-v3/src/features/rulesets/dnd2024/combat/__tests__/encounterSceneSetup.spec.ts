@@ -90,6 +90,23 @@ describe('encounter scene setup', () => {
     expect(tokens.length).toBeGreaterThanOrEqual(5)
   })
 
+  it('preserves the AI-proposed token footprint when the enemy has no explicit size', () => {
+    const sized = proposal()
+    sized.tokens = [
+      { name: 'Hero', side: 'player', col: 1, row: 1, size: 1 },
+      { name: 'Ogre', side: 'enemy', col: 7, row: 4, size: 2 },
+    ]
+    const doc = buildProposalSceneDocument(sized)
+    const bound = bindEncounterActors(doc, {
+      gameKey: 'web|g|gm',
+      players: [{ uid: 'u1', name: 'Hero' }],
+      enemies: [{ id: 'ogre', name: 'Ogre', hp: 20 }],
+    })
+    const tokens = Object.values((bound.placeables as Record<string, Record<string, Record<string, unknown>>>).tokens || {})
+    const ogre = tokens.find(tok => (tok.actor_ref as Record<string, unknown> | null)?.id === 'ogre')
+    expect(ogre?.size).toEqual({ width: 2, height: 2 })
+  })
+
   it('falls back to a deterministic layout and activates the complete encounter scene', async () => {
     proposeTacticalScene.mockRejectedValueOnce(new Error('llm offline'))
     const prepared = await prepareAiEncounterScene({

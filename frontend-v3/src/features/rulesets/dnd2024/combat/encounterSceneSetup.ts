@@ -1,6 +1,7 @@
 import { catalogApi } from '@/api/modules/catalog'
 import { generationApi } from '@/api/endpoints'
 import { createTokenDocument, makePlaceableId } from '@/features/tactical-scene/tacticalDocument'
+import { generatedBackgroundAssetRef } from '@/features/tactical-scene/tacticalBackground'
 import {
   buildProposalSceneDocument,
   type ProposalBackground,
@@ -50,7 +51,7 @@ interface ActorPlan {
   id: string
   name: string
   disposition: 1 | -1
-  footprint: number
+  footprint: number | null
   hp?: number
   maxHp?: number
 }
@@ -217,7 +218,7 @@ export function bindEncounterActors(
       id: String(enemy.id || ''),
       name: String(enemy.name || enemy.id || 'Enemy'),
       disposition: -1 as const,
-      footprint: footprintForSize(enemy.size),
+      footprint: enemy.size ? footprintForSize(enemy.size) : null,
       hp: enemy.hp,
       maxHp: enemy.maxHp,
     })),
@@ -232,12 +233,13 @@ export function bindEncounterActors(
     if (!entry) entry = entries.find(candidate => !candidate.used && sideMatch(candidate))
     if (!entry) {
       const id = makePlaceableId('tok')
+      const footprint = plan.footprint ?? 1
       const token = createTokenDocument({
         canonical_id: id,
         name: plan.name,
         disposition: plan.disposition,
         position: { x: 0, y: 0 },
-        size: { width: plan.footprint, height: plan.footprint },
+        size: { width: footprint, height: footprint },
       })
       tokens[id] = token
       entry = {
@@ -246,8 +248,8 @@ export function bindEncounterActors(
         disposition: plan.disposition,
         col: 0,
         row: 0,
-        width: plan.footprint,
-        height: plan.footprint,
+        width: footprint,
+        height: footprint,
         used: true,
       }
       entries.push(entry)
@@ -265,8 +267,10 @@ export function bindEncounterActors(
   }
 
   for (const { entry, plan } of planned) {
-    const width = plan.footprint
-    const height = plan.footprint
+    const width = plan.footprint ?? entry.width
+    const height = plan.footprint ?? entry.height
+    entry.width = width
+    entry.height = height
     const token = entry.token
     token.actor_ref = actorRef(params.gameKey, plan.kind, plan.id)
     token.disposition = plan.disposition
@@ -345,13 +349,9 @@ export async function prepareAiEncounterScene(params: {
       })
       const assetId = String(generated.asset_id || '')
       const url = String(generated.url || generated.image_url || '')
-      if (assetId || url) {
-        background = {
-          asset_id: assetId || 'generated',
-          digest: assetId,
-          source_path: assetId ? `/api/generated-images/${assetId}` : url,
-          mime: 'image/webp',
-        }
+      const ref = generatedBackgroundAssetRef(assetId, url)
+      if (ref) {
+        background = ref
         usedAiBackground = true
       }
     } catch {

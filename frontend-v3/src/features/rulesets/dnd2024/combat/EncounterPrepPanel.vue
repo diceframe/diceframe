@@ -175,16 +175,16 @@ watch(encounterPresets, list => {
   }
 }, { immediate: true })
 
-async function loadSurpriseRoster(): Promise<void> {
+async function loadSurpriseRoster(): Promise<boolean> {
   if (!props.isGm || !props.gameKey) {
     surprisePlayers.value = []
     surpriseCompanions.value = []
-    return
+    return false
   }
   const seq = ++rosterSeq
   try {
     const res = await gamesApi.characters(props.gameKey)
-    if (seq !== rosterSeq) return
+    if (seq !== rosterSeq) return false
     surprisePlayers.value = (res.players || []).map(p => ({
       uid: String(p.user_id),
       name: String(p.character_name || p.user_id),
@@ -192,11 +192,13 @@ async function loadSurpriseRoster(): Promise<void> {
     surpriseCompanions.value = (res.companions || [])
       .map(c => ({ id: String(c.id || ''), name: String(c.name || c.id || '') }))
       .filter(c => c.id)
+    return true
   } catch {
     if (seq === rosterSeq) {
       surprisePlayers.value = []
       surpriseCompanions.value = []
     }
+    return false
   }
 }
 

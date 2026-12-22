@@ -15,7 +15,7 @@ export interface EncounterAiProposalOptions {
   mapBusy?: Ref<boolean>
   players: Ref<Array<{ uid: string; name: string }>>
   companions: Ref<Array<{ id: string; name: string }>>
-  ensureRoster: () => Promise<void>
+  ensureRoster: () => Promise<boolean>
   attachSurprise: (payload: JsonRecord) => boolean
   resetSurprise: () => void
   submit: (payload: JsonRecord) => void
@@ -76,7 +76,10 @@ export function useEncounterAiProposal(options: EncounterAiProposalOptions) {
     if (options.useGridCombat.value) {
       aiSceneBusy.value = true
       try {
-        if (!options.players.value.length) await options.ensureRoster()
+        if (!options.players.value.length) {
+          const loaded = await options.ensureRoster()
+          if (!loaded || !options.players.value.length) throw new Error('roster unavailable')
+        }
         await prepareAiEncounterScene({
           gameKey: options.gameKey(),
           title: String(aiProposal.value?.title || ''),
