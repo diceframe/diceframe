@@ -112,7 +112,6 @@ export const useUpdateStore = defineStore('update', () => {
   let uiPollTimer: ReturnType<typeof setTimeout> | null = null
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
   let reloadAfterLauncherUpdate = false
-  let appPollErrors = 0
   let uiPollErrors = 0
   let appCheckInFlight: Promise<AppUpdateInfo | null> | null = null
   let uiCheckInFlight: Promise<UiRemoteCheckInfo | null> | null = null
@@ -235,13 +234,12 @@ export const useUpdateStore = defineStore('update', () => {
     const wasBusy = isAppBusy.value
     try {
       appStatus.value = await systemApi.updateStatus() as AppDownloadState
-      appPollErrors = 0
       observeLauncherUpdateCompletion()
       if (wasBusy && !isAppBusy.value && appStatus.value?.state === 'done') {
         void checkAppUpdate(true)
       }
     } catch {
-      appPollErrors += 1
+      // Keep polling through transient connection errors while the app restarts.
     }
     scheduleAppPoll()
   }
