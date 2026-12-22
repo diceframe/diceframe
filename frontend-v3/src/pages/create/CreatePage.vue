@@ -10,6 +10,7 @@ import type { LorebookPolicy } from './CreateCatalogPickers.vue'
 import CreateGeneratedPasswordModal from './CreateGeneratedPasswordModal.vue'
 import CreatePartyStep, { type PartyDraft } from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
+import CreateGuideTour from './CreateGuideTour.vue'
 import CreateStep1World, { type GeneratedWorldPreview, type LaunchMode } from './CreateStep1World.vue'
 import CreateWizardRail from './CreateWizardRail.vue'
 import QuickStarterCards from '@/features/create/QuickStarterCards.vue'
@@ -671,6 +672,9 @@ onBeforeUnmount(() => { revokeCoverPreview() })
     <template #leading>
       <DfButton size="icon" variant="outline" @click="navigateBack"><ArrowLeft class="h-4 w-4" /></DfButton>
     </template>
+    <template #actions>
+      <CreateGuideTour :step="step" @go-step1="step = 1" />
+    </template>
 
     <div v-if="settingsStore.loaded && !aiConfigured" class="rounded-2xl border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[var(--warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
       <span class="inline-flex items-center gap-2 text-[var(--warning)] font-medium"><AlertTriangle class="h-4 w-4 shrink-0" /><span>{{ t('quickAiSetupSubtitle') }}</span></span>
@@ -694,7 +698,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
         <section class="df-glass-panel rounded-2xl p-5 md:p-6 space-y-6">
           <CreateStep1World
             v-if="step === 1"
-            :launch-mode="launchMode" :is-newcomer="isNewcomer" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
+            :launch-mode="launchMode" :seed-code="seedCode" :creating-from-seed="creatingFromSeed"
             :worlds="worlds" :selected-world-id="activeWorldId" :has-world-default-lore="hasWorldDefaultLore"
             :rules="rules" :selected-rule-id="selectedRuleId" :displayed-lorebooks="displayedLorebooks"
             :selected-lorebook-ids="selectedLorebookIds" :excluded-default-lorebook-ids="excludedDefaultLorebookIds"

@@ -412,7 +412,7 @@ onBeforeUnmount(() => {
             <span>{{ t('navTownWorlds') }}</span>
           </DfButton>
 
-          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" :title="t('playbookTitle')" @click="playbookOpen = true">
+          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" data-guide-target="help-button" :title="t('playbookTitle')" @click="playbookOpen = true">
             <HelpCircle class="h-4 w-4" />
           </DfButton>
 

@@ -4,7 +4,6 @@ import { RouterLink } from 'vue-router'
 import { BookOpen, ChevronDown, ChevronUp, Compass, ExternalLink, KeyRound, ScrollText, Sparkles, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
-import CreateConceptGuide from '@/features/create/CreateConceptGuide.vue'
 import CreateAdventureSection from './CreateAdventureSection.vue'
 import CreateCatalogPickers, { type LorebookPolicy } from './CreateCatalogPickers.vue'
 import type { GeneratedWorldLoreEntry } from '@/api/modules/generation'
@@ -26,7 +25,6 @@ export interface GeneratedWorldPreview {
 
 const props = defineProps<{
   launchMode: LaunchMode
-  isNewcomer?: boolean
   seedCode: string
   creatingFromSeed: boolean
   worlds: WorldSummary[]
@@ -82,10 +80,8 @@ const modeHintKey = computed(() => ({
 
 <template>
   <div class="space-y-6">
-    <CreateConceptGuide :default-open="Boolean(isNewcomer)" />
-
     <div class="space-y-2">
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" data-guide-target="create-mode-tabs">
         <button
           v-for="m in ([
             { id: 'template' as const, label: t('launchModeTemplate'), icon: Compass },
@@ -197,7 +193,7 @@ const modeHintKey = computed(() => ({
         @switch-free="emit('switch-mode', 'template')"
       />
 
-      <div class="space-y-3">
+      <div class="space-y-3" data-guide-target="create-world-fields">
         <div class="space-y-1.5">
           <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('adventureName') }}</label>
           <DfInput :model-value="activeWorldName" :placeholder="t('worldNamePlaceholder')" @update:model-value="emit('update:activeWorldName', String($event))" />
@@ -214,22 +210,26 @@ const modeHintKey = computed(() => ({
         </div>
       </div>
 
-      <CreateCatalogPickers section="rules" :rules="rules" :selected-rule-id="selectedRuleId" @select-rule="emit('select-rule', $event)" />
+      <div data-guide-target="create-rules">
+        <CreateCatalogPickers section="rules" :rules="rules" :selected-rule-id="selectedRuleId" @select-rule="emit('select-rule', $event)" />
+      </div>
 
-      <CreateCatalogPickers
-        section="lorebooks"
-        :worlds="worlds"
-        :lorebooks="displayedLorebooks"
-        :selected-lorebook-ids="selectedLorebookIds"
-        :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
-        :selected-world-id="selectedWorldId"
-        :has-world-default-lore="Boolean(hasWorldDefaultLore)"
-        :lorebook-policy="lorebookPolicy"
-        @update:lorebook-policy="emit('update:lorebookPolicy', $event)"
-        @toggle-lorebook="emit('toggle-lorebook', $event)"
-        @exclude-default-lorebook="emit('exclude-default-lorebook', $event)"
-        @restore-default-lorebooks="emit('restore-default-lorebooks')"
-      />
+      <div data-guide-target="create-lorebooks">
+        <CreateCatalogPickers
+          section="lorebooks"
+          :worlds="worlds"
+          :lorebooks="displayedLorebooks"
+          :selected-lorebook-ids="selectedLorebookIds"
+          :excluded-default-lorebook-ids="excludedDefaultLorebookIds"
+          :selected-world-id="selectedWorldId"
+          :has-world-default-lore="Boolean(hasWorldDefaultLore)"
+          :lorebook-policy="lorebookPolicy"
+          @update:lorebook-policy="emit('update:lorebookPolicy', $event)"
+          @toggle-lorebook="emit('toggle-lorebook', $event)"
+          @exclude-default-lorebook="emit('exclude-default-lorebook', $event)"
+          @restore-default-lorebooks="emit('restore-default-lorebooks')"
+        />
+      </div>
     </template>
   </div>
 </template>

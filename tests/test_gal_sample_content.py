@@ -9,6 +9,7 @@ P7（scene 推进 + 终局守卫）与新的 `affection.score` gate 串联成一
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -71,6 +72,24 @@ def test_sample_package_is_chinese_only_until_npc_identity_is_locale_neutral():
     assert bundle.manifest.supported_locales == ("zh-CN",)
     assert bundle.locale == "zh-CN"
     assert not (TEMPLATES_ADVENTURES.parent / "worlds" / "horizon_strait_en.json").exists()
+
+
+def test_sample_package_requires_gal_narrative_rule() -> None:
+    from src.adventures.compatibility import compatibility_reasons
+
+    bundle = AdventureBundleLoader(TEMPLATES_ADVENTURES).load("lighthouse_summer", "zh-CN")
+    assert bundle.manifest.required_rule_id == "gal_narrative"
+    runtime = SimpleNamespace(
+        runtime_id="core:legacy",
+        runtime_version=1,
+        capabilities=SimpleNamespace(adventure_formats=("diceframe:adventure-graph-v2",)),
+    )
+    assert "rule_mismatch" in compatibility_reasons(
+        bundle.manifest, runtime, "horizon_strait", "freeform_fantasy",
+    )
+    assert "rule_mismatch" not in compatibility_reasons(
+        bundle.manifest, runtime, "horizon_strait", "gal_narrative",
+    )
 
 
 def test_sample_package_contract():

@@ -424,7 +424,12 @@ onMounted(load)
         <div v-if="!loading && !filteredAdventures.length" class="col-span-full df-glass-panel rounded-2xl py-16 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</div>
         <article v-for="adv in filteredAdventures" :key="String(adv.id || adv.adventure_id)" class="df-glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors">
           <div class="space-y-2">
-            <h3 class="df-display text-base font-bold text-[var(--text-primary)]">{{ adv.title || adv.name || adv.id }}</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="df-display text-base font-bold text-[var(--text-primary)]">{{ adv.title || adv.name || adv.id }}</h3>
+              <span v-if="adv.required_rule_id" class="px-2 py-0.5 rounded-md bg-[var(--warning-soft)] text-[10.5px] font-medium text-[var(--warning)]">
+                {{ t('createAdventureRequiredRule', { rule: String(adv.required_rule_name || adv.required_rule_id) }) }}
+              </span>
+            </div>
             <p class="text-xs text-[var(--text-secondary)] line-clamp-3">{{ adv.description || adv.summary || t('noDescription') }}</p>
           </div>
           <div class="flex items-center justify-between gap-1.5 pt-3 border-t border-[var(--border-subtle)]">

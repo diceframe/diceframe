@@ -137,7 +137,7 @@ const playbookOpen = ref(false)
         <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
         <PanelLeft v-else class="h-4 w-4" />
       </DfButton>
-      <DfButton size="icon" variant="ghost" :title="t('playbookTitle')" @click="playbookOpen = true">
+      <DfButton size="icon" variant="ghost" data-guide-target="help-button" :title="t('playbookTitle')" @click="playbookOpen = true">
         <HelpCircle class="h-4 w-4" />
       </DfButton>
       <DfButton size="icon" variant="ghost" @click="emit('toggle-theme')">

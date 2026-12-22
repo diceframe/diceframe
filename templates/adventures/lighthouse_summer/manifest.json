@@ -5,10 +5,13 @@
   "format": "diceframe:adventure-graph-v2",
   "world_policy": "portable",
   "recommended_world_id": "horizon_strait",
+  "required_rule_id": "gal_narrative",
   "required_runtime": {
     "id": "core:adventure",
     "minimum_version": 1
   },
   "default_locale": "zh-CN",
-  "supported_locales": ["zh-CN"]
+  "supported_locales": [
+    "zh-CN"
+  ]
 }

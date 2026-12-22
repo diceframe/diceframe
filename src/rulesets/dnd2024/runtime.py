@@ -481,7 +481,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         resolution = self._adventure_loader.resolve_binding(binding, locale)
         bundle = resolution.bundle
         from src.adventures.compatibility import compatibility_reasons
-        reasons = compatibility_reasons(bundle.manifest, self, str(getattr(instance, 'world_id', '') or ''))
+        reasons = compatibility_reasons(bundle.manifest, self, str(getattr(instance, 'world_id', '') or ''), str(getattr(instance, 'rule_id', '') or ''))
         if reasons:
             raise ValueError("bound adventure package is incompatible with this rules runtime")
         if (
