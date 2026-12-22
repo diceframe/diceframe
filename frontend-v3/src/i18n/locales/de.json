@@ -5275,6 +5275,8 @@
   "testAll": "Alle testen",
   "testAsr": "Test ASR",
   "testConnection": "Verbindung testen",
+  "testConnectionNoChatModel": "Bitte zuerst ein Chatmodell hinzufügen, bevor du die Verbindung testest.",
+  "testConnectionImageOnly": "Bildmodelle werden nicht über den Chat-Endpunkt getestet. Speichere den Anbieter und nutze ihn unter „Modellkonfiguration → Bildgenerierungsmodell“.",
   "testEmbeddingConnection": "Embedding-Verbindung testen",
   "testFailed": "Connection test failed",
   "testSucceeded": "Connection verified",

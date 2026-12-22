@@ -5275,6 +5275,8 @@
   "testAll": "Проверить все",
   "testAsr": "Test ASR",
   "testConnection": "Проверить подключение",
+  "testConnectionNoChatModel": "Сначала добавьте чат-модель, затем проверяйте подключение.",
+  "testConnectionImageOnly": "Модели изображений не проверяются через чат-интерфейс. Сохраните сервис и выберите его в разделе «Модели → Генерация изображений».",
   "testEmbeddingConnection": "Проверить подключение к эмбеддингам",
   "testFailed": "Connection test failed",
   "testSucceeded": "Connection verified",

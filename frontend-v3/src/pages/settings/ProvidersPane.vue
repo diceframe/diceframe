@@ -66,6 +66,7 @@ const filteredDrafts = computed(() => {
 const activeProvider = computed(() => drafts.value.find(p => p.id === activeId.value) || null)
 
 const activeChatModels = computed(() => filterModelsByCapability(activeProvider.value, 'chat'))
+const activeImageModels = computed(() => filterModelsByCapability(activeProvider.value, 'image'))
 
 const catalogModels = computed(() => {
   const p = activeProvider.value
@@ -185,6 +186,17 @@ async function fetchModels() {
 async function testConnection() {
   const p = activeProvider.value
   if (!p) return
+  // Connection test only exercises chat completions; never send an image model to that endpoint.
+  const chatModel = activeChatModels.value.includes(primaryModelDraft.value)
+    ? primaryModelDraft.value
+    : activeChatModels.value[0] || ''
+  if (!chatModel) {
+    testMsg.value = {
+      ok: false,
+      text: t(activeImageModels.value.length ? 'testConnectionImageOnly' : 'testConnectionNoChatModel'),
+    }
+    return
+  }
   testing.value = true
   testMsg.value = null
   try {
@@ -193,7 +205,7 @@ async function testConnection() {
       base_url: p.base_url,
       api_format: p.api_format,
       api_key: secrets.value[p.id] || undefined,
-      model: primaryModelDraft.value || p.models[0] || store.config.model || '',
+      model: chatModel,
     })
     testMsg.value = { ok: res.ok, text: res.message || res.error || (res.ok ? t('testSucceeded') : t('testFailed')) }
   } catch (err) {

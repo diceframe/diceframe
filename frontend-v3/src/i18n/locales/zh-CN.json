@@ -5275,6 +5275,8 @@
   "testAll": "测试全部",
   "testAsr": "测试语音识别",
   "testConnection": "测试连接",
+  "testConnectionNoChatModel": "请先添加对话模型再测试连接。",
+  "testConnectionImageOnly": "图片模型不参与对话连接测试；保存后在「模型配置 → 图像生成模型」中使用即可。",
   "testEmbeddingConnection": "测试向量连接",
   "testFailed": "连接测试失败",
   "testSucceeded": "连接测试通过",

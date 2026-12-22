@@ -5275,6 +5275,8 @@
   "testAll": "すべてテスト",
   "testAsr": "Test ASR",
   "testConnection": "接続テスト",
+  "testConnectionNoChatModel": "接続テストの前にチャットモデルを追加してください。",
+  "testConnectionImageOnly": "画像モデルはチャット接続テストの対象外です。保存後、「モデル設定 → 画像生成モデル」で使用してください。",
   "testEmbeddingConnection": "ベクトル接続テスト",
   "testFailed": "Connection test failed",
   "testSucceeded": "Connection verified",
