@@ -5464,7 +5464,7 @@
   "uiBundleConflictTitle": "Local Customizations Detected",
   "uiBundleDirtyBanner": "Local or AI modifications detected in active UI bundle",
   "uiBundleSubtitle": "独立したUIパックをインポートし、再起動せずに切り替えられます。更新前にローカルまたはAIによる変更を確認し、競合時は先にバックアップします。",
-  "uiBundleTitle": "Frontend UI Bundle (Hot-Update)",
+  "uiBundleTitle": "Frontend UI Bundle",
   "uiBundleUploadBtn": "Import UI Bundle (.zip)",
   "uiLegacyFallbackAction": "旧版 UI に一時切替",
   "uiLegacyFallbackDesc": "旧版 UI は更新を停止した凍結スナップショットです。今後のバージョンで削除予定です。",

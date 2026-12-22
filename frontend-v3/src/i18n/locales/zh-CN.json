@@ -5464,7 +5464,7 @@
   "uiBundleConflictTitle": "检测到本地自定义修改",
   "uiBundleDirtyBanner": "检测到当前界面存在本地或 AI 修改",
   "uiBundleSubtitle": "支持导入独立的界面资源包，无需重启即可切换。更新前会自动检查本地或 AI 修改过的文件，有冲突时先备份。",
-  "uiBundleTitle": "前端界面资源包（热更新）",
+  "uiBundleTitle": "前端界面资源包",
   "uiBundleUploadBtn": "导入界面包 (.zip)",
   "uiLegacyFallbackAction": "临时切回旧版界面",
   "uiLegacyFallbackDesc": "旧版界面已冻结停止维护并将在后续版本移除，仅作临时应急回退使用。",

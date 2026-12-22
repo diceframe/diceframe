@@ -5464,7 +5464,7 @@
   "uiBundleConflictTitle": "Local Customizations Detected",
   "uiBundleDirtyBanner": "Local or AI modifications detected in active UI bundle",
   "uiBundleSubtitle": "Importiere eigenständige UI-Pakete und wechsle ohne Neustart. Vor dem Update werden lokale oder KI-Änderungen geprüft und bei Konflikt gesichert.",
-  "uiBundleTitle": "Frontend UI Bundle (Hot-Update)",
+  "uiBundleTitle": "Frontend UI Bundle",
   "uiBundleUploadBtn": "Import UI Bundle (.zip)",
   "uiLegacyFallbackAction": "Zur Legacy-UI wechseln",
   "uiLegacyFallbackDesc": "Die Legacy-UI ist eingefroren, erhält keine Updates mehr und wird in einer künftigen Version entfernt.",

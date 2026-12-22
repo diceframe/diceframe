@@ -5464,7 +5464,7 @@
   "uiBundleConflictTitle": "Local Customizations Detected",
   "uiBundleDirtyBanner": "Local or AI modifications detected in active UI bundle",
   "uiBundleSubtitle": "Импортируйте отдельные пакеты интерфейса и переключайтесь без перезапуска. Перед обновлением проверяются локальные правки и правки ИИ, при конфликте создаётся резервная копия.",
-  "uiBundleTitle": "Frontend UI Bundle (Hot-Update)",
+  "uiBundleTitle": "Frontend UI Bundle",
   "uiBundleUploadBtn": "Import UI Bundle (.zip)",
   "uiLegacyFallbackAction": "Временно вернуться к старому интерфейсу",
   "uiLegacyFallbackDesc": "Старый интерфейс заморожен, больше не обновляется и будет удалён в ближайших версиях.",

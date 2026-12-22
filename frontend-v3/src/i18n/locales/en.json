@@ -5464,7 +5464,7 @@
   "uiBundleConflictTitle": "Local Customizations Detected",
   "uiBundleDirtyBanner": "Local or AI modifications detected in active UI bundle",
   "uiBundleSubtitle": "Import standalone UI packs and switch without restarting. Local or AI edits are checked before updating, with a backup made on conflict.",
-  "uiBundleTitle": "Frontend UI Bundle (Hot-Update)",
+  "uiBundleTitle": "Frontend UI Bundle",
   "uiBundleUploadBtn": "Import UI Bundle (.zip)",
   "uiLegacyFallbackAction": "Switch to Legacy UI",
   "uiLegacyFallbackDesc": "The legacy interface is frozen for temporary fallback only and will be removed in an upcoming release.",
