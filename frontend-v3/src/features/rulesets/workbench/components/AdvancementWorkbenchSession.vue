@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
+import { browserStorage } from '../storage'
 import { useCharacterWorkbench } from '../workbench'
 import WorkbenchLayout from './WorkbenchLayout.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
@@ -32,6 +33,7 @@ const wb = useCharacterWorkbench({
   target: props.target,
   targetLevel: props.targetLevel,
   storage: null,
+  seenStorage: browserStorage(),
   migrateLegacy: false,
   debounceMs: 120,
   api: props.api,

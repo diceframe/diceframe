@@ -121,6 +121,38 @@ describe('buildFullDossierModel', () => {
     expect(model.resources.some(r => r.key === 'arcane_recovery_uses')).toBe(true)
   })
 
+  it('reads the current roleplay_profile schema and ignores legacy tone fields', () => {
+    const player: PlayerSeat = {
+      user_id: 'p3',
+      character_name: 'Sera',
+      character_sheet: {
+        race: 'Human',
+        class: 'Fighter',
+        level: 1,
+        hp: 12,
+        max_hp: 12,
+        voice_profile: 'calm_alt',
+        roleplay_profile: {
+          speech_styles: ['calm_terse', ' ', 'warm_polite', 7],
+          catchphrase: '  Stay sharp.  ',
+          social_tendency: 'Watches before speaking.',
+          sample_lines: '"Hold the line."',
+          tone: 'legacy tone',
+          speaking_style: 'legacy style',
+          quirks: 'legacy quirks',
+          goals: 'legacy goals',
+        },
+      },
+    }
+
+    const model = buildFullDossierModel(player, baseGame(), fakeT, { locale: 'en' })
+    expect(model.profile.voiceProfile).toBe('calm_alt')
+    expect(model.profile.roleplaySpeechStyles).toEqual(['calm_terse', 'warm_polite'])
+    expect(model.profile.roleplayCatchphrase).toBe('Stay sharp.')
+    expect(model.profile.roleplaySocialTendency).toBe('Watches before speaking.')
+    expect(model.profile.roleplaySampleLines).toBe('"Hold the line."')
+  })
+
   it('handles standard non-authoritative characters cleanly without guessing missing fields', () => {
     const player: PlayerSeat = {
       user_id: 'p2',

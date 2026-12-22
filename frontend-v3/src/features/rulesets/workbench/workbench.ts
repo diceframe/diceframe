@@ -21,8 +21,11 @@ import {
   browserStorage,
   isCharacterSeen,
   loadDraft,
+  loadSeenPages as loadSeenPagesFromStorage,
   loadUiState,
   markCharacterSeen,
+  markPageSeen as markPageSeenInStorage,
+  migrateLegacySeenPages as migrateLegacySeenPagesInStorage,
   saveDraft,
   saveUiState,
   type StorageLike,
@@ -87,6 +90,7 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
   const debounceMs = Math.max(0, options.debounceMs ?? 0)
   const now = options.now ?? (() => Date.now())
   const storage: StorageLike | null = options.storage !== undefined ? options.storage : browserStorage()
+  const seenStorage: StorageLike | null = options.seenStorage !== undefined ? options.seenStorage : storage
   const api = options.api ?? createWorkbenchApi(ruleId)
   const identity: WorkbenchStorageIdentity = { ruleId, contentLocale, scope: options.scope ?? 'new' }
 
@@ -390,6 +394,16 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
     return isCharacterSeen(storage, characterId)
   }
 
+  function loadSeenPages(characterId: string, revision: string): WorkbenchPage[] {
+    return loadSeenPagesFromStorage(seenStorage, characterId, revision)
+  }
+
+  function markPageSeen(characterId: string, revision: string, page: WorkbenchPage): void {
+    markPageSeenInStorage(seenStorage, characterId, revision, page)
+  }
+
+  function migrateLegacySeenPages(characterId: string, revision: string): void { migrateLegacySeenPagesInStorage(seenStorage, characterId, revision) }
+
   function dismissError(): void {
     lastError.value = null
   }
@@ -462,6 +476,9 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
     loadSheet,
     markSeen,
     isSeen,
+    loadSeenPages,
+    markPageSeen,
+    migrateLegacySeenPages,
     dismissError,
     flushPersistence,
     flushScheduled,

@@ -265,6 +265,37 @@ describe('AdvancementRequirementBlock', () => {
     wrapper.unmount()
   })
 
+  it('visually collapses requirement details while keeping the editor usable', async () => {
+    const requirement = featRequirement()
+    requirement.description = 'Pick a feat you qualify for.'
+    requirement.guidance = 'You gain its benefits immediately.'
+    const { h, wrapper } = await mountBlock(requirement)
+    const toggle = wrapper.find('[data-testid="req-toggle-feat_ref"]')
+    const details = wrapper.find('[data-testid="req-details-feat_ref"]')
+    expect(toggle.element.tagName).toBe('BUTTON')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.attributes('aria-controls')).toBe('req-details-feat_ref')
+    expect(wrapper.find('[data-testid="req-block-feat_ref"]').attributes('data-expanded')).toBe('false')
+    expect((details.element as HTMLElement).style.display).toBe('none')
+    expect(wrapper.find('[data-testid="option-feat:asi"]').exists()).toBe(true)
+
+    const element = toggle.element as HTMLElement
+    element.focus()
+    expect(document.activeElement).toBe(element)
+    await toggle.trigger('click')
+    expect(h.store.ui.value.overrides.feat_ref).toBe(true)
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('[data-testid="req-block-feat_ref"]').attributes('data-expanded')).toBe('true')
+    expect((details.element as HTMLElement).style.display).not.toBe('none')
+    expect(details.text()).toContain('Pick a feat')
+    expect(wrapper.find('[data-testid="option-feat:asi"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(element)
+
+    await toggle.trigger('click')
+    expect(h.store.ui.value.overrides.feat_ref).toBe(false)
+    wrapper.unmount()
+  })
+
   it('renders unknown requirements read-only without write controls', async () => {
     const unknown = await mountBlock(unsupportedRequirement())
     expect(unknown.wrapper.find('[data-testid="req-unsupported"]').exists()).toBe(true)
