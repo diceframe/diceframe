@@ -261,3 +261,34 @@ def test_silence_choice_reaches_the_summer_ending_and_freezes():
     assert progress["active_nodes"] == []
     with pytest.raises(ValueError, match="has ended"):
         progression.ensure_advancement_allowed(instance)
+
+def test_sample_package_binding_is_gated_by_required_rule() -> None:
+    from src.adventures import AdventureResolver
+    from src.rulesets.registry import RulesetRuntimeRegistry
+    from src.webui.services import adventures
+
+    resolver = AdventureResolver.single_directory(
+        TEMPLATES_ADVENTURES, source_kind="builtin",
+    )
+    deps = adventures.AdventureDependencies(
+        adventure_loader=resolver,
+        list_instances=lambda: [],
+        load_rule_by_id=lambda rule_id, _language: SimpleNamespace(rule_name=rule_id),
+        ruleset_registry=RulesetRuntimeRegistry([]),
+        default_runtime_requirement=lambda: {"id": "core:adventure", "minimum_version": 1},
+    )
+    runtime = SimpleNamespace(
+        runtime_id="core:legacy",
+        runtime_version=1,
+        capabilities=SimpleNamespace(adventure_formats=("diceframe:adventure-graph-v2",)),
+    )
+    with pytest.raises(ValueError, match="rule_mismatch"):
+        adventures.resolve_binding_for_runtime(
+            deps, ADVENTURE_ID, runtime, "horizon_strait", "zh-CN",
+            rule_id="freeform_fantasy",
+        )
+    binding = adventures.resolve_binding_for_runtime(
+        deps, ADVENTURE_ID, runtime, "horizon_strait", "zh-CN",
+        rule_id="gal_narrative",
+    )
+    assert binding["adventure_id"] == ADVENTURE_ID
