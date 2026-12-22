@@ -3423,7 +3423,7 @@
   "modulesIntro": "Abenteuer-Module und Ressourcenpakete installieren. Bei Paketen mit einer Geschichte ein Abenteuer in den Details wählen.",
   "modulesKicker": "Bibliothek",
   "modulesLanguagesUndeclared": "Nicht angegeben",
-  "modulesLibrary": "Content Packs",
+  "modulesLibrary": "Inhaltspaket-Markt",
   "modulesLoading": "Module werden geladen…",
   "modulesLorebookClose": "Hide entries",
   "modulesLorebookEntries": "{count} entries",
@@ -3666,7 +3666,6 @@
   "open": "Open",
   "openAccess": "Zugang öffnen",
   "openAppearancePanel": "Design & Material",
-  "openModulesCenter": "Open Content Packs",
   "openReleasePage": "Release-Seite öffnen",
   "openRepository": "Repository öffnen",
   "openStudio": "Open Studio",
@@ -3986,7 +3985,6 @@
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "Laden der Inhaltspakete fehlgeschlagen",
   "pluginContentOpenCreator": "Open Workshop",
-  "pluginContentPackBoundary": "Pure data content packs live in the dedicated Content Packs section; Plugins manages runtime extensions.",
   "pluginContentTab": "Plugin Content",
   "pluginDedicatedUiEmpty": "Dieses Plugin deklariert eine eigene Oberfläche, stellt derzeit aber keine Werkzeuge bereit.",
   "pluginDependencyDisabled": "{id} (installiert, aber nicht aktiviert)",
@@ -6405,5 +6403,6 @@
   "playGuideChronicleTitle": "Das Story-Protokoll bleibt hier",
   "playGuideChronicleBody": "Erzählung der Spielleitung, Würfelergebnisse und Aktionen der Gruppe werden hier rundenweise festgehalten – zum Nachlesen oder Anpinnen wichtiger Momente.",
   "playGuideComposerTitle": "Hier handelst du",
-  "playGuideComposerBody": "Schreibe, was du sagen oder tun möchtest, und drücke Enter zum Senden. Darüber findest du Schnellaktionen, freie Würfe, Fragen an die Spielleitung und Kampfwerkzeuge."
+  "playGuideComposerBody": "Schreibe, was du sagen oder tun möchtest, und drücke Enter zum Senden. Darüber findest du Schnellaktionen, freie Würfe, Fragen an die Spielleitung und Kampfwerkzeuge.",
+  "modulesMarketLead": "Abenteuer-, Regel- und Ressourcen-Inhaltspakete durchsuchen, installieren und verwalten; bei Paketen mit Abenteuern wählst du eines in den Details."
 }

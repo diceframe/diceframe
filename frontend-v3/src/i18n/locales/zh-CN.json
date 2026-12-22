@@ -3423,7 +3423,7 @@
   "modulesIntro": "安装内容包；含冒险的包可在详情中选择具体冒险。",
   "modulesKicker": "内容库",
   "modulesLanguagesUndeclared": "未标注",
-  "modulesLibrary": "内容包",
+  "modulesLibrary": "内容包集市",
   "modulesLoading": "正在加载内容包…",
   "modulesLorebookClose": "收起条目",
   "modulesLorebookEntries": "{count} 条",
@@ -3666,7 +3666,6 @@
   "open": "打开",
   "openAccess": "开放入口",
   "openAppearancePanel": "外观与材质",
-  "openModulesCenter": "前往内容包中心",
   "openReleasePage": "打开发布页",
   "openRepository": "打开仓库",
   "openStudio": "进入工坊",
@@ -3986,7 +3985,6 @@
   "pluginContentImportTab": "内容导入",
   "pluginContentLoadFailed": "内容包读取失败",
   "pluginContentOpenCreator": "打开创作工坊",
-  "pluginContentPackBoundary": "纯数据内容包已独立移至「内容包」管理，插件中心仅管理运行扩展。",
   "pluginContentTab": "内容包浏览",
   "pluginDedicatedUiEmpty": "该插件已声明专用界面，但当前没有可用工具。",
   "pluginDependencyDisabled": "{id}（已安装但未启用）",
@@ -6405,5 +6403,6 @@
   "playGuideChronicleTitle": "故事记录会一直留在这里",
   "playGuideChronicleBody": "主持人的叙事、骰子结果和队友行动都会按回合记录在这里，方便随时回看或收藏关键片段。",
   "playGuideComposerTitle": "在这里行动",
-  "playGuideComposerBody": "输入你想说的话或要做的事，按回车发送；上方还能使用快速行动、自由掷骰、向主持人提问和战斗工具。"
+  "playGuideComposerBody": "输入你想说的话或要做的事，按回车发送；上方还能使用快速行动、自由掷骰、向主持人提问和战斗工具。",
+  "modulesMarketLead": "浏览、安装和管理冒险、规则与资源内容包；含冒险的包可在详情中选择具体冒险。"
 }

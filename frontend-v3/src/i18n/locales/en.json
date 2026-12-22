@@ -3423,7 +3423,7 @@
   "modulesIntro": "Install adventure modules and resource packs. Choose a specific adventure from packages that include a story.",
   "modulesKicker": "Library",
   "modulesLanguagesUndeclared": "Not declared",
-  "modulesLibrary": "Content Packs",
+  "modulesLibrary": "Content Pack Market",
   "modulesLoading": "Loading modules…",
   "modulesLorebookClose": "Hide entries",
   "modulesLorebookEntries": "{count} entries",
@@ -3666,7 +3666,6 @@
   "open": "Open",
   "openAccess": "Open Entry",
   "openAppearancePanel": "Appearance & Materials",
-  "openModulesCenter": "Open Content Packs",
   "openReleasePage": "Open Release Page",
   "openRepository": "Open Repository",
   "openStudio": "Open Studio",
@@ -3986,7 +3985,6 @@
   "pluginContentImportTab": "Content import",
   "pluginContentLoadFailed": "Failed to load content packs",
   "pluginContentOpenCreator": "Open Workshop",
-  "pluginContentPackBoundary": "Pure data content packs live in the dedicated Content Packs section; Plugins manages runtime extensions.",
   "pluginContentTab": "Plugin Content",
   "pluginDedicatedUiEmpty": "This plugin declares a dedicated UI but currently exposes no tools.",
   "pluginDependencyDisabled": "{id} (installed but not enabled)",
@@ -6405,5 +6403,6 @@
   "playGuideChronicleTitle": "The story log stays right here",
   "playGuideChronicleBody": "The host’s narration, dice results and party actions are recorded by round here, so you can look back or pin key moments.",
   "playGuideComposerTitle": "Take your action here",
-  "playGuideComposerBody": "Type what you want to say or do and press Enter to send. Above it you can use quick actions, free rolls, ask the host and open combat tools."
+  "playGuideComposerBody": "Type what you want to say or do and press Enter to send. Above it you can use quick actions, free rolls, ask the host and open combat tools.",
+  "modulesMarketLead": "Browse, install, and manage adventure, rules, and resource content packs; packages with adventures let you choose one in the details."
 }
