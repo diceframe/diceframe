@@ -28,7 +28,7 @@ const { t } = useAppLocale()
 </script>
 
 <template>
-  <header class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+  <header data-guide-target="studio-header" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
     <div class="flex items-center gap-2.5 min-w-0">
       <DfButton size="xs" variant="ghost" @click="emit('back')">
         <ArrowLeft class="h-3.5 w-3.5" /><span>{{ t('creatorStudio') }}</span>

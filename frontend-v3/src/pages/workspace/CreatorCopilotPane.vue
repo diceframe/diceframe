@@ -210,6 +210,7 @@ defineExpose({ ask })
 
 <template>
   <aside
+    data-guide-target="studio-copilot"
     class="flex flex-col h-full min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/95 overflow-hidden"
     data-testid="creator-copilot-pane"
   >
