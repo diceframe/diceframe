@@ -5,7 +5,7 @@
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 <p align="center"><a href="https://github.com/diceframe/diceframe/stargazers"><img src="https://img.shields.io/github/stars/diceframe/diceframe?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a> <a href="https://github.com/diceframe/diceframe/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe?style=flat-square&logo=github&label=Release" alt="GitHub Release"></a> <a href="https://github.com/diceframe/diceframe/blob/main/LICENSE"><img src="https://img.shields.io/github/license/diceframe/diceframe?style=flat-square&logo=github&label=License" alt="License"></a></p>
 
-![DiceFrame WebUI preview](docs/assets/diceframe-readme-hero.jpg)
+![DiceFrame WebUI preview](docs/assets/diceframe-readme-hero-zh-CN.jpg)
 
 DiceFrame 是一个可以自己部署的 **AI 跑团引擎**，支持 **D&D / CoC / 自定义规则**与**多人 WebUI**。
 
