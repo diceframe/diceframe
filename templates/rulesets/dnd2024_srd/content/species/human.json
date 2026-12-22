@@ -41,7 +41,7 @@
     {
       "id": "resourceful",
       "source_ref": "srd-5.2.1:p86:human",
-      "automation_level": "deterministic"
+      "automation_level": "guided"
     },
     {
       "id": "skillful",
