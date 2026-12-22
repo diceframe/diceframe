@@ -173,6 +173,47 @@ async def test_gm_creates_updates_and_deletes_scene_with_revision_bumps():
     assert tactical_scene.scenes(instance) == {}
 
 
+def test_manual_turn_tracker_operation_filters_tokens_and_clears():
+    slot = tactical_scene.fresh()
+    scene = _scene("scene_turn")
+    scene["placeables"] = {
+        "tokens": {"token_a": _token("token_a"), "token_b": _token("token_b")},
+    }
+    created, _ = apply_tactical_scene_op(
+        slot, {"kind": "tactical_scene_create", "scene": scene}, expected_revision=0,
+    )
+    updated, summary = apply_tactical_scene_op(
+        created,
+        {
+            "kind": "tactical_scene_turn_set",
+            "scene_id": "scene_turn",
+            "turn": {
+                "active": True,
+                "order": ["token_b", "missing", "token_a"],
+                "current": 99,
+                "round": 2,
+                "acted": ["token_b", "missing"],
+            },
+        },
+        expected_revision=1,
+    )
+    assert summary["operation"] == "tactical_scene_turn_set"
+    block = updated["scenes"]["scene_turn"]["flags"]["table_turn"]
+    assert block == {
+        "active": True,
+        "order": ["token_b", "token_a"],
+        "current": 1,
+        "round": 2,
+        "acted": ["token_b"],
+    }
+    cleared, _ = apply_tactical_scene_op(
+        updated,
+        {"kind": "tactical_scene_turn_set", "scene_id": "scene_turn", "turn": None},
+        expected_revision=2,
+    )
+    assert "table_turn" not in cleared["scenes"]["scene_turn"]["flags"]
+
+
 @pytest.mark.asyncio
 async def test_seat_and_outsider_cannot_write_and_slot_stays_untouched():
     instance = _instance()
@@ -534,6 +575,39 @@ async def test_write_routes_are_thin_and_map_status_codes():
             "/api/games/g/tactical-scenes/scene_a", headers={"X-Test-User": "p1"},
         )
         assert missing.status == 404
+
+
+@pytest.mark.asyncio
+async def test_turn_route_is_gm_only_and_exposes_tracker_to_seat_projection():
+    instance = _instance()
+    scene = _scene("scene_turn")
+    scene["placeables"] = {"tokens": {"token_a": _token("token_a")}}
+    async with await _client(instance) as client:
+        created = await client.post(
+            "/api/games/g/tactical-scenes",
+            json={"expected_revision": 0, "scene": scene},
+            headers={"X-Test-User": "gm1"},
+        )
+        assert created.status == 200
+        turn = {"active": True, "order": ["token_a"], "current": 0, "round": 1, "acted": []}
+        saved = await client.post(
+            "/api/games/g/tactical-scenes/scene_turn/turn",
+            json={"expected_revision": 1, "turn": turn},
+            headers={"X-Test-User": "gm1"},
+        )
+        assert saved.status == 200
+        assert (await saved.json())["revision"] == 2
+        seat_read = await client.get(
+            "/api/games/g/tactical-scenes/scene_turn", headers={"X-Test-User": "p1"},
+        )
+        assert seat_read.status == 200
+        assert (await seat_read.json())["scene"]["turn_tracker"] == turn
+        denied = await client.post(
+            "/api/games/g/tactical-scenes/scene_turn/turn",
+            json={"expected_revision": 2, "turn": turn},
+            headers={"X-Test-User": "p1"},
+        )
+        assert denied.status == 403
 
 
 @pytest.mark.asyncio

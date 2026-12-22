@@ -155,6 +155,16 @@ async def api_tactical_scene_placeable_delete(request: web.Request) -> web.Respo
     return await _apply(request, op, body)
 
 
+async def api_tactical_scene_turn(request: web.Request) -> web.Response:
+    body = await _json_body(request)
+    op = {
+        "kind": "tactical_scene_turn_set",
+        "scene_id": request.match_info["scene_id"],
+        "turn": body.get("turn"),
+    }
+    return await _apply(request, op, body)
+
+
 async def api_tactical_scene_import_preview(request: web.Request) -> web.Response:
     api = _get_api(request)
     game_key = request.match_info["game_key"]
@@ -281,6 +291,9 @@ def register_tactical_scene(app: web.Application) -> None:
     app.router.add_delete("/api/games/{game_key}/tactical-scenes/{scene_id}", api_tactical_scene_delete)
     app.router.add_post(
         "/api/games/{game_key}/tactical-scenes/{scene_id}/activate", api_tactical_scene_activate,
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/tactical-scenes/{scene_id}/turn", api_tactical_scene_turn,
     )
     app.router.add_post(
         "/api/games/{game_key}/tactical-scenes/{scene_id}/placeables/{collection}",

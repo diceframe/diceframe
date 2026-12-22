@@ -17,6 +17,7 @@ import {
 } from '@/features/tactical-scene/tacticalDocument'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+import type { ManualTurnTracker } from '@/features/tactical-scene/tacticalTurn'
 
 /**
  * Encapsulates tactical board scene listing, selection, optimistic revision tracking,
@@ -311,7 +312,11 @@ export function useTacticalSceneState(gameKey: Ref<string>, onGameMutated?: () =
     await mutateActiveScene(id => catalogApi.deleteTacticalToken(gameKey.value, id, tokenId, activeSceneRevision.value))
   }
 
-  async function addEncounter(payload: { name: string; count: number; challenge_rating: string }) {
+  async function setTurn(turn: ManualTurnTracker | null) {
+    await mutateActiveScene(id => catalogApi.updateTacticalTurn(gameKey.value, id, turn ?? null, activeSceneRevision.value))
+  }
+
+  async function addEncounter(payload: { name: string; count: number; challenge_rating?: string }) {
     if (!gameKey.value) return
     try {
       if (!activeScene.value) {
@@ -381,5 +386,6 @@ export function useTacticalSceneState(gameKey: Ref<string>, onGameMutated?: () =
     addToken,
     deleteToken,
     addEncounter,
+    setTurn,
   }
 }

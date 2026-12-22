@@ -155,7 +155,7 @@ const {
   selectScene: handleSelectScene, importScene: handleImportScene, deleteScene: handleDeleteScene,
   moveToken: handleMoveToken, updateToken: handleUpdateToken, addWall: handleAddWall,
   addLight: handleAddLight, updateScene: handleUpdateScene, addToken: handleAddToken,
-  deleteToken: handleDeleteToken, addEncounter: handleAddEncounter,
+  deleteToken: handleDeleteToken, addEncounter: handleAddEncounter, setTurn,
 } = useTacticalSceneState(gameKey, () => loadGame())
 
 const {
@@ -614,7 +614,7 @@ onBeforeUnmount(() => {
               :game-key="gameKey"
               :rule-id="String(game?.rule_id || '')"
               :scene-name="String(game?.scene || game?.world_name || '')"
-              :creating="creatingBoard"
+              :creating="creatingBoard" :is-gm="isGm" :show-manual-turn="!hasAuthoritativeCombat" :show-encounter-cr="hasAuthoritativeCombat"
               @quick-battle="createQuickBattle"
               @select-scene="handleSelectScene"
               @import-scene="handleImportScene"
@@ -626,7 +626,7 @@ onBeforeUnmount(() => {
               @add-wall="handleAddWall"
               @add-light="handleAddLight"
               @update-scene="handleUpdateScene"
-              @add-encounter="handleAddEncounter"
+              @add-encounter="handleAddEncounter" @set-turn="setTurn"
               @close="boardOpen = false"
             />
           </div>
