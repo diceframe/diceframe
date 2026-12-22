@@ -5690,6 +5690,7 @@
     "featurePickCount": "{count} / {total} 選択済み",
     "featurePoolNew": "このレベルの新規選択：{count}",
     "featurePoolShortfall": "あと {count} 個選択してください。",
+    "hostUnavailable": "このキャラクターはレベルアップ作業台を利用できません。",
     "hpFixed": "固定値",
     "hpFixedValue": "レベルごとに {value} ヒット・ポイントを得る。",
     "hpMethodLabel": "ヒット・ポイント",

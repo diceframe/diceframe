@@ -70,6 +70,7 @@ const GROUPS: Record<string, string[]> = {
     'featurePickCount',
     'featurePoolNew',
     'featurePoolShortfall',
+    'hostUnavailable',
     'hpFixed',
     'hpFixedValue',
     'hpMethodLabel',

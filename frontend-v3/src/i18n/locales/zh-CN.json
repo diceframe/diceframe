@@ -5690,6 +5690,7 @@
     "featurePickCount": "已选 {count} / {total}",
     "featurePoolNew": "本级新选：{count}",
     "featurePoolShortfall": "还需要选择 {count} 项。",
+    "hostUnavailable": "该角色无法使用升级工作台。",
     "hpFixed": "固定值",
     "hpFixedValue": "每级获得 {value} 点生命值。",
     "hpMethodLabel": "生命值",

@@ -18,7 +18,7 @@ import DfModal from '@/components/ui/DfModal.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
-import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
+import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { charactersApi, gamesApi } from '@/api/endpoints'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
@@ -415,7 +415,7 @@ async function saveNpcVoice() {
     </DfModal>
 
     <!-- Live Level-Up Modal (P0-21) -->
-    <AdvancementChoiceModal
+    <AdvancementWorkbenchHost
       v-if="levelUpTarget"
       :open="Boolean(levelUpTarget)"
       :character="((levelUpTarget.character_sheet || {}) as JsonRecord)"

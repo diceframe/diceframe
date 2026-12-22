@@ -5690,6 +5690,7 @@
     "featurePickCount": "{count} / {total} chosen",
     "featurePoolNew": "New picks this level: {count}",
     "featurePoolShortfall": "You still need to choose {count} more.",
+    "hostUnavailable": "This character cannot use the advancement workbench.",
     "hpFixed": "Fixed",
     "hpFixedValue": "Gain {value} hit points per level.",
     "hpMethodLabel": "Hit points",

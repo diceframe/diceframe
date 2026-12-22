@@ -6,7 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
-import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
+import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import GmAuthoritativeAdjustPanel from './GmAuthoritativeAdjustPanel.vue'
 import { gamesApi } from '@/api/endpoints'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
@@ -207,7 +207,7 @@ watch(() => props.open, (v) => {
     </template>
   </DfModal>
 
-  <AdvancementChoiceModal
+  <AdvancementWorkbenchHost
     v-if="player"
     v-model:open="advModalOpen"
     :character="((player.character_sheet || {}) as JsonRecord)"

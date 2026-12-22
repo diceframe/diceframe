@@ -11,7 +11,7 @@ import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common
 import VoicePicker from '@/components/common/VoicePicker.vue'
 import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
-import AdvancementChoiceModal from '@/features/rulesets/AdvancementChoiceModal.vue'
+import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import {
   buildCardPayload,
@@ -480,7 +480,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       @select="(p) => { editingPortrait = p }"
     />
 
-    <AdvancementChoiceModal
+    <AdvancementWorkbenchHost
       v-if="draft && cardId(draft)"
       v-model:open="cardAdvOpen"
       :card-id="cardId(draft)"

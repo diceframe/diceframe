@@ -8,13 +8,14 @@ import { rulesetGameplayApi, type JsonRecord, type RestSubmissionOptions } from 
 import type { PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
-import AdvancementChoiceModal from './AdvancementChoiceModal.vue'
+import AdvancementWorkbenchHost from './workbench/components/AdvancementWorkbenchHost.vue'
 import BookOfShadowsField, { type BookOfShadowsSpec } from './BookOfShadowsField.vue'
 
 const props = defineProps<{
   gameKey: string
   players: PlayerSeat[]
   activeUserId: string
+  ruleId?: string
 }>()
 
 const emit = defineEmits<{ refresh: [] }>()
@@ -473,14 +474,13 @@ watch(targetUid, () => { void loadData() })
       </div>
     </div>
 
-    <AdvancementChoiceModal
+    <AdvancementWorkbenchHost
       v-model:open="advModalOpen"
       :character="sheet"
+      :rule-id="ruleId || ''"
       :game-key="gameKey"
       :user-id="targetUid"
-      :revision="sheetRevision"
       @applied="loadData(); emit('refresh')"
-      @chain-completed="loadData(); emit('refresh')"
     />
   </div>
 </template>
