@@ -20,22 +20,28 @@
   },
   "attributes": {
     "str": {
-      "name": "筋力"
+      "name": "筋力",
+      "description": "近接戦闘、荷重、体力勝負に影響。"
     },
     "dex": {
-      "name": "敏捷力"
+      "name": "敏捷力",
+      "description": "銃器、隠密、運転、行動順に影響。"
     },
     "con": {
-      "name": "耐久力"
+      "name": "耐久力",
+      "description": "HP、ダメージ耐性、義体への耐性に影響。"
     },
     "int": {
-      "name": "知力"
+      "name": "知力",
+      "description": "ハッキング、技術作業、調査に影響。"
     },
     "wis": {
-      "name": "判断力"
+      "name": "判断力",
+      "description": "偵察、奇襲の察知、状況判断に影響。"
     },
     "cha": {
-      "name": "魅力"
+      "name": "魅力",
+      "description": "街での交渉、取引、威圧に影響。"
     }
   },
   "classes": {

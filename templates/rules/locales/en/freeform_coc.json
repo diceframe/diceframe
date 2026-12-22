@@ -21,28 +21,36 @@
   },
   "attributes": {
     "str": {
-      "name": "STR"
+      "name": "STR",
+      "description": "melee attacks, forcing doors, lifting heavy objects, and grappling."
     },
     "con": {
-      "name": "CON"
+      "name": "CON",
+      "description": "max HP, endurance, and resisting poison or harsh environments."
     },
     "siz": {
-      "name": "SIZ"
+      "name": "SIZ",
+      "description": "physical build, vitality ceiling, and melee presence."
     },
     "dex": {
-      "name": "DEX"
+      "name": "DEX",
+      "description": "dodging, stealth, lockpicking, ranged aim, and turn order."
     },
     "app": {
-      "name": "APP"
+      "name": "APP",
+      "description": "first impressions, charm, and social rapport."
     },
     "int": {
-      "name": "INT"
+      "name": "INT",
+      "description": "deduction, research, searching for clues, and recalling knowledge."
     },
     "pow": {
-      "name": "POW"
+      "name": "POW",
+      "description": "mental resilience, sanity ceiling, and composure under dread."
     },
     "edu": {
-      "name": "EDU"
+      "name": "EDU",
+      "description": "academic knowledge, skill points, and interpreting archives."
     }
   },
   "classes": {
