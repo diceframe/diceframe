@@ -614,7 +614,7 @@ onBeforeUnmount(() => {
               :game-key="gameKey"
               :rule-id="String(game?.rule_id || '')"
               :scene-name="String(game?.scene || game?.world_name || '')"
-              :creating="creatingBoard" :is-gm="isGm" :show-manual-turn="!hasAuthoritativeCombat" :show-encounter-cr="hasAuthoritativeCombat"
+              :creating="creatingBoard" :is-gm="isGm" :show-manual-turn="!hasAuthoritativeCombat" :show-encounter-cr="hasAuthoritativeCombat" :active-user-id="activeUserId"
               @quick-battle="createQuickBattle"
               @select-scene="handleSelectScene"
               @import-scene="handleImportScene"

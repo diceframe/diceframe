@@ -14,6 +14,8 @@ import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from collections.abc import Mapping
+from copy import deepcopy
 from typing import Any, Awaitable, Callable
 import uuid
 
@@ -24,7 +26,7 @@ from src.engine.participant_view import Viewer
 from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import TacticalSceneOpError
-from src.tactical_scene.projection import project_tactical_scene_gm, project_tactical_scene_player
+from src.tactical_scene.projection import actor_ref_key, project_tactical_scene_gm, project_tactical_scene_player
 from src.webui.errors import error_payload
 
 #: ``ConnectionPool.broadcast(game_key, data, exclude_uid=..., private_uid=...)``.
@@ -112,6 +114,87 @@ def scene_notifier(
     return notify
 
 
+_TOKEN_MOVE_POSITION_KEYS = frozenset({"x", "y", "elevation", "level"})
+
+
+def _seat_token_move_op(
+    instance: Any, viewer: Viewer, op: Any,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Allow a seat to move only their own bound token on their manual turn."""
+
+    if (
+        not isinstance(op, dict)
+        or op.get("kind") != "tactical_scene_placeable_update"
+        or op.get("collection") != "tokens"
+    ):
+        return None, _error("tactical_scene_forbidden")
+    uid = str(viewer.uid or "")
+    if not viewer.is_seat or not uid or uid not in getattr(instance, "players", {}):
+        return None, _error("tactical_scene_forbidden")
+    scene_id = str(op.get("scene_id") or "")
+    try:
+        raw_scene = tactical_scene.scenes(instance).get(scene_id)
+    except ModuleStateError:
+        return None, _error("tactical_scene_invalid_payload")
+    if not isinstance(raw_scene, Mapping):
+        return None, _error("tactical_scene_not_found")
+    flags = raw_scene.get("flags") if isinstance(raw_scene.get("flags"), Mapping) else {}
+    turn = flags.get("table_turn") if isinstance(flags.get("table_turn"), Mapping) else {}
+    order = turn.get("order") if isinstance(turn.get("order"), list) else []
+    current = turn.get("current")
+    if (
+        not turn.get("active") or not order or isinstance(order, bool)
+        or isinstance(current, bool) or not isinstance(current, int)
+        or not 0 <= current < len(order)
+    ):
+        return None, _error("tactical_scene_forbidden")
+    token_id = str(op.get("placeable_id") or "")
+    if str(order[current]) != token_id:
+        return None, _error("tactical_scene_forbidden")
+    placeables = raw_scene.get("placeables") if isinstance(raw_scene.get("placeables"), Mapping) else {}
+    tokens = placeables.get("tokens") if isinstance(placeables.get("tokens"), Mapping) else {}
+    existing = tokens.get(token_id)
+    if not isinstance(existing, Mapping):
+        return None, _error("tactical_scene_placeable_not_found")
+    actor_ref = existing.get("actor_ref") if isinstance(existing.get("actor_ref"), Mapping) else {}
+    if str(actor_ref.get("kind") or "") != "player" or str(actor_ref.get("id") or "") != uid:
+        return None, _error("tactical_scene_forbidden")
+    incoming = op.get("placeable")
+    if not isinstance(incoming, Mapping):
+        return None, _error("tactical_scene_invalid_payload")
+    if str(incoming.get("canonical_id") or token_id) != token_id:
+        return None, _error("tactical_scene_forbidden")
+    new_position = incoming.get("position")
+    if not isinstance(new_position, Mapping):
+        return None, _error("tactical_scene_invalid_payload")
+    base_position = existing.get("position") if isinstance(existing.get("position"), Mapping) else {}
+    position = deepcopy(dict(base_position))
+    for key in _TOKEN_MOVE_POSITION_KEYS:
+        if key in new_position:
+            position[key] = new_position[key]
+    merged = deepcopy(dict(existing))
+    merged["position"] = position
+    return {**op, "placeable": merged}, None
+
+
+def _project_for_viewer(instance: Any, viewer: Viewer, document: Any) -> dict[str, Any] | None:
+    if document is None:
+        return None
+    if viewer.is_gm:
+        return project_tactical_scene_gm(document)
+    owned: set[str] = set()
+    placeables = document.get("placeables") if isinstance(document, Mapping) else None
+    tokens = placeables.get("tokens") if isinstance(placeables, Mapping) else None
+    if isinstance(tokens, Mapping):
+        for token in tokens.values():
+            ref = token.get("actor_ref") if isinstance(token, Mapping) else None
+            if isinstance(ref, Mapping) and ref.get("kind") == "player" and str(ref.get("id") or "") == str(viewer.uid):
+                owned.add(actor_ref_key(ref))
+    return project_tactical_scene_player(
+        document, uid=str(viewer.uid or ""), owned_actor_refs=owned,
+    )
+
+
 async def apply_tactical_scene_op(
     dependencies: TacticalSceneOpDependencies,
     game_key: str,
@@ -121,13 +204,19 @@ async def apply_tactical_scene_op(
     expected_revision: Any,
     broadcast: Broadcast | None = None,
 ) -> dict[str, Any]:
-    """Apply one GM write, commit it durably and broadcast its projection."""
+    """Apply one GM write or a seat's current-token move, commit and broadcast."""
 
-    if not viewer.is_gm:
+    if not viewer.is_gm and not viewer.is_seat:
         return _error("tactical_scene_forbidden")
     instance = dependencies.get_instance(game_key)
     if instance is None:
         return _error("tactical_scene_not_found")
+    if not viewer.is_gm and (
+        not isinstance(op, dict)
+        or op.get("kind") != "tactical_scene_placeable_update"
+        or op.get("collection") != "tokens"
+    ):
+        return _error("tactical_scene_forbidden")
 
     async with instance.authoritative_write() as entered:
         if not entered:
@@ -139,9 +228,14 @@ async def apply_tactical_scene_op(
                 before = tactical_scene.snapshot(instance)
             except ModuleStateError:
                 return _error("tactical_scene_invalid_payload")
+            op_to_apply = op
+            if not viewer.is_gm:
+                op_to_apply, seat_error = _seat_token_move_op(instance, viewer, op)
+                if seat_error is not None:
+                    return seat_error
             try:
                 summary = tactical_scene.apply_op(
-                    instance, op, expected_revision=expected_revision,
+                    instance, op_to_apply, expected_revision=expected_revision,
                 )
             except TacticalSceneOpError as exc:
                 return _error(exc.code)
@@ -162,7 +256,7 @@ async def apply_tactical_scene_op(
     return {
         "ok": True,
         **summary,
-        "scene": project_tactical_scene_gm(document) if document is not None else None,
+        "scene": _project_for_viewer(instance, viewer, document),
     }
 
 

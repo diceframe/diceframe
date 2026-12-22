@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   advanceTurn,
   buildInitialTurnTracker,
+  canMoveTurnToken,
   readManualTurnTracker,
   setCurrentTurn,
   turnTokens,
@@ -87,5 +88,15 @@ describe('manual tactical turn tracker', () => {
       round: 1,
       acted: [],
     })
+  })
+
+  it('only lets a seat move their own bound token on their active turn', () => {
+    const active = { ...scene, flags: { table_turn: { active: true, order: ['hero', 'enemy'], current: 0, round: 1, acted: [] } } }
+    expect(canMoveTurnToken(active, 'hero', false, 'p1')).toBe(true)
+    expect(canMoveTurnToken(active, 'hero', false, 'p2')).toBe(false)
+    expect(canMoveTurnToken(active, 'enemy', false, 'p1')).toBe(false)
+    expect(canMoveTurnToken(active, 'hero', true, '')).toBe(true)
+    const inactive = { ...scene, flags: { table_turn: { active: false, order: ['hero', 'enemy'], current: 0, round: 1, acted: [] } } }
+    expect(canMoveTurnToken(inactive, 'hero', false, 'p1')).toBe(false)
   })
 })

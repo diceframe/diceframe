@@ -578,6 +578,57 @@ async def test_write_routes_are_thin_and_map_status_codes():
 
 
 @pytest.mark.asyncio
+async def test_seat_moves_only_own_current_token_and_receives_filtered_scene():
+    instance = _instance()
+    deps = _deps(instance)
+    gm = _viewer(instance, "gm1")
+    seat = _viewer(instance, "p1")
+    token_a = {
+        **_token("tok_a"),
+        "actor_ref": {"source_kind": "diceframe", "source_id": GAME_KEY, "kind": "player", "id": "p1", "digest": ""},
+        "display": {"name": "Hero"},
+    }
+    scene = _scene("scene_move")
+    scene["placeables"] = {
+        "tokens": {
+            "tok_a": token_a,
+            "tok_b": _token("tok_b"),
+            "tok_hidden": _token("tok_hidden", hidden=True),
+        },
+    }
+    await _apply(deps, gm, {"kind": "tactical_scene_create", "scene": scene}, 0)
+    await _apply(deps, gm, {
+        "kind": "tactical_scene_turn_set", "scene_id": "scene_move",
+        "turn": {"active": True, "order": ["tok_a", "tok_b"], "current": 0, "round": 1, "acted": []},
+    }, 1)
+    attempted = {
+        **_token("tok_a"),
+        "position": {"x": 200.0, "y": 300.0},
+        "display": {"name": "HACKED"},
+        "disposition": -1,
+    }
+    moved = await _apply(deps, seat, {
+        "kind": "tactical_scene_placeable_update", "scene_id": "scene_move",
+        "collection": "tokens", "placeable_id": "tok_a", "placeable": attempted,
+    }, 2)
+    assert moved["ok"] is True
+    saved = tactical_scene.scenes(instance)["scene_move"]["placeables"]["tokens"]["tok_a"]
+    assert saved["position"]["x"] == 200.0 and saved["position"]["y"] == 300.0
+    assert saved["display"]["name"] == "Hero"
+    assert saved["disposition"] == 1
+    assert "flags" not in moved["scene"]
+    assert "tok_hidden" not in moved["scene"]["placeables"]["tokens"]
+
+    forbidden = await _apply(deps, seat, {
+        "kind": "tactical_scene_placeable_update", "scene_id": "scene_move",
+        "collection": "tokens", "placeable_id": "tok_b", "placeable": _token("tok_b"),
+    }, 3)
+    assert forbidden["ok"] is False
+    assert forbidden["error_code"] == "tactical_scene_forbidden"
+    assert tactical_scene.revision(instance) == 3
+
+
+@pytest.mark.asyncio
 async def test_turn_route_is_gm_only_and_exposes_tracker_to_seat_projection():
     instance = _instance()
     scene = _scene("scene_turn")

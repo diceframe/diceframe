@@ -1,0 +1,7 @@
+# Messages returned by src/webui/services/tactical_scene_proposal.py.
+"en":
+  tactical_scene_forbidden: "Only the GM can request a tactical layout proposal"
+  game_not_found: "Game not found"
+  llm_unavailable: "No AI text model is configured for tactical layout proposals"
+  proposal_llm_failed: "The AI layout proposal request failed"
+  proposal_invalid_output: "The AI returned an invalid layout proposal"

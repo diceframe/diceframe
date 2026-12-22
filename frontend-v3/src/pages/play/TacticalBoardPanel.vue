@@ -35,6 +35,8 @@ import TacticalImportModal from '@/features/tactical-scene/TacticalImportModal.v
 import TacticalPlaceableInspector, { type SelectedPlaceableKind } from '@/features/tactical-scene/TacticalPlaceableInspector.vue'
 import TokenBindDialog from '@/features/tactical-scene/TokenBindDialog.vue'
 import TacticalTurnTracker from '@/features/tactical-scene/TacticalTurnTracker.vue'
+import TacticalSceneProposalButton from '@/features/tactical-scene/TacticalSceneProposalButton.vue'
+import { canMoveTurnToken } from '@/features/tactical-scene/tacticalTurn'
 import { defaultBattlemapForRule } from '@/features/rulesets/dnd2024/combat/battlemapAssets'
 import {
   WALL_BLOCKS_RESTRICTION,
@@ -57,7 +59,7 @@ const props = withDefaults(defineProps<{
   canUndo?: boolean
   canRedo?: boolean
   managedByParent?: boolean
-  isGm?: boolean; showManualTurn?: boolean; showEncounterCr?: boolean
+  isGm?: boolean; showManualTurn?: boolean; showEncounterCr?: boolean; activeUserId?: string
 }>(), {
   scenes: () => [],
   gameKey: '',
@@ -67,7 +69,7 @@ const props = withDefaults(defineProps<{
   canUndo: false,
   canRedo: false,
   managedByParent: false,
-  isGm: false, showManualTurn: false, showEncounterCr: false,
+  isGm: false, showManualTurn: false, showEncounterCr: false, activeUserId: '',
 })
 
 const emit = defineEmits<{
@@ -264,7 +266,6 @@ function openBindDialog(token: Record<string, unknown>) {
 function onTokenBound() {
   if (props.scene) emit('select-scene', props.scene.canonical_id)
 }
-
 const zoom = ref(1)
 const cx = ref(500)
 const cy = ref(350)
@@ -328,7 +329,6 @@ const gridLines = computed(() => {
   }
   return lines
 })
-
 const resolvedBgUrl = ref('')
 
 watch(
@@ -520,16 +520,15 @@ function colLetter(idx: number): string {
   }
   return out
 }
-
 function onTokenPointerDown(e: PointerEvent, tok: { id: string; x: number; y: number }) {
   if (rulerActive.value) return
   e.stopPropagation()
   selectPlaceable('token', tok.id, false)
+  if (!canMoveTurnToken(props.scene, tok.id, Boolean(props.isGm), props.activeUserId)) return
   const pt = toWorld(e.clientX, e.clientY)
   draggingTokenId.value = tok.id
   dragOffset.value = { x: pt.x - tok.x, y: pt.y - tok.y }
 }
-
 function onPointerDown(e: PointerEvent) {
   const pt = toWorld(e.clientX, e.clientY)
   if (editMode.value && editTool.value === 'light') {
@@ -673,6 +672,7 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
         <button v-if="gameKey" type="button" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalCreateSceneTitle')" @click="createSceneOpen = true"><FolderPlus class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" :disabled="convertingMap" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalConvertFromMap')" @click="handleConvertMap"><MapIcon class="h-3.5 w-3.5" /></button>
         <TacticalAiBackdropButton v-if="scene" :scene-title="sceneName || scene.display_name" :rule-id="ruleId" @applied="emit('update-scene', $event)" />
+        <TacticalSceneProposalButton v-if="isGm && gameKey" :game-key="gameKey" :disabled="creating" @applied="onSceneCreated" />
         <button v-if="scene" type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addToken')" @click="addTokenOpen = true"><UserPlus class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addToken') }}</span></button>
         <button type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t(showEncounterCr ? 'addEncounter' : 'addEnemyTokens')" @click="encounterOpen = true"><Swords class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t(showEncounterCr ? 'addEncounter' : 'addEnemyTokens') }}</span></button>
         <button type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('importScene')" @click="importModalOpen = true"><Upload class="h-3.5 w-3.5" /><span class="hidden 2xl:inline">{{ t('importScene') }}</span></button>

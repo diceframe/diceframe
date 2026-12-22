@@ -152,6 +152,11 @@ export const catalogApi = {
       method: 'POST',
       body: JSON.stringify(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
     }),
+  proposeTacticalScene: (gameKey: string, hint = '') =>
+    api<{ ok?: boolean; proposal?: Record<string, unknown> }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/propose`, {
+      method: 'POST',
+      body: JSON.stringify({ hint }),
+    }),
   quickBattleScene: (gameKey: string) =>
     api<{ ok?: boolean; scene_id?: string; token_count?: number }>(`/games/${encodeURIComponent(gameKey)}/tactical-scenes/quick-battle`, {
       method: 'POST',

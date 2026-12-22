@@ -116,3 +116,21 @@ export function advanceTurn(tracker: ManualTurnTracker, delta: 1 | -1): ManualTu
     acted: tracker.acted.filter(id => id !== previousId),
   }
 }
+
+
+export function canMoveTurnToken(
+  scene: unknown,
+  tokenId: string,
+  isGm: boolean,
+  activeUserId?: string,
+): boolean {
+  if (isGm) return true
+  const uid = String(activeUserId || '')
+  if (!uid || !isRecord(scene) || !tokenId) return false
+  const tracker = readManualTurnTracker(scene)
+  if (!tracker?.active || tracker.order[tracker.current] !== tokenId) return false
+  const token = (scene as TurnSceneLike).placeables?.tokens?.[tokenId]
+  if (!isRecord(token)) return false
+  const actor = isRecord(token.actor_ref) ? token.actor_ref : {}
+  return actor.kind === 'player' && String(actor.id || '') === uid
+}
