@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { formatWorkbenchError } from '../errors'
-import { issueCountsByPage } from '../sheetPages'
+import {
+  diffCountsByPage,
+  issueCountsByPage,
+  seenCharacterIdOf,
+  seenRevisionKey,
+} from '../sheetPages'
 import DepthControl from './DepthControl.vue'
 import DetailDrawer from './DetailDrawer.vue'
 import SheetManual from './SheetManual.vue'
@@ -50,6 +55,25 @@ const projection = computed(() => (
 const issueCounts = computed(() => issueCountsByPage(props.workbench.plan.value, props.workbench.issues.value))
 const diff = computed(() => props.workbench.evaluation.value?.diff ?? null)
 const layers = computed<DepthLayer[]>(() => (props.showWorkshop ? ['guided', 'full', 'workshop'] : ['guided', 'full']))
+
+const seenCharacterId = computed(() => seenCharacterIdOf(props.workbench.target))
+const seenRevision = computed(() => seenRevisionKey(props.workbench.evaluation.value))
+const seenPages = ref<WorkbenchPage[]>([])
+watch([seenCharacterId, seenRevision], ([characterId, revision]) => {
+  seenPages.value = characterId && revision
+    ? props.workbench.loadSeenPages(characterId, revision)
+    : []
+}, { immediate: true })
+
+function onPageViewed(page: WorkbenchPage): void {
+  const characterId = seenCharacterId.value
+  const revision = seenRevision.value
+  if (!characterId || !revision || seenPages.value.includes(page)) return
+  const counts = diffCountsByPage(projection.value, diff.value)
+  if ((counts[page]?.added ?? 0) <= 0) return
+  props.workbench.markPageSeen(characterId, revision, page)
+  seenPages.value = [...seenPages.value, page]
+}
 
 function onPage(page: WorkbenchPage): void {
   props.workbench.setPage(page)
@@ -140,7 +164,9 @@ function openInspect(option: PlanOption): void {
           :compact="compact"
           :diff="diff"
           :issue-counts="issueCounts"
+          :seen-pages="seenPages"
           @update:active-page="onPage"
+          @page-viewed="onPageViewed"
           @select-entry="openEntry"
           @select-slot="onSelectSlot"
         />

@@ -223,6 +223,7 @@ function onRollInput(value: string | number): void {
     v-bind="$attrs"
     :data-testid="`req-block-${requirement.id}`"
     :data-state="status.state"
+    :data-expanded="expanded ? 'true' : 'false'"
     tabindex="-1"
     class="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 outline-none focus-visible:border-[var(--accent-border)]"
   >
@@ -242,13 +243,21 @@ function onRollInput(value: string | number): void {
           size="xs"
           :data-testid="`req-toggle-${requirement.id}`"
           :aria-expanded="expanded ? 'true' : 'false'"
+          :aria-controls="`req-details-${requirement.id}`"
           @click="workbench.toggleOverride(requirement.id, !expanded)"
         >
           {{ expanded ? t('workbenchPicker.collapseToRecommended') : t('workbenchPicker.expandAll', { count: options.length }) }}
         </DfButton>
       </div>
-      <p v-if="requirement.description" class="text-xs text-[var(--text-secondary)]">{{ requirement.description }}</p>
-      <p v-if="requirement.guidance" class="text-xs text-[var(--text-muted)]">{{ requirement.guidance }}</p>
+      <div
+        v-show="expanded"
+        :id="`req-details-${requirement.id}`"
+        :data-testid="`req-details-${requirement.id}`"
+        class="space-y-1"
+      >
+        <p v-if="requirement.description" class="text-xs text-[var(--text-secondary)]">{{ requirement.description }}</p>
+        <p v-if="requirement.guidance" class="text-xs text-[var(--text-muted)]">{{ requirement.guidance }}</p>
+      </div>
     </header>
 
     <OptionPicker

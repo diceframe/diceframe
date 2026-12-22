@@ -35,6 +35,8 @@ export interface CharacterWorkbenchOptions {
   initialDraft?: WorkbenchDraft | null
   api?: WorkbenchApi
   storage?: StorageLike | null
+  /** Storage for per-character read markers; defaults to `storage`. */
+  seenStorage?: StorageLike | null
   debounceMs?: number
   migrateLegacy?: boolean
   now?: () => number
@@ -106,6 +108,8 @@ export interface CharacterWorkbench {
   loadSheet(character: Record<string, unknown>): Promise<SheetResult>
   markSeen(characterId: string): void
   isSeen(characterId: string): boolean
+  loadSeenPages(characterId: string, revision: string): WorkbenchPage[]
+  markPageSeen(characterId: string, revision: string, page: WorkbenchPage): void
   dismissError(): void
   flushPersistence(): void
   flushScheduled(): Promise<void>

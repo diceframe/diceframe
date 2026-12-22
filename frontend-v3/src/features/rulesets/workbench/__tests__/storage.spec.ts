@@ -7,8 +7,10 @@ import {
   isCharacterSeen,
   legacyDraftStorageKey,
   loadDraft,
+  loadSeenPages,
   loadUiState,
   markCharacterSeen,
+  markPageSeen,
   saveDraft,
   saveUiState,
   seenStorageKey,
@@ -161,6 +163,39 @@ describe('workbench storage', () => {
 
     storage.data.set(uiStorageKey(IDENTITY), JSON.stringify({ schema_version: 2, depth: 'full', page: 'spells', overrides: {} }))
     expect(loadUiState(storage, IDENTITY)).toBeNull()
+  })
+
+  it('stores seen pages per character revision and keeps legacy seen markers compatible', () => {
+    const storage = memoryStorage()
+    expect(loadSeenPages(storage, 'card-1', 'rev1:1')).toEqual([])
+    markPageSeen(storage, 'card-1', 'rev1:1', 'spells')
+    markPageSeen(storage, 'card-1', 'rev1:1', 'spells')
+    expect(loadSeenPages(storage, 'card-1', 'rev1:1')).toEqual(['spells'])
+    expect(loadSeenPages(storage, 'card-1', 'rev2:2')).toEqual([])
+    expect(isCharacterSeen(storage, 'card-1')).toBe(true)
+
+    markPageSeen(storage, 'card-1', 'rev2:2', 'persona')
+    expect(loadSeenPages(storage, 'card-1', 'rev2:2')).toEqual(['persona'])
+    expect(loadSeenPages(storage, 'other', 'rev2:2')).toEqual([])
+    markPageSeen(storage, 'card-1', 'rev2:2', 'bogus' as never)
+    expect(loadSeenPages(storage, 'card-1', 'rev2:2')).toEqual(['persona'])
+
+    const legacy = memoryStorage()
+    markCharacterSeen(legacy, 'card-2')
+    expect(loadSeenPages(legacy, 'card-2', 'rev1:1')).toHaveLength(5)
+    expect(loadSeenPages(legacy, 'card-2', 'rev1:1')).toContain('spells')
+    markPageSeen(legacy, 'card-2', 'rev1:1', 'spells')
+    const migrated = JSON.parse(legacy.data.get(seenStorageKey('card-2'))!)
+    expect(migrated).toMatchObject({ schema_version: 1, revision: 'rev1:1' })
+    expect(migrated.pages).toHaveLength(5)
+    expect(loadSeenPages(legacy, 'card-2', 'rev2:2')).toEqual([])
+
+    const corrupted = memoryStorage()
+    corrupted.data.set(seenStorageKey('card-3'), '{broken')
+    expect(loadSeenPages(corrupted, 'card-3', 'rev1:1')).toEqual([])
+    expect(isCharacterSeen(corrupted, 'card-3')).toBe(false)
+    markPageSeen(corrupted, 'card-3', 'rev1:1', 'features')
+    expect(loadSeenPages(corrupted, 'card-3', 'rev1:1')).toEqual(['features'])
   })
 
   it('tracks seen flags and survives throwing storage', () => {

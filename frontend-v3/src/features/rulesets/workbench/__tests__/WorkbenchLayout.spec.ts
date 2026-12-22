@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import WorkbenchLayout from '../components/WorkbenchLayout.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { harness } from './helpers'
-import { abilityErrorIssue, mageProjection } from './fixtures'
+import { abilityErrorIssue, mageDiff, mageProjection } from './fixtures'
+import { seenStorageKey } from '../storage'
 import { featRequirement, hpRequirement, spellRequirement } from './advancementFixtures'
 import type { CharacterSheetProjection, Evaluation, Requirement } from '../types.gen'
 
@@ -92,6 +93,31 @@ describe('WorkbenchLayout', () => {
     const ready = await mountLayout({ evalOver: { readiness: 'ready' } })
     expect(ready.wrapper.find('[data-testid="workbench-ready"]').text()).toBe(t('workbenchWorkspace.ready'))
     ready.wrapper.unmount()
+  })
+
+  it('keeps keyboard focus on the bookmark after switching pages with the arrow keys', async () => {
+    const { wrapper } = await mountLayout()
+    const overview = wrapper.find('[data-testid="sheet-bookmark-overview"]').element as HTMLElement
+    overview.focus()
+    overview.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    await flushPromises()
+    const features = wrapper.find('[data-testid="sheet-bookmark-features"]')
+    expect(features.attributes('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(features.element)
+    wrapper.unmount()
+  })
+
+  it('clears a page new badge after viewing it and persists the seen pages', async () => {
+    const { h, wrapper } = await mountLayout({ evalOver: { diff: mageDiff() } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="sheet-bookmark-spells"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(false)
+    const saved = JSON.parse(h.storage.data.get(seenStorageKey('card-1'))!)
+    expect(saved).toMatchObject({ schema_version: 1, revision: 'rev1:new' })
+    expect(saved.pages).toEqual(['spells'])
+    wrapper.unmount()
   })
 
   it('shows the sheet empty state when the projection has no sections', async () => {

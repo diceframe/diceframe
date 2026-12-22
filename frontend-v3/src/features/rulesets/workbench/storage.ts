@@ -1,5 +1,11 @@
 import { cloneDraft, isPlainObject, type WorkbenchDraft } from './draft'
-import { defaultUiState, isWorkbenchPage, type WorkbenchPage, type WorkbenchUiState } from './uiState'
+import {
+  WORKBENCH_PAGES,
+  defaultUiState,
+  isWorkbenchPage,
+  type WorkbenchPage,
+  type WorkbenchUiState,
+} from './uiState'
 import type { DepthLayer } from './types.gen'
 
 export interface StorageLike {
@@ -285,6 +291,7 @@ export function loadUiState(
   return { depth, page, overrides }
 }
 
+/** Whole-character seen marker kept for callers of the legacy API (`'1'`). */
 export function markCharacterSeen(storage: StorageLike | null, characterId: string): void {
   if (!characterId) return
   safeSet(storage, seenStorageKey(characterId), '1')
@@ -292,10 +299,73 @@ export function markCharacterSeen(storage: StorageLike | null, characterId: stri
 
 export function isCharacterSeen(storage: StorageLike | null, characterId: string): boolean {
   if (!characterId) return false
-  return safeGet(storage, seenStorageKey(characterId)) === '1'
+  const state = parseSeenState(safeGet(storage, seenStorageKey(characterId)))
+  return state !== null && (state.legacy || state.pages.length > 0)
 }
 
 export function clearCharacterSeen(storage: StorageLike | null, characterId: string): void {
   if (!characterId) return
   safeRemove(storage, seenStorageKey(characterId))
+}
+
+interface SeenPagesState {
+  legacy: boolean
+  revision: string
+  pages: WorkbenchPage[]
+}
+
+function parseSeenState(raw: string | null): SeenPagesState | null {
+  if (raw === null) return null
+  // Legacy `'1'` meant "this character was seen"; treat it as every page read
+  // until a per-page write replaces it with the revisioned structure.
+  if (raw === '1') return { legacy: true, revision: '', pages: [...WORKBENCH_PAGES] }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!isPlainObject(parsed)) return null
+  if (parsed.schema_version !== undefined && parsed.schema_version !== WORKBENCH_STORAGE_VERSION) return null
+  if (typeof parsed.revision !== 'string' || !Array.isArray(parsed.pages)) return null
+  const pages = new Set<WorkbenchPage>()
+  for (const page of parsed.pages) {
+    if (isWorkbenchPage(page)) pages.add(page)
+  }
+  return { legacy: false, revision: parsed.revision, pages: [...pages] }
+}
+
+/** Read the book pages already seen for one character and revision. */
+export function loadSeenPages(
+  storage: StorageLike | null,
+  characterId: string,
+  revision: string,
+): WorkbenchPage[] {
+  if (!characterId || !revision) return []
+  const state = parseSeenState(safeGet(storage, seenStorageKey(characterId)))
+  if (!state) return []
+  if (state.legacy) return [...state.pages]
+  if (state.revision !== revision) return []
+  return [...state.pages]
+}
+
+/** Mark one book page as seen for the current character revision. */
+export function markPageSeen(
+  storage: StorageLike | null,
+  characterId: string,
+  revision: string,
+  page: WorkbenchPage,
+): void {
+  if (!characterId || !revision || !isWorkbenchPage(page)) return
+  const state = parseSeenState(safeGet(storage, seenStorageKey(characterId)))
+  const pages = new Set<WorkbenchPage>()
+  if (state && (state.legacy || state.revision === revision)) {
+    for (const seen of state.pages) pages.add(seen)
+  }
+  pages.add(page)
+  safeSet(storage, seenStorageKey(characterId), JSON.stringify({
+    schema_version: WORKBENCH_STORAGE_VERSION,
+    revision,
+    pages: [...pages],
+  }))
 }
