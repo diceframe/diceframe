@@ -1,0 +1,235 @@
+"""MM stat-block schema alignment: SRD catalog ↔ content pack ↔ combat contract."""
+
+from __future__ import annotations
+
+import ast
+import json
+import random
+from pathlib import Path
+
+from src.engine.game_instance import GameInstance
+from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
+from src.rulesets.dnd2024.content.catalog import catalog_from_sources
+from src.rulesets.dnd2024.content.contracts import (
+    validate_monster_profile,
+    validate_npc_statblock,
+)
+from src.rulesets.dnd2024.content.encounter import expand_encounter_enemies
+from src.rulesets.dnd2024.play import EncounterAccess
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.rulesets.dnd2024.statblock_schema import (
+    ENEMY_KEYS,
+    RUNTIME_ONLY_KEYS,
+    STATBLOCK_PROFILE_KEYS,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+SRD_CATALOG = (
+    ROOT / "templates/rulesets/dnd2024_srd/content/monster_catalogs/srd_monsters.json"
+)
+
+
+def _full_monster() -> dict:
+    return {
+        "profile_id": "clockwork_brute",
+        "name": "Clockwork Brute",
+        "source_ref": "module:castle-module",
+        "description": "A ticking iron sentinel.",
+        "creature_type": "construct",
+        "subtype": "clockwork",
+        "size": "medium",
+        "cr": "2",
+        "xp": 450,
+        "proficiency_bonus": 2,
+        "hit_dice": "4d8+4",
+        "passive_perception": 10,
+        "hp": 22,
+        "armor_class": 14,
+        "speeds": {"walk": 30, "fly": 60, "hover": True},
+        "abilities": {"str": 15, "dex": 12, "con": 13, "int": 5, "wis": 10, "cha": 6},
+        "saving_throws": {"dex": 3},
+        "skills": {"stealth": 4},
+        "senses": {"darkvision": 60},
+        "languages": ["language:common"],
+        "resist_damage_types": ["fire"],
+        "immune_damage_types": ["poison"],
+        "vulnerable_damage_types": ["lightning"],
+        "condition_immunities": ["poisoned"],
+        "attacks": [
+            {
+                "id": "slam-0", "name": "Slam", "attack_bonus": 5, "range": 5,
+                "long_range": 5,
+                "damage": [
+                    {"dice": "1d8+3", "type": "bludgeoning"},
+                    {"dice": "1d4", "type": "fire"},
+                ],
+                "riders": [{"kind": "prone", "max_target_size": "large",
+                            "duration": "until_stand"}],
+            },
+        ],
+        "actions": [
+            {"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+             "repeat": {"attack_id": "slam-0", "count": 2}},
+            {"id": "steam-0", "name": "Steam Breath", "kind": "save_action",
+             "ability": "con", "dc": 12,
+             "on_fail": [{"damage": [{"dice": "2d6", "type": "fire"}]}],
+             "on_success": [{"damage": [{"dice": "1d6", "type": "fire"}]}],
+             "area": {"shape": "cone", "size_ft": 15},
+             "usage_limits": {"recharge": {"from": 5, "to": 6}}},
+        ],
+        "traits": [{"id": "pack_tactics", "name": "Pack Tactics", "text": "Ally nearby."}],
+        "reactions": [{"id": "parry", "kind": "ac_bonus", "bonus": 2}],
+    }
+
+
+def test_every_srd_statblock_passes_the_content_pack_contract() -> None:
+    payload = json.loads(SRD_CATALOG.read_text(encoding="utf-8"))
+    entries = payload["entries"]
+    assert len(entries) == 180
+    for entry in entries:
+        record = {key: value for key, value in entry.items() if key != "id"}
+        record["profile_id"] = entry["id"]
+        record["source_ref"] = "core:srd"
+        validated = validate_monster_profile(record)
+        assert validated["profile_id"] == entry["id"]
+
+
+def test_content_contract_has_no_second_statblock_field_whitelist() -> None:
+    assert STATBLOCK_PROFILE_KEYS == ENEMY_KEYS - RUNTIME_ONLY_KEYS
+    required = {
+        "actions", "traits", "reactions", "speeds", "cr", "size", "senses",
+        "saving_throws", "skills", "subtype", "passive_perception", "hit_dice",
+        "proficiency_bonus", "xp", "languages", "resist_damage_types",
+        "immune_damage_types", "vulnerable_damage_types", "condition_immunities",
+    }
+    assert required <= STATBLOCK_PROFILE_KEYS
+    for forbidden in RUNTIME_ONLY_KEYS:
+        assert forbidden not in STATBLOCK_PROFILE_KEYS
+
+    for relative in ("src/rulesets/dnd2024/content/contracts.py",
+                     "src/rulesets/dnd2024/content/encounter.py"):
+        tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Set):
+                continue
+            strings = {
+                item.value for item in node.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            }
+            assert not {"hp", "armor_class", "attacks"} <= strings, (
+                f"hardcoded stat-block field whitelist in {relative}"
+            )
+
+
+def test_full_mm_statblock_survives_catalog_and_encounter_expansion() -> None:
+    profile = _full_monster()
+    validated = validate_monster_profile(profile)
+    for key in ("actions", "traits", "reactions", "speeds", "resist_damage_types",
+                "senses", "saving_throws", "skills", "languages", "cr", "size"):
+        assert validated[key] == profile[key]
+
+    catalog = catalog_from_sources([
+        ("module:castle-module", {"monster": {profile["profile_id"]: validated}}),
+    ])
+    instances = expand_encounter_enemies(
+        catalog,
+        [{"ref": "monster:clockwork_brute"}],
+        default_source="module:castle-module",
+    )
+    assert len(instances) == 1
+    enemy = instances[0]
+    assert enemy["id"] == "clockwork_brute"
+    for key in ("actions", "traits", "reactions", "speeds", "resist_damage_types",
+                "senses", "saving_throws", "skills", "languages", "cr", "size"):
+        assert enemy[key] == profile[key]
+
+
+def test_npc_statblock_shares_the_same_mm_shape() -> None:
+    record = _full_monster()
+    record.pop("profile_id")
+    record["statblock_id"] = "clockwork_captain"
+    validated = validate_npc_statblock(record)
+    assert validated["statblock_id"] == "clockwork_captain"
+    assert validated["actions"][0]["kind"] == "multiattack"
+    assert "profile_id" not in validated
+
+
+def test_module_multiattack_and_traits_reach_combat_settlement() -> None:
+    profile = {**_full_monster(), "cr": "1", "xp": 50}
+    profile["attacks"] = [{
+        **profile["attacks"][0],
+        "damage": [{"dice": "1d4", "type": "bludgeoning"}],
+        "riders": [],
+    }]
+    validated = validate_monster_profile(profile)
+    catalog = catalog_from_sources([
+        ("module:castle-module", {"monster": {profile["profile_id"]: validated}}),
+    ])
+    enemy = expand_encounter_enemies(
+        catalog, [{"ref": "monster:clockwork_brute"}],
+        default_source="module:castle-module",
+    )[0]
+
+    runtime = Dnd2024Runtime()
+    engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
+    instance = GameInstance(
+        game_key=("test", "statblock-alignment", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    choices = runtime.builder_choices(None, {"locale": "en"})
+    preset = next(
+        item for item in choices["quick_presets"]
+        if item["id"] == "relentless_vanguard"
+    )
+    sheet = runtime.finalize_character(
+        None, {**preset["draft"], "locale": "en", "name": "Arden"},
+    )
+    instance.players["gm"] = {"character_name": "Arden", "character_sheet": sheet}
+    assert instance.bind_ruleset_runtime(sheet["rule_binding"])
+
+    started = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [enemy], "mode": "sandbox",
+        "player_positions": {"gm": 30},
+    }, random.Random(7))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(instance, started["event_batch"])["applied"] is True
+    started_event = next(
+        event for event in started["event_batch"]["events"]
+        if event["type"] == "dnd2024.combat.started"
+    )
+    settled_enemy = started_event["enemies"]["clockwork_brute"]
+    assert settled_enemy["actions"][0]["kind"] == "multiattack"
+    assert settled_enemy["traits"][0]["id"] == "pack_tactics"
+    assert settled_enemy["speeds"]["fly"] == 60
+    assert settled_enemy["resist_damage_types"] == ["fire"]
+
+    actor = "enemy:clockwork_brute"
+    for _ in range(12):
+        combat = ruleset_runtime.state(instance)["combat"]
+        current = str(combat["initiative"][combat["turn_index"]])
+        if current == actor:
+            break
+        version = int(ruleset_runtime.state(instance)["version"])
+        ended = engine.resolve_intent(instance, {
+            "intent_id": f"end-{version}", "type": "end_turn",
+            "expected_version": version, "submitted_by": "gm", "actor_id": current,
+        }, random.Random(1))
+        assert ended["ok"] is True, ended
+        assert engine.apply_batch(instance, ended["event_batch"])["applied"] is True
+    else:
+        raise AssertionError("the module monster never got a turn")
+
+    multi = engine.resolve_intent(instance, {
+        "intent_id": "multi-1", "type": "multiattack",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": actor,
+        "target_id": "player:gm", "action_id": "multiattack-0",
+    }, random.Random(3))
+    assert multi["ok"] is True, multi
+    attack_checks = [
+        event for event in multi["event_batch"]["events"]
+        if event.get("type") == "check.resolved" and event.get("kind") == "attack"
+    ]
+    assert len(attack_checks) == 2

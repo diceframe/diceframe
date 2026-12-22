@@ -3,11 +3,13 @@
 模块 ruleset catalog 的**数据契约**：monster / npc_statblock / item /
 encounter_profile 四类首版内容的持久化 shape 与 fail-closed 校验。
 
-对齐既有代码事实：
+monster / npc_statblock 的 stat block 字段与合法性已对齐到
+``src.rulesets.dnd2024.statblock_schema`` 与战斗校验器
+``validate_enemy_profiles``：本模块不再保存第二份字段白名单或数值/骰式规则，
+只校验内容记录身份（profile_id/statblock_id、name、source_ref、abilities）并
+把记录投影给战斗校验器。两个口径由 ``tests/test_dndmod_statblock_alignment.py``
+的 SRD 全量对照与字段无白名单守卫钉住。
 
-- 数值边界与 ``src.rulesets.dnd2024.combat.validation`` 一致且取其严者
-  （hp 1..10000、armor_class 1..40、speed 0..200、attack_bonus、damage 公式
-  必须匹配 combat 的骰式），因为 catalog 数据最终进入权威战斗；
 - 引用使用 ``src.content_modules.refs`` 的 ContentRef（MOD-05），encounter
   敌人以 ContentRef 指向 core / module / adventure-local 怪物（母方案 §112）；
 - source 语法沿用 ``world.contracts.validate_source_ref``（MOD-05 同源真值）。
@@ -17,6 +19,7 @@ encounter_profile 四类首版内容的持久化 shape 与 fail-closed 校验。
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any
 
@@ -27,13 +30,16 @@ from src.rulesets.dnd2024.encounters.events import (
     EncounterTable,
     EventTableError,
 )
-
-# 与 combat.validation 相同的骰式（damage 必须可确定性结算）。
-DAMAGE_DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
-
-ABILITY_SCORES = ("str", "dex", "con", "int", "wis", "cha")
-CREATURE_TYPES = frozenset({"aberration", "beast", "celestial", "construct", "dragon", "elemental", "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead"})
-_ABILITY_BOUNDS = (1, 30)
+from src.rulesets.dnd2024.statblock_schema import (
+    ABILITY_SCORES,
+    CREATURE_TYPES,
+    DAMAGE_DICE_RE,
+    STATBLOCK_PROFILE_KEYS,
+    StatblockSchemaError,
+    profile_to_enemy_profile,
+    valid_profile_id,
+    validate_abilities,
+)
 
 CATALOG_KINDS = ("monster", "npc_statblock", "item", "encounter_profile", "event_table")
 
@@ -68,84 +74,70 @@ def _optional_source_ref(value: Any, label: str) -> str | None:
         raise CatalogContractError(f"{label}: {exc}") from exc
 
 
-def _validate_abilities(abilities: Any, label: str) -> dict[str, int]:
-    if not isinstance(abilities, dict) or set(abilities) != set(ABILITY_SCORES):
-        raise CatalogContractError(
-            f"{label} must contain exactly {', '.join(ABILITY_SCORES)}"
-        )
-    return {
-        score: _bounded_int(value, f"{label}.{score}", *_ABILITY_BOUNDS)
-        for score, value in abilities.items()
-    }
+def _validate_statblock(record: Any, *, kind: str) -> dict[str, Any]:
+    """Validate one content-pack stat block through the canonical schema.
 
+    Mechanics acceptance is delegated to the combat validator; this adapter
+    owns only catalog identity/provenance fields and the abilities shape.
+    """
 
-def _validate_attacks(attacks: Any, label: str) -> list[dict[str, Any]]:
-    if not isinstance(attacks, list) or not 1 <= len(attacks) <= 20:
-        raise CatalogContractError(f"{label} requires 1 to 20 attacks")
-    seen: set[str] = set()
-    normalized: list[dict[str, Any]] = []
-    for attack in attacks:
-        if not isinstance(attack, dict):
-            raise CatalogContractError(f"{label} attack must be an object")
-        attack_id = _required_text(attack.get("id"), f"{label} attack id", maximum=64)
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", attack_id):
-            raise CatalogContractError(f"{label} attack id is invalid: {attack_id!r}")
-        if attack_id in seen:
-            raise CatalogContractError(f"{label} duplicates attack id: {attack_id!r}")
-        seen.add(attack_id)
-        damage = _required_text(attack.get("damage"), f"{label}.{attack_id} damage", maximum=64)
-        if DAMAGE_DICE_RE.fullmatch(damage) is None:
-            raise CatalogContractError(
-                f"{label}.{attack_id} damage must match NdM[+K] (combat dice): {damage!r}"
-            )
-        normalized.append({
-            "id": attack_id,
-            "name": _required_text(attack.get("name", attack_id), f"{label}.{attack_id} name", maximum=120),
-            "damage": damage,
-            "attack_bonus": _bounded_int(
-                attack.get("attack_bonus", 0), f"{label}.{attack_id} attack_bonus", -20, 30,
-            ),
-            "range": _bounded_int(attack.get("range", 5), f"{label}.{attack_id} range", 5, 600),
-        })
+    if kind == "monster":
+        record_noun, label, id_field = "monster profile", "monster", "profile_id"
+        allowed = set(STATBLOCK_PROFILE_KEYS)
+    else:
+        record_noun, label, id_field = "npc statblock", "npc", "statblock_id"
+        allowed = (set(STATBLOCK_PROFILE_KEYS) - {"profile_id"}) | {"statblock_id"}
+    if not isinstance(record, dict):
+        raise CatalogContractError(f"{record_noun} must be an object")
+    extra = sorted(set(record) - allowed)
+    if extra:
+        raise CatalogContractError(f"{record_noun} has unknown field: {extra[0]!r}")
+    record_id = _required_text(record.get(id_field), f"{label} {id_field}", maximum=64)
+    if not valid_profile_id(record_id):
+        raise CatalogContractError(f"{label} {id_field} is invalid: {record_id!r}")
+    name = _required_text(record.get("name"), f"{label} name")
+    source_ref = _optional_source_ref(record.get("source_ref"), f"{label} source_ref")
+    try:
+        abilities = validate_abilities(record.get("abilities"), f"{label} {record_id}")
+    except StatblockSchemaError as exc:
+        raise CatalogContractError(str(exc)) from exc
+
+    normalized = copy.deepcopy(record)
+    normalized[id_field] = record_id
+    normalized["name"] = name
+    normalized["source_ref"] = source_ref
+    normalized["abilities"] = abilities
+    normalized["description"] = str(record.get("description") or "")
+    if "creature_type" in normalized and not normalized["creature_type"]:
+        normalized.pop("creature_type")
+    if "speed" not in normalized and "speeds" not in normalized:
+        normalized["speed"] = 30
+    attacks = normalized.get("attacks")
+    if isinstance(attacks, list):
+        for attack in attacks:
+            if not isinstance(attack, dict):
+                continue
+            attack.setdefault("name", str(attack.get("id") or ""))
+            attack.setdefault("attack_bonus", 0)
+            attack.setdefault("range", 5)
+
+    # Lazy import: combat modules may import the content package during
+    # startup; the dependency is intentionally one-way at call time.
+    from src.rulesets.dnd2024.combat.primitives import CombatIntentError
+    from src.rulesets.dnd2024.statblock_validation import validate_enemy_profiles
+
+    enemy = profile_to_enemy_profile(normalized, record_id)
+    try:
+        validate_enemy_profiles([enemy])
+    except CombatIntentError as exc:
+        raise CatalogContractError(str(exc)) from exc
     return normalized
-
-
-def _monster_mechanics(record: dict[str, Any], label: str) -> dict[str, Any]:
-    creature_type = record.get("creature_type")
-    if "creature_type" in record and (not isinstance(creature_type, str) or creature_type not in CREATURE_TYPES):
-        raise CatalogContractError(f"{label} creature_type must be a canonical creature type")
-    return {
-        **({"creature_type": creature_type} if creature_type else {}),
-        "hp": _bounded_int(record.get("hp"), f"{label} hp", 1, 10000),
-        "armor_class": _bounded_int(record.get("armor_class"), f"{label} armor_class", 1, 40),
-        "speed": _bounded_int(record.get("speed", 30), f"{label} speed", 0, 200),
-        "abilities": _validate_abilities(record.get("abilities"), label),
-        "attacks": _validate_attacks(record.get("attacks"), label),
-    }
 
 
 def validate_monster_profile(record: Any) -> dict[str, Any]:
     """Validate one module monster profile (mechanics authority: D&D runtime)."""
 
-    if not isinstance(record, dict):
-        raise CatalogContractError("monster profile must be an object")
-    allowed = {
-        "profile_id", "name", "source_ref", "hp", "armor_class", "speed",
-        "abilities", "attacks", "description", "creature_type",
-    }
-    extra = sorted(set(record) - allowed)
-    if extra:
-        raise CatalogContractError(f"monster profile has unknown field: {extra[0]!r}")
-    profile_id = _required_text(record.get("profile_id"), "monster profile_id", maximum=64)
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", profile_id):
-        raise CatalogContractError(f"monster profile_id is invalid: {profile_id!r}")
-    return {
-        "profile_id": profile_id,
-        "name": _required_text(record.get("name"), "monster name"),
-        "source_ref": _optional_source_ref(record.get("source_ref"), "monster source_ref"),
-        "description": str(record.get("description") or ""),
-        **_monster_mechanics(record, f"monster {profile_id}"),
-    }
+    return _validate_statblock(record, kind="monster")
 
 
 def validate_npc_statblock(record: Any) -> dict[str, Any]:
@@ -156,25 +148,7 @@ def validate_npc_statblock(record: Any) -> dict[str, Any]:
     经 Adventure definition 绑定）。
     """
 
-    if not isinstance(record, dict):
-        raise CatalogContractError("npc statblock must be an object")
-    allowed = {
-        "statblock_id", "name", "source_ref", "hp", "armor_class", "speed",
-        "abilities", "attacks", "description", "creature_type",
-    }
-    extra = sorted(set(record) - allowed)
-    if extra:
-        raise CatalogContractError(f"npc statblock has unknown field: {extra[0]!r}")
-    statblock_id = _required_text(record.get("statblock_id"), "statblock_id", maximum=64)
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", statblock_id):
-        raise CatalogContractError(f"npc statblock_id is invalid: {statblock_id!r}")
-    return {
-        "statblock_id": statblock_id,
-        "name": _required_text(record.get("name"), "npc name"),
-        "source_ref": _optional_source_ref(record.get("source_ref"), "npc source_ref"),
-        "description": str(record.get("description") or ""),
-        **_monster_mechanics(record, f"npc {statblock_id}"),
-    }
+    return _validate_statblock(record, kind="npc")
 
 
 ITEM_CATEGORIES = ("equipment", "consumable", "treasure", "tool", "key_item")

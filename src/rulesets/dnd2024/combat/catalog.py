@@ -12,6 +12,7 @@ from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
 from ..character.primitives import DAMAGE_TYPES
+from ..statblock_schema import CREATURE_TYPES
 from .effect_items import (
     EFFECT_PAYLOADS,
     SPELL_EFFECT_KEYS,
@@ -134,15 +135,8 @@ SPELL_MODES = frozenset({
     # 召唤（S0-SUMMON S1）：造一个友方 stat-block 演员并让它参战。
     "summon",
 })
-#: Re-exported from ``condition_rules`` for the lazy importers in validation.
-#: 生物类型的全集（规则词汇，不是某条法术的适用对象）。怪物目录实测的取值正好
-#: 是这 14 种；`extra_damage_creature_types` 用它做闭集校验。把它写在这里而不是
-#: 写在某个法术的校验分支里：`{"fiend","undead"}` 那种写法是"某条法术打谁"，
-#: 属于数据，不属于引擎。
-CREATURE_TYPES = frozenset({
-    "aberration", "beast", "celestial", "construct", "dragon", "elemental",
-    "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead",
-})
+#: 生物类型的全集（规则词汇，不是某条法术的适用对象），单源在
+#: ``statblock_schema``；这里保留同名 re-export 供既有导入方使用。
 # check_bonus_dice 使用规则语言的语义检定类别，而不是事件 kind 值。
 CHECK_BONUS_KINDS = frozenset({"attack", "saving_throw", "ability_check"})
 CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})

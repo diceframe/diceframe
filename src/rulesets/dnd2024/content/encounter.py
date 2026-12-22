@@ -27,6 +27,7 @@ encounter_profile.enemies[].ref
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from src.content_modules.refs import ContentRefError, parse_content_ref
@@ -61,17 +62,17 @@ def _enemy_instance_id(profile_id: str, occurrence: int) -> str:
 def _enemy_instance_from_profile(
     profile: dict[str, Any], index: int,
 ) -> dict[str, Any]:
-    return {
-        "id": _enemy_instance_id(str(profile["profile_id"]), index),
-        "profile_id": str(profile["profile_id"]),
-        "name": str(profile["name"]),
-        "hp": int(profile["hp"]),
-        "armor_class": int(profile["armor_class"]),
-        "speed": int(profile.get("speed", 30)),
-        "abilities": dict(profile.get("abilities") or {}),
-        "attacks": [dict(attack) for attack in profile.get("attacks") or []],
-        **({"creature_type": profile["creature_type"]} if profile.get("creature_type") else {}),
-    }
+    """Expand one monster profile into an enemy instance.
+
+    The profile already carries the canonical MM stat-block shape validated by
+    the combat contract; copy every fact through instead of maintaining a
+    second field list here (actions, traits, speeds, defenses, senses, ...).
+    """
+
+    instance = deepcopy(profile)
+    instance.pop("statblock_id", None)
+    instance["id"] = _enemy_instance_id(str(profile["profile_id"]), index)
+    return instance
 
 
 def expand_encounter_enemies(

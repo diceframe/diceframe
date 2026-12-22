@@ -37,7 +37,6 @@ SIZE_BASELINE: dict[str, int] = {
     "src/rulesets/dnd2024/combat/resolution.py": 1862,
     # Split into validation_multiattack.py: the stat-block Multiattack /
     # save-action grammar no longer lives in the generic intent validator.
-    "src/rulesets/dnd2024/combat/validation.py": 1619,
     "src/rulesets/dnd2024/features/resolver.py": 1958,
     # Crossed 1500 when the feat chain (#902 + #922) merged; extraction is tracked.
     "src/rulesets/dnd2024/progression/advancement.py": 1577,
