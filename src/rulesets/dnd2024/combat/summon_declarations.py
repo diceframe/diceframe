@@ -16,7 +16,7 @@ from copy import deepcopy
 from typing import Any
 
 from ..character.primitives import DAMAGE_TYPES
-from ..content.contracts import CREATURE_TYPES
+from ..statblock_schema import CREATURE_TYPES
 from .catalog_errors import CombatCatalogError
 from .condition_rules import SAVE_ABILITIES
 from .primitives import (
