@@ -1,7 +1,10 @@
-import { isPlainObject } from './draft'
+import { ABILITY_KEYS, isPlainObject, type AbilityKey } from './draft'
+import { abilityIncreaseComplete, type AbilityIncreaseProfile } from './advancementView'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { ContentLocale } from './draft'
 import type { WorkbenchTarget } from './types.gen'
+
+export const MAX_CHARACTER_LEVEL = 20
 
 /** Inputs the advancement host accepts from any legacy entry point. */
 export interface AdvancementHostInput {
@@ -24,11 +27,41 @@ export interface AdvancementSession {
 export type AdvancementSessionResolution =
   | { kind: 'ready'; session: AdvancementSession }
   | { kind: 'no-target' }
+  | { kind: 'max-level' }
   | { kind: 'unavailable' }
 
 export interface PendingChoiceOption {
   value: string
   label: string
+}
+
+export type PendingFeatId = 'feat_ref' | 'epic_boon_ref'
+
+export interface PendingFeatOption extends PendingChoiceOption {
+  description: string
+  available: boolean
+  /** `undefined` means the row did not carry a per-option profile; use the group default. */
+  abilityIncrease: AbilityIncreaseProfile | null | undefined
+}
+
+export interface PendingAdvancementGroup {
+  level: number
+  featId: PendingFeatId
+  featRow: JsonRecord | null
+  featOptions: PendingFeatOption[]
+  abilityRow: JsonRecord | null
+  ability: AbilityIncreaseProfile | null
+}
+
+export interface PendingInfoRow {
+  id: string
+  level: number
+  reason: string
+}
+
+export interface PendingAdvancementSelection {
+  featRef: string
+  increments: Record<string, number>
 }
 
 function trimmed(value: unknown): string {
@@ -99,6 +132,7 @@ export function resolveAdvancementSession(
   if (!ruleId) return { kind: 'unavailable' }
   const level = characterLevelOf(input.character)
   if (level === null) return { kind: 'unavailable' }
+  if (level >= MAX_CHARACTER_LEVEL) return { kind: 'max-level' }
   const contentLocale = resolveAdvancementContentLocale(input.language, input.character)
   const targetLevel = level + 1
   const targetKey = target.kind === 'card'
@@ -116,6 +150,19 @@ export function resolveAdvancementSession(
   }
 }
 
+/**
+ * Clamp a requested chain goal into `[current + 1, 20]`; returns null at max level.
+ * Each committed level still plans only `current + 1`; the host loops to the goal.
+ */
+export function clampGoalLevel(currentLevel: number, requested?: number | null): number | null {
+  if (!Number.isFinite(currentLevel) || currentLevel >= MAX_CHARACTER_LEVEL) return null
+  const floor = Math.max(1, Math.floor(currentLevel)) + 1
+  const raw = typeof requested === 'number' && Number.isFinite(requested)
+    ? Math.floor(requested)
+    : floor
+  return Math.min(MAX_CHARACTER_LEVEL, Math.max(floor, raw))
+}
+
 /** Options offered for the pending `subclass_ref` repair row, or null when absent. */
 export function pendingSubclassOptions(row: JsonRecord | null | undefined): PendingChoiceOption[] | null {
   if (!isPlainObject(row) || row.id !== 'subclass_ref') return null
@@ -129,4 +176,176 @@ export function pendingSubclassOptions(row: JsonRecord | null | undefined): Pend
     })
     .filter((option) => option.value.length > 0)
   return options.length ? options : null
+}
+
+/** The first actionable pending subclass row, or null. */
+export function pendingSubclassRow(rows: JsonRecord[] | null | undefined): JsonRecord | null {
+  if (!Array.isArray(rows)) return null
+  return rows.find((row) => isPlainObject(row) && pendingSubclassOptions(row) !== null) ?? null
+}
+
+function abilityKeyOf(value: unknown): AbilityKey | null {
+  return typeof value === 'string' && (ABILITY_KEYS as readonly string[]).includes(value)
+    ? (value as AbilityKey)
+    : null
+}
+
+function parseAbilityProfile(raw: unknown): AbilityIncreaseProfile | null {
+  if (!isPlainObject(raw)) return null
+  const points = Number(raw.points ?? raw.total)
+  if (!Number.isFinite(points) || points <= 0) return null
+  let allowed: 'any' | AbilityKey[] = 'any'
+  if (Array.isArray(raw.allowed)) {
+    allowed = raw.allowed
+      .map(abilityKeyOf)
+      .filter((key): key is AbilityKey => key !== null)
+  }
+  const maxSource = raw.maximum ?? raw.maximum_score
+  const maxRaw = Number(maxSource)
+  const maximum = maxSource !== null && maxSource !== undefined && Number.isFinite(maxRaw)
+    ? maxRaw
+    : null
+  const pattern = trimmed(raw.pattern) || (points === 2 ? '2_or_1_1' : 'single')
+  let auto: { ability: AbilityKey; points: number } | null = null
+  if (isPlainObject(raw.auto)) {
+    const ability = abilityKeyOf(raw.auto.ability)
+    const autoPoints = Number(raw.auto.points)
+    if (ability && Number.isFinite(autoPoints) && autoPoints > 0) {
+      auto = { ability, points: autoPoints }
+    }
+  }
+  return { points: Math.floor(points), allowed, maximum, pattern, auto }
+}
+
+function parseFeatOptions(row: JsonRecord | null): PendingFeatOption[] {
+  if (!row || !Array.isArray(row.options)) return []
+  const out: PendingFeatOption[] = []
+  for (const raw of row.options) {
+    if (!isPlainObject(raw)) continue
+    const value = trimmed(raw.value)
+    if (!value) continue
+    const hasProfile = Object.prototype.hasOwnProperty.call(raw, 'ability_increase')
+    out.push({
+      value,
+      label: trimmed(raw.name) || trimmed(raw.label) || value,
+      description: trimmed(raw.description),
+      available: raw.available !== false,
+      abilityIncrease: hasProfile ? parseAbilityProfile(raw.ability_increase) : undefined,
+    })
+  }
+  return out
+}
+
+function isAdvancementRowId(id: string): boolean {
+  return id === 'feat_ref' || id === 'epic_boon_ref' || id === 'ability_score_increases'
+}
+
+/** Group pending feat/epic-boon and ability-increase rows by level, in level order. */
+export function pendingAdvancementGroups(rows: JsonRecord[] | null | undefined): PendingAdvancementGroup[] {
+  if (!Array.isArray(rows)) return []
+  const byLevel = new Map<number, { featId?: PendingFeatId; featRow?: JsonRecord; abilityRow?: JsonRecord }>()
+  for (const row of rows) {
+    if (!isPlainObject(row)) continue
+    const id = trimmed(row.id)
+    if (!isAdvancementRowId(id)) continue
+    const rawLevel = Number(row.level)
+    if (!Number.isFinite(rawLevel)) continue
+    const level = Math.floor(rawLevel)
+    const entry = byLevel.get(level) ?? {}
+    if (id === 'ability_score_increases') {
+      if (!entry.abilityRow) entry.abilityRow = row
+    } else if (!entry.featRow) {
+      entry.featRow = row
+      entry.featId = id as PendingFeatId
+    }
+    byLevel.set(level, entry)
+  }
+  return [...byLevel.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([level, entry]) => ({
+      level,
+      featId: entry.featId ?? 'feat_ref',
+      featRow: entry.featRow ?? null,
+      featOptions: parseFeatOptions(entry.featRow ?? null),
+      abilityRow: entry.abilityRow ?? null,
+      ability: parseAbilityProfile(entry.abilityRow),
+    }))
+}
+
+/** Pending rows with no repair interface (spell counts etc.), read-only in the host. */
+export function pendingInfoRows(rows: JsonRecord[] | null | undefined): PendingInfoRow[] {
+  if (!Array.isArray(rows)) return []
+  const out: PendingInfoRow[] = []
+  for (const row of rows) {
+    if (!isPlainObject(row)) continue
+    const id = trimmed(row.id)
+    if (!id || id === 'subclass_ref' || isAdvancementRowId(id)) continue
+    const rawLevel = Number(row.level)
+    out.push({
+      id,
+      level: Number.isFinite(rawLevel) ? Math.floor(rawLevel) : 0,
+      reason: trimmed(row.reason) || id,
+    })
+  }
+  return out
+}
+
+export function pendingSelectedFeat(
+  group: PendingAdvancementGroup,
+  featRef: string,
+): PendingFeatOption | null {
+  if (!featRef) return null
+  return group.featOptions.find((option) => option.value === featRef) ?? null
+}
+
+/** The ability-increase profile of the selected feat; option-level wins over the row default. */
+export function pendingSelectedAbility(
+  group: PendingAdvancementGroup,
+  option: PendingFeatOption | null,
+): AbilityIncreaseProfile | null {
+  if (!option) return null
+  return option.abilityIncrease === undefined ? group.ability : option.abilityIncrease
+}
+
+export function pendingAdvancementComplete(
+  group: PendingAdvancementGroup,
+  selection: PendingAdvancementSelection | undefined,
+): boolean {
+  if (!selection || !selection.featRef) return false
+  const option = pendingSelectedFeat(group, selection.featRef)
+  if (!option || !option.available) return false
+  const profile = pendingSelectedAbility(group, option)
+  if (!profile || profile.auto) return true
+  return abilityIncreaseComplete(profile, selection.increments)
+}
+
+function cleanIncrements(increments: Record<string, number> | undefined): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const [key, value] of Object.entries(increments ?? {})) {
+    if (!abilityKeyOf(key)) continue
+    if (!Number.isInteger(value) || value <= 0) continue
+    out[key] = value
+  }
+  return out
+}
+
+/** One `advancements` repair entry, or null when no feat is selected. */
+export function pendingAdvancementRepairEntry(
+  group: PendingAdvancementGroup,
+  selection: PendingAdvancementSelection | undefined,
+): Record<string, unknown> | null {
+  if (!selection?.featRef) return null
+  const option = pendingSelectedFeat(group, selection.featRef)
+  const entry: Record<string, unknown> = {
+    level: group.level,
+    [group.featId]: selection.featRef,
+  }
+  const profile = pendingSelectedAbility(group, option)
+  if (profile) {
+    const increments = profile.auto
+      ? { [profile.auto.ability]: profile.auto.points }
+      : cleanIncrements(selection.increments)
+    if (Object.keys(increments).length) entry.ability_score_increases = increments
+  }
+  return entry
 }

@@ -116,18 +116,17 @@ describe('advancement workbench integration', () => {
     wrapper.unmount()
   })
 
-  it('keeps creation mode on IdentityStep and RequirementBlock', async () => {
-    const h = harness({ planRequirements: [featRequirement()] })
+  it('always renders advancement blocks for the workspace', async () => {
+    const h = advancementHarness()
     await h.store.open()
     const wrapper = mount(WorkbenchWorkspace, {
       props: { workbench: h.store },
       attachTo: document.body,
     })
     await nextTick()
-    expect(wrapper.find('[data-testid="identity-step"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="req-block-hp_method"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="req-block-feat_ref"]').exists()).toBe(true)
-    expect(wrapper.findComponent(AdvancementRequirementBlock).exists()).toBe(false)
-    expect(wrapper.find('[data-testid="advancement-issues"]').exists()).toBe(false)
+    expect(wrapper.findComponent(AdvancementRequirementBlock).exists()).toBe(true)
     wrapper.unmount()
   })
 })

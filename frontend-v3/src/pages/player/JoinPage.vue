@@ -220,7 +220,7 @@ function reenterTable() {
   void router.push({ name: 'play', query: playRouteQuery(key, returningUserId.value) })
 }
 
-function onAuthBuilderSubmit(built: Record<string, unknown>) {
+function onAuthBuilderSubmit(built: Record<string, unknown>, _options?: { targetLevel?: number }) {
   builtAuthoritativeChar.value = built
   selectedPresetId.value = ''
   selectedCardId.value = ''
