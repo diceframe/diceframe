@@ -155,7 +155,9 @@ export function useTacticalSceneState(gameKey: Ref<string>, onGameMutated?: () =
   async function selectScene(sceneId: string) {
     if (!gameKey.value) return
     try {
-      await catalogApi.activateTacticalScene(gameKey.value, sceneId, activeSceneRevision.value)
+      const latest = await catalogApi.tacticalScenes(gameKey.value)
+      scenesList.value = latest.scenes || []
+      await catalogApi.activateTacticalScene(gameKey.value, sceneId, latest.revision)
       await loadTacticalScene(sceneId, true)
     } catch (err) {
       toast.error(errorMessage(err))

@@ -16,6 +16,7 @@ from src.webui.access_control import WebAccessControl
     ("method", "path", "expected"),
     [
         ("GET", "/api/games/g1/tactical-scenes", "seat"),
+        ("PATCH", "/api/games/g1/tactical-scenes/sc1/placeables/tokens/tok1", "seat"),
         ("GET", "/api/games/g1/tactical-scenes/sc1", "seat"),
         ("GET", "/api/games/g1/tactical-scene", "seat"),
         ("GET", "/api/games/g1/travel/options", "seat"),
@@ -29,6 +30,7 @@ from src.webui.access_control import WebAccessControl
         ("POST", "/api/games/g1/speech", "seat"),
         # GM-only endpoints must remain closed to share links
         ("POST", "/api/games/g1/tactical-scenes", ""),
+        ("PATCH", "/api/games/g1/tactical-scenes/sc1/placeables/walls/w1", ""),
         ("DELETE", "/api/games/g1/tactical-scenes/sc1", ""),
         ("POST", "/api/games/g1/travel/decide", ""),
         ("POST", "/api/games/g1/travel/resume", ""),

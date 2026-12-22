@@ -31,12 +31,14 @@ import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { TacticalSceneProjection } from '@/api/types'
 import CreateSceneDialog from '@/features/tactical-scene/CreateSceneDialog.vue'
 import TacticalAiBackdropButton from '@/features/tactical-scene/TacticalAiBackdropButton.vue'
+import TacticalBackdropButton from '@/features/tactical-scene/TacticalBackdropButton.vue'
 import TacticalImportModal from '@/features/tactical-scene/TacticalImportModal.vue'
 import TacticalPlaceableInspector, { type SelectedPlaceableKind } from '@/features/tactical-scene/TacticalPlaceableInspector.vue'
 import TokenBindDialog from '@/features/tactical-scene/TokenBindDialog.vue'
 import TacticalTurnTracker from '@/features/tactical-scene/TacticalTurnTracker.vue'
 import TacticalSceneProposalButton from '@/features/tactical-scene/TacticalSceneProposalButton.vue'
 import { canMoveTurnToken } from '@/features/tactical-scene/tacticalTurn'
+import { resolveTacticalBackgroundUrl } from '@/features/tactical-scene/tacticalBackground'
 import { defaultBattlemapForRule } from '@/features/rulesets/dnd2024/combat/battlemapAssets'
 import {
   WALL_BLOCKS_RESTRICTION,
@@ -333,20 +335,7 @@ const resolvedBgUrl = ref('')
 
 watch(
   () => [props.scene?.background?.asset_id, props.scene?.background?.source_path, props.gameKey],
-  async () => {
-    const bg = props.scene?.background
-    if (!bg) { resolvedBgUrl.value = ''; return }
-    if (bg.asset_id && props.gameKey) {
-      try {
-        resolvedBgUrl.value = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(bg.asset_id)}`)
-        return
-      } catch { /* fallback below */ }
-    }
-    if (bg.source_path?.startsWith('/api/')) {
-      try { resolvedBgUrl.value = await resolveAuthBlobUrl(bg.source_path.slice(4)); return } catch { /* fallback */ }
-    }
-    resolvedBgUrl.value = bg.source_path || ''
-  },
+  async () => { resolvedBgUrl.value = await resolveTacticalBackgroundUrl(props.gameKey || '', props.scene?.background) },
   { immediate: true },
 )
 
@@ -671,6 +660,7 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
         <button v-if="managedByParent" type="button" :disabled="!canRedo" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" :title="t('tacticalRedo')" @click="emit('redo')"><Redo2 class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalCreateSceneTitle')" @click="createSceneOpen = true"><FolderPlus class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" :disabled="convertingMap" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalConvertFromMap')" @click="handleConvertMap"><MapIcon class="h-3.5 w-3.5" /></button>
+        <TacticalBackdropButton v-if="scene && gameKey" :scene="scene" :game-key="gameKey" :preview-url="resolvedBgUrl" :default-url="defaultBattlemapForRule(ruleId)" :disabled="Boolean(creating)" @applied="emit('update-scene', $event)" />
         <TacticalAiBackdropButton v-if="scene" :scene-title="sceneName || scene.display_name" :rule-id="ruleId" @applied="emit('update-scene', $event)" />
         <TacticalSceneProposalButton v-if="isGm && gameKey" :game-key="gameKey" :disabled="creating" @applied="onSceneCreated" />
         <button v-if="scene" type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addToken')" @click="addTokenOpen = true"><UserPlus class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addToken') }}</span></button>
