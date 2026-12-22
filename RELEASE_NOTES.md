@@ -27,6 +27,8 @@
 #### 创建、角色与导入
 - 角色工作台升级编辑完善：支持编辑升级要求、一次选择目标等级进行链式升级、修复待补专长/属性提升/法术；建卡起始等级 >1 会先创建 1 级角色再自动链式升级；预设建卡统一走工作台创建提交（#1254 / #1261 / #1271）。
 - 角色背景故事写入权威档案 `ruleset_character.profile.backstory`，建卡、角色卡编辑与入桌回填不再与背景名互相覆盖（#1263）。
+- 权威角色卡编辑弹窗支持随时修改七项 canonical 人设（代词、外貌、性格、背景故事、理想、羁绊、缺陷），清空槽位即删除且不触碰私密备注；旧角色卡保留原有背景故事编辑（#1272）。
+- 角色工作台质量收口：按角色与版本记录每页已读状态并兼容迁移旧已读标记，升级后新内容页徽标会重新提示；书签、详情抽屉与要求说明补齐键盘操作与折叠；人物志展示现行角色扮演设定并本地化表达风格标签（#1275）。
 - 随机属性掷骰会收敛到规则点数预算内，避免超预算（#1243）；默认 NPC 头像替换硬编码剪影（#1244）。
 - 新增 `df-import` 模组导入器：支持 PDF → `plan.json` → 校验/构建/装配/战斗烟测 → 打包，并提供 WebUI 导入向导与导入助手包；后台任务会限制并发、清理过期产物并输出零剧透报告（#1229）。
 
@@ -107,7 +109,7 @@
 
 5.0.0 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
 
-### New in this beta (since 4.5.0-beta.1)
+### New since 4.5.0-beta.1
 
 #### Interface and interaction
 - Added a first-launch language selection screen for Simplified Chinese, English, Japanese, German and Russian; it appears before sign-in or first-run password setup and can be changed later (#1266).
@@ -130,6 +132,8 @@
 #### Characters, creation and importing
 - Expanded the character workbench: editable advancement requirements, chained multi-level advancement to a chosen target level, repair for pending feat/ability/spell choices, starting level > 1 creates a level-1 card and chains advancement automatically, and preset characters commit through the workbench creation path (#1254 / #1261 / #1271).
 - Authored backstory is stored in the canonical `ruleset_character.profile.backstory` and is no longer overwritten by the background name during creation, card editing or join backfill (#1263).
+- Authoritative character card editing now lets you edit the seven canonical persona slots at any time (pronouns, appearance, personality, backstory, ideals, bonds and flaws); clearing a slot deletes it without touching private notes, while legacy cards keep the original background editor (#1272).
+- Character workbench quality closeout: per-page seen/new badges are tracked per character and revision with backwards-compatible migration of old seen markers, bookmarks, detail drawer and requirement details have fuller keyboard support and collapsible descriptions, and the dossier shows current roleplay profile fields with localized speech-style labels (#1275).
 - Random attribute rolls stay within the rule's point budget (#1243); replaced hardcoded NPC silhouettes with default portrait images (#1244).
 - Added the `df-import` module importer: PDF → `plan.json` → validation/build/assembly/combat smoke → packaging, with a WebUI wizard and author skill package; background jobs are bounded, prune old artifacts and emit a zero-spoiler report (#1229).
 
