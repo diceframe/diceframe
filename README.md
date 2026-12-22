@@ -9,8 +9,8 @@
 
 DiceFrame is a self-hostable **AI tabletop RPG engine** supporting **D&D / CoC / custom rules** with a **multiplayer Web UI**.
 
-![A play round: type an action, reveal an automatic dice check, and receive the GM reply](docs/assets/diceframe-play-round.gif)
-*Real Web UI; demonstration game with scripted check results and GM replies.*
+![A play round in light mode: type an action and receive the GM reply](docs/assets/diceframe-play-round.gif)
+*Real Web UI in light mode; demonstration game with scripted GM replies.*
 
 ## Features
 
