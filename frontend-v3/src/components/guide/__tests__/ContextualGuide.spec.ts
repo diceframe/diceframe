@@ -15,7 +15,7 @@ describe('ContextualGuide', () => {
     const unregister = tour.register('spec-guide', [
       { id: 'one', titleKey: 'guideDone', bodyKey: 'guideDone' },
       { id: 'two', titleKey: 'guideSkip', bodyKey: 'guideSkip' },
-    ])
+    ], { autoStart: false })
     const wrapper = mount(ContextualGuide, { global: { stubs: { teleport: true } } })
     expect(wrapper.find('[data-testid="contextual-guide"]').exists()).toBe(false)
 
@@ -33,5 +33,17 @@ describe('ContextualGuide', () => {
     expect(localStorage.getItem('diceframe:guide:spec-guide')).toBe('done')
     unregister()
     wrapper.unmount()
+  })
+
+  it('auto-starts a newly registered guide once for a first visit', async () => {
+    const tour = useGuidedTour()
+    const unregister = tour.register('auto-guide', [
+      { id: 'one', titleKey: 'guideDone', bodyKey: 'guideDone' },
+    ], { autoStart: true, delayMs: 0 })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    await nextTick()
+    expect(tour.active.value).toBe(true)
+    unregister()
+    localStorage.removeItem('diceframe:guide:auto-guide')
   })
 })

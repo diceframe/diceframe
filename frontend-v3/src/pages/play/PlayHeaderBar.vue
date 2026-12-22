@@ -18,7 +18,6 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
-import { useGuidedTour } from '@/components/guide/useGuidedTour'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -56,11 +55,6 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const playbookOpen = ref(false)
-const guidedTour = useGuidedTour()
-
-function openHelp() {
-  if (!guidedTour.startCurrent()) playbookOpen.value = true
-}
 </script>
 
 <template>
@@ -143,7 +137,7 @@ function openHelp() {
         <PanelRight v-if="dockSide === 'left'" class="h-4 w-4" />
         <PanelLeft v-else class="h-4 w-4" />
       </DfButton>
-      <DfButton size="icon" variant="ghost" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="openHelp">
+      <DfButton size="icon" variant="ghost" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="playbookOpen = true">
         <HelpCircle class="h-4 w-4" />
       </DfButton>
       <DfButton size="icon" variant="ghost" @click="emit('toggle-theme')">

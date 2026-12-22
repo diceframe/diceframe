@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookOpen, ChevronDown, ChevronUp, Compass, ExternalLink, KeyRound, ScrollText, Sparkles, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -23,7 +23,7 @@ export interface GeneratedWorldPreview {
   entries: GeneratedWorldLoreEntry[]
 }
 
-const props = defineProps<{
+defineProps<{
   launchMode: LaunchMode
   seedCode: string
   creatingFromSeed: boolean
@@ -70,12 +70,6 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const aiAssistOpen = ref(true)
-const modeHintKey = computed(() => ({
-  template: 'launchModeTemplateHint',
-  custom: 'launchModeCustomHint',
-  adventure: 'launchModeAdventureHint',
-  seed: 'launchModeSeedHint',
-}[props.launchMode]))
 </script>
 
 <template>
@@ -98,7 +92,6 @@ const modeHintKey = computed(() => ({
           <component :is="m.icon" class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{{ m.label }}</span>
         </button>
       </div>
-      <p class="text-[11.5px] text-[var(--text-muted)] px-0.5">{{ t(modeHintKey) }}</p>
     </div>
 
     <div v-if="launchMode === 'seed'" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-5 space-y-3">

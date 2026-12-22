@@ -11,7 +11,6 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
 import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import ContextualGuide from '@/components/guide/ContextualGuide.vue'
-import { useGuidedTour } from '@/components/guide/useGuidedTour'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
@@ -47,11 +46,6 @@ const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
 const pairingModalOpen = ref(false)
 const playbookOpen = ref(false)
-const guidedTour = useGuidedTour()
-
-function openHelp() {
-  if (!guidedTour.startCurrent()) playbookOpen.value = true
-}
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
@@ -419,7 +413,7 @@ onBeforeUnmount(() => {
             <span>{{ t('navTownWorlds') }}</span>
           </DfButton>
 
-          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="openHelp">
+          <DfButton variant="outline" size="icon" class="hidden sm:inline-flex" data-guide-target="help-button" :title="t('playbookTitle')" :aria-label="t('playbookTitle')" @click="playbookOpen = true">
             <HelpCircle class="h-4 w-4" />
           </DfButton>
 

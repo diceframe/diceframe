@@ -1,4 +1,4 @@
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ContextualGuideStep } from './guideTypes'
 
 interface TargetRect {
@@ -8,6 +8,11 @@ interface TargetRect {
   bottom: number
   width: number
   height: number
+}
+
+export interface GuideRegisterOptions {
+  autoStart?: boolean
+  delayMs?: number
 }
 
 type GuideStepsSource = ContextualGuideStep[] | (() => ContextualGuideStep[])
@@ -24,6 +29,7 @@ const activeGuideId = ref('')
 const stepIndex = ref(0)
 const targetRect = ref<TargetRect | null>(null)
 const viewport = ref({ width: 1280, height: 800 })
+const autoTimers = new Map<string, number>()
 let listenersBound = false
 const timers = new Set<number>()
 
@@ -40,6 +46,10 @@ const activeSteps = computed<ContextualGuideStep[]>(() => {
 const active = computed(() => Boolean(activeGuideId.value && activeSteps.value.length))
 const currentStep = computed<ContextualGuideStep | null>(() => activeSteps.value[stepIndex.value] || null)
 const isLast = computed(() => stepIndex.value >= activeSteps.value.length - 1)
+const hasCurrentGuide = computed(() => {
+  void revision.value
+  return Boolean(currentGuideId.value && resolveSteps(currentGuideId.value).length)
+})
 
 const spotlightStyle = computed(() => {
   const rect = targetRect.value
@@ -78,6 +88,14 @@ const cardStyle = computed(() => {
 function clearTimers() {
   for (const id of timers) window.clearTimeout(id)
   timers.clear()
+}
+
+function clearAutoTimer(id: string) {
+  const timer = autoTimers.get(id)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    autoTimers.delete(id)
+  }
 }
 
 function measure() {
@@ -151,30 +169,53 @@ function markSeen(id: string) {
   try { localStorage.setItem(`${STORAGE_PREFIX}${id}`, 'done') } catch { /* ignore */ }
 }
 
-function registerGuide(id: string, steps: GuideStepsSource): () => void {
-  const entry: GuideRegistration = { steps }
-  guides.set(id, entry)
-  currentGuideId.value = id
-  revision.value += 1
-  return () => {
-    if (guides.get(id) !== entry) return
-    guides.delete(id)
-    if (currentGuideId.value === id) currentGuideId.value = ''
-    if (activeGuideId.value === id) stopGuide()
-    revision.value += 1
-  }
-}
-
 function startGuide(id?: string): boolean {
   const target = id || currentGuideId.value
   if (!target) return false
   revision.value += 1
   if (!resolveSteps(target).length) return false
+  clearAutoTimer(target)
   activeGuideId.value = target
   stepIndex.value = 0
   bindListeners()
   void nextTick(focusCurrentTarget)
   return true
+}
+
+function scheduleAutoStart(id: string, delayMs: number) {
+  clearAutoTimer(id)
+  if (typeof window === 'undefined') return
+  const timer = window.setTimeout(() => {
+    autoTimers.delete(id)
+    if (!guides.has(id) || active.value || hasSeenGuide(id)) return
+    startGuide(id)
+  }, Math.max(0, delayMs))
+  autoTimers.set(id, timer)
+}
+
+function registerGuide(
+  id: string,
+  steps: GuideStepsSource,
+  options: GuideRegisterOptions = {},
+): () => void {
+  const entry: GuideRegistration = { steps }
+  guides.set(id, entry)
+  currentGuideId.value = id
+  revision.value += 1
+  if (options.autoStart !== false && !hasSeenGuide(id)) {
+    scheduleAutoStart(id, options.delayMs ?? 650)
+  }
+  return () => {
+    clearAutoTimer(id)
+    if (guides.get(id) !== entry) return
+    guides.delete(id)
+    if (currentGuideId.value === id) {
+      const remaining = [...guides.keys()]
+      currentGuideId.value = remaining.at(-1) || ''
+    }
+    if (activeGuideId.value === id) stopGuide()
+    revision.value += 1
+  }
 }
 
 function stopGuide(mark = false) {
@@ -207,6 +248,7 @@ function skip() {
 }
 
 function resetGuideState() {
+  for (const id of [...autoTimers.keys()]) clearAutoTimer(id)
   guides.clear()
   currentGuideId.value = ''
   activeGuideId.value = ''
@@ -224,6 +266,7 @@ const tourState = {
   currentStep,
   stepIndex,
   isLast,
+  hasCurrentGuide,
   targetRect,
   spotlightStyle,
   cardStyle,
@@ -233,7 +276,6 @@ export function useGuidedTour() {
   return {
     ...tourState,
     currentGuideId,
-    hasCurrentGuide: () => Boolean(currentGuideId.value && resolveSteps(currentGuideId.value).length),
     hasSeen: hasSeenGuide,
     register: registerGuide,
     start: startGuide,
@@ -245,8 +287,27 @@ export function useGuidedTour() {
   }
 }
 
-export function registerPageGuide(id: string, steps: GuideStepsSource): () => void {
-  return registerGuide(id, steps)
+export function usePageGuide(
+  id: string,
+  steps: GuideStepsSource,
+  options: GuideRegisterOptions = {},
+) {
+  const tour = useGuidedTour()
+  let unregister: (() => void) | null = null
+  onMounted(() => {
+    unregister = tour.register(id, steps, options)
+  })
+  onBeforeUnmount(() => {
+    unregister?.()
+    unregister = null
+  })
+  return {
+    start: () => tour.start(id),
+  }
+}
+
+export function registerPageGuide(id: string, steps: GuideStepsSource, options: GuideRegisterOptions = {}): () => void {
+  return registerGuide(id, steps, options)
 }
 
 export function startPageGuide(id?: string): boolean {
