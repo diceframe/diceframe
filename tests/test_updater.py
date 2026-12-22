@@ -18,8 +18,8 @@ ZIP_NAME = "DiceFrame-v1.6.0-windows.zip"
 PORTABLE_NAME = "DiceFrame-v1.6.0-windows-portable.zip"
 
 
-def _asset(name: str) -> dict:
-    return {"name": name, "download_url": f"https://example.com/{name}", "size": 1024}
+def _asset(name: str, size: int = 1024) -> dict:
+    return {"name": name, "download_url": f"https://example.com/{name}", "size": size}
 
 
 # ---------- select_asset ----------
@@ -291,7 +291,7 @@ async def test_download_update_respects_channel_and_accepts_prerelease_latest(tm
     mirrors.fetch_github_url = fake_fetch
     mirrors.download_to_file = fake_download
 
-    latest = {"version": "1.7.0-beta.1", "assets": [_asset(ZIP_NAME), _asset(ZIP_NAME + ".sha256")]}
+    latest = {"version": "1.7.0-beta.1", "assets": [_asset(ZIP_NAME, len(content)), _asset(ZIP_NAME + ".sha256")]}
 
     # 捕获 check_updates 是否被无参调用（尊重频道，而非显式传 prerelease）
     calls: list[tuple] = []
@@ -329,7 +329,7 @@ async def test_download_update_success_flow(tmp_path):
     mirrors.fetch_github_url = fake_fetch
     mirrors.download_to_file = fake_download
 
-    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME), _asset(ZIP_NAME + ".sha256")]}
+    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME, len(content)), _asset(ZIP_NAME + ".sha256")]}
 
     svc = _make_service(
         tmp_path,
@@ -352,32 +352,38 @@ async def test_download_update_success_flow(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_download_update_progress_updates_bytes(tmp_path):
+async def test_download_update_progress_updates_bytes_without_going_backwards(tmp_path):
     content = b"x" * 1024
     mirrors = SimpleNamespace()
+    holder = {}
 
     async def fake_fetch(url, *, binary=False, max_bytes=None, resolve=True):
         return FetchResult(ok=True, data="a" * 64)
 
     async def fake_download(url, target, *, max_bytes=None, on_progress=None, resolve=True):
-        # 分两块写，触发两次进度回调
         target.write_bytes(content)
+        seen = []
         if on_progress:
-            on_progress(512, 1024)
-            on_progress(1024, 1024)
+            # Simulate a mirror retry restarting at 64 bytes after reaching 512.
+            for done in (512, 64, 1024):
+                on_progress(done, 1024)
+                seen.append(holder["svc"].get_status()["downloaded_bytes"])
+        holder["seen"] = seen
         return FetchResult(ok=True, mirror_name="m")
 
     mirrors.fetch_github_url = fake_fetch
     mirrors.download_to_file = fake_download
-    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME), _asset(ZIP_NAME + ".sha256")]}
+    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME, 1024), _asset(ZIP_NAME + ".sha256")]}
 
     svc = _make_service(
         tmp_path,
         mirrors,
         _check_updates_with_result({"ok": True, "latest": latest}),
     )
+    holder["svc"] = svc
     await svc.download_update("source")
     await svc._task
+    assert holder["seen"] == [512, 512, 1024]
     # 最终进度应等于文件大小
     assert svc.get_status()["downloaded_bytes"] == 1024
 
@@ -457,7 +463,7 @@ async def test_download_update_sha_mismatch_marks_failed(tmp_path):
     mirrors = SimpleNamespace()
     mirrors.fetch_github_url = lambda url, *, binary=False, max_bytes=None, resolve=True: _async_fetch("0" * 64)
     mirrors.download_to_file = lambda url, target, *, max_bytes=None, on_progress=None, resolve=True: _async_download(target, content)
-    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME), _asset(ZIP_NAME + ".sha256")]}
+    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME, len(content)), _asset(ZIP_NAME + ".sha256")]}
 
     svc = _make_service(
         tmp_path,
@@ -483,7 +489,7 @@ async def test_download_update_download_failure_marks_failed(tmp_path):
 
     mirrors.fetch_github_url = fake_fetch
     mirrors.download_to_file = fake_download
-    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME), _asset(ZIP_NAME + ".sha256")]}
+    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME, 0), _asset(ZIP_NAME + ".sha256")]}
 
     svc = _make_service(
         tmp_path,
@@ -498,18 +504,36 @@ async def test_download_update_download_failure_marks_failed(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_download_update_sha_sidecar_missing_skips_verify(tmp_path):
-    content = b"no sidecar"
+async def test_download_update_requires_checksum_manifest(tmp_path):
     mirrors = SimpleNamespace()
+    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME, 10)]}
+
+    svc = _make_service(
+        tmp_path,
+        mirrors,
+        _check_updates_with_result({"ok": True, "latest": latest}),
+    )
+    result = await svc.download_update("source")
+    assert result["ok"] is False
+    assert "SHA256SUMS" in result["error"]
+    assert svc._task is None
+
+
+@pytest.mark.asyncio
+async def test_download_update_checksum_fetch_failure_marks_failed(tmp_path):
+    content = b"payload"
+    mirrors = SimpleNamespace()
+
+    async def fake_fetch(url, *, binary=False, max_bytes=None, resolve=True):
+        return FetchResult(ok=False, error="offline")
 
     async def fake_download(url, target, *, max_bytes=None, on_progress=None, resolve=True):
         target.write_bytes(content)
         return FetchResult(ok=True, mirror_name="m")
 
-    mirrors.fetch_github_url = lambda url, *, binary=False, max_bytes=None, resolve=True: _async_fetch(None)
+    mirrors.fetch_github_url = fake_fetch
     mirrors.download_to_file = fake_download
-    # 无 .sha256 asset
-    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME)]}
+    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME, len(content)), _asset(ZIP_NAME + ".sha256")]}
 
     svc = _make_service(
         tmp_path,
@@ -519,8 +543,37 @@ async def test_download_update_sha_sidecar_missing_skips_verify(tmp_path):
     await svc.download_update("source")
     await svc._task
     status = svc.get_status()
-    assert status["state"] == "staged"
-    assert status["sha256"] == ""  # 跳过校验
+    assert status["state"] == "failed"
+    assert "校验清单" in status["error"]
+
+
+@pytest.mark.asyncio
+async def test_download_update_package_size_mismatch_marks_failed(tmp_path):
+    content = b"truncated"
+    digest = hashlib.sha256(content).hexdigest()
+    mirrors = SimpleNamespace()
+
+    async def fake_fetch(url, *, binary=False, max_bytes=None, resolve=True):
+        return FetchResult(ok=True, data=f"{digest}  {ZIP_NAME}")
+
+    async def fake_download(url, target, *, max_bytes=None, on_progress=None, resolve=True):
+        target.write_bytes(content)
+        return FetchResult(ok=True, mirror_name="m")
+
+    mirrors.fetch_github_url = fake_fetch
+    mirrors.download_to_file = fake_download
+    latest = {"version": "1.6.0", "assets": [_asset(ZIP_NAME, len(content) + 100), _asset(ZIP_NAME + ".sha256")]}
+
+    svc = _make_service(
+        tmp_path,
+        mirrors,
+        _check_updates_with_result({"ok": True, "latest": latest}),
+    )
+    await svc.download_update("source")
+    await svc._task
+    status = svc.get_status()
+    assert status["state"] == "failed"
+    assert "大小" in status["error"]
 
 
 def test_restart_marks_active_state_failed(tmp_path):

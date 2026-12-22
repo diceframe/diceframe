@@ -6446,5 +6446,7 @@
   "importerGuideGoModules": "Open content packs",
   "importerGuideGoLocalImport": "Open local import",
   "importerGuideRetry": "Choose another plan.json",
-  "modulesMarketLead": "Browse, install, and manage adventure, rules, and resource content packs; packages with adventures let you choose one in the details."
+  "modulesMarketLead": "Browse, install, and manage adventure, rules, and resource content packs; packages with adventures let you choose one in the details.",
+  "updateReadyApplyTitle": "Update ready to apply",
+  "updateReadyApplyBody": "Version v{version} has been downloaded and verified. Apply the update now?"
 }

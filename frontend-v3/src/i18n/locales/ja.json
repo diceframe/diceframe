@@ -6446,5 +6446,7 @@
   "importerGuideGoModules": "コンテンツパックを開く",
   "importerGuideGoLocalImport": "ローカルインポートを開く",
   "importerGuideRetry": "別の plan.json を選ぶ",
-  "modulesMarketLead": "冒険・ルール・リソースのコンテンツパックを閲覧・インストール・管理できます。冒険を含むパックは詳細で選択できます。"
+  "modulesMarketLead": "冒険・ルール・リソースのコンテンツパックを閲覧・インストール・管理できます。冒険を含むパックは詳細で選択できます。",
+  "updateReadyApplyTitle": "更新の準備ができました",
+  "updateReadyApplyBody": "バージョン v{version} をダウンロードして検証しました。今すぐ更新を適用しますか？"
 }
