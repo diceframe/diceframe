@@ -110,6 +110,7 @@ export interface CharacterWorkbench {
   isSeen(characterId: string): boolean
   loadSeenPages(characterId: string, revision: string): WorkbenchPage[]
   markPageSeen(characterId: string, revision: string, page: WorkbenchPage): void
+  migrateLegacySeenPages(characterId: string, revision: string): void
   dismissError(): void
   flushPersistence(): void
   flushScheduled(): Promise<void>

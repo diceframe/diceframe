@@ -27,6 +27,7 @@ interface LayoutOptions {
   compact?: boolean
   showWorkshop?: boolean
   actionsSlot?: string
+  legacySeen?: boolean
 }
 
 async function mountLayout(options: LayoutOptions = {}) {
@@ -44,6 +45,7 @@ async function mountLayout(options: LayoutOptions = {}) {
       ...(options.evalOver ?? {}),
     },
   })
+  if (options.legacySeen) h.storage.data.set(seenStorageKey('card-1'), '1')
   await h.store.open()
   const wrapper = mount(WorkbenchLayout, {
     props: {
@@ -117,6 +119,16 @@ describe('WorkbenchLayout', () => {
     const saved = JSON.parse(h.storage.data.get(seenStorageKey('card-1'))!)
     expect(saved).toMatchObject({ schema_version: 1, revision: 'rev1:new' })
     expect(saved.pages).toEqual(['spells'])
+    wrapper.unmount()
+  })
+
+  it('migrates legacy seen markers to the current revision so later revisions show new badges', async () => {
+    const { h, wrapper } = await mountLayout({ evalOver: { diff: mageDiff() }, legacySeen: true })
+    await flushPromises()
+    const migrated = JSON.parse(h.storage.data.get(seenStorageKey('card-1'))!)
+    expect(migrated).toMatchObject({ schema_version: 1, revision: 'rev1:new' })
+    expect(migrated.pages).toHaveLength(5)
+    expect(wrapper.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

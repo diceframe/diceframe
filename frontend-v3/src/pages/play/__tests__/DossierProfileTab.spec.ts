@@ -44,12 +44,20 @@ describe('DossierProfileTab', () => {
     }))
     const block = wrapper.find('[data-testid="dossier-roleplay-profile"]')
     expect(block.exists()).toBe(true)
+    const { t } = useAppLocale()
     const styles = wrapper.find('[data-testid="dossier-rp-speech-styles"]')
-    expect(styles.text()).toContain('calm_terse')
-    expect(styles.text()).toContain('warm_polite')
+    expect(styles.text()).toContain(t('roleplayStyleCalmTerse'))
+    expect(styles.text()).toContain(t('roleplayStyleWarmPolite'))
+    expect(styles.text()).not.toContain('calm_terse')
     expect(wrapper.find('[data-testid="dossier-rp-catchphrase"]').text()).toContain('Stay sharp.')
     expect(wrapper.find('[data-testid="dossier-rp-social-tendency"]').text()).toContain('Watches before speaking.')
     expect(wrapper.find('[data-testid="dossier-rp-sample-lines"]').text()).toContain('"Hold the line."')
+    wrapper.unmount()
+  })
+
+  it('keeps unknown custom speech style tags verbatim', () => {
+    const wrapper = mountTab(profile({ roleplaySpeechStyles: ['deadpan_dry'] }))
+    expect(wrapper.find('[data-testid="dossier-rp-speech-styles"]').text()).toContain('deadpan_dry')
     wrapper.unmount()
   })
 

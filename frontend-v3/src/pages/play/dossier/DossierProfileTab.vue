@@ -12,6 +12,24 @@ defineProps<{
 const emit = defineEmits<{ edit: [] }>()
 
 const { t } = useAppLocale()
+
+const SPEECH_STYLE_KEYS: Record<string, string> = {
+  calm_terse: 'roleplayStyleCalmTerse',
+  sharp_witted: 'roleplayStyleSharpWitted',
+  warm_polite: 'roleplayStyleWarmPolite',
+  lively_talkative: 'roleplayStyleLivelyTalkative',
+  archaic_poetic: 'roleplayStyleArchaicPoetic',
+  analytical_cool: 'roleplayStyleAnalyticalCool',
+  blunt_impulsive: 'roleplayStyleBluntImpulsive',
+  cryptic_mysterious: 'roleplayStyleCrypticMysterious',
+}
+
+function speechStyleLabel(style: string): string {
+  const key = SPEECH_STYLE_KEYS[style]
+  if (!key) return style
+  const label = t(key)
+  return label && label !== key ? label : style
+}
 </script>
 
 <template>
@@ -77,7 +95,7 @@ const { t } = useAppLocale()
               v-for="style in profile.roleplaySpeechStyles"
               :key="style"
               class="rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
-            >{{ style }}</span>
+            >{{ speechStyleLabel(style) }}</span>
           </dd>
         </div>
         <div v-if="profile.roleplayCatchphrase" data-testid="dossier-rp-catchphrase">

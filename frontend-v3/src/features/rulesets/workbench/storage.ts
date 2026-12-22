@@ -326,7 +326,7 @@ function parseSeenState(raw: string | null): SeenPagesState | null {
     return null
   }
   if (!isPlainObject(parsed)) return null
-  if (parsed.schema_version !== undefined && parsed.schema_version !== WORKBENCH_STORAGE_VERSION) return null
+  if (parsed.schema_version !== WORKBENCH_STORAGE_VERSION) return null
   if (typeof parsed.revision !== 'string' || !Array.isArray(parsed.pages)) return null
   const pages = new Set<WorkbenchPage>()
   for (const page of parsed.pages) {
@@ -347,6 +347,22 @@ export function loadSeenPages(
   if (state.legacy) return [...state.pages]
   if (state.revision !== revision) return []
   return [...state.pages]
+}
+
+/** Rewrite a legacy whole-character seen marker into a revisioned page state. */
+export function migrateLegacySeenPages(
+  storage: StorageLike | null,
+  characterId: string,
+  revision: string,
+): void {
+  if (!characterId || !revision) return
+  const raw = safeGet(storage, seenStorageKey(characterId))
+  if (raw !== '1') return
+  safeSet(storage, seenStorageKey(characterId), JSON.stringify({
+    schema_version: WORKBENCH_STORAGE_VERSION,
+    revision,
+    pages: [...WORKBENCH_PAGES],
+  }))
 }
 
 /** Mark one book page as seen for the current character revision. */

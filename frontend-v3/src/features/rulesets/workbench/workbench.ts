@@ -25,6 +25,7 @@ import {
   loadUiState,
   markCharacterSeen,
   markPageSeen as markPageSeenInStorage,
+  migrateLegacySeenPages as migrateLegacySeenPagesInStorage,
   saveDraft,
   saveUiState,
   type StorageLike,
@@ -401,6 +402,8 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
     markPageSeenInStorage(seenStorage, characterId, revision, page)
   }
 
+  function migrateLegacySeenPages(characterId: string, revision: string): void { migrateLegacySeenPagesInStorage(seenStorage, characterId, revision) }
+
   function dismissError(): void {
     lastError.value = null
   }
@@ -475,6 +478,7 @@ export function createCharacterWorkbench(options: CharacterWorkbenchOptions): Ch
     isSeen,
     loadSeenPages,
     markPageSeen,
+    migrateLegacySeenPages,
     dismissError,
     flushPersistence,
     flushScheduled,

@@ -60,6 +60,7 @@ const seenCharacterId = computed(() => seenCharacterIdOf(props.workbench.target)
 const seenRevision = computed(() => seenRevisionKey(props.workbench.evaluation.value))
 const seenPages = ref<WorkbenchPage[]>([])
 watch([seenCharacterId, seenRevision], ([characterId, revision]) => {
+  if (characterId && revision) props.workbench.migrateLegacySeenPages(characterId, revision)
   seenPages.value = characterId && revision
     ? props.workbench.loadSeenPages(characterId, revision)
     : []

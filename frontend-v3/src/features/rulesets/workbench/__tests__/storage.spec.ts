@@ -11,6 +11,7 @@ import {
   loadUiState,
   markCharacterSeen,
   markPageSeen,
+  migrateLegacySeenPages,
   saveDraft,
   saveUiState,
   seenStorageKey,
@@ -189,6 +190,20 @@ describe('workbench storage', () => {
     expect(migrated).toMatchObject({ schema_version: 1, revision: 'rev1:1' })
     expect(migrated.pages).toHaveLength(5)
     expect(loadSeenPages(legacy, 'card-2', 'rev2:2')).toEqual([])
+
+    const legacyMigrated = memoryStorage()
+    markCharacterSeen(legacyMigrated, 'card-4')
+    migrateLegacySeenPages(legacyMigrated, 'card-4', 'rev1:1')
+    const migratedState = JSON.parse(legacyMigrated.data.get(seenStorageKey('card-4'))!)
+    expect(migratedState).toMatchObject({ schema_version: 1, revision: 'rev1:1' })
+    expect(migratedState.pages).toHaveLength(5)
+    expect(loadSeenPages(legacyMigrated, 'card-4', 'rev1:1')).toHaveLength(5)
+    expect(loadSeenPages(legacyMigrated, 'card-4', 'rev2:2')).toEqual([])
+    expect(isCharacterSeen(legacyMigrated, 'card-4')).toBe(true)
+
+    const missingVersion = memoryStorage()
+    missingVersion.data.set(seenStorageKey('card-5'), JSON.stringify({ revision: 'rev1:1', pages: ['spells'] }))
+    expect(loadSeenPages(missingVersion, 'card-5', 'rev1:1')).toEqual([])
 
     const corrupted = memoryStorage()
     corrupted.data.set(seenStorageKey('card-3'), '{broken')
