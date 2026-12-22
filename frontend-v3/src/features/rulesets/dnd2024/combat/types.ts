@@ -161,7 +161,27 @@ export interface RulesetCombatSpell {
   teleport_companions?: string[]
   /** Summon declarations: template kind and selectable forms (when the template has forms). */
   summon_kind?: string
-  summon_forms?: Array<{ id: string; name: string }>
+  /** Statblock summons: a form carrying its own `creature_type` needs no type choice. */
+  summon_forms?: Array<{ id: string; name: string; creature_type?: string }>
+  /** Statblock summons: creature types the ordinary form pool is chosen from. */
+  summon_creature_types?: string[]
+}
+
+/** One familiar attack offered by the Pact of the Chain forgo-attack row. */
+export interface RulesetFamiliarAttack {
+  id: string
+  name: string
+  attack_bonus?: number
+  damage?: string | unknown[]
+  range?: number
+  long_range?: number
+}
+
+export interface RulesetFamiliarAttackSummary {
+  actor_id: string
+  name: string
+  hp?: number
+  max_hp?: number
 }
 
 export interface ItemSpellRow {
@@ -254,6 +274,9 @@ export interface RulesetCombatAction {
   actor_id?: string
   cost?: string
   weapons?: RulesetCombatWeapon[]
+  /** Familiar forgo-attack row (Pact of the Chain): the commanded familiar and its attacks. */
+  familiar?: RulesetFamiliarAttackSummary
+  attacks?: RulesetFamiliarAttack[]
   targets?: RulesetCombatActor[]
   spells?: RulesetCombatSpell[]
   unavailable_spells?: Array<{ spell_ref: string; name: string; blocked_reason: string }>

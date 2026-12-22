@@ -188,7 +188,7 @@ def test_feature_summaries_and_labels_cover_owner_scoped_catalog(
 ) -> None:
     rows = _feature_rows()
     keys = {key for key, _owner, _summary in rows}
-    assert len(rows) == len(keys) == 237
+    assert len(rows) == len(keys) == 238
 
     zh = feature_summaries(zh_bundle)
     en = feature_summaries(en_bundle)
@@ -393,7 +393,7 @@ def test_locale_fields_carry_summaries_without_opening_promise(
     assert "opening_promise" not in LOCALE_FIELDS
     for bundle in (en_bundle, zh_bundle):
         catalog = bundle.get("class_feature_catalog", "srd_class_features")
-        assert len(catalog["summaries"]) == 237
+        assert len(catalog["summaries"]) == 238
 
     overlay_dir = tmp_path / "locales" / "zh-CN"
     overlay_dir.mkdir(parents=True)

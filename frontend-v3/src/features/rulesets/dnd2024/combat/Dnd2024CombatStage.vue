@@ -117,7 +117,7 @@ const isOwnTurn = computed(() => (
   props.isGm
   || currentActorId.value === `player:${props.actorId}`
   || currentActorId.value === props.actorId
-  || actions.value.some(a => a.type === 'attack' || a.type === 'move' || a.type === 'cast_spell')
+  || actions.value.some(a => a.type === 'attack' || a.type === 'familiar_attack' || a.type === 'move' || a.type === 'cast_spell')
 ))
 
 const selectedSpell = computed(() => (

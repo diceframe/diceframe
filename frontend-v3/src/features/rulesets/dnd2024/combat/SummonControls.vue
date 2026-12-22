@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
+import { localizeCombatTerm } from './combatSupport'
 import type { TeleportCast } from './useTeleportCast'
 import type { RulesetCombatSpell } from './types'
 
@@ -11,9 +12,16 @@ const props = defineProps<{
 }>()
 
 const form = defineModel<string>('form', { default: '' })
+const creatureType = defineModel<string>('creatureType', { default: '' })
 const { t } = useAppLocale()
 
 const forms = computed(() => props.spell?.summon_forms || [])
+const creatureTypes = computed(() => props.spell?.summon_creature_types || [])
+const selectedForm = computed(() => forms.value.find(item => item.id === form.value) || null)
+// A form that carries its own creature type (Pact of the Chain forms) needs no type choice.
+const showCreatureType = computed(() => (
+  creatureTypes.value.length > 1 && !selectedForm.value?.creature_type
+))
 const range = computed(() => Math.max(0, Number(props.spell?.range_base ?? props.spell?.range ?? 0) || 0))
 const distance = computed({
   get: () => props.placement.distance,
@@ -36,6 +44,18 @@ const distance = computed({
       >
         <option value="" disabled>{{ t('combatSummonFormPlaceholder') }}</option>
         <option v-for="item in forms" :key="item.id" :value="item.id">{{ item.name }}</option>
+      </select>
+    </label>
+
+    <label v-if="showCreatureType" class="block space-y-1">
+      <span class="font-semibold text-[var(--text-secondary)]">{{ t('combatSummonCreatureType') }}</span>
+      <select
+        v-model="creatureType"
+        class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
+        data-testid="summon-creature-type-select"
+      >
+        <option value="" disabled>{{ t('combatSummonCreatureTypePlaceholder') }}</option>
+        <option v-for="ct in creatureTypes" :key="ct" :value="ct">{{ localizeCombatTerm(ct, t) }}</option>
       </select>
     </label>
 

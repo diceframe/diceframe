@@ -32,6 +32,7 @@ from .check_modes import (
     sense_declarations,
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
+from .chain_familiar import familiar_attack_row
 from .obscurement import LAND_AID_RANGE_FT
 from .granted_actions import granted_action_rows
 from .primitives import (
@@ -481,6 +482,9 @@ class CombatAvailabilityMixin:
                     ),
                     **self._attack_state_options(actor, combat),
                 })
+            familiar_row = familiar_attack_row(self, instance, combat, actor, economy, version)
+            if familiar_row:
+                actions.append(familiar_row)
             hide_gate = self.hide_preconditions(instance, combat, current)
             actions.extend([
                 {"type": "dash", "label": "Dash", "actor_id": current, "expected_version": version},

@@ -50,6 +50,7 @@ from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
+from .chain_familiar import familiar_attack_events
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
 from .divine_actions import CombatDivineActionsMixin
@@ -395,6 +396,8 @@ class Dnd2024CombatEngine(
                 "actor_id": _player_actor(str(intent.get("submitted_by") or "")),
                 "text": str(intent.get("text") or "").strip(),
             })
+        elif intent_type == "familiar_attack":
+            events.extend(familiar_attack_events(self, instance, combat, intent, rng))
         elif intent_type == "attack":
             # 换手只是这一次攻击里附带的一次装备/卸下，所以它和攻击在同一个
             # 批次里结算：事件先落地，攻击按换手之后的手部状态判定。

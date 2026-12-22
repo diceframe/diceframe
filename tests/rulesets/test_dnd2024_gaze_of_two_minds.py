@@ -398,7 +398,7 @@ def test_d1_declaration_is_complete_and_selectable() -> None:
     ]
 
     pool = resolver.catalog.features_by_key[(WARLOCK, "eldritch_invocations")]
-    assert len(pool.choice.enabled_options) == 24
+    assert len(pool.choice.enabled_options) == 25
     assert "feature:gaze_of_two_minds" in pool.choice.enabled_options
 
     assert resolver.catalog.label("gaze_of_two_minds") == "Gaze of Two Minds"

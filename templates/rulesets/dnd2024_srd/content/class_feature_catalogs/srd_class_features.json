@@ -3135,6 +3135,7 @@
               "feature:one_with_shadows",
               "feature:otherworldly_leap",
               "feature:pact_of_the_blade",
+              "feature:pact_of_the_chain",
               "feature:pact_of_the_tome",
               "feature:repelling_blast",
               "feature:thirsting_blade",
@@ -3497,6 +3498,32 @@
               ]
             }
           ]
+        },
+        {
+          "id": "pact_of_the_chain",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 1,
+          "source_ref": "srd-5.2.1:p74:pact-of-the-chain",
+          "summary": "You learn the Find Familiar spell and can cast it as a Magic action without expending a spell slot. When you cast the spell, you can choose one of the normal forms for your familiar or one of the following special forms: Imp, Pseudodragon, Quasit, Skeleton, Sphinx of Wonder, Sprite, or Venomous Snake (see the Monster Manual for the familiar's stat block). Additionally, when you take the Attack action, you can forgo one of your own attacks to allow your familiar to make one attack of its own with its Reaction.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "always_prepared": [
+              "1:spell:find_familiar"
+            ],
+            "free_cast_slots": [
+              "pact_of_the_chain:1:unlimited:0:spell:find_familiar"
+            ],
+            "chain_familiar_forms": [
+              "imp",
+              "pseudodragon",
+              "quasit",
+              "skeleton",
+              "sphinx-of-wonder",
+              "sprite",
+              "venomous-snake"
+            ]
+          }
         },
         {
           "id": "pact_of_the_tome",

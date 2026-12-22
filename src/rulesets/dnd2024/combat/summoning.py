@@ -27,6 +27,7 @@ from src.engine.modules import ruleset_runtime
 
 from ..character.builder import ability_modifier
 from .catalog_errors import CombatCatalogError
+from .chain_familiar import chain_familiar_forms
 from .effect_items import ORDER_SPELL, EffectSource, render_effect
 from .initiative import roll_initiative
 from .primitives import CombatIntentError, actor_kind, summon_actor
@@ -161,6 +162,7 @@ def derive_form_statblock(
 def summon_form_statblock(
     engine: Any, effect: Mapping[str, Any], payload: Mapping[str, Any], *,
     creature_type: str, slot_level: int, caster: Mapping[str, Any] | None,
+    extra_forms: tuple[str, ...] = (),
 ) -> tuple[str, str, str, dict[str, Any]]:
     """``(form_ref, template_id, form_id, derived)`` for this declaration and payload."""
 
@@ -175,7 +177,9 @@ def summon_form_statblock(
         entry = engine._statblock_by_ref(form_ref)
         if not isinstance(entry, Mapping):
             raise CombatIntentError(f"unknown form reference: {form_ref!r}")
-        if (
+        # A declared special form (Pact of the Chain) bypasses the ordinary
+        # pool match; its own stat block fixes its creature type.
+        if form_ref not in extra_forms and (
             str(entry.get("creature_type") or "") != str(pool.get("creature_type") or "")
             or str(entry.get("cr") or "") != str(pool.get("cr") or "")
         ):
@@ -225,6 +229,7 @@ def summon_plan(
     effect: Mapping[str, Any], payload: Mapping[str, Any], *,
     range_ft: int, origin_space_id: str,
     view_of: Any = None, footprint: Mapping[str, Any] | None = None,
+    creature_type: str | None = None,
 ) -> dict[str, Any]:
     """Where the summon arrives and which type it takes.
 
@@ -238,7 +243,7 @@ def summon_plan(
 
     del origin_space_id, view_of
     actor_id = str(actor["actor_id"])
-    creature_type = summon_creature_type(effect, payload)
+    chosen_type = creature_type or summon_creature_type(effect, payload)
     if is_grid(combat):
         if payload.get("summon_distance") is not None:
             raise CombatIntentError("a grid summon uses target_cell, not summon_distance")
@@ -249,7 +254,7 @@ def summon_plan(
         except SpatialError as exc:
             raise CombatIntentError(str(exc)) from exc
         return {
-            "creature_type": creature_type, "grid": True,
+            "creature_type": chosen_type, "grid": True,
             "cell": {"x": int(cell["x"]), "y": int(cell["y"])},
         }
     if payload.get("target_cell") is not None:
@@ -261,7 +266,7 @@ def summon_plan(
         raise CombatIntentError("summon distance exceeds the spell range")
     positions = combat.get("positions") or {}
     destination = int(positions.get(actor_id, 0) or 0) + distance
-    return {"creature_type": creature_type, "grid": False, "position": destination}
+    return {"creature_type": chosen_type, "grid": False, "position": destination}
 
 
 def _resolve_slot_level(
@@ -291,17 +296,31 @@ def summon_cast_plan(
 
     if not spell_ref:
         raise CombatIntentError("a summon cast needs a spell_ref")
-    creature_type = summon_creature_type(effect, payload)
     kind = str(effect.get("summon_kind") or "")
+    extra_forms = chain_familiar_forms(
+        engine.features, engine._feature_character(actor),
+    )
+    if kind == "statblock" and str(payload.get("form_ref") or "") in extra_forms:
+        # A chained familiar's declared special form carries its own creature
+        # type; the spell's type list only governs the ordinary form pool.
+        entry = engine._statblock_by_ref(str(payload.get("form_ref") or ""))
+        if not isinstance(entry, Mapping):
+            raise CombatIntentError(
+                f"unknown form reference: {payload.get('form_ref')!r}"
+            )
+        creature_type = str(entry.get("creature_type") or "")
+    else:
+        creature_type = summon_creature_type(effect, payload)
     caster = summon_caster_factors(actor) if kind == "template" else None
     form_ref, template_id, form_id, derived = summon_form_statblock(
         engine, effect, payload, creature_type=creature_type,
-        slot_level=int(slot_level), caster=caster,
+        slot_level=int(slot_level), caster=caster, extra_forms=extra_forms,
     )
     placement = summon_plan(
         combat, actor, effect, payload, range_ft=range_ft,
         origin_space_id=origin_space_id, view_of=None,
         footprint=footprint_for_size(str(derived.get("size") or "")),
+        creature_type=creature_type,
     )
     effect_id = spell_ref.removeprefix("spell:")
     owner_actor_id = str(actor["actor_id"])

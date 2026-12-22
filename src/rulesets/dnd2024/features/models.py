@@ -389,6 +389,9 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "free_cast_slots": ("str_list",),
     # F32 的"特性把目录内法术放进列表"机制；`always_prepared` 本身保留。
     "always_prepared": ("str_list",),
+    # Pact of the Chain: the declared stat-block forms a chained familiar may take
+    # beyond the spell's ordinary form pool.  Combat trusts only these ids.
+    "chain_familiar_forms": ("str_list",),
     # 声明式命中触发契约（S0-HT1）：形状由 `features.hit_trigger_contract`
     # 读取，这里只登记键与粗类型，避免池选项的未知键静默通过。
     "damage_dice": ("str",),

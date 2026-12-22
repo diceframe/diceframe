@@ -432,6 +432,7 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "encounter.unready",
     "end_turn",
     "escape",
+    "familiar_attack",
     "form.change",
     "gm_condition",
     "hide",

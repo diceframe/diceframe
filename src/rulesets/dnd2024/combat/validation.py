@@ -14,6 +14,7 @@ from .action_adapter import validate_damage_formula
 from . import spatial
 from . import terrain as terrain_rules
 from .summoning import validate_summon_actor_intent, validate_summon_command
+from .chain_familiar import validate_familiar_attack
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, SELECTION_KEY,
     STUNNING_STRIKE, declaration_value, selection_error, validate_cunning_strike,
@@ -478,7 +479,7 @@ class CombatValidationMixin(
         flags = condition_flags(self.catalog.conditions, conditions)
         if flags["incapacitated"] and intent_type in {
             "attack", "multiattack", "save_action", "form.change", "escape",
-            "stand_up", "cast_spell", "activate_item", "class_capability",
+            "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
         }:
             raise CombatIntentError("an incapacitated actor cannot take actions")
@@ -564,6 +565,8 @@ class CombatValidationMixin(
                 )
                 if not gate["allowed"]:
                     raise CombatIntentError(str(gate["reason"]))
+        if intent_type == "familiar_attack":
+            validate_familiar_attack(self, instance, combat, intent, actor, economy)
         if intent_type == "move":
             grant = self._validate_move_grant(intent, actor, economy)
             # "jumps 30 feet by spending 10"：几何按真实距离，扣费按声明。

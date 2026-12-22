@@ -37,6 +37,7 @@ from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
+from .chain_familiar import chain_familiar_forms
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .equipment_view import (
@@ -475,6 +476,40 @@ class CombatViewMixin(CombatFormViewMixin):
                 if str(entry.get("id") or "") == form_ref:
                     return dict(entry)
         return None
+
+    def _statblock_summon_forms(
+        self, effect: Mapping[str, Any], actor: dict[str, Any],
+    ) -> list[dict[str, str]]:
+        pool = effect.get("summon_form_pool") or {}
+        options: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for catalog in self.bundle.list("monster_catalog"):
+            for entry in catalog.get("entries") or []:
+                if (
+                    str(entry.get("creature_type") or "") != str(pool.get("creature_type") or "")
+                    or str(entry.get("cr") or "") != str(pool.get("cr") or "")
+                ):
+                    continue
+                form_id = str(entry.get("id") or "")
+                if not form_id or form_id in seen:
+                    continue
+                seen.add(form_id)
+                options.append({
+                    "id": form_id, "name": str(entry.get("name") or form_id),
+                })
+        for form_ref in chain_familiar_forms(self.features, self._feature_character(actor)):
+            if form_ref in seen:
+                continue
+            entry = self._statblock_by_ref(form_ref)
+            if entry is None:
+                continue
+            seen.add(form_ref)
+            options.append({
+                "id": form_ref,
+                "name": str(entry.get("name") or form_ref),
+                "creature_type": str(entry.get("creature_type") or ""),
+            })
+        return options
 
     def _player_view(
         self, uid: str, character: dict[str, Any], now_minutes: int = 0,
@@ -1230,6 +1265,12 @@ class CombatViewMixin(CombatFormViewMixin):
                 }
                 if "summon_kind" in effect:
                     row["summon_kind"] = str(effect.get("summon_kind") or "")
+                    if effect.get("summon_creature_types"):
+                        row["summon_creature_types"] = [
+                            str(item) for item in effect.get("summon_creature_types") or []
+                        ]
+                    if str(effect.get("summon_kind") or "") == "statblock":
+                        row["summon_forms"] = self._statblock_summon_forms(effect, actor)
                     template_id = str(effect.get("summon_template") or "")
                     template = (
                         (self.catalog.summon_templates or {}).get(template_id)
