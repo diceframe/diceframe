@@ -91,8 +91,8 @@ function addProvider(preset?: ProviderPreset) {
     name: preset?.name || t('providerNamePlaceholder'),
     base_url: preset?.baseUrl || '',
     api_format: preset?.format || 'openai',
-    models: preset?.defaultModel ? [preset.defaultModel] : [],
-    model_capabilities: preset?.defaultModel ? { [preset.defaultModel]: 'chat' } : {},
+    models: [],
+    model_capabilities: {},
   })
   activeId.value = id
   testMsg.value = null
@@ -169,8 +169,12 @@ async function fetchModels() {
     })
     const list = (res.models || []).map(m => String(m).trim()).filter(Boolean)
     fetchedModels.value[p.id] = [...new Set([...p.models, ...list])]
-    if (!list.length) toast.info(t('modelPickerEmpty'))
-    else toast.success(t('providerModelsFetched', { count: list.length }))
+    if (!list.length) {
+      toast.info(t('modelPickerEmpty'))
+    } else {
+      toast.success(t('providerModelsFetched', { count: list.length }))
+      catalogOpen.value = true
+    }
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
