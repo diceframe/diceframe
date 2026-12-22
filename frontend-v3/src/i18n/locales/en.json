@@ -2632,6 +2632,7 @@
   "imageAutoStoryboard": "Auto Round Illustration",
   "imageGenerated": "Image generated",
   "imageManualScene": "Manual Scene Art",
+  "imagePreviewOpen": "View full image",
   "imagePromptAdjusted": "The prompt was shortened to fit the current provider limit.",
   "imagePromptRequired": "Enter an image description first",
   "imageStylePrefixPlaceholder": "Style prefix (optional)…",
