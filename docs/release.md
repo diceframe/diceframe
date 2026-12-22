@@ -50,6 +50,8 @@ and comparison link after the hand-written summary. The workflow checks for an
 existing Release before creating one; a retry after a partial upload skips the
 body-creation step so it does not regenerate or overwrite the existing notes.
 
+Prerelease release notes are cumulative: until a stable release is published, each beta or rc release must carry forward the previous prerelease notes and append the changes since then, starting from the last stable release. Only a stable release resets the accumulation.
+
 The repository currently has no established PR-label policy, so no custom
 `.github/release.yml` classification is enabled yet. Establish and verify the
 labels used by merged PRs before adding release-note categories; unlabelled
