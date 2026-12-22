@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ExternalLink, History, Sparkles } from 'lucide-vue-next'
+import { Archive, ArrowRight, ExternalLink, History, MessageSquare, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import { useAppLocale } from '@/lib/i18n'
@@ -74,22 +74,46 @@ watch(
 </script>
 
 <template>
-  <DfModal :open="open" :title="t('v3UpgradeTitle')" width="max-w-lg" @close="dismiss">
-    <div class="space-y-4 text-xs sm:text-[13px] leading-relaxed text-[var(--text-secondary)]">
-      <div class="flex items-start gap-3 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5">
-        <Sparkles class="h-4 w-4 text-[var(--accent-strong)] shrink-0 mt-0.5" />
-        <p class="text-[var(--text-primary)]">{{ t('v3UpgradeLead') }}</p>
+  <DfModal :open="open" :title="t('v3UpgradeTitle')" width="max-w-2xl" @close="dismiss">
+    <div class="space-y-4">
+      <div class="relative overflow-hidden rounded-2xl border border-[var(--accent-border)] bg-gradient-to-br from-[var(--accent-soft)] via-[var(--bg-surface-2)] to-[var(--bg-surface-1)] p-5">
+        <div class="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-[var(--ambient-orb-1)] blur-3xl" />
+        <div class="relative flex items-start gap-4">
+          <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+            <Sparkles class="h-5 w-5" />
+          </span>
+          <p class="df-display text-[17px] font-semibold leading-snug text-[var(--text-primary)] sm:text-lg">
+            {{ t('v3UpgradeLead') }}
+          </p>
+        </div>
       </div>
-      <ul class="list-disc pl-5 space-y-1.5">
-        <li>{{ t('v3UpgradePoint1') }}</li>
-        <li>{{ t('v3UpgradePoint2') }}</li>
-        <li>{{ t('v3UpgradePoint3') }}</li>
-      </ul>
-      <div class="pt-1 flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
-        <span>{{ t('v3UpgradeFallbackHint') }}</span>
+
+      <div class="grid gap-2.5 sm:grid-cols-3">
+        <article class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 p-3.5 space-y-2.5">
+          <span class="inline-grid h-8 w-8 place-items-center rounded-lg bg-[var(--success-soft)] text-[var(--success)]">
+            <ShieldCheck class="h-4 w-4" />
+          </span>
+          <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{{ t('v3UpgradePoint1') }}</p>
+        </article>
+        <article class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 p-3.5 space-y-2.5">
+          <span class="inline-grid h-8 w-8 place-items-center rounded-lg bg-[var(--info-soft)] text-[var(--info)]">
+            <MessageSquare class="h-4 w-4" />
+          </span>
+          <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{{ t('v3UpgradePoint2') }}</p>
+        </article>
+        <article class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 p-3.5 space-y-2.5">
+          <span class="inline-grid h-8 w-8 place-items-center rounded-lg bg-[var(--warning-soft)] text-[var(--warning)]">
+            <Archive class="h-4 w-4" />
+          </span>
+          <p class="text-xs leading-relaxed text-[var(--text-secondary)]">{{ t('v3UpgradePoint3') }}</p>
+        </article>
+      </div>
+
+      <div class="flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/55 px-3.5 py-3 text-[11.5px] sm:flex-row sm:items-center sm:justify-between">
+        <span class="leading-relaxed text-[var(--text-muted)]">{{ t('v3UpgradeFallbackHint') }}</span>
         <button
           type="button"
-          class="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--accent-strong)] underline-offset-2 hover:underline shrink-0 cursor-pointer"
+          class="inline-flex shrink-0 items-center gap-1.5 self-start font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--accent-strong)] cursor-pointer"
           @click="goToFallbackSettings"
         >
           <History class="h-3.5 w-3.5" />
@@ -102,13 +126,14 @@ watch(
         href="https://github.com/diceframe/diceframe/issues"
         target="_blank"
         rel="noopener"
-        class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] transition-colors"
+        class="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-4 text-[13px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
       >
         <ExternalLink class="h-3.5 w-3.5" />
         <span>{{ t('v3UpgradeFeedbackAction') }}</span>
       </a>
-      <DfButton variant="primary" size="sm" @click="dismiss">
-        {{ t('v3UpgradeStartAction') }}
+      <DfButton variant="primary" size="md" class="min-w-[150px]" @click="dismiss">
+        <span>{{ t('v3UpgradeStartAction') }}</span>
+        <ArrowRight class="h-4 w-4" />
       </DfButton>
     </template>
   </DfModal>
