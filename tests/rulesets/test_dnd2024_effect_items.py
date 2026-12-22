@@ -409,7 +409,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # （`_spell_miss_half_event`），与 `condition_on_success` 同一模式：
         # 不是 item 的键，但归宿是 item 的位置。
         "half_on_miss": "damage",
-        "healing": "heal", "add_spell_ability": "heal",
+        # S0-SUMMON S3: a construct strike adds the ability modifier to a
+        # damage item; healing spells add it to a heal item.
+        "healing": "heal", "add_spell_ability": ("heal", "damage"),
         # S0-SP: Power Word Heal's prone reaction rider rides the heal item.
         "prone_reaction_stand": "heal",
         "temp_hp": "temp_hp",
@@ -477,6 +479,11 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "summon_initiative": "summon", "summon_can_attack": "summon",
         "summon_dismiss_on": "summon", "summon_replaces": "summon",
         "summon_shares_resist": "summon",
+        # S0-SUMMON S3: the three construct keys are carried by the
+        # `construct` payload (placement and strike are read by
+        # `spell_constructs`).
+        "construct_cost": "construct", "construct_move_ft": "construct",
+        "construct_reach_ft": "construct",
         # 自愈由伤害派生：它随一次伤害发生，所以归宿是 damage 项的位置。
         "heal_self_fraction": "damage",
         "duration_rounds": "lifetime",
@@ -727,7 +734,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
         "grant", "zone", "dispel", "revive", "area", "end_concentration",
-        "form", "summon",
+        "form", "summon", "construct",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 

@@ -1,8 +1,9 @@
-import { effectScope, ref, type Ref } from 'vue'
+import { effectScope, reactive, ref, type Ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 import type { BattleToken } from '../battleView'
 import type { PlaceableArea, GridCombatOptions } from '../useGridCombat'
 import { useGridCombat } from '../useGridCombat'
+import type { TeleportCast } from '../useTeleportCast'
 import type { RulesetCombatAction, RulesetCombatState } from '../types'
 
 function makeCombat(reachable: RulesetCombatState['reachable']): RulesetCombatState {
@@ -45,6 +46,39 @@ describe('useGridCombat reachable gate', () => {
 
     combat.value = makeCombat(null)
     expect(grid.reachable.size).toBe(0)
+    scope.stop()
+  })
+
+  it('routes board clicks, range cells and markers to a construct placement', () => {
+    const combat = ref<RulesetCombatState | null>(makeCombat(null))
+    const cell = { x: 2, y: 2 }
+    const picked: Array<[number, number]> = []
+    const teleport = reactive({
+      isTeleport: false,
+      isSummon: false,
+      isConstruct: true,
+      rangeCells: new Set(['2,2']),
+      usableCell: cell,
+      usablePassengers: [],
+      pick: (target: { x: number; y: number }) => {
+        picked.push([target.x, target.y])
+        return true
+      },
+      reset: () => {},
+    })
+    const options: GridCombatOptions = {
+      ...makeOptions(combat),
+      teleport: teleport as unknown as TeleportCast,
+    }
+    const scope = effectScope()
+    const grid = scope.run(() => useGridCombat(options))!
+    expect(grid.rangeCells?.has('2,2')).toBe(true)
+    expect(grid.rangeGates).toBe(false)
+    expect(grid.teleportCells).toEqual({ caster: cell, companions: [] })
+
+    grid.chooseOrigin({ x: 2, y: 2 })
+    expect(picked).toEqual([[2, 2]])
+    expect(grid.originPoint).toBeNull()
     scope.stop()
   })
 })

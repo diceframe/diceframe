@@ -369,6 +369,53 @@ describe('useTeleportCast', () => {
     expect(teleport.valid).toBe(false)
   })
 
+  it('reuses the grid picker and distance state for construct placement', () => {
+    const construct = makeSpell({
+      spell_ref: 'spell:spiritual_weapon',
+      mode: 'construct',
+      range: 60,
+      range_base: 60,
+      range_scope: { kind: 'cells', cells: ['2,2'] },
+      companions: undefined,
+      teleport_companions: undefined,
+    })
+    const { teleport, gridRef, spell } = setup(construct)
+    expect(teleport.isConstruct).toBe(true)
+    expect(teleport.isTeleport).toBe(false)
+    expect(teleport.isSummon).toBe(false)
+    expect(teleport.valid).toBe(false)
+
+    // 棋盘：只有服务端投影的格可落点（range_scope）。
+    expect(teleport.pick({ x: 3, y: 3 })).toBe(true)
+    expect(teleport.usableCell).toBeNull()
+    expect(teleport.pick({ x: 2, y: 2 })).toBe(true)
+    expect(teleport.usableCell).toEqual({ x: 2, y: 2 })
+    expect(teleport.valid).toBe(true)
+
+    gridRef.value = false
+    teleport.setDistance(0)
+    expect(teleport.valid).toBe(false)
+    teleport.setDistance(65)
+    expect(teleport.valid).toBe(false)
+    teleport.setDistance(-20)
+    expect(teleport.valid).toBe(true)
+    const payload = buildCastPayload({
+      actorId: 'player:gm',
+      spell: spell.value,
+      slotLevel: 2,
+      targets: ['enemy:g1'],
+      origin: null,
+      degrees: null,
+      resistType: '',
+      teleportDistance: 0,
+      constructDistance: teleport.distance,
+      spendLuck: false,
+      overchannel: false,
+    })
+    expect(payload).toMatchObject({ construct_distance: -20, target_id: 'enemy:g1' })
+    expect(payload?.summon_distance).toBeUndefined()
+  })
+
   it('reuses the grid picker and distance state for summon placement', () => {
     const summon = makeSpell({
       spell_ref: 'spell:giant_insect',
