@@ -688,6 +688,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                     "leveled_spells": spell_options["leveled_spells"],
                     "grant_slots": spell_options["grant_slots"],
                     "free_cast_slots": spell_options["free_cast_slots"],
+                    "previous_lists": previous_lists,
                 })
                 spell_choices, spell_errors = spell_selection.validate(
                     class_ref, target_level, raw_spell_choices,
