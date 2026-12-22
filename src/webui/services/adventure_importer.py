@@ -115,7 +115,6 @@ class AdventureImporterManager:
                 "issues": [],
                 "report": None,
                 "package": None,
-                "error_code": "",
                 "message": "",
             }
         thread = threading.Thread(
