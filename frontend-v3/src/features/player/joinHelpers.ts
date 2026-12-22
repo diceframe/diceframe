@@ -1,5 +1,6 @@
 import type { CharacterCard } from '@/api/types'
 import type { CharacterFormDraft, RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
+import { withRulesetBackstory } from '@/features/rulesets/builderHelper'
 
 export function normalizeRuleAttributes(raw: unknown): RuleAttrSpec[] {
   if (Array.isArray(raw)) {
@@ -40,6 +41,21 @@ export function cardKeyOf(card: CharacterCard): string {
   return String(card.card_id || card.id || '')
 }
 
+/**
+ * Replace the authoritative character's canonical backstory with the value
+ * currently shown in the join sheet (empty clears it). Other profile fields
+ * and the source object are left untouched.
+ */
+export function withJoinBackstory(
+  character: Record<string, unknown>,
+  backstory: string,
+): Record<string, unknown> {
+  const canonical = character.ruleset_character
+  if (!canonical || typeof canonical !== 'object' || Array.isArray(canonical)) return { ...character }
+  const next = withRulesetBackstory(canonical as Record<string, unknown>, backstory)
+  return next ? { ...character, ruleset_character: next } : { ...character }
+}
+
 export function buildJoinPlayerPayload(
   draft: CharacterFormDraft,
   options: {
@@ -49,6 +65,12 @@ export function buildJoinPlayerPayload(
   },
 ): Record<string, unknown> {
   const isServerCard = Boolean(options.matchedCard && options.matchedCard.source !== 'local_vault')
+  const matchedCanonical = options.matchedCard && options.hasCompatibleAuth
+    ? (options.matchedCard as unknown as Record<string, unknown>).ruleset_character
+    : undefined
+  const rulesetCharacter = matchedCanonical
+    ? (withRulesetBackstory(matchedCanonical as Record<string, unknown>, draft.background) ?? matchedCanonical)
+    : undefined
   return {
     character_name: draft.character_name.trim(),
     race: draft.race.trim() || undefined,
@@ -65,9 +87,7 @@ export function buildJoinPlayerPayload(
         ...(s.effect?.trim() ? { effect: s.effect.trim() } : {}),
       })),
     character_card_id: isServerCard ? options.selectedCardId : undefined,
-    ...(options.matchedCard && options.hasCompatibleAuth
-      ? { ruleset_character: (options.matchedCard as Record<string, unknown>).ruleset_character }
-      : {}),
+    ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
     join_as_new: true,
   }
 }

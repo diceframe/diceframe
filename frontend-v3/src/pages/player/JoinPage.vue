@@ -27,7 +27,7 @@ import {
 import { gamesApi } from '@/api/endpoints'
 import type { CharacterCard, GameDetail, PlayerSeat } from '@/api/types'
 import { cardHasCompatibleAuth } from '@/features/create/createDraftStorage'
-import { buildJoinPlayerPayload, cardKeyOf, extractSeatTokenInput, normalizeRuleAttributes, seedDefaultAttributes } from '@/features/player/joinHelpers'
+import { buildJoinPlayerPayload, cardKeyOf, extractSeatTokenInput, normalizeRuleAttributes, seedDefaultAttributes, withJoinBackstory } from '@/features/player/joinHelpers'
 import { characterBackstoryOf, discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
@@ -227,12 +227,11 @@ function onAuthBuilderSubmit(built: Record<string, unknown>) {
   draft.value.character_name = String(built.character_name || draft.value.character_name || '')
   draft.value.race = String(built.race || draft.value.race || '')
   draft.value.class = String(built.class || draft.value.class || '')
+  draft.value.background = characterBackstoryOf(built)
   draft.value.level = Number(built.level || 1)
   if (built.hp !== undefined) draft.value.hp = Number(built.hp)
   if (built.max_hp !== undefined) draft.value.max_hp = Number(built.max_hp)
-  if (built.portrait && typeof built.portrait === 'object') {
-    draft.value.portrait = built.portrait as CharacterFormDraft['portrait']
-  }
+  if (built.portrait && typeof built.portrait === 'object') draft.value.portrait = built.portrait as CharacterFormDraft['portrait']
   if (built.attributes && typeof built.attributes === 'object') {
     draft.value.attributes = { ...(built.attributes as Record<string, number>) }
   }
@@ -272,7 +271,7 @@ async function joinTable() {
       let payload = buildJoinPlayerPayload(draft.value, { selectedCardId: selectedCardId.value, matchedCard, hasCompatibleAuth: hasAuth })
       if (builtAuthoritativeChar.value && !selectedCardId.value) {
         payload = {
-          ...builtAuthoritativeChar.value,
+          ...withJoinBackstory(builtAuthoritativeChar.value, draft.value.background),
           character_name: draft.value.character_name.trim() || String(builtAuthoritativeChar.value.character_name || ''),
           portrait: draft.value.portrait || builtAuthoritativeChar.value.portrait || undefined,
           join_as_new: true,

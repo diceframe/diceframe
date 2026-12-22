@@ -4,6 +4,7 @@ import {
   buildCreateGamePayload,
   buildSeatPlayerPayload,
   hydrateSeatFromCard,
+  syncSeatBackstory,
   type BuildCreatePayloadInput,
 } from '../createDraftStorage'
 import type { CharacterCard, LorebookCard } from '@/api/types'
@@ -202,5 +203,69 @@ describe('features/create/buildCreateGamePayload', () => {
     hydrateSeatFromCard(seat, card, 'dnd2024_srd')
     expect(seat.background).toBe('Raised by wolves')
     expect(seat.ruleset_character).toBeTruthy()
+  })
+
+  it('syncs inline backstory edits into the authoritative seat canonical profile', () => {
+    const seat: PartyDraft = {
+      id: 'seat-3',
+      character_name: 'Aria',
+      race: 'Human',
+      class: 'Fighter',
+      background: 'Old story',
+      control: 'human',
+      ruleset_character: {
+        build: { level: 1 },
+        profile: { personality: 'Steady', backstory: 'Old story' },
+      },
+    }
+    syncSeatBackstory(seat, 'dnd2024_srd', 'New story')
+    expect(seat.background).toBe('New story')
+    expect((seat.ruleset_character as Record<string, unknown>).profile).toEqual({
+      personality: 'Steady',
+      backstory: 'New story',
+    })
+
+    syncSeatBackstory(seat, 'dnd2024_srd', '   ')
+    expect(seat.background).toBe('   ')
+    expect((seat.ruleset_character as Record<string, unknown>).profile).toEqual({ personality: 'Steady' })
+    expect('backstory' in ((seat.ruleset_character as Record<string, unknown>).profile as Record<string, unknown>)).toBe(false)
+  })
+
+  it('keeps non-authoritative seat backstory at top level only', () => {
+    const seat: PartyDraft = { id: 'seat-4', character_name: 'Bob', race: '', class: '', background: '', control: 'human' }
+    syncSeatBackstory(seat, 'dnd2024_srd', 'Traveling bard')
+    expect(seat.background).toBe('Traveling bard')
+    expect(seat.ruleset_character).toBeUndefined()
+  })
+
+  it('adopts compatible shared-card canonical when syncing a seat whose canonical was not hydrated yet', () => {
+    const seat: PartyDraft = { id: 'seat-5', character_name: 'Cara', race: '', class: '', background: '', control: 'human', card_id: 'card-5' }
+    const card = {
+      id: 'card-5',
+      card_id: 'card-5',
+      character_name: 'Cara',
+      background: 'Soldier',
+      ruleset_character: {
+        rule_binding: { rule_id: 'dnd2024_srd' },
+        profile: { personality: 'Bold', backstory: 'Old story' },
+      },
+    } as unknown as CharacterCard
+    syncSeatBackstory(seat, 'dnd2024_srd', 'Fresh story', [card])
+    expect(seat.background).toBe('Fresh story')
+    expect((seat.ruleset_character as Record<string, unknown>).profile).toEqual({
+      personality: 'Bold',
+      backstory: 'Fresh story',
+    })
+
+    const otherSeat: PartyDraft = { id: 'seat-6', character_name: 'Dan', race: '', class: '', background: '', control: 'human', card_id: 'card-6' }
+    const otherCard = {
+      id: 'card-6',
+      card_id: 'card-6',
+      character_name: 'Dan',
+      ruleset_character: { rule_binding: { rule_id: 'other_rule' }, profile: { backstory: 'Old story' } },
+    } as unknown as CharacterCard
+    syncSeatBackstory(otherSeat, 'dnd2024_srd', 'Ignored', [otherCard])
+    expect(otherSeat.background).toBe('Ignored')
+    expect(otherSeat.ruleset_character).toBeUndefined()
   })
 })
