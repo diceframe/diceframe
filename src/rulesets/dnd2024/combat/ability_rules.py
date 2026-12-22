@@ -262,16 +262,17 @@ class CombatAbilityRulesMixin:
                 instance, combat, attacker, attacker_id, rule, targets, rng, ctx,
             )
             out.extend(rule_events)
-            for event in produced:
+            for event, hp_before in produced:
                 out.extend(self._ability_damage_events(
                     instance, combat, event, rng=rng, ctx=ctx, depth=1, melee=False,
+                    hp_before=hp_before,
                 ))
         return out
 
     def _ability_damage_events(
         self, instance: Any, combat: dict[str, Any], damage_event: dict[str, Any],
         *, rng: Any, ctx: AbilityRuleContext, depth: int, melee: bool | None,
-        victim: dict[str, Any] | None = None,
+        victim: dict[str, Any] | None = None, hp_before: int | None = None,
     ) -> list[dict[str, Any]]:
         """Account one HP damage event and fire the victim's ``on_damaged`` rules.
 
@@ -292,8 +293,13 @@ class CombatAbilityRulesMixin:
         target_id = str(damage_event.get("target_id") or "")
         if not target_id:
             return []
-        hp_before = self._ability_rule_resources(instance, combat, ctx, target_id)[0]
-        self._ability_record_damage(ctx, instance, combat, target_id, damage_event)
+        if hp_before is None:
+            # Top-level damage events from weapon hits / save actions are not
+            # yet reflected in the predicted ledger; rule-produced damage was
+            # already recorded when its payload was built, so the caller hands
+            # in ``hp_before`` to avoid subtracting the same damage twice.
+            hp_before = self._ability_rule_resources(instance, combat, ctx, target_id)[0]
+            self._ability_record_damage(ctx, instance, combat, target_id, damage_event)
         hp_after = ctx.hp[target_id]
         amount = int(damage_event.get("amount", 0) or 0)
         lost = hp_before - hp_after
@@ -342,10 +348,10 @@ class CombatAbilityRulesMixin:
                 instance, combat, victim, target_id, rule, targets, rng, ctx,
             )
             out.extend(rule_events)
-            for event in produced:
+            for event, hp_before in produced:
                 out.extend(self._ability_damage_events(
                     instance, combat, event, rng=rng, ctx=ctx,
-                    depth=depth + 1, melee=False,
+                    depth=depth + 1, melee=False, hp_before=hp_before,
                 ))
         return out
 
@@ -357,7 +363,7 @@ class CombatAbilityRulesMixin:
         self, instance: Any, combat: dict[str, Any], owner: dict[str, Any],
         owner_id: str, rule: dict[str, Any], targets: list[str], rng: Any,
         ctx: AbilityRuleContext,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], list[tuple[dict[str, Any], int]]]:
         """Settle one triggered rule: uses, then items in order, targets ascending."""
 
         resolved: list[tuple[str, dict[str, Any]]] = []
@@ -386,7 +392,7 @@ class CombatAbilityRulesMixin:
         if not plan:
             return [], []
         events: list[dict[str, Any]] = []
-        produced: list[dict[str, Any]] = []
+        produced: list[tuple[dict[str, Any], int]] = []
         code = rule_source_code(rule)
         uses = rule.get("uses")
         if isinstance(uses, dict) and uses:
@@ -410,10 +416,10 @@ class CombatAbilityRulesMixin:
         self, instance: Any, combat: dict[str, Any], owner_id: str, code: str,
         item: dict[str, Any], target_id: str, target: dict[str, Any],
         rng: Any, ctx: AbilityRuleContext,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], list[tuple[dict[str, Any], int]]]:
         gate = gate_of(item)
         events: list[dict[str, Any]] = []
-        produced: list[dict[str, Any]] = []
+        produced: list[tuple[dict[str, Any], int]] = []
         save_succeeded = False
         save = gate.get("save")
         if isinstance(save, dict) and str(save.get("ability") or ""):
@@ -460,7 +466,7 @@ class CombatAbilityRulesMixin:
         self, instance: Any, combat: dict[str, Any], owner_id: str, code: str,
         damage: dict[str, Any], target: dict[str, Any], target_id: str,
         rng: Any, ctx: AbilityRuleContext, events: list[dict[str, Any]],
-        produced: list[dict[str, Any]], *, half: bool,
+        produced: list[tuple[dict[str, Any], int]], *, half: bool,
     ) -> None:
         if not str(damage.get("dice") or ""):
             return
@@ -472,9 +478,12 @@ class CombatAbilityRulesMixin:
             return
         event["source_actor_id"] = owner_id
         event["source_feature"] = code
+        hp_before = self._ability_rule_resources(
+            instance, combat, ctx, target_id,
+        )[0]
         self._ability_record_damage(ctx, instance, combat, target_id, event)
         events.append(event)
-        produced.append(event)
+        produced.append((event, hp_before))
 
     def _ability_heal_payload(
         self, instance: Any, combat: dict[str, Any], owner_id: str, code: str,

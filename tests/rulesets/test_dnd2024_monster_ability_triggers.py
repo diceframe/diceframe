@@ -982,7 +982,7 @@ def test_settlement_sorts_targets_by_actor_id_and_gates_each_one() -> None:
         ("check.resolved", "enemy:fiend-2", [20]),
         ("resource.changed", "enemy:fiend-2", [3]),
     ]
-    assert [event["amount"] for event in produced] == [2, 3]
+    assert [event["amount"] for event, _hp_before in produced] == [2, 3]
     assert rng.values == []
     assert not owner.get("usage")
     assert "usage" not in _enemy_state(instance)
@@ -1411,6 +1411,39 @@ def test_on_damaged_cascade_stops_at_depth_eight() -> None:
     assert all(event["target_id"] == "enemy:fiend-1" for event in hits)
     assert _enemy_state(instance)["hp"] == 100 - 3 * RULE_CASCADE_LIMIT
     assert _player_resources(instance)["hp"] == 12
+    assert rng.values == []
+
+
+def test_rule_produced_damage_is_accounted_once_for_on_damaged() -> None:
+    # The rule's own damage must reduce the predicted ledger exactly once:
+    # 5 HP - 3 = 2 HP still alive, so the victim's on_damaged heal fires.
+    # Subtracting those 3 twice would predict 0 HP and suppress the trigger.
+    rules = [
+        {
+            "id": "lashing", "name": "Lashing", "text": "Whips itself.",
+            "trigger": "on_hit", "targets": "self",
+            "effects": [{"damage": {"dice": "1d4", "type": "force"}}],
+        },
+        {
+            "id": "ward", "name": "Ward", "text": "Heals when hurt.",
+            "trigger": "on_damaged", "targets": "self",
+            "effects": [{"heal": {"dice": "1d4"}}],
+        },
+    ]
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=5, damage="1d4-4")], [1, 20])
+    rng = SequenceRng([15, 2, 3, 1])
+
+    events = _enemy_attack(engine, instance, [], rng=rng)
+
+    featured = _featured(events)
+    assert [
+        (event["source_feature"], event.get("amount"), event.get("healing"))
+        for event in featured
+    ] == [
+        ("trait:lashing", 3, None),
+        ("trait:ward", 1, True),
+    ]
     assert rng.values == []
 
 
