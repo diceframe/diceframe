@@ -1,8 +1,50 @@
-# DiceFrame v4.5.0-beta.1
+# DiceFrame v5.0.0
 
-4.5.0-beta.1 带来了全新的 DiceFrame 界面，并一起升级了跑团、车卡、创作工坊和 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
+5.0.0 是 5.0 的正式版，累计包含自上一个正式版 4.1.0 以来的全部改动：全新的 DiceFrame 界面、跑团与车卡体验、创作工坊、模组导入器，以及 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
 
 ## 中文
+
+### 本次新增（自 4.5.0-beta.1 起）
+
+#### 界面与交互
+- 首次启动新增语言选择页，支持简体中文、English、日本語、Deutsch、Русский；确认后才进入登录或首次设密，之后可随时更改（#1266）。
+- 系统公告改为宽窗口，新增侧边标题目录与滚动高亮；手机端显示横向目录（#1269）。
+- 内容包入口改名「内容包集市」并更新页面简介，移除插件页里过时的内容包管理提示；修复界面更新包发布脚本参数（#1262）。
+- 技能、装备、背包与关键物品支持折叠/展开，切换角色时自动重置展开状态（#1260）。
+- 游玩、创建、创作工坊与世界资料页面加入可重看的遮罩式导览，《30 秒玩法入门》入口保留并指向当前页面导览与 DF Agent；GAL 示例冒险限制到对应规则（#1252 / #1253）。
+- 设置中新增 DF Agent 悬浮球位置重置；登录页场景图支持预加载、交叉淡入与自动轮播（#1241 / #1249）。
+- 新增 Seedream 背景预设，登录页、主界面与场景背景可选用更多 1920×1080 背景（#1250）。
+
+#### 游玩与联机
+- 角色面板与工作台新增支付记录，按玩家可见范围展示付款、购买与退款（#1240）。
+- 经济提案、幸运、推撞与手动掷骰按所属角色权限校验，修复玩家越权或错误提示不准确的问题（#1236）。
+- 剧情回顾正确显示后端返回的结构化文本，嵌套 API 错误信息更易读（#1258）。
+- 属性名词说明优先读取规则自带描述，DIY 规则可填写属性说明；GM 指令提示移入输入框，帮助链接改名「使用帮助」，并补齐主机指令说明与恢复/检定协商分页（#1242 / #1257 / #1259）。
+- 新增 AI 席位策略面板，可在 GM 工作台为角色配置模型、风格与表达方式（#1238）。
+- 修复邀请/入桌/换设备与高等级角色卡重建细节，1 级重建不再被高等级选择槽阻塞（#1255）。
+- 修复自定义场景背景、主题亮度、HP 复活、骰子节奏与 SAN/幸运标签显示（#1235）；修复更新就绪状态过期提示、GM 指令入口与裁决申诉恢复（#1234）；修复世界资料卡加载、内容包最新排序与地图/联机加载状态（#1239）。
+
+#### 创建、角色与导入
+- 角色工作台升级编辑完善：支持编辑升级要求、一次选择目标等级进行链式升级、修复待补专长/属性提升/法术；建卡起始等级 >1 会先创建 1 级角色再自动链式升级；预设建卡统一走工作台创建提交（#1254 / #1261 / #1271）。
+- 角色背景故事写入权威档案 `ruleset_character.profile.backstory`，建卡、角色卡编辑与入桌回填不再与背景名互相覆盖（#1263）。
+- 随机属性掷骰会收敛到规则点数预算内，避免超预算（#1243）；默认 NPC 头像替换硬编码剪影（#1244）。
+- 新增 `df-import` 模组导入器：支持 PDF → `plan.json` → 校验/构建/装配/战斗烟测 → 打包，并提供 WebUI 导入向导与导入助手包；后台任务会限制并发、清理过期产物并输出零剧透报告（#1229）。
+
+#### D&D 2024 规则与内容
+- 内容包怪物与 NPC statblock 对齐战斗 MM 契约：`actions`、`traits`、`reactions`、`speeds`、抗性、感官、豁免、CR/XP 等字段会进入真实战斗；旧格式 attack/speed 缺失字段保持兼容（#1264）。
+- 新增物种 `trait_rules` 声明与校验底座，并校准龙裔、人类的特性自动化等级（#1268）。
+- 新增召唤模板形态与巨虫术，召唤施法在战斗面板同步支持（#1237）；补全 I0-C 可自动结算魔法物品（#1232）。
+- 背景属性加值与起源专长解耦，切换背景专长会清理旧选择（#1246）；修复棱彩法术多伤害类型提案与导入文本规范化（#1245）；资源标签补齐人性、义体占用、热度、内力本地化（#1247）。
+
+#### 战术棋盘与遭遇
+- 新增规则中立的手动回合追踪器、玩家移动当前绑定 token 与 AI 场景布局提案（#1248）。
+- AI 临时遭遇会准备并激活完整战术场景与网格战斗，必要时自动生成 2D 底图；未配置生图 API 时跳过生图并回退内置底图（#1251）。
+- 战术棋盘工具栏新增「更换底图」上传/重置入口，支持 AI 布阵与场景底图选择（#1248）。
+
+#### 其他改进与修复
+- 下载/安装进度在切换页面时持续显示（#1233）；恢复 DF Agent 渐进显示并清理无效的主题设置项（#1239）。
+- 修复 AI 席位编辑器过期版本刷新、剧情回顾与插件说明中的 `[object Object]`、文档与说明细节（#1238 / #1258）。
+- README 主图与游玩示例 GIF 更新为 V3 实际界面（#1256 / #1270）。
 
 ### 全新界面
 - 整个界面重做：总览、游玩、角色、世界与资料、内容库、创作工坊、扩展中心、插件和设置都换了新样子，新增日间/夜间双主题、命令面板和更统一的页面布局（#1123 / #1192 / #1205 / #1215 / #1226）。
@@ -55,7 +97,7 @@
 - 更新下载的证书校验更严格（#1084）。
 
 ### 升级说明
-- 本版本是 4.5.0 的公开测试版：Docker 镜像只发布 `4.5.0-beta.1` 版本标签，不会替换 `latest`；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。
+- 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.0` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
 - 升级前建议先停服并备份完整的 `data/` 文件夹；升级不会删除存档与配置。
 - 老用户升级后默认进入新版界面；如需临时回退，入口在「系统 → 设置 → 关于与维护」的界面版本区域（`/legacy/`）。
 - 旧版直接填写 AI 地址或密钥的配置不会自动转换，请在设置中添加服务商并分配用途。
@@ -63,7 +105,49 @@
 
 ## English
 
-4.5.0-beta.1 brings a brand-new DiceFrame interface together with major upgrades to play, character building, Creator Studio, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
+5.0.0 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
+
+### New in this beta (since 4.5.0-beta.1)
+
+#### Interface and interaction
+- Added a first-launch language selection screen for Simplified Chinese, English, Japanese, German and Russian; it appears before sign-in or first-run password setup and can be changed later (#1266).
+- Widened the announcements dialog and added a side table of contents with scroll highlighting and horizontal mobile navigation (#1269).
+- Renamed the content pack entry to "Content Pack Market", updated its description, removed the stale content-pack notice from the Plugins page and fixed the UI bundle release workflow argument (#1262).
+- Collapsible skill, equipment, inventory and key-item lists, with expansion state reset when switching characters (#1260).
+- Added reusable spotlight guided tours for Play, Create, Creator Studio and the world lorebook page; kept the 30-second guide entry and linked it to the current-page tour and DF Agent; restricted GAL sample adventures to their rule (#1252 / #1253).
+- Added a reset control for the DF Agent floating launcher in Settings; login scene art now preloads, crossfades and auto-rotates (#1241 / #1249).
+- Added Seedream background presets with more 1920×1080 choices for the login screen, main interface and scene backdrops (#1250).
+
+#### Play and multiplayer
+- Added viewer-scoped payment history to the character panel and workbench for payments, purchases and refunds (#1240).
+- Gated economy proposals, luck, push and manual-roll actions by the owning character's permissions and fixed misleading permission messages (#1236).
+- Fixed story recap rendering for the backend's structured response and improved nested API error messages (#1258).
+- Attribute help now prefers the rule-provided description and DIY rules can edit attribute descriptions; moved the GM command hint into the placeholder and renamed the help link to "Usage Help", plus clearer host-command help and split recovery/check-mode workbench tabs (#1242 / #1257 / #1259).
+- Added the AI seat policy panel for configuring model, style and expression mode from the GM workbench (#1238).
+- Fixed invite/join/device-switch details and level-1 rebuilds no longer get blocked by higher-level choice slots (#1255).
+- Fixed custom scene backdrops, theme brightness, HP revival, dice pacing and SAN/Luck labels (#1235); stale update-ready state, host command entry and ruling appeal restoration (#1234); world lore loading, newest content-pack sorting and map/peer loading state (#1239).
+
+#### Characters, creation and importing
+- Expanded the character workbench: editable advancement requirements, chained multi-level advancement to a chosen target level, repair for pending feat/ability/spell choices, starting level > 1 creates a level-1 card and chains advancement automatically, and preset characters commit through the workbench creation path (#1254 / #1261 / #1271).
+- Authored backstory is stored in the canonical `ruleset_character.profile.backstory` and is no longer overwritten by the background name during creation, card editing or join backfill (#1263).
+- Random attribute rolls stay within the rule's point budget (#1243); replaced hardcoded NPC silhouettes with default portrait images (#1244).
+- Added the `df-import` module importer: PDF → `plan.json` → validation/build/assembly/combat smoke → packaging, with a WebUI wizard and author skill package; background jobs are bounded, prune old artifacts and emit a zero-spoiler report (#1229).
+
+#### D&D 2024 rules and content
+- Aligned content-pack monster and NPC statblocks with the combat MM contract so `actions`, `traits`, `reactions`, `speeds`, resistances, senses, saves, CR/XP and more reach real combat; legacy attack/speed defaults remain accepted (#1264).
+- Added the species `trait_rules` declaration and validation foundation and calibrated automation levels for dragonborn and human traits (#1268).
+- Added summon template forms and Giant Insect with combat-panel support (#1237); completed I0-C automatically resolved magic items (#1232).
+- Decoupled background ability bonuses from origin feats and clear stale feat choices when switching background feats (#1246); fixed prismatic multi-damage proposals and normalized imported prose (#1245); localized Humanity, Cyberware Load, Heat and Qi resource labels (#1247).
+
+#### Tactical board and encounters
+- Added a rule-neutral manual turn tracker, player movement of their own bound token and AI scene layout proposals (#1248).
+- AI temporary encounters prepare and activate a full tactical scene and grid combat, generating a 2D backdrop when possible and skipping image generation with a built-in fallback when no image API is configured (#1251).
+- Added a direct "Replace backdrop" upload/reset entry to the tactical board toolbar alongside AI encounter setup (#1248).
+
+#### Other improvements and fixes
+- Download and install progress now remains visible across page navigation (#1233); restored progressive DF Agent display and removed dead theme settings (#1239).
+- Fixed stale AI seat editor reloads, `[object Object]` in story recaps and plugin docs, and documentation/visual details (#1238 / #1258).
+- Updated README hero images and the play-round GIF to current V3 screenshots (#1256 / #1270).
 
 ### Brand-new interface
 - The whole interface has been rebuilt: Overview, Play, Characters, Worlds & Lore, Content Library, Creator Studio, Extension Center, Plugins and Settings all have a new look, with light and dark themes, a command palette and a more consistent page layout (#1123 / #1192 / #1205 / #1215 / #1226).
@@ -116,7 +200,7 @@
 - Certificate checks for update downloads are stricter (#1084).
 
 ### Upgrade notes
-- This is the public beta of 4.5.0: Docker images publish only the `4.5.0-beta.1` tag and do not replace `latest`; the Windows installer, portable package, source package and Docker update package are still published.
+- This is the stable 5.0 release: Docker images publish both the `5.0.0` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
 - Before upgrading, stop the server and back up the full `data/` folder. Upgrading does not delete saves or settings.
 - After upgrading, existing users enter the new interface by default; to switch back temporarily, use the interface version area under System → Settings → About & Maintenance (`/legacy/`).
 - Legacy inline AI endpoint/key settings are not migrated automatically; add a provider and assign capabilities in Settings.
@@ -124,8 +208,8 @@
 
 ## Downloads
 
-- Windows 安装包 / installer · `DiceFrame-v4.5.0-beta.1-windows-setup.exe`
-- Windows 便携版 / portable · `DiceFrame-v4.5.0-beta.1-windows-portable.zip`
-- 源码包 / source package · `DiceFrame-v4.5.0-beta.1-windows.zip`
-- 托管 Docker 更新包 / managed Docker update · `DiceFrame-v4.5.0-beta.1-docker-update-linux-amd64.zip`
-- 校验和 / checksums · `SHA256SUMS`
+- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.0-windows-setup.exe`
+- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.0-windows-portable.zip`
+- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.0-docker-update-linux-amd64.zip`
+- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.0-windows.zip`
+- **校验和 / checksums** · `SHA256SUMS`
