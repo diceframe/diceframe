@@ -87,6 +87,8 @@ async def api_importer_job_create(request: web.Request) -> web.Response:
         if filename and not filename.lower().endswith(".json"):
             return _invalid("webui.routes.importer.plan_not_json", "importer_plan_not_json")
         job = _manager(request).submit(payload)
+    except adventure_importer.ImportQueueFullError:
+        return _invalid("webui.routes.importer.queue_full", "importer_queue_full", 429)
     except ValueError as exc:
         response = error_payload("webui.routes.importer.plan_invalid", code="importer_plan_invalid")
         response["detail"] = str(exc)

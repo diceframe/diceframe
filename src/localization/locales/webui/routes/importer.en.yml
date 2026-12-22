@@ -8,3 +8,4 @@
   plan_invalid: "The uploaded plan.json could not be read"
   job_not_found: "Import task not found or expired"
   package_not_found: "Import package is not ready"
+  queue_full: "Too many import tasks are running. Wait for one to finish and try again"

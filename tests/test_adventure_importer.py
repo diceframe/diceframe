@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -186,3 +187,64 @@ async def test_http_importer_needs_fix_and_owner_guards(tmp_path) -> None:
         assert (await client.post("/api/importer/jobs", json={})).status == 403
         assert (await client.get("/api/importer/jobs/" + "0" * 32)).status == 403
         assert (await client.get("/api/importer/jobs/" + "0" * 32 + "/package")).status == 403
+
+def test_manager_rejects_jobs_when_active_limit_is_reached(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(adventure_importer, "MAX_ACTIVE_JOBS", 1)
+    manager = AdventureImporterManager(tmp_path / "data")
+    gate = threading.Event()
+    started = threading.Event()
+
+    def fake_run(job_id, raw):
+        started.set()
+        gate.wait(2)
+
+    monkeypatch.setattr(manager, "_run", fake_run)
+    first = manager.submit(json.dumps(sample_plan()).encode("utf-8"))
+    assert first["status"] == "queued"
+    assert started.wait(1)
+    with pytest.raises(adventure_importer.ImportQueueFullError):
+        manager.submit(json.dumps(sample_plan()).encode("utf-8"))
+    gate.set()
+
+
+def test_manager_prunes_excess_finished_jobs_and_artifacts(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(adventure_importer, "MAX_RETAINED_JOBS", 1)
+    manager = AdventureImporterManager(tmp_path / "data")
+    now = time.time()
+    with manager._lock:
+        for index in range(3):
+            job_id = f"{index + 1:032x}"
+            job_dir = manager.root / job_id
+            job_dir.mkdir(parents=True, exist_ok=True)
+            (job_dir / "artifact.txt").write_text("x", encoding="utf-8")
+            manager._jobs[job_id] = {
+                "job_id": job_id,
+                "status": "succeeded",
+                "created_ts": now + index,
+                "finished_ts": now + index,
+            }
+        manager._prune_locked()
+    remaining = [job_id for job_id in manager._jobs]
+    assert remaining == [f"{3:032x}"]
+    assert not (manager.root / f"{1:032x}").exists()
+    assert not (manager.root / f"{2:032x}").exists()
+
+
+def test_manager_hides_raw_exception_details_from_job_message(tmp_path, monkeypatch) -> None:
+    def broken_doctor(*args, **kwargs):
+        raise RuntimeError("cannot read C:/secret/plan.json")
+
+    monkeypatch.setattr(adventure_importer, "doctor", broken_doctor)
+    manager = AdventureImporterManager(tmp_path / "data")
+    job = manager.submit(json.dumps(sample_plan()).encode("utf-8"))
+    current = None
+    for _ in range(200):
+        current = manager.get(job["job_id"])
+        assert current is not None
+        if current["status"] in {"failed", "needs_fix", "succeeded"}:
+            break
+        time.sleep(0.05)
+    assert current is not None and current["status"] == "failed"
+    assert current["error_code"] == "import_failed"
+    assert current["message"]
+    assert "secret" not in current["message"]

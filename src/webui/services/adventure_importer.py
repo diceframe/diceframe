@@ -20,7 +20,9 @@ import copy
 import io
 import json
 import logging
+import shutil
 import threading
+import time
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -39,10 +41,14 @@ from tools.df_import.report import (
     scan_report_payload,
     write_json,
 )
+from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
 
 MAX_PLAN_BYTES = 8 * 1024 * 1024
+MAX_ACTIVE_JOBS = 4
+MAX_RETAINED_JOBS = 16
+JOB_RETENTION_SECONDS = 24 * 60 * 60
 SKILL_ARCHIVE_NAME = "df-import-skill.zip"
 SKILL_ARCHIVE_ROOT = "df-import-skill"
 SKILL_DIR = Path(__file__).resolve().parents[3] / "tools" / "df_import" / "skill"
@@ -90,6 +96,10 @@ def _issue_counts(issues: list[Any]) -> tuple[int, int, list[str]]:
     return len(blockers), len(warnings), codes
 
 
+class ImportQueueFullError(RuntimeError):
+    """Raised when too many import jobs are queued or running."""
+
+
 class AdventureImporterManager:
     """In-memory job registry with serialised worker threads."""
 
@@ -106,12 +116,20 @@ class AdventureImporterManager:
         job_id = uuid.uuid4().hex
         now = _now()
         with self._lock:
+            self._prune_locked()
+            active = sum(
+                1 for job in self._jobs.values()
+                if job.get("status") in {"queued", "running"}
+            )
+            if active >= MAX_ACTIVE_JOBS:
+                raise ImportQueueFullError("adventure import queue is full")
             self._jobs[job_id] = {
                 "job_id": job_id,
                 "status": "queued",
                 "stage": "queued",
                 "created_at": now,
                 "updated_at": now,
+                "created_ts": time.time(),
                 "issues": [],
                 "report": None,
                 "package": None,
@@ -187,10 +205,14 @@ class AdventureImporterManager:
                 make_zip(build_dir, zip_path, overwrite=True)
                 archive_report = validate_package_archive(zip_path)
                 if not archive_report.get("ok"):
+                    logger.warning(
+                        "adventure import job %s produced an invalid package: %s",
+                        job_id, archive_report.get("errors"),
+                    )
                     self._fail(
                         job_id,
                         "package_invalid",
-                        "; ".join(str(item) for item in archive_report.get("errors") or [])[:300],
+                        t("webui.services.adventure_importer.package_invalid"),
                     )
                     return
                 package_entry = artifact_entry("plugin_package", zip_path) or {}
@@ -202,7 +224,11 @@ class AdventureImporterManager:
                 )
                 found = scan_report_payload(report, plan)
                 if found:
-                    self._fail(job_id, "report_contains_spoiler", f"{len(found)} token(s)")
+                    self._fail(
+                        job_id,
+                        "report_contains_spoiler",
+                        t("webui.services.adventure_importer.report_contains_spoiler", count=len(found)),
+                    )
                     return
                 write_json(job_dir / "report.json", report)
                 record = build_import_record(
@@ -226,9 +252,13 @@ class AdventureImporterManager:
                     report=_public_report(report),
                     package=package,
                 )
-            except Exception as exc:  # noqa: BLE001 - a failed job must stay queryable
+            except Exception:  # noqa: BLE001 - a failed job must stay queryable
                 logger.exception("adventure import job %s failed", job_id)
-                self._fail(job_id, "import_failed", str(exc)[:300])
+                self._fail(
+                    job_id,
+                    "import_failed",
+                    t("webui.services.adventure_importer.import_failed"),
+                )
 
     def _update(self, job_id: str, **fields: Any) -> None:
         with self._lock:
@@ -237,6 +267,43 @@ class AdventureImporterManager:
                 return
             job.update(fields)
             job["updated_at"] = _now()
+            if fields.get("status") in {"succeeded", "needs_fix", "failed"}:
+                job.setdefault("finished_ts", time.time())
+
+    def _drop_job_locked(self, job_id: str) -> None:
+        self._jobs.pop(job_id, None)
+        shutil.rmtree(self.root / job_id, ignore_errors=True)
+
+    def _prune_locked(self) -> None:
+        now = time.time()
+        finished = [
+            (job_id, job) for job_id, job in self._jobs.items()
+            if job.get("status") not in {"queued", "running"}
+        ]
+        for job_id, job in finished:
+            stamp = float(job.get("finished_ts") or job.get("created_ts") or 0)
+            if now - stamp > JOB_RETENTION_SECONDS:
+                self._drop_job_locked(job_id)
+        finished = [
+            (job_id, job) for job_id, job in self._jobs.items()
+            if job.get("status") not in {"queued", "running"}
+        ]
+        finished.sort(key=lambda item: float(item[1].get("created_ts") or 0))
+        for job_id, _job in finished[:-MAX_RETAINED_JOBS] if len(finished) > MAX_RETAINED_JOBS else []:
+            self._drop_job_locked(job_id)
+        if self.root.is_dir():
+            try:
+                for child in self.root.iterdir():
+                    if not child.is_dir() or child.name in self._jobs:
+                        continue
+                    try:
+                        old = now - child.stat().st_mtime > JOB_RETENTION_SECONDS
+                    except OSError:
+                        continue
+                    if old:
+                        shutil.rmtree(child, ignore_errors=True)
+            except OSError:
+                pass
 
     def _mark_issues(self, job_id: str, stage: str, issues: list[Any]) -> None:
         clean = [copy.deepcopy(item) for item in issues if isinstance(item, dict)]

@@ -50,6 +50,12 @@ def test_prepare_package_tree_excludes_non_server_projects(monkeypatch, tmp_path
     (root / "docs" / "USER_GUIDE_CN.md").write_text("guide", encoding="utf-8")
     (root / "mobile").mkdir(parents=True)
     (root / "mobile" / "package.json").write_text("{}", encoding="utf-8")
+    (root / "tools" / "df_import").mkdir(parents=True)
+    (root / "tools" / "df_import" / "build.py").write_text("ok", encoding="utf-8")
+    (root / "tools" / "asset_forge").mkdir(parents=True)
+    (root / "tools" / "asset_forge" / "dev.py").write_text("dev", encoding="utf-8")
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "package_plugin.py").write_text("ok", encoding="utf-8")
     package = tmp_path / "package"
     monkeypatch.setattr(build_release, "ROOT", root)
     # 打包会重建助手知识索引，而索引默认会去 diceframe-content 拉文档。测试必须
@@ -61,6 +67,9 @@ def test_prepare_package_tree_excludes_non_server_projects(monkeypatch, tmp_path
     assert (package / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8") == "notice"
     assert not (package / "docs").exists()
     assert not (package / "mobile").exists()
+    assert (package / "tools" / "df_import" / "build.py").is_file()
+    assert not (package / "tools" / "asset_forge").exists()
+    assert (package / "scripts" / "package_plugin.py").is_file()
 
 
 def test_validate_avatar_and_background_payload_enforces_single_shared_copy(tmp_path):
@@ -140,3 +149,25 @@ async def test_v2_static_file_falls_back_to_static_shared_and_webp(tmp_path):
         # Path traversal stays blocked
         r_bad = await client.get("/v2-assets/../static-shared/favicon.svg")
         assert r_bad.status in {400, 403, 404}
+
+def test_runtime_app_tree_ships_only_importer_tools(monkeypatch, tmp_path):
+    root = tmp_path / "root"
+    (root / "tools" / "df_import").mkdir(parents=True)
+    (root / "tools" / "df_import" / "build.py").write_text("ok", encoding="utf-8")
+    (root / "tools" / "asset_forge").mkdir(parents=True)
+    (root / "tools" / "asset_forge" / "dev.py").write_text("dev", encoding="utf-8")
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "package_plugin.py").write_text("ok", encoding="utf-8")
+    (root / "scripts" / "validate_content_module.py").write_text("ok", encoding="utf-8")
+    (root / "scripts" / "dev_only.py").write_text("dev", encoding="utf-8")
+    app_dir = tmp_path / "app"
+    monkeypatch.setattr(build_release, "ROOT", root)
+    monkeypatch.setattr(build_release.build_assistant_knowledge, "build", lambda *_: None)
+
+    build_release.prepare_runtime_app_tree(app_dir)
+
+    assert (app_dir / "tools" / "df_import" / "build.py").is_file()
+    assert not (app_dir / "tools" / "asset_forge").exists()
+    assert (app_dir / "scripts" / "package_plugin.py").is_file()
+    assert (app_dir / "scripts" / "validate_content_module.py").is_file()
+    assert not (app_dir / "scripts" / "dev_only.py").exists()
