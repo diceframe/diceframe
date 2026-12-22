@@ -1719,17 +1719,13 @@ class WebAPI:
             broadcast=self._write_broadcast(broadcast),
         )
 
-    async def propose_tactical_scene(
-        self, game_key: str, viewer: Viewer, *, hint: str = "",
-    ) -> dict[str, Any]:
-        return await tactical_scene_proposal_service.propose_tactical_scene(
-            tactical_scene_proposal_service.TacticalSceneProposalDependencies(
-                get_instance=self.get_game_instance,
-                generate_text=self.generate_text,
+    async def propose_tactical_scene(self, game_key: str, viewer: Viewer, *, hint: str = "") -> dict[str, Any]:
+        service = tactical_scene_proposal_service
+        return await service.propose_tactical_scene(
+            service.TacticalSceneProposalDependencies(
+                get_instance=self.get_game_instance, generate_text=self.generate_text,
             ),
-            game_key,
-            viewer,
-            hint=hint,
+            game_key, viewer, hint=hint,
         )
 
     async def convert_map_background_to_tactical_scene(
