@@ -36,4 +36,5 @@ globs = [
     # content catalog runtime directly; other test_content_* files stay core.
     "test_content_contract_conformance.py",
     "test_content_kind_contracts.py",
+    "test_content_kind_contract_export.py",
 ]

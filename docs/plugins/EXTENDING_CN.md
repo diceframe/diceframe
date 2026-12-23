@@ -24,6 +24,8 @@ python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin 
 
 最后一条按安装时同一套规则解压并校验打好的包（大小、路径、顶层目录名与插件 ID 一致），报告的 `package` 字段给出 sha256、版本，以及包里有没有 LICENSE 和 README。加 `--extract-to 目录` 会在校验通过后把模组目录复制出来。
 
+10. 机器可读的**顶层形状**索引位于 `docs/rulesets/dnd2024/content_pack/schema/`（`index.json` 与 5 份 `<kind>.schema.json`），可用 `python scripts/content_contract.py describe-schema [kind]` 离线查看，改描述符后用 `describe-schema --write` 重新生成；`python scripts/content_contract.py conformance` 运行契约用例。它只约束顶层键、必填与枚举（`properties` 里的 `{}` 表示嵌套值不受该文件约束），不等同于完整记录校验——嵌套机制由运行时校验器与 conformance fixtures 判定；monster 与 npc_statblock 的 `base`/`overrides` 变体走单独的最小形状分支。当前 `supported` 仅 monster、npc_statblock、item、encounter_profile、event_table；`declared_only` 的 spell、class 等只是词表占位，尚未被引擎消费，与现有 lore-entry 路由是两套 authority。
+
 冒险仍使用 `content-pack` 分发，声明 `content_profile: "adventure-module"`、`content_delivery_mode: "catalog"` 和 `adventure_packages`。Catalog 模式拒绝 `entrypoint`，只登记供主动使用的数据，不启动程序或灌入所有游戏。缺省 delivery 字段的旧包保留既有行为；旧执行包仍按进程风险处理。深度验证器检查声明的冒险/目录与 runtime 要求，打包成功本身不代表游玩兼容。
 
 这条路径不需要修改 `PluginHost`。
