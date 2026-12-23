@@ -145,6 +145,12 @@ _NPC_VARIANT_KEYS = (
 )
 
 
+def is_variant_record(record: Any) -> bool:
+    """Monster/NPC records carrying ``base`` or ``overrides`` are catalog variants."""
+
+    return isinstance(record, dict) and ("base" in record or "overrides" in record)
+
+
 _ATTACK_KEYS = ("id", "name", "damage", "attack_bonus", "range")
 
 

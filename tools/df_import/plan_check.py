@@ -54,6 +54,7 @@ from tools.df_import.plan_schema import (
     _DECISION_KEYS,
     _OPEN_QUESTION_KEYS,
     _VERIFICATION_KEYS,
+    is_variant_record,
     issue,
     _obj,
     _list,
@@ -788,7 +789,7 @@ def _check_creature_record(
     if not isinstance(record, dict):
         issues.append(issue("plan_field_invalid", "blocker", path, "creature record must be an object"))
         return
-    variant = "base" in record or "overrides" in record
+    variant = is_variant_record(record)
     if variant:
         allowed = _MONSTER_VARIANT_KEYS if id_field == "profile_id" else _NPC_VARIANT_KEYS
     else:
@@ -919,65 +920,23 @@ def _check_variant_base(
     raw: Any, *, kind: str, owner_source: str, path: str,
     issues: list[dict[str, str]],
 ) -> None:
-    """Offline mirror of the content contract's variant ``base`` whitelist."""
+    """Validate a variant ``base`` ref through the content contract's own rules."""
 
-    from src.content_modules.refs import parse_content_ref
+    from src.rulesets.dnd2024.content.contracts import (
+        CatalogContractError,
+        validate_variant_base,
+    )
 
-    expected_kind = "monster" if kind == "monster" else "npc_statblock"
-    if isinstance(raw, str):
-        try:
-            ref = parse_content_ref(raw, default_source=owner_source or "module:unowned")
-        except ValueError as exc:
-            issues.append(issue(
-                "plan_field_invalid", "blocker", path,
-                f"base content ref is invalid: {exc}",
-                fix="use a bare kind:id ref or an explicit {source,kind,id} object",
-            ))
-            return
-        if ref.kind != expected_kind:
-            issues.append(issue(
-                "plan_field_invalid", "blocker", path,
-                f"base kind must match {expected_kind!r}", actual=ref.kind,
-            ))
-        return
-    if isinstance(raw, dict):
-        try:
-            ref = parse_content_ref(raw, default_source="")
-        except ValueError as exc:
-            issues.append(issue(
-                "plan_field_invalid", "blocker", path,
-                f"base content ref is invalid: {exc}",
-                fix="use {source, kind, id} with an explicit allowed source",
-            ))
-            return
-        if not ref.explicit:
-            issues.append(issue(
-                "plan_field_invalid", "blocker", path,
-                "base content ref has no source", actual=repr(raw),
-                fix="use an explicit {source, kind, id} object or a bare kind:id string",
-            ))
-            return
-        if ref.kind != expected_kind:
-            issues.append(issue(
-                "plan_field_invalid", "blocker", path,
-                f"base kind must match {expected_kind!r}", actual=ref.kind,
-            ))
-            return
-        core_allowed = kind == "monster" and ref.source == "core:srd"
-        own_allowed = bool(owner_source) and ref.source == owner_source
-        if not (core_allowed or own_allowed):
-            issues.append(issue(
-                "plan_field_invalid", "blocker", path,
-                f"base source is not allowed: {ref.source!r}",
-                expected=f"{owner_source or 'module:<plugin_id>'}" + (" | core:srd" if kind == "monster" else ""),
-                actual=ref.source,
-                fix="base may only reference this module source, or core:srd for monsters",
-            ))
-        return
-    issues.append(issue(
-        "plan_field_invalid", "blocker", path,
-        "base must be a content ref string or object", actual=type(raw).__name__,
-    ))
+    label = path[: -len(".base")] if path.endswith(".base") else path
+    try:
+        validate_variant_base(
+            raw, kind=kind, label=label, owner_source=owner_source,
+        )
+    except CatalogContractError as exc:
+        issues.append(issue(
+            "plan_field_invalid", "blocker", path, str(exc),
+            fix="use a bare kind:id ref, or an explicit {source, kind, id} with this module source (or core:srd for monsters)",
+        ))
 
 
 def _check_overrides_value(
@@ -1028,9 +987,9 @@ def _check_variant_graphs(
 ) -> None:
     """Resolve local variant bases offline: missing target, self, cycle, depth."""
 
-    for field, kind_name, id_field in (
+    for field, kind, id_field in (
         ("monsters", "monster", "profile_id"),
-        ("npcs", "npc_statblock", "statblock_id"),
+        ("npcs", "npc", "statblock_id"),
     ):
         records: dict[str, dict[str, Any]] = {}
         paths: dict[str, str] = {}
@@ -1043,33 +1002,35 @@ def _check_variant_graphs(
                 paths[record_id] = f"catalogs.{field}[{index}]"
 
         def local_base_id(record: dict[str, Any]) -> str | None:
-            base = record.get("base")
-            if isinstance(base, str):
-                prefix, _, base_id = base.partition(":")
-                return base_id if prefix == kind_name and base_id else None
-            if isinstance(base, dict):
-                from src.content_modules.refs import parse_content_ref
+            from src.rulesets.dnd2024.content.contracts import (
+                CatalogContractError,
+                validate_variant_base,
+            )
 
-                try:
-                    ref = parse_content_ref(base, default_source="")
-                except ValueError:
-                    return None
-                if ref.explicit and ref.kind == kind_name and ref.source == owner_source:
-                    return ref.id
+            try:
+                base = validate_variant_base(
+                    record.get("base"), kind=kind, label="", owner_source=owner_source,
+                )
+            except CatalogContractError:
+                return None
+            if isinstance(base, str):
+                return base.partition(":")[2] or None
+            if base.get("source") == owner_source:
+                return str(base.get("id") or "") or None
             return None
 
         def walk(
-            record_id: str, stack: tuple[str, ...], depth: int,
+            root_id: str, record_id: str, stack: tuple[str, ...], depth: int,
         ) -> None:
             record = records.get(record_id)
-            path = paths.get(record_id)
-            if record is None or path is None:
+            if record is None or record_id not in paths:
                 return
-            if not ("base" in record or "overrides" in record):
+            if not is_variant_record(record):
                 return
+            path = paths[record_id]
             if depth > 8:
                 issues.append(issue(
-                    "plan_field_invalid", "blocker", f"{path}.base",
+                    "plan_field_invalid", "blocker", f"{paths[root_id]}.base",
                     "variant chain exceeds depth 8", actual=record_id,
                     fix="flatten the variant chain (at most 8 nested variants)",
                 ))
@@ -1098,7 +1059,7 @@ def _check_variant_graphs(
                     fix="declare the base record in catalogs or fix base",
                 ))
                 return
-            walk(base_id, (*stack, record_id), depth + 1)
+            walk(root_id, base_id, (*stack, record_id), depth + 1)
 
         for record_id in records:
-            walk(record_id, (), 0)
+            walk(record_id, record_id, (), 0)

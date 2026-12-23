@@ -99,6 +99,25 @@ def test_plan_accepts_local_bare_base_variant() -> None:
     assert check_plan(plan) == []
 
 
+def test_plan_accepts_migrated_trait_rule_in_variant_overrides() -> None:
+    plan = featured_plan()
+    plan["catalogs"]["monsters"][2]["overrides"] = {
+        "traits": [{
+            "id": "pack_tactics",
+            "name": "Pack Tactics",
+            "text": "The scout has advantage when an ally is within 5 feet of the target.",
+        }],
+        "ability_rules": [{
+            "id": "pack_tactics",
+            "trait_id": "pack_tactics",
+            "trigger": "passive",
+            "when": {"roll": "attack", "requires": ["ally_within_5ft"]},
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }],
+    }
+    assert check_plan(plan) == []
+
+
 def _variant_chain_plan(length: int) -> dict:
     plan = sample_plan()
     plan["catalogs"]["monsters"] = [{
@@ -130,7 +149,8 @@ def test_plan_check_variant_graph_depth_boundary() -> None:
     assert check_plan(_variant_chain_plan(9)) == []
     issues = check_plan(_variant_chain_plan(10))
     assert "plan_field_invalid" in _codes(issues)
-    assert any("exceeds depth 8" in item["message"] for item in issues)
+    depth = [item for item in issues if "exceeds depth 8" in item["message"]]
+    assert [item["path"] for item in depth] == ["catalogs.monsters[10].base"]
 
 
 def test_plan_check_variant_graph_rejects_missing_self_and_cycle() -> None:

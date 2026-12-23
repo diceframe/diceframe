@@ -177,7 +177,7 @@
 | `attacks` | 是 | 1..20 条攻击 |
 | `description` | 否 | 字符串；能用 `ability_rules` 表达的特性按 `references/monster-abilities.md` 声明，表达不了的特殊能力写这里并登记 degradation |
 | `creature_type` | 否 | 必须是规范类型词：`aberration` `beast` `celestial` `construct` `dragon` `elemental` `fey` `fiend` `giant` `humanoid` `monstrosity` `ooze` `plant` `undead` |
-| `ability_rules` | 否 | 声明式怪物能力规则数组（0..20 行），行字段、启用触发器/效果矩阵与示例见 `references/monster-abilities.md`；`plan-check` 用引擎同一校验器校验，未启用 trigger/effect/字段一律 blocker。Plan 不写 `traits[]`，因此不要写带 `trait_id` 的行 |
+| `ability_rules` | 否 | 声明式怪物能力规则数组（0..20 行），行字段、启用触发器/效果矩阵与示例见 `references/monster-abilities.md`；`plan-check` 用引擎同一校验器校验，未启用 trigger/effect/字段一律 blocker。完整记录不写 `traits[]`，因此完整记录不要写带 `trait_id` 的行（变体/遭遇 `overrides` 可经 `traits` 整体替换，见 6.1.1） |
 | `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录，用于溯源 warning） |
 
 **攻击** `attacks[]`：`{id, name, damage, attack_bonus, range}`，均必填。`damage` 匹配 `^\d+d\d+(?:[+-]\d+)?$`（如 `1d6+3`、`2d8`）；`attack_bonus` 整数 -20..30；`range` 整数 5..600（近战 5/10，远程按尺）。多段攻击拆成多条；豁免类效果不写成攻击且能用 `ability_rules` 表达的必须声明，其余降级进 `description`。
@@ -190,7 +190,7 @@
 |---|---|---|
 | `profile_id` | 是 | 变体自己的目录 id（NPC 用 `statblock_id`），不继承 base 的 id |
 | `base` | 是 | ContentRef：裸字符串 `monster:<id>`（只归本模块来源，不回溯 core），或显式对象 `{"source": "module:<plugin_id>", "kind": "monster", "id": "<id>"}` / `{"source": "core:srd", "kind": "monster", "id": "<id>"}`（`source_kind`/`source_id` 拼法等价）。kind 必须与记录同型；禁止跨模组、跨 kind、缺 source、自引用、环、链深 >8；NPC 的 base 只能是本模块 `npc_statblock`（`core:srd` 仅 monster） |
-| `overrides` | 否 | 平铺覆写对象；键集合只能是 canonical stat block 机制键（含 `hp`、`armor_class`、`attacks`、`ability_rules`、`immune_damage_types`、`condition_immunities` 等，由引擎 `STATBLOCK_OVERRIDE_KEYS` 派生）；禁止未知键、`null`、`name`/`description`/`source_ref`/id、运行时字段、嵌套 `base`/`overrides`；每个键整值替换（数组/对象整块替换，不做深合并；清空写 `[]` / `{}`） |
+| `overrides` | 否 | 平铺覆写对象；键集合只能是 canonical stat block 机制键（由引擎 `STATBLOCK_OVERRIDE_KEYS` 派生：含 `hp`、`armor_class`、`attacks`、`ability_rules`、`immune_damage_types`、`condition_immunities`，也含 `traits`、`actions`、`reactions`、`senses`、`saving_throws`、`skills`、`cr`、`xp` 等）；禁止未知键、`null`、`name`/`description`/`source_ref`/id、运行时字段、嵌套 `base`/`overrides`；每个键整值替换（数组/对象整块替换，不做深合并；清空写 `[]` / `{}`）；除顶层键/`null`/`ability_rules` 外的嵌套形状由 `doctor` 整卡校验 |
 | `name` / `description` | 否 | 变体顶层可写：缺省继承已解析 base 的对应字段，提供则整值替换；**不允许放进 `overrides`** |
 | `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录） |
 

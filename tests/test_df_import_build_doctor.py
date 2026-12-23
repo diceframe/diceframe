@@ -234,6 +234,29 @@ def test_doctor_passes_with_featured_plan_without_smoke(tmp_path) -> None:
     assert report["checks"]["catalog_contract"] is True
 
 
+def test_doctor_accepts_migrated_trait_rule_through_variant_overrides(tmp_path) -> None:
+    plan = featured_plan()
+    plan["catalogs"]["monsters"][2]["overrides"] = {
+        "hp": 9,
+        "traits": [{
+            "id": "pack_tactics",
+            "name": "Pack Tactics",
+            "text": "The scout has advantage when an ally is within 5 feet of the target.",
+        }],
+        "ability_rules": [{
+            "id": "pack_tactics",
+            "trait_id": "pack_tactics",
+            "trigger": "passive",
+            "when": {"roll": "attack", "requires": ["ally_within_5ft"]},
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }],
+    }
+    build_dir = build_sample(tmp_path, plan)
+    report = _without_smoke(plan, build_dir)
+    assert report["ok"] is True, report["issues"]
+    assert report["issues"] == []
+
+
 @pytest.mark.parametrize(
     "tamper",
     [

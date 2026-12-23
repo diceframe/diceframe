@@ -26,6 +26,7 @@ from tools.df_import.plan import (
     plan_digest,
     require_valid_plan,
 )
+from tools.df_import.plan_schema import is_variant_record
 
 ADVENTURE_FORMAT_V2 = "diceframe:adventure-graph-v2"
 REQUIRED_RUNTIME = {"id": "core:dnd2024", "minimum_version": 1}
@@ -299,6 +300,8 @@ def _variant_catalog_record(
 
     if not record.get(id_field):
         raise PlanError(f"{kind} variant record requires {id_field}")
+    if "base" not in record:
+        raise PlanError(f"{kind} variant record requires base")
     payload: dict[str, Any] = {
         "kind": kind,
         id_field: str(record[id_field]),
@@ -322,7 +325,7 @@ def _variant_catalog_record(
 
 
 def _catalog_record(kind: str, record: dict[str, Any], plugin_id: str, id_field: str) -> dict[str, Any]:
-    if kind in ("monster", "npc_statblock") and ("base" in record or "overrides" in record):
+    if kind in ("monster", "npc_statblock") and is_variant_record(record):
         return _variant_catalog_record(kind, record, plugin_id, id_field)
     allowed = {
         "monster": (

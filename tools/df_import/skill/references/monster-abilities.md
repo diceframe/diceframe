@@ -12,7 +12,7 @@
 |---|---|
 | `id` | 必填，snake_case（`^[a-z][a-z0-9_]{0,63}$`），同一 statblock 内唯一；事件来源码为 `trait:<id>` |
 | `name` / `text` | 自定义特性（无 `trait_id`）必填，`text` 非空且 ≤2000 字符；带 `trait_id` 时禁止写 `name`/`text`（展示走 `traits[]`） |
-| `trait_id` | 只能写迁移闭集 `pack_tactics` / `magic_resistance` / `flyby`，且该 statblock 的 `traits[]` 必须列出该 id；**Plan 不开放 `traits[]`，因此 Plan 中不要写 `trait_id`**，用无 `trait_id` 的自定义规则表达同等行为 |
+| `trait_id` | 只能写迁移闭集 `pack_tactics` / `magic_resistance` / `flyby`，且合并后 statblock 的 `traits[]` 必须列出该 id；完整记录不开放 `traits[]`（写了按 `plan_unknown_field` 拒绝），所以 `trait_id` 行只能出现在变体/遭遇 `overrides` 内：离线只校验属于迁移闭集，由 `doctor` 按合并后的 `traits[]` 闭合（见 §4）。能用无 `trait_id` 的自定义规则表达时优先自定义规则 |
 | `trigger` | 必填，只能取本页启用触发器 |
 | `when` | 可选，按 trigger 的闭合对象；未知键或非法值加载期拒绝 |
 | `targets` | 可选，按 trigger 允许值；缺省取 trigger 默认目标（`passive` 禁止写 `targets`） |
@@ -99,7 +99,7 @@
 
 `pack_tactics`、`magic_resistance`、`flyby` 是 SRD 32 条怪物用到的闭集 trait，由引擎 `abilities/defaults.py` 内置声明承接：statblock 的 `traits[]` 列出该 id 且没有显式 `trait_id` 规则行时，解析期追加默认声明（不写入数据、不占 20 行上限）。显式 `trait_id` 行存在则替代默认声明。修改默认声明等同于修改 SRD 行为。
 
-Plan 导入器不写 `traits[]`；要在 Plan 中表达同等行为，请用无 `trait_id` 的自定义规则：
+Plan 的完整怪物/NPC 记录不开放 `traits[]`（写了会被 `plan_unknown_field` 拒绝）；只有目录变体/遭遇的 `overrides` 可以整块替换 `traits`（canonical 机制键之一，见 5.4），其中列出的 trait id 必须是引擎闭集。要在 Plan 中表达同等行为，优先用无 `trait_id` 的自定义规则：
 
 - 集群战术：`trigger: "passive"`、`when: {"roll": "attack", "requires": ["ally_within_5ft"]}`、`effects: [{"modifier": {"roll": {"mode": "advantage"}}}]`。
 
@@ -167,7 +167,7 @@ Plan 导入器不写 `traits[]`；要在 Plan 中表达同等行为，请用无 
 }
 ```
 
-`base` 只能是本模块来源（裸 `monster:<id>` 或显式本模块 ref），或 monster 的显式 `{"source": "core:srd", "kind": "monster", "id": "..."}`；`overrides` 只接受 canonical stat block 机制键（身份/名称/描述/来源/运行时字段不可覆写），整值替换、不做深合并、禁止 `null`。`overrides` 的 `ability_rules` 也是整块替换（不会与 base 的规则数组合并）。
+`base` 只能是本模块来源（裸 `monster:<id>` 或显式本模块 ref），或 monster 的显式 `{"source": "core:srd", "kind": "monster", "id": "..."}`；`overrides` 只接受 canonical stat block 机制键（身份/名称/描述/来源/运行时字段不可覆写），整值替换、不做深合并、禁止 `null`。键集合由引擎 `STATBLOCK_OVERRIDE_KEYS` 派生：除 `hp`、`armor_class`、`attacks`、`ability_rules`、`immune_damage_types`、`condition_immunities` 外，也接受 `traits`、`actions`、`reactions`、`senses`、`saving_throws`、`skills`、`cr`、`xp`、`size`、`hit_dice`、`speeds` 等 canonical 字段；除顶层键/`null` 与 `ability_rules` 外，这些键的嵌套形状不在 `plan-check` 校验，由 `doctor` 整卡校验（失败报 `catalog_contract_invalid`）。`overrides` 的 `ability_rules` 也是整块替换（不会与 base 的规则数组合并）；`overrides.traits` 整体替换 base 的 `traits[]`。
 
 ### 5.5 遭遇条目覆写
 
