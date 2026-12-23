@@ -414,6 +414,8 @@ INTENT_TYPES = frozenset({
     # 效应不在施加范围内，但 GM 可以移除它们（清理动作）。
     "gm_condition",
     "attack", "cast_spell", "activate_item", "move", "dash", "dodge", "disengage", "hide", "end_turn",
+    # S0-F35c: the owner forgoes one attack so their chained familiar attacks with its Reaction.
+    "familiar_attack",
     "death_save", "stabilize", "decision.resolve",
     # 一次裸属性检定。成本由调用方声明（可能是动作、附赠动作或免费）：
     # 规则里它既可能是"花动作开锁"，也可能是对抗/失败窗口的一部分。

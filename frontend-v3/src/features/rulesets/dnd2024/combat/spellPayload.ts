@@ -25,9 +25,11 @@ export interface CastPayloadSpell {
   teleport_companions?: string[]
   range?: number
   range_base?: number
-  /** Summon declarations: selectable template forms when the template declares any. */
+  /** Summon declarations: selectable forms when the spell projects any. */
   summon_kind?: string
-  summon_forms?: Array<{ id: string; name: string }>
+  summon_forms?: Array<{ id: string; name: string; creature_type?: string }>
+  /** Statblock summons: creature types the ordinary form pool is chosen from. */
+  summon_creature_types?: string[]
 }
 
 export interface CastPayloadInput {
@@ -45,6 +47,8 @@ export interface CastPayloadInput {
   teleportPassengers?: TeleportPassengerInput[]
   /** Summon form id (required when the spell projects selectable forms). */
   summonForm?: string
+  /** Statblock summon creature type (required when the pool declares several). */
+  summonCreatureType?: string
   /** Theater summon destination distance from the caster. */
   summonDistance?: number | string
   /** Grid summon destination cell. */
@@ -130,10 +134,28 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
   if (spell.mode === 'teleport' && !addTeleportFields(payload, input)) return null
   if (spell.mode === 'summon') {
     const forms = Array.isArray(spell.summon_forms) ? spell.summon_forms : []
+    let formType = ''
     if (forms.length) {
       const form = String(input.summonForm || '').trim()
-      if (!forms.some(item => item.id === form)) return null
-      payload.summon_form = form
+      const chosen = forms.find(item => item.id === form)
+      if (!chosen) return null
+      // Statblock summons name a catalogue form with `form_ref`; templates keep `summon_form`.
+      if (spell.summon_kind === 'statblock') payload.form_ref = chosen.id
+      else payload.summon_form = chosen.id
+      formType = String(chosen.creature_type || '')
+    }
+    const types = Array.isArray(spell.summon_creature_types) ? spell.summon_creature_types : []
+    if (formType) {
+      // A form that carries its own creature type (Pact of the Chain forms) needs no choice.
+      payload.summon_creature_type = formType
+    } else if (types.length > 1) {
+      const chosenType = String(input.summonCreatureType || '').trim()
+      if (!types.includes(chosenType)) return null
+      payload.summon_creature_type = chosenType
+    } else if (types.length === 1) {
+      const chosenType = String(input.summonCreatureType || '').trim()
+      if (chosenType && chosenType !== types[0]) return null
+      if (chosenType) payload.summon_creature_type = chosenType
     }
     if (input.grid) {
       if (!input.summonCell) return null

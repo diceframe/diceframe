@@ -120,7 +120,7 @@ def _check_display_fields_no_cross_language_leak() -> None:
 
     en_summaries = feature_summaries(en)
     zh_summaries = feature_summaries(zh)
-    assert len(en_summaries) == len(zh_summaries) == 237
+    assert len(en_summaries) == len(zh_summaries) == 238
     assert all(not _has_cjk(text) for text in en_summaries.values())
     assert all(_has_cjk(text) for text in zh_summaries.values())
 
@@ -207,7 +207,7 @@ def test_chinese_and_english_overlays_share_key_sets() -> None:
     zh_feature = feature_fields["zh-CN"]
     en_feature = feature_fields["en"]
     assert set(zh_feature["summaries"]) == set(en_feature["summaries"])
-    assert len(zh_feature["summaries"]) == 237
+    assert len(zh_feature["summaries"]) == 238
     assert all(_has_cjk(text) for text in zh_feature["summaries"].values())
     assert all(not _has_cjk(text) for text in en_feature["summaries"].values())
     assert set(zh_feature["labels"]) == set(en_feature["labels"])
@@ -291,7 +291,7 @@ def test_content_coverage_counts() -> None:
     loader = RulesetBundleLoader(RULESETS_DIR)
     bundle = loader.load("dnd2024_srd", "zh-CN")
     assert len(spell_descriptions(bundle)) == 339
-    assert len(feature_summaries(bundle)) == 237
+    assert len(feature_summaries(bundle)) == 238
 
     labels = bundle.get("class_feature_catalog", "srd_class_features")["labels"]
     assert all(labels.get(feature_id, "").strip() for feature_id in MISSING_FEATURE_LABEL_IDS)
