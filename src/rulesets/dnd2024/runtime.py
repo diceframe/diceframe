@@ -202,7 +202,8 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     # 每次长休必须记录的选择；prepared_spells 是一次准备替换（长休按职业策略、
     # 短休按特性预算如 Memorize Spell）；free_cast 是 Spell Mastery 在长休研究
     # 法术书时换掉的那一项；recovery 是短休的恢复预算；book_of_shadows 是
-    # Pact of the Tome 在短休或长休结束时重唤影之书的选择。
+    # Pact of the Tome 在短休或长休结束时重唤影之书的选择；
+    # species_cantrips 是 High Elf 长休时换一个物种戏法（S4）。
     rest_option_names = frozenset(
         {"attunement", "prepared_spells", "land_terrain", "free_cast", "recovery",
          "hunter_options", "wild_shape_forms", "book_of_shadows", "species_cantrips"}
