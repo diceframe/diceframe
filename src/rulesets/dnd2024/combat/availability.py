@@ -66,6 +66,10 @@ from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
+from .spell_healing import (
+    POWER_WORD_HEAL_DECISION,
+    automatic_power_word_heal_intent,
+)
 from .visibility import public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -388,6 +392,7 @@ class CombatAvailabilityMixin:
             item for item in combat.get("pending_decisions", [])
             if item.get("kind") in {
                 HIT_REACTION_DECISION, CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION,
+                POWER_WORD_HEAL_DECISION,
             } and item.get("assigned_to") == actor_id
         ]
         if reactions:
@@ -1178,6 +1183,10 @@ class CombatAvailabilityMixin:
                     "decision_id": str(decision.get("decision_id") or ""),
                     "option": "counter",
                 }
+            if decision.get("kind") == POWER_WORD_HEAL_DECISION:
+                return automatic_power_word_heal_intent(
+                    self, instance, combat, decision, version,
+                )
             threats = [str(item) for item in decision.get("threat_actor_ids") or []]
             option = (
                 "resolve"

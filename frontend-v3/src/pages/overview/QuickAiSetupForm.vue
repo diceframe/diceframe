@@ -30,7 +30,7 @@ const name = ref('DeepSeek')
 const baseUrl = ref('https://api.deepseek.com/v1')
 const format = ref<'openai' | 'anthropic'>('openai')
 const apiKey = ref('')
-const model = ref('deepseek-chat')
+const model = ref('')
 const modelFilter = ref('')
 const fetchedModels = ref<string[]>([])
 const fetching = ref(false)
@@ -65,7 +65,7 @@ function pickPreset(p: Preset) {
   format.value = p.format
   fetchedModels.value = []
   modelFilter.value = ''
-  model.value = p.defaultModel || ''
+  model.value = ''
   testResult.value = null
   savedReady.value = false
 }

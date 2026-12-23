@@ -37,6 +37,15 @@ export function filterModelsByCapability(
   return models.filter(m => modelCapability(m, provider?.model_capabilities?.[m]) === capability)
 }
 
+export function providerTestTarget(
+  provider: Pick<AiProvider, 'models' | 'model_capabilities'> | undefined | null,
+  preferred: string,
+): { model: string; imageOnly: boolean } {
+  const chat = filterModelsByCapability(provider, 'chat')
+  const model = chat.includes(preferred) ? preferred : chat[0] || ''
+  return { model, imageOnly: !model && filterModelsByCapability(provider, 'image').length > 0 }
+}
+
 export interface ProviderDependencyRef {
   configKey: keyof AppConfig
   roleLabelKey: string

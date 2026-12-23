@@ -14,13 +14,14 @@ attack lines to the structured form the combat contract already accepts.
 What it maps, and what it deliberately leaves out:
 
 * attacks: one or two damage instances plus the four rider kinds (S0-MM3a);
-* actions: Multiattack (``repeat`` / ``combo``) and save-based actions with
-  their ``recharge`` / ``per_day`` limits (S0-MM3b/c);
-* traits: nine closed ids (S0-MM3d, S0-MM10C);
-* not mapped: replacement attacks, "any combination", spellcasting actions,
-  movement-precondition riders, tiered failures, attach/swallow — each needs a
-  primitive the engine does not have yet, and each is registered as a gap
-  instead of being approximated;
+* actions: Multiattack (``repeat`` / ``combo`` / ``pool`` / ``choice``),
+  save-based actions with their ``recharge`` / ``per_day`` limits, and the
+  primary ``Spellcasting`` action (MC-S0);
+* traits: closed ids (S0-MM3d, S0-MM10C);
+* not mapped: replacement attacks, "any combination", named bonus-action
+  spellcasting, movement-precondition riders, tiered failures, attach/swallow —
+  each needs a primitive the engine does not have yet, and each is registered as
+  a gap instead of being approximated;
 * page numbers — the feed carries no page index, so ``source_ref`` names the
   creature key instead of a page.  Recorded as a deviation in the report.
 
@@ -39,14 +40,19 @@ import urllib.request
 from pathlib import Path
 
 BASE = "https://api.open5e.com/v2/creatures/"
-#: 收进来的最高 CR。默认是当前交付档位（S0-MM4）。
-CR_MAX = 4.0
+#: 收进来的最高 CR（S0-MM4；MC-S0 提到 5，覆盖已入库的 CR 5 条目）。
+DEFAULT_CR_MAX = 5.0
+CR_MAX = DEFAULT_CR_MAX
 #: 已经交付过的那一档：这一档的条目即使有缺口也留在 ``entries`` 里
 #: （删既有内容是独立决定），缺口记进 ``incomplete``。
 DELIVERED_CR = 1.0
 QUERY = "?document__key=srd-2024&limit=100"
 OUTPUT = Path(
     "templates/rulesets/dnd2024_srd/content/monster_catalogs/srd_monsters.json"
+)
+SPELLS_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "templates/rulesets/dnd2024_srd/content/spell_catalogs/srd_spells.json"
 )
 
 ABILITIES = {
@@ -1072,6 +1078,120 @@ def parse_save_action(action: dict) -> dict | None:
     return action_row
 
 
+_SPELLCASTING_ABILITY_RE = re.compile(
+    r"using (?P<ability>[A-Za-z]+) as (?:the )?spellcasting ability",
+)
+_SPELLCASTING_DC_RE = re.compile(r"spell save DC (?P<dc>\d+)")
+_SPELLCASTING_ATTACK_RE = re.compile(r"\+(?P<bonus>\d+) to hit with spell attacks")
+_SPELLCASTING_BUCKET_RE = re.compile(r"^-\s*\*\*(?P<label>[^*]+):\*\*\s*(?P<names>.*)$")
+_SPELLCASTING_PER_DAY_RE = re.compile(r"^(?P<count>\d+)/Day(?P<each> Each)?$")
+_SPELLCASTING_NO_COMPONENTS_RE = re.compile(r"requiring no spell components", re.IGNORECASE)
+
+_SPELL_IDS: set[str] | None = None
+
+
+def _spell_ids() -> set[str]:
+    """Spell ids from the committed catalog (lazy: unit tests may not run main)."""
+
+    global _SPELL_IDS
+    if _SPELL_IDS is None:
+        payload = json.loads(SPELLS_PATH.read_text(encoding="utf-8"))
+        _SPELL_IDS = {
+            str(row.get("id") or "") for row in payload.get("spells") or []
+            if isinstance(row, dict)
+        }
+    return _SPELL_IDS
+
+
+def _spell_id_from_name(name: str) -> str:
+    text = name.strip().lower().replace("’", "'").replace("'", "")
+    return re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+
+
+def parse_spellcasting_action(action: dict) -> dict | None:
+    """The primary ``Spellcasting`` action (MC-S0), or ``None`` if unreadable.
+
+    The 2024 template is one header line (ability, optional save DC / attack
+    bonus, component phrase) plus ``- **<bucket>:** a, b, c`` lines.  Every
+    step fails closed: an unknown bucket, an unknown spell id, or a non-empty
+    line that is not a bucket makes the whole action a gap rather than a
+    partial list.
+    """
+
+    if str(action.get("action_type") or "ACTION") != "ACTION":
+        return None
+    if str(action.get("name") or "").strip().lower() != "spellcasting":
+        return None
+    lines = [line.strip() for line in str(action.get("desc") or "").splitlines()]
+    lines = [line for line in lines if line]
+    if len(lines) < 2:
+        return None
+    header = lines[0]
+    if "casts one of the following spells," not in header:
+        return None
+    ability_match = _SPELLCASTING_ABILITY_RE.search(header)
+    if ability_match is None:
+        return None
+    ability = _ABILITIES.get(ability_match.group("ability").lower())
+    if ability is None:
+        return None
+    row: dict = {
+        "id": "spellcasting", "kind": "spellcasting", "cost": "action",
+        "ability": ability,
+        "requires_components": not _SPELLCASTING_NO_COMPONENTS_RE.search(header),
+    }
+    dc = _SPELLCASTING_DC_RE.search(header)
+    if dc is not None:
+        row["save_dc"] = int(dc.group("dc"))
+    attack = _SPELLCASTING_ATTACK_RE.search(header)
+    if attack is not None:
+        row["attack_bonus"] = int(attack.group("bonus"))
+    known = _spell_ids()
+    spells: list[dict] = []
+    seen: set[str] = set()
+    for line in lines[1:]:
+        bucket = _SPELLCASTING_BUCKET_RE.match(line)
+        if bucket is None:
+            return None
+        label = bucket.group("label").strip()
+        per_day: int | None
+        each = False
+        if label == "At Will":
+            per_day = None
+        else:
+            count = _SPELLCASTING_PER_DAY_RE.match(label)
+            if count is None:
+                return None
+            per_day = int(count.group("count"))
+            each = bool(count.group("each"))
+        raw_names = bucket.group("names").strip()
+        # An empty bucket is legal (oni prints "**At Will:**" with no spells).
+        names = (
+            [name.strip().strip(" .;") for name in raw_names.split(",")]
+            if raw_names else []
+        )
+        if any(not name for name in names):
+            return None
+        if per_day is not None and not each and len(names) > 1:
+            # "1/Day: Command, Bless" is one shared daily pool, not one use
+            # each.  The per-spell usage ledger would grant N uses instead of
+            # one pool, so an un-"Each" multi-spell bucket is a gap, not data.
+            return None
+        for name in names:
+            spell_id = _spell_id_from_name(name)
+            if not spell_id or spell_id not in known or spell_id in seen:
+                return None
+            seen.add(spell_id)
+            entry: dict = {"spell": spell_id}
+            if per_day is not None:
+                entry["usage_limits"] = {"per_day": per_day}
+            spells.append(entry)
+    if not spells:
+        return None
+    row["spells"] = spells
+    return row
+
+
 def map_actions(
     actions: list[dict], attacks: list[dict], record_size: str = "",
 ) -> list[dict]:
@@ -1093,6 +1213,11 @@ def map_actions(
         if action_type not in {"ACTION", "BONUS_ACTION"}:
             continue
         if str(action.get("name") or "").strip().lower() == "multiattack":
+            continue
+        if str(action.get("name") or "").strip().lower() == "spellcasting":
+            parsed_spellcasting = parse_spellcasting_action(action)
+            if parsed_spellcasting is not None:
+                by_index[index] = parsed_spellcasting
             continue
         if action_type == "BONUS_ACTION":
             # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
@@ -1869,6 +1994,9 @@ def unmapped(record: dict) -> list[str]:
                 reason = multiattack_gap(action, mapped_actions)
                 dropped.append(f"{name} ({reason})" if reason else name)
             continue
+        if name.strip().lower() == "spellcasting":
+            if parse_spellcasting_action(action) is not None:
+                continue
         if kind == "ACTION" and name in mapped:
             limits = action.get("usage_limits") or {}
             if str(limits.get("type") or "").upper() == "RECHARGE_ON_ROLL":
@@ -1919,7 +2047,7 @@ def main() -> int:
     global CR_MAX
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-cr", type=float, default=CR_MAX,
-                        help="highest challenge rating to import (default 4)")
+                        help="highest challenge rating to import (default 5)")
     CR_MAX = parser.parse_args().max_cr
     records = fetch_all(opener)
     monsters: list[dict] = []

@@ -289,6 +289,11 @@ class FeatureCapability:
     # 必须在某个区域里才成立（Nature's Sanctuary 的"移动"要求那块 Cube 还在）。
     # 区域是战场图上的运行时事实，同样不是角色身上的 condition。
     requires_zone_kind: str = ""
+    # Where the effect payload lives: class/feat feature parameters read by
+    # ``Dnd2024ClassFeatureResolver`` (default) or an active species rule's
+    # ``effects`` entry resolved through ``SpeciesTraitResolver``.  Declared by
+    # the capability producer so dispatch never parses ids.
+    effect_source: str = "feature"
 
 
 @dataclass(frozen=True, slots=True)

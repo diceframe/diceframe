@@ -77,6 +77,7 @@ from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_repeat import CombatSpellRepeatMixin
+from .species_effects import CombatSpeciesEffectsMixin
 from .turn_start import CombatTurnStartMixin
 from .hit_resolution import CombatHitResolutionMixin
 from .validation import CombatValidationMixin
@@ -139,7 +140,7 @@ class Dnd2024CombatEngine(
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
-    CombatDefensiveTacticsMixin,
+    CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin,
 ):
     bundle: LoadedRulesetBundle
     encounter_access: EncounterAccess = field(default_factory=EncounterAccess.blocked)
@@ -208,7 +209,7 @@ class Dnd2024CombatEngine(
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
-        return self._normalize_combat_state(state)
+        return self._normalize_projected_state(instance, state)
 
     def read_state(self, instance: Any) -> dict[str, Any]:
         """Pure read-only state projection: never mutates live authoritative state.
@@ -225,7 +226,7 @@ class Dnd2024CombatEngine(
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
-        return self._normalize_combat_state(raw_state)
+        return self._normalize_projected_state(instance, raw_state)
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -448,6 +449,8 @@ class Dnd2024CombatEngine(
                 events.append({"type": "dnd2024.decision.pending", **window})
             else:
                 events.extend(self._spell_events(instance, combat, intent, rng))
+        elif intent_type == "spellcasting":
+            events.extend(self._enemy_spellcasting_events(instance, combat, intent, rng))
         elif intent_type == "activate_item":
             events.extend(self._activate_item_events(instance, combat, intent, rng))
         elif intent_type == "move":
@@ -731,6 +734,8 @@ class Dnd2024CombatEngine(
             derived, dead_uids = _death_attunement_events(
                 before_characters, updated["characters"],
             )
+            emitted = updated.pop("emitted_events", None)
+            derived = [*(emitted if isinstance(emitted, list) else ()), *derived]
             if derived:
                 result_batch["events"] = [*result_batch["events"], *derived]
                 for entry in reversed(ledger):

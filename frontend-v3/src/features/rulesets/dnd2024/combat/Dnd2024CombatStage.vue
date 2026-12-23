@@ -11,13 +11,11 @@ import CombatTargetContextCard from './CombatTargetContextCard.vue'
 import CombatTheaterArena from './CombatTheaterArena.vue'
 import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
-import {
-  battleDistance,
-  UNTURNED_AREA_SHAPES,
-} from './battleView'
+import { battleDistance } from './battleView'
 import { formatCombatEventSummary } from './combatSupport'
-import { castRangeScope } from './spellPayload'
+import { castPlaceableArea } from './spellPayload'
 import { useCombatHud } from './useCombatHud'
+import { useCombatDockSafeArea } from './useCombatDockSafeArea'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
 import { useTeleportCast } from './useTeleportCast'
 import type {
@@ -65,6 +63,11 @@ const previewAffected = ref<string[]>([])
 const treasureTableRef = ref('')
 const treasureResult = ref('')
 const eventsExpanded = ref(false)
+const stageRoot = ref<HTMLElement | null>(null)
+const dockWrap = ref<HTMLElement | null>(null)
+// `--combat-dock-safe-bottom` is the occupied bottom strip (dock height + 12px
+// gap); the theater roster padding and fullscreen grid viewport both read it.
+useCombatDockSafeArea({ active: () => props.fullscreen, dock: dockWrap, target: stageRoot })
 
 const gameplay = computed<JsonRecord>(() => {
   const res = props.gameplayRes
@@ -131,23 +134,9 @@ const teleport = useTeleportCast({
   rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)),
 })
 
-const placeableArea = computed<PlaceableArea | null>(() => {
-  const spell = selectedSpell.value
-  if (dockTab.value !== 'spell' || !spell || spell.mode !== 'area') return null
-  const aim = spell.area_aim ?? 'point'
-  const shape = String(spell.shape || '')
-  if (aim !== 'angle' && (spell.origin_mode ?? 'center') !== 'center') return null
-  if (aim !== 'angle' && !UNTURNED_AREA_SHAPES.has(shape)) return null
-  return {
-    shape,
-    size_ft: Number(spell.size_ft || 0),
-    length_ft: Number(spell.length_ft || 0),
-    width_ft: Number(spell.width_ft || 0),
-    origin_mode: spell.origin_mode,
-    area_aim: aim,
-    range_scope: castRangeScope(spell, castOriginId.value),
-  }
-})
+const placeableArea = computed<PlaceableArea | null>(() => (
+  dockTab.value === 'spell' ? castPlaceableArea(selectedSpell.value, castOriginId.value) : null
+))
 
 const grid = useGridCombat({
   combat,
@@ -234,6 +223,7 @@ function rollTreasure(): void {
   <!-- EDGE-TO-EDGE FULLSCREEN IMMERSIVE GAME HUD -->
   <div
     v-if="fullscreen"
+    ref="stageRoot"
     class="fixed inset-0 z-40 bg-[#070b13] overflow-hidden select-none"
     data-testid="dnd2024-combat-stage"
     data-fullscreen="true"
@@ -354,7 +344,7 @@ function rollTreasure(): void {
     </div>
 
     <!-- Bottom Centered Floating Game Action Dock -->
-    <div class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
+    <div ref="dockWrap" class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-4xl">
         <CombatActionDock
           v-model:tab="dockTab"

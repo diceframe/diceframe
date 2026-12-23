@@ -182,6 +182,19 @@ class CombatConditionsMixin:
                     "type": "condition.removed", "target_id": actor_id,
                     "condition": condition_id, "reason": "incapacitated",
                 })
+            # 长时效果也可以声明“失能即结束”（龙族飞翼）：与条件同一条
+            # 获得失能的清理路径，不按来源分支。companion 没有 long_effects
+            # reducer（只允许 player 持有），故只对 player 发移除。
+            if view.get("kind") == "player":
+                for effect_id, effect in (view.get("long_effects") or {}).items():
+                    detail = effect.get("detail") if isinstance(effect, dict) else None
+                    ends_on = detail.get("ends_on") if isinstance(detail, dict) else None
+                    if not isinstance(ends_on, list) or "incapacitated" not in ends_on:
+                        continue
+                    cleanup.append({
+                        "type": "dnd2024.long_effect.ended", "actor_id": actor_id,
+                        "effect_id": str(effect_id), "reason": "incapacitated",
+                    })
         return cleanup
 
     def _source_incapacitation_events(
@@ -515,23 +528,9 @@ class CombatConditionsMixin:
     def _remove_concentration_conditions(
         self, snapshot: dict[str, Any], combat: dict[str, Any], owner: str,
     ) -> None:
-        actor_ids = [
-            *(_player_actor(uid) for uid in snapshot["characters"]),
-            *(
-                _companion_actor(companion_id)
-                for companion_id in (snapshot["ruleset_state"].get("party", {}) or {}).get(
-                    "companions", {},
-                )
-            ),
-            *(_enemy_actor(enemy_id) for enemy_id in combat.get("enemies", {})),
-        ]
-        for actor_id in actor_ids:
-            conditions = self._conditions(snapshot, combat, actor_id)
-            for condition_id in [
-                key for key, value in conditions.items()
-                if isinstance(value, dict) and value.get("concentration_owner") == owner
-            ]:
-                conditions.pop(condition_id, None)
+        from .reducer_common import remove_concentration_conditions
+
+        remove_concentration_conditions(snapshot, combat, owner)
 
     def _expire_attack_marks(
         self, combat: dict[str, Any], actor_id: str,

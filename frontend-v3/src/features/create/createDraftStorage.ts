@@ -4,6 +4,7 @@ import type { LorebookPolicy } from '@/pages/create/CreateCatalogPickers.vue'
 import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
 import type { GeneratedWorldPreview } from '@/pages/create/CreateStep1World.vue'
 import { characterBackstoryOf, withRulesetBackstory } from '@/features/rulesets/builderHelper'
+import { attachAiSeatSettings } from '@/features/create/createAiSeat'
 
 export const CREATE_DRAFT_KEY = 'df_v3_create_wizard_draft_v2'
 
@@ -211,7 +212,7 @@ export function buildSeatPlayerPayload(
   const hasAttrs = seat.attributes && Object.keys(seat.attributes).length > 0
   const hpNum = seat.hp !== undefined && seat.hp !== '' ? Number(seat.hp) : NaN
   const maxHpNum = seat.max_hp !== undefined && seat.max_hp !== '' ? Number(seat.max_hp) : NaN
-  return {
+  return attachAiSeatSettings({
     character_name: charName,
     race: seat.race.trim() || undefined,
     class: seat.class.trim() || undefined,
@@ -225,7 +226,7 @@ export function buildSeatPlayerPayload(
     character_card_id: seat.card_id || undefined,
     ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
     control,
-  }
+  }, seat.ai_seat, control)
 }
 
 export function buildCanonicalBookBindings(

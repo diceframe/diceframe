@@ -9,6 +9,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.engine.dice_identity import dice_for
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from ..features.resources import long_effect_active
 from ..items.worn import worn_save_bonus
 from .effect_items import (
@@ -16,6 +17,7 @@ from .effect_items import (
     ORDER_PLAIN,
     ORDER_SPELL,
     EffectSource,
+    declared_condition_codes,
     duration_of,
     normalize_outcome_row,
     render_effect,
@@ -36,6 +38,7 @@ from .check_modes import (
     condition_check_bonus_rolls,
     condition_flags,
     condition_saving_throw_bonus,
+    d20_check_roll,
     mode_from_sources,
 )
 
@@ -63,6 +66,7 @@ class CombatSavingThrowsMixin:
     if TYPE_CHECKING:
         _feature_character: Any
         features: Any
+        bundle: Any
         catalog: Any
         _actor_view: Any
         _damage_instance_event: Any
@@ -141,6 +145,7 @@ class CombatSavingThrowsMixin:
 
     def _saving_throw_sources(
         self, actor: dict[str, Any], ability: str, *, against_spell: bool = False,
+        purpose: Any = "",
     ) -> list[dict[str, Any]]:
         """Every declared Advantage/Disadvantage source on one saving throw.
 
@@ -148,7 +153,9 @@ class CombatSavingThrowsMixin:
         authority; Danger Sense is read from its own declaration so a second
         ability would never need a new branch.  The aggregation stays in one
         place: two sources of Advantage still roll two dice, and Advantage plus
-        Disadvantage collapses to a straight roll.
+        Disadvantage collapses to a straight roll.  Species traits (S2) are
+        appended last; ``purpose`` carries the condition the save is avoiding
+        or ending so an ``against_condition`` row matches only there.
         """
 
         conditions = actor.get("conditions") or {}
@@ -173,6 +180,20 @@ class CombatSavingThrowsMixin:
             )
             if isinstance(declared, list) and ability in {str(item) for item in declared}:
                 sources.append({"code": "danger_sense", "mode": "advantage"})
+        # S2：物种静态豁免优势（侏儒狡黠按属性；妖精血统/勇气/矮人体魄按
+        # 豁免目的）。追加在既有来源之后，无物种行时事件形状一字不变。
+        if actor.get("kind") in {"player", "companion"}:
+            species_rows = SpeciesTraitResolver(self.bundle).save_advantage_sources(
+                self._feature_character(actor), ability, purpose=purpose,
+            )
+            for row in species_rows:
+                source_ref = str(row.get("source_ref") or "")
+                if not source_ref:
+                    continue
+                sources.append({
+                    "code": source_ref,
+                    "mode": str(row.get("mode") or "advantage"),
+                })
         return sources
 
     def _strength_total_replacement(
@@ -274,10 +295,17 @@ class CombatSavingThrowsMixin:
         """
 
         target = self._actor_view(instance, combat, target_id)
+        fail_items = [
+            item
+            for row in (action.get("on_fail") or [])
+            if isinstance(row, dict)
+            for item in normalize_outcome_row(row)
+        ]
         check = self._saving_throw_check(
             instance, combat, target, target_id,
             str(action.get("ability") or ""), int(action.get("dc") or 0),
             actor_id, events, rng,
+            purpose=declared_condition_codes(fail_items),
         )
         check["source_action"] = action_id
         events.append(check)
@@ -360,22 +388,23 @@ class CombatSavingThrowsMixin:
                 "resource": cost, "amount": 1,
             })
         modifier = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
-        # S0-SP2：条件施加的属性检定劣势。没有此类条件时不掷第二颗骰，
-        # 既有检定的骰序完全不变。
-        disadvantage = check_disadvantage_sources(
-            self.catalog.conditions,
-            actor.get("conditions") or {},
-            surface="ability_check",
-            ability=ability,
-        )
-        if disadvantage:
-            first = int(rng.randint(1, 20))
-            second = int(rng.randint(1, 20))
-            rolls = [first, second]
-            roll = min(rolls)
-        else:
-            rolls = [int(rng.randint(1, 20))]
-            roll = rolls[0]
+        # S0-SP2：条件施加的属性检定劣势；S3a：物种长时效果授予的属性检定
+        # 优势（大型形态的力量检定）。无来源时仍只掷一颗骰，既有的骰序不变。
+        declared: list[dict[str, Any]] = [
+            {"code": condition_id, "mode": "disadvantage"}
+            for condition_id in check_disadvantage_sources(
+                self.catalog.conditions,
+                actor.get("conditions") or {},
+                surface="ability_check",
+                ability=ability,
+            )
+        ]
+        for source in SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
+            self._feature_character(actor), ability,
+        ):
+            if source not in declared:
+                declared.append(source)
+        rolls, roll, mode = d20_check_roll(declared, rng)
         total = roll + modifier
         event: dict[str, Any] = {
             "type": "check.resolved", "kind": "ability_check", "actor_id": actor_id,
@@ -384,11 +413,9 @@ class CombatSavingThrowsMixin:
             "success": total >= dc,
             "roll_id": self._roll_id(events, "ability_check", actor_id),
         }
-        if disadvantage:
-            event["advantage_mode"] = "disadvantage"
-            event["advantage_sources"] = [
-                {"code": cid, "mode": "disadvantage"} for cid in disadvantage
-            ]
+        if mode:
+            event["advantage_mode"] = mode
+            event["advantage_sources"] = declared
         events.append(event)
         return events
 
@@ -474,11 +501,13 @@ class CombatSavingThrowsMixin:
             ability=check_ability or self._skill_default_ability(skill),
         ):
             declared.append({"code": condition_id, "mode": "disadvantage"})
-        mode = mode_from_sources(declared)
-        first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if mode == "disadvantage" else None
-        rolls = [first] if second is None else [first, second]
-        natural = min(rolls) if mode == "disadvantage" else first
+        for source in SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
+            self._feature_character(actor),
+            check_ability or self._skill_default_ability(skill),
+        ):
+            if source not in declared:
+                declared.append(source)
+        rolls, natural, mode = d20_check_roll(declared, rng)
         floor, floor_sources = self._skill_check_floor(actor, skill)
         effective = max(natural, floor) if floor else natural
         total = effective + bonus
@@ -543,6 +572,7 @@ class CombatSavingThrowsMixin:
     def _repeat_save_check(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         actor_id: str, meta: dict[str, Any], events: list[dict[str, Any]], rng: Any,
+        *, condition_id: str = "",
     ) -> dict[str, Any]:
         """Roll one repeated save, without deciding what it does."""
 
@@ -550,6 +580,8 @@ class CombatSavingThrowsMixin:
         check = self._saving_throw_check(
             instance, combat, actor, actor_id, str(repeat.get("ability") or ""),
             int(repeat.get("dc", 0) or 0), str(meta.get("source_actor_id") or ""), events, rng,
+            # 重复豁免是"结束该状态"的那次检定：目的取自条件本身。
+            purpose=condition_id,
         )
         check["repeat_save"] = True
         return check
@@ -584,7 +616,7 @@ class CombatSavingThrowsMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         actor_id: str, ability: str, dc: int, source_actor_id: str,
         events: list[dict[str, Any]], rng: Any, *, against_spell: bool = False,
-        forced_outcome: str = "",
+        forced_outcome: str = "", purpose: Any = "",
     ) -> dict[str, Any]:
         """Shared save authority for spells, repeated saves and hit riders.
 
@@ -640,7 +672,7 @@ class CombatSavingThrowsMixin:
                 "roll_id": self._roll_id(events, "saving_throw", actor_id),
             }
         save_sources = self._saving_throw_sources(
-            actor, ability, against_spell=against_spell,
+            actor, ability, against_spell=against_spell, purpose=purpose,
         )
         if forced_outcome == "disadvantage":
             # Heightened Spell：只改这一条豁免，不写到目标身上。
@@ -757,6 +789,7 @@ class CombatSavingThrowsMixin:
             condition_id, meta = rows.pop(0)
             check = self._repeat_save_check(
                 instance, combat, actor, actor_id, meta, events, rng,
+                condition_id=condition_id,
             )
             window = self._save_window_offer(
                 instance, combat, actor, check,

@@ -76,6 +76,12 @@ class CheckModelNotConfigured(CheckPreparationError):
 class InvalidCheckPlan(CheckPreparationError):
     """The configured check model did not produce a usable plan."""
 
+    def __init__(self, message: str, *, details: list[str] | tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        # Safe, bounded diagnostics (check index / field / reason) for logs and
+        # the owner's error response; never the prompt, raw model text, or plot.
+        self.details = tuple(str(item) for item in details if str(item).strip())
+
 
 @dataclass(frozen=True, slots=True)
 class CheckPreparationContext:
@@ -184,13 +190,24 @@ async def _prepare_round_checks_ai(
             instance.reset_round_checks()
             return []
         if ctx.check_model_enabled and instance.action_queue and not metadata.get("available"):
-            logger.warning("独立检定方案不可用: %s", metadata.get("errors"))
+            detail_errors = [
+                str(item)[:240]
+                for item in (metadata.get("error_details") or metadata.get("errors") or [])
+                if str(item).strip()
+            ][:8]
+            logger.warning(
+                "独立检定方案不可用: game=%s round=%d errors=%s",
+                instance.game_key,
+                progression_state.round_value(instance),
+                detail_errors,
+            )
             # P3：被拒方案也是已计费调用——先入账再中止，实例侧用量不漏记。
             rejected_tokens = int(metadata.get("total_tokens", 0) or 0)
             if rejected_tokens > 0:
                 instance.record_llm_usage(rejected_tokens, calls=1)
             raise InvalidCheckPlan(
                 "独立检定模型未返回有效检定方案，请重试或检查模型配置",
+                details=detail_errors,
             )
         logger.info(
             "检定规划: 完成 (round=%d, 耗时=%dms)",

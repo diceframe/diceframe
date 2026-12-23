@@ -259,7 +259,7 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
                     raise CombatIntentError(f"{label} save action half flag is invalid")
     if "on_fail" not in action:
         raise CombatIntentError(f"{label} save action needs an on_fail outcome")
-    _validate_usage_limits(action.get("usage_limits"), f"{label} save action")
+    validate_usage_limits(action.get("usage_limits"), f"{label} save action")
 
 
 def _validate_save_action_area(area: Any, label: str) -> None:
@@ -292,8 +292,8 @@ def _validate_save_action_area(area: Any, label: str) -> None:
         raise CombatIntentError(f"{label} area height is invalid")
 
 
-def _validate_usage_limits(limits: Any, label: str) -> None:
-    """S0-MM3c: ``recharge`` or ``per_day`` — the two the engine can answer."""
+def validate_usage_limits(limits: Any, label: str) -> None:
+    """S0-MM3c / MC-S0: ``recharge`` or ``per_day`` — the two the engine can answer."""
 
     if limits is None:
         return

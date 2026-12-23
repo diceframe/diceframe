@@ -126,6 +126,11 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/enemy_forms.py", "intent_switch", "actor_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/enemy_forms.py", "intent_switch", "form_id"),
+    # MC-S1: the enemy `spellcasting` verb declares its actor, action and
+    # spell in the intent; validation/settlement read exactly those keys.
+    DependencyDebt("src/rulesets/dnd2024/combat/enemy_spellcasting.py", "intent_switch", "actor_id"),
+    DependencyDebt("src/rulesets/dnd2024/combat/enemy_spellcasting.py", "intent_switch", "spell_ref"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_enemy_spellcasting.py", "intent_switch", "spell_ref"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "action_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "target_ids"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "feature_literal", "feature_value:relentless_hunter"),
@@ -278,7 +283,10 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:potent_spellcasting"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:relentless_rage"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:sorcery_incarnate"),
-    DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:supreme_healing"),
+    # S0-SP: re-key the existing `supreme_healing` read moved verbatim with the
+    # healing settlement extracted out of `spell_resolution.py` into
+    # `spell_healing.py` (same debt, different file; total unchanged).
+    DependencyDebt("src/rulesets/dnd2024/combat/spell_healing.py", "feature_literal", "has_feature:supreme_healing"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "actor_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "cantrip_temp_hp_target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "damage_type"),
@@ -440,6 +448,8 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "move",
     "multiattack",
     "save_action",
+    # MC-S1: enemy casts from the printed spell list on its stat block.
+    "spellcasting",
     "stabilize",
     "stand_up",
     "superior_hunters_prey",
