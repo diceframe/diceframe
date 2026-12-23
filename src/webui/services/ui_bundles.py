@@ -169,7 +169,7 @@ class UiBundleManager:
             if child.name.startswith("custom-backup-"):
                 continue
             manifest = self._read_manifest(child, child.name)
-            if str(manifest.get("source") or "") == "backup":
+            if str(manifest.get("source") or "") != "official":
                 continue
             report = self.inspect_modifications(child)
             if not report.tracked or report.dirty:
@@ -475,7 +475,8 @@ class UiBundleManager:
                 dest.write_bytes(content)
 
             # Always write canonical manifest + sha256sums for future tamper/edit detection.
-            manifest_out = {**manifest, "id": bundle_id, "version": version, "source": "bundle"}
+            source_label = str(manifest.get("source") or "bundle").strip() or "bundle"
+            manifest_out = {**manifest, "id": bundle_id, "version": version, "source": source_label}
             (staging_dir / _MANIFEST_FILE).write_text(
                 json.dumps(manifest_out, ensure_ascii=False, indent=2), encoding="utf-8"
             )

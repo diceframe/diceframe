@@ -33,6 +33,7 @@ def _make_bundle_zip(
             "id": bundle_id,
             "version": version,
             "api_contract_version": api_contract_version,
+            "source": "official",
         }).encode("utf-8"),
     }
     if extra_files:
