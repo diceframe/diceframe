@@ -104,6 +104,7 @@ from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .validation_attack import CombatValidationAttackMixin
 from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
+from .validation_enemy_spellcasting import CombatEnemySpellcastingValidationMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
@@ -140,6 +141,7 @@ class CombatValidationMixin(
     CombatValidationEncounterMixin,
     CombatValidationAttackMixin,
     CombatValidationSpellsMixin,
+    CombatEnemySpellcastingValidationMixin,
     CombatValidationFormsMixin,
     CombatValidationChoicesMixin,
     CombatValidationMovementMixin,
@@ -477,7 +479,7 @@ class CombatValidationMixin(
         conditions = self._effective_conditions(instance, combat, actor)
         flags = condition_flags(self.catalog.conditions, conditions)
         if flags["incapacitated"] and intent_type in {
-            "attack", "multiattack", "save_action", "form.change", "escape",
+            "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
             "stand_up", "cast_spell", "activate_item", "class_capability",
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
         }:
@@ -493,8 +495,8 @@ class CombatValidationMixin(
             intent, intent_type, actor, economy, conditions,
         )
         if intent_type in {
-            "attack", "multiattack", "save_action", "form.change", "dash", "dodge",
-            "disengage", "hide", "stabilize",
+            "attack", "multiattack", "save_action", "spellcasting", "form.change",
+            "dash", "dodge", "disengage", "hide", "stabilize",
         }:
             # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
             # 不允许跨类型错配把其他动作误判为附赠动作。
@@ -502,6 +504,8 @@ class CombatValidationMixin(
             expected_kind = (
                 "save_action"
                 if intent_type == "save_action"
+                else "spellcasting"
+                if intent_type == "spellcasting"
                 else "form_change"
                 if intent_type == "form.change"
                 else "convert_action"
@@ -659,6 +663,8 @@ class CombatValidationMixin(
             self._validate_multiattack(instance, combat, intent, actor)
         if intent_type == "save_action":
             self._validate_save_action_intent(instance, combat, intent, actor)
+        if intent_type == "spellcasting":
+            self._validate_spellcasting_intent(instance, combat, intent, actor, economy)
         if intent_type == "form.change":
             self._validate_form_change_intent(combat, intent, actor)
 

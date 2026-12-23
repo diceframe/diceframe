@@ -445,6 +445,8 @@ class Dnd2024CombatEngine(
                 events.append({"type": "dnd2024.decision.pending", **window})
             else:
                 events.extend(self._spell_events(instance, combat, intent, rng))
+        elif intent_type == "spellcasting":
+            events.extend(self._enemy_spellcasting_events(instance, combat, intent, rng))
         elif intent_type == "activate_item":
             events.extend(self._activate_item_events(instance, combat, intent, rng))
         elif intent_type == "move":

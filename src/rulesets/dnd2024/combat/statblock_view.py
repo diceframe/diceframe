@@ -28,6 +28,13 @@ def statblock_actor_view(
     _, raw_id = actor_kind(actor_id)
     form = entry.get("form")
     form = form if isinstance(form, dict) else {}
+    spellcasting = next(
+        (
+            row for row in entry.get("actions") or []
+            if isinstance(row, dict) and str(row.get("kind") or "") == "spellcasting"
+        ),
+        {},
+    )
     view = {
         "actor_id": actor_id, "kind": kind, "id": raw_id, "side": side,
         "hp": int(entry.get("hp", 0) or 0),
@@ -71,7 +78,10 @@ def statblock_actor_view(
         # S0-MM2：技能的生效值来自 stat block（声明即覆盖），六个
         # 非特质字段一并投影，避免"校验过了、视图读不到"。
         "skill_values": deepcopy(entry.get("skills") or {}),
-        "skill_refs": [], "concentration": None,
+        "skill_refs": [], "concentration": deepcopy(entry.get("concentration")),
+        "spell_save_dc": int(spellcasting.get("save_dc") or 0),
+        "spell_attack_bonus": int(spellcasting.get("attack_bonus") or 0),
+        "spell_ability": str(spellcasting.get("ability") or ""),
         "languages": list(entry.get("languages") or []),
         "subtype": str(entry.get("subtype") or ""),
         "hit_dice": str(entry.get("hit_dice") or ""),

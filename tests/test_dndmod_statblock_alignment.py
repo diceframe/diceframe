@@ -7,6 +7,8 @@ import json
 import random
 from pathlib import Path
 
+import pytest
+
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
@@ -86,7 +88,7 @@ def _full_monster() -> dict:
 def test_every_srd_statblock_passes_the_content_pack_contract() -> None:
     payload = json.loads(SRD_CATALOG.read_text(encoding="utf-8"))
     entries = payload["entries"]
-    assert len(entries) == 180
+    assert len(entries) == 181
     for entry in entries:
         record = {key: value for key, value in entry.items() if key != "id"}
         record["profile_id"] = entry["id"]
@@ -233,3 +235,42 @@ def test_module_multiattack_and_traits_reach_combat_settlement() -> None:
         if event.get("type") == "check.resolved" and event.get("kind") == "attack"
     ]
     assert len(attack_checks) == 2
+
+
+def _spellcasting_action() -> dict:
+    return {
+        "id": "spellcasting", "name": "Spellcasting", "kind": "spellcasting",
+        "cost": "action", "ability": "wis", "save_dc": 13,
+        "requires_components": True,
+        "description": "The brute casts Spirit Guardians.",
+        "spells": [
+            {"spell": "light"},
+            {"spell": "spirit_guardians", "usage_limits": {"per_day": 1}},
+        ],
+    }
+
+
+def test_a_module_monster_spellcasting_action_uses_the_shared_contract() -> None:
+    record = _full_monster()
+    record["actions"].append(_spellcasting_action())
+    validated = validate_monster_profile(record)
+    action = validated["actions"][-1]
+    assert action["kind"] == "spellcasting"
+    assert action["spells"][1] == {
+        "spell": "spirit_guardians", "usage_limits": {"per_day": 1},
+    }
+    for mutate in (
+        lambda row: row.update({"ability": "luck"}),
+        lambda row: row.update({"spells": []}),
+        lambda row: row.update({"spells": [{"spell": "spell:light"}]}),
+        lambda row: row.update({"spells": [{"spell": "light", "slot_level": 0}]}),
+        lambda row: row.update({"spells": [{"spell": "light", "unknown": 1}]}),
+        lambda row: row.update({"unknown": 1}),
+        lambda row: row.update({"save_dc": True}),
+    ):
+        bad = _full_monster()
+        action = _spellcasting_action()
+        mutate(action)
+        bad["actions"].append(action)
+        with pytest.raises(ValueError):
+            validate_monster_profile(bad)
