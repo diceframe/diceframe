@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Backpack, BookOpen, KeyRound, Shield, Swords } from 'lucide-vue-next'
 import type { CharacterItem } from '@/api/types'
+import ListExpandToggle from '@/components/common/ListExpandToggle.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { FullDossierModel } from '../fullDossierModel'
 
@@ -10,6 +11,20 @@ const props = defineProps<{
 }>()
 
 const { t } = useAppLocale()
+
+const ITEM_PREVIEW_LIMIT = 6
+const equipmentExpanded = ref(false)
+const inventoryExpanded = ref(false)
+const keyItemsExpanded = ref(false)
+const visibleEquipment = computed(() => (
+  equipmentExpanded.value ? props.model.equipment : props.model.equipment.slice(0, ITEM_PREVIEW_LIMIT)
+))
+const visibleInventory = computed(() => (
+  inventoryExpanded.value ? props.model.inventory : props.model.inventory.slice(0, ITEM_PREVIEW_LIMIT)
+))
+const visibleKeyItems = computed(() => (
+  keyItemsExpanded.value ? props.model.keyItems : props.model.keyItems.slice(0, ITEM_PREVIEW_LIMIT)
+))
 
 const hasProficiencies = computed(() => {
   const p = props.model.buildMeta.proficiencies
@@ -133,7 +148,7 @@ function isAttuned(item: CharacterItem): boolean {
         </h4>
         <p v-if="!model.equipment.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
         <ul v-else class="space-y-1.5 text-xs">
-          <li v-for="(item, idx) in model.equipment" :key="`eq-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
+          <li v-for="(item, idx) in visibleEquipment" :key="`eq-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
             <div class="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
               <span>{{ itemLabel(item) }}</span>
               <span
@@ -154,6 +169,12 @@ function isAttuned(item: CharacterItem): boolean {
             </div>
           </li>
         </ul>
+        <ListExpandToggle
+          v-if="model.equipment.length > ITEM_PREVIEW_LIMIT"
+          :total="model.equipment.length"
+          :expanded="equipmentExpanded"
+          @toggle="equipmentExpanded = !equipmentExpanded"
+        />
       </section>
 
       <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-3 space-y-2">
@@ -162,7 +183,7 @@ function isAttuned(item: CharacterItem): boolean {
         </h4>
         <p v-if="!model.inventory.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
         <ul v-else class="space-y-1.5 text-xs">
-          <li v-for="(item, idx) in model.inventory" :key="`inv-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
+          <li v-for="(item, idx) in visibleInventory" :key="`inv-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
             <div class="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
               <span>{{ itemLabel(item) }}</span>
               <span
@@ -181,6 +202,12 @@ function isAttuned(item: CharacterItem): boolean {
             <div v-if="item.effect || item.note" class="text-[11px] text-[var(--text-muted)] mt-0.5">{{ item.effect || item.note }}</div>
           </li>
         </ul>
+        <ListExpandToggle
+          v-if="model.inventory.length > ITEM_PREVIEW_LIMIT"
+          :total="model.inventory.length"
+          :expanded="inventoryExpanded"
+          @toggle="inventoryExpanded = !inventoryExpanded"
+        />
       </section>
 
       <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-3 space-y-2">
@@ -189,7 +216,7 @@ function isAttuned(item: CharacterItem): boolean {
         </h4>
         <p v-if="!model.keyItems.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
         <ul v-else class="space-y-1.5 text-xs">
-          <li v-for="(item, idx) in model.keyItems" :key="`key-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
+          <li v-for="(item, idx) in visibleKeyItems" :key="`key-${idx}`" class="rounded-lg bg-[var(--bg-surface-1)]/75 px-2.5 py-1.5">
             <div class="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
               <span>{{ itemLabel(item) }}</span>
               <span
@@ -208,6 +235,12 @@ function isAttuned(item: CharacterItem): boolean {
             <div v-if="item.effect || item.note" class="text-[11px] text-[var(--text-muted)] mt-0.5">{{ item.effect || item.note }}</div>
           </li>
         </ul>
+        <ListExpandToggle
+          v-if="model.keyItems.length > ITEM_PREVIEW_LIMIT"
+          :total="model.keyItems.length"
+          :expanded="keyItemsExpanded"
+          @toggle="keyItemsExpanded = !keyItemsExpanded"
+        />
       </section>
     </div>
   </div>

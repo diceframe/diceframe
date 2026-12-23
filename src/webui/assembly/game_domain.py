@@ -58,7 +58,9 @@ from src.webui.services import (
     turns,
 )
 from src.webui.services._common import _parse_game_key
-from src.webui.services.ai_seats import AISeatDependencies, AISeatRuntime, AISeatService
+from src.webui.services.ai_seats import (
+    AISeatDependencies, AISeatRuntime, AISeatService, apply_created_ai_seats,
+)
 from src.webui.services.check_decisions import (
     CheckDecisionDependencies,
     CheckDecisionService,
@@ -870,6 +872,8 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             ),
             clean_public_narration=game_queries.clean_public_narration,
             get_game_defaults=game_defaults,
+            ai_seat_runtime=ai_seat_runtime,
+            apply_created_ai_seats=apply_created_ai_seats,
             resume_after_creation=lambda instance: turns.resume_after_creation(
                 get_turn_dependencies(), "|".join(instance.game_key),
             ),

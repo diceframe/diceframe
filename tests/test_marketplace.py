@@ -307,6 +307,36 @@ def test_official_github_source_is_attempted_before_proxies(tmp_path):
     assert manager.enabled()[0]["id"] == "github"
 
 
+def test_download_mirror_order_honors_configured_priority(tmp_path):
+    manager = MirrorManager(tmp_path / "mirrors.json")
+
+    assert [mirror["id"] for mirror in manager.download_order()[:3]] == [
+        "gitproxy-mrhjx",
+        "ghproxy-vip",
+        "github",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_download_to_file_uses_priority_order_and_single_attempt_per_mirror(monkeypatch, tmp_path):
+    manager = MirrorManager(tmp_path / "mirrors.json")
+    calls = []
+
+    async def fake_download(url, mirror, index, total, target_path, *, max_bytes=None, on_progress=None, attempts=None):
+        calls.append((mirror["id"], attempts))
+        return FetchResult(ok=True, mirror_name=mirror["name"], data=str(target_path))
+
+    monkeypatch.setattr(manager, "_download_to_file", fake_download)
+    result = await manager.download_to_file(
+        "https://github.com/example/update.zip",
+        tmp_path / "update.zip",
+        resolve=False,
+    )
+
+    assert result.ok is True
+    assert calls == [("gitproxy-mrhjx", 1)]
+
+
 def test_streaming_download_timeout_has_no_total_deadline():
     timeout = _streaming_download_timeout(20)
 
@@ -381,6 +411,53 @@ def test_normalize_market_item_returns_empty_latest_when_missing():
     item = _market_item()
 
     assert item["latest"] == {}
+
+
+@pytest.mark.asyncio
+async def test_streaming_download_rejects_truncated_response(monkeypatch, tmp_path):
+    class FakeContent:
+        async def iter_chunked(self, _size):
+            yield b"payl"
+
+    class FakeResponse:
+        status = 200
+        content_length = 10
+        content = FakeContent()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class FakeSession:
+        def __init__(self, *, timeout, headers):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def get(self, _url):
+            return FakeResponse()
+
+    monkeypatch.setattr("src.plugin_host.mirrors.aiohttp.ClientSession", FakeSession)
+    manager = MirrorManager(tmp_path / "mirrors.json", max_attempts=1)
+    target = tmp_path / "update.zip"
+
+    result = await manager._download_to_file(
+        "https://github.com/example/update.zip",
+        {"id": "github", "name": "GitHub"},
+        1,
+        1,
+        target,
+    )
+
+    assert result.ok is False
+    assert "不完整" in result.error
+    assert not target.exists()
 
 
 @pytest.mark.asyncio

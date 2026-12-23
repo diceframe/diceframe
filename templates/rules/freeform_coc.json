@@ -19,56 +19,64 @@
       "name": "力量",
       "min": 15,
       "max": 90,
-      "roll": "3d6*5"
+      "roll": "3d6*5",
+      "description": "影响近战挥砍、撬门搬重物与正面角力。"
     },
     {
       "key": "con",
       "name": "体质",
       "min": 15,
       "max": 90,
-      "roll": "3d6*5"
+      "roll": "3d6*5",
+      "description": "影响最大生命值、抗毒抗寒与持久耐力。"
     },
     {
       "key": "siz",
       "name": "体型",
       "min": 40,
       "max": 90,
-      "roll": "(2d6+6)*5"
+      "roll": "(2d6+6)*5",
+      "description": "影响体格大小、生命值上限与近战体格压制。"
     },
     {
       "key": "dex",
       "name": "敏捷",
       "min": 15,
       "max": 90,
-      "roll": "3d6*5"
+      "roll": "3d6*5",
+      "description": "影响闪避、潜行、开锁、远程射击与先攻顺位。"
     },
     {
       "key": "app",
       "name": "外貌",
       "min": 15,
       "max": 90,
-      "roll": "3d6*5"
+      "roll": "3d6*5",
+      "description": "影响第一印象、社交亲和力与魅力互动。"
     },
     {
       "key": "int",
       "name": "智力",
       "min": 40,
       "max": 90,
-      "roll": "(2d6+6)*5"
+      "roll": "(2d6+6)*5",
+      "description": "影响推理分析、查阅典籍、调查线索与记忆知识。"
     },
     {
       "key": "pow",
       "name": "意志",
       "min": 15,
       "max": 90,
-      "roll": "3d6*5"
+      "roll": "3d6*5",
+      "description": "影响精神抗性、魔法潜力与面对恐惧时的定力。"
     },
     {
       "key": "edu",
       "name": "教育",
       "min": 40,
       "max": 90,
-      "roll": "(2d6+6)*5"
+      "roll": "(2d6+6)*5",
+      "description": "影响知识储备、专业技能点与历史文献理解。"
     }
   ],
   "special_stats": [

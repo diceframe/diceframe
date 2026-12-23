@@ -627,9 +627,11 @@ class UpdaterService:
             return {"ok": False, "error": t("webui.services.updater.package_kind_not_found", kind=kind), "error_code": "updater_package_kind_not_found"}
 
         asset, sha_asset = selection
-        if kind == "docker":
-            if not sha_asset:
+        if not sha_asset:
+            if kind == "docker":
                 return {"ok": False, "error": t("webui.services.updater.docker_checksums_missing"), "error_code": "updater_docker_checksums_missing"}
+            return {"ok": False, "error": t("webui.services.updater.checksums_missing"), "error_code": "updater_checksums_missing"}
+        if kind == "docker":
             size = int(asset.get("size", 0) or 0)
             if size <= 0 or size > MAX_APP_UPDATE_BYTES:
                 return {"ok": False, "error": t("webui.services.updater.docker_package_size_invalid"), "error_code": "updater_docker_package_size_invalid"}
@@ -654,42 +656,45 @@ class UpdaterService:
         asset_url = str(asset.get("download_url", ""))
         target = self._dir / Path(asset_name).name
         partial = target.with_name(target.name + ".part")
+        expected_size = int(asset.get("size", 0) or 0)
         self._state = {
             "state": "downloading",
             "version": version,
             "kind": kind,
             "asset": asset_name,
             "downloaded_bytes": 0,
-            "total_bytes": int(asset.get("size", 0) or 0),
+            "total_bytes": expected_size,
             "mirror_used": "",
             "error": "",
             "restart_needed": False,
         }
         self._save_state()
         try:
-            expected_sha = ""
-            if sha_asset:
-                sha_url = str(sha_asset.get("download_url", ""))
-                sha_result = await self._mirrors.fetch_github_url(
-                    sha_url, binary=False, max_bytes=4096, resolve=False,
-                )
-                if sha_result.ok and sha_result.data:
-                    expected_sha = (
-                        parse_sha256_manifest(str(sha_result.data), asset_name)
-                        if kind == "docker" or str(sha_asset.get("name", "")) == "SHA256SUMS"
-                        else parse_sha256_file(str(sha_result.data), asset_name)
-                    )
-                else:
-                    if kind == "docker":
-                        raise ValueError(t("webui.services.updater.docker_checksums_download_failed"))
-                    logger.warning("SHA-256 校验文件下载失败，跳过校验：%s", sha_result.error)
-            elif kind == "docker":
-                raise ValueError(t("webui.services.updater.docker_checksums_required"))
+            if not sha_asset:
+                raise ValueError(t("webui.services.updater.checksums_missing"))
+            sha_url = str(sha_asset.get("download_url", ""))
+            sha_result = await self._mirrors.fetch_github_url(
+                sha_url, binary=False, max_bytes=4096, resolve=False,
+            )
+            if not (sha_result.ok and sha_result.data):
+                key = "docker_checksums_download_failed" if kind == "docker" else "checksums_download_failed"
+                raise ValueError(t(f"webui.services.updater.{key}"))
+            expected_sha = (
+                parse_sha256_manifest(str(sha_result.data), asset_name)
+                if kind == "docker" or str(sha_asset.get("name", "")) == "SHA256SUMS"
+                else parse_sha256_file(str(sha_result.data), asset_name)
+            )
+
+            highest_progress = 0
 
             def on_progress(downloaded: int, total: int) -> None:
-                self._state["downloaded_bytes"] = downloaded
-                if total:
-                    self._state["total_bytes"] = total
+                nonlocal highest_progress
+                # Retries and mirror failover restart the byte count; keep the UI
+                # moving forward until the new attempt catches up.
+                highest_progress = max(highest_progress, int(downloaded or 0))
+                self._state["downloaded_bytes"] = highest_progress
+                if total and not self._state.get("total_bytes"):
+                    self._state["total_bytes"] = int(total)
 
             result = await self._mirrors.download_to_file(
                 asset_url,
@@ -703,10 +708,19 @@ class UpdaterService:
                 self._save_state()
                 return
             self._state["mirror_used"] = result.mirror_name
-            if expected_sha:
-                self._state["state"] = "verifying"
-                self._save_state()
-                verify_sha256(partial, expected_sha)
+            actual_size = partial.stat().st_size if partial.exists() else 0
+            if expected_size > 0 and actual_size != expected_size:
+                raise ValueError(t(
+                    "webui.services.updater.package_size_mismatch",
+                    expected=expected_size,
+                    actual=actual_size,
+                ))
+            self._state["downloaded_bytes"] = max(highest_progress, actual_size)
+            if expected_size <= 0 and actual_size:
+                self._state["total_bytes"] = actual_size
+            self._state["state"] = "verifying"
+            self._save_state()
+            verify_sha256(partial, expected_sha)
             os.replace(partial, target)
             self._state.update(
                 state="staged",

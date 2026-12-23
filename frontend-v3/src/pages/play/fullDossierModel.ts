@@ -91,10 +91,10 @@ export interface FullDossierProfile {
   flaws: string
   notes: string
   voiceProfile: string
-  roleplayTone: string
-  roleplaySpeaking: string
-  roleplayQuirks: string
-  roleplayGoals: string
+  roleplaySpeechStyles: string[]
+  roleplayCatchphrase: string
+  roleplaySocialTendency: string
+  roleplaySampleLines: string
 }
 
 export interface FullDossierModel {
@@ -403,10 +403,14 @@ export function buildFullDossierModel(
     flaws: String(canonicalProfile.flaws || '').trim(),
     notes: String(canonicalProfile.notes || '').trim(),
     voiceProfile: String(sheet.voice_profile || '').trim(),
-    roleplayTone: String(rp.tone || '').trim(),
-    roleplaySpeaking: String(rp.speaking_style || '').trim(),
-    roleplayQuirks: String(rp.quirks || '').trim(),
-    roleplayGoals: String(rp.goals || '').trim(),
+    roleplaySpeechStyles: asArr<unknown>(rp.speech_styles)
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 4),
+    roleplayCatchphrase: String(rp.catchphrase || '').trim(),
+    roleplaySocialTendency: String(rp.social_tendency || '').trim(),
+    roleplaySampleLines: String(rp.sample_lines || '').trim(),
   }
 
   return {

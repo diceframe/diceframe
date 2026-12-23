@@ -19,6 +19,7 @@ const { t } = useAppLocale()
 const store = useSettingsStore()
 const toast = useToastStore()
 const installTasks = useInstallTaskStore()
+const DEFAULT_REMOTE_CATALOG_URL = 'https://raw.githubusercontent.com/diceframe/diceframe-models/main/catalog/index.json'
 const embeddingModels = ref<Array<Record<string, unknown>>>([])
 const embBusy = ref('')
 const providers = computed(() => store.config.ai_providers || [])
@@ -35,11 +36,37 @@ function modelsFor(providerId: string | undefined, capability: 'embedding', curr
 function embModelId(m: Record<string, unknown>): string {
   return String(m.id || m.model_id || '')
 }
+function embLabel(m: Record<string, unknown>): string {
+  return String(m.label || m.name || m.display_name || embModelId(m))
+}
+function embInstalled(m: Record<string, unknown>): boolean {
+  return m.installed === true || m.status === 'installed'
+}
+function embActive(m: Record<string, unknown>): boolean {
+  const id = embModelId(m)
+  return m.active === true || (
+    Boolean(store.config.embedding_enabled)
+    && String(store.config.embedding_source || '') === 'local'
+    && String(store.config.embedding_local_model_id || '') === id
+  )
+}
 function embInstallKey(id: string): string {
   return `embedding-install:${id}`
 }
 function embInstalling(id: string): boolean {
   return installTasks.isRunning(embInstallKey(id))
+}
+function embTaskError(id: string): string {
+  const task = installTasks.taskFor(embInstallKey(id))
+  return task?.state === 'failed' ? task.error : ''
+}
+function embStatusText(m: Record<string, unknown>): string {
+  const id = embModelId(m)
+  if (embInstalling(id)) return t('embeddingModelDownloading')
+  if (embActive(m)) return t('ready')
+  if (embInstalled(m)) return t('embeddingModelStatusInstalled')
+  if (m.status === 'invalid') return t('embeddingModelStatusInvalid')
+  return t('embeddingAvailable')
 }
 async function loadEmbeddingModels() {
   try { embeddingModels.value = (await configApi.embeddingModels()).models || store.config.embedding_model_catalog || [] } catch { embeddingModels.value = store.config.embedding_model_catalog || [] }
@@ -47,9 +74,8 @@ async function loadEmbeddingModels() {
 async function refreshEmbeddingCatalog() {
   embBusy.value = 'refresh'
   try {
-    await configApi.refreshEmbeddingCatalog()
-    const r = await configApi.embeddingModels()
-    embeddingModels.value = r.models || []
+    await configApi.refreshEmbeddingCatalog(DEFAULT_REMOTE_CATALOG_URL)
+    await loadEmbeddingModels()
     toast.success(t('settingsEmbedRefresh'))
   } catch (e) {
     toast.error(errorMessage(e))
@@ -59,13 +85,22 @@ async function refreshEmbeddingCatalog() {
 }
 async function installOrActivateEmb(m: Record<string, unknown>) {
   const id = embModelId(m); if (!id) return
-  if (m.installed) {
+  if (embInstalled(m)) {
     const busyKey = `activate:${id}`
     if (embBusy.value === busyKey) return
     embBusy.value = busyKey
     try {
-      await configApi.activateEmbedding(id)
-      await loadEmbeddingModels()
+      let expectedRevision = String(store.config.embedding_config_revision || '')
+      if (!expectedRevision) {
+        await store.load()
+        expectedRevision = String(store.config.embedding_config_revision || '')
+      }
+      if (!expectedRevision) {
+        toast.error(t('providerBackendOutdated'))
+        return
+      }
+      await configApi.activateEmbedding(id, expectedRevision)
+      await Promise.all([store.load(), loadEmbeddingModels()])
       toast.success(t('settingsSaved'))
     } catch (err) {
       toast.error(errorMessage(err))
@@ -77,21 +112,22 @@ async function installOrActivateEmb(m: Record<string, unknown>) {
   const key = embInstallKey(id)
   if (installTasks.isRunning(key)) return
   try {
-    await installTasks.start(key, { kind: 'embedding-install', id, label: String(m.label || m.name || id) }, () => configApi.installEmbedding(id, String(store.config.embedding_custom_mirror_url || '')))
+    await installTasks.start(key, { kind: 'embedding-install', id, label: embLabel(m) }, () => configApi.installEmbedding(id, String(store.config.embedding_custom_mirror_url || '')))
+    await loadEmbeddingModels()
     toast.success(t('settingsSaved'))
   } catch (err) {
+    await loadEmbeddingModels()
     toast.error(errorMessage(err))
   }
 }
 async function uninstallEmbeddingModel(m: Record<string, unknown>) {
   const id = embModelId(m)
-  if (!id || embInstalling(id)) return
+  if (!id || embInstalling(id) || !embInstalled(m)) return
   const busyKey = `uninstall:${id}`
   embBusy.value = busyKey
   try {
     await configApi.uninstallEmbedding(id)
-    const r = await configApi.embeddingModels()
-    embeddingModels.value = r.models || []
+    await loadEmbeddingModels()
     toast.success(t('deleted'))
   } catch (e) {
     toast.error(errorMessage(e))
@@ -163,22 +199,24 @@ watch(() => installTasks.completionTick, () => { void loadEmbeddingModels() })
       <div v-if="embeddingModels.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div v-for="m in embeddingModels" :key="String(m.id || m.model_id)" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/75 p-3 flex items-center justify-between gap-2">
           <div class="min-w-0 flex-1">
-            <strong class="block text-xs font-semibold text-[var(--text-primary)] truncate">{{ m.label || m.name || m.id }}</strong>
-            <span class="text-[11px] text-[var(--text-muted)]">{{ embInstalling(embModelId(m)) ? t('embeddingModelDownloading') : m.active ? t('ready') : m.installed ? t('installed') : t('embeddingAvailable') }}</span>
+            <strong class="block text-xs font-semibold text-[var(--text-primary)] truncate">{{ embLabel(m) }}</strong>
+            <span class="text-[11px] text-[var(--text-muted)]">{{ embStatusText(m) }}</span>
+            <p v-if="embTaskError(embModelId(m))" class="mt-1 text-[11px] text-[var(--danger)]">{{ embTaskError(embModelId(m)) }}</p>
+            <p v-else-if="m.status === 'invalid' && m.error" class="mt-1 text-[11px] text-[var(--danger)]">{{ m.error }}</p>
             <DfProgressBar v-if="embInstalling(embModelId(m))" class="mt-1.5" :label="t('embeddingModelDownloading')" />
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <DfButton
               size="xs"
-              :variant="m.active ? 'accent-soft' : 'outline'"
-              :loading="m.installed ? embBusy === `activate:${embModelId(m)}` : embInstalling(embModelId(m))"
+              :variant="embActive(m) ? 'accent-soft' : 'outline'"
+              :loading="embInstalled(m) ? embBusy === `activate:${embModelId(m)}` : embInstalling(embModelId(m))"
               :disabled="embInstalling(embModelId(m)) || embBusy === `uninstall:${embModelId(m)}`"
               @click="installOrActivateEmb(m)"
             >
-              {{ m.active ? t('ready') : m.installed ? t('confirm') : t('install') }}
+              {{ embActive(m) ? t('ready') : embInstalled(m) ? t('embeddingModelEnable') : t('install') }}
             </DfButton>
             <DfButton
-              v-if="m.installed && !m.active"
+              v-if="embInstalled(m) && !embActive(m)"
               size="xs"
               variant="danger"
               :loading="embBusy === `uninstall:${embModelId(m)}`"
@@ -190,6 +228,11 @@ watch(() => installTasks.completionTick, () => { void loadEmbeddingModels() })
           </div>
         </div>
       </div>
+      <p v-else class="text-xs text-[var(--text-muted)]">{{ t('embeddingCatalogEmpty') }}</p>
+      <details v-if="store.config.embedding_source === 'local'" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 px-3.5 py-2.5 text-xs">
+        <summary class="cursor-pointer select-none font-medium text-[var(--text-secondary)]">{{ t('embeddingOfflineImportTitle') }}</summary>
+        <p class="mt-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">{{ t('embeddingOfflineImportHint') }}</p>
+      </details>
     </div>
   </section>
 </template>

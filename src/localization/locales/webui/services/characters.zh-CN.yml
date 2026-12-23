@@ -5,6 +5,7 @@
   avatar_data_invalid: "头像数据无效"
   avatar_type_invalid: "头像类型无效"
   background_too_long: "角色背景过长（上限 %{max_bio_chars} 字）"
+  invalid_persona_profile: "角色人设格式无效或内容过长"
   builtin_avatar_number_invalid: "内置头像编号无效"
   character_not_found: "角色不存在"
   character_runtime_incompatible: "角色与当前游戏的专业规则版本不兼容"

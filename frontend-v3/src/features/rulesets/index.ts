@@ -1,4 +1,3 @@
-export { default as AdvancementChoiceModal } from './AdvancementChoiceModal.vue'
 export { default as BookOfShadowsField } from './BookOfShadowsField.vue'
 export { default as CampaignOverviewCard } from './CampaignOverviewCard.vue'
 export { default as RestAndAdvancementPanel } from './RestAndAdvancementPanel.vue'

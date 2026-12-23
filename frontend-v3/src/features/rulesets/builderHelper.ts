@@ -1,4 +1,7 @@
 import { api } from '@/api/client'
+import { createWorkbenchApi, type WorkbenchApi } from './workbench/api'
+import type { WorkbenchDraft } from './workbench/draft'
+import { createCharacterWorkbench } from './workbench/workbench'
 
 export interface RuleQuickPreset {
   id: string
@@ -105,6 +108,90 @@ function buildGenericDraft(generic: GenericBuilderChoices, name: string): Record
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * The authored background story lives in canonical `ruleset_character.profile.backstory`
+ * for authoritative characters; only legacy/non-canonical cards keep it at top level.
+ */
+export function characterBackstoryOf(character: Record<string, unknown> | null | undefined): string {
+  if (!isPlainRecord(character)) return ''
+  const canonical = character.ruleset_character
+  if (isPlainRecord(canonical)) {
+    const profile = canonical.profile
+    return isPlainRecord(profile) && typeof profile.backstory === 'string' ? profile.backstory : ''
+  }
+  return typeof character.background === 'string' ? character.background : ''
+}
+
+/** Merge a non-empty authored story into canonical `profile.backstory`, preserving other profile fields. */
+export function withCanonicalBackstory(
+  character: Record<string, unknown>,
+  backstory: string,
+): Record<string, unknown> {
+  const story = backstory.trim()
+  if (!story) return { ...character }
+  const canonical = character.ruleset_character
+  if (!isPlainRecord(canonical)) {
+    return { ...character, background: story }
+  }
+  const profile = isPlainRecord(canonical.profile) ? { ...canonical.profile } : {}
+  profile.backstory = story
+  return {
+    ...character,
+    ruleset_character: { ...canonical, profile },
+  }
+}
+
+/** Replace (or clear) canonical `profile.backstory` without touching other profile fields. */
+export function withRulesetBackstory(
+  rulesetCharacter: Record<string, unknown> | null | undefined,
+  backstory: string,
+): Record<string, unknown> | null {
+  if (!isPlainRecord(rulesetCharacter)) return null
+  const profile = isPlainRecord(rulesetCharacter.profile) ? { ...rulesetCharacter.profile } : {}
+  const story = backstory.trim()
+  if (story) profile.backstory = story
+  else delete profile.backstory
+  const next: Record<string, unknown> = { ...rulesetCharacter }
+  if (Object.keys(profile).length) next.profile = profile
+  else delete next.profile
+  return next
+}
+
+function workbenchLocale(language: string | undefined): 'zh-CN' | 'en' {
+  return (language || '').trim().toLowerCase().startsWith('zh') ? 'zh-CN' : 'en'
+}
+
+/**
+ * Authoritative (preset) characters are built by the workbench creation commit,
+ * the same path the creation flow uses, instead of the legacy `/builder/finalize`.
+ */
+async function finalizePresetWithWorkbench(
+  ruleId: string,
+  draft: Record<string, unknown>,
+  options: { language?: string; api?: WorkbenchApi },
+): Promise<Record<string, unknown> | null> {
+  const workbench = createCharacterWorkbench({
+    ruleId,
+    mode: 'creation',
+    contentLocale: workbenchLocale(options.language),
+    initialDraft: draft as WorkbenchDraft,
+    api: options.api ?? createWorkbenchApi(ruleId),
+    storage: null,
+  })
+  try {
+    await workbench.refresh()
+    if (workbench.evaluationStatus.value !== 'fresh' || workbench.readiness.value !== 'ready') return null
+    const result = await workbench.commit()
+    return result?.character ?? null
+  } finally {
+    workbench.dispose()
+  }
+}
+
 export async function finalizeAuthoritativeCharacter(
   ruleId: string,
   discovery: RuleBuilderDiscovery,
@@ -114,32 +201,38 @@ export async function finalizeAuthoritativeCharacter(
     background?: string
     portrait?: unknown
     language?: string
+    /** Test seam for the workbench creation path; production uses the default HTTP client. */
+    api?: WorkbenchApi
   },
 ): Promise<Record<string, unknown> | null> {
   if (!discovery.supported) return null
   const cleanName = options.name.trim() || 'Adventurer'
-  let draft: Record<string, unknown> | null = null
+  let draft: Record<string, unknown>
+  let canonical: Record<string, unknown> | null = null
   if (discovery.quickPresets.length) {
     const preset = discovery.quickPresets.find(p => p.id === options.presetId) || discovery.quickPresets[0]
     draft = {
       ...preset.draft,
       name: cleanName,
-      character_name: cleanName,
     }
+    canonical = await finalizePresetWithWorkbench(ruleId, draft, {
+      language: options.language,
+      api: options.api,
+    })
   } else if (discovery.genericChoices) {
     draft = buildGenericDraft(discovery.genericChoices, cleanName)
+    const qs = options.language ? `?language=${encodeURIComponent(options.language)}` : ''
+    const res = await api<{ ok?: boolean; character?: Record<string, unknown>; error?: string }>(
+      `/rules/${encodeURIComponent(ruleId)}/builder/finalize${qs}`,
+      { method: 'POST', body: JSON.stringify(draft) },
+    )
+    if (res?.ok && res.character) canonical = res.character
   }
-  if (!draft) return null
-  const qs = options.language ? `?language=${encodeURIComponent(options.language)}` : ''
-  const res = await api<{ ok?: boolean; character?: Record<string, unknown>; error?: string }>(
-    `/rules/${encodeURIComponent(ruleId)}/builder/finalize${qs}`,
-    { method: 'POST', body: JSON.stringify(draft) },
-  )
-  if (!res?.ok || !res.character) return null
-  return {
-    ...res.character,
+  if (!canonical) return null
+  const base: Record<string, unknown> = {
+    ...canonical,
     character_name: cleanName,
-    ...(options.background?.trim() ? { background: options.background.trim() } : {}),
     ...(options.portrait ? { portrait: options.portrait } : {}),
   }
+  return withCanonicalBackstory(base, options.background || '')
 }

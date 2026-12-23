@@ -27,10 +27,12 @@ encounter_profile.enemies[].ref
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
+from src.rulesets.dnd2024.content.contracts import apply_encounter_overrides
 
 # combat enemy id 词法：[a-z0-9][a-z0-9_.-]{0,63}（见 combat.validation 的
 # validate_enemy_profiles）。上限 64 字符。
@@ -61,17 +63,17 @@ def _enemy_instance_id(profile_id: str, occurrence: int) -> str:
 def _enemy_instance_from_profile(
     profile: dict[str, Any], index: int,
 ) -> dict[str, Any]:
-    return {
-        "id": _enemy_instance_id(str(profile["profile_id"]), index),
-        "profile_id": str(profile["profile_id"]),
-        "name": str(profile["name"]),
-        "hp": int(profile["hp"]),
-        "armor_class": int(profile["armor_class"]),
-        "speed": int(profile.get("speed", 30)),
-        "abilities": dict(profile.get("abilities") or {}),
-        "attacks": [dict(attack) for attack in profile.get("attacks") or []],
-        **({"creature_type": profile["creature_type"]} if profile.get("creature_type") else {}),
-    }
+    """Expand one monster profile into an enemy instance.
+
+    The profile already carries the canonical MM stat-block shape validated by
+    the combat contract; copy every fact through instead of maintaining a
+    second field list here (actions, traits, speeds, defenses, senses, ...).
+    """
+
+    instance = deepcopy(profile)
+    instance.pop("statblock_id", None)
+    instance["id"] = _enemy_instance_id(str(profile["profile_id"]), index)
+    return instance
 
 
 def expand_encounter_enemies(
@@ -79,21 +81,27 @@ def expand_encounter_enemies(
     enemies: Any,
     *,
     default_source: str,
+    encounter_id: str = "",
 ) -> list[dict[str, Any]]:
     """Expand declared enemy refs into canonical combat enemy instances.
 
-    ``enemies`` 是 encounter profile 的 ``enemies[]``（``{"ref", "count"}``）。
-    解析失败 / 指向非 monster 一律 fail closed（绝不换一个怪物顶上）。
+    ``enemies`` 是 encounter profile 的 ``enemies[]``（``{"ref", "count",
+    "overrides"}``）。解析失败 / 指向非 monster 一律 fail closed（绝不换一个
+    怪物顶上）。
+
+    条目级 ``overrides`` 只作用于本条目的 ``count`` 份实例：先解析 ref（若
+    指向变体则已是完全解析后的档案），再平铺覆写并整卡校验，最后才生成实例；
+    同 ref 的多条条目各持自己的已解析档案，绝不互相覆盖。失败定位到
+    ``encounter <id> enemies[i].overrides[.<field>]``。
 
     id 语义（§5.4）：同一个怪物 profile 只出现一次时用裸 profile_id（可读）；
     出现多次（count > 1 或分多条声明）时按出现序号加 ``_N`` 后缀，保证
-    count 1..50 全部唯一且确定性。
+    count 1..20 全部唯一且确定性。
     """
 
-    entries: list[tuple[Any, int]] = []
+    entries: list[tuple[dict[str, Any], int]] = []
     occurrences: dict[str, int] = {}
-    profiles: dict[str, Any] = {}
-    for entry in enemies or []:
+    for index, entry in enumerate(enemies or []):
         if not isinstance(entry, dict):
             raise ContentRefError("encounter enemy entry must be an object")
         ref = parse_content_ref(entry.get("ref"), default_source=default_source)
@@ -109,17 +117,25 @@ def expand_encounter_enemies(
             raise ContentRefError(
                 f"encounter enemy count must be positive: {ref.canonical()}"
             )
+        if "overrides" in entry:
+            location = (
+                f"encounter {encounter_id} enemies[{index}].overrides"
+                if encounter_id
+                else f"encounter enemies[{index}].overrides"
+            )
+            profile = apply_encounter_overrides(
+                profile, entry.get("overrides"), location=location,
+            )
         profile_id = str(profile.get("profile_id") or "")
         if not profile_id:
             raise ContentRefError(f"encounter enemy profile has no profile_id: {ref.canonical()}")
-        profiles[profile_id] = profile
         occurrences[profile_id] = occurrences.get(profile_id, 0) + count
-        entries.append((profile_id, count))
+        entries.append((profile, count))
 
     seen: dict[str, int] = {}
     instances: list[dict[str, Any]] = []
-    for profile_id, count in entries:
-        profile = profiles[profile_id]
+    for profile, count in entries:
+        profile_id = str(profile.get("profile_id") or "")
         for _ in range(count):
             index = seen.get(profile_id, 0)
             seen[profile_id] = index + 1
@@ -139,13 +155,15 @@ def resolve_encounter(
     """Resolve one validated encounter profile into combat enemy instances.
 
     ``encounter`` 必须已过 :func:`validate_encounter_profile`（调用方在装载
-    时完成）。解析引用失败时抛 :class:`ContentRefError`。
+    时完成）。解析引用失败时抛 :class:`ContentRefError`；条目覆写合并后不
+    合法时抛 :class:`CatalogContractError` 并定位到具体字段。
     """
 
     return expand_encounter_enemies(
         catalog,
         encounter.get("enemies"),
         default_source=default_source,
+        encounter_id=str(encounter.get("encounter_id") or ""),
     )
 
 

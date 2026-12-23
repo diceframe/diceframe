@@ -342,7 +342,8 @@ def _reduce_class_resource_restored(
 
 
 def _reduce_class_resource_spent(
-    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext | None,
+    *, bundle: Any = None,
 ) -> None:
     # 职业资源永远写在既有的 canonical resources.class 结构里，
     # 不新增第二套资源表，也不允许扣成负数。
@@ -352,9 +353,14 @@ def _reduce_class_resource_spent(
     character = canonical_actor_character(snapshot, kind, raw_id)
     resource_id = str(event.get("resource_id") or "")
     species_state = (character.get("resources") or {}).get("species")
+    resolved_bundle = bundle if bundle is not None else getattr(_ctx, "bundle", None)
+    species_rows = (
+        SpeciesTraitResolver(resolved_bundle).resources(character)
+        if resolved_bundle is not None else []
+    )
     declared_species = {
         str(row.get("resource_id") or "")
-        for row in SpeciesTraitResolver(_ctx.bundle).resources(character)
+        for row in species_rows
     }
     if resource_id in declared_species:
         # 物种池必须已经由创建/升级/休息或协调初始化：缺失时 fail closed，

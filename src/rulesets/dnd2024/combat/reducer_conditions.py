@@ -9,6 +9,8 @@ from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.events import EventBatchError
 
 from .primitives import actor_kind as _actor_kind
+from src.rulesets.dnd2024.features.resources import effective_character_size
+from .footprints import space_available
 from .spatial import fits_board, footprint_for_size, is_grid
 from .reducer_common import (
     EventHandler,
@@ -43,7 +45,7 @@ def _reduce_long_effect(
         if isinstance(detail, dict) and detail.get("size"):
             _sync_size_footprint(
                 snapshot, str(event["actor_id"]),
-                str((character.get("identity") or {}).get("size") or ""),
+                effective_character_size(character),
             )
         return
     payload = event.get("effect") or {}
@@ -112,7 +114,7 @@ def _sync_size_footprint(
     if not isinstance(position, dict):
         return
     updated = {**position, "footprint": footprint_for_size(size)}
-    if not fits_board(combat["board"], updated):
+    if not space_available(combat, actor_id, updated):
         raise EventBatchError("the new form does not fit on the board")
     positions[actor_id] = updated
 
@@ -246,6 +248,16 @@ def _reduce_concentration_started(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind == "enemy":
+        combat = snapshot["ruleset_state"]["combat"]
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if not isinstance(enemy, dict):
+            raise EventBatchError("concentration needs an enemy actor")
+        enemy["concentration"] = {
+            "spell_ref": event["spell_ref"],
+            "target_ids": deepcopy(event["target_ids"]),
+        }
+        return
     if kind in {"player", "companion"}:
         instance: dict[str, Any] = {
             "spell_ref": event["spell_ref"],
@@ -299,7 +311,11 @@ def _reduce_concentration_ended(
         if str(zone.get("caster_id") or "") == owner and zone.get("concentration"):
             zones.pop(zone_id, None)
     kind, raw_id = _actor_kind(owner)
-    if kind in {"player", "companion"}:
+    if kind == "enemy":
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if isinstance(enemy, dict):
+            enemy["concentration"] = None
+    elif kind in {"player", "companion"}:
         concentration_holder(canonical_actor_character(snapshot, kind, raw_id))[
             "concentration"
         ] = None

@@ -19,6 +19,7 @@ def project(instance: Any, runtime: Any = None) -> dict:
     presentation = module_hooks.check_presentation(instance)
     result = {
         'push_enabled': module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.PUSH_ENABLED, default=True),
+        'push_quick_confirm': module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.PUSH_QUICK_CONFIRM, default=True),
         'quick_actions_enabled': module_hooks.ask(module_hooks.STATE_READ, instance, module_hooks.QUICK_ACTIONS_ENABLED, default=True),
         'dice_reveal_mode': presentation['dice_reveal_mode'],
         'luck_timeout_seconds': presentation['luck_timeout_seconds'],
@@ -41,6 +42,9 @@ def apply(instance: Any, raw: Any, runtime: Any = None) -> list[str]:
     if 'push_enabled' in values:
         module_hooks.preflight(instance, module_hooks.PUSH_ENABLED)
         module_hooks.record(instance, module_hooks.PUSH_ENABLED, values['push_enabled'])
+    if 'push_quick_confirm' in values:
+        module_hooks.preflight(instance, module_hooks.PUSH_QUICK_CONFIRM)
+        module_hooks.record(instance, module_hooks.PUSH_QUICK_CONFIRM, values['push_quick_confirm'])
     presentation = {key: values[key] for key in ('dice_reveal_mode', 'luck_timeout_seconds', 'narrative_perspective') if key in values}
     instance.configure_session(**presentation)
     if 'gm_style_override' in values:

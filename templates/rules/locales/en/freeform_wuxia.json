@@ -20,22 +20,28 @@
   },
   "attributes": {
     "str": {
-      "name": "Strength"
+      "name": "Strength",
+      "description": "melee techniques, physical strength, and carry capacity."
     },
     "dex": {
-      "name": "Dexterity"
+      "name": "Dexterity",
+      "description": "footwork, evasion, lightness skill, and turn order."
     },
     "con": {
-      "name": "Constitution"
+      "name": "Constitution",
+      "description": "vitality, endurance, and damage resilience."
     },
     "int": {
-      "name": "Intelligence"
+      "name": "Intelligence",
+      "description": "insight, study of texts, and mechanisms or formations."
     },
     "wis": {
-      "name": "Wisdom"
+      "name": "Wisdom",
+      "description": "perception, awareness, composure, and tracking."
     },
     "cha": {
-      "name": "Charisma"
+      "name": "Charisma",
+      "description": "negotiation, reputation, presence, and inspiring allies."
     }
   },
   "classes": {

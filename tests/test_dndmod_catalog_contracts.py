@@ -58,13 +58,61 @@ def test_monster_mechanics_match_combat_bounds() -> None:
         validate_monster_profile(_monster(abilities={"str": 10}))
 
 
-def test_monster_rejects_mechanics_choosing_outside_contract() -> None:
-    with pytest.raises(CatalogContractError, match="unknown field"):
-        validate_monster_profile(_monster(cr="5"))
-    with pytest.raises(CatalogContractError, match="duplicates attack id"):
+def test_monster_accepts_mm_statblock_fields() -> None:
+    validated = validate_monster_profile(_monster(
+        cr="5", xp=1800, size="medium", subtype="shapechanger",
+        speeds={"walk": 30, "fly": 60, "hover": True},
+        saving_throws={"wis": 5}, skills={"stealth": 4},
+        senses={"darkvision": 60}, languages=["language:common"],
+        resist_damage_types=["fire"], immune_damage_types=["poison"],
+        vulnerable_damage_types=["radiant"],
+        condition_immunities=["poisoned"],
+        traits=[{"id": "pack_tactics", "name": "Pack Tactics", "text": "Ally nearby."}],
+        reactions=[{"id": "parry", "kind": "ac_bonus", "bonus": 2}],
+        attacks=[
+            {"id": "bite", "name": "Bite", "attack_bonus": 7, "range": 5,
+             "damage": [{"dice": "2d8+4", "type": "piercing"},
+                        {"dice": "1d6", "type": "necrotic"}],
+             "riders": [{"kind": "prone", "duration": "until_stand"}]},
+        ],
+    ))
+    assert validated["cr"] == "5"
+    assert validated["speeds"] == {"walk": 30, "fly": 60, "hover": True}
+    assert validated["traits"][0]["id"] == "pack_tactics"
+    assert validated["attacks"][0]["damage"][0]["dice"] == "2d8+4"
+    assert validated["reactions"][0]["kind"] == "ac_bonus"
+
+
+def test_monster_rejects_runtime_only_and_unknown_fields() -> None:
+    for extra in (
+        {"id": "ash_vampire"}, {"max_hp": 82}, {"position": 30},
+        {"initiative_modifier": 2}, {"counterspell_dc": 10}, {"not_a_field": 1},
+    ):
+        with pytest.raises(CatalogContractError, match="unknown field"):
+            validate_monster_profile(_monster(**extra))
+
+
+def test_monster_accepts_legacy_attack_and_speed_defaults() -> None:
+    legacy = _monster(attacks=[{"id": "bite", "damage": "1d6"}])
+    legacy.pop("speed")
+    validated = validate_monster_profile(legacy)
+    assert validated["speed"] == 30
+    assert validated["attacks"][0]["name"] == "bite"
+    assert validated["attacks"][0]["attack_bonus"] == 0
+    assert validated["attacks"][0]["range"] == 5
+
+
+def test_monster_engine_contract_errors_are_wrapped() -> None:
+    with pytest.raises(CatalogContractError, match="trait"):
+        validate_monster_profile(_monster(traits=[{"id": "not_a_trait"}]))
+    with pytest.raises(CatalogContractError, match="action"):
+        validate_monster_profile(_monster(actions=[{"id": "x", "kind": "not_a_kind"}]))
+    with pytest.raises(CatalogContractError, match="speeds"):
+        validate_monster_profile(_monster(speeds={"hover": True}))
+    with pytest.raises(CatalogContractError, match="attack"):
         validate_monster_profile(_monster(attacks=[
-            {"id": "bite", "damage": "1d6"},
-            {"id": "bite", "damage": "1d8"},
+            {"id": "bite", "damage": "1d6", "attack_bonus": 3},
+            {"id": "bite", "damage": "1d8", "attack_bonus": 3},
         ]))
 
 

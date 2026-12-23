@@ -48,6 +48,7 @@ def test_defaults_are_on_and_config_round_trip(tmp_path):
     store = ConfigStore(RuntimePaths.from_root(tmp_path, {}), {})
     initial = store.load()
     assert initial.state['game_defaults']['push_enabled'] is True
+    assert initial.state['game_defaults']['push_quick_confirm'] is True
     assert initial.state['game_defaults']['dice_reveal_mode'] == 'auto'
     assert initial.state['game_defaults']['quick_actions_enabled'] is True
     updated = prepare_config_update(initial.state, {'game_defaults': {'push_enabled': False, 'story_mode': 'dialogue'}})
@@ -56,7 +57,7 @@ def test_defaults_are_on_and_config_round_trip(tmp_path):
     assert store.public_view(store.load())['game_defaults']['push_enabled'] is False
 
 
-@pytest.mark.parametrize('invalid', [{'push_enabled': 'false'}, {'quick_actions_enabled': 'false'}, {'luck_timeout_seconds': True},
+@pytest.mark.parametrize('invalid', [{'push_enabled': 'false'}, {'push_quick_confirm': 'false'}, {'quick_actions_enabled': 'false'}, {'luck_timeout_seconds': True},
     {'luck_timeout_seconds': -1}, {'story_mode': 'unknown'}, {'dice_reveal_mode': 'no'},
     {'narrative_perspective': 'unknown'}, {'room_password': 'secret'},
     {'advancement_mode': 'unknown'}, {'advancement_authority': 'player'}, None, []])
@@ -177,6 +178,26 @@ def test_preferences_are_independent_of_global_mutation_and_preserve_world_style
     assert game_preferences.project(inst)['gm_style_override'] is None
     loaded = GameInstance.from_dict(inst.to_dict())
     assert game_preferences.project(loaded) == game_preferences.project(inst)
+
+
+@pytest.mark.asyncio
+async def test_push_quick_confirm_defaults_on_and_persists_per_table():
+    inst, rule = prepared_game()
+    svc, save = service_for(inst, rule)
+    assert game_preferences.project(inst)['push_quick_confirm'] is True
+    response = await svc.update('key', Viewer('gm', 'gm'), {'push_quick_confirm': False})
+    assert response['ok'] and response['preferences']['push_quick_confirm'] is False
+    save.assert_awaited_once()
+    loaded = GameInstance.from_dict(inst.to_dict())
+    assert game_preferences.project(loaded)['push_quick_confirm'] is False
+
+
+@pytest.mark.asyncio
+async def test_legacy_check_policy_slot_defaults_push_quick_confirm_on():
+    inst, _rule = prepared_game()
+    inst.modules['check_policy'].pop('push_quick_confirm', None)
+    assert game_preferences.project(inst)['push_quick_confirm'] is True
+    assert check_policy.push_quick_confirm(GameInstance.from_dict(inst.to_dict())) is True
 
 
 @pytest.mark.asyncio

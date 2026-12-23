@@ -14,6 +14,8 @@
   failure_output_truncated: "模型输出达到长度上限被截断，本轮已退回行动阶段。建议调高生成上限或精简行动后重试"
   failure_quality_gate: "模型输出未通过叙事一致性校验，本轮已退回行动阶段，请重试或微调行动"
   failure_story_format: "模型未按对话体格式输出有效剧情，本轮已退回行动阶段。请重试或切换为纯叙事模式"
+  invalid_check_plan: "独立检定模型未返回有效检定方案，本轮已退回行动阶段，已保留已提交的行动。请房主点击「推进回合」重试本轮检定（重试时每条行动只会结算一次）。"
+  invalid_check_plan_details: "具体原因：%{details}"
   game_not_found: "游戏不存在"
   game_not_found_refresh: "游戏不存在，请刷新页面重新开始"
   game_restarted_refresh_and_retry: "对局已重开，请刷新后重试"

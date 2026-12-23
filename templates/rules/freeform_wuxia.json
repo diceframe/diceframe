@@ -14,37 +14,43 @@
       "key": "str",
       "name": "力量",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响近战招式、膂力与负重。"
     },
     {
       "key": "dex",
       "name": "敏捷",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响身法、闪避、轻功与先手。"
     },
     {
       "key": "con",
       "name": "体质",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响气血、持久耐力与抗伤。"
     },
     {
       "key": "int",
       "name": "智力",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响悟性、典籍研读与机关阵法。"
     },
     {
       "key": "wis",
       "name": "感知",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响感知、察觉、心境与追踪。"
     },
     {
       "key": "cha",
       "name": "魅力",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响交涉、声望、威仪与鼓舞同伴。"
     }
   ],
   "special_stats": [

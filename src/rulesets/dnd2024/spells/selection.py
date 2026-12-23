@@ -132,6 +132,96 @@ class Dnd2024SpellSelection:
             "free_cast_slots": self.free_cast_slots(level, character),
         }
 
+    def pending_rows(
+        self, class_ref: str, level: int, character: Mapping[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Spell counts this character owes, with the legal repair options.
+
+        The audit is a count comparison (see ``missing_choices``); each row
+        keeps the same ``expected``/``actual`` pair and adds what a repair form
+        cannot derive on its own: the list it fills, what the character already
+        recorded, and the spells that may legally go there.
+        """
+
+        requirements = self.requirements(class_ref, level, character)
+        if not requirements["slot_profile"]:
+            return []
+        block = _class_magic(character)
+        selected = {
+            key: [
+                str(ref) for ref in block.get(key) or ()
+                if isinstance(ref, str) and ref
+            ]
+            for key in ("cantrip_refs", "prepared_spell_refs", "spellbook_refs")
+        }
+        options = self.options(class_ref, level, character)
+        policy = PreparationPolicy.for_class(self.bundle, class_ref)
+        has_book = policy is not None and policy.source == "spellbook"
+        maximum = int(requirements["maximum_spell_level"])
+        book_spells = (
+            [
+                spell for spell in self.catalog.list_for_class(
+                    class_ref, maximum_level=maximum,
+                )
+                if int(spell["level"]) > 0
+            ]
+            if has_book else []
+        )
+        book_pending = has_book and len(selected["spellbook_refs"]) < int(
+            requirements["spellbook_minimum"]
+        )
+        prepared_spells = list(options["leveled_spells"])
+        if has_book and not book_pending:
+            # A wizard prepares from the spellbook, so a whole book is the
+            # only source of legal candidates.  While the book itself is owed,
+            # the full list is offered instead and the merged submission is
+            # checked against the book it produces.
+            known = set(selected["spellbook_refs"])
+            prepared_spells = [
+                spell for spell in prepared_spells if spell["ref"] in known
+            ]
+        checks: list[tuple[str, str, str, list[dict[str, Any]]]] = [
+            ("cantrip_refs", "cantrip_count", "cantrips", options["cantrips"]),
+            (
+                "prepared_spell_refs", "prepared_spell_count",
+                "prepared spells", prepared_spells,
+            ),
+        ]
+        if has_book:
+            checks.append((
+                "spellbook_refs", "spellbook_minimum", "spellbook spells",
+                book_spells,
+            ))
+        rows: list[dict[str, Any]] = []
+        for ref_key, count_key, label, spells in checks:
+            expected = int(requirements.get(count_key, 0) or 0)
+            actual = len(selected[ref_key])
+            if actual >= expected:
+                continue
+            rows.append({
+                "id": count_key,
+                "kind": "spell_selection",
+                "enforced": True,
+                "required": True,
+                "level": level,
+                "expected": expected,
+                "actual": actual,
+                "list_key": ref_key,
+                "selected_refs": list(selected[ref_key]),
+                "options": [
+                    {
+                        "value": str(spell["ref"]),
+                        "name": str(spell["name"]),
+                        "level": int(spell["level"]),
+                    }
+                    for spell in spells
+                ],
+                "reason": (
+                    f"level {level} expects {expected} {label}, {actual} selected"
+                ),
+            })
+        return rows
+
     def prepared_list_expansion(
         self, character: Mapping[str, Any] | None,
     ) -> tuple[str, ...]:
@@ -395,6 +485,62 @@ class Dnd2024SpellSelection:
             "spell_grant_choices": grants,
             "free_cast_slots": free_cast,
         }, errors
+
+    def validate_repair(
+        self, class_ref: str, level: int, lists: Mapping[str, Any],
+        character: Mapping[str, Any] | None = None,
+    ) -> tuple[dict[str, list[str]], list[str]]:
+        """Validate the three class spell lists a repair wants to write.
+
+        Repair fills a count the character already owes, so only list rules
+        apply: class-list membership, the prepared-list expansion a feature
+        grants, the spell-level ceiling, duplicates, exact cantrip/prepared
+        counts, the spellbook floor, and prepared spells living in the book.
+        Swap budgets and spellbook growth belong to the level-up transaction
+        and are not re-applied here.
+        """
+
+        requirements = self.requirements(class_ref, level, character)
+        if not requirements["slot_profile"]:
+            return {}, ["this class does not have class spellcasting"]
+        cantrips, errors = self.catalog.require(
+            lists.get("cantrip_refs"),
+            class_ref=class_ref,
+            level=0,
+            count=requirements["cantrip_count"],
+            label="cantrip_refs",
+        )
+        prepared, prepared_errors = self._require_prepared(
+            lists.get("prepared_spell_refs"),
+            class_ref=class_ref,
+            requirements=requirements,
+            label="prepared_spell_refs",
+        )
+        errors = [*errors, *prepared_errors]
+        spellbook: list[str] = []
+        policy = PreparationPolicy.for_class(self.bundle, class_ref)
+        if policy is not None and policy.source == "spellbook":
+            raw_book = lists.get("spellbook_refs")
+            if not isinstance(raw_book, list) or any(
+                not isinstance(item, str) for item in raw_book
+            ):
+                errors.append("spellbook_refs must be an array of spell refs")
+            else:
+                spellbook, book_errors = self._require_spellbook(
+                    raw_book,
+                    class_ref=class_ref,
+                    requirements=requirements,
+                )
+                errors.extend(book_errors)
+                if not set(prepared).issubset(spellbook):
+                    errors.append("prepared_spell_refs must be in spellbook_refs")
+        if errors:
+            return {}, errors
+        return {
+            "cantrip_refs": cantrips,
+            "prepared_spell_refs": prepared,
+            "spellbook_refs": spellbook,
+        }, []
 
     def preparation_options(self, character: Mapping[str, Any]) -> dict[str, Any]:
         """Everything the rest panel needs to offer a preparation change.

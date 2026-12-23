@@ -165,7 +165,8 @@ class RuleSystem:
             value.pop(field, None)
         for item in value.get("attributes", []):
             if isinstance(item, dict):
-                item.pop("name", None)
+                for field in ("name", "description", "label", "hint"):
+                    item.pop(field, None)
         for item in value.get("classes", []):
             if isinstance(item, dict):
                 item.pop("name", None)

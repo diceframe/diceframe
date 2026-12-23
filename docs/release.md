@@ -50,6 +50,12 @@ and comparison link after the hand-written summary. The workflow checks for an
 existing Release before creating one; a retry after a partial upload skips the
 body-creation step so it does not regenerate or overwrite the existing notes.
 
+Release notes are cumulative by stable line: start from the previous stable release's notes, carry forward its user-facing sections, and append the changes since then. Ordinary users only see stable releases, so beta/rc notes accumulate internally and are published with the next stable release instead of as separate user-facing changelogs. Only a new stable release resets the baseline.
+
+When preparing a stable release, merge all accumulated beta/rc additions into the existing topic sections as one continuous changelog since the previous stable release. Do not leave "since <beta/rc>" headings, beta/rc version names, or internal release-era separators in the user-facing notes; readers must see a single list of changes from the previous stable version.
+
+Every release's `RELEASE_NOTES.md` must end with the `## Downloads` section listing the Windows installer, Windows portable package, managed Docker update package, source package and checksums, each with a short plain-language description of what the file is for.
+
 The repository currently has no established PR-label policy, so no custom
 `.github/release.yml` classification is enabled yet. Establish and verify the
 labels used by merged PRs before adding release-note categories; unlabelled

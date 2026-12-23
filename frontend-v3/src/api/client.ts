@@ -1,4 +1,5 @@
 import { i18n } from '@/lib/i18n'
+import { ApiError, parseErrorData } from './apiError'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { getStoredPlayerPassport } from '@/utils/localCardVault'
 import {
@@ -18,6 +19,7 @@ import {
 } from './requestCache'
 
 export { extractFilename, invalidateApiCache, subscribeActiveGets, type ApiRequestInit }
+export { ApiError, errorMessage } from './apiError'
 
 const ACCESS_TOKEN_KEY = 'trpg_access_token'
 const CURRENT_GAME_KEY = 'trpg_current_game'
@@ -28,17 +30,6 @@ export const SEAT_TOKEN_HEADER = 'X-Seat-Token'
 export const ROOM_TOKEN_HEADER = 'X-Room-Token'
 export const PASSPORT_HEADER = 'X-Player-Passport'
 export const ROOM_TOKEN_REJECTED_EVENT = 'trpg:room-token-rejected'
-
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-    public code?: string,
-    public retryAfter?: number,
-  ) {
-    super(message)
-  }
-}
 
 export async function retryOnRateLimit<T>(request: () => Promise<T>, maxWaitSeconds = 10): Promise<T> {
   try {
@@ -236,16 +227,6 @@ export function isPlayerShareLocation(): boolean {
   return false
 }
 
-export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError && err.code) {
-    const localized = i18n.global.t(`apiErrors.${err.code}`)
-    if (localized && localized !== `apiErrors.${err.code}`) return String(localized)
-  }
-  if (err instanceof Error && err.message) return err.message
-  if (typeof err === 'string' && err) return err
-  return String(i18n.global.t('requestFailed'))
-}
-
 export function authHeaders(init?: HeadersInit, json = true, method?: string, path = ''): Headers {
   const headers = new Headers(init)
   if (json && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
@@ -269,21 +250,6 @@ export function authHeaders(init?: HeadersInit, json = true, method?: string, pa
   if (!headers.has('Accept-Language')) headers.set('Accept-Language', String(i18n.global.locale.value || 'zh-CN'))
   if (method && method.toUpperCase() !== 'GET') headers.set('X-TRPG-Confirm', 'true')
   return headers
-}
-
-function parseErrorData(status: number, data: unknown): ApiError {
-  let msg = `HTTP ${status}`
-  let code: string | undefined
-  let retryAfter: number | undefined
-  if (data && typeof data === 'object') {
-    const d = data as Record<string, unknown>
-    if (d.error || d.detail || d.message) msg = String(d.error || d.detail || d.message)
-    if (typeof d.error_code === 'string' && d.error_code) code = d.error_code
-    else if (typeof d.code === 'string' && d.code) code = d.code
-    const sec = Number(d.retry_after)
-    if (Number.isFinite(sec) && sec > 0) retryAfter = Math.ceil(sec)
-  }
-  return new ApiError(msg, status, code, retryAfter)
 }
 
 function handleRejectedSeatToken(path: string, status: number, code?: string): boolean {

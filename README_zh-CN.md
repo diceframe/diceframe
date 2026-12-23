@@ -5,12 +5,12 @@
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 <p align="center"><a href="https://github.com/diceframe/diceframe/stargazers"><img src="https://img.shields.io/github/stars/diceframe/diceframe?style=flat-square&logo=github&label=Stars" alt="GitHub Stars"></a> <a href="https://github.com/diceframe/diceframe/releases"><img src="https://img.shields.io/github/v/release/diceframe/diceframe?style=flat-square&logo=github&label=Release" alt="GitHub Release"></a> <a href="https://github.com/diceframe/diceframe/blob/main/LICENSE"><img src="https://img.shields.io/github/license/diceframe/diceframe?style=flat-square&logo=github&label=License" alt="License"></a></p>
 
-![DiceFrame WebUI preview](docs/assets/diceframe-readme-hero.jpg)
+![DiceFrame WebUI preview](docs/assets/diceframe-readme-hero-zh-CN.jpg)
 
 DiceFrame 是一个可以自己部署的 **AI 跑团引擎**，支持 **D&D / CoC / 自定义规则**与**多人 WebUI**。
 
-![一轮游玩：输入行动、自动检定、收到 GM 回复](docs/assets/diceframe-play-round.gif)
-*真实 WebUI 录制；演示对局使用预设检定结果和 GM 回复。*
+![一轮游玩：在日间模式输入行动并收到 GM 回复](docs/assets/diceframe-play-round.gif)
+*新版界面日间模式游玩演示。*
 
 ## 功能
 

@@ -1,0 +1,248 @@
+# Plan 字段契约（plan_version: 1）
+
+`plan.json` 是导入的唯一输入。**每个对象只接受本文列出的键**，多写或拼错是 blocker `plan_unknown_field`；字段类型/取值错误是 `plan_field_invalid`。缺省值由 `normalize_plan` 自动补全；`plan-check --out normalized.json` 可导出补全后的形态。
+
+完整可运行样例：`references/example-plan.json`（即 `normalize_plan(synthetic sample)` 的输出）。
+
+## 1. 顶层
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `plan_version` | int | 必须为 `1`；否则 `plan_version_unsupported` |
+| `module` | object | 必填，见 §2 |
+| `source` | object | 可选，源文件与章节页范围，见 §3 |
+| `world` | object | `world_policy: fixed` 时必填，见 §4 |
+| `adventure` | object | 必填，见 §5 |
+| `catalogs` | object | 可选，见 §6 |
+| `media` | object | 可选，媒体清单（不进包），见 §7 |
+| `degradations` | array | 降级记录，见 §8 |
+| `decisions` | array | 判断/政策记录，见 §9 |
+| `open_questions` | array | 未决问题，见 §10 |
+| `verification` | object | 交付验收期望，见 §11 |
+
+## 2. `module`
+
+| 键 | 必填 | 规则 / 默认 | 说明 |
+|---|---|---|---|
+| `plugin_id` | 是 | `^[a-z0-9]+(?:-[a-z0-9]+)*$` | 小写 kebab-case；同时是插件目录名与 `module:<plugin_id>` 来源前缀 |
+| `adventure_id` | 否 | 默认 `plugin:<plugin_id>` | 不建议手写；若写必须是 `plugin:<plugin_id>` 或合法 ID |
+| `name` | 是 | 非空文本 | 模块标题（会出现在零剧透报告，不能含剧情秘密） |
+| `version` | 是 | 非空文本 | 建议 `x.y.z`（semver）；修订时由 `revise` 自动 patch+1 |
+| `language` | 是 | BCP-47 标签，如 `zh-CN` / `en` | 模块语言 |
+| `runtime` | 否 | 默认 `core:dnd2024`，只接受 `core:dnd2024` | 永远保持 `core:dnd2024` |
+| `world_policy` | 否 | 默认 `fixed`；可选 `fixed` / `portable` / `agnostic` | 导入模组用 `fixed`（build 会同步写 `recommended_world_id`） |
+| `source_policy` | 否 | 对象，默认见 §2.1 | 内容裁剪政策 |
+| `description` | 否 | 默认 `""` | 模块说明；不要写剧透，不进必需报告字段 |
+| `chapter_dir` | 否 | 默认取 `adventure.chapters[0].id`，再退回 `chapter` | 冒险目录名/章节标识；必须是单个 ASCII 路径段 `^[a-z0-9][a-z0-9_.-]*$`（禁止 `/`、`\`、`..`） |
+
+### 2.1 `module.source_policy`
+
+| 键 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `forced_opening` | bool | `true` | 开场是否强制经过唯一的入口 encounter（doctor 校验无绕过路径） |
+| `invent_endings` | bool | `false` | 是否允许原文之外的 `ending` 节点；导入模组保持 `false` |
+| `value_conflict` | string | `"source_wins"` | 原文与参考值冲突时的取舍政策（记录进 decisions） |
+| `unmodeled` | string | `"text_only"` | 未建模规则的处理方式（正文转描述 + 登记 degradation） |
+
+## 3. `source`
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `files` | array | `{path, sha256, pages_total}`；`path` 为源文件名/相对路径（仅记录，不进包）；`sha256` 若给出必须是 64 位小写十六进制（取自 `source_index.json`）；`pages_total` 为页数 |
+| `sections` | array | `{section_id, pages, deferred}`；`section_id` 必填；`pages` 为闭区间 `[start, end]` 且 `1 <= start <= end`；`deferred: bool` 表示该节本次未导入（留待后续） |
+
+## 4. `world`
+
+| 键 | 类型 | 说明 |
+|---|---|---|
+| `world_id` | string | `fixed` 必填；`^[a-z0-9][a-z0-9_.-]*$`；稳定 ASCII slug；默认 `plugin_id` 的 `-` 换 `_` |
+| `template` | object | `fixed` 必填；世界模板 |
+| `book` | object | GM/玩家资料书；可选，但若提供必须有 ≥1 条目 |
+
+### 4.1 `world.template`
+
+| 键 | 必填 | 默认 / 约束 | 说明 |
+|---|---|---|---|
+| `world_name` | 是 | 非空 | 世界显示名（会出现在零剧透报告） |
+| `language` | 否 | 默认 `module.language` | 字符串 |
+| `description` | 是 | 非空 | 世界简介（不要剧透；会进报告/模板） |
+| `world_setting` | 否 | `""` | 世界背景文字 |
+| `starter_scene` | 否 | `""` | 开局场景文字（玩家看到的开场，不得含隐藏真相） |
+| `default_rule` | 否 | `dnd2024_srd` | 默认规则 id |
+
+### 4.2 `world.book` 与条目
+
+`book`: `{id, name, entries}`。`id` 非空且必须匹配 `^[a-z0-9][a-z0-9_.-]*$`（默认 `module-notes`，常用 `gm-notes`；禁止路径分隔符与 `..`）；`name` 非空；`entries` 至少 1 条。条目键：
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 唯一 ASCII ID（`^[a-z0-9][a-z0-9_.-]*$`），全书唯一 |
+| `name` | 是 | 条目标题 |
+| `type` | 否 | 自由短标签，如 `location` / `npc` / `background` |
+| `tier` | 否 | 自由短标签，如 `background` / `detail` |
+| `keywords` | 否 | 字符串数组，用于检索（建议 2–5 个） |
+| `content` | 是 | 条目正文；建议 150–500 字符，长资料拆成多条 |
+| `visibility` | 否 | 默认 `gm`；可选 `gm` / `public`。只有原文明确可给玩家看时才用 `public` |
+| `source_pages` | 否 | 来源页码数组，如 `[5, 6]`（缺省会报 `provenance_missing` warning） |
+
+至少 1 条 `visibility: "gm"` 条目，否则 `doctor` 报 `lorebook_not_bound`。
+
+## 5. `adventure`
+
+| 键 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `name` | 是 | — | 冒险标题 |
+| `summary` | 否 | `""` | 冒险简介（避免剧透） |
+| `automation_level` | 否 | `guided` | 可选 `deterministic` / `guided` / `reference` |
+| `estimated_minutes` | 否 | — | 预留的预计时长字段（数值，直接写入图数据） |
+| `recommended_level` | 否 | — | 预留的推荐等级字段（直接写入图数据） |
+| `chapters` | 否 | `[]` | `{id, name}`；`id` 唯一 ASCII，`name` 可选 |
+| `start_node_ids` | 否 | `[]` | 至少 1 个存在的节点 id；含 `gm` 常驻参考节点时也放这里 |
+| `nodes` | 是 | — | 至少 1 个节点；见 §5.1 |
+| `objectives` | 否 | `[]` | `{id, name, visibility, node_ids}`；`id` 与 milestones 共用唯一空间 |
+| `milestones` | 否 | `[]` | 同上；`visibility` 默认 `public`，可选 `gm` |
+| `world_seed` | 否 | `{entities: [], relations: [], facts: [], processes: []}` | 初始世界状态；见 §5.4 |
+
+### 5.1 节点 `adventure.nodes[]`
+
+| 键 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `id` | 是 | — | 唯一 ASCII ID（`^[a-z0-9][a-z0-9_.-]*$`） |
+| `type` | 是 | — | `scene` / `objective` / `decision` / `encounter` / `milestone` / `reference` / `ending` |
+| `visibility` | 否 | `public` | `public` / `gm` |
+| `name` | 是 | — | 节点名（玩家可见视图会用到，按可见性写） |
+| `description` | 是 | — | 非空；硬上限 4096 字符（超过在 `plan-check` 即 blocker）；建议 ≤700；整场 `scene_context` 合计 ≤4096 |
+| `source_pages` | 否 | — | 来源页码；建议每条都写（缺失 warning） |
+| `chapter_id` | 否 | 首个章节 | 若给出必须存在于 `adventure.chapters` |
+| `optional` | 否 | `false` | 可选旁支/额外遭遇；不能是必经路径的替代 |
+| `transitions` | 否 | `[]` | 见 §5.2；`ending` 节点必须为空 |
+| `on_complete` | 否 | `[]` | 见 §5.3 |
+| `encounter_ref` | 否 | — | `type: encounter` 时必填 `encounter_profile:<id>`；其他类型不要写（写了是 warning） |
+| `scene_ref` | 否 | — | 可选场景引用字符串（原样写入） |
+| `npc_refs` | 否 | — | 可选字符串数组（原样写入） |
+| `choice_mode` | 否 | `parallel` | `parallel` / `exclusive`；`exclusive` 节点离开时必须用 `choice_id` 选一条分支 |
+
+**图结构约束（doctor）：**
+
+- 所有节点必须从 `start_node_ids` 可达。
+- 非 `ending` 且无出边的节点会被视为 terminal：非 `optional`、非 `gm` `reference` 且有出边缺失的 → `dead_end`；合法的 terminal 必须列在 `verification.expected_terminal_nodes` 里，否则同样 `dead_end` / `terminal_missing`。
+- `ending` 节点仅当原文真有结局且 `invent_endings: false` 才能存在；否则 `ending_unexpected`。
+- `forced_opening: true`：公共起始节点的唯一出边必须是无条件指向 encounter 节点，且不能有绕过它的公共路径（`forced_entry_bypassable`）。
+- 产品图上限（doctor 经 `validate_graph_v2` 校验）：chapters ≤32、nodes ≤256、objectives ≤64、milestones ≤64、每节点 transitions ≤16、outcomes ≤16、refs ≤16、start ≤16、seed entities/relations/facts ≤128、processes ≤32。
+- `scene_ref` / `npc_refs` / `item_reward` 若被 doctor 对应检查发现引用不可解析会按对应 issue 报出；能不用就不用。
+
+### 5.2 `transitions[]`
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `to` | 是 | 目标节点 id，必须存在 |
+| `conditions` | 否 | gate 数组，最多 8 条；空=无条件 |
+| `choice_id` | 否 | `exclusive` 节点分支标识（唯一） |
+| `choice_label` | 否 | 分支显示文字（非剧透） |
+
+**gate 形状**（所有 gate 必须有 `type` 与 `value`；`world.fact_equals` 用 `key`，其余用 `id`；多出字段报错）：
+
+- `type` ∈ `world.fact_equals`（`world_state` 中 fact 值等于 `value`）、`world.entity_status`、`world.relation_status`、`world.process_status`、`adventure.milestone`（对应 milestone 已完成）、`adventure.objective_status`（`value` 为 `completed` / `active`）、`affection.score`（`value` 为 -100..100 整数阈值）、`rules.outcome`、`rules.party_level`、`rules.item_possession`。
+- `rules.*` 依赖运行时的 `rules_evaluator`；doctor 只能做结构性判别力检查（`--` 正向通过、反向阻断），不能证明真实模组流程一定满足。尽量只把 `world.fact_equals` 用于主线 gate。
+- **同节点 gate 求值顺序**：进入节点后才执行本节点 `on_complete`。所以 gate 不要指向本节点即将完成的 objective/milestone；用 `on_complete` 的 `world_op: set_fact` + `world.fact_equals`。
+
+### 5.3 `on_complete[]`
+
+三种 outcome 对象：
+
+1. `{"type": "world_op", "op": {...}}`：世界 op，常见 `{"op": "set_fact", "key": "...", "value": ..., "visibility": "public"|"gm"}`；也支持 `register_entity` / `add_relation` / `start_process`（需与 world_state 契约一致）。`value` 用 JSON 标量（字符串/数字/布尔）；`key` 必须是字符串。op 被世界状态拒绝时 doctor 报 `chapter_progress_sim_failed`。
+2. `{"type": "progress_event", "kind": "objective_completed"|"milestone_reached"|"node_completed", "id": "..."}`：`objective_completed`/`milestone_reached` 的 `id` 必须在 `adventure.objectives` / `milestones` 里声明。
+3. `{"type": "item_reward", "ref": "..."}`（或 `item_ref`）：需要 `core:dnd2024` runtime；引用不存在的物品/来源可能导致装配/结算失败，非必要不要写。
+
+### 5.4 `adventure.world_seed`
+
+`{entities: [], relations: [], facts: [], processes: []}`。`facts` 每项 `{key, value, visibility}`（`key` 唯一非空字符串，`value` 必填且为 JSON 值，`visibility` 默认 `gm`）。`entities`/`relations`/`processes` 直接按世界状态 op 参数透传，保持字段简单并优先用 `facts`。种子在初始世界状态物化；非法 op 会让 doctor 报 `chapter_progress_sim_failed` 并提示 `world_seed`。
+
+## 6. `catalogs`
+
+`{"monsters": [], "encounters": [], "npcs": []}`。每条记录会被 build 自动加上 `source_ref: module:<plugin_id>`；Plan 中不要写 `source_ref`。
+
+### 6.1 怪物 `catalogs.monsters[]`（`kind: monster`）
+
+| 键 | 必填 | 规则 |
+|---|---|---|
+| `profile_id` | 是 | `^[a-z0-9][a-z0-9_.-]*$`，同包唯一 |
+| `name` | 是 | 非空 |
+| `hp` | 是 | 整数 1..10000 |
+| `armor_class` | 是 | 整数 1..40 |
+| `speed` | 否 | 整数 0..200，默认 30 |
+| `abilities` | 是 | 必须恰好包含 `str` `dex` `con` `int` `wis` `cha` 六项，各整数 1..30 |
+| `attacks` | 是 | 1..20 条攻击 |
+| `description` | 否 | 字符串；特殊能力、条件免疫等未建模特性写这里并登记 degradation |
+| `creature_type` | 否 | 必须是规范类型词：`aberration` `beast` `celestial` `construct` `dragon` `elemental` `fey` `fiend` `giant` `humanoid` `monstrosity` `ooze` `plant` `undead` |
+| `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录，用于溯源 warning） |
+
+**攻击** `attacks[]`：`{id, name, damage, attack_bonus, range}`，均必填。`damage` 匹配 `^\d+d\d+(?:[+-]\d+)?$`（如 `1d6+3`、`2d8`）；`attack_bonus` 整数 -20..30；`range` 整数 5..600（近战 5/10，远程按尺）。多段攻击拆成多条；豁免类效果不写成攻击，降级进 `description`。
+
+### 6.2 NPC `catalogs.npcs[]`（`kind: npc_statblock`）
+
+字段同怪物，主键名换成 `statblock_id`（同样要求 `name`、`hp`、`armor_class`、`speed`、`abilities`、`attacks`、`description`、`creature_type`、`source_pages`，键集合与怪物一致）。
+
+### 6.3 遭遇 `catalogs.encounters[]`（`kind: encounter_profile`）
+
+| 键 | 必填 | 规则 |
+|---|---|---|
+| `encounter_id` | 是 | 唯一 ASCII ID |
+| `name` | 是 | 非空 |
+| `difficulty` | 是 | `story` / `standard` / `challenging` / `lethal` |
+| `enemies` | 是 | 1..20 条 `{ref, count}`：`ref` 必须 `monster:<id>` 且 `<id>` 在本包 `catalogs.monsters` 中；`count` 整数 1..20 |
+| `description` | 否 | 建议写简短战术说明（非剧透） |
+| `source_pages` | 否 | 来源页码 |
+
+`type: encounter` 的节点用 `encounter_ref: encounter_profile:<encounter_id>` 指向它。`verification.smoke_encounters` 只列本表里的 `encounter_id`。
+
+## 7. `media`
+
+`{"assets": [...]}`。每项：
+
+| 键 | 说明 |
+|---|---|
+| `asset_id` | 唯一 ID（通常来自 `extract`，如 `p03_1`） |
+| `source_page` | 来源页码 int |
+| `kind` | `map` / `illustration` / `decoration` / `unknown` |
+| `handling` | `transcribed_to_text` / `skipped` / `reference_only` / `unknown` |
+| `path` | 相对 `run_dir` 且必须在 `media/` 下（如 `media/p03_1.jp2`）；不得用 `..` 或绝对路径 |
+| `confidence` | 可选，识别置信度（0..1 数字） |
+
+媒体只留 `run_dir/media/`，**不进包**；地图若要影响玩法，把可玩信息转写进节点描述/Book 条目，并登记 decision/degradation。不要把媒体路径写进节点 JSON 或插件。
+
+## 8. `degradations[]`
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 唯一 ID（如 `d01`） |
+| `kind` | 否 | 自由分类，建议 `unmodeled_ability` / `unmodeled_condition` / `encounter_scaling` / `media_transcription` / `value_conflict` 等 |
+| `target` | 是 | 去处的目标：`node:<node_id>` / `book:<entry_id>` / `catalog:monster:<profile_id>` / `catalog:npc:<statblock_id>` / `catalog:encounter:<encounter_id>`；必须存在于构建物 |
+| `source_pages` | 否 | 来源页 |
+| `what` | 是 | 被降级/裁剪的内容是什么 |
+| `where` | 是 | `description` / `book` / `gm_node` / `dropped`；**必须与 `target` 类型匹配**：`description` 要求 target 是非 book 的 `node:` 且该节点 description 非空；`book` 要求 `book:<entry_id>`；`gm_node` 要求 `node:` 且该节点是 `visibility: gm` 的 `reference` 节点；`dropped` 必须写 `why` |
+| `why` | 视情况 | `where: dropped` 时必填；其他情况可选 |
+
+## 9. `decisions[]`
+
+`{id, kind, source_pages, what, why}`：`id` 唯一必填；`what` 必填；`kind` 建议 `policy` / `value_conflict` / `id_policy` / `media_policy` / `world_policy_fixed` / `unmodeled_text_only` 等自由短标签；`source_pages`/`why` 可选。用于记录所有「为什么这么选」的判断，方便复核。
+
+## 10. `open_questions[]`
+
+`{id, blocking, what, handling}`：`id` 唯一必填；`blocking` 默认 `false` 必须是 bool；`what` 必填；`handling` 可选。**任何 `blocking: true` 都会直接阻断**（`open_question_blocking`），必须解决后改成 `false` 或删除；建议尽量都给 `handling`。
+
+## 11. `verification`
+
+| 键 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `smoke_encounters` | array | `[]` | 要真实无头开战结算的 `encounter_id` 列表；必须含强制入口遭遇；若模块声明 ≥2 个遭遇，至少列 2 场（`combat_smoke_failed`） |
+| `expected_ending` | bool | `false` | 是否预期有 `ending` 节点；与 `invent_endings: false` 一致时保持 `false` |
+| `expected_terminal_nodes` | array | `[]` | 预期收束节点 id 列表；必须存在且不能有 transitions；至少包含每个合法终点的节点；当无 ending 时必须能走到其中之一 |
+
+## 12. 其它由校验器/产品代码强制的硬上限
+
+- 节点 `description` >4096 字符：`plan-check` blocker；>700 字符：`doctor` warning；整场玩家/GM 场景上下文 >4096 字符：`doctor` blocker（≥90% 预算 warning）。
+- 每个 transition 的 `conditions` ≤8 条。
+- `source.files[].sha256` 若写必须 64 位小写十六进制。
+- 所有 ID / ref 必须 ASCII；显示名可用原文语言。
+- `world.template` 的 `world_name` / `description` 与 `module.name` 会进零剧透报告，绝不能含剧情秘密（`report_contains_spoiler` 会用 Plan 中的节点名/描述、目标/里程碑、怪物/NPC/遭遇、Book 条目等生成 token 扫描）。

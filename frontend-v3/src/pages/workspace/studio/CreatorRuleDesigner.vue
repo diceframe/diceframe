@@ -73,10 +73,11 @@ const ruleDescriptor = computed<SchemaDescriptor>(() => ({
       path: 'attributes',
       label: t('creatorRuleAttributes'),
       keyOf: (item, idx) => String(item.key ?? idx),
-      blank: () => ({ key: '', name: '', min: 1, max: 20 }),
+      blank: () => ({ key: '', name: '', description: '', min: 1, max: 20 }),
       fields: [
         { path: 'key', label: t('creatorSchemaFieldKey'), type: 'text' },
         { path: 'name', label: t('creatorSchemaFieldName'), type: 'text' },
+        { path: 'description', label: t('description'), type: 'textarea' },
         { path: 'min', label: t('creatorSchemaFieldMin'), type: 'number' },
         { path: 'max', label: t('creatorSchemaFieldMax'), type: 'number' },
       ],

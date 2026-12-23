@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from ..abilities.resolver import passive_facts
 from .check_modes import condition_flags
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
@@ -59,7 +60,10 @@ class CombatConditionsMixin:
 
         immunities: dict[str, set[str]] = {}
         for enemy_id, enemy in (combat.get("enemies") or {}).items():
-            codes = enemy.get("condition_immunities") or ()
+            if not isinstance(enemy, dict):
+                continue
+            codes = list(enemy.get("condition_immunities") or ())
+            codes.extend(passive_facts(enemy)["condition_immunities"])
             if codes:
                 immunities[f"enemy:{enemy_id}"] = {str(code) for code in codes}
         if not immunities:
@@ -528,23 +532,9 @@ class CombatConditionsMixin:
     def _remove_concentration_conditions(
         self, snapshot: dict[str, Any], combat: dict[str, Any], owner: str,
     ) -> None:
-        actor_ids = [
-            *(_player_actor(uid) for uid in snapshot["characters"]),
-            *(
-                _companion_actor(companion_id)
-                for companion_id in (snapshot["ruleset_state"].get("party", {}) or {}).get(
-                    "companions", {},
-                )
-            ),
-            *(_enemy_actor(enemy_id) for enemy_id in combat.get("enemies", {})),
-        ]
-        for actor_id in actor_ids:
-            conditions = self._conditions(snapshot, combat, actor_id)
-            for condition_id in [
-                key for key, value in conditions.items()
-                if isinstance(value, dict) and value.get("concentration_owner") == owner
-            ]:
-                conditions.pop(condition_id, None)
+        from .reducer_common import remove_concentration_conditions
+
+        remove_concentration_conditions(snapshot, combat, owner)
 
     def _expire_attack_marks(
         self, combat: dict[str, Any], actor_id: str,

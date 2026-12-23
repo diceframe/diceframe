@@ -56,11 +56,11 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     """CR 0–1 across all types, then CR 2+ without a single gap."""
 
     entries = list(catalog.all())
-    # 135 只 CR 0–1（S0-MM2 的全部）+ 38 只 CR 2–4
-    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C/MM11A）
+    # 135 只 CR 0–1（S0-MM2 的全部）+ 40 只 CR 2–4
+    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C/MM11A + MC-S0 的 druid）
     # + 6 只 CR 5（S0-MM7/MM8a/MM8f/MM11A）。
     # 只收零缺口的条目。
-    assert len(entries) == 180
+    assert len(entries) == 181
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
@@ -87,10 +87,27 @@ def test_the_gap_tables_name_what_each_entry_is_missing(catalog) -> None:
     assert incomplete and skipped
     # 已入库的洞：CR 0–1 里有名字的、带一次小能力的条目。
     assert any("Bloodied Fury" in reasons for reasons in incomplete.values())
-    # 没入库的洞：被丢掉的整条能力决定了"这只不进库"。
-    assert any("Spellcasting" in reasons for reasons in skipped.values())
-    # 两张表互斥，且与 entries 的关系是结构性的，不是数字巧合。
+    # MC-S0 之后主 Spellcasting 不再记缺口；带其它缺口的 CR 2+ 施法者仍未入库。
+    assert not any(
+        "Spellcasting" in reasons
+        for reasons in [*incomplete.values(), *skipped.values()]
+    )
+    # MC-S0：主 Spellcasting 可解析后，druid 转正、giant-owl 干净；
+    # dryad / priest-acolyte 仍因其它动作留在 incomplete，但不再记施法。
     ids = {entry["id"] for entry in entries_of(catalog)}
+    assert "druid" in ids and "druid" not in skipped
+    assert "giant-owl" not in incomplete
+    assert "Spellcasting" not in " ".join(incomplete.get("dryad", []))
+    assert "Spellcasting" not in " ".join(incomplete.get("priest-acolyte", []))
+    spellcasters = {
+        entry["id"] for entry in entries_of(catalog)
+        if any(
+            row.get("kind") == "spellcasting"
+            for row in entry.get("actions") or []
+        )
+    }
+    assert spellcasters == {"druid", "dryad", "giant-owl", "priest-acolyte"}
+    # 两张表互斥，且与 entries 的关系是结构性的，不是数字巧合。
     assert not set(incomplete) & set(skipped)
     assert set(incomplete) <= ids
     assert not set(skipped) & ids
@@ -150,8 +167,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 180
-    assert len(catalog.find(cr_max="4")) == 174
+    assert len(catalog.find(cr_max="5")) == 181
+    assert len(catalog.find(cr_max="4")) == 175
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -193,10 +210,11 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     # Hill Giant 的 "Tree Club or Trash Lob in any combination" 走池（S0-MM5）。
     giant = [row for row in by_id["hill-giant"]["actions"] if row["kind"] == "multiattack"]
     assert giant and _shape(giant[0]) == "pool"
-    # 有施法动作的一律还没进库：Spellcasting 是 S0-MM7 记为"等法术线"的缺口。
+    # 带其它缺口的 CR 2+ 施法者仍未入库（主 Spellcasting 现在能解析了）。
     skipped = catalog.skipped()
-    assert any("Spellcasting" in reasons for reasons in skipped.values())
+    assert not any("Spellcasting" in reasons for reasons in skipped.values())
     assert "cultist-fanatic" in skipped and "priest" in skipped
+    assert skipped["cultist-fanatic"] == ["Spiritual Weapon (Bonus Action: spell)"]
 
 
 def test_s0mm8a_a_knockdown_ends_by_standing_up(catalog) -> None:

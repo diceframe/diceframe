@@ -131,12 +131,13 @@ watch(tabs, (items) => {
 
       <!-- Tab Body -->
       <div class="flex-1 min-h-0 overflow-y-auto pr-1">
-        <DossierOverviewTab v-if="activeTab === 'overview'" :model="model" />
-        <DossierBuildTab v-else-if="activeTab === 'build'" :model="model" />
+        <DossierOverviewTab v-if="activeTab === 'overview'" :key="player.user_id" :model="model" />
+        <DossierBuildTab v-else-if="activeTab === 'build'" :key="player.user_id" :model="model" />
         <DossierSpellsTab v-else-if="activeTab === 'spells'" :spellcasting="model.spellcasting" />
         <RestAndAdvancementPanel
           v-else-if="activeTab === 'rest'"
           :game-key="gameKey"
+          :rule-id="String(game.rule_id || '')"
           :players="[player]"
           :active-user-id="player.user_id"
           @refresh="emit('refresh')"

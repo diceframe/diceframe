@@ -127,6 +127,7 @@ const busy = ref(false)
 const error = ref('')
 const showForgotHint = ref(false)
 const firstRunEligible = ref(false)
+const firstRunChecked = ref(false)
 const useStandardLogin = ref(false)
 const inFirstRunMode = computed(() => firstRunEligible.value && !useStandardLogin.value)
 
@@ -136,6 +137,12 @@ const serverConnected = ref(!standalone || Boolean(serverUrl.value))
 const serverNeedsPassword = ref(true)
 const serverBusy = ref(false)
 const serverError = ref('')
+const authFormEligible = computed(() => !standalone || (serverConnected.value && serverNeedsPassword.value))
+const authFormsPending = computed(() => {
+  if (!authFormEligible.value) return false
+  if (standalone && serverBusy.value) return true
+  return !firstRunChecked.value
+})
 
 function resolveRedirectPath(raw: unknown): string {
   if (typeof raw !== 'string') return '/overview'
@@ -163,12 +170,15 @@ async function connectServer() {
   }
   serverBusy.value = true
   serverError.value = ''
+  firstRunChecked.value = false
+  firstRunEligible.value = false
   try {
     setBackendUrl(normalized)
     serverUrl.value = normalized
     const cfg = await api<AppConfig>('/config')
     serverConnected.value = true
     serverNeedsPassword.value = Boolean(cfg.access_password?.configured)
+    await checkFirstRunEligible()
     if (!serverNeedsPassword.value) await navigateAfterLogin()
   } catch (err) {
     serverConnected.value = false
@@ -184,6 +194,8 @@ async function checkFirstRunEligible() {
     firstRunEligible.value = Boolean(res?.eligible)
   } catch {
     firstRunEligible.value = false
+  } finally {
+    firstRunChecked.value = true
   }
 }
 
@@ -253,7 +265,7 @@ onMounted(async () => {
     if (serverUrl.value) await connectServer()
   }
   await claimPairingFromQuery()
-  if (!standalone || serverConnected.value) await checkFirstRunEligible()
+  if (!standalone) await checkFirstRunEligible()
 })
 </script>
 
@@ -373,9 +385,15 @@ onMounted(async () => {
             <p v-if="serverError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">{{ serverError }}</p>
           </div>
 
+          <!-- Wait for first-run status before choosing between setup and login -->
+          <div v-if="authFormsPending" class="space-y-3.5" aria-hidden="true">
+            <div class="h-11 rounded-[10px] bg-[var(--bg-surface-1)]/60 animate-pulse" />
+            <div class="h-11 rounded-[10px] bg-[var(--bg-surface-2)]/70 animate-pulse" />
+          </div>
+
           <!-- Local First-Run Setup Form -->
           <FirstRunSetupForm
-            v-if="inFirstRunMode && (!standalone || (serverConnected && serverNeedsPassword))"
+            v-else-if="inFirstRunMode && authFormEligible"
             :mode="mode"
             :disabled="serverBusy"
             @completed="onFirstRunCompleted"
@@ -383,7 +401,7 @@ onMounted(async () => {
           />
 
           <!-- Access Password Form -->
-          <form v-else-if="!standalone || (serverConnected && serverNeedsPassword)" class="space-y-3.5" @submit.prevent="onSubmit">
+          <form v-else-if="authFormEligible" class="space-y-3.5" @submit.prevent="onSubmit">
             <label class="block space-y-2 text-xs font-medium text-[var(--text-secondary)]">
               <span>{{ t('accessPassword') }}</span>
               <div class="relative">

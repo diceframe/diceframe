@@ -18,6 +18,8 @@ import {
   buildBookPages,
   diffCountsByPage,
   issueCountsByPage,
+  seenCharacterIdOf,
+  seenRevisionKey,
 } from '../sheetPages'
 import type { Issue } from '../types.gen'
 
@@ -63,6 +65,26 @@ describe('sheetPages book assembly', () => {
     expect(items.find((item) => item.page === 'spells')?.newCount).toBe(1)
     expect(items.find((item) => item.page === 'overview')?.newCount).toBe(0)
     expect(items.find((item) => item.page === 'equipment')?.newCount).toBe(0)
+  })
+
+  it('hides newCount for pages already seen in the current revision', () => {
+    const projection = mageProjection()
+    const diffCounts = diffCountsByPage(projection, mageDiff())
+    const items = bookmarkItems(buildBookPages(projection), { diffCounts, seenPages: ['spells'] })
+    expect(items.find((item) => item.page === 'spells')?.newCount).toBe(0)
+    const otherSeen = bookmarkItems(buildBookPages(projection), { diffCounts, seenPages: ['overview'] })
+    expect(otherSeen.find((item) => item.page === 'spells')?.newCount).toBe(1)
+  })
+
+  it('derives seen character keys and revision keys', () => {
+    expect(seenCharacterIdOf({ kind: 'card', card_id: ' card-1 ' })).toBe('card-1')
+    expect(seenCharacterIdOf({ kind: 'card', card_id: '  ' })).toBeNull()
+    expect(seenCharacterIdOf({ kind: 'seat', game_key: 'g1', user_id: 'u1' })).toBe('seat:g1:u1')
+    expect(seenCharacterIdOf({ kind: 'seat', game_key: 'g1' })).toBeNull()
+    expect(seenCharacterIdOf(null)).toBeNull()
+    expect(seenRevisionKey({ projection_revision: 'rev1', expected_revision: 3 })).toBe('rev1:3')
+    expect(seenRevisionKey({ projection_revision: 'rev1', expected_revision: null })).toBe('rev1:new')
+    expect(seenRevisionKey(undefined)).toBe('')
   })
 
   it('counts issues per page through requirement ids', () => {

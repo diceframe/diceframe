@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
 import SheetBookmarks from './SheetBookmarks.vue'
 import SheetSection from './SheetSection.vue'
@@ -20,18 +20,23 @@ const props = withDefaults(defineProps<{
   diff?: SheetDiff | null
   onlyChanges?: boolean
   issueCounts?: Partial<Record<WorkbenchPage, number>>
+  seenPages?: readonly WorkbenchPage[] | null
+  readonly?: boolean
 }>(), {
   activePage: null,
   compact: false,
   diff: null,
   onlyChanges: false,
   issueCounts: () => ({}),
+  seenPages: null,
+  readonly: false,
 })
 
 const emit = defineEmits<{
   'update:activePage': [page: WorkbenchPage]
   'select-entry': [entry: SheetEntry]
   'select-slot': [slot: SheetEmptySlot]
+  'page-viewed': [page: WorkbenchPage]
 }>()
 
 const { t } = useAppLocale()
@@ -40,6 +45,7 @@ const pages = computed(() => buildBookPages(props.projection))
 const bookmarks = computed<BookmarkItem[]>(() => bookmarkItems(pages.value, {
   diffCounts: diffCountsByPage(props.projection, props.diff ?? null),
   issueCounts: props.issueCounts ?? {},
+  seenPages: props.seenPages,
 }))
 const resolvedPage = computed<WorkbenchPage | null>(() => {
   const requested = props.activePage ?? null
@@ -57,6 +63,10 @@ const liveText = ref('')
 watch(resolvedPage, (next, previous) => {
   if (!next || next === previous) return
   liveText.value = t('workbenchSheet.pageAnnounced', { page: t(`workbenchPages.${next}`) })
+  emit('page-viewed', next)
+})
+onMounted(() => {
+  if (resolvedPage.value) emit('page-viewed', resolvedPage.value)
 })
 
 function onSelectPage(page: WorkbenchPage): void {
@@ -94,6 +104,7 @@ function isWide(section: SheetSectionModel): boolean {
             :section="section"
             :diff="diff"
             :only-changes="onlyChanges"
+            :readonly="readonly"
             @select-entry="(entry) => emit('select-entry', entry)"
             @select-slot="(slot) => emit('select-slot', slot)"
           />
@@ -107,6 +118,7 @@ function isWide(section: SheetSectionModel): boolean {
           :section="section"
           :diff="diff"
           :only-changes="onlyChanges"
+          :readonly="readonly"
           @select-entry="(entry) => emit('select-entry', entry)"
           @select-slot="(slot) => emit('select-slot', slot)"
         />

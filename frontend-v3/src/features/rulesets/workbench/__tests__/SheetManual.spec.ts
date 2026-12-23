@@ -43,6 +43,21 @@ describe('SheetManual', () => {
     expect(bogus.find('[data-testid="sheet-bookmark-overview"]').attributes('aria-selected')).toBe('true')
   })
 
+  it('emits page-viewed for the resolved page and hides new badges for seen pages', async () => {
+    const wrapper = mount(SheetManual, {
+      props: { projection: mageProjection(), diff: mageDiff(), seenPages: ['spells'] },
+    })
+    expect(wrapper.emitted('page-viewed')?.[0]).toEqual(['overview'])
+    expect(wrapper.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(false)
+    await wrapper.setProps({ activePage: 'spells' })
+    expect(wrapper.emitted('page-viewed')?.[1]).toEqual(['spells'])
+    wrapper.unmount()
+
+    const fresh = mount(SheetManual, { props: { projection: mageProjection(), diff: mageDiff() } })
+    expect(fresh.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(true)
+    fresh.unmount()
+  })
+
   it('emits update:activePage when a bookmark is clicked', async () => {
     const wrapper = mount(SheetManual, { props: { projection: mageProjection() } })
     await wrapper.find('[data-testid="sheet-bookmark-spells"]').trigger('click')

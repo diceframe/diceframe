@@ -1,0 +1,4 @@
+"en":
+  import_failed: "Import failed before a package could be produced. Check the server logs for details."
+  package_invalid: "The generated package failed validation."
+  report_contains_spoiler: "The report was withheld because it contained %{count} spoiler term(s)."

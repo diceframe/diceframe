@@ -321,6 +321,13 @@ onBeforeUnmount(() => {
         <strong class="text-[13px] font-medium">{{ t('pushRoll') }}</strong>
         <DfSwitch :model-value="Boolean(gameDefault('push_enabled', true))" @update:model-value="setGameDefault('push_enabled', $event)" />
       </div>
+      <div class="px-4 py-3 flex items-center justify-between gap-4">
+        <div>
+          <strong class="block text-[13px] font-medium">{{ t('pushQuickConfirm') }}</strong>
+          <small class="text-xs text-[var(--text-muted)]">{{ t('pushQuickConfirmHint') }}</small>
+        </div>
+        <DfSwitch :model-value="Boolean(gameDefault('push_quick_confirm', true))" @update:model-value="setGameDefault('push_quick_confirm', $event)" />
+      </div>
     </section>
 
     <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] divide-y divide-[var(--border-subtle)]">

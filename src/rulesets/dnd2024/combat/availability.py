@@ -32,6 +32,7 @@ from .check_modes import (
     sense_declarations,
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
+from .chain_familiar import familiar_attack_row
 from .obscurement import LAND_AID_RANGE_FT
 from .granted_actions import granted_action_rows
 from .primitives import (
@@ -66,6 +67,10 @@ from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
+from .spell_healing import (
+    POWER_WORD_HEAL_DECISION,
+    automatic_power_word_heal_intent,
+)
 from .visibility import public_pending_decisions
 
 logger = logging.getLogger(__name__)
@@ -392,6 +397,7 @@ class CombatAvailabilityMixin:
             item for item in combat.get("pending_decisions", [])
             if item.get("kind") in {
                 HIT_REACTION_DECISION, CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION,
+                POWER_WORD_HEAL_DECISION,
                 SPECIES_DAMAGE_REACTION_DECISION,
             } and item.get("assigned_to") == actor_id
         ]
@@ -501,6 +507,9 @@ class CombatAvailabilityMixin:
                     ),
                     **self._attack_state_options(actor, combat),
                 })
+            familiar_row = familiar_attack_row(self, instance, combat, actor, economy, version)
+            if familiar_row:
+                actions.append(familiar_row)
             hide_gate = self.hide_preconditions(instance, combat, current)
             actions.extend([
                 {"type": "dash", "label": "Dash", "actor_id": current, "expected_version": version},
@@ -1196,6 +1205,10 @@ class CombatAvailabilityMixin:
                     "decision_id": str(decision.get("decision_id") or ""),
                     "option": "counter",
                 }
+            if decision.get("kind") == POWER_WORD_HEAL_DECISION:
+                return automatic_power_word_heal_intent(
+                    self, instance, combat, decision, version,
+                )
             threats = [str(item) for item in decision.get("threat_actor_ids") or []]
             option = (
                 "resolve"

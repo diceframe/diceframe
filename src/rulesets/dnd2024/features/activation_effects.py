@@ -133,7 +133,7 @@ def basic_action(
 def temp_hp(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
 ) -> list[dict[str, Any]]:
-    if capability.feature_id.startswith("species:"):
+    if capability.effect_source == "species":
         return context.operations._species_temp_hp_events(context.actor, capability, rng)
     return context.operations._temp_hp_grant_events(context.actor, capability.feature_id, rng)
 

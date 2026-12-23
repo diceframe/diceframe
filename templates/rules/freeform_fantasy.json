@@ -14,37 +14,43 @@
       "key": "str",
       "name": "力量",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响近战挥砍、撬门搬重物与正面角力。"
     },
     {
       "key": "dex",
       "name": "敏捷",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响闪避、潜行、开锁、远程射击与先攻顺位。"
     },
     {
       "key": "con",
       "name": "体质",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响最大生命值、抗毒抗寒与持久耐力。"
     },
     {
       "key": "int",
       "name": "智力",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响推理分析、查阅典籍、奥术法术与记忆知识。"
     },
     {
       "key": "wis",
       "name": "感知",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响察觉埋伏、看穿谎言、搜寻暗门与野外追踪。"
     },
     {
       "key": "cha",
       "name": "魅力",
       "min": 3,
-      "max": 18
+      "max": 18,
+      "description": "影响说服交涉、威吓诈唬、讨价还价与鼓舞同伴。"
     }
   ],
   "special_stats": [],

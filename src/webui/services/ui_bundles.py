@@ -21,14 +21,16 @@ import zipfile
 
 import aiohttp
 
-from src.version import DEFAULT_UPDATE_REPOSITORY
+from src.version import DEFAULT_UPDATE_REPOSITORY, version_below
 
 logger = logging.getLogger("trpg")
 
-UI_API_CONTRACT_VERSION = 1
+UI_API_CONTRACT_VERSION = 2
 MAX_UI_BUNDLE_BYTES = 64 * 1024 * 1024
 MAX_UI_BUNDLE_FILES = 2500
 UI_RELEASE_TAG_PREFIX = "ui-v"
+# Legacy built-ins built before ui-manifest.json stamping had no version; keep
+# the last version they actually shipped so old installs can still self-check.
 _FALLBACK_BUILTIN_UI_VERSION = "3.0.0"
 AUTO_SYNC_INITIAL_DELAY_SEC = 8.0
 AUTO_SYNC_INTERVAL_SEC = 6 * 3600.0
@@ -100,10 +102,12 @@ class UiBundleManager:
         builtin_dir: Path,
         *,
         api_contract_version: int = UI_API_CONTRACT_VERSION,
+        app_version: str = "",
     ) -> None:
         self._bundles_root = Path(data_dir) / "ui_bundles"
         self._builtin_dir = Path(builtin_dir)
         self._api_contract_version = int(api_contract_version)
+        self._app_version = str(app_version or "").strip()
 
     @property
     def bundles_root(self) -> Path:
@@ -131,6 +135,7 @@ class UiBundleManager:
                     "active_id": str(data.get("active_id") or "builtin"),
                     "previous_id": str(data.get("previous_id") or "builtin"),
                     "updated_at": data.get("updated_at"),
+                    "app_version": str(data.get("app_version") or ""),
                 }
         except (OSError, ValueError):
             pass
@@ -142,10 +147,90 @@ class UiBundleManager:
             "active_id": active_id,
             "previous_id": previous_id,
             "updated_at": int(time.time()),
+            **({"app_version": self._app_version} if self._app_version else {}),
         }
         tmp = self._bundles_root / f".{_ACTIVE_FILE}.{time.time_ns()}.tmp"
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self._active_pointer_path())
+
+    def _prune_old_bundles(self) -> list[str]:
+        """Keep active/previous/backups/modified bundles; remove stale clean copies."""
+        pointer = self._read_pointer()
+        keep = {"builtin", pointer["active_id"], pointer["previous_id"]}
+        if not self._bundles_root.is_dir():
+            return []
+        root = self._bundles_root.resolve()
+        removed: list[str] = []
+        for child in sorted(self._bundles_root.iterdir()):
+            if not child.is_dir() or child.name.startswith(".") or child.name in keep:
+                continue
+            if child.resolve().parent != root:
+                continue
+            if child.name.startswith("custom-backup-"):
+                continue
+            manifest = self._read_manifest(child, child.name)
+            if str(manifest.get("source") or "") != "official":
+                continue
+            report = self.inspect_modifications(child)
+            if not report.tracked or report.dirty:
+                continue
+            try:
+                shutil.rmtree(child)
+            except OSError:
+                continue
+            removed.append(child.name)
+        return removed
+
+    def reconcile_app_version(self) -> str:
+        """Reset a stale external UI bundle when the app itself was updated."""
+        if not self._app_version or not self._active_pointer_path().is_file():
+            return "unchanged"
+        pointer = self._read_pointer()
+        if str(pointer.get("app_version") or "") == self._app_version:
+            self._prune_old_bundles()
+            return "unchanged"
+        active_id = pointer["active_id"]
+        if active_id != "builtin":
+            builtin_version = str(
+                self._read_manifest(self._builtin_dir, "builtin").get("version") or "",
+            ).strip()
+            if not builtin_version or builtin_version.lower() == "builtin":
+                builtin_version = _FALLBACK_BUILTIN_UI_VERSION
+            keep_old = False
+            try:
+                old_dir = self._bundle_dir(active_id)
+                if old_dir.is_dir():
+                    manifest = self._read_manifest(old_dir, active_id)
+                    active_version = str(manifest.get("version") or "").strip()
+                    if active_version and not version_below(builtin_version, active_version):
+                        self._write_pointer(active_id, pointer["previous_id"])
+                        self._prune_old_bundles()
+                        logger.info(
+                            "App version changed (%s); kept newer-or-equal UI bundle %s",
+                            self._app_version, active_id,
+                        )
+                        return "kept_external"
+                    report = self.inspect_modifications(old_dir)
+                    is_backup = (
+                        active_id.startswith("custom-backup-")
+                        or str(manifest.get("source") or "") == "backup"
+                    )
+                    if report.tracked and not report.dirty and not is_backup:
+                        shutil.rmtree(old_dir)
+                    else:
+                        keep_old = True
+            except (UiBundleError, OSError):
+                keep_old = False
+            self._write_pointer("builtin", active_id if keep_old else "builtin")
+            self._prune_old_bundles()
+            logger.info(
+                "App version changed (%s); switched active UI bundle %s back to builtin",
+                self._app_version, active_id,
+            )
+            return "reset_to_builtin"
+        self._write_pointer("builtin", pointer["previous_id"])
+        self._prune_old_bundles()
+        return "recorded"
 
     def _bundle_dir(self, bundle_id: str) -> Path:
         if bundle_id == "builtin":
@@ -390,7 +475,8 @@ class UiBundleManager:
                 dest.write_bytes(content)
 
             # Always write canonical manifest + sha256sums for future tamper/edit detection.
-            manifest_out = {**manifest, "id": bundle_id, "version": version, "source": "bundle"}
+            source_label = str(manifest.get("source") or "bundle").strip() or "bundle"
+            manifest_out = {**manifest, "id": bundle_id, "version": version, "source": source_label}
             (staging_dir / _MANIFEST_FILE).write_text(
                 json.dumps(manifest_out, ensure_ascii=False, indent=2), encoding="utf-8"
             )
@@ -408,6 +494,7 @@ class UiBundleManager:
             raise
 
         self._write_pointer(bundle_id, backup_id or current_active_id)
+        self._prune_old_bundles()
         return {
             **self.status(),
             "installed_id": bundle_id,
@@ -428,6 +515,7 @@ class UiBundleManager:
         if target_id != current_active_id:
             backup_id = self._backup_active_if_needed(current_active_id, self.resolve_active_dir(), on_conflict)
             self._write_pointer(target_id, backup_id or current_active_id)
+        self._prune_old_bundles()
         return {**self.status(), "backup_id": backup_id}
 
     def rollback(self) -> dict[str, Any]:
@@ -442,6 +530,7 @@ class UiBundleManager:
             except UiBundleError:
                 target = "builtin"
         self._write_pointer(target, current_active_id)
+        self._prune_old_bundles()
         return self.status()
 
 
@@ -688,6 +777,14 @@ class UiBundleRemoteUpdater:
                     raise RuntimeError(f"HTTP {resp.status} fetching UI bundle checksum")
                 return await resp.text()
 
+    def _record_download_progress(self, done: int, total: int) -> None:
+        self._state["downloaded_bytes"] = max(
+            int(self._state.get("downloaded_bytes") or 0),
+            int(done or 0),
+        )
+        if total and not self._state.get("total_bytes"):
+            self._state["total_bytes"] = int(total)
+
     async def _download_direct(self, url: str, target: Path) -> None:
         timeout = aiohttp.ClientTimeout(total=180)
         proxy = self._proxy_url()
@@ -697,7 +794,7 @@ class UiBundleRemoteUpdater:
             async with session.get(url, **kwargs) as resp:
                 if resp.status >= 400:
                     raise RuntimeError(f"HTTP {resp.status} downloading UI bundle")
-                if resp.content_length:
+                if resp.content_length and not self._state.get("total_bytes"):
                     self._state["total_bytes"] = int(resp.content_length)
                 with target.open("wb") as fh:
                     async for chunk in resp.content.iter_chunked(65536):
@@ -705,7 +802,7 @@ class UiBundleRemoteUpdater:
                         if downloaded > MAX_UI_BUNDLE_BYTES:
                             raise UiBundleError("BUNDLE_SIZE_INVALID", "UI bundle exceeds size limit", status=413)
                         fh.write(chunk)
-                        self._state["downloaded_bytes"] = downloaded
+                        self._record_download_progress(downloaded, 0)
 
     async def _run_download(self, check: dict[str, Any], *, on_conflict: str, silent: bool = False) -> None:
         dl_dir = self._manager.bundles_root / ".downloads"
@@ -726,9 +823,7 @@ class UiBundleRemoteUpdater:
                     raise UiBundleError("CHECKSUM_INVALID", "Published UI bundle SHA-256 file is empty or invalid", status=400)
 
             def on_progress(done: int, total: int) -> None:
-                self._state["downloaded_bytes"] = done
-                if total:
-                    self._state["total_bytes"] = total
+                self._record_download_progress(done, total)
 
             if mirrors is not None:
                 res = await mirrors.download_to_file(
@@ -745,6 +840,15 @@ class UiBundleRemoteUpdater:
                 await self._download_direct(asset_url, partial)
                 self._state["mirror_used"] = "GitHub"
 
+            expected_size = int(check.get("asset_size") or 0)
+            actual_size = partial.stat().st_size if partial.exists() else 0
+            if expected_size > 0 and actual_size != expected_size:
+                raise UiBundleError(
+                    "BUNDLE_SIZE_MISMATCH",
+                    f"Downloaded UI bundle size mismatch: expected {expected_size}, got {actual_size}",
+                    status=400,
+                )
+            self._record_download_progress(actual_size, 0)
             self._state["state"] = "verifying"
             raw = partial.read_bytes()
             if expected_sha:

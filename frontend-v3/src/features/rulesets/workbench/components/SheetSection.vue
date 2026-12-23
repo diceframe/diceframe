@@ -13,9 +13,11 @@ const props = withDefaults(defineProps<{
   section: SheetSectionModel
   diff?: SheetDiff | null
   onlyChanges?: boolean
+  readonly?: boolean
 }>(), {
   diff: null,
   onlyChanges: false,
+  readonly: false,
 })
 
 const emit = defineEmits<{
@@ -83,11 +85,13 @@ function diffFor(entry: SheetEntry): SheetDiffEntry | null {
 
     <ul v-if="visibleEntries.length > 0" class="space-y-1.5">
       <li v-for="entry in visibleEntries" :key="entry.id">
-        <button
-          type="button"
+        <component
+          :is="readonly ? 'div' : 'button'"
+          v-bind="readonly ? {} : { type: 'button' }"
           :data-testid="`sheet-entry-${entry.id}`"
-          class="w-full space-y-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-2.5 py-1.5 text-left transition-colors hover:border-[var(--accent-border)]"
-          @click="emit('select-entry', entry)"
+          class="w-full space-y-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-2.5 py-1.5 text-left"
+          :class="{ 'transition-colors hover:border-[var(--accent-border)] cursor-pointer': !readonly }"
+          @click="!readonly && emit('select-entry', entry)"
         >
           <span class="flex items-center justify-between gap-2 text-xs">
             <span class="font-medium text-[var(--text-primary)]">{{ entry.label }}</span>
@@ -110,21 +114,23 @@ function diffFor(entry: SheetEntry): SheetDiffEntry | null {
               </template>
             </span>
           </span>
-        </button>
+        </component>
       </li>
     </ul>
 
     <div v-if="!onlyChanges && emptySlots.length > 0" class="flex flex-wrap gap-1.5">
-      <button
+      <component
+        :is="readonly ? 'span' : 'button'"
         v-for="slot in emptySlots"
         :key="slot.id"
-        type="button"
+        v-bind="readonly ? {} : { type: 'button' }"
         data-testid="sheet-empty-slot"
-        class="rounded-lg border border-dashed border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
-        @click="emit('select-slot', slot)"
+        class="rounded-lg border border-dashed border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)]"
+        :class="{ 'transition-colors hover:border-[var(--accent-border)] hover:text-[var(--text-primary)] cursor-pointer': !readonly }"
+        @click="!readonly && emit('select-slot', slot)"
       >
         {{ slot.label }}
-      </button>
+      </component>
     </div>
   </section>
 </template>

@@ -121,6 +121,7 @@ def species_capability_projection(
             cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
             requires_hostile_target=False,
             actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+            effect_source="species",
             target_kind="teleport" if "teleport" in kinds else "none",
             origin_limit_ft=(
                 SPECIES_TELEPORT_RANGE_FT if "teleport" in kinds else 0

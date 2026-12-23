@@ -15,6 +15,7 @@ import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 import { canResolveManualRoll, manualRollTargetFor } from './playActionPermissions'
+import { extractStoryRecapText } from '@/features/play/storyRecap'
 
 interface RollResultEntry { id: number; formula: string; reason: string; rolls: number[]; sides: number; total: number; outcome: DiceSoundOutcome; visibility: 'party' | 'private' }
 
@@ -262,7 +263,7 @@ async function generateRecap() {
   recapBusy.value = true
   try {
     const res = await gamesApi.storyRecap(props.gameKey)
-    recapText.value = res.recap || res.text || ''
+    recapText.value = extractStoryRecapText(res)
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {

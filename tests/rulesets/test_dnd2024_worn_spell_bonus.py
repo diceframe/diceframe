@@ -112,13 +112,14 @@ def _bonus_item(item_id: str, *, attack: int, dc: int) -> dict:
 
 
 def _empty() -> dict[str, Any]:
-    """八键恒定：消费点靠 ``.get()`` 读，不判存在。"""
+    """九键恒定：消费点靠 ``.get()`` 读，不判存在。"""
 
     return {
         "attack_bonus": {}, "damage_bonus": {}, "save_bonus": 0,
         "resistance": {}, "immunity": {}, "condition_immunity": {},
         "set_ability": {},
         "spell_bonus": {"attack": 0, "dc": 0},
+        "advantage": {},
     }
 
 
@@ -514,7 +515,7 @@ def test_the_worn_payload_carries_both_axes(bundle) -> None:
     assert isinstance(effects, WornEffects)
     assert list(effects.as_payload()) == [
         "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-        "condition_immunity", "set_ability", "spell_bonus",
+        "condition_immunity", "set_ability", "spell_bonus", "advantage",
     ]
     assert json.dumps(effects.as_payload()["spell_bonus"], sort_keys=True) == (
         '{"attack": 1, "dc": 0}'

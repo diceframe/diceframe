@@ -771,7 +771,7 @@ class SpeciesTraitResolver:
         return species if isinstance(species, dict) else None
 
     @staticmethod
-    def _total_level(character: Mapping[str, Any] | None) -> int:
+    def total_level(character: Mapping[str, Any] | None) -> int:
         if not isinstance(character, Mapping):
             return 1
         build = character.get("build")
@@ -819,7 +819,7 @@ class SpeciesTraitResolver:
         rules = species.get("trait_rules")
         if not isinstance(rules, list) or not rules:
             return []
-        level = self._total_level(character)
+        level = self.total_level(character)
         answers = self._choice_answers(character)
         rows: list[dict[str, Any]] = []
         for raw in rules:
@@ -1089,7 +1089,7 @@ class SpeciesTraitResolver:
     ) -> list[dict[str, Any]]:
         """Species resource pools declared by active rules, with resolved max."""
 
-        level = self._total_level(character)
+        level = self.total_level(character)
         rows: list[dict[str, Any]] = []
         seen_resource_ids: set[str] = set()
         for rule in self.active_rules(character):

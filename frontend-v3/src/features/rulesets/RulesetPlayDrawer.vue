@@ -340,6 +340,7 @@ watch(() => props.open, (isOpen) => {
       <RestAndAdvancementPanel
         v-else
         :game-key="gameKey"
+        :rule-id="ruleId"
         :players="players"
         :active-user-id="activeUserId"
         @refresh="loadAll(); emit('refresh')"

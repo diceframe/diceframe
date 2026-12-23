@@ -53,9 +53,15 @@ BUILTIN_TEMPLATE = Path("templates/adventures/lanterns_of_greymoor")
 def _monster(hp: int = 11, armor_class: int = 13, count_name: str = "Clockwork Rat") -> dict:
     return {
         "kind": "monster", "profile_id": MONSTER_ID, "name": count_name,
-        "source_ref": MODULE_LABEL, "hp": hp, "armor_class": armor_class, "speed": 30,
+        "source_ref": MODULE_LABEL, "hp": hp, "armor_class": armor_class,
+        "speed": 30, "speeds": {"walk": 30, "fly": 60},
+        "cr": "1", "size": "medium",
         "abilities": {"str": 6, "dex": 14, "con": 10, "int": 3, "wis": 10, "cha": 3},
+        "traits": [{"id": "pack_tactics"}],
+        "resist_damage_types": ["fire"],
         "attacks": [{"id": "bite", "damage": "1d4+1", "attack_bonus": 4}],
+        "actions": [{"id": "multiattack-0", "name": "Multiattack",
+                     "kind": "multiattack", "repeat": {"attack_id": "bite", "count": 2}}],
     }
 
 
@@ -388,6 +394,11 @@ def test_combat_start_uses_module_monster_profiles(tmp_path) -> None:
         # S0-MM3a 之后权威状态里的伤害是段数组（装配期归一）；模块档案与
         # 预设投影仍是旧形状的字符串，见 GAP-34。
         assert rat["attacks"][0]["damage"] == [{"dice": "1d4+1", "type": "bludgeoning"}]
+        # MM 形状字段经内容契约与遭遇展开原样进入战斗。
+        assert rat["actions"][0]["kind"] == "multiattack"
+        assert rat["traits"][0]["id"] == "pack_tactics"
+        assert rat["speeds"]["fly"] == 60
+        assert rat["resist_damage_types"] == ["fire"]
     finally:
         lorebook.close()
 
