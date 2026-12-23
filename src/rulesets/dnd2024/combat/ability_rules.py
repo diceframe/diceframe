@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any
 from ..abilities import evaluator
 from ..abilities.resolver import (
     effective_rules,
-    has_declared_trait_rule,
     passive_facts,
     rule_source_code,
     trigger_rules,
@@ -36,7 +35,7 @@ from .effect_items import (
     gate_of,
     render_effect,
 )
-from .primitives import CombatIntentError, enemy_actor, size_at_most, trait_ids
+from .primitives import CombatIntentError, enemy_actor, size_at_most
 
 #: Rule-produced damage deeper than this is skipped silently (no roll, no event).
 RULE_CASCADE_LIMIT = 8
@@ -105,20 +104,15 @@ class CombatAbilityRulesMixin:
 
     def _passive_attack_sources(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-        target: dict[str, Any], *, legacy: bool,
+        target: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Attack-roll sources from legacy ``pack_tactics`` and passive rules.
+        """Attack-roll sources from passive ``when.roll == "attack"`` rules.
 
-        The legacy branch only runs when no explicit ``trait_id=pack_tactics``
-        row exists (an explicit row replaces it); passive rules append in
-        declaration order after it.
+        Effective rules include built-in default declarations for migrated
+        traits when the stat block lists the trait and has no explicit row
+        replacing it; explicit rules and defaults keep effective order.
         """
 
-        legacy_pack = bool(
-            legacy
-            and "pack_tactics" in trait_ids(actor.get("traits"))
-            and not has_declared_trait_rule(actor, "pack_tactics")
-        )
         rules = trigger_rules(actor, "passive")
         attack_rules = [
             rule for rule in rules
@@ -127,13 +121,9 @@ class CombatAbilityRulesMixin:
         ]
         ally = (
             bool(self._ally_within(instance, combat, actor, target, 5))
-            if legacy_pack or attack_rules else False
+            if attack_rules else False
         )
         sources: list[dict[str, Any]] = []
-        if legacy_pack and ally:
-            # Pack Tactics asks about the *target's* neighbours, not the
-            # attacker's: that ally is also the target's enemy.
-            sources.append({"code": "pack_tactics", "mode": "advantage"})
         context = {"roll": "attack", "requires": {"ally_within_5ft": ally}}
         for rule in attack_rules:
             mode = _modifier_roll_mode(rule)
@@ -143,17 +133,11 @@ class CombatAbilityRulesMixin:
         return sources
 
     def _passive_save_sources(
-        self, actor: dict[str, Any], *, against_spell: bool, legacy: bool,
+        self, actor: dict[str, Any], *, against_spell: bool,
     ) -> list[dict[str, Any]]:
-        """Saving-throw sources from legacy ``magic_resistance`` and passive rules."""
+        """Saving-throw sources from passive ``when.roll == "save"`` rules."""
 
         sources: list[dict[str, Any]] = []
-        if (
-            legacy and against_spell
-            and "magic_resistance" in trait_ids(actor.get("traits"))
-            and not has_declared_trait_rule(actor, "magic_resistance")
-        ):
-            sources.append({"code": "magic_resistance", "mode": "advantage"})
         context = {"roll": "save", "against_spell": bool(against_spell)}
         for rule in trigger_rules(actor, "passive"):
             when = rule.get("when")
@@ -168,16 +152,11 @@ class CombatAbilityRulesMixin:
     def _opportunity_attacks_waived(self, actor: dict[str, Any]) -> bool:
         """Whether moving out of reach provokes no opportunity attack.
 
-        ``opportunity_attacks: "none"`` from a passive rule wins; the legacy
-        ``flyby`` trait keeps its old effect only while no explicit
-        ``trait_id=flyby`` row exists.
+        ``opportunity_attacks: "none"`` from a passive rule (including a
+        migrated trait's default declaration) clears the threat table.
         """
 
-        if passive_facts(actor).get("opportunity_attacks") == "none":
-            return True
-        if has_declared_trait_rule(actor, "flyby"):
-            return False
-        return "flyby" in trait_ids(actor.get("traits"))
+        return passive_facts(actor).get("opportunity_attacks") == "none"
 
     # ------------------------------------------------------------------
     # Turn start: per_turn reset + recharge rolls (after action recharge)

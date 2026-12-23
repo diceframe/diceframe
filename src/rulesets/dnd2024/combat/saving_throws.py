@@ -713,10 +713,10 @@ class CombatSavingThrowsMixin:
             # Holy Ward：光环持有者被邪魔或亡灵迫使的豁免有优势。来源生物
             # 类型来自权威视图，不由客户端声明。
             save_sources.append({"code": "holy_nimbus", "mode": "advantage"})
-        # Magic Resistance 旧分支与 S1 被动态 `when.roll == "save"` 的
-        # `modifier.roll` 来源（显式 `trait_id` 行取代旧分支）。
+        # 被动态 `when.roll == "save"` 的 `modifier.roll` 来源（含迁移 trait
+        # 的默认声明，见 `abilities/defaults.py`）。
         save_sources.extend(self._passive_save_sources(
-            actor, against_spell=against_spell, legacy=True,
+            actor, against_spell=against_spell,
         ))
         # S0-SP2/S0-MV S2：条件施加的豁免优劣势（Enfeebled 限定 Strength-based
         # D20 Tests，Haste 给 Dexterity 豁免优势）。disadvantage 先追加，既有

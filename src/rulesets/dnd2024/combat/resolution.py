@@ -896,8 +896,8 @@ class CombatResolutionMixin(
                 continue
             adjacent_hostiles.append(target)
         actor = self._actor_view(instance, combat, actor_id)
-        # Flyby 旧特质与被动态的 `opportunity_attacks: "none"` 都清空威胁表；
-        # 声明了 `trait_id=flyby` 的显式规则取代旧分支（规则见 `ability_rules`）。
+        # 被动态的 `opportunity_attacks: "none"`（含迁移 trait 的默认声明，
+        # 见 `abilities/defaults.py`）清空威胁表。
         if self._opportunity_attacks_waived(actor):
             adjacent_hostiles = []
         disengaged = bool(economy.get("disengaged")) or "disengaged" in actor["conditions"]

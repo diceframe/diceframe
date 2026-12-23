@@ -72,6 +72,15 @@
 - 任意自由文本冒险的自动规则解释，以及《灰沼失灯记》之外的完整长篇战役内容。
 - 脱战没有战场位置模型：物种主动能力中的传送（歌利亚「云之远迹」）在探索/领域路径显式 fail closed（`field_action_unsupported`），不会在战斗外静默放行或消耗资源；覆盖见 `test_dnd2024_goliath_regressions.py::test_cloud_jaunt_fails_closed_out_of_combat`。
 
+## 怪物声明式能力（`ability_rules`）
+
+怪物 stat block 可用 `ability_rules[]` 声明自定义特性（同一 stat block 最多 20 条，每条 1–8 个效果项；来源码为 `trait_id` 或 `trait:<id>`），由引擎统一校验与结算，不写包内代码：
+
+- **已启用触发器**：`passive`（静态事实、`modifier.roll` 优劣势来源、`modifier.opportunity_attacks: "none"`）、`on_hit`、`on_damaged`、`on_reduced_to_0`（写回前保住：`revive: {}` + 可选 `gate.save`，支持静态 DC 1..30 或 `{"base": 0..30, "plus_damage_taken": true}`）、`on_death`（自身或 `{"within_ft": 5..30}` 目标）、`on_turn_start`。
+- **已启用载荷**：`modifier`（抗性/条件免疫/速度/感官/AC/掷骰模式/机会攻击）、`damage`（`dice`/`type`/`half_on_success`）、`heal`、`temp_hp`、`condition`、`remove_condition`、`push`、`revive`；维度 `gate`、`lifetime`、`uses`（`per_turn`／`recharge`）；规则伤害级联深度上限 8。
+- **迁移默认声明**：`pack_tactics`、`magic_resistance`、`flyby` 不由 `srd_monsters.json` 写 `ability_rules`；stat block 的 `traits[]` 列出且没有显式 `trait_id` 规则时，由 `abilities/defaults.py` 按固定顺序追加内置默认声明（显式行替代默认，不双算）。`legendary_resistance`、`swarm`、`spider_climb` 等仍为闭集硬编码事实。
+- **未支持（校验期拒绝或保持降级）**：`extra_damage`、`grant`、`mark`、`teleport`、`zone`、`dispel`、`area`、`form`、`summon`、`end_concentration` 等载荷，反应型伤害改写（GAP-99）、怪物每日资源、包内可执行脚本（L2 / GAP-97）与 `on_damaged_reaction` 均不在本能力层内。
+
 ## 战斗决策、主动声明与兼容
 
 - 决策窗口：服务端在攻击检定或伤害结算后产生 pending `check_window` / `damage_window`。战斗面板显示窗口种类、已掷骰面与检定结果或待结算伤害、剩余资源、能力骰面，并按服务端选项提供 **使用能力 / 放弃**。提交只发送 `decision.resolve`，客户端不掷骰、不扣资源；窗口仍只对 `assigned_to` 的拥有者显示。当前接线 Lucky 劣势、Cutting Words 攻击/伤害与 Dark One's Own Luck；Shield、Uncanny Dodge、Counterspell 的既有反应 UI 保持不变。

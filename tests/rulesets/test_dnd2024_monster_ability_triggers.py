@@ -294,7 +294,7 @@ def test_passive_attack_rule_needs_an_ally_within_5ft() -> None:
     assert check["rolls"] == [15]
 
 
-def test_legacy_pack_tactics_trait_alone_keeps_its_advantage() -> None:
+def test_pack_tactics_trait_alone_uses_the_default_declaration() -> None:
     engine, instance = _instance()
     _start(engine, instance,
            [_enemy(traits=[{"id": "pack_tactics"}]), _enemy(idx=2, position=5)],
@@ -307,7 +307,7 @@ def test_legacy_pack_tactics_trait_alone_keeps_its_advantage() -> None:
     assert [row["code"] for row in check["advantage_sources"]] == ["pack_tactics"]
 
 
-def test_passive_attack_rule_and_legacy_pack_tactics_report_in_order() -> None:
+def test_passive_attack_rule_then_default_pack_tactics_report_in_order() -> None:
     engine, instance = _instance()
     _start(engine, instance,
            [_enemy(PACK_RULE, traits=[{"id": "pack_tactics"}]),
@@ -318,12 +318,12 @@ def test_passive_attack_rule_and_legacy_pack_tactics_report_in_order() -> None:
 
     check = _player_attack_check(events)
     assert [row["code"] for row in check["advantage_sources"]] == [
-        "pack_tactics", "trait:pack_leader",
+        "trait:pack_leader", "pack_tactics",
     ]
 
 
-def test_explicit_pack_tactics_rule_replaces_the_legacy_source() -> None:
-    # With an explicit trait_id=pack_tactics row the legacy branch is silent:
+def test_explicit_pack_tactics_rule_replaces_the_default_declaration() -> None:
+    # An explicit trait_id=pack_tactics row replaces the default declaration:
     # the rule is the only source (reported once), and if the explicit row
     # grants no advantage the trait grants none either.
     engine, instance = _instance()
@@ -394,7 +394,7 @@ def test_passive_save_rule_grants_advantage_only_against_spells() -> None:
     assert breathing["rolls"] == [3]
 
 
-def test_legacy_magic_resistance_trait_alone_keeps_its_advantage() -> None:
+def test_magic_resistance_trait_alone_uses_the_default_declaration() -> None:
     engine, instance = _instance()
     _start(engine, instance, [_enemy(traits=[{"id": "magic_resistance"}])], [1, 20])
 
@@ -403,7 +403,7 @@ def test_legacy_magic_resistance_trait_alone_keeps_its_advantage() -> None:
     assert [row["code"] for row in spell["advantage_sources"]] == ["magic_resistance"]
 
 
-def test_passive_save_rule_and_legacy_magic_resistance_report_in_order() -> None:
+def test_passive_save_rule_then_default_magic_resistance_report_in_order() -> None:
     engine, instance = _instance()
     _start(engine, instance,
            [_enemy(SAVE_RULE, traits=[{"id": "magic_resistance"}])], [1, 20])
@@ -411,11 +411,11 @@ def test_passive_save_rule_and_legacy_magic_resistance_report_in_order() -> None
     spell, _plain = _saves_for(engine, instance, against_spell=True)
 
     assert [row["code"] for row in spell["advantage_sources"]] == [
-        "magic_resistance", "trait:warded",
+        "trait:warded", "magic_resistance",
     ]
 
 
-def test_explicit_magic_resistance_rule_replaces_the_legacy_source() -> None:
+def test_explicit_magic_resistance_rule_replaces_the_default_declaration() -> None:
     engine, instance = _instance()
     _start(engine, instance,
            [_enemy(SAVE_AS_MIGRATED, traits=[{"id": "magic_resistance"}])], [1, 20])
@@ -461,7 +461,7 @@ def test_passive_opportunity_attacks_none_waives_the_opportunity_attack() -> Non
     assert _of(events, "dnd2024.position.changed")
 
 
-def test_legacy_flyby_trait_alone_keeps_the_window_closed() -> None:
+def test_flyby_trait_alone_uses_the_default_declaration() -> None:
     engine, instance = _instance()
     _start(engine, instance, [_enemy(traits=[{"id": "flyby"}])], [1, 20])
 
@@ -470,7 +470,7 @@ def test_legacy_flyby_trait_alone_keeps_the_window_closed() -> None:
     assert _pending_kinds(events) == []
 
 
-def test_explicit_flyby_rule_suppresses_the_legacy_waiver() -> None:
+def test_explicit_flyby_rule_suppresses_the_default_waiver() -> None:
     static_row = [{
         "id": "flyby", "trait_id": "flyby", "trigger": "passive",
         "effects": [{"modifier": {"armor_class": 1}}],
