@@ -10,17 +10,13 @@ import {
   MessageSquare,
   Mic,
   MicOff,
-  MoreHorizontal,
   Send,
-  Settings2,
   Shield,
   Sparkles,
   Swords,
-  Wrench,
   X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfPopover from '@/components/ui/DfPopover.vue'
 import type { TableSurfaceProjection } from '@/api/types'
 import { rulesetsApi } from '@/features/rulesets/api'
 import { errorMessage } from '@/api/client'
@@ -32,6 +28,7 @@ import {
   type ActionRecoveryRecord,
 } from '@/features/play/recovery/useActionRecovery'
 import PlayPreviewBanner from './PlayPreviewBanner.vue'
+import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
 import { useToastStore } from '@/stores/useToastStore'
@@ -84,11 +81,11 @@ const emit = defineEmits<{
 
 const FIRST_TURN_KEY = 'diceframe:onboarding:first-turn:v1'
 const { t } = useAppLocale()
+
 const toast = useToastStore()
 const draft = ref('')
 const selectedSkill = ref('')
 const showSuggestions = ref(true)
-const toolsOpen = ref(false)
 const localBusy = ref(false)
 const firstTurnDone = ref(false)
 try { firstTurnDone.value = localStorage.getItem(FIRST_TURN_KEY) === 'done' } catch { /* ignore */ }
@@ -372,30 +369,12 @@ function onKeydown(e: KeyboardEvent) {
             <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
             <span>{{ t('directorSteer') }}</span>
           </button>
-
-          <DfPopover v-model:open="toolsOpen" side="top" align="end" content-class="w-48 space-y-0.5">
-            <template #trigger>
-              <button
-                type="button"
-                class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Wrench class="h-3.5 w-3.5" />
-                <MoreHorizontal class="h-3 w-3" />
-              </button>
-            </template>
-            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-ruleset')">
-              <Swords class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span>{{ t('playRulesetTools') }}</span>
-            </button>
-            <button v-if="isGm" type="button" class="sm:hidden w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-director')">
-              <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span>{{ t('directorSteer') }}</span>
-            </button>
-            <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="toolsOpen = false; emit('open-preferences')">
-              <Settings2 class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-              <span>{{ t('tabSessionPrefs') }}</span>
-            </button>
-          </DfPopover>
+          <PlayComposerToolsMenu
+            :is-gm="isGm"
+            @open-ruleset="emit('open-ruleset')"
+            @open-director="emit('open-director')"
+            @open-preferences="emit('open-preferences')"
+          />
         </div>
       </div>
 
