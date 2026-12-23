@@ -45,7 +45,8 @@ from .effect_legacy import (
 )
 from .modifier_values import validate_modifier_values
 from .healing_declarations import FULL_HEALING
-from .primitives import ACTION_COSTS, CombatIntentError
+from .primitives import CombatIntentError
+from .construct_declarations import CONSTRUCT_FIELDS, construct_payload_from_effect, validate_construct_payload
 from .spatial import AREA_GEOMETRY_KEYS
 
 # ---------------------------------------------------------------------------
@@ -71,9 +72,6 @@ PUSH_FIELDS = frozenset({"feet", "size_at_most"})
 TELEPORT_FIELDS = frozenset({"feet"})
 FORM_FIELDS = frozenset({"creature_type", "ends_on_temp_hp"})
 SUMMON_FIELDS = frozenset({"kind"})
-#: 造物（S0-SUMMON S3）：非演员的场上造物。价格（哪种动作）与它挪多远、打多近
-#: 是 v2 能自述的全部；施放落点、攻击骰与寿命由 `spell_constructs` 读声明原文。
-CONSTRUCT_FIELDS = frozenset({"cost", "move_ft", "reach_ft"})
 MODIFIER_FIELDS = frozenset({
     "armor_class", "resistance", "resistance_choice", "resistance_except",
     "obscurement", "speed", "roll", "sense", "light", "attack_bonus",
@@ -530,14 +528,7 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         raise CombatIntentError(f"{label} effect item form needs a creature_type and a boolean ends_on_temp_hp")
     if key == "summon" and str(value.get("kind") or "") not in {"statblock", "template"}:
         raise CombatIntentError(f"{label} effect item summon needs a statblock or template kind")
-    if key == "construct":
-        if str(value.get("cost") or "") not in ACTION_COSTS:
-            raise CombatIntentError(f"{label} effect item construct cost is invalid")
-        if not _is_int(value.get("move_ft")) or value["move_ft"] <= 0:
-            raise CombatIntentError(f"{label} effect item construct needs a positive move_ft")
-        reach = value.get("reach_ft", 0)
-        if not _is_int(reach) or reach < 0:
-            raise CombatIntentError(f"{label} effect item construct reach_ft is invalid")
+    if key == "construct": validate_construct_payload(value, label)
     if key == "zone":
         # 区域是"留下的一个事实"：几何（半径）与"是否魔法"都是这个事实的属性，
         # 不是施放程序的一部分——同样一个 20 尺球，是雾还是火墙，差别在效应里。
@@ -1007,8 +998,6 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "summon_kind", "summon_form_pool", "summon_template", "summon_creature_types",
     "summon_initiative", "summon_can_attack", "summon_dismiss_on",
     "summon_replaces", "summon_shares_resist",
-    # S0-SUMMON S3：造物声明。三键由 `construct_declarations.validate_construct_declaration`
-    # 读取；归一只在 `construct_cost` 在时收成一个 `construct` 载荷。
     "construct_cost", "construct_move_ft", "construct_reach_ft",
 })
 
@@ -1219,12 +1208,8 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         items.append(_stamp({"form": {"creature_type": str(effect.get("form_creature_type") or ""), "ends_on_temp_hp": bool(effect.get("form_ends_on_temp_hp"))}}))
     if "summon_kind" in effect:  # S0-SUMMON S1：同一个按载荷键分派的规矩
         items.append(_stamp({"summon": {"kind": str(effect.get("summon_kind") or "")}}))
-    if "construct_cost" in effect:  # S0-SUMMON S3：同一个按载荷键分派
-        items.append(_stamp({"construct": {
-            "cost": str(effect.get("construct_cost") or ""),
-            "move_ft": int(effect.get("construct_move_ft") or 0),
-            "reach_ft": int(effect.get("construct_reach_ft") or 0),
-        }}))
+    if (construct := construct_payload_from_effect(effect)) is not None:
+        items.append(_stamp({"construct": construct}))
     return casting, items
 
 
