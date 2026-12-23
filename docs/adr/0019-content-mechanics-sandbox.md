@@ -1,9 +1,9 @@
 # ADR-0019: 内容机制沙箱与作者扩展 ABI
 
-- Status: Accepted (design decision; implementation pending L1–L5)
+- Status: Accepted (design decision; L1 implemented, L2–L5 pending)
 - Date: 2026-12-23
 
-> 本 ADR 记录设计决策，不表示已实现。对应的执行切片为内容包契约线 v0.3 的 L0–L5：L0 已交付设计定稿与执行器可行性实证；L1 贡献模型、L2 自定义 kind、L3 沙箱机制、L4 呈现契约、L5 生态化尚未落地。落地前本文不是对外可用能力声明。
+> 本 ADR 记录设计决策。对应的执行切片为内容包契约线 v0.3 的 L0–L5：L0 已交付设计定稿与执行器可行性实证，L1 贡献模型（`declared_contributions` 的 `mechanics` 结构校验与信任档/权限推断，不执行作者代码）已随 #1383 落地；L2 自定义 kind、L3 沙箱机制、L4 呈现契约、L5 生态化尚未落地。落地前本文不是对外可用能力声明。
 
 ## Context
 
