@@ -10,6 +10,7 @@ module never imports a ruleset or webui module.
 from __future__ import annotations
 
 import ast
+import copy
 import sys
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from src.content_modules import kind_contracts as neutral
 from src.content_modules.kind_contracts import (
     KindContract,
     KindContractRegistry,
+    VariantSchema,
     kind_contract,
     register_kind_contract,
     registered_kind_contracts,
@@ -34,6 +36,7 @@ from src.rulesets.dnd2024.content.contracts import (
     EVENT_TABLE_RECORD_KEYS,
     ITEM_CATEGORIES,
     ITEM_RECORD_KEYS,
+    CatalogContractError,
     validate_encounter_profile,
     validate_event_table,
     validate_item_record,
@@ -47,6 +50,7 @@ from src.rulesets.dnd2024.content.kind_contracts import (
 )
 from src.rulesets.dnd2024.statblock_schema import (
     CREATURE_TYPES,
+    STATBLOCK_OVERRIDE_KEYS,
     STATBLOCK_PROFILE_KEYS,
     VARIANT_AUTHOR_KEYS,
 )
@@ -142,6 +146,26 @@ def test_supported_contracts_source_keys_and_validators_from_contracts() -> None
     assert contracts["encounter_profile"].base_allowed is False
     assert contracts["event_table"].base_allowed is False
 
+    # Variants have their own minimal shape, separate from the plain stat-block
+    # required keys/enums: identity + base required, overrides optional.
+    for kind, id_field in (("monster", "profile_id"), ("npc_statblock", "statblock_id")):
+        variant = contracts[kind].variant
+        assert isinstance(variant, VariantSchema)
+        assert variant.base_key == "base"
+        assert variant.overrides_key == "overrides"
+        assert variant.allowed_keys == tuple(sorted({
+            id_field, "name", "description", "source_ref", *VARIANT_AUTHOR_KEYS,
+        }))
+        assert variant.required_keys == (id_field, "base")
+        assert variant.override_keys == tuple(sorted(STATBLOCK_OVERRIDE_KEYS))
+        assert set(variant.allowed_keys) <= set(contracts[kind].keys)
+        assert set(variant.override_keys) <= set(contracts[kind].keys)
+        # The variant's required fields are not the stat block's required fields.
+        assert set(variant.required_keys) != set(contracts[kind].required_keys)
+        assert "abilities" not in variant.required_keys
+    for kind in ("item", "encounter_profile", "event_table"):
+        assert contracts[kind].variant is None
+
     assert contracts["item"].keys == tuple(sorted(ITEM_RECORD_KEYS))
     assert contracts["encounter_profile"].keys == tuple(sorted(ENCOUNTER_PROFILE_KEYS))
     assert contracts["event_table"].keys == tuple(sorted(EVENT_TABLE_RECORD_KEYS))
@@ -186,10 +210,135 @@ def test_lookup_requires_owner_runtime() -> None:
     contract = kind_contract("item", owner_runtime="core:dnd2024")
     assert contract.kind == "item"
     assert kind_contract("spell", owner_runtime="core:dnd2024").support_level == "declared_only"
+    with pytest.raises(TypeError):
+        kind_contract("item")  # type: ignore[call-arg]
     with pytest.raises(KeyError):
         kind_contract("item", owner_runtime="core:other")
     with pytest.raises(KeyError):
         kind_contract("portrait_asset", owner_runtime="core:dnd2024")
+
+
+def test_kind_contract_validate_runs_legacy_and_source_scoped_validators() -> None:
+    monster = kind_contract("monster", owner_runtime=DND2024_OWNER_RUNTIME)
+    item = kind_contract("item", owner_runtime=DND2024_OWNER_RUNTIME)
+    assert monster.accepts_owner_source is True
+    assert item.accepts_owner_source is False
+
+    variant = {
+        "profile_id": "goblin_chief",
+        "base": {
+            "source": "module:test-module", "kind": "monster", "id": "test_goblin",
+        },
+    }
+    with pytest.raises(CatalogContractError):
+        monster.validate(copy.deepcopy(variant))
+    validated = monster.validate(
+        copy.deepcopy(variant), owner_source="module:test-module",
+    )
+    assert validated["profile_id"] == "goblin_chief"
+
+    # Legacy one-argument validators still work and ignore owner_source.
+    legacy = _valid_supported()
+    assert legacy.accepts_owner_source is False
+    assert legacy.validate({"item_id": "x"}, owner_source="module:m") == {"item_id": "x"}
+    item_record = {
+        "item_id": "brass_key", "name": "Brass Key", "category": "key_item",
+        "source_ref": "module:test-module",
+    }
+    assert item.validate(item_record, owner_source="module:test-module")["item_id"] == "brass_key"
+
+    with pytest.raises(ValueError):
+        kind_contract("spell", owner_runtime=DND2024_OWNER_RUNTIME).validate({})
+
+
+def test_variant_schema_matches_validator_acceptance() -> None:
+    contracts = _dnd_contracts()
+    monster = contracts["monster"]
+    npc = contracts["npc_statblock"]
+    minimal_monster = {"profile_id": "clone", "base": "monster:base"}
+    minimal_npc = {"statblock_id": "clone", "base": "npc_statblock:base"}
+    assert set(minimal_monster) == set(monster.variant.required_keys)
+    assert set(minimal_monster) <= set(monster.variant.allowed_keys)
+    assert set(minimal_npc) == set(npc.variant.required_keys)
+    assert set(minimal_npc) <= set(npc.variant.allowed_keys)
+    # The described minimal shape is accepted by the validator.
+    assert monster.validate(
+        copy.deepcopy(minimal_monster), owner_source="module:test-module",
+    )["profile_id"] == "clone"
+    assert npc.validate(
+        copy.deepcopy(minimal_npc), owner_source="module:test-module",
+    )["statblock_id"] == "clone"
+    # A field outside the variant's allowed keys is rejected (stat-block fields
+    # belong under overrides, not on the variant top level).
+    with pytest.raises(CatalogContractError, match="unknown field"):
+        monster.validate(
+            {**minimal_monster, "hp": 12}, owner_source="module:test-module",
+        )
+    # Override keys are the derived stat-block override whitelist.
+    assert "hp" in monster.variant.override_keys
+    assert "profile_id" not in monster.variant.override_keys
+    assert "name" not in monster.variant.override_keys
+
+
+def test_variant_schema_shape_is_fail_closed() -> None:
+    base = {
+        "allowed_keys": ("item_id", "base", "overrides"),
+        "required_keys": ("item_id", "base"),
+        "override_keys": ("name",),
+    }
+    valid = VariantSchema(**base)
+    assert valid.base_key == "base"
+    for overrides in (
+        {"base_key": ""},
+        {"overrides_key": ""},
+        {"allowed_keys": ("base", "overrides")},  # missing item_id required below?
+        {"allowed_keys": ("item_id", "base")},  # overrides_key missing
+        {"allowed_keys": ("item_id", "base", "overrides", "base")},
+        {"required_keys": ("item_id",)},  # base_key not required
+        {"required_keys": ("item_id", "base", "missing")},
+        {"override_keys": ()},
+        {"override_keys": ("name", "name")},
+        {"override_keys": ("name", 3)},
+    ):
+        with pytest.raises(ValueError):
+            VariantSchema(**{**base, **overrides})
+
+
+def test_kind_contract_variant_schema_consistency_is_fail_closed() -> None:
+    valid_variant = VariantSchema(
+        allowed_keys=("item_id", "base", "overrides"),
+        required_keys=("item_id", "base"),
+        override_keys=("name",),
+    )
+    valid_fields: dict[str, Any] = {
+        "kind": "item",
+        "owner_runtime": "core:test",
+        "record_id_field": "item_id",
+        "keys": ("item_id", "name", "base", "overrides"),
+        "required_keys": ("item_id", "name"),
+        "base_allowed": True,
+        "variant": valid_variant,
+        "validator": lambda record: record,
+    }
+    assert KindContract(**valid_fields).variant == valid_variant
+    for overrides in (
+        {"base_allowed": True, "variant": None},
+        {"base_allowed": False, "variant": valid_variant},
+        {"variant": "not a schema"},
+        {"variant": VariantSchema(
+            allowed_keys=("item_id", "base", "overrides"),
+            required_keys=("item_id", "base"),
+            override_keys=("not_in_keys",),
+        )},
+        {"keys": ("item_id", "name")},  # variant keys outside contract keys
+    ):
+        with pytest.raises(ValueError):
+            KindContract(**{**valid_fields, **overrides})
+    with pytest.raises(ValueError):
+        KindContract(
+            kind="spell", owner_runtime="core:test", support_level="declared_only",
+            variant=valid_variant,
+        )
 
 
 @pytest.mark.parametrize(

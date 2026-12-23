@@ -16,8 +16,9 @@ routing.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from src.content_modules.refs import CONTENT_KIND_REGISTRY
@@ -32,6 +33,60 @@ def _no_duplicates(values: Iterable[str], label: str) -> tuple[str, ...]:
     if len(set(items)) != len(items):
         raise ValueError(f"{label} contains duplicates")
     return items
+
+
+@dataclass(frozen=True, slots=True)
+class VariantSchema:
+    """Declarative top-level shape of a ``base``/``overrides`` variant record.
+
+    Plain records follow ``KindContract.required_keys`` / ``enums``; variant
+    records may be minimal (usually only the record id and ``base``), so they
+    have their own allowed/required key sets and the flat ``override_keys``
+    whitelist.  Keeping this explicit stops a schema description from claiming
+    that variants must be complete stat blocks.
+    """
+
+    base_key: str = "base"
+    overrides_key: str = "overrides"
+    allowed_keys: tuple[str, ...] = ()
+    required_keys: tuple[str, ...] = ()
+    override_keys: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.base_key, str) or not self.base_key:
+            raise ValueError("variant schema base_key must be a non-empty string")
+        if not isinstance(self.overrides_key, str) or not self.overrides_key:
+            raise ValueError("variant schema overrides_key must be a non-empty string")
+        allowed = _no_duplicates(self.allowed_keys, "variant schema allowed_keys")
+        required = _no_duplicates(self.required_keys, "variant schema required_keys")
+        overrides = _no_duplicates(self.override_keys, "variant schema override_keys")
+        if self.base_key not in allowed:
+            raise ValueError("variant schema base_key must be in allowed_keys")
+        if self.overrides_key not in allowed:
+            raise ValueError("variant schema overrides_key must be in allowed_keys")
+        if self.base_key not in required:
+            raise ValueError("variant schema required_keys must include base_key")
+        missing = tuple(key for key in required if key not in allowed)
+        if missing:
+            raise ValueError(
+                "variant schema required_keys must be a subset of allowed_keys: "
+                f"{missing[0]!r}"
+            )
+        if not overrides:
+            raise ValueError("variant schema override_keys must not be empty")
+
+
+def _validator_accepts_owner_source(validator: Callable[..., Any]) -> bool:
+    try:
+        parameter = inspect.signature(validator).parameters.get("owner_source")
+    except (TypeError, ValueError):
+        return False
+    if parameter is None:
+        return False
+    return parameter.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    )
 
 
 def _validate_contract(contract: KindContract) -> None:
@@ -66,6 +121,8 @@ def _validate_contract(contract: KindContract) -> None:
             raise ValueError("declared_only kind contract must not declare record_id_field")
         if contract.base_allowed:
             raise ValueError("declared_only kind contract may not allow base variants")
+        if contract.variant is not None:
+            raise ValueError("declared_only kind contract must not declare a variant schema")
         return
     if not callable(contract.validator):
         raise ValueError("supported kind contract requires a callable validator")
@@ -91,11 +148,39 @@ def _validate_contract(contract: KindContract) -> None:
         options = _no_duplicates(values, f"kind contract enum values for {field!r}")
         if not options:
             raise ValueError(f"kind contract enum values for {field!r} must not be empty")
+    if contract.base_allowed and contract.variant is None:
+        raise ValueError("kind contract base_allowed requires a variant schema")
+    if contract.variant is not None:
+        if not isinstance(contract.variant, VariantSchema):
+            raise ValueError("kind contract variant must be a VariantSchema")
+        if not contract.base_allowed:
+            raise ValueError("kind contract variant schema requires base_allowed")
+        outside = tuple(
+            key for key in contract.variant.allowed_keys if key not in keys
+        )
+        if outside:
+            raise ValueError(
+                "variant schema allowed_keys must be a subset of keys: "
+                f"{outside[0]!r}"
+            )
+        outside_overrides = tuple(
+            key for key in contract.variant.override_keys if key not in keys
+        )
+        if outside_overrides:
+            raise ValueError(
+                "variant schema override_keys must be a subset of keys: "
+                f"{outside_overrides[0]!r}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
 class KindContract:
-    """Declarative top-level shape of one content kind for one runtime."""
+    """Declarative top-level shape of one content kind for one runtime.
+
+    ``keys`` is the union of plain-record and variant author keys;
+    ``required_keys`` / ``enums`` describe plain records, while ``variant``
+    (when ``base_allowed``) describes the alternate minimal variant shape.
+    """
 
     kind: str
     owner_runtime: str
@@ -106,10 +191,35 @@ class KindContract:
     required_keys: tuple[str, ...] = ()
     enums: tuple[tuple[str, tuple[str, ...]], ...] = ()
     base_allowed: bool = False
-    validator: Callable[[Any], dict[str, Any]] | None = None
+    variant: VariantSchema | None = None
+    validator: Callable[..., dict[str, Any]] | None = None
+    accepts_owner_source: bool = field(init=False, repr=False, compare=False, default=False)
 
     def __post_init__(self) -> None:
         _validate_contract(self)
+        object.__setattr__(
+            self,
+            "accepts_owner_source",
+            callable(self.validator)
+            and _validator_accepts_owner_source(self.validator),
+        )
+
+    def validate(self, record: Any, *, owner_source: str = "") -> dict[str, Any]:
+        """Run the contract validator, passing ``owner_source`` when supported.
+
+        Validators keep their existing signatures: source-aware validators
+        (stat-block contracts) receive ``owner_source`` so explicit own-source
+        variant bases validate correctly; legacy one-argument validators are
+        called unchanged.
+        """
+
+        if self.support_level == "declared_only" or self.validator is None:
+            raise ValueError(
+                f"kind contract {self.owner_runtime}:{self.kind} has no validator"
+            )
+        if self.accepts_owner_source:
+            return self.validator(record, owner_source=owner_source)
+        return self.validator(record)
 
 
 class KindContractRegistry:
@@ -158,7 +268,7 @@ def register_kind_contract(contract: KindContract) -> KindContract:
     return DEFAULT_REGISTRY.register(contract)
 
 
-def kind_contract(kind: str, owner_runtime: str = "core:dnd2024") -> KindContract:
+def kind_contract(kind: str, owner_runtime: str) -> KindContract:
     return DEFAULT_REGISTRY.lookup(kind, owner_runtime=owner_runtime)
 
 
@@ -171,6 +281,7 @@ __all__ = [
     "SUPPORT_LEVELS",
     "KindContract",
     "KindContractRegistry",
+    "VariantSchema",
     "kind_contract",
     "register_kind_contract",
     "registered_kind_contracts",
