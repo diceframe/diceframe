@@ -1062,30 +1062,7 @@ def _derived_origin(
     return spatial.zone_origin_point(combat, str(anchor_id))
 
 
-def anchored_on_target(area: Mapping[str, Any]) -> bool:
-    """这块区域的源点是"第一个被点名的生物"，还是施法者自己。
-
-    三种情况源点都在施法者身上，但**理由不同**，所以判据也不同：
-
-    * ``origin_mode: face`` —— 源点在形状的面上，而那个面贴着你（立方
-      "originating from you"）；
-    * ``origin_mode: self`` —— 显式声明"以你为心"（例如以自身为中心的球）；
-    * ``cone`` / ``line`` —— 规则里这两种形状的源点**定义**就在施法者身上
-      （"a 15-foot Cone originating from you"、"a line emanating from you"），
-      所以不看 ``origin_mode``，也不需要数据记得写它。
-
-    其余形状在**没有落点**时回落到 ``picked[0]``（GEO1-D4 保留的旧行为：
-    点一只怪就把球放在它脚下，现网客户端就是这么施法的）。
-
-    这个判据有两个消费者：`_anchor_actor` 拿它决定原点，`view` 拿它投影成
-    `area_anchor` 让卡片说出"没有落点时区域落在谁身上"。分成两份写就一定会
-    分叉——新增一种以自身为源的形状时，第二份会先漏。
-    """
-
-    if str(area.get("origin_mode") or "center") in {"face", "self"}:
-        return False
-    return str(area.get("shape") or "") not in {"cone", "line"}
-
+from .spell_area_facts import anchored_on_target
 
 def spares_caster(area: Mapping[str, Any]) -> bool:
     """Whether this area's settlements can never reach its own caster.

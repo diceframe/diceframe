@@ -60,6 +60,8 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .range_scope import attach_range_scopes
+from .enemy_spellcasting_view import enemy_spellcasting_rows
+from .enemy_spellcasting_ai import automatic_enemy_spellcasting
 from .teleport_projection import attach_teleport_rows
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
@@ -650,6 +652,11 @@ class CombatAvailabilityMixin:
                     if blocked:
                         entry["unavailable_choice_ids"] = blocked
                 actions.append(entry)
+        if actor["kind"] == "enemy":
+            actions.extend(enemy_spellcasting_rows(
+                self, instance, combat, actor, economy,
+                version=version, is_current=current == self._current_actor(combat),
+            ))
         spells = self._available_spells(instance, actor, economy)
         # 当前标记与"能不能转移"由服务端给出：客户端不该自己从专注里推断
         # "这个目标归零了没有"。这条入口不能跟着 ``spells`` 一起消失：免费
@@ -1232,6 +1239,15 @@ class CombatAvailabilityMixin:
             or int(economy.get("attacks_remaining", 0) or 0) > 0
         )
         can_attack = bool(actor.get("can_attack", True))
+        if actor_kind == "enemy" and can_act and targets:
+            spell_intent = automatic_enemy_spellcasting(
+                self, instance, combat, base, actor,
+                {"area_sides": area_sides, "safe_area_candidates": safe_area_candidates,
+                 "ranked_area_candidates": ranked_area_candidates,
+                 "placement_fields": placement_fields},
+            )
+            if spell_intent is not None:
+                return spell_intent
         if can_attack and can_act and targets:
             # 同一个落点判定，对敌人与盟友一视同仁：side 决定谁算"友军"，几何
             # 决定谁在圈里。敌人若带着区域法术，这里就是它第一次会用它们的地方。

@@ -57,42 +57,7 @@ class AreaCandidate:
         return len(self.hostiles)
 
 
-def takes_chosen_targets(effect: Mapping[str, Any]) -> bool:
-    """Whether an area spell keeps only the creatures the caster names.
-
-    ``subject: chosen`` (sleep's "of your choice") is the one area that is both
-    bounded by geometry *and* still names its victims.  The client cannot infer
-    this from the shape, and guessing either way is wrong: require targets and
-    fireball has to be aimed at a creature, which is exactly the placement this
-    panel is meant to remove; drop the requirement and nobody is ever named for
-    sleep, so the save covers an empty set.
-
-    Two narrowings that matter:
-
-    - only the settlements that fire **at cast time** count.  A
-      ``holder_turn_start: chosen`` rule is the holder's own turn, not a name the
-      caster gives now, and asking for it at cast time would be a prompt with no
-      effect.
-    - ``designated`` needs a name too (``settlement_declarations.declared_subjects`` reads
-      ``zone.target_id`` for it), so it is the same question as ``chosen``.
-
-    Lives here because two callers ask it for opposite reasons: the view projects
-    it so a card can require a name, and the automatic ladder skips these spells
-    because their placement is not a degree of freedom -- the anchor *is* the
-    name.  A second copy would let the AI and the panel disagree about which
-    spells those are.
-    """
-
-    settlements = effect.get("settlements")
-    if not isinstance(settlements, list):
-        return False
-    return any(
-        isinstance(rule, Mapping)
-        and str(rule.get("at") or "on_create") == "on_create"
-        and str(rule.get("subject") or "") in {"chosen", "designated"}
-        for rule in settlements
-    )
-
+from .spell_area_facts import takes_chosen_targets
 
 def spell_slot_for(actor: Mapping[str, Any], level: int) -> int | None:
     """The cheapest slot that can pay for this spell; 0 for a cantrip.
