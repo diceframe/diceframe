@@ -24,7 +24,7 @@ description: 用 `df-import` CLI 把一份外部冒险模组 PDF 导入为 dicef
 
 - 你**只需要读 PDF 并交付一份 `plan.json`**（UTF-8 JSON，单文件）。不要尝试安装 Python、找仓库或运行 `df-import` CLI。
 - 仍然遵守本文全部硬规则、字段契约、默认政策与非剧透要求；PDF 文本请用你自己的文件/视觉/OCR 工具在用户本机读取。
-- 数值以原文为准；没有把握建模的能力写成 `description` 并登记 `degradations`（按字段契约，不编造）。
+- 数值以原文为准；怪物/NPC 特性先对照 `references/monster-abilities.md` 的启用矩阵，能用 `ability_rules` / `overrides` 表达的必须声明；矩阵外或没有把握的才写成 `description` 并登记 `degradations`（按字段契约，不编造）。
 - 如果用户把 DiceFrame 返回的 `issues`（JSON 数组，每条含 `code`/`path`/`expected`/`actual`/`fix`）贴回来，按 `fix` 修改 `plan.json` 并重新交付完整文件；不要只回补丁片段，除非用户明确要求。
 - 不要问用户剧情取舍（按默认政策写进 `decisions`）；允许确认的只有是否安装、安装位置、语言、是否现在开局这类非剧透选择。
 
@@ -40,7 +40,7 @@ description: 用 `df-import` CLI 把一份外部冒险模组 PDF 导入为 dicef
 6. **固定世界**：`world_policy: fixed` 时，`world.world_id` 必须是稳定 ASCII slug；build 让它同时成为冒险的 `recommended_world_id` 和世界模板 id。开局必须选这个模板世界，否则绑定失败。
 7. **Book**：`world.book.entries` 每条的 `visibility` 默认 `gm`；只有原文明确允许玩家读的内容才给 `public`。条目 `content` 建议 150–500 字符，配 `keywords` 供检索；不要放整章长文。
 8. **包内只有 `.json`**：源图/媒体只留 `run_dir/media/`，`media` 段只做清单，不进包。包内不得出现可执行键或越界路径。
-9. **目录只引用本包**：`encounter_profile.enemies[].ref` 写 `monster:<id>`，`<id>` 必须在 `catalogs.monsters` 里；不引用 SRD/core 怪物。怪物不会建模的特殊能力写进 `description` 并登记 `degradations`。
+9. **目录只引用本包**：`encounter_profile.enemies[].ref` 写 `monster:<id>`，`<id>` 必须在 `catalogs.monsters` 里；不引用 SRD/core 怪物。怪物/NPC 特性优先用 `ability_rules` 声明（支持矩阵、行字段与示例见 `references/monster-abilities.md`，未启用的 trigger/效果/字段会被 `plan-check` 拒绝）；矩阵外确实表达不了的才写进 `description` 并登记 `degradations`（写清缺哪个 trigger/效果/GAP）。模组只改 base 的少量数值/攻击/特性时用 `base` + `overrides` 目录变体，单场微调用遭遇 `enemies[].overrides`，不要整卡复制。
 10. **`plan-check` / `validate_content_module` / `AdventureBundleLoader` 都不够**：它们只查形状/结构，不查可玩性、引用可解析、装配与战斗结算；只有 `doctor` 全过（`ok: true`）才算可交付。
 
 ## 2. 标准工作流与停止点
@@ -168,4 +168,5 @@ python scripts/df_import.py report "$RUN"
 - `references/plan-fields.md`：Plan 全字段、上限、枚举、引用规则、规范化默认值。
 - `references/issue-codes.md`：`plan-check` / `doctor` 全部 issue 码与 CLI 错误返回 → 含义、路径、修法。
 - `references/reading-guide.md`：把分页文本读成 Plan 的方法（节点切分、gate、降级、Book、媒体、自检）。
+- `references/monster-abilities.md`：怪物能力 `ability_rules` 的启用矩阵（trigger / when / targets / effects / 载荷字段）、默认声明、变体与遭遇覆写规则、作者示例与降级政策。
 - `references/example-plan.json`：不涉版权的完整可跑合成 Plan（双遭遇、单 terminal）；拿不准字段时对照它。

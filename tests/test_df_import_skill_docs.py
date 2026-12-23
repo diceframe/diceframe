@@ -9,6 +9,22 @@ from pathlib import Path
 
 from df_import_fixture import sample_plan
 from src.adventures.gates import GATE_TYPES
+from src.rulesets.dnd2024.abilities.defaults import MIGRATED_TRAIT_IDS
+from src.rulesets.dnd2024.abilities.effects import (
+    ENABLED_EFFECT_FIELDS,
+    ENABLED_TRIGGERS,
+    ENABLED_WHEN_FIELDS,
+)
+from src.rulesets.dnd2024.abilities.schema import (
+    MAX_EFFECTS,
+    MAX_RULES,
+    RULE_KEYS,
+    TARGETS_ALLOWED,
+    TRIGGER_KEYS,
+    USES_KEYS,
+    WHEN_FIELDS,
+    WITHIN_FT_TRIGGERS,
+)
 from tools.df_import import plan_schema
 from tools.df_import.plan import check_plan, normalize_plan
 
@@ -135,6 +151,84 @@ def test_skill_entry_links_and_commands_are_real() -> None:
         "smoke", "package", "catalog-lookup", "report",
     ):
         assert f"df_import.py {command}" in text, f"command {command!r} missing from SKILL.md"
+
+
+def _matrix_rows(text: str, marker: str) -> list[list[str]]:
+    start = f"<!-- {marker}:start -->"
+    end = f"<!-- {marker}:end -->"
+    assert start in text and end in text, f"missing matrix markers: {marker}"
+    block = text.split(start, 1)[1].split(end, 1)[0]
+    raw_rows = [
+        [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for line in block.splitlines()
+        if line.strip().startswith("|")
+    ]
+    rows = [
+        row for row in raw_rows
+        if not all(set(cell) <= set("-: ") for cell in row if cell)
+    ]
+    assert rows, f"empty matrix: {marker}"
+    return rows[1:]
+
+
+def _tokens(cell: str) -> set[str]:
+    return set(re.findall(r"`([^`]+)`", cell))
+
+
+def _effect_fields(cell: str) -> frozenset[str] | None:
+    if "列表" in cell:
+        return None
+    if "（无）" in cell:
+        return frozenset()
+    return frozenset(_tokens(cell))
+
+
+def test_monster_ability_matrix_matches_engine_constants() -> None:
+    text = (REFERENCES / "monster-abilities.md").read_text(encoding="utf-8")
+
+    trigger_rows = {
+        next(iter(_tokens(row[0]))): row
+        for row in _matrix_rows(text, "trigger-matrix")
+    }
+    assert set(trigger_rows) == set(ENABLED_TRIGGERS) == set(TRIGGER_KEYS)
+    for trigger, row in trigger_rows.items():
+        documented_when = _tokens(row[1])
+        assert documented_when == set(ENABLED_WHEN_FIELDS[trigger]), trigger
+        expected_targets = set(TARGETS_ALLOWED[trigger]) | (
+            {"within_ft"} if trigger in WITHIN_FT_TRIGGERS else set()
+        )
+        documented_targets = set() if "禁止" in row[2] else _tokens(row[2])
+        assert documented_targets == expected_targets, trigger
+
+    effect_rows: dict[tuple[str, str], frozenset[str] | None] = {}
+    for row in _matrix_rows(text, "effect-matrix"):
+        trigger = next(iter(_tokens(row[0])))
+        payload = next(iter(_tokens(row[1])))
+        assert (trigger, payload) not in effect_rows, (trigger, payload)
+        effect_rows[(trigger, payload)] = _effect_fields(row[2])
+    expected_effects = {
+        key: (None if allowed is None else frozenset(allowed))
+        for key, allowed in ENABLED_EFFECT_FIELDS.items()
+    }
+    assert effect_rows == expected_effects
+
+    for key in RULE_KEYS | USES_KEYS | set(MIGRATED_TRAIT_IDS):
+        assert f"`{key}`" in text, f"monster-abilities.md missing {key!r}"
+    assert str(MAX_RULES) in text and str(MAX_EFFECTS) in text
+    assert set(WHEN_FIELDS) == set(ENABLED_WHEN_FIELDS)
+
+
+def test_monster_ability_doc_lists_disabled_capabilities() -> None:
+    text = (REFERENCES / "monster-abilities.md").read_text(encoding="utf-8")
+    disabled = (
+        "on_damaged_reaction", "extra_damage", "grant", "mark", "teleport",
+        "zone", "dispel", "area", "form", "summon", "end_concentration",
+        "scope", "face", "upkeep", "per_day",
+    )
+    for token in disabled:
+        assert token in text, f"disabled capability {token!r} missing from doc"
+    enabled_payloads = {payload for _, payload in ENABLED_EFFECT_FIELDS}
+    assert not set(disabled) & enabled_payloads
 
 
 def test_skill_docs_stay_copyright_free() -> None:
