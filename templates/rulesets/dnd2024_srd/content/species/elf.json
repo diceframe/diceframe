@@ -49,7 +49,7 @@
     {
       "id": "elven_lineage",
       "source_ref": "srd-5.2.1:p84-85:elf",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "fey_ancestry",
@@ -109,6 +109,196 @@
           "feet": 35
         }
       ]
+    },
+    {
+      "id": "drow_dancing_lights",
+      "trait_id": "elven_lineage",
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "drow"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:dancing_lights",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "drow_faerie_fire",
+      "trait_id": "elven_lineage",
+      "minimum_level": 3,
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "drow"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:faerie_fire",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "drow_faerie_fire",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "drow_darkness",
+      "trait_id": "elven_lineage",
+      "minimum_level": 5,
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "drow"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:darkness",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "drow_darkness",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "high_elf_prestidigitation",
+      "trait_id": "elven_lineage",
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "high_elf"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:prestidigitation",
+          "ability_from_choice": "lineage_spellcasting_ability",
+          "replaceable": "wizard_cantrip_long_rest"
+        }
+      ]
+    },
+    {
+      "id": "high_elf_detect_magic",
+      "trait_id": "elven_lineage",
+      "minimum_level": 3,
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "high_elf"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:detect_magic",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "high_elf_detect_magic",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "high_elf_misty_step",
+      "trait_id": "elven_lineage",
+      "minimum_level": 5,
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "high_elf"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:misty_step",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "high_elf_misty_step",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "wood_elf_druidcraft",
+      "trait_id": "elven_lineage",
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "wood_elf"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:druidcraft",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "wood_elf_longstrider",
+      "trait_id": "elven_lineage",
+      "minimum_level": 3,
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "wood_elf"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:longstrider",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "wood_elf_longstrider",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "wood_elf_pass_without_trace",
+      "trait_id": "elven_lineage",
+      "minimum_level": 5,
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "wood_elf"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:pass_without_trace",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "wood_elf_pass_without_trace",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
     }
   ]
 }
