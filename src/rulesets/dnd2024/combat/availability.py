@@ -91,7 +91,6 @@ class CombatAvailabilityMixin:
         # Supplied by the combat engine and its other mixins; no runtime state.
         def _ai_player_automatic_intent(self, instance: Any, combat: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]: ...
         def _capability_targets(self, capability: Any, instance: Any, combat: dict[str, Any], actor_id: str, *, include_self: bool = False) -> list[dict[str, Any]]: ...
-        def _companion_healing_options(self, actor: dict[str, Any]) -> list[tuple[str, int]]: ...
         def _wild_shape_form_options(self, instance: Any, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
         @staticmethod
         def _action_usage(actor: dict[str, Any], action_id: str) -> dict[str, Any]: ...
@@ -1615,3 +1614,21 @@ class CombatAvailabilityMixin:
         # （建立 / 移动），由上面的 class_capability 通用投影带出，这里的
         # 专用条目只会跟引擎里的分支各说一套。
         return actions
+
+    def _companion_healing_options(self, actor: dict[str, Any]) -> list[tuple[str, int]]:
+        """companion 当前可用的确定性治疗法术（spell_ref, slot_level）。"""
+        options: list[tuple[str, int]] = []
+        for spell_ref in actor.get("spell_refs") or []:
+            spell = self.spells.get(spell_ref)
+            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+            if spell is None or effect is None or str(effect.get("mode")) != "healing":
+                continue
+            level = int(spell.get("level") or 0)
+            if level == 0:
+                # 这条阶梯一直只拿法术位治疗。`spell_slot_for` 把戏法记作 0 环，
+                # 共用它之后不该顺带把治疗戏法也纳入自动施放。
+                continue
+            slot_level = spell_slot_for(actor, level)
+            if slot_level is not None:
+                options.append((str(spell_ref), slot_level))
+        return options
