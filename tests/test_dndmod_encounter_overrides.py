@@ -334,6 +334,77 @@ def test_offline_validation_injects_core_while_bare_catalog_does_not() -> None:
         catalog_from_sources([(MODULE, {"monster": {"goblin_chief": variant}})])
 
 
+def _write_multi_dir_module(tmp_path: Path, plugin_id: str) -> tuple[Path, Path, Path]:
+    plugin_dir = tmp_path / plugin_id
+    one = plugin_dir / "packs" / "dnd2024_monsters"
+    two = plugin_dir / "packs" / "dnd2024_adventures"
+    one.mkdir(parents=True)
+    two.mkdir(parents=True)
+    (plugin_dir / "plugin.json").write_text(json.dumps({
+        "schema_version": 1, "id": plugin_id, "name": "Multi Dir Module",
+        "version": "1.0.0", "plugin_type": "content-pack",
+        "content_profile": "adventure-module", "content_delivery_mode": "catalog",
+        "ruleset_catalogs": [
+            "packs/dnd2024_monsters", "packs/dnd2024_adventures",
+        ],
+        "contributes": {},
+    }), encoding="utf-8")
+    (plugin_dir / "config.schema.json").write_text(
+        '{"type": "object", "properties": {}}', encoding="utf-8",
+    )
+    return plugin_dir, one, two
+
+
+def test_module_validation_resolves_variant_across_catalog_directories(
+    tmp_path: Path,
+) -> None:
+    from scripts.validate_content_module import validate_module
+
+    plugin_dir, one, two = _write_multi_dir_module(tmp_path, "multi-dir-module")
+    label = "module:multi-dir-module"
+    (one / "monsters.json").write_text(json.dumps([
+        {"kind": "monster", **_rewrite_module_source(_monster(), label)},
+    ]), encoding="utf-8")
+    variant = _variant(
+        "goblin_chief", "monster:test_goblin", overrides={"hp": 14},
+    )
+    encounter = _encounter("chief_ambush", [
+        {"ref": "monster:goblin_chief", "overrides": {"hp": 16}},
+    ])
+    (two / "records.json").write_text(json.dumps([
+        {"kind": "monster", **_rewrite_module_source(variant, label)},
+        {"kind": "encounter_profile", **_rewrite_module_source(encounter, label)},
+    ]), encoding="utf-8")
+
+    report = validate_module(plugin_dir)
+
+    assert report["ok"] is True, report
+    assert report["errors"] == []
+    assert [row["directory"] for row in report["catalogs"]] == [
+        "dnd2024_adventures", "dnd2024_monsters",
+    ]
+
+
+def test_module_validation_rejects_duplicate_ref_across_catalog_directories(
+    tmp_path: Path,
+) -> None:
+    from scripts.validate_content_module import validate_module
+
+    plugin_dir, one, two = _write_multi_dir_module(tmp_path, "dup-dir-module")
+    label = "module:dup-dir-module"
+    record = {"kind": "monster", **_rewrite_module_source(_monster(), label)}
+    (one / "monsters.json").write_text(json.dumps([record]), encoding="utf-8")
+    (two / "duplicate.json").write_text(json.dumps([record]), encoding="utf-8")
+
+    report = validate_module(plugin_dir)
+
+    assert report["ok"] is False
+    assert any(
+        "duplicate ref" in error and "dnd2024_adventures,dnd2024_monsters" in error
+        for error in report["errors"]
+    ), report["errors"]
+
+
 # ---- runtime preset + combat.start -----------------------------------------
 
 
@@ -392,3 +463,62 @@ def test_module_encounter_overrides_reach_preset_and_combat_start() -> None:
     assert enemy["hp"] == 4 and enemy["max_hp"] == 4
     assert enemy["armor_class"] == 15
     assert started["enemies"]["test_goblin_2"]["hp"] == 4
+
+
+def test_invalid_encounter_override_is_isolated_from_preset_listing_and_combat_start() -> None:
+    monster = validate_monster_profile(_monster(), owner_source=MODULE)
+    bad = validate_encounter_profile(_encounter("bad_override", [
+        {"ref": "monster:test_goblin", "overrides": {"hp": 0}},
+    ]))
+    good = validate_encounter_profile(_encounter("good_ambush", [
+        {"ref": "monster:test_goblin", "overrides": {"hp": 5}},
+    ]))
+    catalog = catalog_from_sources([(MODULE, {
+        "monster": {"test_goblin": monster},
+        "encounter_profile": {"bad_override": bad, "good_ambush": good},
+    })])
+    runtime = Dnd2024Runtime()
+    engine = Dnd2024CombatEngine(
+        bundle=runtime.load_bundle("en"),
+        encounter_access=EncounterAccess.sandbox(),
+        content_catalog=catalog,
+        content_source=MODULE,
+    )
+
+    # Preset listing isolates the broken entry instead of crashing.
+    presets = {preset["id"]: preset for preset in engine.encounter_presets()}
+    assert "good_ambush" in presets
+    assert "bad_override" not in presets
+    assert presets["good_ambush"]["enemies"][0]["hp"] == 5
+
+    instance = GameInstance(
+        game_key=("test", "bad-encounter-override", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    choices = runtime.builder_choices(None, {"locale": "en"})
+    quick = next(item for item in choices["quick_presets"] if item["id"] == "relentless_vanguard")
+    sheet = runtime.finalize_character(
+        None, {**quick["draft"], "locale": "en", "name": "Arden"},
+    )
+    instance.players["gm"] = {"character_name": "Arden", "character_sheet": sheet}
+    assert instance.bind_ruleset_runtime(sheet["rule_binding"])
+
+    # Gameplay projection and combat.start validation both survive and refuse
+    # the isolated preset cleanly instead of raising CatalogContractError.
+    view = engine.gameplay_view(instance, viewer_id="gm", viewer_is_gm=True)
+    assert "good_ambush" in {preset["id"] for preset in view["encounter_presets"]}
+    assert "bad_override" not in {preset["id"] for preset in view["encounter_presets"]}
+    intent = {
+        "intent_id": "start-bad-override",
+        "type": "combat.start",
+        "expected_version": int(ruleset_runtime.state(instance).get("version", 0) or 0),
+        "submitted_by": "gm",
+        "encounter_preset_id": "bad_override",
+        "mode": "sandbox",
+    }
+    validation = engine.validate_intent(instance, intent)
+    assert validation["ok"] is False
+    assert "encounter preset is not available" in validation["error"]
+    resolved = engine.resolve_intent(instance, intent, random.Random(7))
+    assert resolved["ok"] is False
+    assert "encounter preset is not available" in resolved["error"]
