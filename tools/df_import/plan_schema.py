@@ -122,14 +122,33 @@ _CATALOGS_KEYS = ("monsters", "encounters", "npcs")
 
 _MONSTER_KEYS = (
     "profile_id", "name", "hp", "armor_class", "speed", "abilities", "attacks",
-    "description", "creature_type", "source_pages",
+    "description", "creature_type", "source_pages", "ability_rules",
 )
 
 
 _NPC_KEYS = (
     "statblock_id", "name", "hp", "armor_class", "speed", "abilities", "attacks",
-    "description", "creature_type", "source_pages",
+    "description", "creature_type", "source_pages", "ability_rules",
 )
+
+
+# S4: catalog variants (base + overrides) carry only their own identity,
+# optional display text/provenance and the two author fields; they must not
+# mix full stat-block keys (hp/attacks/...), which live in overrides instead.
+_MONSTER_VARIANT_KEYS = (
+    "profile_id", "name", "description", "base", "overrides", "source_pages",
+)
+
+
+_NPC_VARIANT_KEYS = (
+    "statblock_id", "name", "description", "base", "overrides", "source_pages",
+)
+
+
+def is_variant_record(record: Any) -> bool:
+    """Monster/NPC records carrying ``base`` or ``overrides`` are catalog variants."""
+
+    return isinstance(record, dict) and ("base" in record or "overrides" in record)
 
 
 _ATTACK_KEYS = ("id", "name", "damage", "attack_bonus", "range")
@@ -138,7 +157,7 @@ _ATTACK_KEYS = ("id", "name", "damage", "attack_bonus", "range")
 _ENCOUNTER_KEYS = ("encounter_id", "name", "difficulty", "enemies", "description", "source_pages")
 
 
-_ENEMY_KEYS = ("ref", "count")
+_ENEMY_KEYS = ("ref", "count", "overrides")
 
 
 _MEDIA_KEYS = ("assets",)

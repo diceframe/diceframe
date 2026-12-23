@@ -43,6 +43,8 @@ from tools.df_import.plan_schema import (
     _CATALOGS_KEYS,
     _MONSTER_KEYS,
     _NPC_KEYS,
+    _MONSTER_VARIANT_KEYS,
+    _NPC_VARIANT_KEYS,
     _ATTACK_KEYS,
     _ENCOUNTER_KEYS,
     _ENEMY_KEYS,
@@ -52,6 +54,7 @@ from tools.df_import.plan_schema import (
     _DECISION_KEYS,
     _OPEN_QUESTION_KEYS,
     _VERIFICATION_KEYS,
+    is_variant_record,
     issue,
     _obj,
     _list,
@@ -559,11 +562,19 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
     encounter_ids: set[str] = set()
     if catalogs:
         _check_keys(catalogs, _CATALOGS_KEYS, "catalogs", issues)
+        owner_source = f"module:{plugin_id}" if plugin_id else ""
         for index, record in enumerate(_list(catalogs.get("monsters"), "catalogs.monsters", issues)):
-            _check_creature_record(record, f"catalogs.monsters[{index}]", "profile_id", monster_ids, issues)
+            _check_creature_record(
+                record, f"catalogs.monsters[{index}]", "profile_id", monster_ids, issues,
+                owner_source=owner_source,
+            )
         npc_ids: set[str] = set()
         for index, record in enumerate(_list(catalogs.get("npcs"), "catalogs.npcs", issues)):
-            _check_creature_record(record, f"catalogs.npcs[{index}]", "statblock_id", npc_ids, issues)
+            _check_creature_record(
+                record, f"catalogs.npcs[{index}]", "statblock_id", npc_ids, issues,
+                owner_source=owner_source,
+            )
+        _check_variant_graphs(catalogs, owner_source, issues)
         for index, record in enumerate(_list(catalogs.get("encounters"), "catalogs.encounters", issues)):
             path = f"catalogs.encounters[{index}]"
             if not isinstance(record, dict):
@@ -620,6 +631,8 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
                         "plan_field_invalid", "blocker", f"{e_path}.count",
                         "enemy count must be an integer 1..20", actual=repr(count),
                     ))
+                if "overrides" in enemy:
+                    _check_overrides_value(enemy.get("overrides"), f"{e_path}.overrides", issues)
 
     media = _obj(raw.get("media"), "media", issues, required=False)
     if media:
@@ -771,11 +784,16 @@ def check_plan(raw: Any) -> list[dict[str, str]]:
 
 def _check_creature_record(
     record: Any, path: str, id_field: str, seen: set[str], issues: list[dict[str, str]],
+    *, owner_source: str = "",
 ) -> None:
     if not isinstance(record, dict):
         issues.append(issue("plan_field_invalid", "blocker", path, "creature record must be an object"))
         return
-    allowed = _MONSTER_KEYS if id_field == "profile_id" else _NPC_KEYS
+    variant = is_variant_record(record)
+    if variant:
+        allowed = _MONSTER_VARIANT_KEYS if id_field == "profile_id" else _NPC_VARIANT_KEYS
+    else:
+        allowed = _MONSTER_KEYS if id_field == "profile_id" else _NPC_KEYS
     _check_keys(record, allowed, path, issues)
     record_id = _text(record.get(id_field), f"{path}.{id_field}", issues, required=True)
     if record_id:
@@ -787,6 +805,25 @@ def _check_creature_record(
         if record_id in seen:
             issues.append(issue("plan_duplicate_id", "blocker", f"{path}.{id_field}", "duplicate creature id", actual=record_id))
         seen.add(record_id)
+    if variant:
+        if "name" in record:
+            _text(record.get("name"), f"{path}.name", issues, required=True)
+        if "description" in record:
+            _text(record.get("description"), f"{path}.description", issues, required=False)
+        if "base" not in record:
+            issues.append(issue(
+                "plan_field_invalid", "blocker", f"{path}.base",
+                "variant record requires base", expected="monster:<id> or core:srd content ref",
+                fix="add base or write a complete creature record instead of overrides",
+            ))
+        else:
+            _check_variant_base(
+                record.get("base"), kind="monster" if id_field == "profile_id" else "npc",
+                owner_source=owner_source, path=f"{path}.base", issues=issues,
+            )
+        if "overrides" in record:
+            _check_overrides_value(record.get("overrides"), f"{path}.overrides", issues)
+        return
     _text(record.get("name"), f"{path}.name", issues, required=True)
     _int_range(record.get("hp"), f"{path}.hp", 1, 10000, issues)
     _int_range(record.get("armor_class"), f"{path}.armor_class", 1, 40, issues)
@@ -826,3 +863,203 @@ def _check_creature_record(
             ))
         _int_range(attack.get("attack_bonus"), f"{a_path}.attack_bonus", -20, 30, issues)
         _int_range(attack.get("range"), f"{a_path}.range", 5, 600, issues)
+    _check_ability_rules_value(record, path, issues, allow_migrated_traits=False)
+
+
+def _check_ability_rules_value(
+    container: dict[str, Any], path: str, issues: list[dict[str, str]],
+    *, allow_migrated_traits: bool,
+) -> None:
+    """Validate ``ability_rules`` with the engine's single authoritative validator."""
+
+    if "ability_rules" not in container:
+        return
+    raw = container.get("ability_rules")
+    rules_path = f"{path}.ability_rules"
+    if not isinstance(raw, list):
+        issues.append(issue(
+            "plan_field_invalid", "blocker", rules_path,
+            "ability_rules must be an array", actual=type(raw).__name__,
+            fix="use [] or a list of ability rule objects (omit the key to mean none)",
+        ))
+        return
+    from src.rulesets.dnd2024.abilities.defaults import MIGRATED_TRAIT_IDS
+    from src.rulesets.dnd2024.abilities.errors import AbilityRuleError
+    from src.rulesets.dnd2024.abilities.schema import validate_ability_rules
+    from src.rulesets.dnd2024.combat.catalog import DAMAGE_TYPES
+    from src.rulesets.dnd2024.combat.effect_items import validate_effect_item
+    from src.rulesets.dnd2024.combat.primitives import (
+        CombatIntentError,
+        validate_statblock_text,
+    )
+
+    record = container
+    if allow_migrated_traits:
+        # Variant/encounter overrides may be applied on a base that already
+        # lists migrated traits; offline we only know the closed set.
+        record = {
+            "ability_rules": raw,
+            "traits": [{"id": trait_id} for trait_id in MIGRATED_TRAIT_IDS],
+        }
+    try:
+        validate_ability_rules(
+            record,
+            validate_effect=validate_effect_item,
+            validate_text=validate_statblock_text,
+            damage_types=DAMAGE_TYPES,
+            label=path,
+        )
+    except (AbilityRuleError, CombatIntentError) as exc:
+        issues.append(issue(
+            "plan_field_invalid", "blocker", rules_path,
+            str(exc), fix="fix the ability rule per references/monster-abilities.md",
+        ))
+
+
+def _check_variant_base(
+    raw: Any, *, kind: str, owner_source: str, path: str,
+    issues: list[dict[str, str]],
+) -> None:
+    """Validate a variant ``base`` ref through the content contract's own rules."""
+
+    from src.rulesets.dnd2024.content.contracts import (
+        CatalogContractError,
+        validate_variant_base,
+    )
+
+    label = path[: -len(".base")] if path.endswith(".base") else path
+    try:
+        validate_variant_base(
+            raw, kind=kind, label=label, owner_source=owner_source,
+        )
+    except CatalogContractError as exc:
+        issues.append(issue(
+            "plan_field_invalid", "blocker", path, str(exc),
+            fix="use a bare kind:id ref, or an explicit {source, kind, id} with this module source (or core:srd for monsters)",
+        ))
+
+
+def _check_overrides_value(
+    value: Any, path: str, issues: list[dict[str, str]],
+) -> None:
+    """Validate a flat override object exactly like the content contract."""
+
+    if not isinstance(value, dict):
+        issues.append(issue(
+            "plan_field_invalid", "blocker", path,
+            "overrides must be an object", actual=type(value).__name__,
+        ))
+        return
+    from src.rulesets.dnd2024.content.contracts import (
+        CatalogContractError,
+        validate_statblock_overrides,
+    )
+    from src.rulesets.dnd2024.statblock_schema import STATBLOCK_OVERRIDE_KEYS
+
+    extra = sorted(set(value) - STATBLOCK_OVERRIDE_KEYS)
+    if extra:
+        issues.append(issue(
+            "plan_field_invalid", "blocker", f"{path}.{extra[0]}",
+            f"overrides field {extra[0]!r} is not an overridable stat block field",
+            fix="override only mechanic stat block fields; identity/name/base/runtime keys are not allowed",
+        ))
+        return
+    for key, item in value.items():
+        if item is None:
+            issues.append(issue(
+                "plan_field_invalid", "blocker", f"{path}.{key}",
+                "overrides value must not be null",
+                fix="replace with a concrete value; use [] or {} to clear collections",
+            ))
+            return
+    try:
+        validate_statblock_overrides(value, label=path)
+    except CatalogContractError as exc:
+        issues.append(issue(
+            "plan_field_invalid", "blocker", path, str(exc),
+        ))
+        return
+    _check_ability_rules_value(value, path, issues, allow_migrated_traits=True)
+
+
+def _check_variant_graphs(
+    catalogs: dict[str, Any], owner_source: str, issues: list[dict[str, str]],
+) -> None:
+    """Resolve local variant bases offline: missing target, self, cycle, depth."""
+
+    for field, kind, id_field in (
+        ("monsters", "monster", "profile_id"),
+        ("npcs", "npc", "statblock_id"),
+    ):
+        records: dict[str, dict[str, Any]] = {}
+        paths: dict[str, str] = {}
+        for index, record in enumerate(_items(catalogs.get(field))):
+            if not isinstance(record, dict):
+                continue
+            record_id = record.get(id_field)
+            if isinstance(record_id, str) and record_id:
+                records[record_id] = record
+                paths[record_id] = f"catalogs.{field}[{index}]"
+
+        def local_base_id(record: dict[str, Any]) -> str | None:
+            from src.rulesets.dnd2024.content.contracts import (
+                CatalogContractError,
+                validate_variant_base,
+            )
+
+            try:
+                base = validate_variant_base(
+                    record.get("base"), kind=kind, label="", owner_source=owner_source,
+                )
+            except CatalogContractError:
+                return None
+            if isinstance(base, str):
+                return base.partition(":")[2] or None
+            if base.get("source") == owner_source:
+                return str(base.get("id") or "") or None
+            return None
+
+        def walk(
+            root_id: str, record_id: str, stack: tuple[str, ...], depth: int,
+        ) -> None:
+            record = records.get(record_id)
+            if record is None or record_id not in paths:
+                return
+            if not is_variant_record(record):
+                return
+            path = paths[record_id]
+            if depth > 8:
+                issues.append(issue(
+                    "plan_field_invalid", "blocker", f"{paths[root_id]}.base",
+                    "variant chain exceeds depth 8", actual=record_id,
+                    fix="flatten the variant chain (at most 8 nested variants)",
+                ))
+                return
+            if record_id in stack:
+                issues.append(issue(
+                    "plan_field_invalid", "blocker", f"{path}.base",
+                    "variant base cycle detected", actual=" -> ".join((*stack, record_id)),
+                    fix="remove the cycle so every variant chain ends at a full record",
+                ))
+                return
+            base_id = local_base_id(record)
+            if base_id is None:
+                return
+            if base_id == record_id:
+                issues.append(issue(
+                    "plan_field_invalid", "blocker", f"{path}.base",
+                    "variant base is a self reference", actual=base_id,
+                    fix="point base at another monster/npc record",
+                ))
+                return
+            if base_id not in records:
+                issues.append(issue(
+                    "plan_reference_unresolved", "blocker", f"{path}.base",
+                    "variant base does not resolve to a catalog record", actual=base_id,
+                    fix="declare the base record in catalogs or fix base",
+                ))
+                return
+            walk(root_id, base_id, (*stack, record_id), depth + 1)
+
+        for record_id in records:
+            walk(record_id, record_id, (), 0)

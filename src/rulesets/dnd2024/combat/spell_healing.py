@@ -10,6 +10,7 @@ dice-only branch always emitted.
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from typing import Any
 
 from src.engine.player_control import is_ai_controlled
@@ -34,7 +35,7 @@ def healing_spell_events(
     actor: dict[str, Any], actor_id: str, target_id: str,
     target: dict[str, Any], effect: dict[str, Any],
     effect_items: list[dict[str, Any]], spell: dict[str, Any],
-    slot_level: int, rng: Any, intent_id: str = "",
+    slot_level: int, rng: Any, intent_id: str = "", heroic_allowed: bool = True,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Settle one healing spell against one target.
 
@@ -80,10 +81,36 @@ def healing_spell_events(
         if maximized:
             node = maximize_dice_nodes(node)
         amount, rolls = roll_damage_node(node, rng)
+        raw_amount = int(amount)
         amount = max(1, amount)
     # 颤栗之触：目标在施法者回合结束前无法恢复生命值。
     conditions = target.get("conditions") or {}
     blocked = "cannot_regain_hp" in conditions
+    if formula != FULL_HEALING and heroic_allowed and rolls and not maximized:
+        window = engine._heroic_reroll_offer(
+            instance,
+            owner_actor_id=actor_id,
+            rolls=rolls,
+            die_sides=engine._heroic_node_dice_sides(node),
+            roll_id=f"heal:{intent_id or target_id}:{target_id}",
+            surface="spell_heal",
+            settlement={
+                "surface": "spell_heal",
+                "target_id": target_id,
+                "actor_id": actor_id,
+                "raw_amount": raw_amount,
+                "blocked": blocked,
+                "maximized": maximized,
+                "effect": deepcopy(effect),
+                "effect_items": deepcopy(effect_items),
+                "spell": deepcopy(spell),
+                "slot_level": int(slot_level),
+                "intent_id": intent_id,
+            },
+            target_id=target_id,
+        )
+        if window is not None:
+            return [{"type": "dnd2024.decision.pending", **window}], False
     delta = 0 if blocked else amount
     events.append({
         "type": "resource.changed", "resource": "hp", "target_id": target_id,

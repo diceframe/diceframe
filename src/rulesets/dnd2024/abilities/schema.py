@@ -12,16 +12,13 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .defaults import MIGRATED_TRAIT_IDS
 from .effects import validate_rule_enabled
 from .errors import AbilityRuleError
 
 RULE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 MAX_RULES = 20
 MAX_EFFECTS = 8
-
-#: Closed trait ids whose behaviour is declared as ability rules (migrated in
-#: S3 from hardcoded branches).  Other closed-set traits stay hardcoded.
-MIGRATED_TRAIT_IDS = ("pack_tactics", "magic_resistance", "flyby")
 
 TRIGGER_KEYS = frozenset({
     "passive", "on_hit", "on_damaged", "on_reduced_to_0", "on_death",

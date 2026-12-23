@@ -4,6 +4,7 @@ import { AlertTriangle, Check, ShieldAlert, Sparkles, Zap } from 'lucide-vue-nex
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import HeroicInspirationDecision from './HeroicInspirationDecision.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeCombatTerm } from './combatSupport'
@@ -215,7 +216,13 @@ const optionStrings = computed(() => decisionOptions.value.map(o => (
   typeof o === 'string' ? o : String((o as JsonRecord).id || (o as JsonRecord).value || '')
 )))
 
+const isHeroicDecision = computed(() => (
+  props.decision.kind === 'heroic_inspiration_reroll'
+  || props.decision.kind === 'heroic_inspiration_transfer'
+))
 const heading = computed(() => {
+  if (props.decision.kind === 'heroic_inspiration_reroll') return t('combatDecisionHeroicRerollTitle')
+  if (props.decision.kind === 'heroic_inspiration_transfer') return t('combatDecisionHeroicTransferTitle')
   if (isWindow.value) {
     const kindLabel = props.decision.kind === 'damage_window'
       ? t('combatDecisionDamageWindow')
@@ -242,8 +249,17 @@ const heading = computed(() => {
       <span>{{ heading }}</span>
     </div>
 
+    <!-- Heroic Inspiration: reroll / transfer -->
+    <HeroicInspirationDecision
+      v-if="isHeroicDecision"
+      :decision="decision"
+      :actors="actors"
+      :busy="busy"
+      @decide="(option, extra) => emit('decide', option, extra)"
+    />
+
     <!-- Check / Damage Window -->
-    <template v-if="isWindow">
+    <template v-else-if="isWindow">
       <dl class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <div v-if="windowRolls.length" class="rounded-lg bg-[var(--bg-surface-1)]/80 px-2.5 py-1.5">
           <dt class="text-[10px] text-[var(--text-muted)]">{{ t('combatDecisionRolls') }}</dt>

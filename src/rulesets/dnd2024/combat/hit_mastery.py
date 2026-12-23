@@ -24,8 +24,7 @@ class CombatHitMasteryMixin:
             [Any, dict[str, Any], dict[str, Any], int, Any], list[dict[str, Any]]
         ]
         _distance: Callable[[dict[str, Any], str, str], int]
-        _last_hostile_defeated: Callable[[dict[str, Any], dict[str, Any], int], bool]
-        _ability_rule_damage_events: Any
+        _ability_rule_damage_with_victory: Any
 
     def _weapon_mastery_effect(
         self, actor: dict[str, Any], weapon: dict[str, Any],
@@ -115,10 +114,8 @@ class CombatHitMasteryMixin:
             event["resistance"] = resistance
         events: list[dict[str, Any]] = [event]
         events.extend(self._concentration_events(instance, combat, target, damage, rng))
-        if self._last_hostile_defeated(combat, target, damage):
-            events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
-        events.extend(self._ability_rule_damage_events(
-            instance, combat, events, rng,
+        events.extend(self._ability_rule_damage_with_victory(
+            instance, combat, events, rng, target=target,
             melee=not attack_is_ranged(
                 weapon,
                 self._distance(combat, str(actor["actor_id"]), str(target["actor_id"])),

@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from df_import_fixture import build_sample, mutated_plan, node_by_id, sample_plan
+from df_import_fixture import (
+    build_sample,
+    featured_plan,
+    mutated_plan,
+    node_by_id,
+    sample_plan,
+)
 from tools.df_import.build import build, render_plugin_files
 from tools.df_import.doctor import doctor
 from tools.df_import.plan import PlanError
@@ -188,6 +194,101 @@ def test_doctor_resolves_core_based_variant_with_injected_core_source(tmp_path) 
     report = _without_smoke(sample_plan(), build_dir)
     assert report["ok"] is True, report
     assert report["issues"] == []
+
+
+def test_build_preserves_ability_rules_variants_and_encounter_overrides(tmp_path) -> None:
+    plan = featured_plan()
+    build_dir = build_sample(tmp_path, plan)
+
+    monsters = _read(build_dir / "packs/dnd2024/monsters.json")
+    assert monsters[0]["ability_rules"][0]["id"] == "moss_hide"
+    assert monsters[2]["profile_id"] == "goblin_scout"
+    assert monsters[2]["base"] == {
+        "source": "core:srd", "kind": "monster", "id": "goblin-warrior",
+    }
+    assert monsters[2]["overrides"]["hp"] == 9
+    assert monsters[2]["overrides"]["ability_rules"][0]["id"] == "pack_call"
+    assert monsters[2]["source_ref"] == "module:demo-isle-ch1"
+    assert "hp" not in monsters[2]
+
+    npcs = _read(build_dir / "packs/dnd2024/npcs.json")
+    assert npcs[0]["ability_rules"][0]["id"] == "swift_wings"
+
+    encounters = _read(build_dir / "packs/dnd2024/encounters.json")
+    assert encounters[0]["enemies"][0] == {
+        "ref": "monster:sewer_rat", "count": 1, "overrides": {"hp": 9},
+    }
+    assert encounters[1]["enemies"][0] == {"ref": "monster:dock_crab", "count": 1}
+
+    files = render_plugin_files(plan)
+    for relative, payload in files.items():
+        assert _read(build_dir / relative) == payload
+
+
+def test_doctor_passes_with_featured_plan_without_smoke(tmp_path) -> None:
+    plan = featured_plan()
+    build_dir = build_sample(tmp_path, plan)
+    report = _without_smoke(plan, build_dir)
+    assert report["ok"] is True, report["issues"]
+    assert report["issues"] == []
+    assert report["checks"]["catalog_contract"] is True
+
+
+def test_doctor_accepts_migrated_trait_rule_through_variant_overrides(tmp_path) -> None:
+    plan = featured_plan()
+    plan["catalogs"]["monsters"][2]["overrides"] = {
+        "hp": 9,
+        "traits": [{
+            "id": "pack_tactics",
+            "name": "Pack Tactics",
+            "text": "The scout has advantage when an ally is within 5 feet of the target.",
+        }],
+        "ability_rules": [{
+            "id": "pack_tactics",
+            "trait_id": "pack_tactics",
+            "trigger": "passive",
+            "when": {"roll": "attack", "requires": ["ally_within_5ft"]},
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }],
+    }
+    build_dir = build_sample(tmp_path, plan)
+    report = _without_smoke(plan, build_dir)
+    assert report["ok"] is True, report["issues"]
+    assert report["issues"] == []
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda build_dir: _patch(
+            build_dir / "packs/dnd2024/monsters.json",
+            lambda payload: payload[0]["ability_rules"][0].update({"trigger": "bogus"}),
+        ),
+        lambda build_dir: _patch(
+            build_dir / "packs/dnd2024/monsters.json",
+            lambda payload: payload[2]["overrides"].update({"hp": 0}),
+        ),
+        lambda build_dir: _patch(
+            build_dir / "packs/dnd2024/monsters.json",
+            lambda payload: payload[2].update({"base": "monster:missing"}),
+        ),
+        lambda build_dir: _patch(
+            build_dir / "packs/dnd2024/encounters.json",
+            lambda payload: payload[0]["enemies"][0]["overrides"].update({"hp": 0}),
+        ),
+        lambda build_dir: _patch(
+            build_dir / "packs/dnd2024/encounters.json",
+            lambda payload: payload[0]["enemies"][0]["overrides"].update({"bogus": 1}),
+        ),
+    ],
+)
+def test_doctor_flags_bad_ability_rule_variant_and_override(tmp_path, tamper) -> None:
+    plan = featured_plan()
+    build_dir = build_sample(tmp_path, plan)
+    tamper(build_dir)
+    report = _without_smoke(plan, build_dir)
+    assert report["ok"] is False
+    assert "catalog_contract_invalid" in _codes(report)
 
 
 def test_doctor_reports_plan_blockers_first(tmp_path) -> None:

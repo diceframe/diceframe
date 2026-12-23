@@ -113,6 +113,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
         _ability_on_hit_events: Any
         _ability_rule_context: Any
         _ability_rule_damage_events: Any
+        _ability_rule_damage_with_victory: Any
+        _ability_victory_events: Any
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -173,6 +175,19 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], weapon: dict[str, Any], check_mode: dict[str, Any],
         ) -> str | None: ...
+        def _heroic_hit_damage_offer(
+            self, instance: Any, actor_id: str, check: dict[str, Any],
+            intent: dict[str, Any], damage_event: dict[str, Any],
+            tail_ctx: dict[str, Any], raw_damage: int,
+        ) -> dict[str, Any] | None: ...
+        def _heroic_node_dice_sides(self, node: Any) -> list[int]: ...
+        def _hit_settlement_tail(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+            target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
+            intent: dict[str, Any], rng: Any, damage_event: dict[str, Any],
+            damage: int, tail: dict[str, Any], *,
+            rule_ctx: Any = None, attack_melee: bool | None = None,
+        ) -> list[dict[str, Any]]: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
         bundle: Any
@@ -272,6 +287,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
         horde_breaker: bool = False,
         die_floor: int = 0,
         punch_and_grab: dict[str, Any] | None = None,
+        heroic_blocked: bool = False,
         rule_ctx: Any = None,
         attack_melee: bool | None = None,
     ) -> list[dict[str, Any]]:
@@ -361,6 +377,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
         if critical:
             weapon_node = double_dice_counts(weapon_node)
         weapon_dice = damage_dice_count(damage_formula) * (2 if critical else 1)
+        damage_dice_sides = self._heroic_node_dice_sides(weapon_node)
         weapon_total, weapon_rolls, floored = roll_damage_node_with_trace(
             weapon_node, rng, die_floor=die_floor, floored_dice=weapon_dice,
         )
@@ -370,6 +387,7 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             extra_node = formula_node_from_dice_formula(extra)
             if critical:
                 extra_node = double_dice_counts(extra_node)
+            damage_dice_sides.extend(self._heroic_node_dice_sides(extra_node))
             part_total, part_rolls, _ = roll_damage_node_with_trace(extra_node, rng)
             extra_total += part_total
             extra_rolls.extend(part_rolls)
@@ -379,9 +397,9 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             rage_damage = int(self.features.feature_value(
                 self._feature_character(actor), "rage", "rage_damage", 0,
             ) or 0)
-        damage = max(0, weapon_total + extra_total + modifier + rage_damage)
+        raw_damage = max(0, weapon_total + extra_total + modifier + rage_damage)
         rolls = [*weapon_rolls, *extra_rolls]
-        damage, resistance = self._resist_damage(target, damage, damage_type)
+        damage, resistance = self._resist_damage(target, raw_damage, damage_type)
         damage_event: dict[str, Any] = {
             "type": "resource.changed", "resource": "hp", "target_id": target_id,
             "delta": -damage, "amount": damage, "damage_type": damage_type,
@@ -492,45 +510,27 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
                 )
             if entry:
                 damage_event["mastery_effects"] = [entry]
-        offer = self._hit_trigger_offer(
-            instance, combat, actor, weapon, target_id, damage_event, intent,
-        )
-        # Savage 排在命中触发窗口之前：它改的是武器主骰，而命中触发追加的是
-        # 独立伤害源；先定主骰，追加骰才有意义。它也必须在减伤窗口之前挂起。
-        savage = self._savage_attacker_offer(
-            instance, combat, actor, weapon, target_id,
-            attempt_id=str(check.get("roll_id") or ""),
-            damage_event=damage_event,
-            weapon_node=weapon_node, weapon_dice=weapon_dice,
-            weapon_rolls=weapon_rolls, extra_total=extra_total,
-            modifier=modifier, rage_damage=rage_damage,
-            damage_type=damage_type, die_floor=die_floor,
-            next_decision=offer, attack_melee=melee,
-        )
-        tail = savage or offer
-        damage_window = self._damage_window_offer(
-            instance, combat, actor, target, damage_event, intent,
-            exclude_bards=exclude_bards, next_decision=tail,
-            attack_melee=melee,
-        )
-        next_decision = damage_window or tail
-        reaction = self._hit_reaction_offer(
-            instance, combat, actor, target, check, damage_event, intent,
-            next_decision=next_decision,
-            # 拨挡的重定向范围取决于原攻击是近战还是远程，窗口建立时就要定。
-            ranged=not melee,
-        )
-        if reaction is not None and str(target["actor_id"]) in spent_reactions:
-            # 同一反应预算已被本次攻击的检定面花掉：不能再开防守反应窗。
-            reaction = None
-        chosen = reaction or next_decision
-        if chosen:
-            return [{"type": "dnd2024.decision.pending", **chosen}]
-        return self._resolve_committed_hit(
-            instance, combat, actor_id, target, damage_event, damage, rng,
-            settle_attack_declarations=True,
-            rule_ctx=rule_ctx,
-            attack_melee=melee,
+        tail_ctx = {
+            "weapon": deepcopy(weapon), "weapon_node": deepcopy(weapon_node),
+            "weapon_dice": int(weapon_dice), "weapon_rolls": list(weapon_rolls),
+            "extra_total": int(extra_total), "modifier": int(modifier),
+            "rage_damage": int(rage_damage), "damage_type": str(damage_type),
+            "die_floor": int(die_floor), "floored": list(floored),
+            "sides": list(damage_dice_sides),
+            "exclude_bards": list(exclude_bards),
+            "spent_reactions": list(spent_reactions),
+        }
+        if not heroic_blocked:
+            hi = self._heroic_hit_damage_offer(
+                instance, actor_id, check, intent, damage_event, tail_ctx,
+                raw_damage,
+            )
+            if hi is not None:
+                return [{"type": "dnd2024.decision.pending", **hi}]
+        return self._hit_settlement_tail(
+            instance, combat, actor, target, weapon, check, intent, rng,
+            damage_event, damage, tail_ctx,
+            rule_ctx=rule_ctx, attack_melee=melee,
         )
 
     def _savage_attacker_offer(
@@ -933,26 +933,26 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
                     and str(event.get("target_id") or "") == str(target["actor_id"])
                 ):
                     event[SPECIES_REACTION_HANDLED_KEY] = True
-        events.extend(self._enemy_zero_hp_feature_events(
-            instance, combat, attacker_id, target, total_damage,
-        ))
-        events.extend(self._deferred_species_retaliation_events(
-            instance, combat, target, total_damage, deferred_retaliation, rng,
-        ))
-        if self._last_hostile_defeated(combat, target, total_damage):
-            events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
-        # MONSTER-ABILITIES S1：先按本次命中的所有 HP 伤害事件触发受击方
-        # `on_damaged`（每条伤害写入后按预测 HP 判存活），再在命中全部尾随
-        # 后果之后触发攻击方 `on_hit`（目标已倒下则整条跳过，0 伤害仍可触发）。
+        # MONSTER-ABILITIES S1/S2：先按本次命中的所有 HP 伤害事件结算规则链
+        # （归零→死亡→受击，共享预测账本），再做零血特性/目标死亡后的
+        # `on_hit`，最后按预测 HP 判胜利；物种延迟反击排在零血特性之后。
         ctx = self._ability_rule_context(rule_ctx)
         events.extend(self._ability_rule_damage_events(
             instance, combat, events, rng, ctx=ctx, melee=attack_melee,
         ))
-        events.extend(self._ability_on_hit_events(
-            instance, combat, attacker_id=attacker_id,
-            target_id=str(target["actor_id"]), rng=rng, ctx=ctx,
-            melee=attack_melee,
+        target_id = str(target["actor_id"])
+        if ctx.hp.get(target_id, int(target.get("hp", 0) or 0)) <= 0:
+            events.extend(self._enemy_zero_hp_feature_events(
+                instance, combat, attacker_id, target, total_damage,
+            ))
+        events.extend(self._deferred_species_retaliation_events(
+            instance, combat, target, total_damage, deferred_retaliation, rng,
         ))
+        events.extend(self._ability_on_hit_events(
+            instance, combat, attacker_id=attacker_id, target_id=target_id,
+            rng=rng, ctx=ctx, melee=attack_melee,
+        ))
+        events.extend(self._ability_victory_events(instance, combat, ctx, target=target))
         return events
 
     def _held_attack_hit_events(

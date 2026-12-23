@@ -209,6 +209,20 @@ def apply_encounter_overrides(
         raise CatalogContractError(f"{where}: {exc}", code=exc.code) from exc
 
 
+def validate_variant_base(
+    raw: Any, *, kind: str, label: str, owner_source: str,
+) -> Any:
+    """Public entry for the variant ``base`` contract.
+
+    ``tools.df_import.plan_check`` calls this instead of keeping a second copy
+    of the syntax/kind/source whitelist, so offline authoring and catalog
+    loading cannot drift.  Returns the normalized base ref: ``kind:id`` for a
+    bare string, or ``{"source", "kind", "id"}`` for an explicit object.
+    """
+
+    return _validate_variant_base(raw, kind=kind, label=label, owner_source=owner_source)
+
+
 def _validate_variant_base(
     raw: Any, *, kind: str, label: str, owner_source: str,
 ) -> Any:
@@ -667,4 +681,5 @@ __all__ = [
     "validate_monster_profile",
     "validate_npc_statblock",
     "validate_statblock_overrides",
+    "validate_variant_base",
 ]

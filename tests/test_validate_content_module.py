@@ -218,3 +218,51 @@ def test_invalid_supported_locales_fails_the_report(tmp_path: Path) -> None:
     report = validate_module(plugin_dir)
     assert report["ok"] is False
     assert any("supported_locales" in error for error in report["errors"])
+
+
+def _module_with_ability_rules(tmp_path: Path, rules: list[dict]) -> Path:
+    plugin_dir = _make_module(tmp_path)
+    monsters = plugin_dir / "packs" / "dnd2024" / "monsters.json"
+    record = json.loads(monsters.read_text(encoding="utf-8"))
+    record["ability_rules"] = rules
+    monsters.write_text(json.dumps(record), encoding="utf-8")
+    return plugin_dir
+
+
+def test_module_with_custom_ability_rules_is_valid(tmp_path: Path) -> None:
+    plugin_dir = _module_with_ability_rules(tmp_path, [
+        {
+            "id": "moss_hide", "name": "Moss Hide",
+            "text": "Damp moss shields the golem.", "trigger": "passive",
+            "effects": [{"modifier": {"armor_class": 2}}],
+        },
+        {
+            "id": "moss_lash", "name": "Moss Lash",
+            "text": "A burning strand lashes the target.", "trigger": "on_hit",
+            "effects": [{"damage": {"dice": "1d4", "type": "fire"}}],
+        },
+    ])
+    report = validate_module(plugin_dir)
+    assert report["ok"] is True, report["errors"]
+
+
+@pytest.mark.parametrize(("rule", "needle"), [
+    ({"id": "bad_trigger", "name": "Bad", "text": "Bad trigger.",
+      "trigger": "on_cast",
+      "effects": [{"modifier": {"armor_class": 1}}]},
+     "ability_rules[0].trigger"),
+    ({"id": "bad_effect", "name": "Bad", "text": "Unenabled payload.",
+      "trigger": "on_hit",
+      "effects": [{"grant": {"resource": "focus", "amount": 1}}]},
+     "ability_rules[0]"),
+    ({"id": "bad_trait", "trait_id": "legendary_resistance",
+      "trigger": "passive",
+      "effects": [{"modifier": {"armor_class": 1}}]},
+     "ability_rules[0].trait_id"),
+])
+def test_module_rejects_unenabled_ability_rule_code(
+    tmp_path: Path, rule: dict, needle: str,
+) -> None:
+    report = validate_module(_module_with_ability_rules(tmp_path, [rule]))
+    assert report["ok"] is False
+    assert any(needle in error for error in report["errors"]), report["errors"]

@@ -26,16 +26,47 @@ from typing import Any
 
 from ..items.activation import (
     ItemActivationError,
+    build_item_condition_event,
     build_item_healing_event,
     build_item_resistance_event,
+    build_item_set_ability_event,
     build_item_temp_hp_event,
 )
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
+from .primitives import ONE_MINUTE_DURATION, ONE_MINUTE_ROUNDS
 
 _EffectBuilder = Callable[
     [Mapping[str, Any], str, str, str, Mapping[str, Any], Any, int],
     list[dict[str, Any]],
 ]
+
+
+def _with_combat_duration(
+    event: dict[str, Any], minutes: Any,
+) -> dict[str, Any]:
+    """Add the holder-turn deadline for effects lasting at most one minute.
+
+    A combat round does not advance the world clock, so an ``expires_at_minute``
+    alone would never fire inside a fight.  One minute is ten rounds on the
+    shared ``ONE_MINUTE_DURATION`` tier (the same counter a 1-minute spell
+    uses), which ``_expire_conditions`` decrements at the end of each of the
+    holder's turns.  ``expires_at_minute`` stays on the event for exploration
+    and for a world clock that advances outside combat; whichever deadline
+    arrives first ends the effect.  Longer effects are untouched: they remain
+    purely world-clock timed.
+    """
+
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:
+        return event
+    if minutes > 1:
+        return event
+    ordered: dict[str, Any] = {}
+    for key, value in event.items():
+        ordered[key] = value
+        if key == "condition":
+            ordered["duration"] = ONE_MINUTE_DURATION
+            ordered["turns_remaining"] = ONE_MINUTE_ROUNDS * minutes
+    return ordered
 
 
 def _build_resistance_events(
@@ -45,14 +76,15 @@ def _build_resistance_events(
     # 限时抗性落在条件通道上：``_resist_damage`` 已经读条件 meta 的
     # ``resist_damage_types``，所以这里只负责把"抗什么、抗到哪一分钟"写成
     # 实例事实，到期由世界时钟清扫（战斗内每次意图、脱战下一次意图）。
-    return [build_item_resistance_event(
+    minutes = int(effect["duration_minutes"])
+    return [_with_combat_duration(build_item_resistance_event(
         item_ref=item_ref,
         target_id=target_id,
         damage_type=str(effect["resistance"]),
-        minutes=int(effect["duration_minutes"]),
+        minutes=minutes,
         now_minute=now_minute,
         source_actor_id=source_actor_id,
-    )]
+    ), minutes)]
 
 
 def _build_temp_hp_events(
@@ -90,6 +122,44 @@ def _build_healing_events(
     )]
 
 
+def _build_condition_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+) -> list[dict[str, Any]]:
+    # 条件走与限时抗性同一条通道：状态码原样交给目录读取方，结束条件写进
+    # meta（``expires_at_minute`` / ``ends_on`` / ``while_worn``），这里不解释
+    # 规则，只把加载期校验过的事实搬到事件上。
+    minutes = effect.get("duration_minutes")
+    return [_with_combat_duration(build_item_condition_event(
+        item_ref=item_ref,
+        target_id=target_id,
+        condition=str(effect["condition"]),
+        minutes=minutes,
+        now_minute=now_minute,
+        source_actor_id=source_actor_id,
+        ends_on=effect.get("ends_on") or (),
+        while_worn=effect.get("while_worn") is True,
+    ), minutes)]
+
+
+def _build_set_ability_events(
+    effect: Mapping[str, Any], item_ref: str, target_id: str,
+    source_actor_id: str, target: Mapping[str, Any], rng: Any, now_minute: int,
+) -> list[dict[str, Any]]:
+    # 限时属性设定与限时抗性同一条条件通道：属性/分值写进事件的 meta，
+    # 视图与对账器用 ``condition_set_ability`` 读出来、再交给同一个
+    # ``effective_abilities`` 取高。到期由世界时钟清扫，不需要专用分支。
+    return [build_item_set_ability_event(
+        item_ref=item_ref,
+        target_id=target_id,
+        ability=str(effect["ability"]),
+        score=int(effect["score"]),
+        minutes=int(effect["duration_minutes"]),
+        now_minute=now_minute,
+        source_actor_id=source_actor_id,
+    )]
+
+
 #: Builders are named ``_build_<mode>_events`` on purpose: the effect-ownership
 #: guard treats ``_<kind>_events`` as a second implementation of a feature kind,
 #: and ``temp_hp`` is one (``features/activation_effects.py`` holds its entry).
@@ -97,6 +167,8 @@ _MODE_BUILDERS: dict[str, _EffectBuilder] = {
     "resistance": _build_resistance_events,
     "temp_hp": _build_temp_hp_events,
     "healing": _build_healing_events,
+    "condition": _build_condition_events,
+    "set_ability": _build_set_ability_events,
 }
 
 

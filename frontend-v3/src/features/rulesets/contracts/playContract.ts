@@ -208,6 +208,8 @@ export interface RulesetActivatableItem {
   item_target?: string
   name: string
   cost?: string
+  /** Server-projected end action (e.g. "deactivate") when the item's effect is active. */
+  action?: string
   target?: string
   charges?: number
   max_charges?: number

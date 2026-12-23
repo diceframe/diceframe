@@ -496,6 +496,13 @@ async def _resolve_live_authority(
     # 整个持久化域，否则会留下「角色回来了但规则状态已推进」的半结算。
     before_domain = fork_domain_state(instance)
     instance.set_character_sheet(user_id, updated)
+    registrar = getattr(runtime, "register_long_rest_heroic_inspiration_transfer", None)
+    if callable(registrar):
+        try:
+            registrar(instance, user_id, character, rest, operation_id)
+        except (TypeError, ValueError) as exc:
+            instance.replace_persisted_state_from(before_domain)
+            return _failure("INVALID_REST", str(exc))
     if advance_time:
         # 单人局没有第二个人可以裁决，玩家即 GM：结算与时间推进同一次权威写。
         try:

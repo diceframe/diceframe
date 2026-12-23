@@ -87,7 +87,7 @@ class CombatFormViewMixin:
             "size": merged.size,
             "creature_type": merged.creature_type,
             "form_ref": state.form_ref,
-            # 形态的特质是 stat block 的一部分：消费者（抗魔、集群战术、flyby…）
+            # 形态的特质是 stat block 的一部分：消费者（抗魔、集群战术、飞行掠击…）
             # 读的是同一个 traits 列表，不另开一份。
             "traits": deepcopy(entry.get("traits") or []),
             "form_assumed_at_minute": int(state.assumed_at_minute),

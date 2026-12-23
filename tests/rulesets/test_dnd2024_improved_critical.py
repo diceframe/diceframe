@@ -388,7 +388,30 @@ def _attack(engine, instance, weapon_ref: str, rolls: list[int]) -> list[dict]:
     resolved = engine.resolve_intent(instance, intent, SequenceRng(list(rolls)))
     assert resolved["ok"] is True, resolved
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
-    return resolved["event_batch"]["events"]
+    return _decline_heroic_windows(engine, instance, resolved["event_batch"]["events"])
+
+
+def _decline_heroic_windows(engine, instance, events: list[dict]) -> list[dict]:
+    """Decline the Champion's Heroic Warrior reroll window, keep the roll."""
+
+    while (
+        events
+        and events[-1]["type"] == "dnd2024.decision.pending"
+        and events[-1].get("kind") == "heroic_inspiration_reroll"
+    ):
+        window = events[-1]
+        resolved = engine.resolve_intent(instance, {
+            "intent_id": f"decline-hi:{window['decision_id']}",
+            "type": "decision.resolve",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": "gm",
+            "decision_id": window["decision_id"],
+            "option": "decline",
+        }, SequenceRng([]))
+        assert resolved["ok"] is True, resolved
+        assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+        events = [*events, *resolved["event_batch"]["events"]]
+    return events
 
 
 def _cast(engine, instance, rolls: list[int]) -> list[dict]:

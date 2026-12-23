@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "potion_of_giant_strength_stone",
+  "source_ref": "dmg-2024:treasure:potion-of-giant-strength:stone",
+  "srd_scope": "srd-5.2.1:p235:magic-item:150",
+  "automation_level": "deterministic",
+  "item_type": "potion",
+  "rarity": "rare",
+  "consumable": true,
+  "activation": {
+    "cost": "bonus_action",
+    "target": "self",
+    "effect": {
+      "mode": "set_ability",
+      "ability": "str",
+      "score": 23,
+      "duration_minutes": 60
+    }
+  }
+}

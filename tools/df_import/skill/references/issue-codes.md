@@ -11,7 +11,7 @@
 | `plan_invalid` | blocker | 根不是 JSON 对象（或文件不可解析为对象）。把 `plan.json` 写成单个 `{...}`。 |
 | `plan_version_unsupported` | blocker | `plan_version` 不是 `1`。设为 `1`。 |
 | `plan_unknown_field` | blocker | 某对象出现未声明键。删掉该键或改用 `references/plan-fields.md` 列出的字段；常见是拼错（如 `encounter_ref` 写成 `encounter_id`）或多写了 `source_ref`。 |
-| `plan_field_invalid` | blocker（个别 warning） | 字段类型、范围、必填、枚举、上限不符合契约。按 `path`/`expected` 改；常见：`description` >4096、`hp`/`armor_class`/`speed`/`abilities`/`attacks` 越界、`damage` 不匹配 `NdM[+K]`、`difficulty` 不在枚举、`enemies[].ref` 不是 `monster:<id>`、`where` 不在枚举、节点 `type` 非法、`chapter_id` 未声明、`smoke_encounters`/`expected_terminal_nodes` 引用不存在等。`type != encounter` 的节点写了 `encounter_ref` 只报 warning，删掉即可。 |
+| `plan_field_invalid` | blocker（个别 warning） | 字段类型、范围、必填、枚举、上限不符合契约。按 `path`/`expected` 改；常见：`description` >4096、`hp`/`armor_class`/`speed`/`abilities`/`attacks` 越界、`damage` 不匹配 `NdM[+K]`、`difficulty` 不在枚举、`enemies[].ref` 不是 `monster:<id>`、`where` 不在枚举、节点 `type` 非法、`chapter_id` 未声明、`smoke_encounters`/`expected_terminal_nodes` 引用不存在；`ability_rules` 触发器/效果/字段未启用或行形状非法（消息给出精确到 `ability_rules[i].<field>` 的原因）；变体 `base` 缺失/类型错/跨 kind/非白名单来源；`overrides` 出现未知键、身份/名称/描述/来源/运行时字段、`null` 或非对象（路径精确到 `.overrides.<field>`）。`type != encounter` 的节点写了 `encounter_ref` 只报 warning，删掉即可。 |
 | `plan_id_rule_invalid` | blocker | ID 含非法字符（必须 ASCII slug，见字段表正则）。把 `plugin_id`/节点/条目/记录 id 改成小写 ASCII。 |
 | `plan_duplicate_id` | blocker | 同一命名空间 ID 重复（节点、章节、Book 条目、目标/里程碑、seed fact key、怪物/NPC/遭遇、媒体 asset、degradation/decision/open_question）。重命名其一。 |
 | `plan_reference_unresolved` | blocker | 引用了不存在的对象：`transitions[].to`、`start_node_ids`、`node.chapter_id`、`objectives/milestones.node_ids`、`progress_event` 的目标、`encounter_ref`、遭遇 `enemies[].ref`、`smoke_encounters`、`expected_terminal_nodes`。补齐声明或修正拼写。 |
@@ -26,7 +26,7 @@
 | `runtime_requirement_wrong` | blocker | Plan 使用了遭遇、`rules.*` gate 或 `item_reward`，但 adventure manifest 的 `required_runtime.id` 不是 `core:dnd2024`。重新 `build`（build 强制写 `core:dnd2024`），并检查是否手改了生成物。 |
 | `reference_policy_present` | blocker | 生成物任意 JSON 里出现 `reference_policy` 键。删掉 Plan 里的相关内容并重新 `build`；导入器不产出此键。 |
 | `media_in_package` | blocker | 插件目录里出现非 `.json` 文件。把媒体/源文移出 build（只留 `run_dir/media/`），重新 `build`。 |
-| `catalog_contract_invalid` | blocker | 目录记录未通过 `load_catalog_dir` / `DndContentCatalog` 契约校验；或插件 manifest id、目录名与 Plan 的 `plugin_id` 不一致；或记录 `source_ref` 不是 `module:<plugin_id>`；或构建后记录与 Plan catalogs 不一致。按 `path` 修 Plan 的 `catalogs.*` 后重新 `build`。 |
+| `catalog_contract_invalid` | blocker | 目录记录未通过 `load_catalog_dir` / `DndContentCatalog` 契约校验（含 `ability_rules` 加载期校验、变体 `base` 解析/环/链深与合并后整卡校验、遭遇 `enemies[].overrides` 合并校验）；或插件 manifest id、目录名与 Plan 的 `plugin_id` 不一致；或记录 `source_ref` 不是 `module:<plugin_id>`；或构建后记录与 Plan catalogs 不一致。按 `message` 中的 `monster <id> overrides.<field>` / `encounter <id> enemies[i].overrides.<field>` 定位，修 Plan 的 `catalogs.*` 后重新 `build`。 |
 | `encounter_ref_unresolved` | blocker | `type: encounter` 节点的 `encounter_ref: encounter_profile:<id>` 在 `plan.catalogs.encounters` 中找不到对应 `encounter_id`。补声明或改引用。 |
 | `enemy_ref_unresolved` | blocker | 遭遇的 `enemies[].ref` 指向的 `monster:<id>` 不在 `plan.catalogs.monsters` 中。声明怪物或改 ref。 |
 | `preset_resolution_failed` | blocker | 真实调用运行时 preset 解析失败：`resolve_preset_enemies` 拒绝某遭遇（怪物/数量/难度等），或装配 smoke 的 `presets` 步骤缺遭遇。修 `catalogs.monsters`/`catalogs.encounters` 并重新 `build`；确保每个遭遇的怪物都在同包 monsters 中。 |

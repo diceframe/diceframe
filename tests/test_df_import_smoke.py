@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import tools.df_import.doctor as doctor_module
-from df_import_fixture import build_sample, sample_plan
+from df_import_fixture import build_sample, featured_plan, sample_plan
 from tools.df_import.doctor import doctor
 
 
@@ -158,3 +160,47 @@ def test_doctor_full_smoke_settles_two_combats_with_fixed_world(tmp_path) -> Non
         assert record["errors"] == []
         assert record["outcome"] in ("ended", "victory", "defeat")
         assert record["rounds"] >= 1
+
+
+@pytest.mark.integration
+def test_doctor_smoke_runs_catalog_monster_with_custom_ability_rule(
+    tmp_path,
+) -> None:
+    build_dir = build_sample(tmp_path)
+    monsters_path = build_dir / "packs" / "dnd2024" / "monsters.json"
+    monsters = json.loads(monsters_path.read_text(encoding="utf-8"))
+    rat = next(
+        record for record in monsters
+        if record.get("profile_id") == "sewer_rat"
+    )
+    rat["ability_rules"] = [{
+        "id": "moss_hide", "name": "Moss Hide",
+        "text": "Damp moss turns aside the first blow.",
+        "trigger": "passive",
+        "effects": [{"modifier": {"armor_class": 1}}],
+    }]
+    monsters_path.write_text(json.dumps(monsters), encoding="utf-8")
+
+    report = doctor(sample_plan(), build_dir, work_root=tmp_path,
+                    run_smoke_checks=True)
+
+    assert report["ok"] is True, report["issues"]
+    assert report["checks"]["combat"] is True
+    combat = {record["preset_id"]: record for record in report["smoke"]["combat"]}
+    assert combat["cellar_rats"]["started"] is True
+    assert combat["cellar_rats"]["outcome"] in ("ended", "victory", "defeat")
+
+
+@pytest.mark.integration
+def test_doctor_smoke_accepts_plan_with_ability_rules_variant_and_override(
+    tmp_path,
+) -> None:
+    plan = featured_plan()
+    build_dir = build_sample(tmp_path, plan)
+    report = doctor(plan, build_dir, work_root=tmp_path, run_smoke_checks=True)
+    assert report["ok"] is True, report["issues"]
+    assert report["checks"]["catalog_contract"] is True
+    assert report["checks"]["combat"] is True
+    combat = {record["preset_id"]: record for record in report["smoke"]["combat"]}
+    assert combat["cellar_rats"]["started"] is True
+    assert combat["cellar_rats"]["outcome"] in ("ended", "victory", "defeat")

@@ -607,22 +607,43 @@ def test_heroic_warrior_is_silent_before_level_ten(sheets) -> None:
     assert _heroic_events(events) == []
 
 
-def test_heroic_inspiration_has_no_spending_entry_point(sheets) -> None:
-    """The known integration gap, asserted instead of papered over.
-
-    Sp spending Heroic Inspiration rerolls *any* die.  The d20 windows this
-    repository owns cannot express that, and inventing an Advantage instead
-    would be a different rule, so the grant exists and has no consumer yet.
-    """
+def test_heroic_inspiration_spends_through_the_reroll_window(sheets) -> None:
+    """S2-HI replaced the paper gap: spending goes through a post-roll window."""
 
     engine, instance = _setup(sheets["champion10"])
     _start(engine, instance, [20, 1, 4])
     assert _canonical(instance)["heroic_inspiration"]["granted"] is True
-    intents = engine.available_intents(instance, "gm")
-    assert not any(
-        "heroic" in str(item.get("type") or "") + str(item.get("capability_id") or "")
-        for item in intents
+    actions = engine.available_intents(instance, "gm")
+    attack_action = next(item for item in actions if item.get("type") == "attack")
+    weapon = (attack_action.get("weapons") or [{}])[0]
+    weapon_ref = str(weapon.get("weapon_ref") or "unarmed_strike")
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "heroic-attack-1", "type": "attack",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "target_id": "enemy:goblin-1", "weapon_ref": weapon_ref,
+    }, SequenceRng([15]))
+    assert resolved["ok"] is True, resolved
+    pending = [
+        event for event in resolved["event_batch"]["events"]
+        if event.get("type") == "dnd2024.decision.pending"
+    ]
+    assert pending and pending[0]["kind"] == "heroic_inspiration_reroll"
+    assert pending[0]["rolls"] == [15]
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    spent = engine.resolve_intent(instance, {
+        "intent_id": "heroic-attack-1-spend", "type": "decision.resolve",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "decision_id": pending[0]["decision_id"],
+        "option": "spend", "die_index": 0,
+    }, SequenceRng([2]))
+    assert spent["ok"] is True, spent
+    assert any(
+        event.get("type") == "dnd2024.heroic_inspiration.spent"
+        for event in spent["event_batch"]["events"]
     )
+    assert engine.apply_batch(instance, spent["event_batch"])["applied"] is True
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
 
 
 # ---------------------------------------------------------------------------

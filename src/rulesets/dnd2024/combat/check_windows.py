@@ -823,6 +823,16 @@ class CombatCheckWindowsMixin:
             )
             if code not in offered
         ]
+        if settlement.get("heroic_rerolled"):
+            # 同一颗骰子同一次结算只接受一次重掷：英雄激励已经重掷过，
+            # 其它同面替换/重掷窗口不再开启（加骰窗口不受影响）。
+            pairs = [
+                (code, owner_id) for code, owner_id in pairs
+                if not (
+                    WINDOW_REGISTRY[code].rerolls
+                    or WINDOW_REGISTRY[code].replaces_natural
+                )
+            ]
         if not pairs:
             return None
         code, owner_id = pairs[0]
@@ -1641,6 +1651,8 @@ class CombatCheckWindowsMixin:
                 "attack_melee": not weapon_attack_is_ranged(
                     settlement_weapon, self._distance(combat, actor_id, target_id),
                 ),
+                # S2-HI：英雄激励已在攻击检定上花掉时，命中伤害不再重复开窗。
+                "heroic_blocked": bool(settlement.get("heroic_spent")),
             }
             if bool(settlement_weapon.get("unarmed")) and option in {"grapple", "shove"}:
                 # 窗口把未命中改判成命中时，徒手打击的选项必须跟着走。
