@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
-import type { CastOriginOption } from './types'
+import type { CastOriginOption } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   origins: CastOriginOption[]

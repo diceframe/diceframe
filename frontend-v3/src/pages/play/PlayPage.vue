@@ -17,7 +17,7 @@ import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import RulesetPlayDrawer from '@/features/rulesets/RulesetPlayDrawer.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
 import SceneCard from '@/features/rulesets/SceneCard.vue'
-import CombatDecisionBanner from '@/features/rulesets/dnd2024/combat/CombatDecisionBanner.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
@@ -32,6 +32,7 @@ import { useThemeState } from '@/lib/theme'
 import { sampleGestureEntropy, setGestureTrackingActive } from '@/lib/gestureEntropy'
 import { useToastStore } from '@/stores/useToastStore'
 import {
+  applySectionOutcome,
   extractPendingAdventureChoice,
   extractPlayerSkills,
   isOptimisticActionSubmitted,
@@ -40,10 +41,12 @@ import {
   loadSceneBackdropUrl,
   logSnapshotFingerprint,
   resolveActiveSeatUid,
+  settleSection,
   type InlineAdventureChoice,
 } from './playAdventureHelpers'
 import { usePlayBackdrop } from './usePlayBackdrop'
 import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
+import { usePlayMobileDrawerA11y } from './usePlayMobileDrawerA11y'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
 const CINEMA_STORAGE_KEY = 'df_play_cinema_mode'
@@ -100,6 +103,7 @@ const viewerReadonly = computed(() => isPreview.value && !delegate.value)
 const isMdUp = ref(typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true)
 let mdQuery: MediaQueryList | null = null
 const onMdChange = (ev: MediaQueryListEvent) => { isMdUp.value = ev.matches }
+const { drawerEl: mobileDrawerEl, dialogAttrs: mobileDrawerDialogAttrs } = usePlayMobileDrawerA11y(mobileDrawerOpen, isMdUp, () => t('playRailAriaLabel'))
 
 // Dock, Cinema (persisted), & Mobile Board/Chat Switcher
 const dockSide = ref<'left' | 'right'>('left')
@@ -116,12 +120,9 @@ const boardOpen = ref(false)
 const mobileStageTab = ref<'board' | 'chat'>('board')
 
 // Modals
-const rollModalOpen = ref(false)
-const askGmModalOpen = ref(false)
-const directorModalOpen = ref(false)
-const recapModalOpen = ref(false)
-const inviteModalOpen = ref(false)
-const prefsModalOpen = ref(false)
+const rollModalOpen = ref(false); const askGmModalOpen = ref(false)
+const directorModalOpen = ref(false); const recapModalOpen = ref(false)
+const inviteModalOpen = ref(false); const prefsModalOpen = ref(false)
 const lorebookSelectOpen = ref(false)
 const storyboardModalOpen = ref(false)
 const manualRollsOpen = ref(false)
@@ -136,8 +137,8 @@ const adventureChoice = ref<InlineAdventureChoice | null>(null)
 const {
   gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
   toggleCombatFullscreen, closeCombatStage, rulesetBusy, hasAuthoritativeCombat,
-  combatActive, combatStateVersion, combatActors, pendingDecisions, openScene,
-  encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, resolveCombatDecision,
+  combatActive, combatStateVersion, rulesetRuntimeId, combatActors, pendingDecisions, openScene,
+  encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, submitCombatMessage, resolveCombatDecision,
 } = usePlayRulesetGameplay(gameKey, () => loadGame())
 const directorProposal = computed<JsonRecord | null>(() => {
   const raw = (game.value as unknown as JsonRecord | null)?.director_proposal || rulesetGameplay.value?.director_proposal
@@ -160,7 +161,7 @@ const {
 
 const {
   liveNarration, liveStory, streamResetReason, disconnected: sseDisconnected,
-  accessClosed, clearLiveNarration, connectStream, reconnectNow,
+  accessClosed, clearLiveNarration, closeStream, connectStream, reconnectNow,
 } = useGameStream({
   gameKey,
   onRefresh: (scope) => { void loadGame(scope) },
@@ -189,6 +190,7 @@ watch(isGm, (gm) => {
 const gmTitle = computed(() => game.value?.gm_title || 'GM')
 const ruleDisplayName = computed(() => resolveRuleTitleById(game.value?.rule_id, rulesList.value, locale.value, game.value?.rule_name))
 const activePlayerSkills = computed(() => extractPlayerSkills(players.value, activeUserId.value))
+const decisionBanner = computed(() => resolveRulesetUi(rulesetRuntimeId.value, String(game.value?.rule_id || ''))?.decisionBanner || null)
 
 function selectPlayUser(uid: string) {
   activeUserId.value = uid
@@ -204,9 +206,18 @@ watch(() => route.query.delegate, (val) => {
   delegate.value = val === '1' || val === 'true'
 })
 
+function resetGameScopedState() {
+  closeStream(); clearLiveNarration(); stopAudio()
+  game.value = null; players.value = []; activeUserId.value = ''; npcs.value = []; ruleAttrs.value = []
+  gameLog.value = []; checkReveals.value = {}; logDiceRevealMode.value = ''; privateMessages.value = []
+  sceneBackdropUrl.value = ''; roundImages.value = {}; optimisticAction.value = null; adventureChoice.value = null
+  loadError.value = ''; boardOpen.value = false; loading.value = true
+}
+
 async function loadGame(scope?: GameRefreshScope[]) {
   if (!gameKey.value) {
     game.value = null; players.value = []; npcs.value = []; ruleAttrs.value = []; gameLog.value = []; privateMessages.value = []
+    loading.value = false
     return
   }
   const full = !scope || scope.length === 0
@@ -224,21 +235,22 @@ async function loadGame(scope?: GameRefreshScope[]) {
     loadError.value = ''
   }
   try {
-    const [d, chars, lg, pl, rls, pctx] = await Promise.all([
+    const [d, charsOutcome, logOutcome, privateOutcome, rulesOutcome, contextOutcome] = await Promise.all([
       want('detail') ? gamesApi.detail(targetKey) : Promise.resolve(null),
-      want('players') ? gamesApi.characters(targetKey).catch(() => ({ players: [], npcs: [], rule_attrs: [] })) : Promise.resolve(null),
-      want('log') ? gamesApi.log(targetKey).catch(() => ({ log: [], check_reveals: {}, dice_reveal_mode: undefined })) : Promise.resolve(null),
-      want('private') ? gamesApi.privateLog(targetKey).catch(() => ({ messages: [], private_log: [], entries: [] })) : Promise.resolve(null),
-      full && !rulesList.value.length ? catalogApi.rules().catch(() => ({ rules: [] })) : Promise.resolve(null),
-      full ? gamesApi.playerContext(targetKey, viewerQuery.value).catch(() => ({ preview: false, delegate: false })) : Promise.resolve(null),
+      want('players') ? settleSection(gamesApi.characters(targetKey)) : Promise.resolve(null),
+      want('log') ? settleSection(gamesApi.log(targetKey)) : Promise.resolve(null),
+      want('private') ? settleSection(gamesApi.privateLog(targetKey)) : Promise.resolve(null),
+      full && !rulesList.value.length ? settleSection(catalogApi.rules()) : Promise.resolve(null),
+      full ? settleSection(gamesApi.playerContext(targetKey, viewerQuery.value)) : Promise.resolve(null),
     ])
     if (targetKey !== gameKey.value) return
     if (full && epoch !== loadEpoch) return
-    if (rls) rulesList.value = rls.rules || []
-    if (pctx) {
+    const sectionErrors: unknown[] = []
+    applySectionOutcome(rulesOutcome, (rls) => { rulesList.value = rls.rules || [] }, sectionErrors)
+    applySectionOutcome(contextOutcome, (pctx) => {
       isPreview.value = Boolean(pctx.preview)
       if (pctx.delegate) delegate.value = true
-    }
+    }, sectionErrors)
     if (d && dSeq === domainSeq.detail) {
       game.value = d
       if (isOptimisticActionSubmitted(d, optimisticAction.value)) optimisticAction.value = null
@@ -247,21 +259,14 @@ async function loadGame(scope?: GameRefreshScope[]) {
         if (targetKey === gameKey.value && backdropSeq === domainSeq.detail) sceneBackdropUrl.value = url
       })
     }
-    if (chars && pSeq === domainSeq.players) {
+    if (pSeq === domainSeq.players) applySectionOutcome(charsOutcome, (chars) => {
       players.value = chars.players || []
       npcs.value = chars.npcs || []
       if (Array.isArray(chars.rule_attrs)) ruleAttrs.value = chars.rule_attrs
-      const resolvedUid = resolveActiveSeatUid(players.value, [
-        String(route.query.user || ''),
-        getSavedPlayUserId(targetKey),
-        activeUserId.value,
-      ])
-      if (resolvedUid) {
-        activeUserId.value = resolvedUid
-        setSavedPlayUserId(targetKey, resolvedUid)
-      }
-    }
-    if (lg && lSeq === domainSeq.log) {
+      const resolvedUid = resolveActiveSeatUid(players.value, [String(route.query.user || ''), getSavedPlayUserId(targetKey), activeUserId.value])
+      if (resolvedUid) { activeUserId.value = resolvedUid; setSavedPlayUserId(targetKey, resolvedUid) }
+    }, sectionErrors)
+    if (lSeq === domainSeq.log) applySectionOutcome(logOutcome, (lg) => {
       const nextLog = lg.log || []
       const logChanged = logSnapshotFingerprint(nextLog) !== logSnapshotFingerprint(gameLog.value)
       gameLog.value = nextLog
@@ -272,34 +277,27 @@ async function loadGame(scope?: GameRefreshScope[]) {
         clearLiveNarration()
         if (logChanged) optimisticAction.value = null
       }
-    }
-    if (pl && prSeq === domainSeq.private) {
+    }, sectionErrors)
+    if (prSeq === domainSeq.private) applySectionOutcome(privateOutcome, (pl) => {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
+    }, sectionErrors)
+    if (full && sectionErrors.length) {
+      if (sectionErrors.some(isRoomPasswordError)) { roomPasswordMode.value = 'verify'; roomPasswordOpen.value = true }
+      else toast.error(errorMessage(sectionErrors[0]))
     }
-    if (want('gameplay')) {
-      void loadGameplay(targetKey)
-    }
+    if (want('gameplay')) void loadGameplay(targetKey)
     if (full) {
-      void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => {
-        if (grouped) roundImages.value = grouped
-      })
-      if (!route.query.user && !route.query.share && !activePeerGameClient()) {
-        void playDeepApi.claimGm(targetKey).catch(() => {})
-      }
+      void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => { if (grouped) roundImages.value = grouped })
+      if (!route.query.user && !route.query.share && !activePeerGameClient()) void playDeepApi.claimGm(targetKey).catch(() => {})
       void playDeepApi.adventure(targetKey)
         .then((res) => { if (epoch === loadEpoch) adventureChoice.value = extractPendingAdventureChoice(res) })
-        .catch(() => { if (epoch === loadEpoch) adventureChoice.value = null })
+        .catch(() => { /* preserve the last known inline adventure choice */ })
     }
   } catch (err) {
-    if (epoch !== loadEpoch) return
-    if (isRoomPasswordError(err)) {
-      roomPasswordMode.value = 'verify'
-      roomPasswordOpen.value = true
-    }
-    if (full) {
-      loadError.value = errorMessage(err)
-      game.value = null
-    }
+    if (epoch !== loadEpoch || targetKey !== gameKey.value) return
+    if (isRoomPasswordError(err)) { roomPasswordMode.value = 'verify'; roomPasswordOpen.value = true }
+    if (full) { loadError.value = errorMessage(err); game.value = null }
+    else toast.error(errorMessage(err))
   } finally {
     if (full && epoch === loadEpoch) loading.value = false
   }
@@ -391,7 +389,10 @@ async function handleLuckDecision(check: CheckResult, spend: boolean) {
   await runGmAction(() => gamesApi.checkLuck(gameKey.value, String(check.check_id), spend))
 }
 
-watch(gameKey, () => { void loadGame().then(() => { if (game.value) void connectStream() }) })
+watch(gameKey, (nextKey, prevKey) => {
+  if (nextKey !== prevKey) resetGameScopedState()
+  void loadGame().then(() => { if (game.value) void connectStream() })
+})
 onMounted(() => {
   setGestureTrackingActive(true)
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -474,7 +475,7 @@ onBeforeUnmount(() => {
 
         <div v-if="mobileDrawerOpen && game" class="md:hidden fixed inset-0 z-30 bg-[var(--bg-canvas)]/70 backdrop-blur-[2px]" @click="mobileDrawerOpen = false" />
         <aside
-          v-if="(sidebarOpen || mobileDrawerOpen) && game"
+          v-if="(sidebarOpen || mobileDrawerOpen) && game" ref="mobileDrawerEl" v-bind="mobileDrawerDialogAttrs"
           class="min-h-0 flex-col bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--border-subtle)]"
           :class="[
             mobileDrawerOpen ? 'fixed inset-y-0 left-0 z-40 flex w-[84vw] max-w-[340px] bg-[var(--bg-surface-1)] border-r shadow-2xl md:static md:z-auto md:w-auto md:max-w-none md:shadow-none md:bg-[var(--glass-bg)]' : 'hidden md:flex',
@@ -485,7 +486,7 @@ onBeforeUnmount(() => {
         >
           <div class="md:hidden h-11 px-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
             <strong class="text-xs font-bold text-[var(--accent-strong)] truncate">{{ game.world_name || gameKey }}</strong>
-            <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)]" @click="mobileDrawerOpen = false">
+            <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileDrawerOpen = false">
               <X class="h-4 w-4" />
             </button>
           </div>
@@ -555,16 +556,14 @@ onBeforeUnmount(() => {
       <!-- Center Stage -->
       <div class="flex-1 min-w-0 min-h-0 flex flex-col">
         <!-- Sticky Pending Authoritative Combat Decisions (P0-19) -->
-        <div v-if="pendingDecisions.length && !combatSplitActive" class="shrink-0 px-3 md:px-5 pt-2 space-y-2 z-20">
+        <div v-if="decisionBanner && pendingDecisions.length && !combatSplitActive" class="shrink-0 px-3 md:px-5 pt-2 space-y-2 z-20">
           <div class="mx-auto w-full max-w-[840px] space-y-2">
-            <CombatDecisionBanner
-              v-for="(dec, idx) in pendingDecisions"
-              :key="String(dec.decision_id || dec.id || idx)"
+            <component :is="decisionBanner" v-for="(dec, idx) in pendingDecisions" :key="String(dec.decision_id || dec.id || idx)"
               :decision="dec"
               :actors="combatActors"
               :busy="rulesetBusy"
               sticky
-              @decide="(opt, extra) => resolveCombatDecision(dec, opt, extra)"
+              @decide="(opt: string, extra?: JsonRecord) => resolveCombatDecision(dec, opt, extra)"
             />
           </div>
         </div>
@@ -596,6 +595,7 @@ onBeforeUnmount(() => {
             v-if="combatSplitActive && combatActive"
             :game-key="gameKey"
             :rule-id="String(game?.rule_id || '')"
+            :ruleset-id="rulesetRuntimeId"
             :actor-id="activeUserId"
             :is-gm="isGm"
             :gameplay-res="gameplayRes"
@@ -665,7 +665,7 @@ onBeforeUnmount(() => {
               @reroll="(r, g, tOff) => runGmAction(() => gamesApi.rerollRound(gameKey, r, g || '', tOff || 0))"
               @select-swipe="(r, idx) => runGmAction(() => gamesApi.selectSwipe(gameKey, r, idx))"
               @continue="(r) => runGmAction(() => gamesApi.continueStory(gameKey, r))"
-              @edit="(r, txt) => runGmAction(() => gamesApi.editNarration(gameKey, r, txt), 'settingsSaved')"
+              @edit="(r, txt) => runGmAction(() => gamesApi.editNarration(gameKey, r, txt), 'saved')"
               @pin="(txt, r) => runGmAction(() => gamesApi.pinMemory(gameKey, txt, r), 'pinned')"
               @fact="(txt, r) => runGmAction(() => gamesApi.addFact(gameKey, txt, r), 'factRecorded')"
               @speak="handleSpeak"
@@ -716,6 +716,7 @@ onBeforeUnmount(() => {
           :combat-active="combatActive"
           :combat-state-version="combatStateVersion"
           :submit-handler="submitAction"
+          :combat-submit-handler="submitCombatMessage"
           @refresh="loadGame()"
           @clear-director="runGmAction(() => gamesApi.directorClear(gameKey))"
           @free-roll="rollModalOpen = true"

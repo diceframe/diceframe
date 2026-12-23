@@ -27,7 +27,6 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import { errorMessage } from '@/api/client'
 import { catalogApi } from '@/api/modules/catalog'
-import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { TacticalSceneProjection } from '@/api/types'
 import CreateSceneDialog from '@/features/tactical-scene/CreateSceneDialog.vue'
 import TacticalAiBackdropButton from '@/features/tactical-scene/TacticalAiBackdropButton.vue'
@@ -38,8 +37,8 @@ import TokenBindDialog from '@/features/tactical-scene/TokenBindDialog.vue'
 import TacticalTurnTracker from '@/features/tactical-scene/TacticalTurnTracker.vue'
 import TacticalSceneProposalButton from '@/features/tactical-scene/TacticalSceneProposalButton.vue'
 import { canMoveTurnToken } from '@/features/tactical-scene/tacticalTurn'
-import { resolveTacticalBackgroundUrl } from '@/features/tactical-scene/tacticalBackground'
-import { defaultBattlemapForRule } from '@/features/rulesets/dnd2024/combat/battlemapAssets'
+import { useTacticalBoardAssets } from '@/features/tactical-scene/useTacticalBoardAssets'
+import { resolveDefaultBattlemap } from '@/features/rulesets/uiRegistry'
 import {
   WALL_BLOCKS_RESTRICTION,
   mergeLightPatch,
@@ -108,6 +107,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const toast = useToastStore()
+const defaultBattlemapUrl = computed(() => resolveDefaultBattlemap(props.ruleId))
 
 const showGrid = ref(true)
 const showLights = ref(true)
@@ -283,7 +283,10 @@ let lastY = 0
 const draggingTokenId = ref('')
 const dragOffset = ref({ x: 0, y: 0 })
 const localTokenPos = ref<Record<string, { x: number; y: number }>>({})
-const tokenPortraits = ref<Record<string, string>>({})
+const { resolvedBgUrl, tokenPortraits } = useTacticalBoardAssets(
+  () => props.scene,
+  () => String(props.gameKey || ''),
+)
 
 const sceneRect = computed(() => {
   const d = props.scene?.dimensions
@@ -331,37 +334,6 @@ const gridLines = computed(() => {
   }
   return lines
 })
-const resolvedBgUrl = ref('')
-
-watch(
-  () => [props.scene?.background?.asset_id, props.scene?.background?.source_path, props.gameKey],
-  async () => { resolvedBgUrl.value = await resolveTacticalBackgroundUrl(props.gameKey || '', props.scene?.background) },
-  { immediate: true },
-)
-
-watch(
-  () => [props.scene?.placeables?.tokens, props.gameKey],
-  async () => {
-    const map = props.scene?.placeables?.tokens || {}
-    const next: Record<string, string> = {}
-    for (const tok of Object.values(map)) {
-      const tex = (tok as unknown as Record<string, unknown>).texture as Record<string, unknown> | null | undefined
-      if (!tex || typeof tex !== 'object') continue
-      const assetId = String(tex.asset_id || '')
-      const sourcePath = String(tex.source_path || '')
-      if (assetId && props.gameKey) {
-        try {
-          next[tok.canonical_id] = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(assetId)}`)
-          continue
-        } catch { /* fallback */ }
-      }
-      if (sourcePath.startsWith('http') || sourcePath.startsWith('/')) next[tok.canonical_id] = sourcePath
-    }
-    tokenPortraits.value = next
-  },
-  { immediate: true },
-)
-
 const tokens = computed(() => {
   const map = props.scene?.placeables?.tokens || {}
   return Object.values(map)
@@ -660,7 +632,7 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
         <button v-if="managedByParent" type="button" :disabled="!canRedo" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" :title="t('tacticalRedo')" @click="emit('redo')"><Redo2 class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalCreateSceneTitle')" @click="createSceneOpen = true"><FolderPlus class="h-3.5 w-3.5" /></button>
         <button v-if="gameKey" type="button" :disabled="convertingMap" class="h-7 w-7 rounded-md grid place-items-center border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('tacticalConvertFromMap')" @click="handleConvertMap"><MapIcon class="h-3.5 w-3.5" /></button>
-        <TacticalBackdropButton v-if="scene && gameKey" :scene="scene" :game-key="gameKey" :preview-url="resolvedBgUrl" :default-url="defaultBattlemapForRule(ruleId)" :disabled="Boolean(creating)" @applied="emit('update-scene', $event)" />
+        <TacticalBackdropButton v-if="scene && gameKey" :scene="scene" :game-key="gameKey" :preview-url="resolvedBgUrl" :default-url="defaultBattlemapUrl" :disabled="Boolean(creating)" @applied="emit('update-scene', $event)" />
         <TacticalAiBackdropButton v-if="scene" :scene-title="sceneName || scene.display_name" :rule-id="ruleId" @applied="emit('update-scene', $event)" />
         <TacticalSceneProposalButton v-if="isGm && gameKey" :game-key="gameKey" :disabled="creating" @applied="onSceneCreated" />
         <button v-if="scene" type="button" class="h-7 px-2 rounded-md text-[11.5px] inline-flex items-center gap-1 border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" :title="t('addToken')" @click="addTokenOpen = true"><UserPlus class="h-3.5 w-3.5" /><span class="hidden xl:inline">{{ t('addToken') }}</span></button>
@@ -719,7 +691,7 @@ onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for 
         </defs>
 
         <rect :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="url(#v3-mat-glow)" stroke="rgba(223,160,72,0.45)" stroke-width="2" vector-effect="non-scaling-stroke" />
-        <image :href="resolvedBgUrl || defaultBattlemapForRule(ruleId)" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" :preserveAspectRatio="resolvedBgUrl ? 'none' : 'xMidYMid slice'" />
+        <image :href="resolvedBgUrl || defaultBattlemapUrl" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" :preserveAspectRatio="resolvedBgUrl ? 'none' : 'xMidYMid slice'" />
         <rect v-if="darknessOpacity > 0" :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="#03060c" :fill-opacity="darknessOpacity" pointer-events="none" />
 
         <g v-if="showGrid && scene.grid?.type !== 'gridless'" pointer-events="none">

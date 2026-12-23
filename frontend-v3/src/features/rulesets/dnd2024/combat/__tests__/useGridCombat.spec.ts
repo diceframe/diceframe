@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { BattleToken } from '../battleView'
 import type { PlaceableArea, GridCombatOptions } from '../useGridCombat'
 import { useGridCombat } from '../useGridCombat'
-import type { RulesetCombatAction, RulesetCombatState } from '../types'
+import type { RulesetCombatAction, RulesetCombatState } from '@/features/rulesets/contracts/playContract'
 
 function makeCombat(reachable: RulesetCombatState['reachable']): RulesetCombatState {
   return {

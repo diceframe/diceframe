@@ -24,7 +24,7 @@ import {
 import { useCapabilityDock } from './useCapabilityDock'
 import type { TeleportCast } from './useTeleportCast'
 import type { GridCombat } from './useGridCombat'
-import type { RulesetCombatAction, RulesetCombatActor } from './types'
+import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey: string

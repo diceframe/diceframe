@@ -9,7 +9,8 @@ import {
 import DfButton from '@/components/ui/DfButton.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
-import DfPopover from '@/components/ui/DfPopover.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import JoinFriendModal from '@/components/common/JoinFriendModal.vue'
@@ -53,6 +54,22 @@ try {
   const storedSetup = localStorage.getItem(SETUP_DISMISS_KEY)
   setupDismissed.value = storedSetup === 'dismissed' || storedSetup === 'closed'
 } catch { /* ignore */ }
+
+function saveMoreItems(g: GameSummary): DfMoreMenuItem[] {
+  return [
+    {
+      id: 'pause',
+      label: isPaused(g) ? t('resume') : t('pause'),
+      icon: isPaused(g) ? Play : Pause,
+      onSelect: () => togglePause(g),
+    },
+    { id: 'cover', label: t('changeCover'), icon: ImagePlus, onSelect: () => { coverModalGame.value = g } },
+    { id: 'export', label: t('export'), icon: Download, onSelect: () => exportSave(g) },
+    { id: 'restart', label: t('restartAdventure'), icon: RefreshCw, onSelect: () => restartGame(g) },
+    { id: 'reset', label: t('reset'), icon: RotateCcw, onSelect: () => resetGame(g) },
+    { id: 'delete', label: t('delete'), icon: Trash2, danger: true, dividerBefore: true, onSelect: () => deleteGame(g) },
+  ]
+}
 
 function dismissStandaloneSetup() {
   setupDismissed.value = true
@@ -456,9 +473,10 @@ onActivated(refreshOverview)
                   {{ stateLabel(g) }}
                 </span>
 
-                <DfPopover align="end" width="w-52">
-                  <template #trigger>
+                <DfMoreMenu :items="saveMoreItems(g)" width="w-52">
+<template #trigger>
                     <button
+                      :aria-label="t('moreActions')"
                       type="button"
                       class="h-7 w-7 rounded-md border grid place-items-center cursor-pointer"
                       :class="mode === 'dark'
@@ -468,39 +486,11 @@ onActivated(refreshOverview)
                       <MoreHorizontal class="h-4 w-4" />
                     </button>
                   </template>
-                  <div class="space-y-0.5">
-                    <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="togglePause(g)">
-                      <Play v-if="isPaused(g)" class="h-3.5 w-3.5" />
-                      <Pause v-else class="h-3.5 w-3.5" />
-                      <span>{{ isPaused(g) ? t('resume') : t('pause') }}</span>
-                    </button>
-                    <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g">
-                      <ImagePlus class="h-3.5 w-3.5" />
-                      <span>{{ t('changeCover') }}</span>
-                    </button>
-                    <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="exportSave(g)">
-                      <Download class="h-3.5 w-3.5" />
-                      <span>{{ t('export') }}</span>
-                    </button>
-                    <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="restartGame(g)">
-                      <RefreshCw class="h-3.5 w-3.5" />
-                      <span>{{ t('restartAdventure') }}</span>
-                    </button>
-                    <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="resetGame(g)">
-                      <RotateCcw class="h-3.5 w-3.5" />
-                      <span>{{ t('reset') }}</span>
-                    </button>
-                    <div class="my-1 border-t border-[var(--border-subtle)]" />
-                    <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer" @click="deleteGame(g)">
-                      <Trash2 class="h-3.5 w-3.5" />
-                      <span>{{ t('delete') }}</span>
-                    </button>
                     <div v-if="g.total_llm_calls || g.total_tokens || g.seed_code" class="mt-1 pt-1.5 px-2.5 border-t border-[var(--border-subtle)] text-[10.5px] font-mono text-[var(--text-muted)] space-y-0.5">
                       <div>LLM {{ g.total_llm_calls || 0 }} · Token {{ g.total_tokens || 0 }}</div>
                       <div v-if="g.seed_code" class="truncate">{{ g.seed_code }}</div>
                     </div>
-                  </div>
-                </DfPopover>
+                </DfMoreMenu>
               </div>
             </div>
 
@@ -599,22 +589,13 @@ onActivated(refreshOverview)
                 {{ stateLabel(g) }}
               </span>
               <DfButton size="sm" variant="primary" @click="enterGame(g)"><span>{{ t('enterGame') }}</span><LogIn class="h-3.5 w-3.5" /></DfButton>
-              <DfPopover align="end" width="w-48">
-                <template #trigger>
-                  <button type="button" class="h-8 w-8 rounded-lg border grid place-items-center cursor-pointer" :class="mode === 'dark' ? 'bg-black/55 border-white/15 text-slate-200 hover:bg-black/80' : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)] hover:bg-white'">
+              <DfMoreMenu :items="saveMoreItems(g)" width="w-48">
+<template #trigger>
+                  <button type="button" :aria-label="t('moreActions')" class="h-8 w-8 rounded-lg border grid place-items-center cursor-pointer" :class="mode === 'dark' ? 'bg-black/55 border-white/15 text-slate-200 hover:bg-black/80' : 'bg-white/85 border-[var(--border-default)] text-[var(--text-primary)] hover:bg-white'">
                     <MoreHorizontal class="h-4 w-4" />
                   </button>
                 </template>
-                <div class="space-y-0.5">
-                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="togglePause(g)"><Play v-if="isPaused(g)" class="h-3.5 w-3.5" /><Pause v-else class="h-3.5 w-3.5" /><span>{{ isPaused(g) ? t('resume') : t('pause') }}</span></button>
-                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="coverModalGame = g"><ImagePlus class="h-3.5 w-3.5" /><span>{{ t('changeCover') }}</span></button>
-                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="exportSave(g)"><Download class="h-3.5 w-3.5" /><span>{{ t('export') }}</span></button>
-                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="restartGame(g)"><RefreshCw class="h-3.5 w-3.5" /><span>{{ t('restartAdventure') }}</span></button>
-                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer" @click="resetGame(g)"><RotateCcw class="h-3.5 w-3.5" /><span>{{ t('reset') }}</span></button>
-                  <div class="my-1 border-t border-[var(--border-subtle)]" />
-                  <button type="button" class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer" @click="deleteGame(g)"><Trash2 class="h-3.5 w-3.5" /><span>{{ t('delete') }}</span></button>
-                </div>
-              </DfPopover>
+              </DfMoreMenu>
             </div>
           </article>
         </div>

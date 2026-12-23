@@ -23,7 +23,7 @@ import type {
   RulesetCombatActor,
   RulesetCombatState,
   RulesetPendingDecision,
-} from './types'
+} from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string
@@ -224,7 +224,7 @@ function rollTreasure(): void {
   <div
     v-if="fullscreen"
     ref="stageRoot"
-    class="fixed inset-0 z-40 bg-[#070b13] overflow-hidden select-none"
+    class="fixed inset-0 z-[var(--z-overlay)] bg-[#070b13] overflow-hidden select-none"
     data-testid="dnd2024-combat-stage"
     data-fullscreen="true"
   >

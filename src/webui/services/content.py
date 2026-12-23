@@ -167,11 +167,16 @@ async def _fetch_remote(path: str, *, mirror_manager: Any | None = None) -> str:
         primary = os.getenv("DICEFRAME_CONTENT_BASE_URL", DEFAULT_BASE_URL).strip().rstrip("/")
         if primary == DEFAULT_BASE_URL:
             try:
-                result = await mirror_manager.fetch_github_url(
-                    f"{DEFAULT_BASE_URL}/{path}",
-                    binary=False,
-                    max_bytes=_MAX_BYTES,
-                    resolve=False,
+                # 镜像降级属于可用性增强：整体必须受公共内容总预算约束，不能让某个
+                # 挂起/黑洞的镜像把公告、法务等接口拖到几十秒甚至数分钟。
+                result = await asyncio.wait_for(
+                    mirror_manager.fetch_github_url(
+                        f"{DEFAULT_BASE_URL}/{path}",
+                        binary=False,
+                        max_bytes=_MAX_BYTES,
+                        resolve=False,
+                    ),
+                    timeout=_TOTAL_TIMEOUT,
                 )
                 if result.ok and isinstance(result.data, str) and result.data.strip():
                     return result.data

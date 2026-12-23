@@ -15,7 +15,7 @@ import { buildCastPayload, fallbackAnchorName } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
-import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from './types'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey: string

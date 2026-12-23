@@ -49,7 +49,7 @@ async function runAction(payload: { name: string; arguments: Record<string, unkn
   err.value = ''
   try {
     const res = await rulesetsApi.gameplayAction(props.gameKey, payload.name, payload.arguments)
-    if (res?.ok === false) err.value = String(res.error || 'Action failed')
+    if (res?.ok === false) err.value = String(res.error || t('operationFailed'))
     else emit('refresh')
   } catch (e) {
     err.value = errorMessage(e)

@@ -1,6 +1,6 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
-import type { RulesetCombatAction, RulesetCombatState, RulesetRangeScope } from './types'
+import type { RulesetCombatAction, RulesetCombatState, RulesetRangeScope } from '@/features/rulesets/contracts/playContract'
 import {
   areaOverlay,
   gridCellKey,

@@ -88,7 +88,10 @@ export const rulesetsApi = {
   availableActions: (gameKey: string) =>
     api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/available-actions`),
   submitIntent: (gameKey: string, intent: JsonRecord) => {
-    const gesture = intent.entropy === undefined ? sampleGestureEntropy() : null
+    // Adventure commands accept an exact field set on the server; injecting
+    // gestural entropy into them is rejected as an unexpected command field.
+    const adventureCommand = String(intent.type || '').startsWith('adventure.')
+    const gesture = intent.entropy === undefined && !adventureCommand ? sampleGestureEntropy() : null
     const body = gesture
       ? { ...intent, entropy: gesture.entropy, entropy_source: gesture.entropySource }
       : intent
