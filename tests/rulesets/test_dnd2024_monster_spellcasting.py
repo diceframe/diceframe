@@ -630,6 +630,15 @@ def test_invalid_unaffected_ids_are_rejected() -> None:
         assert rejected["ok"] is False, value
         assert message in str(rejected.get("error") or rejected)
 
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_action([{"spell": "spirit_guardians"}])))
+    unknown = engine.resolve_intent(instance, _cast_intent(
+        instance, spell_ref="spell:spirit_guardians", target_ids=[],
+        extra={"unaffected_ids": ["enemy:ghost"]},
+    ), SequenceRng([1]))
+    assert unknown["ok"] is False
+    assert "does not exist" in str(unknown.get("error") or unknown)
+
 
 def test_a_successful_save_keeps_the_enemys_concentration() -> None:
     engine, instance = _instance()
