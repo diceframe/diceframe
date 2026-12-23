@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { ChevronLeft, ChevronRight, Copy } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { copyToClipboard } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import type { HonorsPublicCampaign } from './badgeArtwork'
 import { useToastStore } from '@/stores/useToastStore'
+import { useHonorsCampaignCarousel } from '@/composables/useHonorsCampaignCarousel'
 
 const props = defineProps<{
   campaigns: HonorsPublicCampaign[]
@@ -13,13 +14,8 @@ const props = defineProps<{
 
 const { locale, t } = useAppLocale()
 const toast = useToastStore()
-const index = ref(0)
+const { index, pausedByHover, pausedByFocus, go, goTo } = useHonorsCampaignCarousel(() => props.campaigns.length)
 const current = computed<HonorsPublicCampaign | null>(() => props.campaigns[index.value] || props.campaigns[0] || null)
-
-watch(() => props.campaigns, list => {
-  if (!list.length) index.value = 0
-  else if (index.value >= list.length) index.value = 0
-})
 
 function titleOf(campaign: HonorsPublicCampaign): string {
   return locale.value.startsWith('zh') ? campaign.title_zh : campaign.title_en
@@ -27,22 +23,21 @@ function titleOf(campaign: HonorsPublicCampaign): string {
 function summaryOf(campaign: HonorsPublicCampaign): string {
   return locale.value.startsWith('zh') ? campaign.summary_zh : campaign.summary_en
 }
-function go(delta: number): void {
-  const total = props.campaigns.length
-  if (total < 2) return
-  index.value = ((index.value + delta) % total + total) % total
-}
-function goTo(next: number): void {
-  if (next < 0 || next >= props.campaigns.length) return
-  index.value = next
-}
 async function copyCode(code: string): Promise<void> {
   if (await copyToClipboard(code)) toast.success(t('copied'))
 }
 </script>
 
 <template>
-  <div v-if="campaigns.length" class="space-y-1.5" data-testid="honors-campaign-carousel">
+  <div
+    v-if="campaigns.length"
+    class="space-y-1.5"
+    data-testid="honors-campaign-carousel"
+    @mouseenter="pausedByHover = true"
+    @mouseleave="pausedByHover = false"
+    @focusin="pausedByFocus = true"
+    @focusout="pausedByFocus = false"
+  >
     <div class="overflow-hidden rounded-xl border border-[var(--accent-border)]/50 bg-black/30">
       <div
         class="flex transition-transform duration-300 ease-out"
