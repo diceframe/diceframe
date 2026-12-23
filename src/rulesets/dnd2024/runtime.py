@@ -54,9 +54,7 @@ from src.rulesets.dnd2024.field.facts import scene_facts_view
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
 from src.rulesets.dnd2024.combat import view as combat_view
-from src.rulesets.dnd2024.combat.primitives import (
-    batch_starts_combat, current_turn_slot,
-)
+from src.rulesets.dnd2024.combat.primitives import batch_starts_combat, current_turn_slot
 from src.rulesets.dnd2024.combat.readiness import required_encounter_player_ids
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
 from src.rulesets.dnd2024.content.provider import (
@@ -1145,14 +1143,11 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         return result
 
     def register_long_rest_heroic_inspiration_transfer(
-        self, instance: Any, user_id: str, character_before: dict[str, Any],
-        rest: str, operation_id: str,
+        self, instance: Any, user_id: str, character_before: dict[str, Any], rest: str, operation_id: str,
     ) -> dict[str, Any] | None:
         from .resting.heroic_transfer import register_long_rest_transfer
 
-        return register_long_rest_transfer(
-            self, instance, user_id, character_before, rest, operation_id,
-        )
+        return register_long_rest_transfer(self, instance, user_id, character_before, rest, operation_id)
 
     # SRD 5.2.1 Resting 给的是下界（Short Rest 至少 1 小时、Long Rest 至少 8 小时）。
     # 这里只声明下界对应的分钟数：世界时钟推进由通用休息服务按这个值执行，
