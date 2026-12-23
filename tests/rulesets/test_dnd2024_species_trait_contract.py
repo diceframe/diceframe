@@ -95,6 +95,7 @@ EXPECTED_UNIQUE_TRAIT_COUNT = 29
 IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("dragonborn", "damage_resistance"),
     ("dragonborn", "darkvision_60"),
+    ("dragonborn", "draconic_flight"),
     ("dwarf", "darkvision_120"),
     ("dwarf", "dwarven_resilience"),
     ("dwarf", "dwarven_toughness"),
@@ -103,10 +104,13 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("elf", "keen_senses"),
     ("gnome", "darkvision_60"),
     ("gnome", "gnomish_cunning"),
+    ("goliath", "large_form"),
     ("halfling", "brave"),
     ("human", "skillful"),
     ("human", "versatile"),
+    ("orc", "adrenaline_rush"),
     ("orc", "darkvision_120"),
+    ("orc", "relentless_endurance"),
     ("tiefling", "darkvision_60"),
 })
 
@@ -118,6 +122,10 @@ TRAIT_RULE_MECHANISMS: dict[str, str] = {
     "fey_ancestry": "save_advantage",
     "gnomish_cunning": "save_advantage",
     "brave": "save_advantage",
+    "adrenaline_rush": "dash",
+    "relentless_endurance": "drop_to_one_hp",
+    "draconic_flight": "grant_flight",
+    "large_form": "large_form",
 }
 
 

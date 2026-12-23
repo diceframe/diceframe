@@ -350,7 +350,7 @@ def move_cost_ft(
     return distance_ft(board, position_of(combat, actor_id), target)
 
 
-def _intent_swarm_ids(payload: Mapping[str, Any]) -> frozenset[str]:
+def intent_swarm_ids(payload: Mapping[str, Any]) -> frozenset[str]:
     """swarm 档案 id，从 `combat.start` 的意图里取（此时 combat 还不存在）。"""
 
     found: set[str] = set()
@@ -520,7 +520,7 @@ def start_input(
         raise SpatialError("INVALID_BOARD", "spatial_positions requires board")
     board = normalize_board(payload.get("board"))
     positions = normalize_positions(
-        payload.get("spatial_positions"), board, share=_intent_swarm_ids(payload),
+        payload.get("spatial_positions"), board, share=intent_swarm_ids(payload),
     )
     return board, positions
 

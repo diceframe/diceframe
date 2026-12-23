@@ -54,7 +54,7 @@
     {
       "id": "draconic_flight",
       "source_ref": "srd-5.2.1:p84:dragonborn",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     }
   ],
   "trait_rules": [
@@ -207,6 +207,28 @@
           "damage_type": "cold"
         }
       ]
+    },
+    {
+      "id": "draconic_flight",
+      "trait_id": "draconic_flight",
+      "minimum_level": 5,
+      "trigger": "bonus_action",
+      "effects": [
+        {
+          "kind": "grant_flight",
+          "minutes": 10,
+          "speed_from": "walk",
+          "ends_on": [
+            "retire",
+            "incapacitated"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "draconic_flight",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
     }
   ]
 }

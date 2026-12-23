@@ -437,6 +437,8 @@ class CombatResolutionMixin(
         grid_input = spatial.start_input(intent)
         if grid_input is not None:
             board, grid_positions = grid_input
+            from .species_effects import apply_party_size_footprints
+            grid_positions = apply_party_size_footprints(instance, board, grid_positions, intent)
             summon_presence.place_grid_summons(summons, board, grid_positions)
             missing = [actor for actor in order if actor not in grid_positions]
             if missing:

@@ -179,7 +179,7 @@ class CombatReducerMixin:
         apply_temp_hp_change(snapshot, event)
 
     def _apply_hp_change(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
-        apply_hp_change(snapshot, event)
+        apply_hp_change(snapshot, event, self.bundle)
 
     @staticmethod
     def _end_damage_conditions(

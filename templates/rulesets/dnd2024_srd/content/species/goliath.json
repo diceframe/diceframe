@@ -32,7 +32,7 @@
     {
       "id": "large_form",
       "source_ref": "srd-5.2.1:p85-86:goliath",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "powerful_build",
@@ -55,6 +55,27 @@
           "purpose": "end_grapple"
         }
       ]
+    },
+    {
+      "id": "large_form",
+      "trait_id": "large_form",
+      "minimum_level": 5,
+      "trigger": "bonus_action",
+      "effects": [
+        {
+          "kind": "large_form",
+          "minutes": 10,
+          "check_advantage": [
+            "str"
+          ],
+          "speed_bonus": 10
+        }
+      ],
+      "uses": {
+        "resource_id": "large_form",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
     }
   ]
 }
