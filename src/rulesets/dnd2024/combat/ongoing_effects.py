@@ -316,6 +316,7 @@ class CombatOngoingEffectsMixin:
         features: Dnd2024ClassFeatureResolver
         bundle: LoadedRulesetBundle
         catalog: Any
+        _ability_rule_damage_events: Any
         _logical_minutes: Callable[[Any], int]
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
         _actor_view: Callable[[Any, dict[str, Any], str], dict[str, Any]]
@@ -340,9 +341,7 @@ class CombatOngoingEffectsMixin:
         _relentless_rage_marker: Callable[
             [Any, dict[str, Any]], dict[str, Any] | None
         ]
-        _last_hostile_defeated: Callable[
-            [dict[str, Any], dict[str, Any], int], bool
-        ]
+        _last_hostile_defeated: Callable[[dict[str, Any], dict[str, Any], int], bool]
 
         def _damage_instance_event(
             self, dice: str, damage_type: str, target: dict[str, Any],
@@ -780,7 +779,7 @@ class CombatOngoingEffectsMixin:
             })
         if defeated and self._last_hostile_defeated(combat, target, total_dealt):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
-        return events
+        return events + self._ability_rule_damage_events(instance, combat, events, rng, melee=False)
 
     def _damage_dealt_end_events(
         self, instance: Any, combat: dict[str, Any], dealer_id: str,
