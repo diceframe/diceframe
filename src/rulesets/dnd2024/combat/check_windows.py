@@ -822,6 +822,16 @@ class CombatCheckWindowsMixin:
             )
             if code not in offered
         ]
+        if settlement.get("heroic_rerolled"):
+            # 同一颗骰子同一次结算只接受一次重掷：英雄激励已经重掷过，
+            # 其它同面替换/重掷窗口不再开启（加骰窗口不受影响）。
+            pairs = [
+                (code, owner_id) for code, owner_id in pairs
+                if not (
+                    WINDOW_REGISTRY[code].rerolls
+                    or WINDOW_REGISTRY[code].replaces_natural
+                )
+            ]
         if not pairs:
             return None
         code, owner_id = pairs[0]

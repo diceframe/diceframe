@@ -505,3 +505,28 @@ async def test_the_verdict_still_commits_the_terrain_and_the_study(
         "before": study_before,
         "after": replacement,
     }]
+
+
+@pytest.mark.asyncio
+async def test_a_long_rest_with_held_heroic_inspiration_registers_the_transfer(
+    professional_context,  # noqa: F811
+) -> None:
+    api, instance = _party(professional_context)
+    game_config.replace_solo_mode(instance, True)
+    sheet = instance.get_character_sheet("gm")
+    sheet["ruleset_character"]["heroic_inspiration"] = {
+        "granted": True, "source": "species:human:resourceful",
+    }
+    instance.set_character_sheet("gm", sheet)
+    result = await WebAPI.ruleset_rest_submit_live(
+        api, KEY, "gm", _submit_body("long", "op-long-heroic"),
+    )
+    assert result["ok"] is True, result
+    combat = ruleset_runtime.state(instance).get("combat") or {}
+    transfers = [
+        item for item in combat.get("pending_decisions") or []
+        if item.get("kind") == "heroic_inspiration_transfer"
+    ]
+    assert len(transfers) == 1
+    assert transfers[0]["owner_id"] == "gm"
+    assert transfers[0]["eligible_target_ids"] == ["ally"]

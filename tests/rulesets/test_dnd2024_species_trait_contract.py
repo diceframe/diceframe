@@ -5,10 +5,11 @@ SRD 5.2.1 species inventory (9 species / 33 trait rows / 29 unique ids), the
 bilingual trait label and description coverage, and the exact set of trait
 rows allowed to claim ``deterministic``.
 
-Each ``deterministic`` row must have a live mechanism today; Human
-``resourceful`` stays pinned at ``guided`` until S2-HI gives Heroic Inspiration
-its complete consume/reroll/transfer path.  Later slices extend ``IMPLEMENTED_DETERMINISTIC_TRAITS`` as they
-land; the inventory and text coverage change only with the SRD bundle.
+Each ``deterministic`` row must have a live mechanism today.  Human
+``resourceful`` is deterministic since S2-HI, which landed Heroic Inspiration's
+complete consume/reroll/transfer path.  Later slices extend
+``IMPLEMENTED_DETERMINISTIC_TRAITS`` as they land; the inventory and text
+coverage change only with the SRD bundle.
 """
 
 from __future__ import annotations
@@ -107,6 +108,7 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("goliath", "giant_ancestry"),
     ("goliath", "large_form"),
     ("halfling", "brave"),
+    ("human", "resourceful"),
     ("human", "skillful"),
     ("human", "versatile"),
     ("orc", "adrenaline_rush"),
@@ -128,6 +130,7 @@ TRAIT_RULE_MECHANISMS: dict[str, str] = {
     "draconic_flight": "grant_flight",
     "large_form": "large_form",
     "giant_ancestry": "teleport",
+    "resourceful": "grant_heroic_inspiration",
 }
 
 
@@ -278,10 +281,21 @@ def test_every_deterministic_trait_is_in_the_implemented_registry() -> None:
     assert deterministic == IMPLEMENTED_DETERMINISTIC_TRAITS
 
 
-def test_resourceful_stays_guided_until_heroic_inspiration_is_complete() -> None:
+def test_resourceful_is_deterministic_with_heroic_inspiration_complete() -> None:
     species = _load_species()["human"]
     row = next(row for row in species["traits"] if row["id"] == "resourceful")
-    assert row["automation_level"] == "guided"
+    assert row["automation_level"] == "deterministic"
+    assert species["automation_level"] == "deterministic"
+    rules = species["trait_rules"]
+    assert any(
+        rule.get("trait_id") == "resourceful"
+        and rule.get("trigger") == "on_long_rest"
+        and any(
+            effect.get("kind") == "grant_heroic_inspiration"
+            for effect in rule.get("effects") or []
+        )
+        for rule in rules
+    )
 
 
 @pytest.mark.parametrize("species_id, trait_id", sorted(IMPLEMENTED_DETERMINISTIC_TRAITS))

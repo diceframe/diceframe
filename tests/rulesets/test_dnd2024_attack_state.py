@@ -301,8 +301,36 @@ def _attack_intent(instance, *, uid: str = "gm", **extra) -> dict:
     return intent
 
 
+def _decline_heroic_windows(engine, instance, events: list[dict]) -> list[dict]:
+    """Decline S2-HI reroll windows so these tests observe the straight path."""
+
+    events = list(events)
+    pending = [
+        event for event in events
+        if event["type"] == "dnd2024.decision.pending"
+        and event.get("kind") == "heroic_inspiration_reroll"
+    ]
+    while pending:
+        decision = pending.pop(0)
+        produced = _apply(engine, instance, {
+            "intent_id": f"decline-hi-{decision['decision_id']}-{ruleset_runtime.state(instance)['version']}",
+            "type": "decision.resolve",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": str(decision.get("assigned_to") or "gm"),
+            "decision_id": decision["decision_id"], "option": "decline",
+        })
+        events.extend(produced)
+        pending.extend(
+            event for event in produced
+            if event["type"] == "dnd2024.decision.pending"
+            and event.get("kind") == "heroic_inspiration_reroll"
+        )
+    return events
+
+
 def _attack(engine, instance, *, uid: str = "gm", rolls=(), **extra) -> list[dict]:
-    return _apply(engine, instance, _attack_intent(instance, uid=uid, **extra), rolls)
+    events = _apply(engine, instance, _attack_intent(instance, uid=uid, **extra), rolls)
+    return _decline_heroic_windows(engine, instance, events)
 
 
 def _enemy_attack(engine, instance, *, actor_id: str, target_id: str, rolls=()) -> list[dict]:

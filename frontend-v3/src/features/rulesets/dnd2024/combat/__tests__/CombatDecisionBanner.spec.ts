@@ -1,0 +1,64 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import CombatDecisionBanner from '../CombatDecisionBanner.vue'
+import { i18n } from '@/lib/i18n'
+
+function decision(extra: Record<string, unknown>) {
+  return {
+    decision_id: 'heroic-dec-1',
+    kind: 'heroic_inspiration_reroll',
+    options: ['spend', 'decline'],
+    ...extra,
+  }
+}
+
+describe('CombatDecisionBanner Heroic Inspiration windows', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'zh-CN'
+  })
+
+  it('shows every face of a multi-die roll and emits the selected index', async () => {
+    const wrapper = mount(CombatDecisionBanner, {
+      props: {
+        decision: decision({
+          rolls: [3, 4], die_sides: [6, 6], selectable_indexes: [0, 1],
+        }),
+      },
+    })
+    expect(wrapper.text()).toContain('英雄激励：重掷一颗骰')
+    expect(wrapper.text()).toContain('保留原结果')
+    expect(wrapper.find('[data-testid="heroic-reroll-die-0"]').text()).toContain('3')
+    expect(wrapper.find('[data-testid="heroic-reroll-die-1"]').text()).toContain('4')
+
+    await wrapper.find('[data-testid="heroic-reroll-die-1"]').trigger('click')
+    await wrapper.find('[data-testid="heroic-reroll-spend"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[0]).toEqual(['spend', { die_index: 1 }])
+
+    await wrapper.find('[data-testid="heroic-reroll-keep"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[1]).toEqual(['decline', undefined])
+  })
+
+  it('renders transfer targets by name plus a do-not-transfer choice', async () => {
+    const wrapper = mount(CombatDecisionBanner, {
+      props: {
+        decision: {
+          decision_id: 'transfer-1',
+          kind: 'heroic_inspiration_transfer',
+          owner_id: 'gm',
+          eligible_target_ids: ['ally'],
+          source: 'species:human:resourceful',
+          options: ['ally', 'decline'],
+        },
+        actors: [{ actor_id: 'player:ally', name: '布琳', kind: 'player' }],
+      },
+    })
+    expect(wrapper.text()).toContain('英雄激励转赠')
+    expect(wrapper.text()).toContain('转赠给 布琳')
+    expect(wrapper.text()).toContain('不转赠')
+
+    await wrapper.find('[data-testid="heroic-transfer-target-ally"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[0]).toEqual(['ally', undefined])
+    await wrapper.find('[data-testid="heroic-transfer-decline"]').trigger('click')
+    expect(wrapper.emitted('decide')?.[1]).toEqual(['decline', undefined])
+  })
+})

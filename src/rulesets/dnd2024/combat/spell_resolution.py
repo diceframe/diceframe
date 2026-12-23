@@ -1292,6 +1292,7 @@ class CombatSpellResolutionMixin:
                     effect=effect, effect_items=effect_items, spell=spell,
                     slot_level=slot_level, rng=rng,
                     intent_id=str(intent.get("intent_id") or ""),
+                    heroic_allowed=len(target_ids) == 1,
                 )
                 events.extend(healing_events)
                 if restored:

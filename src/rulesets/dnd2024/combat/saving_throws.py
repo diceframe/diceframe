@@ -22,6 +22,7 @@ from .effect_items import (
     normalize_outcome_row,
     render_effect,
 )
+from . import invocation_effects
 from .primitives import (
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     CombatIntentError,
@@ -279,23 +280,29 @@ class CombatSavingThrowsMixin:
                 "usage_limits": deepcopy(action.get("usage_limits")),
             },
         ]
-        for target_id in target_ids:
-            self._settle_save_action_for_target(
+        for index, target_id in enumerate(target_ids):
+            if self._settle_save_action_for_target(
                 instance, combat, action, action_id, actor_id, target_id, events, rng,
-            )
+                remaining_target_ids=target_ids[index + 1:],
+            ):
+                break
         return events
 
     def _settle_save_action_for_target(
         self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
         action_id: str, actor_id: str, target_id: str,
-        events: list[dict[str, Any]], rng: Any,
-    ) -> None:
+        events: list[dict[str, Any]], rng: Any, *,
+        remaining_target_ids: list[str] | None = None,
+        heroic_blocked: bool = False,
+    ) -> bool:
         """One target's save and outcome rows, appended to ``events``.
 
         Nothing is spent here: the caller owns the action budget.  The plain
         ``save_action`` intent spends once and then calls this per target; a
         Multiattack part (S0-MM8f) has already bought the action, so it only
-        settles the effect.
+        settles the effect.  Returns ``True`` when a Heroic Inspiration reroll
+        window now owns the outcome (its finisher resumes the remaining
+        targets).
         """
 
         target = self._actor_view(instance, combat, target_id)
@@ -312,31 +319,27 @@ class CombatSavingThrowsMixin:
             purpose=declared_condition_codes(fail_items),
         )
         check["source_action"] = action_id
+        if not heroic_blocked:
+            window = self._heroic_save_offer(
+                instance, target, check,
+                {
+                    "surface": "save_action",
+                    "actor_id": actor_id,
+                    "target_id": target_id,
+                    "action": deepcopy(action),
+                    "action_id": action_id,
+                    "remaining_target_ids": list(remaining_target_ids or ()),
+                },
+            )
+            if window is not None:
+                events.append({"type": "dnd2024.decision.pending", **window})
+                return True
         events.append(check)
-        branch = action.get("on_fail") if not check["success"] else action.get("on_success")
-        for row in branch or []:
-            if not isinstance(row, dict):
-                continue
-            for item in normalize_outcome_row(row):
-                damage = item.get("damage")
-                if isinstance(damage, dict) and damage.get("dice"):
-                    event, _amount = self._damage_instance_event(
-                        str(damage["dice"]), str(damage.get("type") or ""), target,
-                        False, rng,
-                        half=bool(check["success"] and damage.get("half_on_success")),
-                    )
-                    if event is not None:
-                        # 结果行的伤害也是这位动作使用者打出的：`ends_on_damage`
-                        # 的阵营判据（`reducer_health.damage_ends_condition`）要读它。
-                        event["source_actor_id"] = actor_id
-                        events.append(event)
-                    continue
-                # 非伤害项走唯一应用点：豁免已经掷过，所以不再逐项要 save。
-                events.extend(self._apply_effect_items(
-                    instance, combat, actor_id, target, [("save_action", item)], rng,
-                    # 结果行自己掷过豁免，顺序与应用点一致（`duration` 在前）。
-                    events=events, order=ORDER_APPLICATION,
-                ))
+        self._heroic_apply_save_action_branch(
+            instance, combat, action, action_id, actor_id, target_id, target, check,
+            events, rng,
+        )
+        return False
 
     @staticmethod
     def _spend_action_resource(
@@ -369,9 +372,65 @@ class CombatSavingThrowsMixin:
             return "surge_action"
         return "action"
 
+    def _concentration_events(
+        self, instance: Any, combat: dict[str, Any],
+        target: dict[str, Any], damage: int, rng: Any,
+    ) -> list[dict[str, Any]]:
+        if not target.get("concentration") or damage <= 0:
+            return []
+        if self._relentless_hunter_holds(target):
+            # 破坏专注的豁免根本没发生：不掷骰、不留"豁免失败"的假记录。
+            # 也不能改发一条 message——``_concentration_with_dool`` 把首事件
+            # 不带 ``success`` 当成失败，会为一次不需要的豁免开窗口。
+            return []
+        dc = max(10, damage // 2)
+        modifier = int(target["saving_throws"].get("con", 0) or 0)
+        concentration = target.get("concentration")
+        extended = bool(
+            isinstance(concentration, dict) and concentration.get("extended")
+        )
+        advantage_sources: list[dict[str, str]] = []
+        if extended:
+            advantage_sources.append({"code": "extended_spell", "mode": "advantage"})
+        concentration_feature = invocation_effects.concentration_advantage(
+            self.features, self._feature_character(target),
+        )
+        if concentration_feature:
+            advantage_sources.append(
+                {"code": concentration_feature, "mode": "advantage"},
+            )
+        first = int(rng.randint(1, 20))
+        second = int(rng.randint(1, 20)) if advantage_sources else None
+        roll = max(first, second) if advantage_sources else first
+        check_bonus_rolls = condition_check_bonus_rolls(
+            self.catalog.conditions, target.get("conditions") or {}, "saving_throw", rng,
+        )
+        aura = self._saving_throw_aura_bonus(instance, combat, target)
+        check_bonus = sum(row["roll"] for row in check_bonus_rolls)
+        item_bonus = self._concentration_item_bonus(target)
+        total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
+        success = total >= dc
+        events: list[dict[str, Any]] = [{
+            "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
+            "rolls": [value for value in (first, second) if value is not None],
+            "natural": roll, "modifier": modifier,
+            **({"advantage_sources": advantage_sources} if advantage_sources else {}),
+            "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
+            "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"],
+            **({"item_bonus": item_bonus} if item_bonus else {}),
+            "total": total, "target": dc, "success": success,
+            "roll_id": f"concentration:{target['actor_id']}:1",
+        }]
+        if not success:
+            events.append({
+                "type": "dnd2024.concentration.ended", "actor_id": target["actor_id"],
+                "reason": "failed_concentration_save",
+            })
+        return events
+
     def _ability_check_events(
-        self, combat: dict[str, Any], intent: dict[str, Any], actor: dict[str, Any],
-        rng: Any,
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        actor: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
         """A bare ability check, at whatever cost the caller declared.
 
@@ -420,6 +479,10 @@ class CombatSavingThrowsMixin:
         if mode:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
+        window = self._heroic_ability_check_offer(instance, actor, event)
+        if window is not None:
+            events.append({"type": "dnd2024.decision.pending", **window})
+            return events
         events.append(event)
         return events
 
@@ -940,6 +1003,10 @@ class CombatSavingThrowsMixin:
                 "type": "dnd2024.class_resource.spent", "actor_id": actor_id,
                 "resource_id": "lucky_points",
             })
+        heroic = self._heroic_death_save_offer(instance, actor, check_event)
+        if heroic is not None:
+            events.append({"type": "dnd2024.decision.pending", **heroic})
+            return events
         window = self._death_save_check_window(instance, combat, actor, check_event)
         if window is not None:
             # The save has been rolled but its failures are not yet applied:
