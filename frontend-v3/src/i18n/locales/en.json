@@ -6491,5 +6491,11 @@
   "createBotBindAdapterStopped": "A group adapter is installed but not running",
   "createBotBindAdapterMissing": "No running group adapter found; configure QQ / NapCat in Extensions first",
   "createSuccessTitle": "Game created",
-  "createSuccessBindTitle": "Bind this game to a QQ group"
+  "createSuccessBindTitle": "Bind this game to a QQ group",
+  "dialogTitle": "Dialog",
+  "dialogContent": "Dialog content",
+  "unsavedChangesTitle": "Unsaved changes",
+  "unsavedChangesBody": "You have unsaved changes. Discard them?",
+  "navigationMenu": "Navigation",
+  "imagePreview": "Image preview"
 }

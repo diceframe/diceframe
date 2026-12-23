@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BookOpen,
@@ -18,7 +18,7 @@ import {
   Shield,
   Users,
 } from 'lucide-vue-next'
-import { usePeerEntryVisibility } from '@/composables'
+import { useOverlayA11y, usePeerEntryVisibility } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
 
@@ -33,6 +33,15 @@ const { peerEntryVisible, loaded: peerLoaded, refresh: refreshPeerEntry } = useP
 const query = ref('')
 const activeIdx = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
+const dialogEl = ref<HTMLElement | null>(null)
+const isOpen = computed(() => props.open)
+useOverlayA11y({
+  active: isOpen,
+  container: dialogEl,
+  onClose: () => emit('close'),
+  initialFocus: 'input',
+  trapFocus: true,
+})
 
 interface PaletteEntry {
   id: string
@@ -94,10 +103,7 @@ function select(item: PaletteEntry) {
 
 function onDocumentKeydown(e: KeyboardEvent) {
   if (!props.open) return
-  if (e.key === 'Escape') {
-    e.preventDefault()
-    emit('close')
-  } else if (e.key === 'ArrowDown') {
+  if (e.key === 'ArrowDown') {
     e.preventDefault()
     if (entries.value.length) activeIdx.value = (activeIdx.value + 1) % entries.value.length
   } else if (e.key === 'ArrowUp') {
@@ -110,14 +116,12 @@ function onDocumentKeydown(e: KeyboardEvent) {
   }
 }
 
-watch(() => props.open, async (open) => {
+watch(() => props.open, (open) => {
   if (open) {
     document.addEventListener('keydown', onDocumentKeydown)
     query.value = ''
     activeIdx.value = 0
     if (!peerLoaded.value) void refreshPeerEntry()
-    await nextTick()
-    inputEl.value?.focus()
   } else {
     document.removeEventListener('keydown', onDocumentKeydown)
   }
@@ -139,7 +143,14 @@ onBeforeUnmount(() => {
       class="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/32 dark:bg-black/52"
       @mousedown.self="emit('close')"
     >
-      <div class="df-liquid-glass w-full max-w-[560px] rounded-2xl overflow-hidden">
+      <div
+        ref="dialogEl"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('appCmdPaletteTitle')"
+        tabindex="-1"
+        class="df-liquid-glass w-full max-w-[560px] rounded-2xl overflow-hidden outline-none"
+      >
         <div class="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--border-subtle)]">
           <Search class="h-4 w-4 text-[var(--text-muted)] shrink-0" />
           <input

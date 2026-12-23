@@ -27,6 +27,7 @@ describe('ContextualGuide', () => {
     localStorage.removeItem('diceframe:guide:auto-guide')
     localStorage.removeItem('diceframe:guide:server-done')
     localStorage.removeItem('diceframe:guide:old-guide')
+    localStorage.removeItem('diceframe:guide:focus-guide')
   })
 
   it('renders a registered page guide and steps through to completion', async () => {
@@ -110,5 +111,34 @@ describe('ContextualGuide', () => {
       completed_tours: ['server-tour', 'old-guide'],
     })
     unregister()
+  })
+
+  it('moves focus into the guide dialog and restores it when skipped', async () => {
+    const trigger = document.createElement('button')
+    trigger.textContent = 'Start guide'
+    document.body.appendChild(trigger)
+    trigger.focus()
+    expect(document.activeElement).toBe(trigger)
+    const tour = useGuidedTour()
+    const unregister = tour.register('focus-guide', [
+      { id: 'one', titleKey: 'guideDone', bodyKey: 'guideDone' },
+    ], { autoStart: false })
+    const wrapper = mount(ContextualGuide, { attachTo: document.body })
+    expect(tour.startCurrent()).toBe(true)
+    await nextTick()
+    await nextTick()
+    await nextTick()
+    const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement | null
+    expect(dialog).not.toBeNull()
+    expect(document.activeElement).toBe(dialog)
+
+    const nextButton = document.body.querySelector('[data-testid="contextual-guide-next"]') as HTMLButtonElement | null
+    expect(nextButton).not.toBeNull()
+    nextButton!.click()
+    await nextTick()
+    expect(document.activeElement).toBe(trigger)
+    unregister()
+    wrapper.unmount()
+    trigger.remove()
   })
 })

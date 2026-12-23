@@ -27,6 +27,7 @@ import { attachAiSeatSettings } from '@/features/create/createAiSeat'
 import { GAL_RULE_ID, galCreateIsConsistent, galLinkageForActiveRule } from '@/features/create/galMode'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import { applyGameDefaultsConfig, restoreCreateWizardDraftToRefs, useCreatePersistence } from '@/features/create/useCreatePersistence'
+import { useCreateWizardDraftGuard } from './useCreateWizardGuard'
 import { finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleTitle } from '@/lib/ruleDisplay'
@@ -114,6 +115,8 @@ const mapBackgroundChoice = ref('auto')
 const mapBackgroundFile = ref<File | null>(null)
 const mapBackgroundFileName = ref('')
 const bindQqGroup = ref(false)
+const wizardSnapshot = () => JSON.stringify([step.value, launchMode.value, selectedWorldId.value, adventureWorldId.value, templateWorldName.value, templateWorldDesc.value, customWorldName.value, customWorldDesc.value, generatedWorldId.value, adventureSelectedKey.value, adventureWorldName.value, adventureWorldDesc.value, selectedRuleId.value, lorebookPolicy.value, selectedLorebookIds.value, excludedDefaultLorebookIds.value, gameLanguage.value, difficulty.value, narrativePerspective.value, storyMode.value, gmStyleFollowWorld.value, gmTone.value, gmVerbosity.value, gmPace.value, gmCustomInstructions.value, advancementMode.value, advancementAuthority.value, soloMode.value, openRoom.value, roomPassword.value, mapBackgroundChoice.value, mapBackgroundFileName.value, coverFileName.value, importEmbeddedLore.value, party.value, aiSeed.value, seedCode.value, bindQqGroup.value])
+const wizardDraftGuard = useCreateWizardDraftGuard(wizardSnapshot, catalogueReady)
 
 const launchSuccessModal = ref({ open: false, password: '', gameKey: '' })
 const reviewModal = ref({ open: false, seatIndex: -1, sourceRuleName: '', pendingCreate: false })
@@ -209,7 +212,6 @@ const loreSummaryLabel = computed(() => {
 })
 const reviewSeat = computed(() => (reviewModal.value.seatIndex >= 0 ? party.value[reviewModal.value.seatIndex] || null : null))
 const activeRuleDisplayName = computed(() => (selectedRule.value ? resolveRuleTitle(selectedRule.value as unknown as Record<string, unknown>, locale.value, selectedRuleId.value) : (selectedRuleId.value || '')))
-
 function navigateBack() {
   const returnTo = String(route.query.return_to || '')
   const studioProject = typeof route.query.studio === 'string' ? route.query.studio.trim() : ''
@@ -234,7 +236,6 @@ function cardNeedsReview(seat: PartyDraft, disc: RuleBuilderDiscovery): boolean 
 }
 
 const { discoverRuleBuilderCached, loadWorldLorebooksCached, invalidateWorldLorebooks, scheduleDraftSave } = useCreatePersistence()
-
 async function syncRuleBuilder() {
   if (!selectedRuleId.value) { ruleBuilder.value = { supported: false, quickPresets: [], genericChoices: null }; return }
   ruleBuilder.value = await discoverRuleBuilderCached(selectedRuleId.value, gameLanguage.value)
@@ -285,7 +286,6 @@ function selectWorldTemplate(w: WorldSummary) {
   const defRule = String(rec.default_rule || rec.recommended_rule || rec.rule_id || rec.default_rule_id || '')
   if (defRule && rules.value.some(r => r.rule_id === defRule)) selectedRuleId.value = defRule
 }
-
 async function handleSelectAdventure(key: string) {
   adventureWorldId.value = ''
   await adventureSelection.selectAdventure(key, rules.value)
@@ -485,7 +485,7 @@ async function buildPlayersPayload(disc: RuleBuilderDiscovery): Promise<Array<Re
 }
 
 async function finishGameLaunch(gameKey: string, generatedPassword?: string) {
-  clearCreateWizardDraft()
+  clearCreateWizardDraft(); wizardDraftGuard.allowLeave()
   await gamesStore.load()
   toast.success(t('gameCreated'))
   if (gameKey) gamesStore.selectGame(gameKey)

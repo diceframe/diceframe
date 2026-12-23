@@ -11,3 +11,5 @@ export { useSidebarResize, type UseSidebarResizeOptions } from './useSidebarResi
 export { useStartupFlow } from './useStartupFlow'
 export { useTacticalSceneState } from './useTacticalSceneState'
 export { useUiPreferences, syncUiPreferencesFromServer, pushUiPreferences } from './useUiPreferences'
+export { useUnsavedGuard, type UnsavedGuardOptions, type UnsavedGuardPrompt, type UseUnsavedGuardReturn } from './useUnsavedGuard'
+export { useOverlayA11y, type OverlayA11yOptions } from './useOverlayA11y'
