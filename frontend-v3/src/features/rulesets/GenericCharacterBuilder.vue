@@ -2,7 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ImagePlus, Plus, Trash2, User } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
 import PortraitPickerModal from '@/pages/characters/PortraitPickerModal.vue'
 import { api, errorMessage } from '@/api/client'
@@ -166,6 +169,13 @@ function dropSkill(idx: number) {
   skills.value = skills.value.filter((_, i) => i !== idx)
 }
 
+// Mirrors Vue's v-model.number: numeric strings become numbers, empty/invalid input stays a string.
+function numberInput(raw: string | number): number {
+  if (typeof raw === 'number') return raw
+  const parsed = parseFloat(raw)
+  return (Number.isNaN(parsed) ? raw : parsed) as unknown as number
+}
+
 async function submit() {
   if (busy.value) return
   if (!name.value.trim()) {
@@ -237,10 +247,11 @@ onMounted(() => { void loadChoices() })
 
       <VoicePicker v-model="voiceProfile" :language="effectiveLang" compact />
 
-      <div class="space-y-1">
-        <label class="font-medium text-[var(--text-secondary)]">{{ t('background') }}</label>
-        <textarea v-model="backgroundStory" rows="2" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs text-[var(--text-primary)] outline-none" />
-      </div>
+      <DfField for-id="generic-builder-background" :label="t('background')" class="space-y-1">
+        <template #default="{ id }">
+          <DfTextarea :id="id" v-model="backgroundStory" rows="2" class="rounded-lg p-2 text-xs" />
+        </template>
+      </DfField>
 
       <section v-if="choices.attributes.length" class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
         <div class="flex items-center justify-between">
@@ -250,12 +261,25 @@ onMounted(() => { void loadChoices() })
           </span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          <label v-for="spec in choices.attributes" :key="spec.key" class="space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2">
-            <span class="block text-[11px] font-medium text-[var(--text-secondary)]">{{ spec.name }}</span>
-            <select v-model.number="attrs[spec.key]" class="h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs font-mono">
-              <option v-for="opt in spec.options" :key="opt" :value="opt">{{ opt }}</option>
-            </select>
-          </label>
+          <DfField
+            v-for="spec in choices.attributes"
+            :key="spec.key"
+            :for-id="`generic-builder-attr-${spec.key}`"
+            class="space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2"
+          >
+            <template #default="{ id }">
+              <label :for="id" class="block text-[11px] font-medium text-[var(--text-secondary)]">{{ spec.name }}</label>
+              <DfSelect
+                :id="id"
+                size="xs"
+                class="font-mono"
+                :model-value="attrs[spec.key]"
+                @update:model-value="attrs[spec.key] = Number($event)"
+              >
+                <option v-for="opt in spec.options" :key="opt" :value="opt">{{ opt }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
         </div>
       </section>
 
@@ -269,17 +293,33 @@ onMounted(() => { void loadChoices() })
         <div class="space-y-1.5">
           <div v-for="(_, key) in classLevels" :key="key" class="flex items-center gap-2">
             <span class="flex-1 font-medium text-[var(--text-primary)]">{{ key }}</span>
-            <input v-model.number="classLevels[key]" type="number" min="0" max="20" class="h-8 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
-            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="dropClass(String(key))">
+            <DfInput
+              :model-value="classLevels[String(key)]"
+              type="number"
+              min="0"
+              max="20"
+              :aria-label="String(key)"
+              class="h-8 w-20 rounded-lg px-2 font-mono text-xs"
+              @update:model-value="classLevels[String(key)] = numberInput($event)"
+            />
+            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('genericBuilderRemoveClass')" @click="dropClass(String(key))">
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
         <div v-if="classNames.length" class="flex gap-2">
-          <select v-model="extraClass" class="h-8 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-            <option value="">{{ t('genericBuilderPickClass') }}</option>
-            <option v-for="cls in classNames" :key="cls" :value="cls" :disabled="Boolean(classLevels[cls])">{{ cls }}</option>
-          </select>
+          <div class="flex-1 min-w-0">
+            <DfSelect
+              :model-value="extraClass"
+              size="xs"
+              :aria-label="t('genericBuilderPickClass')"
+              class="h-8 rounded-lg text-xs"
+              @update:model-value="extraClass = String($event)"
+            >
+              <option value="">{{ t('genericBuilderPickClass') }}</option>
+              <option v-for="cls in classNames" :key="cls" :value="cls" :disabled="Boolean(classLevels[cls])">{{ cls }}</option>
+            </DfSelect>
+          </div>
           <DfButton size="xs" variant="outline" :disabled="!extraClass" @click="addClass">
             <Plus class="h-3 w-3" /><span>{{ t('add') }}</span>
           </DfButton>
@@ -295,9 +335,23 @@ onMounted(() => { void loadChoices() })
         </div>
         <div class="space-y-1.5 max-h-40 overflow-y-auto">
           <div v-for="(row, idx) in skills" :key="stableRowKey(row, 'skill')" class="flex items-center gap-2">
-            <input v-model="row.name" type="text" list="v3-generic-builder-skills" :placeholder="t('cardSkillPlaceholder')" class="h-8 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs" />
-            <input v-model.number="row.value" type="number" :min="1" :max="skillMax || 9" class="h-8 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
-            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="dropSkill(idx)">
+            <DfInput
+              v-model="row.name"
+              list="v3-generic-builder-skills"
+              :aria-label="t('cardSkillPlaceholder')"
+              :placeholder="t('cardSkillPlaceholder')"
+              class="h-8 flex-1 min-w-0 w-auto rounded-lg px-2.5 text-xs"
+            />
+            <DfInput
+              :model-value="row.value"
+              type="number"
+              :min="1"
+              :max="skillMax || 9"
+              :aria-label="t('skills')"
+              class="h-8 w-20 rounded-lg px-2 font-mono text-xs"
+              @update:model-value="row.value = numberInput($event)"
+            />
+            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('deleteSkill')" @click="dropSkill(idx)">
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>

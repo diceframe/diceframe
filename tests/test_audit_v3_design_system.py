@@ -497,6 +497,8 @@ def test_dnd2024_import_in_generic_scope_fails(v3_src: Path) -> None:
     [
         "features/tactical-scene/Leak.ts",
         "components/Leak.vue",
+        "features/rulesets/Leak.ts",
+        "features/rulesets/Leak.vue",
     ],
 )
 def test_dnd2024_import_blocked_in_other_generic_areas(v3_src: Path, rel: str) -> None:
@@ -508,10 +510,37 @@ def test_dnd2024_import_blocked_in_other_generic_areas(v3_src: Path, rel: str) -
     assert "ruleset-boundary" in _kinds(audit_v3.audit())
 
 
-def test_dnd2024_import_allowed_in_ruleset_scope(v3_src: Path) -> None:
+def test_dnd2024_relative_import_blocked_in_ruleset_shell(v3_src: Path) -> None:
+    """A relative `./dnd2024/...` import from the generic ruleset shell is resolved and caught."""
     _put(
         v3_src,
-        "features/rulesets/Other.vue",
+        "features/rulesets/Leak.vue",
+        "<script setup lang=\"ts\">\n"
+        "import Stage from './dnd2024/combat/Dnd2024CombatStage.vue'\n"
+        "</script>\n",
+    )
+    errors = audit_v3.audit()
+    assert _kinds(errors) == ["ruleset-boundary"]
+    assert "features/rulesets/Leak.vue" in errors[0]
+    assert "./dnd2024/combat/Dnd2024CombatStage.vue" in errors[0]
+
+
+def test_dnd2024_traversal_relative_import_blocked(v3_src: Path) -> None:
+    _put(
+        v3_src,
+        "pages/play/nested/Leak.ts",
+        "import Stage from '../../../features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n",
+    )
+    errors = audit_v3.audit()
+    assert _kinds(errors) == ["ruleset-boundary"]
+    assert "pages/play/nested/Leak.ts" in errors[0]
+
+
+def test_dnd2024_import_allowed_inside_ruleset_module(v3_src: Path) -> None:
+    """Imports inside the ruleset module itself (e.g. registerUi composing its UI) are exempt."""
+    _put(
+        v3_src,
+        "features/rulesets/dnd2024/builder/Own.vue",
         "<script setup lang=\"ts\">\n"
         "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n"
         "</script>\n",

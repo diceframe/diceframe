@@ -1,0 +1,72 @@
+/* Gentle Living Ambient Light & Sparse Starlight Dust (GPU-only) */
+@keyframes df-ambient-pulse {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+.df-ambient-glow {
+  animation: df-ambient-pulse 9s ease-in-out infinite;
+}
+
+.df-starlight-dust {
+  background-image:
+    radial-gradient(1.5px 1.5px at 14% 26%, var(--accent-strong) 45%, transparent 100%),
+    radial-gradient(1px 1px at 38% 72%, rgba(255, 255, 255, 0.7) 40%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 66% 18%, var(--accent-strong) 45%, transparent 100%),
+    radial-gradient(1px 1px at 84% 62%, rgba(255, 255, 255, 0.65) 40%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 91% 28%, var(--accent-strong) 40%, transparent 100%);
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-ambient-glow { animation: none; }
+  .df-btn-luxury-primary::after { display: none; }
+}
+
+/* Subtle native scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-default); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+
+/* Prose markdown styles live in ./markdown.css (imported from main.ts) */
+
+/* Pure-Frontend Visual Craft Controls (from ThemePanel & Settings) */
+html[data-ornaments="off"] .df-corner-ornaments::before,
+html[data-ornaments="off"] .df-ornate-divider {
+  display: none;
+}
+
+html[data-effects="low"] .df-ambient-glow,
+html[data-effects="low"] .df-starlight-dust {
+  display: none;
+}
+html[data-effects="low"] *,
+html[data-effects="low"] *::before,
+html[data-effects="low"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Uniform native select alignment across Windows/macOS Chromium */
+select {
+  box-sizing: border-box;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  line-height: normal;
+  vertical-align: middle;
+}
+
+/* Guarantee dark-artwork containers (.df-on-media) keep crisp contrast in Light mode */
+html.light .df-on-media {
+  --glass-bg: rgba(15, 21, 35, 0.72);
+  --bg-surface-1: rgba(12, 18, 32, 0.92);
+  --bg-surface-2: rgba(22, 31, 51, 0.82);
+  --bg-elevated: rgba(16, 24, 42, 0.96);
+  --bg-hover: rgba(255, 255, 255, 0.14);
+  --border-subtle: rgba(255, 255, 255, 0.16);
+  --border-default: rgba(255, 255, 255, 0.24);
+  --text-primary: #f8fafc;
+  --text-secondary: #e2e8f0;
+  --text-muted: #cbd5e1;
+}

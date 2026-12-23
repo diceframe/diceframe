@@ -12,7 +12,11 @@ export interface CardEditorDraftGuard {
   isDirty: ComputedRef<boolean>
   /** Record the current draft as the clean baseline (call after hydrating a card). */
   captureBaseline: () => void
-  /** Refresh the baseline after async auto-fill if the user has not edited yet. */
+  /**
+   * Refresh the baseline after auto-fill defaults if the draft was pristine
+   * when `previousSnapshot` was captured. Callers must verify that no user edit
+   * happened while async defaults were in flight before calling.
+   */
   syncBaselineIfPristine: (previousSnapshot: string) => void
   /** Confirm discarding dirty edits before closing the modal. */
   confirmClose: () => Promise<boolean>
