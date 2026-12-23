@@ -56,18 +56,15 @@ MAX_NEW_FILE_LINES = 500
 # When refactoring a file below its limit, lower or remove its entry here.
 FILE_LINE_RATCHET: dict[str, int] = {
     "api/types.ts": 602,
-    "features/assistant/DfAgentShell.vue": 895,
     "features/play-panels/PlayDeepPanelsModal.vue": 588,
     "features/rulesets/RulesetPlayDrawer.vue": 764,
     "pages/characters/CharactersPage.vue": 854,
-    "pages/create/CreatePage.vue": 785,
     "pages/overview/OverviewPage.vue": 665,
     "pages/play/PlayChronicle.vue": 624,
     "pages/play/PlayPage.vue": 805,
     "pages/play/PlaySidebar.vue": 727,
     "pages/play/PlayToolsModals.vue": 574,
     "pages/play/TacticalBoardPanel.vue": 917,
-    "pages/plugins/PluginsPage.vue": 658,
     "pages/settings/ExperiencePanes.vue": 611,
     "pages/settings/InfraPanes.vue": 730,
     "pages/settings/ModelsPane.vue": 533,
