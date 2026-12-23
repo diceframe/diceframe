@@ -79,6 +79,7 @@ class GameLifecycleDependencies:
     materialize_module_book: Callable[[str, str, str], bool] | None = None
     get_game_defaults: Callable[[], dict[str, Any]] = lambda: {}
     ai_seat_runtime: Any | None = None
+    apply_created_ai_seats: Callable[..., dict[str, Any] | None] | None = None
 
 
 class CreationPhase(str, Enum):

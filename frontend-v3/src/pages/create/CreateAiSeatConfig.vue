@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { Bot } from 'lucide-vue-next'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import type { AiProvider } from '@/api/types'
@@ -17,6 +17,9 @@ const { t } = useAppLocale()
 
 const chatProviders = computed(() => props.providers.filter(p => chatModelsForProvider(props.providers, p.id).length))
 const models = computed(() => chatModelsForProvider(props.providers, String(draft.value.provider_ref || '')))
+watch(models, (list) => {
+  if (draft.value.provider_ref && !draft.value.model && list.length) update({ model: list[0] || '' })
+}, { immediate: true })
 
 function update(patch: Partial<CreateAiSeatDraft>) {
   draft.value = { ...draft.value, ...patch }
@@ -48,7 +51,7 @@ function onProviderChange(value: unknown) {
       <label class="space-y-1 text-[11px] text-[var(--text-secondary)]">
         <span class="block">{{ t('aiSeat_model') }}</span>
         <DfSelect :model-value="String(draft.model || '')" size="sm" :disabled="!draft.provider_ref || !models.length" @update:model-value="update({ model: String($event) })">
-          <option value="">{{ t('aiSeat_inheritGame') }}</option>
+          <option v-if="!draft.provider_ref" value="">{{ t('aiSeat_inheritGame') }}</option>
           <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
         </DfSelect>
       </label>

@@ -78,7 +78,7 @@ async def test_create_game_rejects_invalid_ai_seat_settings_and_rolls_back(web_a
     )
 
     assert result["ok"] is False
-    assert result["error_code"] == "INVALID_AI_SEAT_SETTINGS"
+    assert result["error_code"] == "invalid_ai_seat_settings"
     assert not any(
         entry["world_name"] == "Bad AI seats"
         for entry in api.list_games().get("games", [])

@@ -23,6 +23,7 @@ export function useBotBinding(gameKey: () => string) {
   const loading = ref(false)
   const error = ref('')
   let timer: ReturnType<typeof setInterval> | null = null
+  let disposed = false
 
   function stopPolling() {
     if (timer !== null) {
@@ -32,7 +33,7 @@ export function useBotBinding(gameKey: () => string) {
   }
 
   function ensurePolling() {
-    if (timer !== null) return
+    if (disposed || timer !== null) return
     timer = setInterval(() => {
       if (state.value !== 'bound') void refreshStatus()
     }, 2500)
@@ -40,7 +41,7 @@ export function useBotBinding(gameKey: () => string) {
 
   async function refreshStatus() {
     const key = gameKey()
-    if (!key) return
+    if (disposed || !key) return
     try {
       const res = await gamesApi.botBinding(key)
       if (res.ok === false) return
@@ -76,12 +77,15 @@ export function useBotBinding(gameKey: () => string) {
 
   async function initialize(autoGenerate: boolean) {
     await refreshStatus()
-    if (state.value === 'bound') return
+    if (disposed || state.value === 'bound') return
     if (autoGenerate) await generateCommand(false)
     ensurePolling()
   }
 
-  onBeforeUnmount(stopPolling)
+  onBeforeUnmount(() => {
+    disposed = true
+    stopPolling()
+  })
   return {
     adapter, state, groupId, boundAt, command, loading, error,
     refreshStatus, generateCommand, initialize, stopPolling,

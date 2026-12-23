@@ -304,8 +304,10 @@ async def create_from_seed(
     if player_error is not None:
         return player_error
     transaction.advance(CreationPhase.PLAYERS_CREATED)
-    seat_error = game_creation_phases.apply_created_ai_seats(
-        instance, raw_players, created_players, getattr(dependencies, "ai_seat_runtime", None),
+    seat_applier = dependencies.apply_created_ai_seats
+    seat_error = (
+        seat_applier(instance, raw_players, created_players, dependencies.ai_seat_runtime)
+        if seat_applier is not None else None
     )
     if seat_error is not None:
         transaction.rollback()

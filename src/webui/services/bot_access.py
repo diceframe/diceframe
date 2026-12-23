@@ -70,6 +70,42 @@ async def verify_bind_game(dependencies: BotAccessDependencies, game_key: str, b
     return result
 
 
+def binding_status(
+    dependencies: BotAccessDependencies,
+    game_key: str,
+    *,
+    list_plugins: Callable[[], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    inst = dependencies.registry.get(dependencies.parse_game_key(game_key))
+    if not inst:
+        return {"ok": False, "error_code": "game_not_found"}
+    pending = bool(room_access.bot_bind_token(inst))
+    bound_at = room_access.bot_bound_at(inst)
+    group_id = room_access.bot_bound_group_id(inst)
+    plugins = (list_plugins() or {}).get("plugins") or [] if list_plugins else []
+    adapters = [
+        p for p in plugins
+        if isinstance(p, dict)
+        and p.get("plugin_type") == "channel-adapter"
+        and "channel.group" in (p.get("capabilities") or [])
+    ]
+    active = next((p for p in adapters if p.get("running")), None)
+    adapter = active or (adapters[0] if adapters else {})
+    return {
+        "ok": True,
+        "state": "bound" if bound_at else ("pending" if pending else "unbound"),
+        "group_id": group_id,
+        "bound_at": bound_at,
+        "adapter": {
+            "id": str(adapter.get("id") or ""),
+            "name": str(adapter.get("name") or adapter.get("id") or ""),
+            "installed": bool(adapters),
+            "running": bool(active),
+            "ready": bool(active),
+        },
+    }
+
+
 def actor_allowed(dependencies: BotAccessDependencies, game_key: str, user_id: str) -> bool:
     inst = dependencies.registry.get(dependencies.parse_game_key(game_key))
     return bool(inst and user_id and user_id in inst.players)
@@ -104,6 +140,9 @@ class BotAccessService:
         self, game_key: str, bind_token: str, group_id: str = "",
     ) -> dict[str, Any]:
         return await verify_bind_game(self._dependencies, game_key, bind_token, group_id)
+
+    def binding_status(self, game_key: str, *, list_plugins: Callable[[], dict[str, Any] | None] | None = None) -> dict[str, Any]:
+        return binding_status(self._dependencies, game_key, list_plugins=list_plugins)
 
     def actor_allowed(self, game_key: str, user_id: str) -> bool:
         return actor_allowed(self._dependencies, game_key, user_id)
