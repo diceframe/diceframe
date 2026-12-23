@@ -10,7 +10,6 @@ from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import AttunementError
 from src.rulesets.dnd2024.character.attunement import apply_short_rest_attunement
 from src.rulesets.dnd2024.character.item_targets import owned_item_instances
-from src.rulesets.dnd2024.forms import KnownFormsError, bootstrap_known_forms, replace_one
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.heroic_inspiration import (
     grant_species_long_rest_inspiration,
@@ -32,11 +31,13 @@ from .rituals import (
     RestError as RestError,
     RestingRitualsMixin,
 )
+from .species_cantrips import SpeciesCantripRestMixin
 from .species_resources import SpeciesResourcesMixin
 from .spell_preparation import (
     RestingSpellPreparationMixin,
     _canonical as _canonical,
 )
+from .wild_shape_forms import plan_wild_shape_forms
 
 
 # 升级时 current 如何随新的 maximum 调整。默认值必须保持既有语义（见
@@ -58,7 +59,10 @@ RITUAL_BUDGETS = ("half_max_round_up",)
 
 
 @dataclass(slots=True)
-class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin, SpeciesResourcesMixin):
+class Dnd2024RestEngine(
+    RestingRitualsMixin, RestingSpellPreparationMixin, SpeciesResourcesMixin,
+    SpeciesCantripRestMixin,
+):
     bundle: LoadedRulesetBundle
     progression: Dnd2024ProgressionCatalog = field(init=False)
     rules: dict[str, Any] = field(init=False)
@@ -382,6 +386,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin, Speci
         hunter_options: dict[str, Any] | None = None,
         wild_shape_forms: dict[str, Any] | None = None,
         book_of_shadows: dict[str, Any] | None = None,
+        species_cantrips: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         character = self.sync_resources(payload)
         self._require_conscious(character, "long_rest")
@@ -409,11 +414,17 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin, Speci
         )
         # S0-F25：长休可以替换**一个**已知形态。同样先计划再落账——非法替换
         # 不能让长休留下已经恢复的 HP 与槽位。
-        form_plan = self._plan_wild_shape_forms(
-            character,
+        class_ref, class_id, level = self._class_state(character)
+        form_plan = plan_wild_shape_forms(
+            self.bundle, character,
             wild_shape_forms if wild_shape_forms is not None
             else payload.get("wild_shape_forms"),
+            class_id, level,
         )
+        # S4：可替换的血系戏法只在长休改写，先算计划再落账。
+        cantrip_plan = self._plan_species_cantrips(
+            character, species_cantrips if species_cantrips is not None
+            else payload.get("species_cantrips"))
         # 影之书在长休结束时也可以重唤（SRD p74 "at the end of a Short or
         # Long Rest"）；同短休，先算计划再落账。
         book_plan = plan_rest_conjure(character, self.bundle, book_of_shadows, payload)
@@ -428,7 +439,6 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin, Speci
         resources["max_hp_reduction"] = 0
         if resources["hp"] != previous_hp:
             events.append({"type": "restore_hp", "before": previous_hp, "after": resources["hp"]})
-        class_ref, _class_id, level = self._class_state(character)
         class_entity = self.bundle.get("class", class_ref.removeprefix("class:")) or {}
         hit_die = f"d{int(class_entity.get('hit_die', 0) or 0)}"
         resources["hit_dice"] = {hit_die: level}
@@ -458,6 +468,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin, Speci
         events.extend(self._apply_free_cast_rebind(character, free_cast_plan))
         self._recover_free_cast_slots(character, "long", events)
         events.extend(self._apply_land_terrain(character, terrain_plan))
+        events.extend(self._apply_species_cantrips(character, cantrip_plan))
         if prepared_spells:
             events.extend(self._apply_prepared_spells(character, prepared_spells))
         events.extend(apply_conjure(character, book_plan))
@@ -504,38 +515,6 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin, Speci
             "requires_elapsed_time_confirmation": True,
         }
 
-    def _plan_wild_shape_forms(
-        self, character: Mapping[str, Any], request: Any,
-    ) -> list[str] | None:
-        """长休的形态替换计划；没请求就返回 ``None``（保持原样）。"""
-
-        if request is None:
-            return None
-        class_ref, class_id, level = self._class_state(character)
-        if class_id != "druid":
-            raise RestError("only a druid can replace known forms")
-        if not isinstance(request, Mapping):
-            raise RestError("wild_shape_forms must be an object")
-        old_ref = str(request.get("old_form_ref") or "")
-        new_ref = str(request.get("new_form_ref") or "")
-        entries = [
-            entry for catalog in self.bundle.list("monster_catalog")
-            for entry in catalog.get("entries") or []
-        ]
-        known = [
-            str(item) for item in (
-                (character.get("forms") or {}).get("known", {}).get("wild_shape") or []
-            )
-        ]
-        if not known:
-            # 旧存档没有已知列表：战斗校验按推荐形态兜底，长休必须给出同一个答案。
-            # 否则这些角色在战斗里"会"的形态，到长休却一个都不认识，永远换不了。
-            known = bootstrap_known_forms(entries, level)
-        try:
-            return replace_one(known, old_ref, new_ref, level, entries)
-        except KnownFormsError as exc:
-            raise RestError(str(exc)) from exc
-
     def rest_options(self, character: Mapping[str, Any] | None) -> dict[str, Any]:
         """Read-only description of what a Long Rest requires or may change.
 
@@ -581,6 +560,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin, Speci
             "book_of_shadows": rest_book_of_shadows_options(
                 payload, self.bundle, resolver,
             ),
+            "species_cantrips": self._species_cantrip_options(payload),
         }
 
     def _hunter_option_projection(
