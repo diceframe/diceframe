@@ -2,6 +2,7 @@
 
 > 本文档是 `frontend-v3/` 的正式工程契约，适用于所有参与协作的开发者与 AI 编码助手。
 > 新人上手入口见 [frontend-v3/README.md](../frontend-v3/README.md)。
+> 界面、布局、公共组件、z-index、特殊布局例外与行数基线的唯一事实来源见 [frontend-v3/DESIGN_SYSTEM.md](../frontend-v3/DESIGN_SYSTEM.md)。
 > 配套自动化门禁位于 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py)（由 `tests/test_audit_v3_design_system.py` 接入 CI）与 [scripts/audit_v3_locales.py](../scripts/audit_v3_locales.py)，本地提 PR 前执行 `cd frontend-v3 && npm run check`。
 >
 > **先读 §四。** 每条铁律末尾的「由谁拦」说明它是机器门禁还是评审约定。标注为 **评审约定** 的条目当前没有自动化检查，**不得在 PR 描述或评审意见里当作已生效的机器保证引用**。
@@ -13,13 +14,13 @@
 ### 1. 设计系统与视觉统一（零 CSS 屎山）
 - **禁止**引入 `naive-ui`、`@vicons/ionicons5` 或 `frontend-v2/src/styles/*`。
 - **禁止**在任何 `.vue` 文件写非 `scoped` 的 `<style>` 块；常规布局与颜色一律使用 Tailwind v4 + `src/styles/app.css` 定义的语义变量（`var(--bg-surface-*)`、`var(--text-*)`、`var(--accent-*)`、`var(--border-*)`）。
-  - 现状：语义变量目前以 arbitrary value（`bg-[var(--bg-surface-2)]`）引用，`app.css` 的 `@theme` 收敛见 §四 T-1。
+  - 现状：`app.css` 已有 `@theme inline`，桥接 42 个 `:root` token 中的 21 个颜色变量与 3 个字体变量；其余 token 仍以 arbitrary value（`bg-[var(--bg-surface-2)]`）引用，补齐桥接见 §四 T-1。
 - **禁止**在业务文案与按钮中使用 Emoji（统一使用 `lucide-vue-next` 图标）。
-- **所有标准顶层页面**（除全屏沉浸路由 `LoginPage`、`JoinPage`、`PlayPage`）必须包裹在 `DfPageShell` 中，复用 `src/components/ui/Df*.vue` 原语（其中 `DfModal`、`DfSwitch`、`DfPopover`、`DfTabs` 基于 `reka-ui` 无障碍原语构建），不得自造私有弹窗、私有下拉全局 click 监听器或私有按钮高度。
-- **Vue 3 规范**：子组件双向绑定必须使用 `defineModel()`，严禁直接修改 `props`（ESLint `vue/no-mutating-props` 为 error）；带 timer / EventSource / listener / Audio 副作用的逻辑必须抽入 `src/composables/` 并在 `onBeforeUnmount` 释放。
+- **所有标准顶层页面**（除全屏沉浸路由 `LoginPage`、`JoinPage`、`PlayPage`）必须包裹在 `DfPageShell` 中，复用 `src/components/ui/Df*.vue` 原语（其中 `DfModal`、`DfSwitch`、`DfPopover`、`DfTabs` 基于 `reka-ui` 无障碍原语构建），不得自造私有弹窗、私有下拉全局 click 监听器或私有按钮高度；原语职责与例外见 [frontend-v3/DESIGN_SYSTEM.md](../frontend-v3/DESIGN_SYSTEM.md)。
+- **Vue 3 规范**：新组件双向绑定统一使用 `defineModel()`（`DfInput` / `DfSelect` / `DfTabs` 已使用；`DfSwitch` 迁移与 `DfModal` 显式 `open` + `close`/`update:open`、`DfFilePicker` 文件事件例外见设计系统文档），严禁直接修改 `props`（ESLint `vue/no-mutating-props` 为 error）；带 timer / EventSource / listener / Audio 副作用的逻辑必须抽入 `src/composables/` 并在 `onBeforeUnmount` 释放。
 - **明暗双主题必检**：新增卡片、弹层与文字对比度必须在 Dark 与 Light（暖羊皮纸）双模式下可读且无发黑死影。
 
-> **由谁拦**：`audit:ui`（CI via `tests/test_audit_v3_design_system.py`）拦 `forbidden-import`、`unscoped-style`、`forbidden-emoji`、`missing-page-shell`；ESLint（本地 `npm run lint`）拦 `vue/no-mutating-props` 等 Vue 3 / TS 规则。已知例外：Emoji 正则覆盖 `U+1F300–U+1FAFF`（漏 `✅ U+2705`、`⚠ U+26A0`、`✨ U+2728`），且 `features/town/**` 与 `i18n/**` 不检行数与 Emoji；「双主题可读」与「优先 `DfButton` 而非裸 `<button>`」属 **评审约定**。
+> **由谁拦**：`audit:ui`（CI via `tests/test_audit_v3_design_system.py`）拦 `forbidden-import`、`unscoped-style`、`forbidden-emoji`、`missing-page-shell`；ESLint（`npm run lint`，CI `frontend-v3` job）拦 `vue/no-mutating-props` 等 Vue 3 / TS 规则。已知例外：Emoji 正则覆盖 `U+1F300–U+1FAFF`（漏 `✅ U+2705`、`⚠ U+26A0`、`✨ U+2728`）；`features/town/**` 与 `i18n/**` 仍豁免 Emoji 检查，`i18n/**` 豁免行数检查，`features/town/**` 中 >500 行的存量文件由只降不增基线锁定（新 town 文件仍受 500 行限制）；「双主题可读」与「优先 `DfButton` 而非裸 `<button>`」属 **评审约定**。
 
 ### 2. 禁止 `<pre>` 原始 JSON 糊弄用户
 - 面向玩家的业务数据（战斗遭遇、休整选项、角色进阶、任务/战役状态、经济提案等）**必须渲染为结构化交互组件**。
@@ -28,11 +29,12 @@
 > **由谁拦**：**评审约定**。
 
 ### 3. 单文件体积红线（防屎山棘轮）
-- **任何新增业务 `.vue` / `.ts` 文件不得超过 500 行**（超过即触发 `audit:ui` 失败）。
-- 存量超限文件受 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py) 中的 `FILE_LINE_RATCHET` 锁定：**只准缩小拆出，不准继续膨胀**；每拆瘦一个文件，顺手下调或移除棘轮条目（紧贴上限的文件须先减行再改）。
+- **任何新增业务 `.vue` / `.ts` / `.css` 文件不得超过 500 行**（超过即触发 `audit:ui` 失败）。
+- 非 town 存量超限文件（19 条）受 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py) 中的 `FILE_LINE_RATCHET` 锁定；`features/town/**` 中 >500 行的 19 个存量文件受 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定。两者都**只准缩小拆出，不准继续膨胀**；每拆瘦一个文件，顺手下调或移除棘轮条目（紧贴上限的文件须先减行再改）。
+- `python scripts/audit_v3_design_system.py --update-baseline` 用于维护 town 基线：JSON 不存在时首次运行记录当前 >500 行的 town 文件；已有基线后执行只降不增更新——变矮则下调上限、删除或回到 ≤500 行的文件移除条目；不会上调已增长文件的上限，也不会豁免新增的超大 town 文件。非 town `FILE_LINE_RATCHET` 仍手工维护。
 - 页面文件（`pages/*Page.vue`）只做编排与状态组合，复杂面板、表单和领域逻辑必须下沉到同目录、 `src/composables/` 或 `features/<domain>/` 子组件。
 
-> **由谁拦**：`audit:ui` `file-too-large`（已由 `tests/test_audit_v3_design_system.py` 接入 CI）。注意覆盖面：`features/town/**` 与 `i18n/**` 豁免行数检查，另有 20 个存量文件由 `FILE_LINE_RATCHET` 锁定；新增棘轮条目或扩大豁免目录属于放松门禁，必须在 PR 描述里单独说明理由（见 §四 T-2）。
+> **由谁拦**：`audit:ui` `file-too-large`（已由 `tests/test_audit_v3_design_system.py` 接入 CI）。注意覆盖面：`i18n/**` 豁免行数检查，`features/town/**` 中存量 >500 行文件由 town 基线约束、新增 town 文件同样受 500 行限制；`features/town/**` 与 `i18n/**` 仍豁免 Emoji 检查。新增棘轮条目或扩大豁免目录属于放松门禁，必须在 PR 描述里单独说明理由（见 §四 T-2）。
 
 ### 4. 后端契约先核实、后写码、必实测
 - 新增或修改任何接口调用前，**必须先阅读对应的 `src/webui/routes/*.py` 与 `src/webui/services/*.py`**，核对真实路径、HTTP 方法、请求字段名、必填校验头（`X-TRPG-Confirm` 等）及返回结构，**禁止猜测字段名**。
@@ -47,13 +49,13 @@
 > **由谁拦**：`npm run locales:check`（[scripts/audit_v3_locales.py](../scripts/audit_v3_locales.py)）校验五语 JSON 完整性、`zh-CN`/`en` 100% 键对齐、零 `@v2-i18n` 引用与全部静态 `t('...')` 键存在性；`audit:ui` `inline-i18n-ternary` 拦 `zh/isZh/isChinese ? '中文' : ...` 写法（反向三元与 `audit_frontend_hardcoding.py` 暂不覆盖 v3，见 §四 T-3）。「禁止硬编码规则名/主持人称呼」在 v3 侧为 **评审约定**。
 
 ### 6. 前端独立热更新与用户自改保护契约
-- 前端独立热更新遵循 [ADR-0018](adr/0018-frontend-bundle-hot-update.md)（后端实现位于 PR #1122）：UI 语义版本单一来源为 `frontend-v3/package.json`；主程序发布构建把同版本号写入内置 `static-v3/ui-manifest.json`；`python scripts/build_ui_bundle.py` 默认取该版本（显式 `--version` / `ui-v*` 标签必须与之一致）打包 `ui-manifest.json` + `sha256sums.json`。UI 版本与 `api_contract_version` 分开维护，远端检查只安装严格更新版本、不会降级。
+- 前端独立热更新遵循 [ADR-0018](adr/0018-frontend-bundle-hot-update.md)：UI 语义版本单一来源为 `frontend-v3/package.json`；主程序发布构建把同版本号写入内置 `static-v3/ui-manifest.json`；`python scripts/build_ui_bundle.py` 默认取该版本（显式 `--version` / `ui-v*` 标签必须与之一致）打包 `ui-manifest.json` + `sha256sums.json`。UI 版本与 `api_contract_version` 分开维护，远端检查只安装严格更新版本、不会降级。
 - 若新增接口破坏了旧前端兼容性，必须同步递增后端 `UI_API_CONTRACT_VERSION`（[src/webui/services/ui_bundles.py](../src/webui/services/ui_bundles.py)），禁止在未升级契约版本号的情况下静默破坏旧版 UI 包。
 
 > **由谁拦 / 已知缺口（引用本条前必须知道）**：
 > - 契约版本号目前在 `src/webui/services/ui_bundles.py`（`UI_API_CONTRACT_VERSION`）与 `scripts/build_ui_bundle.py`（`API_CONTRACT_VERSION`）两处维护，且安装校验仅检上界（`req_contract > host`），收敛单一来源与下界校验见 §四 T-4。
-> - `static-v3/` 已进 `.gitignore`；`Dockerfile` / `build_release.py` 会构建 `frontend-v3` 并写入内置 `ui-manifest.json`（版本同 `frontend-v3/package.json`）；自改保护基线 `sha256sums.json` 目前仅对经 `install` 装入的热更包生效（见 §四 T-5）。
-> - `vite.config.ts` 的 `publicDir` 暂共用 `frontend-v2/public`（约 41 MB），打包热更包时会一并打入，资产解耦见 §四 T-6。
+> - `static-v3/` 已进 `.gitignore`；`Dockerfile`（经 `scripts/build_docker_update.py`）与 `scripts/build_release.py` 会构建/打包 `frontend-v3` 并把版本写入内置 `ui-manifest.json`（版本同 `frontend-v3/package.json`，发布产物断言 `static-v3/index.html`、`ui-manifest.json` 与 assets 存在）；`sha256sums.json` 目前仅由 `build_ui_bundle.py` 打进热更包并对经 `install` 装入的热更包生效，内置包无 `sha256sums.json` 基线（见 §四 T-5）。
+> - `vite.config.ts` 已设置 `publicDir: false`，静态资源统一来自仓库根 `static-shared/`（开发服务器中间件提供 `/v2-assets` 与 `/shared-assets`），不再复用或打包 `frontend-v2/public`；热更包只含 V3 构建产物。
 
 ---
 
@@ -69,15 +71,15 @@
 | 内容包与插件生态 | `frontend-v3/src/features/modules/`、`pages/plugins/` | API 放 `features/modules/api.ts` |
 | 设置与系统维护 | `frontend-v3/src/pages/settings/` | 新功能卡片单独建 `*Card.vue` 再挂入对应 Pane |
 | 共享原语、Composables 与主题 | `frontend-v3/src/components/ui/`、`src/composables/`、`src/styles/` | **公共基础层，改动前先在群内对齐，单独提小 PR** |
-| 城镇/世界沙盘 | `frontend-v3/src/features/town/` | 体量较大且豁免 §一.3 棘轮：**只收 bugfix**，新功能须先拆域并登记棘轮 |
+| 城镇/世界沙盘 | `frontend-v3/src/features/town/` | 体量较大：存量 >500 行文件由 town 行数基线锁定（只降不增），新 town 文件仍受 500 行限制；新功能须先拆域，优先 bugfix 与拆分 |
 
 > 注：`/play` 路由实际渲染 `features/rulesets/PlayEntryPage.vue`（`pages/play/PlayPage.vue` 作为其子组件）；`features/` 下的 `*Page.vue` 不在 `missing-page-shell` 扫描范围内。新增或改动顶层路由时，请以路由表为准核对所有权。
 
 ### 2. 减少热点文件冲突的约定
-- **API 按域拆分**：`src/api/endpoints.ts` 仅为兼容聚合 barrel（9 行），核心域接口按域维护在 `src/api/modules/*.ts`，新领域专属接口优先建在 `src/features/<domain>/api.ts`，调用统一的 `api()` / `apiBlob()` 客户端。
+- **API 按域拆分**：`src/api/endpoints.ts` 仅为兼容聚合 barrel（10 行），核心域接口按域维护在 `src/api/modules/*.ts`，新领域专属接口优先建在 `src/features/<domain>/api.ts`，调用统一的 `api()` / `apiBlob()` 客户端。
 - **可复用逻辑下沉 Composables**：通用异步防重入用 `useAsyncAction`、表单校验用 `useFormValidation`，页面复杂状态与生命周期副作用抽入 `src/composables/use*.ts` 并配套 Vitest 单测。
 - **不要把 `frontend-v2` 改动和 `frontend-v3` 改动混在同一个 PR**：`v2` 维护 PR 与 `v3` 开发 PR 严格分分支、分 PR。
-- **静态资产唯一受控例外**：业务代码与 i18n 已和 `frontend-v2` 完全解耦，仅 `vite.config.ts` 的 `publicDir` 暂复用 `../frontend-v2/public` 以避免 Git 重复存储二进制图集（见 §四 T-6）。
+- **静态资产单份存放**：公共图集、立绘与小镇资源统一存放于仓库根 `static-shared/`（`vite.config.ts` 设置 `publicDir: false`，开发服务器中间件挂载 `/v2-assets` 与 `/shared-assets`），不向 `static-v3/` 复制，也不复用 `frontend-v2/public`；业务代码与 i18n 已和 `frontend-v2` 完全解耦。
 - **不要手工编辑 `static-v3/`**：`static-v3/` 始终由 `cd frontend-v3 && npm run build` 自动生成。
 
 ---
@@ -99,7 +101,7 @@ python scripts/audit_architecture.py
 python -m pytest tests/test_audit_v3_design_system.py tests/test_static_cache_policy.py tests/test_v3_preview_routes.py tests/test_ui_bundles.py -q
 ```
 
-> 注：目前 `tests/test_audit_v3_design_system.py` 已随 backend shard 在每个 PR 的 CI 中自动运行；但 `.github/workflows/ci.yml` 的 Node `frontend` job 仍跑在 `frontend-v2` 上，v3 的 `typecheck / lint / test / locales:check / build` 目前需本地执行并在 PR 描述贴实跑结果，接入独立 CI job 见 §四 T-7。
+> 注：`tests/test_audit_v3_design_system.py` 已随 backend shard 在每个 PR 的 CI 中自动运行；`.github/workflows/ci.yml` 另有独立的 `frontend-v3` job（Python 3.11 + Node 22，`npm ci --legacy-peer-deps` → `npm run check` → `npm run build`）。本地仍应在 PR 描述贴实跑结果。
 
 ### PR 描述模板要求
 1. **改动域与目的**：1–3 句说明解决什么问题，不跨多个无关域。
@@ -119,27 +121,30 @@ python -m pytest tests/test_audit_v3_design_system.py tests/test_static_cache_po
 | §一.1 禁无 scoped `<style>` | `audit:ui` `unscoped-style` | 全量 `.vue`（含 pytest CI） | **CI 生效** |
 | §一.1 禁 Emoji | `audit:ui` `forbidden-emoji` | 排除 `features/town/**`、`i18n/**`；覆盖 U+1F300–U+1FAFF | 部分生效（CI） |
 | §一.1 统一 `DfPageShell` | `audit:ui` `missing-page-shell` | `pages/` 下 `*Page(s).vue`（含 pytest CI） | 部分生效（CI） |
-| §一.1 Vue 3 规则（`no-mutating-props` 等） | `npm run lint`（ESLint 9） | 全量 `src/**/*.{ts,vue}`（排除 `town/`、`i18n/locales/`） | 本地生效（CI 见 T-7） |
-| §一.1 复用 `Df*` 原语、双主题可读 | — | — | **评审约定** |
+| §一.1 Vue 3 规则（`no-mutating-props` 等） | `npm run lint`（ESLint 10） | 全量 `src/**/*.{ts,vue}`（排除 `town/`、`i18n/locales/`） | **CI 生效**（`frontend-v3` job） |
+| §一.1 复用 `Df*` 原语、双主题可读 | — | — | **评审约定**（规范见 `DESIGN_SYSTEM.md`） |
 | §一.2 禁原始 JSON | — | — | **评审约定** |
-| §一.3 500 行红线 | `audit:ui` `file-too-large` | 新文件 ≤ 500 行；20 个存量文件棘轮锁定（排除 `town/`、`i18n/`） | 部分生效（CI） |
+| §一.3 500 行红线 | `audit:ui` `file-too-large` | 新文件 ≤ 500 行（含新 town 文件）；19 个非 town 存量文件由 `FILE_LINE_RATCHET` 锁定 + 19 个 town 存量文件由 `scripts/v3_design_system_baseline.json` 锁定（排除 `i18n/` 行数与 town/i18n Emoji） | 部分生效（CI） |
 | §一.4 后端契约核实 | 人工核对 + pytest | route/service 由人读 | **评审约定** |
-| §一.5 五语独立词条与键校验 | `npm run locales:check` | 5 语 JSON 对齐 + 零 `@v2-i18n` + 2,096 处静态 `t()` 校验 | 本地生效（CI 见 T-7） |
+| §一.5 五语独立词条与键校验 | `npm run locales:check` | 5 语 JSON 对齐 + 零 `@v2-i18n` + 4,754 处静态 `t()` 校验 | **CI 生效**（`frontend-v3` job） |
 | §一.5 反内联双语三元 | `audit:ui` `inline-i18n-ternary` | 匹配 `zh/isZh/isChinese ? '中文' : ...`（反向写法见 T-3） | 部分生效（CI） |
-| §一.6 契约版本 / 自改保护 | `tests/test_ui_bundles.py` | 契约号双写、只验上界、内置包无基线（见 T-4 / T-5） | 部分生效（CI） |
-| 单元与组件测试 | `npm run test`（Vitest） | 7 测试文件 / 23 用例（Composables、Reka UI、API、工具） | 本地生效（CI 见 T-7） |
-| 完整 `frontend-v3` Node CI | `.github/workflows/ci.yml` | 目前仅 `audit:ui` 在 backend shard 跑；Node job 仅跑 v2 | **缺口，见 T-7** |
+| §一.6 契约版本 / 自改保护 | `tests/test_ui_bundles.py` | 契约号双写、只验上界、内置包无 `sha256sums.json` 基线（见 T-4 / T-5） | 部分生效（CI） |
+| 单元与组件测试 | `npm run test`（Vitest） | 140 个测试文件 / 700 个用例 | **CI 生效**（`frontend-v3` job） |
+| 完整 `frontend-v3` Node CI | `.github/workflows/ci.yml` `frontend-v3` job | `npm ci --legacy-peer-deps` → `npm run check` → `npm run build` | **CI 生效** |
 
 ### 待办（按优先级；未完成前不得把对应项当作「CI 已保证」）
 
-- **T-1** `src/styles/app.css` 建 `@theme` 区块，将语义变量注册为 Tailwind v4 一等工具类，逐步收敛 arbitrary value `-[var(--` 写法。
-- **T-2** `audit_v3_design_system.py` 支持 `--update-baseline`、收紧 Emoji 正则范围、把豁免目录改为显式登记并补充 `features/**/*Page.vue` 壳规则。
-- **T-3** 增强 `inline-i18n-ternary` 正则覆盖反向分支，为 `useAppLocale().t()` 补充基于 `locales/zh-CN.json` 的键名类型提示；追踪 `ja`/`de`/`ru` 真实翻译率而非英文兜底。
+- **T-1** `src/styles/app.css` 的 `@theme inline` 已桥接 21 个颜色变量与 3 个字体变量（共 42 个 `:root` token）；剩余工作：按需补齐未桥接 token，并逐步收敛 arbitrary value `-[var(--` 写法。
+- **T-2** `audit_v3_design_system.py` 已支持 `--update-baseline`（只降不增更新 town 行数基线）与 town >500 行存量基线；剩余工作：收紧 Emoji 正则范围、把豁免目录改为显式登记并补充 `features/**/*Page.vue` 壳规则。
+- **T-3** 增强 `inline-i18n-ternary` 正则覆盖反向分支，为 `useAppLocale().t()` 补充基于 `locales/zh-CN.json` 的键名类型提示；追踪 `ja`/`de`/`ru` 真实翻译率（当前与英文相同的值分别为 1,542 / 1,627 / 1,740，含专有名词）而非英文兜底。
 - **T-4** 契约版本号收敛为单一来源（`build_ui_bundle.py` 直接 import 后端常量）+ 补 `UI_API_CONTRACT_MIN` 下界校验。
-- **T-5** `Dockerfile` / `build_release.py` / `release.yml` 接入 `static-v3` 构建与产物断言；为内置包生成 `sha256sums.json` 基线或明示内置包保护边界。
-- **T-6** 切断最后一层静态资产共享：将 `frontend-v2/public` 迁移出 v2 目录并优化热更包体积（剔除可缓存大体积静态素材）。
-- **T-7** `.github/workflows/ci.yml` 新增 `frontend-v3` job（`npm ci --legacy-peer-deps` → `npm run check` → `npm run build`）并设为必需检查。
-- **T-8** 复用 `scripts/run_e2e.py` 为 v3 补齐双主题与核心游玩主链路浏览器 E2E 回归。
+- **T-5** 内置 `static-v3` 已由发布脚本写入 `ui-manifest.json` 并断言产物存在；剩余工作：为内置包生成 `sha256sums.json` 基线或明示内置包保护边界。
+- **T-8** `scripts/run_v3_e2e.py` + `frontend-v3/e2e/shell.spec.ts` 已提供 V3 Playwright 运行入口（`npm run test:e2e`），当前仅覆盖登录外壳与项目语言；剩余工作：补齐双主题与核心游玩主链路回归并接入 CI。
+
+### 已落地（保留编号便于历史引用）
+
+- **T-6** `vite.config.ts` 已设置 `publicDir: false`，静态资源由仓库根 `static-shared/` 单份提供（开发服务器挂载 `/v2-assets`、`/shared-assets`），不再复用或打包 `frontend-v2/public`。
+- **T-7** `.github/workflows/ci.yml` 已新增 `frontend-v3` job（`npm ci --legacy-peer-deps` → `npm run check` → `npm run build`）。
 
 ---
 

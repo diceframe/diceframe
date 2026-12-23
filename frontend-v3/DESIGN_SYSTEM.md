@@ -1,6 +1,8 @@
-# DiceFrame v3 UI 设计系统与编码规范
+# DiceFrame V3 设计系统与布局规范
 
-> **唯一视觉事实来源**：所有 `frontend-v3/src/pages/` 下的页面必须遵守本规范，禁止各页面私自发明按钮尺寸、页头结构、弹窗外观或裸标签全局 CSS。
+> **唯一维护者设计系统与布局事实来源**：适用于 `frontend-v3/src/**`。所有页面、组件与评审必须遵守本规范，禁止各页面私自发明按钮尺寸、页头结构、弹窗外观或裸标签全局 CSS。
+> 多人协同工程契约（PR 流程、所有权与门禁现状）见 [docs/FRONTEND_V3_COLLABORATION_SPEC.md](../docs/FRONTEND_V3_COLLABORATION_SPEC.md)；上手与常用脚本见 [frontend-v3/README.md](README.md)。
+> 文中标注「评审约定」的条目当前没有自动化门禁，不得在 PR 或评审里当作机器保证引用；「规划」表示尚未落地。
 
 ---
 
@@ -18,47 +20,209 @@
 
 ---
 
-## 2. 必须使用的标准原语（禁止页面手写重复样式）
+## 2. Token、主题与皮肤
 
-| 原语组件 | 职责 | 铁律 |
-| :--- | :--- | :--- |
-| `DfPageShell` | 全站非沉浸页面的统一外框与页头（眉标 + 衬线大标题 `28–30px` + 副标题 + 右侧操作区） | 除 `/login`、`/join`、`/play` 沉浸全屏页外，**所有页面必须使用 `DfPageShell`** |
-| `DfButton` | 全站所有行动按钮（`primary` / `accent-soft` / `default` / `outline` / `ghost` / `danger`） | **同一排按钮必须全部使用 `DfButton` 且统一 `size`**，禁止手写 `<button class="h-10 ...">` 与 `DfButton` 混排 |
-| `DfInput` | 单行输入框（`h-10`, `14px`, `rounded-xl`） | 与 `DfButton size="md"` 等高 |
-| `DfCard` | 磨砂琉璃面板容器（`.df-glass-panel rounded-2xl p-5 md:p-6`） | 卡片内不再套多层无意义边框盒（最多 1 层内部分区） |
-| `DfModal` | 全站弹窗容器 | 禁止自定义遮罩和散装弹窗头部/底部 |
-| `DfSwitch` | 布尔开关 | 统一尺寸与主题色 |
-
----
-
-## 3. 多题材可换皮的华丽装饰架构（非单一奇幻特化）
-
-- DiceFrame 面向奇幻、调查恐怖、赛博朋克、武侠仙侠、现代都市等多题材，**禁止在业务组件中写死某一题材专属的装饰贴图或固定金色**。
-- 所有「华丽感」材质统一抽离为 Token（定义于 `src/styles/app.css`）：
-  - `--btn-primary-bg` / `--btn-primary-shadow`（金属/流光主按钮渐变与镜面投影）
-  - `--title-gradient`（衬线大标题与核心指标光感渐变）
-  - `--frame-inner-ring`（双层微光折射内框）
-  - `--ambient-orb-1` / `--ambient-orb-2`（动态氛围双光晕）
-  - `--medallion-bg`（重点图标徽章底座）
-- 内置 6 套跨题材肤色（`midnight` 星海秘典、`royal` 王廷鎏金、`jade` 翡翠远境、`crimson` 绯红余烬、`cyber` 霓虹赛博、`eldritch` 迷雾黄铜），未来扩展任何新主题或插件主题，只需覆盖上述 CSS Token 即可让全站同步切换华丽质感。
+- 颜色、状态色、背景、边框、文字、阴影、圆角、字体与动效使用语义 token（定义于 `src/styles/app.css`）；SFC 不新增硬编码 hex/rgba。例外：主题定义、受控 SVG、Canvas/3D 及游戏主题内部。
+- `app.css` 已有 `@theme inline`，把 42 个 `:root` token 中的 21 个颜色变量与 3 个字体变量桥接为 Tailwind 工具类；其余 token 仍以 `bg-[var(--token)]` 等 arbitrary value 引用。**现有写法属于兼容现状**，不做无行为收益的批量改写，新代码优先保持同文件风格；缺失桥接按 [FRONTEND_V3_COLLABORATION_SPEC.md §四 T-1](../docs/FRONTEND_V3_COLLABORATION_SPEC.md) 逐步补齐。
+- **多题材可换皮的华丽装饰架构（非单一奇幻特化）**：
+  - DiceFrame 面向奇幻、调查恐怖、赛博朋克、武侠仙侠、现代都市等多题材，**禁止在业务组件中写死某一题材专属的装饰贴图或固定金色**。
+  - 所有「华丽感」材质统一抽离为 Token（定义于 `src/styles/app.css`）：
+    - `--btn-primary-bg` / `--btn-primary-shadow`（金属/流光主按钮渐变与镜面投影）
+    - `--title-gradient`（衬线大标题与核心指标光感渐变）
+    - `--frame-inner-ring`（双层微光折射内框）
+    - `--ambient-orb-1` / `--ambient-orb-2`（动态氛围双光晕）
+    - `--medallion-bg`（重点图标徽章底座）
+  - 内置 6 套跨题材肤色（`midnight` 星海秘典、`royal` 王廷鎏金、`jade` 翡翠远境、`crimson` 绯红余烬、`cyber` 霓虹赛博、`eldritch` 迷雾黄铜，经 `html[data-skin="..."]` 覆盖），未来扩展任何新主题或插件主题只需覆盖上述 CSS Token 即可全站同步切换；暗色与 Light（暖羊皮纸）双模式都必须可读。
 - **英文装饰眉标规则**：仅在中文/日文（`zh-CN` / `ja`）下渲染西文装饰眉标；英文/德语/俄语下自动隐藏，避免重复与“未翻译感”。
 - **iOS 液态玻璃铁律（严禁叠加）**：
   - `.df-liquid-glass` / `.df-liquid-pill` **只允许**用于直接悬浮在原画、棋盘或暗幕之上的顶层浮层（登录/加入卡片、`DfModal`、`CommandPalette`、Toast、Hero 指标胶囊、战术棋盘悬浮 HUD、回到底部胶囊）。
   - **严禁**在已有模糊背景的容器内部再套一层液态玻璃或重模糊卡片，也禁止给弹窗遮罩层叠第二层 `backdrop-blur`。
+- `features/town` 使用独立的 `--tw-*` / `tw-*` 命名空间与引擎样式，不把 town 的样式复制回通用页面。
 
 ---
 
-## 4. 自动防屎山门禁（每次提交必跑）
+## 3. z-index 层级表（按实际值登记）
 
-在 `frontend-v3/` 目录执行：
+禁止新增任意 `z-[N]`；新增层级前先对照本表登记语义，不借规范一次性重构现有层级。`DfModal`、`DfPopover`、`DfToastHost`、`ContextualGuide` 的层级常量变更时须同步本表。
 
-```powershell
-npm.cmd run audit:ui
-npm.cmd run build
-```
+| 层级 | 当前实际值 | 现有用途 |
+| --- | --- | --- |
+| 导航/局部抽屉 | `30` | `PlayPage` 移动抽屉遮罩（非 Teleport，待迁移到规划的 `DfDrawer` 后归并） |
+| 网络/战斗 HUD | `40` | `AppShell` 网络忙碌条、`PlayPage` 移动抽屉面板、`Dnd2024CombatStage`、`DfAgentShell` 悬浮球 |
+| 模态/抽屉 | `50` | `DfModal`、`AppShell` 移动抽屉、`ThemePanelDrawer`、`CommandPalette`、`DfImageLightbox`、`DfAgentShell` 窗口 |
+| 次级全局提示 | `60` | `UpdateReadinessBanner`、`UpdateApplyConfirmModal` 倒计时条 |
+| 检视层 | `70` | `BadgeInspectModal` 放大层 |
+| Toast / 导览 | `80` | `DfToastHost`、`ContextualGuide` 遮罩（导览卡片 `81`） |
+| Popover / 菜单 | `90` | `DfPopover`（含 `DfMoreMenu` 菜单） |
 
-`scripts/audit_v3_design_system.py` 会自动拦截以下违规：
-- 引入 `naive-ui`、`@vicons/ionicons5` 或旧版全局样式
-- 在 `.vue` 中编写非 `scoped` 的 `<style>` 造成全局裸标签污染
-- 新增内联双语三元（`zh ? '...' : '...'`）
-- 标准页面跳过 `DfPageShell` 自造页头与外框
+已知现状问题：Toast 与导览遮罩同为 `80`，而导览卡片 `81` 会盖住 Toast。登记为后续单独调整项（为 Toast 或导览分配不同层级并补测试），不在无关改动中顺手修改。
+
+---
+
+## 4. 公共组件（Df*）
+
+`src/components/ui/` 当前共 **14 个** `Df*` 组件。除 `DfCard`（见下）外，下列原语优先/按需复用，不得在页面手写重复样式。
+
+| 原语组件 | 职责 | 铁律 |
+| :--- | :--- | :--- |
+| `DfPageShell` | 全站非沉浸页面的统一外框与页头（眉标 + 衬线大标题 `28–32px` + 副标题 + 右侧操作区） | 除 `/login`、`/join`、`/play` 沉浸全屏页外，**所有标准顶层页面必须使用 `DfPageShell`**；`hide-header` 仅用于已登记的自定义 hero/工作台页面 |
+| `DfButton` | 全站所有行动按钮（`primary` / `accent-soft` / `default` / `outline` / `ghost` / `danger`，`xs`/`sm`/`md`/`lg`/`icon`） | **同一排按钮必须全部使用 `DfButton` 且统一 `size`**，禁止手写 `<button class="h-10 ...">` 与 `DfButton` 混排；图标按钮必须有可访问名称 |
+| `DfInput` | 单行输入框（`h-10`, `14px`, `rounded-xl`） | 与 `DfButton size="md"` 等高；保留 focus 样式，禁止裸 `outline-none` |
+| `DfSelect` | 统一原生 `<select>` 外观与焦点样式（`xs`/`sm`/`md`，默认 `sm`） | 新增下拉优先使用；保留 focus 样式与 `aria-label` |
+| `DfSwitch` | 布尔开关（Reka `SwitchRoot`） | 统一尺寸与主题色；规划迁移到 `defineModel()`（保持现有 `v-model` 兼容） |
+| `DfTabs` | 标签切换（Reka `TabsRoot`，`role=tab`） | 统一 `defineModel()` 双向绑定 |
+| `DfModal` | 全站弹窗容器（Reka Dialog：焦点陷阱/恢复、Esc、遮罩、滚动锁定） | 禁止自定义遮罩和散装弹窗头部/底部 |
+| `DfPopover` | 下拉浮层/菜单容器（Reka Popover，`z-[90]`） | 禁止手写 `window.addEventListener('click')` 关闭浮层 |
+| `DfFilePicker` | 文件选择（拖拽/点击） | `file` + `change` 是文件选择事件，登记为单向数据原语例外 |
+| `DfLoadingState` | 加载态展示 | 与 `DfEmptyState` / `DfAlert` 分工明确，不用散装骨架替代 |
+| `DfProgressBar` | 进度展示 | 用于安装/下载等长任务进度 |
+| `DfToastHost` | 全局 Toast 与确认弹窗宿主 | 破坏性确认走 `toast.confirm`（评审约定） |
+| `DfSectionLink` | 区块标题 + 跳转/编辑按钮 | 禁止在页面内手写不同字号/边框的跳转小按钮 |
+
+**`DfCard` 处理**：当前生产代码零使用（仅组件单测引用），旧版必用清单与实际矛盾。**不再列为必用原语，计划删除组件**；在删除前不得新增 `DfCard` 引用，若未来需要卡片容器再按实际需求重建。`features/town` 中 `exportNpcToDfCard` 等是角色卡 API 命名，与本组件无关。
+
+**控件与可访问性底线**：
+
+- 交互控件优先使用上表原语；存量原生 `<select>` / `<input>` / `<textarea>` / `<button>` 不强制一次性清理，但新增代码不应增加（当前实测债务见 §7）。
+- 图标按钮必须有可访问名称；可点击卡片用 `<button>` / `<RouterLink>`，不用裸 `<div @click>`；表单控件保留 focus 样式，禁止裸 `outline-none`。
+- 切换类控件用 `aria-pressed`（或 Reka 等价语义）；页签用 `role=tab` / `aria-selected`。
+- 弹窗/抽屉/浮层必须基于 Reka 封装（`DfModal` / `DfPopover` / 规划中的 `DfDrawer`）；禁止新增 `Teleport + fixed inset-0` 手写层。Esc 关闭、点击遮罩、焦点进入/恢复、`aria-modal`、滚动锁定由原语统一提供。
+- **双向绑定**：新组件统一 `defineModel()`（现有 `DfInput` / `DfSelect` / `DfTabs` 已使用）；`DfSwitch` 规划迁移到 `defineModel()`；`DfModal` 保留 `open` + `close`/`update:open` 显式事件语义；`DfFilePicker` 登记为单向数据原语例外。
+- **`DfModal` 宽度**：承认 `width="max-w-*"` 为现有规范写法，常用档位为 `max-w-sm` / `max-w-md` / `max-w-lg` / `max-w-xl` / `max-w-2xl` / `max-w-3xl`；确需更大或定宽时用 `max-w-4xl` 或显式 CSS 长度（如 `680px`），不要随手新增任意数值。`size` 为可选简写（`sm`/`md`/`lg`/`xl`/`2xl`）；若要统一到 `size`，先补齐 `max-w-md` / `max-w-xl` / `max-w-3xl` 档位并另开迁移。
+- **`DfModal` / Toast 内部文案（待修债务）**：`DfModal` 目前有硬编码 `aria-label="Close"` 与隐藏标题 `Dialog` / `Dialog content`；`DfToastHost` 尚缺 `role=status`/`aria-live`；`DfButton` 加载态尚缺 `aria-busy`。后续统一改为 i18n 与完整可访问语义。
+- **更多菜单**：页头/行内的「更多」操作统一收进基于 `DfPopover` 的 `DfMoreMenu`（支持文字或自定义图标触发器、图标、分隔线、禁用/危险项与尾部插槽）；页面只提供数据，不复制浮层模板。当前主线基线尚未包含 `DfMoreMenu` 组件，在其落地前使用 `DfPopover` 且不要另造第二套菜单模板；不为它追加专属机器红线。
+
+**规划新增的原语**（落地前先复用现有原语 + 复核实际需求）：
+
+| 组件 | 解决的问题 |
+| --- | --- |
+| `DfDrawer` / `DfSheet` | 统一移动抽屉/侧滑层：Reka Dialog 语义、Esc、焦点陷阱/恢复；替换 6 处手写固定层与 `PlayPage` 移动抽屉 |
+| `DfAlert` | 统一 danger/warning/info/success 提示与 `role=alert/status` |
+| `DfEmptyState` | 区分“无数据”和“搜索无结果” |
+| `DfField` | label + hint + error + required |
+| `DfBadge` / `DfPill` | 统一状态、计数、标签 |
+| `DfSegmented` / `DfViewToggle` | 替代手写分段按钮、网格/列表切换，补齐 `role=tab` / `aria-pressed` |
+
+---
+
+## 5. 页面布局与交互约定
+
+### 5.1 标准页面
+
+- 标准页统一 `DfPageShell`；`hide-header` 仅用于确有自定义 hero/工作台的页面，并在此登记原因：`OverviewPage`（自定义总览 hero）、`SettingsPage`（分类导航 + 吸顶保存条）、`CreatorStudioPage`（IDE 工作台）。
+- 页头 `#actions` 建议可见 2–4 个，高频主动作放右侧 primary / accent-soft，其余统一收进 `DfMoreMenu`；破坏性操作放分隔线下方、danger 样式并走 `toast.confirm`（**评审约定**，不做机器门禁）。
+- `CreatorStudioPage` 目前用 `!py-4 !px-4 md:!px-6 !space-y-3` 覆盖页壳；需要紧凑模式时给 `DfPageShell` 增加 `dense` / `fullBleed` 变体，替代逐页 `!` 覆盖。
+
+### 5.2 数据态与异步状态
+
+- 加载/空态/错误态统一使用 `DfLoadingState` / 规划中的 `DfEmptyState` / `DfAlert`；加载失败不得用 `.catch(() => [])` 静默清空列表。
+- 重复的 `loading/loaded/loadError + peekApiCache + try/catch/finally` 逻辑规划抽为 `useCachedResource`（新代码强制、存量逐步迁移）。
+- `useAsyncAction`（已有定义与单测，当前业务零消费）用于统一 busy/防重入/错误处理，新页面优先使用。
+- 成功/失败提示使用语义正确的词条，禁止复用「设置已保存」给创建/克隆/导入等动作（**评审约定**）。
+
+### 5.3 未保存保护
+
+- 现有基础设施：`composables/useBeforeUnloadGuard.ts`（目前仅 `SettingsPage` 使用，且已有 `onBeforeRouteLeave`）；`LorebookPage` 已有 `onBeforeRouteLeave`，其 `useLorebookWorkspace` 自己注册了 `beforeunload`。
+- 规划在 `useBeforeUnloadGuard.ts` 之上封装 `useUnsavedGuard({ isDirty, save, discard })`，不新建第三套机制；首批接入当前完全无保护的 **Creator Studio（`CreatorStudioPage`）、角色卡编辑弹窗（`CharacterCardEditorModal`）、内容审校弹窗（`ContentTextReviewModal`）、Create 向导（`CreatePage`）**；`SettingsPage` / `LorebookPage` 改为复用统一封装。
+- 弹窗关闭前确认、关闭后清理草稿，避免重开看到上一个文件/草稿。
+
+### 5.4 响应式与无障碍
+
+- 触控目标 ≥ 40–44px（桌面紧凑按 §1 标尺）；图标按钮必须有可访问名称；切换类 `aria-pressed`；页签 `role=tab` / `aria-selected`。
+- 抽屉/全屏 HUD 补 Esc 与焦点进入/恢复；`index.html` 补 `viewport-fit=cover`，安全区使用 `env(safe-area-inset-*)`；`prefers-reduced-motion` 统一处理。
+- 明暗双主题必检：新增卡片、弹层与文字对比度必须在 Dark 与 Light（暖羊皮纸）双模式下可读且无发黑死影（**评审约定**）。
+
+### 5.5 国际化与文案
+
+- 面向用户文案必须走 `vue-i18n` 五语词条 `src/i18n/locales/{zh-CN,en,ja,de,ru}.json`；禁止界面文案使用 `locale.startsWith('zh') ? ... : ...` 或内联中英三元。
+- **区分界面文案与内容语言解析**：
+  - 界面文案：必须走 `t()`；当前 `HonorsPane.vue` 的 `title_zh` / `title_en` 分支属于此列（待改为共享解析）。
+  - 内容字段解析：内容只提供中英时保留现有 `startsWith('zh')` 取值逻辑（如 `builderHelper`、`creatorTemplates`、`moduleAdders`、`ruleDisplay` 等），不按界面文案门禁误伤。
+  - 规划新增共享函数 `resolveLocalizedField(obj, locale)` 供 `{zh, en}` 内容字段统一使用，逐步替换 `title_zh` / `title_en` 分支。
+- 内容语言与界面语言分离；`usePlayChronicleMotion` 等过滤逻辑改用服务端事件类型/结构化字段，不依赖中文/英文字符串比较。
+- 英文错误兜底改 `t()`；五语 QA 逐步补齐 `ja` / `de` / `ru` 与英文相同的非专有名词条目。
+
+---
+
+## 6. 特殊布局登记表
+
+例外必须显式登记；下列区域允许特殊布局，但仍遵守弹层、焦点、i18n、z-index 与未保存保护等底线。
+
+| 类型 | 页面/区域 | 允许特殊点 | 仍必须遵守 |
+| --- | --- | --- | --- |
+| 沉浸式 | `LoginPage` / `JoinPage` / Play（路由入口 `features/rulesets/PlayEntryPage.vue`，渲染 `pages/play/PlayPage.vue`） | 自管页壳与视觉 | 弹层/焦点/i18n/主题 token |
+| 全屏 HUD | `Dnd2024CombatStage.vue` / `TacticalBoardPanel.vue` | 自定义舞台、画布、拖拽 | Esc/焦点可达、z-index 语义、移动安全区 |
+| 向导 | `CreatePage.vue` | 左侧步骤轨 + 内容区 | 未保存保护、表单原语、按钮层级 |
+| 主从工作台 | `LorebookPage.vue` | 双栏编辑与小操作区 | 弹窗/菜单/i18n/focus |
+| IDE | `CreatorStudioPage.vue` | 三栏可拖宽、诊断抽屉 | 页壳变体、未保存保护、i18n/a11y |
+| 设置 | `SettingsPage.vue` | 分类导航 + 吸顶保存条 | 表单原语、未保存保护 |
+| 画布 | `MapPage.vue` / `TacticalSceneEditorPage.vue` | SVG/Canvas 编辑 | 加载/错误态、i18n、键盘可达 |
+| 独立子系统 | `features/town/**` | 独立 token/样式/引擎 | 新功能先拆域并登记棘轮；新文件 ≤ 500 行、存量只降不增 |
+
+---
+
+## 7. 现状登记（v5.0.2 基线实测）
+
+以下数字用于避免凭印象评审、并为后续「只减不增」计数棘轮做准备；当前只有 §8 的行数棘轮与既有 6 条规则是机器门禁，其余为评审约定/待建基线。
+
+- 源码约 **676** 个 `.vue/.ts/.css` 文件 / **149,430** 行；Vitest **140** 个测试文件 / **700** 个用例；五语词条各 **6,460** 键，`locales:check` 校验 **4,754** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,627 / 1,740** 条。
+- `components/ui/` 共 **14** 个 `Df*` 组件；`DfCard` 生产引用 **0**（仅单测）；`useAsyncAction` 业务消费 **0**。
+- 原生控件（`src/**/*.vue`，排除测试）：`<select>` **125**（town 14）、`<input>` **272**（town 61）、`<textarea>` **81**（town 7）、`<button>` **801**（town 283；非 town 518）。
+- `.vue` 中 hex 颜色字面量 **505**（town 342；非 town 163）。
+- 自造固定浮层 **6** 处：`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 放大层（以上 5 处为 `Teleport + fixed inset-0` 手写层），以及 `ContextualGuide`（fixed 固定层，已有 role/tabindex 但焦点未真正移入）；另有 `PlayPage` 移动抽屉使用 `fixed inset-0 z-30` 但非 Teleport，单独列入迁移清单。
+- 规划中的「只减不增」计数基线（分阶段单独提交，当前未作为失败门禁）：原生控件、自造固定浮层、任意 `z-[N]`、硬编码 hex/rgba、界面文案内联双语、图标按钮缺可访问名称。
+
+---
+
+## 8. 自动化门禁与行数基线
+
+提 PR 前在 `frontend-v3/` 执行 `npm run check`（`typecheck + lint + test + locales:check + audit:ui`）与 `npm run build`。
+
+`scripts/audit_v3_design_system.py` 自动拦截：
+
+- 引入 `naive-ui`、`@vicons/ionicons5` 或旧版全局样式（`forbidden-import`）
+- 在 `.vue` 中编写非 `scoped` 的 `<style>` 造成全局裸标签污染（`unscoped-style`）
+- 内联双语三元 `zh/isZh/isChinese ? '中文' : ...`（`inline-i18n-ternary`；反向分支暂未覆盖）
+- 标准页面跳过 `DfPageShell` 自造页头与外框（`missing-page-shell`，仅扫 `pages/` 下 `*Page(s).vue`）
+- 单文件行数超过上限（`file-too-large`）
+- 原始 Unicode Emoji（`forbidden-emoji`，覆盖 `U+1F300–U+1FAFF`；`features/town/**` 与 `i18n/**` 仍豁免 Emoji 检查）
+
+### 行数棘轮（只降不增）
+
+- 任何**新** `.vue` / `.ts` / `.css` 文件不得超过 **500** 行（含新增的 `features/town/**` 文件）；`i18n/**` 词条目录豁免行数检查。
+- 非 town 存量超限文件由 `FILE_LINE_RATCHET` 锁定（19 条）；表中「上限」是棘轮天花板，「实测」是当前基线行数，二者不要混写。拆瘦后应下调或移除对应条目。
+
+| 非 town 文件 | 上限 | 实测 |
+| --- | ---: | ---: |
+| `api/types.ts` | 602 | 599 |
+| `features/assistant/DfAgentShell.vue` | 895 | 876 |
+| `features/play-panels/PlayDeepPanelsModal.vue` | 588 | 420 |
+| `features/rulesets/RulesetPlayDrawer.vue` | 764 | 353 |
+| `pages/characters/CharactersPage.vue` | 854 | 601 |
+| `pages/create/CreatePage.vue` | 785 | 785 |
+| `pages/overview/OverviewPage.vue` | 665 | 628 |
+| `pages/play/PlayChronicle.vue` | 624 | 620 |
+| `pages/play/PlayPage.vue` | 805 | 804 |
+| `pages/play/PlaySidebar.vue` | 727 | 625 |
+| `pages/play/PlayToolsModals.vue` | 574 | 502 |
+| `pages/play/TacticalBoardPanel.vue` | 917 | 907 |
+| `pages/plugins/PluginsPage.vue` | 658 | 640 |
+| `pages/settings/ExperiencePanes.vue` | 611 | 603 |
+| `pages/settings/InfraPanes.vue` | 730 | 607 |
+| `pages/settings/ModelsPane.vue` | 533 | 421 |
+| `pages/workspace/ContentPages.vue` | 694 | 524 |
+| `peer/game/bridge.ts` | 638 | 638 |
+| `styles/app.css` | 730 | 681 |
+
+- `features/town/**` 存量 > 500 行的 19 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `copy.ts`（3305）、`NewTownWizardModal.vue`（3177）、`TownHud.vue`（2750）、`store.ts`（2556）、`Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`TownLobbyView.vue`（1221）、`TownScene.ts`（1219）；完整 19 条见 JSON。基线条目当前值等于实测行数（即棘轮上限）。
+- `python scripts/audit_v3_design_system.py --update-baseline` 用于维护 town 基线：JSON 不存在时首次运行会记录当前 >500 行的 town 文件；已有基线后只做**只降不增**更新——文件变矮则下调上限，文件删除或回到 ≤ 500 行则移除条目，**不会上调**已增长文件的上限，也**不会**把新增的超大 town 文件纳入豁免（新 town 文件始终受 500 行限制）。
+
+---
+
+## 9. 非目标
+
+- 不把 `frontend-v2` 拉回设计系统，不为 V2 做视觉统一。
+- 不强制所有页面使用完全相同的布局/卡片数量/视觉风格。
+- 不做没有行为收益的类名/token 批量改写。
+- 不为单个组件/单个页面临时新增专属机器红线；破坏性确认、更多菜单收纳、语义 toast 等无法可靠自动检查的保留为评审约定。
+- 不将内部实现词/迁移过程/PR 编号写进玩家可见 UI 文案。
