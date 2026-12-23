@@ -110,6 +110,7 @@ async def create_from_seed(
     except ValueError:
         return {"ok": False, "error": t("webui.services.game_seed_lifecycle.narration_perspective_invalid"), "error_code": "game_seed_lifecycle_narration_perspective_invalid"}
 
+    raw_players = list(players or [])
     # A seed restart is a new save, but it must keep the original save's rule
     # identity.  Professional sheets receive the same all-or-nothing preflight
     # as the normal create path before the new instance is registered.
@@ -303,6 +304,12 @@ async def create_from_seed(
     if player_error is not None:
         return player_error
     transaction.advance(CreationPhase.PLAYERS_CREATED)
+    seat_error = game_creation_phases.apply_created_ai_seats(
+        instance, raw_players, created_players, getattr(dependencies, "ai_seat_runtime", None),
+    )
+    if seat_error is not None:
+        transaction.rollback()
+        return seat_error
     try:
         narration = await _start_created_game(dependencies, instance, runtime)
     except Exception:

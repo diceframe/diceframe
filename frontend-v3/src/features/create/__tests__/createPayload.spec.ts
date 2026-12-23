@@ -268,4 +268,32 @@ describe('features/create/buildCreateGamePayload', () => {
     expect(otherSeat.background).toBe('Ignored')
     expect(otherSeat.ruleset_character).toBeUndefined()
   })
+
+  it('attaches creation-time AI seat settings only when the seat is AI-controlled', () => {
+    const seat: PartyDraft = {
+      id: 'seat-ai',
+      character_name: 'Aria',
+      race: '',
+      class: '',
+      background: '',
+      control: 'ai',
+      ai_seat: {
+        provider_ref: 'p1',
+        model: 'chat-a',
+        style: 'bold',
+        speech_mode: 'action_only',
+        custom_note: '  Protect the gate  ',
+      },
+    }
+    const ai = buildSeatPlayerPayload(seat, null, 'freeform_fantasy', 'ai', 'Aria')
+    expect(ai.ai_seat).toEqual({
+      provider_ref: 'p1',
+      model: 'chat-a',
+      style: 'bold',
+      speech_mode: 'action_only',
+      custom_note: 'Protect the gate',
+    })
+    const human = buildSeatPlayerPayload(seat, null, 'freeform_fantasy', 'human', 'Aria')
+    expect(human.ai_seat).toBeUndefined()
+  })
 })

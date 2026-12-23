@@ -431,7 +431,7 @@ class QQTRPGAdapter(QQDeliveryMixin, QQWebSyncMixin, QQCharacterFlowMixin, QQGam
     ) -> None:
         bind_match = re.match(r"^(?:绑定|bind)\s+(\S+)\s+(\S+)\s*$", text, re.IGNORECASE)
         if bind_match:
-            result = await self.api.bind_game(bind_match.group(1), bind_match.group(2))
+            result = await self.api.bind_game(bind_match.group(1), bind_match.group(2), group_id=group_id)
             language = bridge_language(result.get("language"))
             await self.store.bind_group(
                 group_id,

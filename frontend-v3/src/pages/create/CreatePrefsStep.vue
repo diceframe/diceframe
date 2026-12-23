@@ -26,6 +26,10 @@ defineProps<{
   mapBackgroundChoice: string
   mapBackgroundFileName: string
   isSeedMode?: boolean
+  bindQqGroup?: boolean
+  botAdapterInstalled?: boolean
+  botAdapterReady?: boolean
+  botAdapterName?: string
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +48,7 @@ const emit = defineEmits<{
   'pick-cover': [file: File]
   'pick-map-background': [file: File]
   'clear-map-background': []
+  'update:bindQqGroup': [val: boolean]
 }>()
 
 const { t } = useAppLocale()
@@ -180,6 +185,19 @@ function onPickMapBg(e: Event) {
           />
         </div>
       </template>
+    </div>
+
+    <!-- Optional QQ group binding after creation -->
+    <div v-if="!isSeedMode" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/45 p-4 space-y-2">
+      <div class="flex items-center justify-between gap-3">
+        <div class="space-y-0.5">
+          <span class="block text-xs font-semibold text-[var(--text-primary)]">{{ t('createBotBindTitle') }}</span>
+          <span class="block text-[11px] text-[var(--text-muted)]">{{ t('createBotBindHint') }}</span>
+        </div>
+        <DfSwitch :model-value="Boolean(bindQqGroup)" :label="t('createBotBindTitle')" @update:model-value="emit('update:bindQqGroup', $event)" />
+      </div>
+      <p v-if="botAdapterReady" class="text-[11px] text-[var(--success)]">{{ t('createBotBindAdapterReady', { name: botAdapterName || 'QQ' }) }}</p>
+      <p v-else class="text-[11px] text-[var(--warning)]">{{ botAdapterInstalled ? t('createBotBindAdapterStopped') : t('createBotBindAdapterMissing') }}</p>
     </div>
 
     <!-- Custom Cover Upload -->

@@ -26,6 +26,7 @@ async def api_bind_game(request: web.Request) -> web.Response:
     result = await _get_api(request).verify_bot_bind_game(
         str(body.get("game_key") or ""),
         str(body.get("bind_token") or ""),
+        str(body.get("group_id") or ""),
     )
     return web.json_response(result, status=200 if result.get("ok") else 403)
 
@@ -41,6 +42,18 @@ async def api_get_bind_token(request: web.Request) -> web.Response:
     body = await request.json() if request.content_length else {}
     result = await api.get_bot_bind_token(game_key, bool(body.get("rotate")))
     return web.json_response(result, status=200 if result.get("ok") else 400)
+
+
+async def api_get_bot_binding(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    detail = api.game_detail(game_key)
+    if not detail:
+        return web.json_response({"ok": False, "error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
+    if request.get("user_id", "") != detail.get("gm_uid"):
+        return web.json_response({"ok": False, "error": t("webui.routes.bot.bind_token_gm_only"), "error_code": "route_bot_bind_token_gm_only"}, status=403)
+    result = api.bot_binding_status(game_key)
+    return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
 async def api_apply_bridge_extensions(request: web.Request) -> web.Response:
@@ -92,3 +105,4 @@ def register_bot(app: web.Application) -> None:
     app.router.add_get("/api/bot/plugin-assets/{plugin_id}/{relative_path:.+}", api_bridge_plugin_asset)
     app.router.add_get("/api/bot/bridge-cards/{name}", api_bridge_card_asset)
     app.router.add_post("/api/games/{game_key}/bot-bind-token", api_get_bind_token)
+    app.router.add_get("/api/games/{game_key}/bot-binding", api_get_bot_binding)

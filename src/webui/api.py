@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.engine.modules import adventure_runtime_state, economy_state, game_config
+from src.engine.modules import adventure_runtime_state, economy_state, game_config, room_access
 from src.adventures.outcomes import OutcomeError
 from src.adventures.progress import ChoiceRequired, ProgressError
 from src.adventures.road_schedule import road_scenes_for_save
@@ -1960,8 +1960,38 @@ class WebAPI:
     async def get_bot_bind_token(self, game_key: str, rotate: bool = False) -> dict[str, Any]:
         return await self._bot_access.get_bind_token(game_key, rotate)
 
-    async def verify_bot_bind_game(self, game_key: str, bind_token: str) -> dict[str, Any]:
-        return await self._bot_access.verify_bind_game(game_key, bind_token)
+    async def verify_bot_bind_game(self, game_key: str, bind_token: str, group_id: str = "") -> dict[str, Any]:
+        return await self._bot_access.verify_bind_game(game_key, bind_token, group_id)
+
+    def bot_binding_status(self, game_key: str) -> dict[str, Any]:
+        inst = self.get_game_instance(game_key)
+        if inst is None:
+            return {"ok": False, "error_code": "game_not_found"}
+        pending = bool(room_access.bot_bind_token(inst))
+        bound_at = room_access.bot_bound_at(inst)
+        group_id = room_access.bot_bound_group_id(inst)
+        plugins = (self.list_plugins() or {}).get("plugins") or []
+        adapters = [
+            p for p in plugins
+            if isinstance(p, dict)
+            and p.get("plugin_type") == "channel-adapter"
+            and "channel.group" in (p.get("capabilities") or [])
+        ]
+        active = next((p for p in adapters if p.get("running")), None)
+        adapter = active or (adapters[0] if adapters else {})
+        return {
+            "ok": True,
+            "state": "bound" if bound_at else ("pending" if pending else "unbound"),
+            "group_id": group_id,
+            "bound_at": bound_at,
+            "adapter": {
+                "id": str(adapter.get("id") or ""),
+                "name": str(adapter.get("name") or adapter.get("id") or ""),
+                "installed": bool(adapters),
+                "running": bool(active),
+                "ready": bool(active),
+            },
+        }
 
     def bot_actor_allowed(self, game_key: str, user_id: str) -> bool:
         return self._bot_access.actor_allowed(game_key, user_id)

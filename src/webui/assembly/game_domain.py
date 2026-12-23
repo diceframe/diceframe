@@ -870,6 +870,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             ),
             clean_public_narration=game_queries.clean_public_narration,
             get_game_defaults=game_defaults,
+            ai_seat_runtime=ai_seat_runtime,
             resume_after_creation=lambda instance: turns.resume_after_creation(
                 get_turn_dependencies(), "|".join(instance.game_key),
             ),

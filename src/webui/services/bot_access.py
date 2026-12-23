@@ -37,7 +37,7 @@ async def get_bind_token(dependencies: BotAccessDependencies, game_key: str, rot
     return {"ok": True, "bind_token": room_access.bot_bind_token(inst)}
 
 
-async def verify_bind_game(dependencies: BotAccessDependencies, game_key: str, bind_token: str) -> dict[str, Any]:
+async def verify_bind_game(dependencies: BotAccessDependencies, game_key: str, bind_token: str, group_id: str = "") -> dict[str, Any]:
     inst = dependencies.registry.get(dependencies.parse_game_key(game_key))
     if not inst:
         return error_payload(f"{_NS}.game_not_found", code="game_not_found")
@@ -47,6 +47,7 @@ async def verify_bind_game(dependencies: BotAccessDependencies, game_key: str, b
     surface = adventure_runtime_state.effective_bot_surface(inst)
     if surface == gameplay_contracts.BOT_SURFACE_NONE:
         return {"ok": False, "error": t("webui.services.bot_access.play_mode_no_group_binding"), "error_code": "bot_access_play_mode_no_group_binding"}
+    room_access.record_bot_binding(inst, group_id)
     result = {
         "ok": True,
         "game_key": game_key,
@@ -55,6 +56,7 @@ async def verify_bind_game(dependencies: BotAccessDependencies, game_key: str, b
         "language": str(getattr(inst, "language", "") or "zh-CN"),
         "player_access_open": bool(room_access.player_access_open(inst)),
         "bot_surface": surface,
+        "group_id": room_access.bot_bound_group_id(inst),
         "players": [
             {
                 "user_id": user_id,
@@ -99,9 +101,9 @@ class BotAccessService:
         return await get_bind_token(self._dependencies, game_key, rotate)
 
     async def verify_bind_game(
-        self, game_key: str, bind_token: str,
+        self, game_key: str, bind_token: str, group_id: str = "",
     ) -> dict[str, Any]:
-        return await verify_bind_game(self._dependencies, game_key, bind_token)
+        return await verify_bind_game(self._dependencies, game_key, bind_token, group_id)
 
     def actor_allowed(self, game_key: str, user_id: str) -> bool:
         return actor_allowed(self._dependencies, game_key, user_id)

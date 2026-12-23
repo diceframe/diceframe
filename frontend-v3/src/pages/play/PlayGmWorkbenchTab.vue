@@ -9,6 +9,7 @@ import PlayGmCommandForm from './PlayGmCommandForm.vue'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import PlayAiSeatsModal from './PlayAiSeatsModal.vue'
+import PlayBotBindModal from './PlayBotBindModal.vue'
 
 defineProps<{
   game: GameDetail
@@ -40,6 +41,7 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const aiSeatsOpen = ref(false)
+const botBindOpen = ref(false)
 </script>
 
 <template>
@@ -172,6 +174,10 @@ const aiSeatsOpen = ref(false)
           <Settings2 class="h-3.5 w-3.5 text-[var(--accent-strong)] shrink-0" />
           <span class="truncate font-medium text-[var(--text-primary)]">{{ t('tabSessionPrefs') }}</span>
         </button>
+        <button type="button" class="h-10 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 hover:border-[var(--accent-border)] flex items-center gap-2 text-left cursor-pointer" @click="botBindOpen = true">
+          <Bot class="h-3.5 w-3.5 text-[var(--info)] shrink-0" />
+          <span class="truncate font-medium text-[var(--text-primary)]">{{ t('botBind') }}</span>
+        </button>
       </div>
     </section>
 
@@ -203,5 +209,6 @@ const aiSeatsOpen = ref(false)
       @close="aiSeatsOpen = false"
       @changed="emit('refresh')"
     />
+    <PlayBotBindModal :open="botBindOpen" :game-key="gameKey" @close="botBindOpen = false" />
   </div>
 </template>

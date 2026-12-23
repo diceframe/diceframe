@@ -7,7 +7,7 @@ import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import CreateCardReviewModal from './CreateCardReviewModal.vue'
 import type { LorebookPolicy } from './CreateCatalogPickers.vue'
-import CreateGeneratedPasswordModal from './CreateGeneratedPasswordModal.vue'
+import CreateLaunchSuccessModal from './CreateLaunchSuccessModal.vue'
 import CreatePartyStep, { type PartyDraft } from './CreatePartyStep.vue'
 import CreatePrefsStep from './CreatePrefsStep.vue'
 import { useCreatePageGuide } from './useCreatePageGuide'
@@ -23,12 +23,14 @@ import type { CharacterCard, LorebookCard, RuleSummary, WorldSummary } from '@/a
 import { launchTargetFromQuery, useAdventureSelection } from '@/features/create/adventureSelection'
 import { cardControlAt, cycleCardControl, defaultCardControl, removeCardControl, syncCardControls } from '@/features/create/cardControl'
 import { buildCanonicalBookBindings, buildCreateGamePayload, buildSeatPlayerPayload, canonicalHasCompatibleRule, cardHasCompatibleAuth, clearCreateWizardDraft, extractGeneratedWorldResult, hydrateSeatFromCard } from '@/features/create/createDraftStorage'
+import { attachAiSeatSettings } from '@/features/create/createAiSeat'
 import { GAL_RULE_ID, galCreateIsConsistent, galLinkageForActiveRule } from '@/features/create/galMode'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import { applyGameDefaultsConfig, restoreCreateWizardDraftToRefs, useCreatePersistence } from '@/features/create/useCreatePersistence'
 import { finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleTitle } from '@/lib/ruleDisplay'
+import { useBotAdapterStatus } from '@/composables/useBotAdapterStatus'
 import { useGamesStore } from '@/stores/useGamesStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
@@ -39,6 +41,7 @@ const { locale, t } = useAppLocale()
 const gamesStore = useGamesStore()
 const settingsStore = useSettingsStore()
 const toast = useToastStore()
+const { installed: botAdapterInstalled, ready: botAdapterReady, name: botAdapterName } = useBotAdapterStatus()
 useCreatePageGuide()
 
 const gameLanguage = ref<string>(locale.value)
@@ -110,8 +113,9 @@ const coverPreview = ref('')
 const mapBackgroundChoice = ref('auto')
 const mapBackgroundFile = ref<File | null>(null)
 const mapBackgroundFileName = ref('')
+const bindQqGroup = ref(false)
 
-const generatedPasswordModal = ref({ open: false, password: '', gameKey: '' })
+const launchSuccessModal = ref({ open: false, password: '', gameKey: '' })
 const reviewModal = ref({ open: false, seatIndex: -1, sourceRuleName: '', pendingCreate: false })
 const partyStepRef = ref<InstanceType<typeof CreatePartyStep> | null>(null)
 const requiresAuthoritativeRule = computed(() => Boolean(ruleBuilder.value.supported && !ruleBuilder.value.genericChoices))
@@ -213,17 +217,14 @@ function navigateBack() {
   else if (returnTo === 'library') void router.push({ name: 'library' })
   else void router.push({ name: 'overview' })
 }
-
 function revokeCoverPreview() {
   if (coverPreview.value.startsWith('blob:')) URL.revokeObjectURL(coverPreview.value)
   coverPreview.value = ''
 }
-
 function syncPartyControls() {
   const normalized = syncCardControls(party.value.length, party.value.map(s => s.control))
   party.value.forEach((seat, idx) => { seat.control = normalized[idx]! })
 }
-
 function cardNeedsReview(seat: PartyDraft, disc: RuleBuilderDiscovery): boolean {
   if (!seat.card_id || seat.conversionDecision || canonicalHasCompatibleRule(seat.ruleset_character, selectedRuleId.value)) return false
   const card = cards.value.find(c => String(c.card_id || c.id) === seat.card_id)
@@ -247,7 +248,6 @@ async function syncRuleBuilder() {
     }
   }
 }
-
 async function loadWorldLorebooks(worldId: string) {
   if (!worldId) { worldLorebooks.value = []; return }
   try {
@@ -257,11 +257,9 @@ async function loadWorldLorebooks(worldId: string) {
     if (activeWorldId.value === worldId) worldLorebooks.value = []
   }
 }
-
 async function loadAllLorebooks() {
   try { const res = await lorebookApi.books(undefined, true); allLorebooks.value = res.books || res.lorebooks || [] } catch { allLorebooks.value = [] }
 }
-
 function switchLaunchMode(next: LaunchMode) {
   launchMode.value = next
   if (next === 'seed') { step.value = 1; return }
@@ -275,7 +273,6 @@ function switchLaunchMode(next: LaunchMode) {
   if (targetWorldId) void loadWorldLorebooks(targetWorldId)
   else if (!allLorebooks.value.length) void loadAllLorebooks()
 }
-
 function selectWorldTemplate(w: WorldSummary) {
   const id = worldIdOf(w)
   const rec = w as Record<string, unknown>
@@ -480,7 +477,7 @@ async function buildPlayersPayload(disc: RuleBuilderDiscovery): Promise<Array<Re
     const shouldFinalize = disc.supported && hasPresetPath && !canonicalHasCompatibleRule(p.ruleset_character, selectedRuleId.value)
     if (shouldFinalize && p.preset_id) {
       const finalized = await finalizeAuthoritativeCharacter(selectedRuleId.value, disc, { presetId: p.preset_id, name: charName, background: p.background.trim(), language: gameLanguage.value })
-      if (finalized) { out.push({ ...finalized, character_name: charName, ...(p.portrait ? { portrait: p.portrait } : {}), control }); continue }
+      if (finalized) { out.push({ ...attachAiSeatSettings(finalized, p.ai_seat, control), character_name: charName, ...(p.portrait ? { portrait: p.portrait } : {}) }); continue }
     }
     out.push(buildSeatPlayerPayload(p, matchedCard, selectedRuleId.value, control, charName))
   }
@@ -492,13 +489,16 @@ async function finishGameLaunch(gameKey: string, generatedPassword?: string) {
   await gamesStore.load()
   toast.success(t('gameCreated'))
   if (gameKey) gamesStore.selectGame(gameKey)
-  if (generatedPassword) { generatedPasswordModal.value = { open: true, password: generatedPassword, gameKey }; return }
+  if (generatedPassword || (bindQqGroup.value && gameKey)) {
+    launchSuccessModal.value = { open: true, password: generatedPassword || '', gameKey }
+    return
+  }
   void router.push(gameKey ? { name: 'play', query: { game: gameKey } } : '/overview')
 }
 
-function confirmGeneratedPasswordModal() {
-  const gk = generatedPasswordModal.value.gameKey
-  generatedPasswordModal.value = { open: false, password: '', gameKey: '' }
+function confirmLaunchSuccessModal() {
+  const gk = launchSuccessModal.value.gameKey
+  launchSuccessModal.value = { open: false, password: '', gameKey: '' }
   void router.push(gk ? { name: 'play', query: { game: gk } } : '/overview')
 }
 
@@ -728,6 +728,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
             :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
             :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
             :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
+            :ai-providers="settingsStore.config.ai_providers || []"
             @update:solo-mode="soloMode = $event" @update:open-room="openRoom = $event"
             @update:room-password="roomPassword = $event" @update:import-embedded-lore="importEmbeddedLore = $event"
             @add-seat="addSeat" @remove-seat="removeSeat" @cycle-control="cycleSeatControl"
@@ -742,6 +743,8 @@ onBeforeUnmount(() => { revokeCoverPreview() })
             :gm-style-follow-world="gmStyleFollowWorld" :gm-tone="gmTone" :gm-verbosity="gmVerbosity" :gm-pace="gmPace"
             :gm-custom-instructions="gmCustomInstructions" :cover-file-name="coverFileName" :cover-preview="coverPreview"
             :map-background-choice="mapBackgroundChoice" :map-background-file-name="mapBackgroundFileName" :is-seed-mode="launchMode === 'seed'"
+            :bind-qq-group="bindQqGroup" :bot-adapter-installed="botAdapterInstalled" :bot-adapter-ready="botAdapterReady" :bot-adapter-name="botAdapterName"
+            @update:bind-qq-group="bindQqGroup = $event"
             @update:game-language="gameLanguage = $event" @update:difficulty="difficulty = $event"
             @update:narrative-perspective="narrativePerspective = $event" @update:story-mode="storyMode = $event"
             @update:advancement-mode="advancementMode = $event" @update:advancement-authority="advancementAuthority = $event"
@@ -764,7 +767,7 @@ onBeforeUnmount(() => { revokeCoverPreview() })
       </div>
     </DfLoadingState>
 
-    <CreateGeneratedPasswordModal :open="generatedPasswordModal.open" :password="generatedPasswordModal.password" @confirm="confirmGeneratedPasswordModal" />
+    <CreateLaunchSuccessModal :open="launchSuccessModal.open" :password="launchSuccessModal.password" :game-key="launchSuccessModal.gameKey" :bind-qq-group="bindQqGroup" @confirm="confirmLaunchSuccessModal" />
     <CreateCardReviewModal
       :open="reviewModal.open"
       :character-name="reviewSeat?.character_name || ''"

@@ -47,7 +47,7 @@ class HostingBridgeClient:
         self.away_calls: list[tuple[str, str, str, bool]] = []
         self.busy = busy
 
-    async def bind_game(self, game_key: str, bind_token: str) -> dict:
+    async def bind_game(self, game_key: str, bind_token: str, *, group_id: str = "") -> dict:
         return {
             "ok": True,
             "game_key": game_key,

@@ -6,8 +6,10 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
+import CreateAiSeatConfig from './CreateAiSeatConfig.vue'
 import CreateSeatEditorModal from './CreateSeatEditorModal.vue'
-import type { CharacterCard, CharacterPortrait } from '@/api/types'
+import type { AiProvider, CharacterCard, CharacterPortrait } from '@/api/types'
+import type { CreateAiSeatDraft } from '@/features/create/createAiSeat'
 import { canonicalHasCompatibleRule, syncSeatBackstory } from '@/features/create/createDraftStorage'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
@@ -30,6 +32,7 @@ export interface PartyDraft {
   card_id?: string
   preset_id?: string
   control: 'human' | 'ai' | 'unclaimed'
+  ai_seat?: CreateAiSeatDraft
   /** Explicit user decision when a selected card lacks an authoritative blueprint for the active ruleset. */
   conversionDecision?: 'preset' | 'keep'
 }
@@ -45,6 +48,7 @@ const props = defineProps<{
   activeRuleId: string
   gameLanguage: string
   importEmbeddedLore: boolean
+  aiProviders: AiProvider[]
 }>()
 
 const emit = defineEmits<{
@@ -384,6 +388,12 @@ function onPickSt(e: Event) {
           :placeholder="t('background')"
           class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
           @input="updateSeatBackstory(seat, ($event.target as HTMLTextAreaElement).value)"
+        />
+        <CreateAiSeatConfig
+          v-if="seat.control === 'ai'"
+          :providers="aiProviders"
+          :model-value="seat.ai_seat"
+          @update:model-value="emit('update-seat', idx, { ai_seat: $event })"
         />
       </article>
     </div>

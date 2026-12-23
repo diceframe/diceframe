@@ -44,8 +44,11 @@ class DiceFrameClient:
         if self._session and not self._session.closed:
             await self._session.close()
 
-    async def bind_game(self, game_key: str, bind_token: str) -> dict[str, Any]:
-        return await self._request("POST", "/api/bot/bind-game", json={"game_key": game_key, "bind_token": bind_token})
+    async def bind_game(self, game_key: str, bind_token: str, *, group_id: str = "") -> dict[str, Any]:
+        payload: dict[str, Any] = {"game_key": game_key, "bind_token": bind_token}
+        if group_id:
+            payload["group_id"] = str(group_id)
+        return await self._request("POST", "/api/bot/bind-game", json=payload)
 
     async def list_games(self) -> dict[str, Any]:
         return await self._request("GET", "/api/games")

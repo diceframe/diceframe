@@ -345,6 +345,47 @@ async def create_players(
     return created_players, None
 
 
+
+
+def apply_created_ai_seats(
+    instance: Any,
+    raw_players: list[Any],
+    created_players: list[dict[str, Any]],
+    runtime: Any | None,
+) -> dict[str, Any] | None:
+    """Apply validated per-seat AI policy before the first AI generation."""
+
+    from src.engine.modules.ai_seats import settings_state, update_settings, validate_settings
+
+    for raw, created in zip(raw_players or [], created_players or []):
+        if not isinstance(raw, dict) or "ai_seat" not in raw:
+            continue
+        if str(raw.get("control") or "").strip() != "ai":
+            continue
+        settings = raw.get("ai_seat")
+        uid = str((created or {}).get("user_id") or "")
+        if not uid:
+            continue
+        try:
+            validate_settings(settings)
+            if runtime is None:
+                raise ValueError("ai seat runtime unavailable")
+            runtime.validate_selection(instance, settings, uid)
+            update_settings(
+                instance,
+                settings,
+                uid=uid,
+                expected_revision=settings_state(instance)["revision"],
+            )
+        except (TypeError, ValueError):
+            return {
+                "ok": False,
+                "error_code": "INVALID_AI_SEAT_SETTINGS",
+                "error": t("webui.services.game_creation_phases.ai_seat_settings_invalid"),
+            }
+    return None
+
+
 def _requested_control(character: dict, unclaimed_control_default: str) -> str:
     """Resolve one creation card's controller.
 

@@ -7,7 +7,6 @@ export interface PlayViewerQuery {
   share?: string
   delegate?: boolean
 }
-
 function withViewerQuery(path: string, query?: PlayViewerQuery): string {
   if (!query) return path
   const sp = new URLSearchParams()
@@ -18,7 +17,6 @@ function withViewerQuery(path: string, query?: PlayViewerQuery): string {
   if (!qs) return path
   return `${path}${path.includes('?') ? '&' : '?'}${qs}`
 }
-
 export const gamesApi = {
   list: () => api<{ games: GameSummary[] }>('/games'),
   detail: (gameKey: string) => api<GameDetail>(`/games/${encodeURIComponent(gameKey)}`),
@@ -283,6 +281,21 @@ export const gamesApi = {
       method: 'POST',
       body: '{}',
     }),
+  botBindToken: (gameKey: string, rotate = false) =>
+    api<{ ok?: boolean; bind_token?: string; error?: string; error_code?: string }>(`/games/${encodeURIComponent(gameKey)}/bot-bind-token`, {
+      method: 'POST',
+      body: JSON.stringify({ rotate }),
+    }),
+  botBinding: (gameKey: string) =>
+    api<{
+      ok?: boolean
+      state?: 'bound' | 'pending' | 'unbound'
+      group_id?: string
+      bound_at?: string
+      adapter?: { id?: string; name?: string; installed?: boolean; running?: boolean; ready?: boolean }
+      error?: string
+      error_code?: string
+    }>(`/games/${encodeURIComponent(gameKey)}/bot-binding`),
   setPlayerAway: (gameKey: string, userId: string, away: boolean) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/players/${encodeURIComponent(userId)}/away`, {
       method: 'POST',
