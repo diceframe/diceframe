@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Download, ExternalLink, Power, RotateCcw } from 'lucide-vue-next'
+import { CheckCircle2, Download, ExternalLink, MoreHorizontal, Power, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfPopover from '@/components/ui/DfPopover.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -26,6 +27,7 @@ const releaseNotesHtml = computed(() =>
 
 const cardEl = ref<HTMLElement | null>(null)
 const actionBusy = ref(false)
+const moreOpen = ref(false)
 let autoDownloadHandled = false
 
 const appState = computed(() => displayedAppUpdateState(updateStore.appStatus, {
@@ -121,6 +123,11 @@ async function restartApp() {
   }
 }
 
+function runMoreAction(action: () => void | Promise<void>): void {
+  moreOpen.value = false
+  void action()
+}
+
 async function handleFocusAutoDownload() {
   if (String(route.query.focus || '') !== 'update' || autoDownloadHandled) return
   autoDownloadHandled = true
@@ -168,9 +175,6 @@ watch(() => route.query.focus, () => {
           </DfSelect>
         </div>
         <DfButton size="xs" :loading="updateStore.checkingApp" @click="checkUpdates">{{ t('checkUpdate') }}</DfButton>
-        <DfButton size="xs" variant="outline" :disabled="!releasePageUrl" @click="openReleasePage">
-          <ExternalLink class="h-3.5 w-3.5" /><span>{{ t('openReleasePage') }}</span>
-        </DfButton>
         <DfButton
           v-if="updateStore.hasAppUpdate && canSelfUpdate && !isStaged"
           size="xs"
@@ -189,18 +193,41 @@ watch(() => route.query.focus, () => {
         >
           <CheckCircle2 class="h-3.5 w-3.5" /><span>{{ t('apply') }}</span>
         </DfButton>
-        <DfButton
-          v-if="updateStore.appStatus?.rollback?.available !== false"
-          size="xs"
-          variant="outline"
-          :loading="actionBusy"
-          @click="applyAction('rollback')"
-        >
-          <RotateCcw class="h-3.5 w-3.5" /><span>{{ t('rollbackAction') }}</span>
-        </DfButton>
-        <DfButton size="xs" variant="danger" :loading="actionBusy" @click="restartApp">
-          <Power class="h-3.5 w-3.5" /><span>{{ t('restartProgram') }}</span>
-        </DfButton>
+        <DfPopover v-model:open="moreOpen" align="end" width="w-52">
+          <template #trigger>
+            <DfButton size="xs" variant="outline" :aria-label="t('updateMoreActions')">
+              <MoreHorizontal class="h-3.5 w-3.5" /><span>{{ t('updateMoreActions') }}</span>
+            </DfButton>
+          </template>
+          <div class="space-y-0.5">
+            <button
+              v-if="releasePageUrl"
+              type="button"
+              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              @click="runMoreAction(openReleasePage)"
+            >
+              <ExternalLink class="h-3.5 w-3.5" /><span>{{ t('openReleasePage') }}</span>
+            </button>
+            <button
+              v-if="updateStore.appStatus?.rollback?.available !== false"
+              type="button"
+              :disabled="actionBusy"
+              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
+              @click="runMoreAction(() => applyAction('rollback'))"
+            >
+              <RotateCcw class="h-3.5 w-3.5" /><span>{{ t('rollbackAction') }}</span>
+            </button>
+            <div class="my-1 border-t border-[var(--border-subtle)]" />
+            <button
+              type="button"
+              :disabled="actionBusy"
+              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
+              @click="runMoreAction(restartApp)"
+            >
+              <Power class="h-3.5 w-3.5" /><span>{{ t('restartProgram') }}</span>
+            </button>
+          </div>
+        </DfPopover>
       </div>
     </div>
 

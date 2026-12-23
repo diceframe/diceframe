@@ -5537,6 +5537,7 @@
   "updateFromStore": "从商店更新",
   "updateLatest": "已是最新版",
   "updateLatestToast": "当前已是最新版",
+  "updateMoreActions": "更多",
   "updateNoRelease": "暂无发布版",
   "updateReloadCountdown": "更新完成，页面将在 {seconds} 秒后自动刷新。",
   "updateRestartNeeded": "文件已替换，请手动重启 DiceFrame 后生效。",
