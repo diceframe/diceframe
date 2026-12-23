@@ -80,7 +80,7 @@ def test_the_payload_may_not_claim_a_grantor() -> None:
 
 def test_an_unknown_action_kind_fails_at_load() -> None:
     with pytest.raises(FeatDefinitionError):
-        parse_feat(_feat(capabilities=[_capability(actions=[{"kind": "teleport"}])]))
+        parse_feat(_feat(capabilities=[_capability(actions=[{"kind": "not_a_kind"}])]))
 
 
 def test_a_feat_without_capabilities_carries_an_empty_tuple() -> None:

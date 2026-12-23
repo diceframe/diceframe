@@ -37,6 +37,7 @@ from .obscurement import LAND_AID_RANGE_FT
 from .granted_actions import granted_action_rows
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
+    SPECIES_DAMAGE_REACTION_DECISION,
     slot_available,
     CombatIntentError,
     action_available_in_form,
@@ -97,6 +98,10 @@ class CombatAvailabilityMixin:
         ) -> dict[str, Any] | None: ...
         def _automatic_damage_window(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
+        ) -> dict[str, Any] | None: ...
+        def _automatic_species_damage_reaction(
+            self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+            version: int,
         ) -> dict[str, Any] | None: ...
         def _automatic_hit_reaction(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
@@ -393,6 +398,7 @@ class CombatAvailabilityMixin:
             if item.get("kind") in {
                 HIT_REACTION_DECISION, CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION,
                 POWER_WORD_HEAL_DECISION,
+                SPECIES_DAMAGE_REACTION_DECISION,
             } and item.get("assigned_to") == actor_id
         ]
         if reactions:
@@ -406,10 +412,24 @@ class CombatAvailabilityMixin:
         if actor_id == gm_uid:
             # 反制/机会攻击等决策指派给 GM，可能出现在非自身回合（例如
             # 敌方回合触发反制窗口）。不能因“不是当前玩家”而对真实 GM 隐藏。
+            def _gm_species_pending(item: dict[str, Any]) -> bool:
+                if item.get("kind") != SPECIES_DAMAGE_REACTION_DECISION:
+                    return False
+                owner = str(item.get("actor_id") or "")
+                return owner.startswith("companion:") or (
+                    owner.startswith("player:")
+                    and is_ai_controlled(instance, owner.removeprefix("player:"))
+                )
+
             gm_pending = [
                 item for item in combat.get("pending_decisions", [])
-                if item.get("assigned_to") == actor_id
-                and item.get("kind") not in {HIT_TRIGGER_DECISION, HIT_REACTION_DECISION}
+                if (
+                    item.get("assigned_to") == actor_id
+                    and item.get("kind") not in {
+                        HIT_TRIGGER_DECISION, HIT_REACTION_DECISION,
+                    }
+                )
+                or _gm_species_pending(item)
             ]
             if gm_pending:
                 return [*communication, {
@@ -1169,6 +1189,8 @@ class CombatAvailabilityMixin:
                 return self._automatic_check_window(instance, combat, decision, version)
             if decision.get("kind") == DAMAGE_WINDOW_DECISION:
                 return self._automatic_damage_window(instance, combat, decision, version)
+            if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
+                return self._automatic_species_damage_reaction(instance, combat, decision, version)
             if decision.get("kind") == COUNTER_SPELL_DECISION:
                 # 反制是 GM 的人类判断；但 GM 自己在队伍里有角色时（单人局里
                 # GM 就是施法者），由他替敌人决定等于施法者决定自己是否被反制。

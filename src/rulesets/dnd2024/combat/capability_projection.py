@@ -57,7 +57,7 @@ def project_capability_action(
                 # empty slots or exhausted uses all leave nothing to pick.
                 return None
             entry["payload"] = payload
-        if declared.target_kind == "position":
+        if declared.target_kind in {"position", "teleport"}:
             entry["origin_limit_ft"] = declared.origin_limit_ft
             if declared.origin_move_limit_ft:
                 entry["origin_move_limit_ft"] = declared.origin_move_limit_ft

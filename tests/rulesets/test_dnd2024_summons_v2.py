@@ -617,7 +617,7 @@ def test_a2_catalog_loads_giant_insect_template_and_web_bolt_slowed() -> None:
     assert catalog.conditions["web_bolt_slowed"]["speed_zero"] is True
     raw = BUNDLE.get("combat_catalog", "srd_combat_core")
     assert len(raw["spell_effects"]) == 100
-    assert len(raw["condition_effects"]) == 32
+    assert len(raw["condition_effects"]) == 33
 
 
 def test_a3_template_rejects_bad_forms_and_tags() -> None:

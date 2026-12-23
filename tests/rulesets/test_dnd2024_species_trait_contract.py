@@ -104,6 +104,7 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("elf", "keen_senses"),
     ("gnome", "darkvision_60"),
     ("gnome", "gnomish_cunning"),
+    ("goliath", "giant_ancestry"),
     ("goliath", "large_form"),
     ("halfling", "brave"),
     ("human", "skillful"),
@@ -126,6 +127,7 @@ TRAIT_RULE_MECHANISMS: dict[str, str] = {
     "relentless_endurance": "drop_to_one_hp",
     "draconic_flight": "grant_flight",
     "large_form": "large_form",
+    "giant_ancestry": "teleport",
 }
 
 
@@ -233,21 +235,35 @@ def test_species_trait_texts_cover_every_trait_in_both_locales() -> None:
             fields = json.loads(path.read_text(encoding="utf-8"))["fields"]
             labels = fields["labels"]
             descriptions = fields["descriptions"]
-            assert set(labels) == set(descriptions) == trait_ids, (
-                locale, species_id,
-            )
+            rule_ids = {
+                str(rule.get("id") or "")
+                for rule in entity.get("trait_rules") or []
+                if isinstance(rule, dict)
+            }
+            assert set(descriptions) == trait_ids, (locale, species_id)
+            # Trait labels stay one-per-trait; option rules may add their own
+            # localized label keyed by the rule id.
+            assert trait_ids <= set(labels), (locale, species_id)
+            assert set(labels) - trait_ids <= rule_ids, (locale, species_id)
             for trait_id in sorted(trait_ids):
-                assert str(labels[trait_id]).strip(), (locale, species_id, trait_id)
                 assert str(descriptions[trait_id]).strip(), (
-                    locale, species_id, trait_id,
-                )
-                assert _has_cjk(labels[trait_id]) is want_cjk, (
                     locale, species_id, trait_id,
                 )
                 assert _has_cjk(descriptions[trait_id]) is want_cjk, (
                     locale, species_id, trait_id,
                 )
                 total += 1
+            for key in sorted(labels):
+                assert str(labels[key]).strip(), (locale, species_id, key)
+                assert _has_cjk(labels[key]) is want_cjk, (
+                    locale, species_id, key,
+                )
+            if species_id == "goliath":
+                option_rules = {
+                    rule_id for rule_id in rule_ids
+                    if rule_id.startswith("giant_ancestry_")
+                }
+                assert option_rules <= set(labels), (locale, species_id)
         assert total == EXPECTED_ROW_COUNT
 
 

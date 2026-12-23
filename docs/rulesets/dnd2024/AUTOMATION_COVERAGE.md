@@ -19,7 +19,7 @@
 | languages | 10 | 10 | 0 | 0 |
 | skills | 18 | 18 | 0 | 0 |
 | species | 9 | 1 | 8 | 0 |
-| species traits | 33 | 19 | 14 | 0 |
+| species traits | 33 | 20 | 13 | 0 |
 | tools | 32 | 32 | 0 | 0 |
 | quick character presets | 6 | 6 | 0 | 0 |
 | class progression rows | 240 | 240 | 0 | 0 |
@@ -70,6 +70,7 @@
 - 完整怪物图鉴、网格 VTT、擒抱/推撞等尚未建模的战斗动作。
 - 复活效果；普通治疗明确不能令死亡角色复活。
 - 任意自由文本冒险的自动规则解释，以及《灰沼失灯记》之外的完整长篇战役内容。
+- 脱战没有战场位置模型：物种主动能力中的传送（歌利亚「云之远迹」）在探索/领域路径显式 fail closed（`field_action_unsupported`），不会在战斗外静默放行或消耗资源；覆盖见 `test_dnd2024_goliath_regressions.py::test_cloud_jaunt_fails_closed_out_of_combat`。
 
 ## 战斗决策、主动声明与兼容
 
