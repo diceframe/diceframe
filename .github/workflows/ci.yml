@@ -158,6 +158,16 @@ jobs:
           -m ruleset_dnd2024
           --splits 3 --group ${{ matrix.shard }}
           --durations=15
+          --store-durations
+
+      - name: Upload test durations
+        if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: dnd-test-durations-${{ matrix.shard }}
+          path: .test_durations
+          retention-days: 7
+          if-no-files-found: ignore
 
   backend-coverage:
     # 只随 main 推送跑全量 + 覆盖率（core 与 dnd2024 两套都在内，不带 -m）：
