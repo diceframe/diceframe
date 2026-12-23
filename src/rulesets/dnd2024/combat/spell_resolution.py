@@ -1256,7 +1256,7 @@ class CombatSpellResolutionMixin:
                     effect=effect, effect_items=effect_items, spell=spell,
                     slot_level=slot_level, rng=rng,
                     intent_id=str(intent.get("intent_id") or ""),
-                    heroic_allowed=len(target_ids) == 1,
+                    remaining_target_ids=target_ids[ray_index + 1:],
                 )
                 events.extend(healing_events)
                 if restored:
@@ -1265,6 +1265,15 @@ class CombatSpellResolutionMixin:
                         actor, target_id, target, slot_level, spell, actor_id,
                     ))
                 succeeded = True
+                if any(
+                    isinstance(event, dict)
+                    and event.get("type") == "dnd2024.decision.pending"
+                    and event.get("surface") == "spell_heal"
+                    for event in healing_events
+                ):
+                    # 窗口挂起本目标治疗骰：剩余目标由决策收尾续接，不能
+                    # 在窗口未决时把后面的目标先结算掉。
+                    return events
             elif mode == "temp_hp":
                 # 升环是固定加值，不走 spell_formula_node 的同面骰 upcast 参数。
                 node = spell_formula_node(str(effect["temp_hp"]), None, spell, slot_level, actor)

@@ -995,3 +995,138 @@ def test_transfer_can_be_answered_outside_active_combat() -> None:
     )
     assert _of_type(decided, "dnd2024.heroic_inspiration.changed")
     assert _canonical(instance, "ally")["heroic_inspiration"]["granted"] is True
+
+
+def test_concentration_save_window_rerolls_failed_save_and_keeps_bless() -> None:
+    engine, instance = _preset_instance("kindly_bulwark")
+    _start(engine, instance)
+    _apply(engine, instance, {
+        "intent_id": "bless-conc", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm", "target_id": "player:gm",
+        "spell_ref": "spell:bless", "slot_level": 1,
+    }, SequenceRng([]))
+    _grant(instance)
+    _apply(engine, instance, {
+        "intent_id": "end-conc", "type": "end_turn",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+    }, SequenceRng([]))
+    attacked = _apply(engine, instance, {
+        "intent_id": "enemy-conc", "type": "attack",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "enemy:goblin-1", "target_id": "player:gm",
+        "attack_id": "scimitar",
+    }, SequenceRng([20, 4, 4, 1]))
+    window = _pending(attacked)
+    assert window is not None and window["surface"] == "concentration"
+    assert window["kind"] == HEROIC_REROLL_DECISION
+    assert window["rolls"] == [1]
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        SequenceRng([20]),
+    )
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "concentration"
+    )
+    assert check["rolls"] == [20] and check["success"] is True
+    assert not _of_type(decided, "dnd2024.concentration.ended")
+    canonical = instance.get_character_sheet("gm")["ruleset_character"]
+    assert canonical["spellcasting"]["class"]["concentration"] is not None
+
+
+def test_repeat_save_window_rerolls_natural_one_and_ends_condition() -> None:
+    engine, instance = _instance()
+    _start(engine, instance)
+    _grant(instance)
+    canonical = _canonical(instance)
+    canonical.setdefault("conditions", {})["frightened"] = {
+        "source": "test", "source_actor_id": "player:gm",
+        "save_repeat": {"ability": "wis", "dc": 20},
+    }
+    ended = _apply(engine, instance, {
+        "intent_id": "end-repeat", "type": "end_turn",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+    }, SequenceRng([1]))
+    window = _pending(ended)
+    assert window is not None and window["surface"] == "repeat_save"
+    assert window["kind"] == HEROIC_REROLL_DECISION
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        SequenceRng([20]),
+    )
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "saving_throw"
+    )
+    assert check["success"] is True
+    removed = _of_type(decided, "condition.removed")
+    assert removed and removed[0]["condition"] == "frightened"
+    assert "frightened" not in _canonical(instance)["conditions"]
+
+
+def test_multi_target_heal_window_pauses_and_resumes_remaining_targets() -> None:
+    from test_dnd2024_failed_d20_windows import _combat, _sheet, _to_actor
+
+    runtime = Dnd2024Runtime()
+    abilities = {
+        "str": 14, "dex": 10, "con": 13, "int": 8, "wis": 15, "cha": 12,
+    }
+    gm_sheet = _sheet(
+        runtime, "class:cleric", ["skill:medicine", "skill:persuasion"],
+        "equipment_package:cleric_a", abilities, 5,
+    )
+    ally_sheet = deepcopy(gm_sheet)
+    engine, instance = _combat(
+        runtime, {"gm": gm_sheet, "ally": ally_sheet}, rolls=[20, 15, 1],
+    )
+    _to_actor(engine, instance, "player:gm")
+    for uid in ("gm", "ally"):
+        sheet = instance.get_character_sheet(uid)
+        canonical = sheet["ruleset_character"]
+        canonical["resources"]["hp"] = 5
+        casting = canonical.setdefault("spellcasting", {}).setdefault("class", {})
+        prepared = casting.setdefault("prepared_spell_refs", [])
+        if "spell:mass_healing_word" not in prepared:
+            prepared.append("spell:mass_healing_word")
+        slots = casting.setdefault("slots_current", {})
+        slots["3"] = max(int(slots.get("3", 0) or 0), 1)
+        instance.set_character_sheet(uid, sheet)
+    _grant(instance, "gm")
+    cast = _apply(engine, instance, {
+        "intent_id": "mass-heal-1", "type": "cast_spell",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:mass_healing_word", "slot_level": 3,
+        "target_ids": ["player:gm", "player:ally"],
+    }, SequenceRng([1, 1]))
+    window = _pending(cast)
+    assert window is not None and window["surface"] == "spell_heal"
+    assert window["target_id"] == "player:gm"
+    assert window["rolls"] == [1, 1]
+    assert _canonical(instance, "gm")["resources"]["hp"] == 5
+    assert _canonical(instance, "ally")["resources"]["hp"] == 5
+
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        SequenceRng([4, 2, 2]),
+    )
+    heals = [
+        event for event in decided["events"]
+        if event.get("type") == "resource.changed"
+        and event.get("resource") == "hp" and event.get("healing")
+        and "rider" not in event
+    ]
+    assert [(row["target_id"], row["rolls"]) for row in heals] == [
+        ("player:gm", [4, 1]), ("player:ally", [2, 2]),
+    ]
+    assert _canonical(instance, "gm")["resources"]["hp"] > 5
+    assert _canonical(instance, "ally")["resources"]["hp"] > 5
+    assert _canonical(instance, "gm")["heroic_inspiration"]["granted"] is False

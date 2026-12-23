@@ -713,19 +713,7 @@ def validate_species_trait_rule_references(bundle: Any) -> None:
         if not rules:
             continue
         species_id = str(species.get("id") or "<unknown>")
-        resistance_types: dict[tuple[str, str], list[str]] = {}
-        for candidate in rules:
-            if not isinstance(candidate, Mapping):
-                continue
-            choice = _when_choice_key(candidate)
-            for effect in candidate.get("effects") or []:
-                if (
-                    isinstance(effect, Mapping)
-                    and effect.get("kind") == "damage_resistance"
-                ):
-                    resistance_types.setdefault(choice, []).append(
-                        str(effect.get("damage_type") or "")
-                    )
+        resistance_types = _resistance_types_by_choice(rules)
         for index, rule in enumerate(rules):
             if not isinstance(rule, Mapping):
                 continue
@@ -750,8 +738,8 @@ def validate_species_trait_rule_references(bundle: Any) -> None:
                         species_id,
                         f"{rule_label} breath_weapon needs when_choice to bind damage type",
                     )
-                bound = resistance_types.get(choice, [])
-                if len(bound) != 1:
+                bound = resistance_types.get(choice)
+                if bound is None or len(bound) != 1:
                     raise _error(
                         species_id,
                         f"{rule_label} breath_weapon needs exactly one damage_resistance "
@@ -763,6 +751,25 @@ def validate_species_trait_rule_references(bundle: Any) -> None:
                         f"{rule_label} breath_weapon binds an unknown damage type: "
                         f"{bound[0]!r}",
                     )
+
+
+def _resistance_types_by_choice(rules: Any) -> dict[tuple[str, str], list[str]]:
+    """Damage types each ``(choice, option)`` declares via ``damage_resistance``."""
+
+    result: dict[tuple[str, str], list[str]] = {}
+    for rule in rules or ():
+        if not isinstance(rule, Mapping):
+            continue
+        choice = _when_choice_key(rule)
+        for effect in rule.get("effects") or []:
+            if (
+                isinstance(effect, Mapping)
+                and effect.get("kind") == "damage_resistance"
+            ):
+                result.setdefault(choice, []).append(
+                    str(effect.get("damage_type") or "")
+                )
+    return result
 
 
 def _purpose_conditions(purpose: Any) -> set[str]:
@@ -1244,15 +1251,7 @@ class SpeciesTraitResolver:
 
         rules = self.active_rules(character)
         wanted = str(rule_id or "")
-        resistance_types: dict[tuple[str, str], str] = {}
-        for rule in rules:
-            choice = _when_choice_key(rule)
-            if not (choice[0] and choice[1]):
-                continue
-            for effect in self._effects(rule, "damage_resistance"):
-                damage_type = effect.get("damage_type")
-                if isinstance(damage_type, str) and damage_type:
-                    resistance_types.setdefault(choice, damage_type)
+        resistance_types = _resistance_types_by_choice(rules)
         for rule in rules:
             if wanted and str(rule.get("rule_id") or "") != wanted:
                 continue
@@ -1260,9 +1259,10 @@ class SpeciesTraitResolver:
             if not effects:
                 continue
             choice = _when_choice_key(rule)
-            damage_type = resistance_types.get(choice, "")
-            if not damage_type:
+            bound = resistance_types.get(choice) or []
+            if not bound:
                 return None
+            damage_type = bound[0]
             row = self._effect_row(rule, effects[0])
             row["damage_type"] = damage_type
             row["dice"] = breath_weapon_dice(self.total_level(character))

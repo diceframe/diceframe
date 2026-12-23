@@ -80,6 +80,9 @@ class CombatSavingThrowsMixin:
             ...
         _ability_check_window_offer: Any
         _ability_check_reroll_offers: Any
+        _concentration_reroll_offers: Any
+        _repeat_save_reroll_offers: Any
+        _heroic_finish_repeat_save: Any
         _skill_check_reroll_offers: Any
         _heroic_apply_save_action_branch: Any
         _death_save_reroll_offers: Any
@@ -389,6 +392,7 @@ class CombatSavingThrowsMixin:
     def _concentration_events(
         self, instance: Any, combat: dict[str, Any],
         target: dict[str, Any], damage: int, rng: Any,
+        *, post_window: bool = False,
     ) -> list[dict[str, Any]]:
         if not target.get("concentration") or damage <= 0:
             return []
@@ -429,7 +433,7 @@ class CombatSavingThrowsMixin:
         item_bonus = self._concentration_item_bonus(target)
         total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
         success = total >= dc
-        events: list[dict[str, Any]] = [{
+        check_event: dict[str, Any] = {
             "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
             "rolls": [value for value in (first, second) if value is not None],
             "natural": roll, "modifier": modifier,
@@ -439,7 +443,23 @@ class CombatSavingThrowsMixin:
             **({"item_bonus": item_bonus} if item_bonus else {}),
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
-        }]
+        }
+        windows = self._concentration_reroll_offers(
+            instance, target, check_event,
+            {
+                "surface": "concentration",
+                "actor_id": str(target["actor_id"]),
+                "target_id": str(target["actor_id"]),
+                "damage": int(damage),
+                "post_window": bool(post_window),
+            },
+        )
+        if windows:
+            return [
+                {"type": "dnd2024.decision.pending", **window}
+                for window in windows
+            ]
+        events: list[dict[str, Any]] = [check_event]
         if not success:
             events.append({
                 "type": "dnd2024.concentration.ended", "actor_id": target["actor_id"],
@@ -902,12 +922,23 @@ class CombatSavingThrowsMixin:
                 instance, combat, actor, actor_id, meta, events, rng,
                 condition_id=condition_id,
             )
+            settlement = {
+                "surface": "repeat_save", "condition": condition_id,
+                "remaining": [list(row) for row in rows],
+                "repeat_meta": deepcopy(meta),
+                "target_id": actor_id,
+                "source": str(meta.get("source_actor_id") or actor_id),
+            }
+            windows = self._repeat_save_reroll_offers(
+                instance, actor, check, settlement,
+            )
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
+                return events
             window = self._save_window_offer(
                 instance, combat, actor, check,
-                {
-                    "surface": "repeat_save", "condition": condition_id,
-                    "remaining": [list(row) for row in rows],
-                },
+                settlement,
                 "save", source=str(meta.get("source_actor_id") or actor_id),
                 target_id=actor_id,
             )

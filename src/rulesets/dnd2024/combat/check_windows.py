@@ -894,8 +894,14 @@ class CombatCheckWindowsMixin:
         no eligible owner) is returned byte-for-byte.
         """
 
-        events = self._concentration_events(instance, combat, target, damage, rng)
-        if not events or events[0].get("success"):
+        events = self._concentration_events(
+            instance, combat, target, damage, rng, post_window=True,
+        )
+        if (
+            not events
+            or events[0].get("success")
+            or events[0].get("type") == "dnd2024.decision.pending"
+        ):
             return events
         payload = dict(settlement or {})
         payload["surface"] = "concentration"
@@ -1767,6 +1773,10 @@ class CombatCheckWindowsMixin:
                 "type": "condition.removed", "target_id": actor_id,
                 "condition": condition_id, "reason": "save_repeat",
             })
+        else:
+            meta = settlement.get("repeat_meta")
+            if isinstance(meta, dict) and condition_id:
+                events.extend(self._repeat_fail_events(actor_id, condition_id, meta))
         remaining = [tuple(row) for row in settlement.get("remaining") or []]
         if remaining:
             # `_save_repeat_events`，不是不存在的 `_repeat_save_events`。

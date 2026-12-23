@@ -84,6 +84,9 @@ class CombatHeroicInspirationMixin:
         _ability_damage_events: Any
         _ability_rule_context: Any
         _heroic_finish_skill_check: Any
+        _heroic_finish_concentration: Any
+        _heroic_finish_repeat_save: Any
+        _heroic_finish_spell_heal: Any
         _hit_reaction_offer: Any
         _hit_settlement_events: Any
         _hit_trigger_offer: Any
@@ -149,6 +152,61 @@ class CombatHeroicInspirationMixin:
 
     # ------------------------------------------------------------ offer / finish
 
+    def _build_reroll_offer(
+        self,
+        instance: Any,
+        *,
+        owner_actor_id: str,
+        source: str,
+        kind: str,
+        prefix: str,
+        selectable_indexes: list[int],
+        rolls: list[int],
+        die_sides: list[int],
+        roll_id: str,
+        surface: str,
+        settlement: dict[str, Any],
+        check: dict[str, Any] | None = None,
+        damage_event: dict[str, Any] | None = None,
+        target_id: str = "",
+    ) -> dict[str, Any] | None:
+        """Shared decision payload for the Heroic and Luck reroll windows."""
+
+        if not rolls or not roll_id or len(die_sides) != len(rolls):
+            return None
+        actor_kind_value, raw_uid = _actor_kind(str(owner_actor_id))
+        if actor_kind_value != "player" or not raw_uid:
+            return None
+        # ``roll_id`` numbers restarts inside each intent batch, so the same
+        # attack roll id comes back on a later turn.  The state version at
+        # offer time makes the window id unique per roll instance without a
+        # clock or mutable counter; the spent ledger keys on it.
+        state_version = int((self.read_state(instance) or {}).get("version", 0) or 0)
+        decision_id = f"{prefix}:{state_version}:{roll_id}:{raw_uid}"
+        decision: dict[str, Any] = {
+            "decision_id": decision_id,
+            "kind": kind,
+            "surface": surface,
+            "roll_id": roll_id,
+            "window_id": decision_id,
+            "window_owner_id": str(owner_actor_id),
+            "actor_id": str(owner_actor_id),
+            "assigned_to": raw_uid,
+            "options": ["spend", "decline"],
+            "rolls": [int(value) for value in rolls],
+            "die_sides": [int(value) for value in die_sides],
+            "selectable_indexes": selectable_indexes,
+            "source": source,
+            "settlement": deepcopy(settlement),
+        }
+        if target_id:
+            decision["target_id"] = str(target_id)
+        if check is not None:
+            decision["check"] = deepcopy(check)
+        if damage_event is not None:
+            decision["damage_event"] = deepcopy(damage_event)
+        return decision
+
     def _heroic_reroll_offer(
         self,
         instance: Any,
@@ -166,40 +224,22 @@ class CombatHeroicInspirationMixin:
         source = self._heroic_holder_source(instance, owner_actor_id)
         if source is None:
             return None
-        if not rolls or not roll_id or len(die_sides) != len(rolls):
-            return None
-        kind, raw_uid = _actor_kind(str(owner_actor_id))
-        if kind != "player" or not raw_uid:
-            return None
-        # ``roll_id`` numbers restarts inside each intent batch, so the same
-        # attack roll id comes back on a later turn.  The state version at
-        # offer time makes the window id unique per roll instance without a
-        # clock or mutable counter; the spent ledger keys on it.
-        state_version = int((self.read_state(instance) or {}).get("version", 0) or 0)
-        decision_id = f"heroic-reroll:{state_version}:{roll_id}:{raw_uid}"
-        decision: dict[str, Any] = {
-            "decision_id": decision_id,
-            "kind": HEROIC_REROLL_DECISION,
-            "surface": surface,
-            "roll_id": roll_id,
-            "window_id": decision_id,
-            "window_owner_id": str(owner_actor_id),
-            "actor_id": str(owner_actor_id),
-            "assigned_to": raw_uid,
-            "options": ["spend", "decline"],
-            "rolls": [int(value) for value in rolls],
-            "die_sides": [int(value) for value in die_sides],
-            "selectable_indexes": list(range(len(rolls))),
-            "source": source,
-            "settlement": deepcopy(settlement),
-        }
-        if target_id:
-            decision["target_id"] = str(target_id)
-        if check is not None:
-            decision["check"] = deepcopy(check)
-        if damage_event is not None:
-            decision["damage_event"] = deepcopy(damage_event)
-        return decision
+        return self._build_reroll_offer(
+            instance,
+            owner_actor_id=owner_actor_id,
+            source=source,
+            kind=HEROIC_REROLL_DECISION,
+            prefix="heroic-reroll",
+            selectable_indexes=list(range(len(rolls))),
+            rolls=rolls,
+            die_sides=die_sides,
+            roll_id=roll_id,
+            surface=surface,
+            settlement=settlement,
+            check=check,
+            damage_event=damage_event,
+            target_id=target_id,
+        )
 
     def _luck_reroll_source(self, instance: Any, actor_id: Any) -> str | None:
         """The species ``d20_test`` natural-1 reroll source for a human player."""
@@ -233,39 +273,25 @@ class CombatHeroicInspirationMixin:
         source = self._luck_reroll_source(instance, owner_actor_id)
         if source is None:
             return None
-        if not rolls or not roll_id or len(die_sides) != len(rolls):
-            return None
-        kind, raw_uid = _actor_kind(str(owner_actor_id))
-        if kind != "player" or not raw_uid:
-            return None
         selectable = [
             index for index, value in enumerate(rolls) if int(value) == 1
         ] or list(range(len(rolls)))
-        state_version = int((self.read_state(instance) or {}).get("version", 0) or 0)
-        decision_id = f"species-reroll:{state_version}:{roll_id}:{raw_uid}"
-        decision: dict[str, Any] = {
-            "decision_id": decision_id,
-            "kind": SPECIES_TRAIT_REROLL_DECISION,
-            "surface": surface,
-            "roll_id": roll_id,
-            "window_id": decision_id,
-            "window_owner_id": str(owner_actor_id),
-            "actor_id": str(owner_actor_id),
-            "assigned_to": raw_uid,
-            "options": ["spend", "decline"],
-            "rolls": [int(value) for value in rolls],
-            "die_sides": [int(value) for value in die_sides],
-            "selectable_indexes": selectable,
-            "source": source,
-            "settlement": deepcopy(settlement),
-        }
-        if target_id:
-            decision["target_id"] = str(target_id)
-        if check is not None:
-            decision["check"] = deepcopy(check)
-        if damage_event is not None:
-            decision["damage_event"] = deepcopy(damage_event)
-        return decision
+        return self._build_reroll_offer(
+            instance,
+            owner_actor_id=owner_actor_id,
+            source=source,
+            kind=SPECIES_TRAIT_REROLL_DECISION,
+            prefix="species-reroll",
+            selectable_indexes=selectable,
+            rolls=rolls,
+            die_sides=die_sides,
+            roll_id=roll_id,
+            surface=surface,
+            settlement=settlement,
+            check=check,
+            damage_event=damage_event,
+            target_id=target_id,
+        )
 
     def _reroll_offers(
         self,
@@ -571,13 +597,21 @@ class CombatHeroicInspirationMixin:
             return self._heroic_finish_initiative(
                 instance, combat, decision, events, reroll, rng,
             )
+        if surface == "concentration":
+            return self._heroic_finish_concentration(
+                instance, combat, decision, events, reroll,
+            )
+        if surface == "repeat_save":
+            return self._heroic_finish_repeat_save(
+                instance, combat, decision, events, reroll, rng,
+            )
         if surface == "hit_damage":
             return self._heroic_finish_hit_damage(
                 instance, combat, decision, events, reroll, rng,
             )
         if surface == "spell_heal":
             return self._heroic_finish_spell_heal(
-                instance, combat, decision, events, reroll,
+                instance, combat, decision, events, reroll, rng,
             )
         if surface == "item_charge":
             return self._heroic_finish_item_charge(
@@ -1357,52 +1391,6 @@ class CombatHeroicInspirationMixin:
             settle_attack_declarations=True,
             rule_ctx=rule_ctx, attack_melee=melee,
         )
-
-    # ------------------------------------------------------------- spell heal
-
-    def _heroic_finish_spell_heal(
-        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
-        events: list[dict[str, Any]], reroll: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        settlement = deepcopy(decision.get("settlement") or {})
-        rolls = [int(value) for value in reroll["rolls"]]
-        old_rolls = [int(value) for value in reroll["old_rolls"]]
-        amount = int(settlement.get("raw_amount") or 0) + (sum(rolls) - sum(old_rolls))
-        amount = max(1, amount)
-        blocked = bool(settlement.get("blocked"))
-        delta = 0 if blocked else amount
-        target_id = str(settlement.get("target_id") or "")
-        actor_id = str(settlement.get("actor_id") or "")
-        event: dict[str, Any] = {
-            "type": "resource.changed", "resource": "hp", "target_id": target_id,
-            "delta": delta, "amount": delta,
-            "healing": True, "rolls": rolls,
-        }
-        if settlement.get("maximized"):
-            event["maximized"] = True
-        if blocked:
-            event["blocked_by"] = "cannot_regain_hp"
-        if reroll["spent"]:
-            self._heroic_stamp_reroll(event, reroll, str(decision.get("roll_id") or ""))
-        events.append(event)
-        target = self._actor_view(instance, combat, target_id)
-        conditions = target.get("conditions") or {}
-        effect = settlement.get("effect") or {}
-        for item in settlement.get("effect_items") or []:
-            if "remove_condition" not in item:
-                continue
-            events.extend(render_effect(
-                item, target_id=target_id, source_actor_id=actor_id,
-                present_conditions=conditions,
-            ))
-        if effect.get("prone_reaction_stand") and "prone" in conditions:
-            from .spell_healing import _prone_reaction_stand_events
-            events.extend(_prone_reaction_stand_events(
-                self, instance=instance, combat=combat, target_id=target_id,
-                target=target, effect=effect, blocked=blocked, delta=delta,
-                intent_id=str(settlement.get("intent_id") or ""),
-            ))
-        return events
 
     # ------------------------------------------------------------- item charge
 

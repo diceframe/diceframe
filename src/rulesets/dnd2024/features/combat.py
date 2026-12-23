@@ -84,10 +84,12 @@ def species_capability_projection(
     """Resolve active species trait rules into the shared capability vocabulary.
 
     A rule with trigger ``bonus_action`` becomes one capability (bonus action,
-    plus its ``uses.resource_id`` cost); timed effects add an ``*_end``
-    capability gated on the live long effect, the same shape class features use.
-    Species resources become ``ResourceDefinition`` rows reading the canonical
-    ``resources.species`` state.
+    plus its ``uses.resource_id`` cost); ``attack_replace`` rules project a
+    shape-payload capability that replaces one Attack action attack; timed
+    effects add an ``*_end`` capability gated on the live long effect, the
+    same shape class features use.  Species resources become
+    ``ResourceDefinition`` rows reading the canonical ``resources.species``
+    state.
     """
 
     resolver = SpeciesTraitResolver(bundle)

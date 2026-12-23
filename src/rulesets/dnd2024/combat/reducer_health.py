@@ -126,7 +126,7 @@ def open_relentless_rage(
     pending = combat.setdefault("pending_decisions", [])
     if any(item.get("decision_id") == decision_id for item in pending):
         return
-    pending.append({
+    decision = {
         "decision_id": decision_id,
         "kind": RELENTLESS_RAGE_DECISION,
         "actor_id": target_id,
@@ -137,6 +137,10 @@ def open_relentless_rage(
         "hp_amount": int(marker.get("hp_amount", 0) or 0),
         "save_ability": str(marker.get("save_ability") or "con"),
         "damage_event": {**deepcopy(event), "relentless_deferred": True},
+    }
+    pending.append(decision)
+    snapshot.setdefault("emitted_events", []).append({
+        "type": "dnd2024.decision.pending", **deepcopy(decision),
     })
 
 
@@ -381,7 +385,7 @@ def _maybe_open_species_damage_reaction(
     before_hp = int((character.get("resources") or {}).get("hp", 0) or 0)
     pending = combat.setdefault("pending_decisions", [])
     sequence = len(pending)
-    pending.append({
+    decision = {
         "decision_id": (
             f"species-damage-reaction:{target_id}:"
             f"{int(combat.get('round', 0) or 0)}:"
@@ -394,6 +398,10 @@ def _maybe_open_species_damage_reaction(
         "options": ["use", "decline"],
         "damage_event": deepcopy(event),
         "features": [deepcopy(choice)],
+    }
+    pending.append(decision)
+    snapshot.setdefault("emitted_events", []).append({
+        "type": "dnd2024.decision.pending", **deepcopy(decision),
     })
     return True
 
@@ -421,6 +429,7 @@ def apply_hp_change(
         ):
             # 物种受击反应开窗前，HP/临时 HP 都不动：伤害事件已被挂起，
             # 结算决策时再按最终伤害落地。
+            snapshot["_held_event"] = True
             return
         # 优先失去临时生命值：伤害先吸收，余下的才扣 hp；事件的 amount
         # 仍是打出的伤害，吸收只反映在资源状态上。
@@ -440,6 +449,7 @@ def apply_hp_change(
             # 归零前拦截：临时 HP 已经吸收，但 HP 本身不动、昏迷与结束
             # 狂暴都还没发生。伤害随决策挂起，等本人决定是否用这次特性。
             open_relentless_rage(snapshot, target_id, before, event, relentless)
+            snapshot["_held_event"] = True
             return
         conditions = character.get("conditions")
         if (

@@ -35,7 +35,9 @@ def healing_spell_events(
     actor: dict[str, Any], actor_id: str, target_id: str,
     target: dict[str, Any], effect: dict[str, Any],
     effect_items: list[dict[str, Any]], spell: dict[str, Any],
-    slot_level: int, rng: Any, intent_id: str = "", heroic_allowed: bool = True,
+    slot_level: int, rng: Any, intent_id: str = "",
+    remaining_target_ids: list[str] | None = None,
+    heroic_blocked: bool = False,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Settle one healing spell against one target.
 
@@ -86,7 +88,9 @@ def healing_spell_events(
     # 颤栗之触：目标在施法者回合结束前无法恢复生命值。
     conditions = target.get("conditions") or {}
     blocked = "cannot_regain_hp" in conditions
-    if formula != FULL_HEALING and heroic_allowed and rolls and not maximized:
+    if (
+        formula != FULL_HEALING and rolls and not maximized and not heroic_blocked
+    ):
         window = engine._heroic_reroll_offer(
             instance,
             owner_actor_id=actor_id,
@@ -106,6 +110,9 @@ def healing_spell_events(
                 "spell": deepcopy(spell),
                 "slot_level": int(slot_level),
                 "intent_id": intent_id,
+                "remaining_target_ids": [
+                    str(item) for item in (remaining_target_ids or [])
+                ],
             },
             target_id=target_id,
         )
