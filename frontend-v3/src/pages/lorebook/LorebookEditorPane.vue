@@ -274,6 +274,7 @@ function setDraftField(key: string, value: unknown) {
               <label class="inline-flex items-center gap-1.5">
                 <DfSwitch
                   :model-value="draftBoolean('selective')"
+                  :label="t('loreFlagSelective')"
                   @update:model-value="setDraftField('selective', $event)"
                 />
                 <span>{{ t('loreFlagSelective') }}</span>
@@ -281,6 +282,7 @@ function setDraftField(key: string, value: unknown) {
               <label class="inline-flex items-center gap-1.5">
                 <DfSwitch
                   :model-value="draftBoolean('use_regex')"
+                  :label="t('loreFlagRegex')"
                   @update:model-value="setDraftField('use_regex', $event)"
                 />
                 <span>{{ t('loreFlagRegex') }}</span>
@@ -288,6 +290,7 @@ function setDraftField(key: string, value: unknown) {
               <label class="inline-flex items-center gap-1.5">
                 <DfSwitch
                   :model-value="draftBoolean('case_sensitive')"
+                  :label="t('loreFlagCaseSensitive')"
                   @update:model-value="setDraftField('case_sensitive', $event)"
                 />
                 <span>{{ t('loreFlagCaseSensitive') }}</span>
@@ -295,6 +298,7 @@ function setDraftField(key: string, value: unknown) {
               <label class="inline-flex items-center gap-1.5">
                 <DfSwitch
                   :model-value="draftBoolean('unreliable')"
+                  :label="t('loreFlagUnreliable')"
                   @update:model-value="setDraftField('unreliable', $event)"
                 />
                 <span>{{ t('loreFlagUnreliable') }}</span>
