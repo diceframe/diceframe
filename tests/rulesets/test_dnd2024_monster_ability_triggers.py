@@ -2309,14 +2309,14 @@ def test_reducer_temp_hp_and_absorption_for_enemies_and_summons() -> None:
     apply_hp_change(snapshot, {
         "type": "resource.changed", "resource": "hp",
         "target_id": "enemy:goblin-1", "delta": -7, "healing": False,
-    })
+    }, None)
     assert enemies["goblin-1"]["temp_hp"] == 0
     assert enemies["goblin-1"]["hp"] == 18
 
     apply_hp_change(snapshot, {
         "type": "resource.changed", "resource": "hp",
         "target_id": "summon:wolf-1", "delta": -3, "healing": False,
-    })
+    }, None)
     assert summons["wolf-1"]["temp_hp"] == 1
     assert summons["wolf-1"]["hp"] == 20
 

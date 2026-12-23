@@ -341,9 +341,7 @@ class CombatOngoingEffectsMixin:
         _relentless_rage_marker: Callable[
             [Any, dict[str, Any]], dict[str, Any] | None
         ]
-        _last_hostile_defeated: Callable[
-            [dict[str, Any], dict[str, Any], int], bool
-        ]
+        _last_hostile_defeated: Callable[[dict[str, Any], dict[str, Any], int], bool]
 
         def _damage_instance_event(
             self, dice: str, damage_type: str, target: dict[str, Any],
