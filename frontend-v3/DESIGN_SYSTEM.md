@@ -170,7 +170,7 @@
 
 以下数字用于避免凭印象评审；行数棘轮与计数债务基线已是机器门禁（见 §8），其余为评审约定。
 
-- 源码约 **854** 个 `.vue/.ts/.css` 文件 / **160,221** 行；Vitest **181** 个测试文件 / **894** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,799** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
+- 源码约 **885** 个 `.vue/.ts/.css` 文件 / **161,779** 行；Vitest **182** 个测试文件 / **898** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,913** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
 - `components/ui/` 共 **20** 个 `Df*` 组件（`DfCard` 已删除）；`useAsyncAction` 业务消费 **0**。
 - 自造固定浮层 **6** 处：`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 放大层（以上 5 处为 `Teleport + fixed inset-0` 手写层），以及 `ContextualGuide`（fixed 固定层）；均已补对话框语义、Esc 与焦点管理（`useOverlayA11y`），后续优先迁到 Reka/`DfModal`。另有 `PlayPage` 移动抽屉使用 `fixed inset-0 z-30` 但非 Teleport，已接入同一套焦点/对话框语义，单独列入迁移清单。
 - 原生控件、硬编码颜色、任意数值 z-index、图标按钮缺可访问名称的实测数与非 town 口径见 §8「计数债务基线」；`features/town/**`、`i18n/**`、测试与 `components/ui/**` 不计入计数债务。
@@ -195,16 +195,7 @@
 ### 行数棘轮（只降不增）
 
 - 任何**新** `.vue` / `.ts` / `.css` 文件不得超过 **500** 行（含新增的 `features/town/**` 文件）；`i18n/**` 词条目录豁免行数检查。
-- 非 town 存量超限文件由 `FILE_LINE_RATCHET` 锁定（6 条）；表中「上限」是棘轮天花板，「实测」是当前基线行数，二者不要混写。拆瘦后应下调或移除对应条目；本轮已把拆到大文件之外、回落到 ≤500 行的 10 条（`PlayDeepPanelsModal`、`RulesetPlayDrawer`、`CharactersPage`、`OverviewPage`、`PlayChronicle`、`PlaySidebar`、`TacticalBoardPanel`、`ExperiencePanes`、`InfraPanes`、`ModelsPane`）移出棘轮。
-
-| 非 town 文件 | 上限 | 实测 |
-| --- | ---: | ---: |
-| `api/types.ts` | 599 | 599 |
-| `pages/play/PlayPage.vue` | 805 | 805 |
-| `pages/play/PlayToolsModals.vue` | 502 | 502 |
-| `pages/workspace/ContentPages.vue` | 524 | 524 |
-| `peer/game/bridge.ts` | 638 | 638 |
-| `styles/app.css` | 692 | 692 |
+- 非 town 存量超限文件由 `FILE_LINE_RATCHET` 锁定（当前 **0 条**）：最近一轮拆分后所有非 town `.vue`/`.ts`/`.css` 均已 ≤500 行（`PlayPage`→449、`PlayToolsModals`→81、`ContentPages`→175、`api/types`→`api/types/*`、`peer/game/bridge.ts`→re-export、`styles/app.css`→`styles/*.css`），对应条目已全部移除。后续若出现需要暂缓拆分的存量超限文件，再按「只降不增」显式登记；新文件始终受 500 行上限约束。
 
 - `features/town/**` 存量 > 500 行的 **13** 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`types.ts`（1058）、`WorldForgeModal.vue`（1050）、`BookModal.vue`（1039）、`CharacterInspectorDrawer.vue`（991）、`TownAiSetupModal.vue`（821）、`terrainBuilder.ts`（792）；完整 13 条见 JSON。`NewTownWizardModal.vue`（3177→145）、`TownHud.vue`（2750→107）、`TownLobbyView.vue`（1221→314）、`TownScene.ts`（1219→274）、`store.ts`（2556→371）已拆分到 500 行以下，已从基线移除；`copy.ts` 已拆分为 `copy/*`。基线条目当前值等于实测行数（即棘轮上限）。
 - `python scripts/audit_v3_design_system.py --update-baseline` 同时维护 town 行数基线与 §8「计数债务基线」：JSON 不存在时首次运行会记录当前实测（town 记录 >500 行文件），已有基线后只做**只降不增**更新——变矮则下调上限，文件删除或回到 ≤ 500 行（计数归零/指标退役）则移除条目/键，**不会上调**已存在指标的上限，也**不会**把新增的超大 town 文件纳入豁免（新 town 文件始终受 500 行限制）。计数债务中新增的指标键按实测值首次登记。任一份基线文件已存在但解析失败或类型非法时直接报错退出，不写回文件。
@@ -215,14 +206,14 @@
 
 | 指标键 | 规则 | 上限（=实测） |
 | --- | --- | ---: |
-| `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 104 |
-| `raw-input` | 同上，原生 `<input` | 180 |
-| `raw-textarea` | 同上，原生 `<textarea` | 66 |
-| `raw-button` | 同上，原生 `<button` | 495 |
+| `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 69 |
+| `raw-input` | 同上，原生 `<input` | 118 |
+| `raw-textarea` | 同上，原生 `<textarea` | 41 |
+| `raw-button` | 同上，原生 `<button` | 493 |
 | `hand-rolled-overlays` | 同时含 `<Teleport to="body">` 与 `class`/`:class` token 中 `fixed` + `inset-0`/`inset-y-0` 的 `.vue` 文件数 | 6 |
 | `arbitrary-z-index` | `.vue`/`.ts`/`.css` 中 `z-[<整数>]` 出现次数（`z-[var(--...)]` 不计） | 0 |
 | `hardcoded-colors` | `.vue` 的 `<template>` 与 `<style>` 中 `#rgb`/`#rrggbb`/`#rrggbbaa` 与 `rgb(`/`rgba(` 出现次数（`<script>` 不计） | 98 |
-| `icon-buttons-missing-label` | 模板中仅含图标（`<svg>` 或大写组件）、无可见文本或 `{{ }}` 插值，且标签缺少 `aria-label`/`:aria-label`/`aria-labelledby`/`title`/`:title` 的 `<button>` 数 | 57 |
+| `icon-buttons-missing-label` | 模板中仅含图标（`<svg>` 或大写组件）、无可见文本或 `{{ }}` 插值，且标签缺少 `aria-label`/`:aria-label`/`aria-labelledby`/`title`/`:title` 的 `<button>` 数 | 0 |
 
 - 硬编码颜色排除绘制类文件（`COLOR_EXCLUDED_*`）：`features/rulesets/dnd2024/combat/**`、`features/map/**`（Canvas/SVG 棋盘与地图）、`pages/play/TacticalBoardPanel.vue`、`features/tactical-scene/TacticalBoardCanvas.vue`、`features/assistant/AssistantOrbAvatar.vue`（装饰光球）、`components/common/DfQrCode.vue`（SVG 二维码）、`features/honors/BadgeInspectModal.vue`（SVG 勋章放大层）；token/主题定义在 `.css`/`.ts`（如 `styles/app.css`、`lib/theme.ts`），不在 `.vue` 扫描范围内。
 - 界面文案内联双语仍由硬规则 `inline-i18n-ternary`（`ZH_TERNARY_RE`）拦截，不单独计为债务指标；`startsWith('zh')`、`title_zh`/`title_en` 等当前出现于内容语言解析（`resolveLocalizedField`、`builderHelper`、`ruleDisplay` 等），属于内容字段解析而非界面文案，避免误判故不纳入计数。

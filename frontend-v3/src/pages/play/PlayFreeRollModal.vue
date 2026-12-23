@@ -163,7 +163,7 @@ watch(() => props.open, (v) => { if (v) void loadPendingRolls() })
               <span>{{ t('rollAction') }}</span>
             </DfButton>
             <span v-else class="text-[11px] text-[var(--text-muted)]">{{ t('waiting') }}</span>
-            <button v-if="isGm" type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="cancelPending(req.id)">
+            <button v-if="isGm" type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('cancel')" @click="cancelPending(req.id)">
               <X class="h-3.5 w-3.5" />
             </button>
           </div>
@@ -196,7 +196,7 @@ watch(() => props.open, (v) => { if (v) void loadPendingRolls() })
             <button type="button" class="h-6 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[11px] font-mono text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" @click="adjustModifier(-1)">-1</button>
             <button type="button" class="h-6 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[11px] font-mono text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" @click="adjustModifier(1)">+1</button>
             <button type="button" class="h-6 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[11px] font-mono text-[var(--text-secondary)] hover:border-[var(--accent-border)] cursor-pointer" @click="adjustModifier(2)">+2</button>
-            <button type="button" class="h-6 w-6 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="resetFormula">
+            <button type="button" class="h-6 w-6 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('reset')" @click="resetFormula">
               <RotateCcw class="h-3 w-3" />
             </button>
           </div>

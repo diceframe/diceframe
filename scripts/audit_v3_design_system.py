@@ -81,12 +81,6 @@ MAX_NEW_FILE_LINES = 500
 # Shrink-only baseline for existing non-town files > 500 lines (i18n dictionary stays exempt).
 # When refactoring a file below its limit, lower or remove its entry here.
 FILE_LINE_RATCHET: dict[str, int] = {
-    "api/types.ts": 599,
-    "pages/play/PlayPage.vue": 805,
-    "pages/play/PlayToolsModals.vue": 502,
-    "pages/workspace/ContentPages.vue": 524,
-    "peer/game/bridge.ts": 638,
-    "styles/app.css": 692,
 }
 
 
