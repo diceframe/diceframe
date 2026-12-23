@@ -12,6 +12,8 @@ Enforces docs/FRONTEND_V3_COLLABORATION_SPEC.md and frontend-v3/DESIGN_SYSTEM.md
    (outside town) or the `town_file_lines` table in
    scripts/v3_design_system_baseline.json (may only shrink, never grow).
 6. Zero raw Unicode emoji literals in frontend-v3 UI (use lucide-vue-next icons).
+7. Generic play/tactical/component code must not import ruleset-specific dnd2024
+   modules directly; resolve ruleset UI through features/rulesets/uiRegistry.ts.
 
 Usage::
 
@@ -105,6 +107,20 @@ TOWN_FILE_LINE_RATCHET: dict[str, int] = load_town_line_baseline()
 ZH_TERNARY_RE = re.compile(r"\b(?:zh|isZh|isChinese)\s*\?\s*['\"`][^'\"`]*[\u4e00-\u9fff]")
 UNSCOPED_STYLE_RE = re.compile(r"<style(?![^>]*\bscoped\b)[^>]*>", re.IGNORECASE)
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF]")
+RULESET_BOUNDARY_IMPORT_RE = re.compile(r"""['"]([^'"]*rulesets/dnd2024[^'"]*)['"]""")
+RULESET_BOUNDARY_PREFIXES = ("pages/play/", "features/tactical-scene/", "components/")
+RULESET_BOUNDARY_ALLOWLIST: set[str] = set()
+
+
+def is_ruleset_boundary_guarded(rel_src: str) -> bool:
+    """Generic play/tactical/UI files must consume ruleset UI via the uiRegistry."""
+    if "__tests__" in rel_src or ".spec." in rel_src or rel_src in RULESET_BOUNDARY_ALLOWLIST:
+        return False
+    return any(rel_src.startswith(prefix) for prefix in RULESET_BOUNDARY_PREFIXES)
+
+
+def find_ruleset_boundary_imports(text: str) -> list[str]:
+    return sorted(set(RULESET_BOUNDARY_IMPORT_RE.findall(text)))
 
 
 def scan_town_oversized_files() -> dict[str, int]:
@@ -210,6 +226,13 @@ def audit() -> list[str]:
 
         if ZH_TERNARY_RE.search(text):
             errors.append(f"[inline-i18n-ternary] {rel_repo} contains an inline bilingual ternary")
+
+        if is_ruleset_boundary_guarded(rel_src):
+            for spec in find_ruleset_boundary_imports(text):
+                errors.append(
+                    f"[ruleset-boundary] {rel_repo} imports `{spec}`; generic play/UI code must "
+                    "resolve ruleset UI via `features/rulesets/uiRegistry.ts`"
+                )
 
         # Standard top-level page check (*Page.vue / *Pages.vue)
         if (
