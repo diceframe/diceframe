@@ -13,6 +13,7 @@ from src.webui.routes._common import (
     require_content_owner,
 )
 from src.localization.messages import t
+from src.webui.request_language import VARY_ACCEPT_LANGUAGE, request_language
 
 
 async def api_worlds(request: web.Request) -> web.Response:
@@ -113,7 +114,10 @@ async def api_delete_world(request: web.Request) -> web.Response:
 
 async def api_world_templates(request: web.Request) -> web.Response:
     try:
-        return web.json_response(_get_api(request).list_world_templates(request.query.get("language", "")))
+        return web.json_response(
+            _get_api(request).list_world_templates(request_language(request)),
+            headers=dict(VARY_ACCEPT_LANGUAGE),
+        )
     except ValueError as exc:
         return web.json_response(
             {"ok": False, "code": "CONTENT_VALIDATION_FAILED", "error_code": "CONTENT_VALIDATION_FAILED", "error": str(exc)},

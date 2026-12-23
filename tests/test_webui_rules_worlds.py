@@ -514,3 +514,93 @@ def test_import_entries_rejects_missing_world_and_oversize_batch(web_api):
     result = api.import_entries("import_guard_world", oversize)
     assert result.get("ok") is False
     assert "上限" in str(result.get("error"))
+
+
+@pytest.mark.asyncio
+async def test_api_rules_falls_back_to_accept_language():
+    from aiohttp.test_utils import make_mocked_request
+    from src.webui.routes.rules import api_rules
+
+    seen: list[str] = []
+
+    class FakeApi:
+        def list_rules(self, language: str = ""):
+            seen.append(language)
+            return {"rules": [], "total": 0}
+
+    app = {"api": FakeApi()}
+
+    resp_en = await api_rules(
+        make_mocked_request("GET", "/api/rules", headers={"Accept-Language": "en"}, app=app)
+    )
+    resp_override = await api_rules(
+        make_mocked_request(
+            "GET",
+            "/api/rules?language=zh-CN",
+            headers={"Accept-Language": "en"},
+            app=app,
+        )
+    )
+    resp_blank_query = await api_rules(
+        make_mocked_request(
+            "GET",
+            "/api/rules?language=%20%20",
+            headers={"Accept-Language": "en-US,en;q=0.9"},
+            app=app,
+        )
+    )
+    resp_default = await api_rules(make_mocked_request("GET", "/api/rules", app=app))
+
+    assert seen == ["en", "zh-CN", "en", ""]
+    for resp in (resp_en, resp_override, resp_blank_query, resp_default):
+        assert resp.headers.get("Vary") == "Accept-Language"
+
+
+@pytest.mark.asyncio
+async def test_api_world_templates_and_adventures_fall_back_to_accept_language():
+    from aiohttp.test_utils import make_mocked_request
+    from src.webui.routes.adventures import api_adventures
+    from src.webui.routes.worlds import api_world_templates
+
+    seen_templates: list[str] = []
+    seen_adventures: list[str] = []
+
+    class FakeApi:
+        def list_world_templates(self, language: str = ""):
+            seen_templates.append(language)
+            return {"templates": [], "total": 0}
+
+        def list_adventures(self, *, rule_id: str = "", world_id: str = "", language: str = ""):
+            seen_adventures.append(language)
+            return {"ok": True, "adventures": []}
+
+    app = {"api": FakeApi()}
+    responses = [
+        await api_world_templates(
+            make_mocked_request("GET", "/api/world-templates", headers={"Accept-Language": "en"}, app=app)
+        ),
+        await api_world_templates(
+            make_mocked_request(
+                "GET",
+                "/api/world-templates?language=zh-CN",
+                headers={"Accept-Language": "en"},
+                app=app,
+            )
+        ),
+        await api_adventures(
+            make_mocked_request("GET", "/api/adventures", headers={"Accept-Language": "ja"}, app=app)
+        ),
+        await api_adventures(
+            make_mocked_request(
+                "GET",
+                "/api/adventures?language=zh-CN",
+                headers={"Accept-Language": "ja"},
+                app=app,
+            )
+        ),
+    ]
+
+    assert seen_templates == ["en", "zh-CN"]
+    assert seen_adventures == ["ja", "zh-CN"]
+    for resp in responses:
+        assert resp.headers.get("Vary") == "Accept-Language"

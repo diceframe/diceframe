@@ -316,44 +316,6 @@ jobs:
           python -c 'import sys; from pathlib import Path; from scripts import build_docker_update as d; d.install_runtime(Path(sys.argv[1]))' "$site_packages"
           python -I -B -S scripts/smoke_test_local_embedding.py . "$site_packages"
 
-  frontend:
-    name: Frontend checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    defaults:
-      run:
-        working-directory: frontend-v2
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend-v2/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Check core translations and community fallback
-        run: npm run locales:check
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Run frontend tests
-        run: npm run test
-
-      - name: Build frontend
-        run: npm run build
-
   frontend-v3:
     name: Frontend V3 checks
     runs-on: ubuntu-latest
@@ -388,13 +350,12 @@ jobs:
       - name: Build frontend-v3
         run: npm run build
 
-  browser-smoke:
-    name: Browser smoke tests
-    needs: [backend, frontend]
+  browser-smoke-v3:
+    name: Browser smoke tests (V3)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # FIX-07 §9：浏览器 smoke 不允许 continue-on-error —— 它必须能让总 workflow 变红，
-    # 否则 PR 上的假绿会掩盖真实的浏览器回归。
+    # 对构建后的 frontend-v3 跑干净数据的浏览器冒烟：run_v3_e2e.py 现场构建
+    # static-v3，用临时 data 目录起 web_server.py，再跑 frontend-v3 的 Playwright。
 
     steps:
       - name: Checkout
@@ -412,25 +373,25 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend-v2/package-lock.json
+          cache-dependency-path: frontend-v3/package-lock.json
 
       - name: Install dependencies
         run: |
           python -m pip install -r requirements.txt
-          npm ci --prefix frontend-v2
-          npm --prefix frontend-v2 exec playwright install --with-deps chromium
+          npm ci --prefix frontend-v3 --legacy-peer-deps
+          npm --prefix frontend-v3 exec playwright install --with-deps chromium
 
-      - name: Run clean-data browser tests
-        working-directory: frontend-v2
+      - name: Run frontend-v3 browser tests
+        working-directory: frontend-v3
         env:
-          DICEFRAME_E2E_SERVER_LOG: ${{ github.workspace }}/frontend-v2/test-results/server.log
-        run: npm run test:e2e:smoke
+          DICEFRAME_E2E_SERVER_LOG: ${{ github.workspace }}/frontend-v3/test-results/server.log
+        run: npm run test:e2e
 
       - name: Upload browser test artifacts
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: browser-smoke-results
-          path: frontend-v2/test-results/
+          name: browser-smoke-v3-results
+          path: frontend-v3/test-results/
           retention-days: 7
           if-no-files-found: ignore
