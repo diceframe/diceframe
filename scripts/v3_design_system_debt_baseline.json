@@ -3,12 +3,12 @@
   "metric": "counted-design-debt",
   "debt_counts": {
     "arbitrary-z-index": 0,
-    "hand-rolled-overlays": 6,
-    "hardcoded-colors": 98,
-    "icon-buttons-missing-label": 57,
-    "raw-button": 495,
-    "raw-input": 180,
-    "raw-select": 104,
-    "raw-textarea": 66
+    "hand-rolled-overlays": 1,
+    "hardcoded-colors": 0,
+    "icon-buttons-missing-label": 0,
+    "raw-button": 493,
+    "raw-input": 85,
+    "raw-select": 29,
+    "raw-textarea": 25
   }
 }

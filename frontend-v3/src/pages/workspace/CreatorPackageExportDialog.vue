@@ -2,10 +2,12 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { CheckCircle2, Package } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
 import { catalogApi, charactersApi, lorebookApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -205,51 +207,61 @@ onMounted(() => { if (props.open) void loadResources() })
 
       <template v-else>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('creatorExportId') }}</label>
-            <DfInput v-model="packId" placeholder="my-content-pack" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('creatorExportName') }}</label>
-            <DfInput v-model="name" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('creatorExportVersion') }}</label>
-            <DfInput v-model="version" placeholder="0.1.0" />
-          </div>
+          <DfField for-id="creator-export-id" :label="t('creatorExportId')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="packId" placeholder="my-content-pack" />
+            </template>
+          </DfField>
+          <DfField for-id="creator-export-name" :label="t('creatorExportName')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="name" />
+            </template>
+          </DfField>
+          <DfField for-id="creator-export-version" :label="t('creatorExportVersion')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="version" placeholder="0.1.0" />
+            </template>
+          </DfField>
         </div>
 
-        <div class="space-y-1">
-          <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('creatorExportDescription') }}</label>
-          <textarea v-model="description" rows="2" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs text-[var(--text-primary)] outline-none" />
-        </div>
+        <DfField for-id="creator-export-description" :label="t('creatorExportDescription')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="description" rows="2" class="rounded-lg p-2 text-xs" />
+          </template>
+        </DfField>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('creatorExportWorld') }}</label>
-            <DfSelect v-model="selectedWorld" size="sm">
-              <option value="">—</option>
-              <option v-for="w in worlds" :key="String(w.id || w.world_id)" :value="String(w.id || w.world_id)">
-                {{ w.name || w.world_name || w.id }}
-              </option>
-            </DfSelect>
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('creatorExportRule') }}</label>
-            <DfSelect v-model="selectedRule" size="sm">
-              <option value="">—</option>
-              <option v-for="r in rules" :key="String(r.rule_id)" :value="String(r.rule_id)">
-                {{ r.rule_name || r.rule_id }}
-              </option>
-            </DfSelect>
-          </div>
+          <DfField for-id="creator-export-world" :label="t('creatorExportWorld')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect :id="id" v-model="selectedWorld" size="sm">
+                <option value="">—</option>
+                <option v-for="w in worlds" :key="String(w.id || w.world_id)" :value="String(w.id || w.world_id)">
+                  {{ w.name || w.world_name || w.id }}
+                </option>
+              </DfSelect>
+            </template>
+          </DfField>
+          <DfField for-id="creator-export-rule" :label="t('creatorExportRule')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect :id="id" v-model="selectedRule" size="sm">
+                <option value="">—</option>
+                <option v-for="r in rules" :key="String(r.rule_id)" :value="String(r.rule_id)">
+                  {{ r.rule_name || r.rule_id }}
+                </option>
+              </DfSelect>
+            </template>
+          </DfField>
         </div>
 
         <div v-if="adventures.length" class="space-y-1.5">
           <strong class="block text-[11px] text-[var(--text-secondary)]">{{ t('creatorExportAdventures') }}</strong>
           <div class="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2">
             <label v-for="a in adventures" :key="adventureKey(a)" class="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" :checked="selectedAdventures.includes(adventureKey(a))" class="accent-[var(--accent)]" @change="toggleInList(selectedAdventures, adventureKey(a))" />
+              <DfSwitch
+                :model-value="selectedAdventures.includes(adventureKey(a))"
+                :label="String(a.name || a.title || a.adventure_id || '')"
+                @update:model-value="toggleInList(selectedAdventures, adventureKey(a))"
+              />
               <span class="truncate text-[var(--text-primary)]">{{ a.name || a.title || a.adventure_id }}</span>
             </label>
           </div>
@@ -260,7 +272,11 @@ onMounted(() => { if (props.open) void loadResources() })
             <strong class="block text-[11px] text-[var(--text-secondary)]">{{ t('creatorExportBooks') }}</strong>
             <div class="max-h-28 overflow-y-auto space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2">
               <label v-for="b in books" :key="String(b.id)" class="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" :checked="selectedBooks.includes(String(b.id))" class="accent-[var(--accent)]" @change="toggleInList(selectedBooks, String(b.id))" />
+                <DfSwitch
+                  :model-value="selectedBooks.includes(String(b.id))"
+                  :label="String(b.name || b.id || '')"
+                  @update:model-value="toggleInList(selectedBooks, String(b.id))"
+                />
                 <span class="truncate text-[var(--text-primary)]">{{ b.name || b.id }}</span>
               </label>
             </div>
@@ -269,7 +285,11 @@ onMounted(() => { if (props.open) void loadResources() })
             <strong class="block text-[11px] text-[var(--text-secondary)]">{{ t('creatorExportCards') }}</strong>
             <div class="max-h-28 overflow-y-auto space-y-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2">
               <label v-for="c in cards" :key="String(c.id)" class="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" :checked="selectedCards.includes(String(c.id))" class="accent-[var(--accent)]" @change="toggleInList(selectedCards, String(c.id))" />
+                <DfSwitch
+                  :model-value="selectedCards.includes(String(c.id))"
+                  :label="String(c.character_name || c.name || c.id || '')"
+                  @update:model-value="toggleInList(selectedCards, String(c.id))"
+                />
                 <span class="truncate text-[var(--text-primary)]">{{ c.character_name || c.name || c.id }}</span>
               </label>
             </div>
@@ -279,11 +299,15 @@ onMounted(() => { if (props.open) void loadResources() })
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2.5">
           <div class="flex flex-wrap gap-2">
             <label v-for="opt in LOCALE_OPTIONS" :key="opt.tag" class="inline-flex items-center gap-1 cursor-pointer">
-              <input type="checkbox" :checked="supportedLocales.includes(opt.tag)" class="accent-[var(--accent)]" @change="toggleLocale(opt.tag)" />
+              <DfSwitch
+                :model-value="supportedLocales.includes(opt.tag)"
+                :label="opt.label"
+                @update:model-value="toggleLocale(opt.tag)"
+              />
               <span>{{ opt.label }}</span>
             </label>
           </div>
-          <DfSelect v-model="format" size="xs" class="w-40">
+          <DfSelect v-model="format" size="xs" class="w-40" :aria-label="t('creatorExportFormat')">
             <option value="package">{{ t('creatorExportFormatPackage') }}</option>
             <option value="source">{{ t('creatorExportFormatSource') }}</option>
           </DfSelect>

@@ -43,11 +43,14 @@ describe('ruleset uiRegistry', () => {
     expect(resolveDefaultBattlemap('dnd2024_srd')).toBe(BATTLEMAP_BACKDROPS.fantasy)
   })
 
-  it('dnd2024 registers combat stage, decision banner and genre battlemap defaults', () => {
+  it('dnd2024 registers its play drawer panels, builder and genre battlemap defaults', () => {
     registerDnd2024Ui()
     const ui = resolveRulesetUi('core:dnd2024')
     expect(ui?.combatStage).toBeTruthy()
     expect(ui?.decisionBanner).toBeTruthy()
+    expect(ui?.encounterPrep).toBeTruthy()
+    expect(ui?.fieldPanel).toBeTruthy()
+    expect(ui?.authoritativeBuilder).toBeTruthy()
     expect(resolveRulesetUi('dnd2024_srd')).toBe(ui)
     expect(resolveDefaultBattlemap('freeform_wuxia')).toBe(BATTLEMAP_BACKDROPS.wuxia)
     expect(resolveDefaultBattlemap('dnd2024_srd')).toBe(BATTLEMAP_BACKDROPS.fantasy)

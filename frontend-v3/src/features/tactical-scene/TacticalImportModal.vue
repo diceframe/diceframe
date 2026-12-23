@@ -3,6 +3,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import { AlertTriangle, CheckCircle2, FileJson, ShieldAlert, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { catalogApi } from '@/api/modules/catalog'
 import { useAppLocale } from '@/lib/i18n'
@@ -110,6 +113,16 @@ function actionLabel(action: FoundryAction): string {
 
 function foundryOptionsFor(item: FoundryPlanItem): FoundryAction[] {
   return item.conflict === 'existing' ? ['update', 'duplicate', 'skip'] : ['create', 'duplicate', 'skip']
+}
+
+function setSourceVersion(value: string | number) {
+  if (value === 'v14' || value === 'v13') sourceVersion.value = value
+}
+
+function setFoundryAction(canonicalId: string, value: string | number) {
+  if (value === 'create' || value === 'update' || value === 'duplicate' || value === 'skip') {
+    foundryActions[canonicalId] = value
+  }
 }
 
 const canCommitPortable = computed(() =>
@@ -302,15 +315,17 @@ watch(
           </button>
         </div>
 
-        <select
+        <DfSelect
           v-if="mode === 'foundry'"
-          v-model="sourceVersion"
+          size="xs"
+          :model-value="sourceVersion"
           :disabled="busy !== 'idle' || Boolean(foundryPreview)"
-          class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs"
+          :aria-label="t('tacticalImportFvtt')"
+          @update:model-value="setSourceVersion"
         >
           <option value="v14">FVTT v14</option>
           <option value="v13">FVTT v13</option>
-        </select>
+        </DfSelect>
       </div>
 
       <!-- File Picker (accepts .json / .dd2vtt / .uvtt; explicitly rejects .zip safely) -->
@@ -331,11 +346,12 @@ watch(
           {{ t('tacticalImportUvttConverted') }}
         </p>
 
-        <textarea
+        <DfTextarea
           v-model="jsonText"
           rows="4"
           :placeholder="t('tacticalImportPasteJsonPlaceholder')"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 font-mono text-[11px] outline-none focus:border-[var(--accent-border)]"
+          :aria-label="t('tacticalImportPasteJsonPlaceholder')"
+          class="p-2.5 font-mono text-[11px]"
         />
       </div>
 
@@ -359,7 +375,7 @@ watch(
           {{ portablePreview.action === 'create' ? t('tacticalPortableWillCreate') : t('tacticalPortableNoop') }}
         </p>
         <label v-if="portablePreview.name_collision || nameConflict" class="flex items-center gap-2 rounded-lg bg-[var(--warning-soft)] p-2.5 text-[var(--warning)] cursor-pointer">
-          <input v-model="confirmNameCollision" type="checkbox" class="accent-[var(--accent)]" />
+          <DfSwitch v-model="confirmNameCollision" :label="t('tacticalImportConfirmNameCollision')" />
           <span>{{ t('tacticalImportConfirmNameCollision') }}</span>
         </label>
       </section>
@@ -378,12 +394,17 @@ watch(
                 {{ levelLabel(item.report?.level || item.level) }}
               </span>
             </div>
-            <select
-              v-model="foundryActions[item.canonical_id]"
-              class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs"
-            >
-              <option v-for="act in foundryOptionsFor(item)" :key="act" :value="act">{{ actionLabel(act) }}</option>
-            </select>
+            <div class="shrink-0">
+              <DfSelect
+                size="xs"
+                class="h-7 w-28 rounded-lg bg-[var(--bg-surface-1)] text-xs"
+                :model-value="foundryActions[item.canonical_id]"
+                :aria-label="item.display_name || item.canonical_id"
+                @update:model-value="setFoundryAction(item.canonical_id, $event)"
+              >
+                <option v-for="act in foundryOptionsFor(item)" :key="act" :value="act">{{ actionLabel(act) }}</option>
+              </DfSelect>
+            </div>
           </div>
 
           <p v-if="item.report?.contains_script || item.contains_script" class="flex items-center gap-1.5 rounded-lg bg-[var(--danger-soft)] px-2.5 py-1.5 text-[var(--danger)]">

@@ -2,7 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { CheckCircle2, FileText, Sparkles, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { useUnsavedGuard } from '@/composables'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -168,7 +170,7 @@ async function runCommit() {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <FileText class="h-4 w-4 text-[var(--accent-strong)]" />
-            <input v-model="filename" type="text" class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-mono">
+            <DfInput v-model="filename" type="text" :aria-label="t('file')" class="h-8 w-48 rounded-lg px-2.5 font-mono text-xs" />
           </div>
           <label class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs cursor-pointer hover:border-[var(--accent-border)]">
             <Upload class="h-3.5 w-3.5" />
@@ -176,11 +178,12 @@ async function runCommit() {
             <input type="file" accept=".md,.txt,.markdown" class="hidden" @change="onFilePick">
           </label>
         </div>
-        <textarea
+        <DfTextarea
           v-model="text"
-          rows="10"
+          :rows="10"
+          :aria-label="t('content')"
           :placeholder="t('contentReviewPasteHint')"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] leading-relaxed"
+          class="p-3 text-xs leading-relaxed"
         />
         <div class="flex justify-end">
           <DfButton size="sm" variant="primary" :disabled="!text.trim()" :loading="busy" @click="runPreview">

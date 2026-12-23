@@ -2,6 +2,10 @@
 import { computed, reactive } from 'vue'
 import { Check, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { campaignEnumLabel } from './campaignSupport'
@@ -45,6 +49,10 @@ const entityGroups = computed(() => {
     .map(([kind, vals]) => [kind, vals as JsonRecord[]] as const)
 })
 
+function setProposalField(field: 'kind' | 'title' | 'summary' | 'visibility' | 'target_id', value: string | number): void {
+  proposal[field] = String(value ?? '')
+}
+
 function submitProposal(autoConfirm: boolean): void {
   if (!proposal.title.trim() || !proposal.summary.trim()) return
   emit('submit', {
@@ -70,31 +78,67 @@ function submitProposal(autoConfirm: boolean): void {
         <p class="text-[var(--text-secondary)] leading-relaxed">{{ t('campaignRecordIntro') }}</p>
 
         <div v-if="isGm && findAction('campaign.propose')" class="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="campaign-record-form">
-          <label class="space-y-1 text-[var(--text-muted)]">
-            <span>{{ t('campaignKindLabel') }}</span>
-            <select v-model="proposal.kind" class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-              <option v-for="k in ['task', 'clue', 'fact', 'item', 'relationship']" :key="k" :value="k">{{ campaignEnumLabel('kind', k, t) }}</option>
-            </select>
-          </label>
-          <label class="space-y-1 text-[var(--text-muted)]">
-            <span>{{ t('campaignVisibilityLabel') }}</span>
-            <select v-model="proposal.visibility" class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-              <option value="public">{{ t('campaignVisPublic') }}</option>
-              <option value="gm">{{ t('campaignVisGm') }}</option>
-            </select>
-          </label>
-          <label class="sm:col-span-2 space-y-1 text-[var(--text-muted)]">
-            <span>{{ t('campaignRecordTitle') }}</span>
-            <input v-model="proposal.title" type="text" maxlength="120" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-          </label>
-          <label class="sm:col-span-2 space-y-1 text-[var(--text-muted)]">
-            <span>{{ t('campaignTargetLabel') }}</span>
-            <input v-model="proposal.target_id" type="text" maxlength="120" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-          </label>
-          <label class="sm:col-span-2 space-y-1 text-[var(--text-muted)]">
-            <span>{{ t('campaignRecordSummary') }}</span>
-            <textarea v-model="proposal.summary" rows="2" maxlength="1000" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs" />
-          </label>
+          <DfField for-id="campaign-record-kind" :label="t('campaignKindLabel')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect
+                :id="id"
+                size="xs"
+                class="rounded-lg"
+                :model-value="proposal.kind"
+                @update:model-value="setProposalField('kind', $event)"
+              >
+                <option v-for="k in ['task', 'clue', 'fact', 'item', 'relationship']" :key="k" :value="k">{{ campaignEnumLabel('kind', k, t) }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
+          <DfField for-id="campaign-record-visibility" :label="t('campaignVisibilityLabel')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect
+                :id="id"
+                size="xs"
+                class="rounded-lg"
+                :model-value="proposal.visibility"
+                @update:model-value="setProposalField('visibility', $event)"
+              >
+                <option value="public">{{ t('campaignVisPublic') }}</option>
+                <option value="gm">{{ t('campaignVisGm') }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
+          <DfField for-id="campaign-record-title" :label="t('campaignRecordTitle')" class="sm:col-span-2 space-y-1">
+            <template #default="{ id }">
+              <DfInput
+                :id="id"
+                maxlength="120"
+                class="h-8 rounded-lg px-2 text-xs"
+                :model-value="proposal.title"
+                @update:model-value="setProposalField('title', $event)"
+              />
+            </template>
+          </DfField>
+          <DfField for-id="campaign-record-target" :label="t('campaignTargetLabel')" class="sm:col-span-2 space-y-1">
+            <template #default="{ id }">
+              <DfInput
+                :id="id"
+                maxlength="120"
+                class="h-8 rounded-lg px-2 text-xs"
+                :model-value="proposal.target_id"
+                @update:model-value="setProposalField('target_id', $event)"
+              />
+            </template>
+          </DfField>
+          <DfField for-id="campaign-record-summary" :label="t('campaignRecordSummary')" class="sm:col-span-2 space-y-1">
+            <template #default="{ id }">
+              <DfTextarea
+                :id="id"
+                :rows="2"
+                maxlength="1000"
+                class="rounded-lg p-2 text-xs"
+                :model-value="proposal.summary"
+                @update:model-value="setProposalField('summary', $event)"
+              />
+            </template>
+          </DfField>
         </div>
         <div v-if="isGm && findAction('campaign.propose')" class="flex flex-wrap gap-2">
           <DfButton

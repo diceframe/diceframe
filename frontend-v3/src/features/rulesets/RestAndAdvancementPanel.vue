@@ -389,9 +389,9 @@ watch(targetUid, () => { void loadData() })
             <div v-for="row in hitDiceRows" :key="row.die" class="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-2.5 py-1.5">
               <span class="font-mono font-semibold text-[var(--text-primary)]">{{ row.die }} ({{ row.available }})</span>
               <div class="flex items-center gap-1">
-                <button type="button" :data-testid="`hit-die-dec-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" @click="stepHitDie(row.die, row.available, -1)"><Minus class="h-3 w-3" /></button>
+                <button type="button" :data-testid="`hit-die-dec-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" :aria-label="t('rulesetHitDieDecrease', { die: row.die })" @click="stepHitDie(row.die, row.available, -1)"><Minus class="h-3 w-3" /></button>
                 <span class="w-6 text-center font-mono">{{ hitDiceSpend[row.die] || 0 }}</span>
-                <button type="button" :data-testid="`hit-die-inc-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" @click="stepHitDie(row.die, row.available, 1)"><Plus class="h-3 w-3" /></button>
+                <button type="button" :data-testid="`hit-die-inc-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" :aria-label="t('rulesetHitDieIncrease', { die: row.die })" @click="stepHitDie(row.die, row.available, 1)"><Plus class="h-3 w-3" /></button>
               </div>
             </div>
           </div>
