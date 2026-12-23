@@ -171,6 +171,8 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
         "adventures": [],
         "catalogs": [],
         "diagnostics": [],
+        "contributions": [],
+        "trust_tier": "static",
     }
     errors = report["errors"]
 
@@ -216,6 +218,8 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
         report["ok"] = False
         errors.extend(_report_blockers(validation.blockers))
     report["diagnostics"] = [dict(item) for item in validation.diagnostics]
+    report["contributions"] = [dict(item) for item in validation.contributions]
+    report["trust_tier"] = validation.trust_tier
     report["adventures"] = [dict(item) for item in validation.adventures]
     report["catalogs"] = [
         {"directory": item["directory"], "records": item["records"]}
@@ -349,6 +353,8 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
         "adventures": [],
         "catalogs": [],
         "diagnostics": [],
+        "contributions": [],
+        "trust_tier": "static",
     }
     if extract_to is not None and extract_to.exists():
         report["errors"].append(f"extract target already exists: {extract_to}")
@@ -376,7 +382,17 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
                 module_dir = Path(scratch) / plugin_id
                 shutil.copytree(directory, module_dir)
             result = validate_module(module_dir)
-            for key in ("ok", "errors", "warnings", "issues", "adventures", "catalogs", "diagnostics"):
+            for key in (
+                "ok",
+                "errors",
+                "warnings",
+                "issues",
+                "adventures",
+                "catalogs",
+                "diagnostics",
+                "contributions",
+                "trust_tier",
+            ):
                 report[key] = result[key]
             report["package"].update(_package_summary(module_dir, manifest))
             if result["ok"] and extract_to is not None:

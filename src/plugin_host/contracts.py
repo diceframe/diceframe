@@ -98,6 +98,8 @@ class PluginPublicDetail(TypedDict, total=False):
     tools: list[ToolDescriptor]
     bridge_extensions: list[BridgeExtensionDescriptor]
     contributions: list[PluginContributionView]
+    declared_contributions: list[dict[str, str]]
+    trust_tier: str
     docs: object
     dependencies: list[dict[str, Any]]
     dependents: list[str]

@@ -63,6 +63,7 @@
   package_type_mismatch: "该接口只接受 %{expected_plugin_type} 包，实际为 %{actual}"
   package_version_index_mismatch: "插件包版本与商店索引不一致，已拒绝安装"
   path_outside: "路径越界"
+  permission_mechanics_execute: "运行内容包携带的机制沙箱程序（当前版本尚不支持）"
   permission_required: "%{plugin_type} 插件必须声明 %{required} 权限"
   permission_theme_style: "注册完整主题样式表与主题资源（可改变全部界面外观）"
   permissions_not_string_array: "permissions 必须是字符串数组"

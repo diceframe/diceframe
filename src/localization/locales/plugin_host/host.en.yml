@@ -63,6 +63,7 @@
   package_type_mismatch: "This endpoint accepts %{expected_plugin_type} packages only; got %{actual}"
   package_version_index_mismatch: "The plugin package version does not match the store index; installation was refused"
   path_outside: "The path is outside the allowed directory"
+  permission_mechanics_execute: "Run sandboxed mechanics programs shipped by a content pack (not supported in this version)"
   permission_required: "A %{plugin_type} plugin must declare the %{required} permission"
   permission_theme_style: "Register full theme stylesheets and theme assets (can change the entire interface appearance)"
   permissions_not_string_array: "permissions must be an array of strings"

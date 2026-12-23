@@ -52,6 +52,7 @@ from .installer import PluginInstaller
 from .marketplace import PluginMarketplace
 from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
+from .contributions import validate_manifest_contributions
 from .policy import PERMISSION_DETAILS, PERMISSION_MESSAGE_KEYS, effective_plugin_permissions
 from .registry import ContributionRegistry
 from .requirements import (
@@ -348,6 +349,10 @@ class PluginHost(
             (row for row in self.dependency_plan() if row["id"] == plugin_id),
             {"dependencies": [], "dependents": []},
         )
+        contribution_validation = validate_manifest_contributions(runtime.manifest)
+        declared_contributions = [
+            item.to_dict() for item in contribution_validation.contributions if item.source == "explicit"
+        ]
         return {
             "id": plugin_id,
             "name": runtime.manifest.get("name", plugin_id),
@@ -371,6 +376,8 @@ class PluginHost(
             "tools": [dict(tool) for tool in runtime.tools],
             "bridge_extensions": [dict(extension) for extension in runtime.bridge_extensions],
             "contributions": [item.to_dict() for item in self.contributions.list() if item.plugin_id == plugin_id],
+            "declared_contributions": declared_contributions,
+            "trust_tier": contribution_validation.trust_tier,
             "docs": runtime.manifest.get("docs", ""),
             "dependencies": dependency_projection["dependencies"],
             "dependents": dependency_projection["dependents"],

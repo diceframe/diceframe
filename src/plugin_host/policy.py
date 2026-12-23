@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .contributions import (
+    declared_trust_tier,
+    explicit_contribution_permissions,
+    validate_manifest_contributions,
+)
 from .support import MAP_CONTRIBUTION_FIELDS, STATIC_PLUGIN_TYPES, plugin_type_descriptor
 
 PERMISSION_DETAILS = {
@@ -27,7 +32,10 @@ PERMISSION_DETAILS = {
 
 
 # Permission ids whose user-facing description lives in locales/plugin_host/host.<language>.yml.
-PERMISSION_MESSAGE_KEYS = {"theme.style": "plugin_host.host.permission_theme_style"}
+PERMISSION_MESSAGE_KEYS = {
+    "mechanics.execute": "plugin_host.host.permission_mechanics_execute",
+    "theme.style": "plugin_host.host.permission_theme_style",
+}
 ALL_PERMISSIONS = frozenset(PERMISSION_DETAILS) | frozenset(PERMISSION_MESSAGE_KEYS)
 
 
@@ -50,8 +58,17 @@ def plugin_uses_full_styles(manifest: dict[str, Any]) -> bool:
 
 
 def plugin_update_policy(manifest: dict[str, Any]) -> str:
-    """Static V2 token themes may auto-update; full-style themes must notify."""
+    """Static V2 token themes may auto-update; full-style themes must notify.
+
+    Any non-``static`` declared trust tier (today: an explicit ``mechanics``
+    contribution) never auto-updates, so a future sandboxed payload cannot be
+    swapped silently. ``plugin_risk_level`` keeps its existing values until L3
+    adds a sandbox tier alongside UI copy.
+    """
+
     if plugin_risk_level(manifest) != "declarative":
+        return "notify"
+    if declared_trust_tier(manifest) != "static":
         return "notify"
     return "notify" if plugin_uses_full_styles(manifest) else "automatic"
 
@@ -68,6 +85,7 @@ def effective_plugin_permissions(manifest: dict[str, Any], schema: dict[str, Any
     if has_entrypoint(manifest):
         inferred.update({"process.spawn", "plugin.data"})
     inferred.update(plugin_type_descriptor(plugin_type).get("inferred_permissions") or [])
+    inferred.update(explicit_contribution_permissions(manifest))
     contributes = manifest.get("contributes")
     if (
         plugin_type == "content-pack"
@@ -76,6 +94,24 @@ def effective_plugin_permissions(manifest: dict[str, Any], schema: dict[str, Any
     ):
         inferred.add("map.assets")
     return sorted(inferred)
+
+
+def contribution_permission_blockers(manifest: dict[str, Any]) -> tuple[str, ...]:
+    """Valid explicit ``mechanics`` contributions need ``mechanics.execute``.
+
+    Invalid declarations are already rejected by ``validate_manifest_contributions``
+    and must not also trigger a permission blocker.
+    """
+
+    validation = validate_manifest_contributions(manifest)
+    if not any(
+        item.source == "explicit" and item.kind == "mechanics"
+        for item in validation.contributions
+    ):
+        return ()
+    if "mechanics.execute" in effective_plugin_permissions(manifest):
+        return ()
+    return ("mechanics_permission_required",)
 
 
 def _sensitive(field_schema: dict[str, Any]) -> bool:

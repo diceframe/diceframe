@@ -31,6 +31,8 @@ from typing import Any
 
 from src.adventures import AdventureBundleError, AdventureBundleLoader
 from src.content_modules.refs import ContentRefError, parse_content_ref
+from src.plugin_host.contributions import validate_manifest_contributions
+from src.plugin_host.policy import contribution_permission_blockers
 from src.plugin_host.support import (
     content_delivery_mode,
     content_profile,
@@ -86,6 +88,8 @@ class ModulePackageValidation:
     adventures: tuple[dict[str, Any], ...] = ()
     catalogs: tuple[dict[str, Any], ...] = ()
     diagnostics: tuple[dict[str, Any], ...] = ()
+    contributions: tuple[dict[str, Any], ...] = ()
+    trust_tier: str = "static"
 
     @property
     def ok(self) -> bool:
@@ -107,6 +111,8 @@ class ModulePackageValidation:
             "adventures": [dict(item) for item in self.adventures],
             "catalogs": [dict(item) for item in self.catalogs],
             "diagnostics": [dict(item) for item in self.diagnostics],
+            "contributions": [dict(item) for item in self.contributions],
+            "trust_tier": self.trust_tier,
         }
 
 
@@ -358,6 +364,12 @@ def validate_module_package(
     if require_content_pack and plugin_type != MODULE_PLUGIN_TYPE:
         blockers.append(f"plugin_type_not_content_pack:{plugin_type or 'missing'}")
 
+    contribution_validation = validate_manifest_contributions(manifest, directory=directory)
+    permission_blockers = contribution_permission_blockers(manifest)
+    contributions = tuple(item.to_dict() for item in contribution_validation.contributions)
+    trust_tier = contribution_validation.trust_tier
+    warnings.extend(contribution_validation.warnings)
+
     is_module = plugin_type == MODULE_PLUGIN_TYPE
     if not is_module and not require_content_pack:
         # 非 content-pack 走通用插件面：模组专属字段由 host 校验（adventure_packages /
@@ -367,8 +379,10 @@ def validate_module_package(
             manifest=manifest,
             content_profile=profile,
             content_delivery_mode=delivery,
-            blockers=tuple(blockers),
+            blockers=tuple([*blockers, *contribution_validation.blockers, *permission_blockers]),
             warnings=tuple(warnings),
+            contributions=contributions,
+            trust_tier=trust_tier,
         )
 
     try:
@@ -380,8 +394,15 @@ def validate_module_package(
             manifest=manifest,
             content_profile=profile,
             content_delivery_mode=delivery,
-            blockers=tuple([*blockers, str(exc)]),
+            blockers=tuple([
+                *blockers,
+                str(exc),
+                *contribution_validation.blockers,
+                *permission_blockers,
+            ]),
             warnings=tuple(warnings),
+            contributions=contributions,
+            trust_tier=trust_tier,
         )
 
     for requirement in requires:
@@ -405,6 +426,9 @@ def validate_module_package(
     )
     adventures.extend(adventure_summaries)
     blockers.extend(adventure_blockers)
+
+    blockers.extend(contribution_validation.blockers)
+    blockers.extend(permission_blockers)
 
     catalog_summaries, catalog_blockers, catalog_diagnostics = _validate_declared_catalogs(
         plugin_id, manifest, directory, effective_runtime_id,
@@ -430,6 +454,8 @@ def validate_module_package(
         adventures=tuple(adventures),
         catalogs=tuple(catalogs),
         diagnostics=tuple(diagnostics),
+        contributions=contributions,
+        trust_tier=trust_tier,
     )
 
 
