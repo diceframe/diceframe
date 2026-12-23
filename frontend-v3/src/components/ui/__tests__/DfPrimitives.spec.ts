@@ -1,8 +1,10 @@
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import DfButton from '../DfButton.vue'
+import DfField from '../DfField.vue'
+import DfInput from '../DfInput.vue'
 import DfModal from '../DfModal.vue'
 import DfSelect from '../DfSelect.vue'
 import DfSwitch from '../DfSwitch.vue'
@@ -57,6 +59,82 @@ describe('UI Primitives', () => {
     const select = wrapper.find('select')
     await select.setValue('name')
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['name'])
+  })
+
+  it('DfSelect forwards id/aria/required/name attrs to the inner select and keeps class on the select', () => {
+    const wrapper = mount(DfSelect, {
+      props: { modelValue: 'a', class: 'w-40' },
+      attrs: {
+        id: 'role-select',
+        name: 'role',
+        required: true,
+        'aria-describedby': 'role-hint',
+        'aria-invalid': 'true',
+        'aria-required': 'true',
+      },
+      slots: {
+        default: '<option value="a">A</option>',
+      },
+    })
+
+    const select = wrapper.find('select')
+    expect(select.attributes('id')).toBe('role-select')
+    expect(select.attributes('name')).toBe('role')
+    expect(select.attributes('required')).toBeDefined()
+    expect(select.attributes('aria-describedby')).toBe('role-hint')
+    expect(select.attributes('aria-invalid')).toBe('true')
+    expect(select.attributes('aria-required')).toBe('true')
+    expect(select.classes()).toContain('w-40')
+    expect(wrapper.attributes('id')).toBeUndefined()
+    expect(wrapper.classes()).not.toContain('w-40')
+  })
+
+  it('DfSelect integrates with DfField slot ids so the label and hint target the inner select', () => {
+    const Host = defineComponent({
+      setup() {
+        return () => h(DfField, { label: 'Role', forId: 'role', hint: 'Pick one' }, {
+          default: (slot: { id: string; hintId: string; errorId: string; invalid: boolean; required: boolean }) =>
+            h(DfSelect, {
+              id: slot.id,
+              modelValue: 'a',
+              'aria-describedby': slot.invalid ? slot.errorId : slot.hintId,
+              'aria-invalid': slot.invalid ? 'true' : undefined,
+              'aria-required': slot.required ? 'true' : undefined,
+            }, () => [h('option', { value: 'a' }, 'A')]),
+        })
+      },
+    })
+    const wrapper = mount(Host)
+
+    expect(wrapper.find('label').attributes('for')).toBe('role')
+    const select = wrapper.find('select')
+    expect(select.attributes('id')).toBe('role')
+    expect(select.attributes('aria-describedby')).toBe(wrapper.find('#role-hint').attributes('id'))
+    expect(wrapper.find('#role-hint').text()).toBe('Pick one')
+  })
+
+  it('DfInput forwards id/aria attrs to the inner input and emits updates', async () => {
+    const wrapper = mount(DfInput, {
+      props: { modelValue: 'old' },
+      attrs: {
+        id: 'name-input',
+        name: 'display_name',
+        'aria-describedby': 'name-hint',
+        'aria-invalid': 'true',
+        'aria-required': 'true',
+      },
+    })
+
+    const input = wrapper.find('input')
+    expect(wrapper.element.tagName).toBe('INPUT')
+    expect(input.attributes('id')).toBe('name-input')
+    expect(input.attributes('name')).toBe('display_name')
+    expect(input.attributes('aria-describedby')).toBe('name-hint')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(input.attributes('aria-required')).toBe('true')
+
+    await input.setValue('new')
+    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['new'])
   })
 
   it('DfModal renders title and slot inside Reka UI Dialog when open', async () => {

@@ -3,6 +3,7 @@ import { ApiError, parseErrorData } from './apiError'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { getStoredPlayerPassport } from '@/utils/localCardVault'
 import {
+  applyMutationInvalidationScope,
   cacheTtlForPath,
   defaultGetTimeoutMs,
   extractFilename,
@@ -331,9 +332,7 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
   const cacheKey = cacheTtl > 0 ? url : ''
 
   if (method !== 'GET') {
-    const scope = mutationInvalidationScope(path)
-    if (scope === 'all') invalidateApiCache()
-    else if (scope) invalidateApiCache(scope)
+    applyMutationInvalidationScope(mutationInvalidationScope(path))
   } else if (cacheKey) {
     const hit = getResponseCache.get(cacheKey)
     if (hit && hit.expiresAt > Date.now()) {
