@@ -8,6 +8,7 @@ import { useAppLocale } from '@/lib/i18n'
 import CombatAttackPane from './CombatAttackPane.vue'
 import CombatMoveDock from './CombatMoveDock.vue'
 import CombatSpellPane from './CombatSpellPane.vue'
+import EnemySpellcastingPane from './EnemySpellcastingPane.vue'
 import ItemSpellSelect from './ItemSpellSelect.vue'
 import type { BattleToken } from './battleView'
 import {
@@ -23,7 +24,7 @@ import {
 } from './combatSupport'
 import { useCapabilityDock } from './useCapabilityDock'
 import type { TeleportCast } from './useTeleportCast'
-import type { GridCombat } from './useGridCombat'
+import type { GridCombat, PlaceableArea } from './useGridCombat'
 import type { RulesetCombatAction, RulesetCombatActor } from './types'
 
 const props = defineProps<{
@@ -43,7 +44,7 @@ const props = defineProps<{
   fullscreen?: boolean
 }>()
 
-const activeTab = defineModel<'attack' | 'spell' | 'move' | 'item' | 'feature'>('tab', { required: true })
+const activeTab = defineModel<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'enemy_spellcasting'>('tab', { required: true })
 const spellRef = defineModel<string>('spellRef', { required: true })
 const castOriginId = defineModel<string>('castOriginId', { required: true })
 
@@ -51,6 +52,7 @@ const emit = defineEmits<{
   stage: [payload: JsonRecord]
   'update:targetId': [id: string]
   'preview-affected': [ids: string[]]
+  'enemy-placeable': [value: PlaceableArea | null]
 }>()
 
 const { t } = useAppLocale()
@@ -59,6 +61,7 @@ const moveDistance = ref(15)
 const findAction = (type: string) => props.actions.find(r => r.type === type) || null
 const attackAction = computed(() => findAction('attack'))
 const spellAction = computed(() => findAction('cast_spell'))
+const enemyCastingAction = computed(() => findAction('spellcasting'))
 const moveAction = computed(() => findAction('move'))
 const itemAction = computed(() => findAction('activate_item'))
 const cleaveAction = computed(() => findAction('cleave'))
@@ -76,6 +79,9 @@ const simpleActions = computed(() => (
     .map(type => ({ type, row: findAction(type) }))
     .filter((entry): entry is { type: 'dash' | 'dodge' | 'disengage' | 'hide' | 'death_save'; row: RulesetCombatAction } => Boolean(entry.row))
 ))
+
+// Entering/leaving enemy spellcasting drops stale player-spell preview ids.
+watch(activeTab, (tab, prev) => { if (tab === 'enemy_spellcasting' || prev === 'enemy_spellcasting') emit('preview-affected', []) })
 
 const capabilityActions = computed(() => props.actions.filter(r => (
   r.type === 'class_capability' || r.type === 'capability'
@@ -175,6 +181,8 @@ function simpleLabel(type: string): string {
 const tabs = computed(() => [
   { id: 'attack' as const, label: t('combatWeaponLabel'), icon: Swords, show: Boolean(attackAction.value || actionLightRows.value.length || cleaveAction.value) },
   { id: 'spell' as const, label: t('combatSpellLabel'), icon: Wand2, show: Boolean(spellAction.value) },
+  // Server projects `spellcasting` only for the acting enemy when the viewer may use it.
+  { id: 'enemy_spellcasting' as const, label: t('combatEnemySpellcastingLabel'), icon: Wand2, show: Boolean(enemyCastingAction.value) },
   { id: 'move' as const, label: t('combatMoveBtn'), icon: Footprints, show: Boolean(moveAction.value) },
   { id: 'item' as const, label: t('combatItemTab'), icon: Backpack, show: Boolean(itemList.value.length) },
   { id: 'feature' as const, label: t('combatCapabilityLabel'), icon: Sparkles, show: Boolean(capabilityActions.value.length || capDock.formAction.value) },
@@ -344,6 +352,17 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       :busy="busy"
       @stage="emit('stage', $event)"
       @preview-affected="emit('preview-affected', $event)"
+    />
+
+    <EnemySpellcastingPane
+      v-else-if="activeTab === 'enemy_spellcasting' && enemyCastingAction"
+      :action="enemyCastingAction"
+      :current-actor="currentActor"
+      :tokens="tokens"
+      :grid="grid"
+      :busy="busy"
+      @stage="emit('stage', $event)"
+      @placeable-change="emit('enemy-placeable', $event)"
     />
 
     <CombatMoveDock

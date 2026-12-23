@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .apex import needs_direction
-from .action_adapter import spell_target_limit
+from .action_adapter import spell_caster_level, spell_target_limit
 from .primitives import action_available_in_form, slot_available
 from .spell_area_facts import anchored_on_target, takes_chosen_targets
 from .spell_shapes import ZoneKind, shape_of
@@ -25,7 +25,7 @@ from .spellcasting_intent import (
 
 def _spell_row(
     engine: Any, actor: dict[str, Any], action: Mapping[str, Any],
-    action_id: str, entry: Mapping[str, Any], *, is_current: bool,
+    action_id: str, entry: Mapping[str, Any], *, cost_available: bool,
 ) -> dict[str, Any] | None:
     spell_id = str(entry.get("spell") or "")
     if not spell_id:
@@ -40,7 +40,7 @@ def _spell_row(
         usage_available = True
     blocker = spellcasting_spell_blocker(
         action=action, entry=entry, spell=spell, effect=effect,
-        is_current=is_current, usage_available=usage_available,
+        usage_available=usage_available, cost_available=cost_available,
     )
     usage: dict[str, Any] | None = None
     remaining: int | None = None
@@ -72,7 +72,7 @@ def _spell_row(
         row["target_side"] = shape.side.value
         row["target_count"] = spell_target_limit(
             effect, spell, int(slot if slot is not None else level),
-            character_level=1,
+            character_level=spell_caster_level(actor),
         )
         row["repeat_targets"] = bool(effect.get("repeat_targets", False))
         scope = entry.get("target_scope") or effect.get("target_scope")
@@ -96,7 +96,7 @@ def _spell_row(
 
 def enemy_spellcasting_rows(
     engine: Any, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-    economy: dict[str, Any], *, version: int, is_current: bool,
+    economy: dict[str, Any], *, version: int,
 ) -> list[dict[str, Any]]:
     if str(actor.get("kind") or "") != "enemy":
         return []
@@ -110,13 +110,17 @@ def enemy_spellcasting_rows(
         if not action_id or not action_available_in_form(dict(action), actor.get("form")):
             continue
         cost = str(action.get("cost") or "action")
-        if not slot_available(economy, cost):
+        cost_available = slot_available(economy, cost)
+        if cost != "bonus_action" and not cost_available:
             continue
         if not engine._action_usage(actor, action_id)["available"]:
             continue
         spells = [
             row for row in (
-                _spell_row(engine, actor, action, action_id, entry, is_current=is_current)
+                _spell_row(
+                    engine, actor, action, action_id, entry,
+                    cost_available=cost_available,
+                )
                 for entry in action.get("spells") or []
                 if isinstance(entry, Mapping)
             )

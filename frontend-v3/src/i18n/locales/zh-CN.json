@@ -6456,5 +6456,17 @@
   "pushQuickAiBtn": "AI 判断风险",
   "pushQuickAiFailed": "AI 没有返回风险建议，请手动填写。",
   "updateReadyApplyTitle": "更新包已准备好",
-  "updateReadyApplyBody": "新版本 v{version} 已下载并通过完整性校验，现在应用更新吗？"
+  "updateReadyApplyBody": "新版本 v{version} 已下载并通过完整性校验，现在应用更新吗？",
+  "combatEnemySpellcastingLabel": "怪物施法",
+  "combatEnemySpellcastingAtWill": "随意",
+  "combatEnemySpellcastingRemaining": "剩余 {count} 次",
+  "combatEnemySpellcastingHeader": "{name} · 法术豁免 DC {dc}",
+  "combatEnemySpellcastingAttackHeader": "{name} · 法术攻击 {bonus}",
+  "combatSpellBlockedUsageSpent": "该法术本场战斗的施放次数已用完",
+  "combatSpellBlockedMissingSaveDc": "该怪物未声明法术豁免 DC",
+  "combatSpellBlockedMissingAttackBonus": "该怪物未声明法术攻击加值",
+  "combatSpellBlockedInvalidSlotLevel": "该法术的环阶声明无效",
+  "combatSpellBlockedBonusActionSpent": "所需附赠动作本回合已用完",
+  "combatSpellPreviewUnavailable": "此动作暂不提供受影响目标预览。",
+  "combatSpellLevelTag": "(Lv.{level})"
 }

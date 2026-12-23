@@ -6456,5 +6456,17 @@
   "pushQuickAiBtn": "AI にリスクを判定",
   "pushQuickAiFailed": "AI からリスク案が返りませんでした。手入力してください。",
   "updateReadyApplyTitle": "更新の準備ができました",
-  "updateReadyApplyBody": "バージョン v{version} をダウンロードして検証しました。今すぐ更新を適用しますか？"
+  "updateReadyApplyBody": "バージョン v{version} をダウンロードして検証しました。今すぐ更新を適用しますか？",
+  "combatEnemySpellcastingLabel": "モンスターの呪文発動",
+  "combatEnemySpellcastingAtWill": "自由発動",
+  "combatEnemySpellcastingRemaining": "残り {count} 回",
+  "combatEnemySpellcastingHeader": "{name} · 呪文セーヴ DC {dc}",
+  "combatEnemySpellcastingAttackHeader": "{name} · 呪文攻撃 {bonus}",
+  "combatSpellBlockedUsageSpent": "この戦闘での使用回数は使い切りました",
+  "combatSpellBlockedMissingSaveDc": "このモンスターには呪文セーヴ DC がありません",
+  "combatSpellBlockedMissingAttackBonus": "このモンスターには呪文攻撃ボーナスがありません",
+  "combatSpellBlockedInvalidSlotLevel": "この呪文には有効なスロットレベルがありません",
+  "combatSpellBlockedBonusActionSpent": "必要なボーナスアクションは使用済みです",
+  "combatSpellPreviewUnavailable": "このアクションでは影響対象のプレビューを利用できません。",
+  "combatSpellLevelTag": "(レベル{level})"
 }

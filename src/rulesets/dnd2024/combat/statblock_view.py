@@ -28,12 +28,40 @@ def statblock_actor_view(
     _, raw_id = actor_kind(actor_id)
     form = entry.get("form")
     form = form if isinstance(form, dict) else {}
-    spellcasting = next(
-        (
-            row for row in entry.get("actions") or []
-            if isinstance(row, dict) and str(row.get("kind") or "") == "spellcasting"
-        ),
-        {},
+    conditions = deepcopy(entry.get("conditions") or {})
+    spellcasting = [
+        row for row in entry.get("actions") or []
+        if isinstance(row, dict) and str(row.get("kind") or "") == "spellcasting"
+    ]
+
+    def shared_number(key: str) -> int | None:
+        """An aggregate casting number only when every profile agrees on it.
+
+        One stat block can carry several spellcasting actions with different
+        printed DCs / attack bonuses.  Picking the first would silently lend it
+        to the others, so an absent or conflicting value is projected as
+        ``None`` and consumers fail closed; per-action rows stay in ``actions``.
+        """
+
+        if not spellcasting:
+            return None
+        values: list[int] = []
+        for row in spellcasting:
+            value = row.get(key)
+            if isinstance(value, bool) or not isinstance(value, int):
+                return None
+            values.append(value)
+        return values[0] if len(set(values)) == 1 else None
+
+    abilities = {str(row.get("ability") or "") for row in spellcasting}
+    spell_ability = (
+        next(iter(abilities))
+        if spellcasting and len(abilities) == 1 and "" not in abilities
+        else ""
+    )
+    dead = (
+        int(entry.get("hp", 0) or 0) <= 0
+        or "defeated" in conditions or "dead" in conditions
     )
     view = {
         "actor_id": actor_id, "kind": kind, "id": raw_id, "side": side,
@@ -55,7 +83,7 @@ def statblock_actor_view(
         "traits": deepcopy(entry.get("traits") or []),
         **({"reactions": deepcopy(entry["reactions"])}
            if entry.get("reactions") else {}),
-        "conditions": deepcopy(entry.get("conditions") or {}),
+        "conditions": conditions,
         "death_saves": {}, "equipment_refs": [], "spell_refs": [], "slots": {},
         "weapon_category_refs": [],
         "proficiency_bonus": int(entry.get("proficiency_bonus") or 0),
@@ -78,10 +106,11 @@ def statblock_actor_view(
         # S0-MM2：技能的生效值来自 stat block（声明即覆盖），六个
         # 非特质字段一并投影，避免"校验过了、视图读不到"。
         "skill_values": deepcopy(entry.get("skills") or {}),
-        "skill_refs": [], "concentration": deepcopy(entry.get("concentration")),
-        "spell_save_dc": int(spellcasting.get("save_dc") or 0),
-        "spell_attack_bonus": int(spellcasting.get("attack_bonus") or 0),
-        "spell_ability": str(spellcasting.get("ability") or ""),
+        "skill_refs": [],
+        "concentration": None if dead else deepcopy(entry.get("concentration")),
+        "spell_save_dc": shared_number("save_dc"),
+        "spell_attack_bonus": shared_number("attack_bonus"),
+        "spell_ability": spell_ability,
         "languages": list(entry.get("languages") or []),
         "subtype": str(entry.get("subtype") or ""),
         "hit_dice": str(entry.get("hit_dice") or ""),
