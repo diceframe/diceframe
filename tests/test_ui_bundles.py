@@ -700,6 +700,8 @@ def test_builtin_manifest_uses_single_package_version(tmp_path: Path) -> None:
         "source": "builtin",
     }
     assert build_ui_bundle.API_CONTRACT_VERSION == UI_API_CONTRACT_VERSION
+    package_json = json.loads((Path(__file__).resolve().parent.parent / "frontend-v3" / "package.json").read_text(encoding="utf-8"))
+    assert int(package_json["ui_api_contract_version"]) == UI_API_CONTRACT_VERSION
     assert build_ui_bundle.resolve_ui_version(package_version) == package_version
     with pytest.raises(SystemExit):
         build_ui_bundle.resolve_ui_version("9.9.9")
