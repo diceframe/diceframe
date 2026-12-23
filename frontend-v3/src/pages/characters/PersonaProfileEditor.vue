@@ -8,11 +8,21 @@ import {
   type PersonaSlot,
 } from './personaProfile'
 
+const props = withDefaults(defineProps<{
+  hideBackstory?: boolean
+}>(), { hideBackstory: false })
+
 const model = defineModel<PersonaProfileFields>({ required: true })
 const { t } = useAppLocale()
 
+const visibleSlots = computed(() =>
+  props.hideBackstory
+    ? PERSONA_SLOTS.filter(slot => slot.key !== 'backstory')
+    : PERSONA_SLOTS,
+)
+
 const totalLength = computed(() =>
-  PERSONA_SLOTS.reduce((sum, slot) => sum + (model.value[slot.key] || '').length, 0),
+  visibleSlots.value.reduce((sum, slot) => sum + (model.value[slot.key] || '').length, 0),
 )
 
 function setValue(key: PersonaSlot, value: string): void {
@@ -41,7 +51,7 @@ function setValue(key: PersonaSlot, value: string): void {
     </p>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <label
-        v-for="slot in PERSONA_SLOTS"
+        v-for="slot in visibleSlots"
         :key="slot.key"
         class="space-y-1"
         :class="slot.key === 'backstory' ? 'sm:col-span-2' : ''"

@@ -4,6 +4,7 @@ import type { LorebookPolicy } from '@/pages/create/CreateCatalogPickers.vue'
 import type { PartyDraft } from '@/pages/create/CreatePartyStep.vue'
 import type { GeneratedWorldPreview } from '@/pages/create/CreateStep1World.vue'
 import { characterBackstoryOf, withRulesetBackstory } from '@/features/rulesets/builderHelper'
+import { PERSONA_SLOTS, personaProfileOf, personaProfilePayload } from '@/pages/characters/personaProfile'
 
 export const CREATE_DRAFT_KEY = 'df_v3_create_wizard_draft_v2'
 
@@ -153,8 +154,14 @@ export function hydrateSeatFromCard(seat: PartyDraft, card: CharacterCard, activ
   seat.attributes = normalizeAttributesFromRaw(card.attributes)
   seat.skills = normalizeSkillsFromRaw(card.skills)
   const canonical = rec.ruleset_character
-  seat.ruleset_character = canonicalHasCompatibleRule(canonical, activeRuleId)
+  const hasCanonical = canonicalHasCompatibleRule(canonical, activeRuleId)
+  seat.ruleset_character = hasCanonical
     ? JSON.parse(JSON.stringify(canonical)) as Record<string, unknown>
+    : undefined
+  const fields = personaProfileOf(card)
+  const hasGenericProfile = !hasCanonical && PERSONA_SLOTS.some(slot => Boolean(fields[slot.key]?.trim()))
+  seat.profile = hasGenericProfile
+    ? personaProfilePayload(fields, { includeBackstory: false })
     : undefined
 }
 
@@ -224,6 +231,7 @@ export function buildSeatPlayerPayload(
     ...(cleanedSkills.length ? { skills: cleanedSkills } : {}),
     character_card_id: seat.card_id || undefined,
     ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
+    ...(!rulesetCharacter && seat.profile && Object.values(seat.profile).some(Boolean) ? { profile: seat.profile } : {}),
     control,
   }
 }

@@ -92,6 +92,11 @@ class LegacyRulesetAdapter:
     def build_llm_view(self, instance: Any) -> dict[str, Any]:
         return project_legacy_game_context(instance)
 
+    def character_narrative_profile(self, character: dict[str, Any]) -> dict[str, str]:
+        from src.engine.persona_profile import persona_profile_excerpt
+
+        return persona_profile_excerpt(character)
+
     def project_legacy_character(self, character: dict[str, Any]) -> dict[str, Any]:
         return deepcopy(character)
 

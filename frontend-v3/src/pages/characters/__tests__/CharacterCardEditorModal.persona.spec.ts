@@ -163,18 +163,33 @@ describe('CharacterCardEditorModal persona profile', () => {
     wrapper.unmount()
   })
 
-  it('keeps the legacy background textarea and updateCard path for non-authoritative cards', async () => {
+  it('keeps the legacy background textarea and saves generic persona for non-authoritative cards', async () => {
     updateCard.mockResolvedValue({ ok: true })
-    const wrapper = mountModal(legacyCard)
+    const legacyCardWithProfile = {
+      ...legacyCard,
+      profile: { personality: 'Bold', ideals: 'Duty', backstory: 'Ignored legacy story' },
+    }
+    const wrapper = mountModal(legacyCardWithProfile)
     await flushPromises()
-    expect(wrapper.find('[data-testid="persona-profile-editor"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="persona-profile-editor"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="persona-profile-input-backstory"]').exists()).toBe(false)
+    expect((wrapper.find('[data-testid="persona-profile-input-personality"]').element as HTMLTextAreaElement).value).toBe('Bold')
     const background = wrapper.find('[data-testid="card-editor-background"]')
     expect(background.exists()).toBe(true)
     expect((background.element as HTMLTextAreaElement).value).toBe('Top-level legacy story')
 
+    await wrapper.find('[data-testid="persona-profile-input-personality"]').setValue('  Steady  ')
     await save(wrapper)
     expect(updateCard).toHaveBeenCalledTimes(1)
     expect(updateCard.mock.calls[0][0]).toBe('card-2')
+    expect(updateCard.mock.calls[0][1].profile).toEqual({
+      pronouns: '',
+      appearance: '',
+      personality: 'Steady',
+      ideals: 'Duty',
+      bonds: '',
+      flaws: '',
+    })
     expect(updateCardProfile).not.toHaveBeenCalled()
     wrapper.unmount()
   })
