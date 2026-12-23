@@ -13,8 +13,11 @@ from typing import Any
 from .errors import AbilityRuleError
 from .resolver import PASSIVE_STATIC_MODIFIER_FIELDS
 
-#: Triggers wired into settlement in this slice.
-ENABLED_TRIGGERS = frozenset({"passive", "on_hit", "on_damaged"})
+#: Triggers wired into settlement in this slice (S0 + S1 + S2).
+ENABLED_TRIGGERS = frozenset({
+    "passive", "on_hit", "on_damaged", "on_reduced_to_0", "on_death",
+    "on_turn_start",
+})
 
 #: ``modifier`` fields a passive rule may carry: static facts plus the two S1
 #: roll/threat modifiers.
@@ -35,6 +38,14 @@ _TRIGGERED_EFFECT_FIELDS: dict[str, frozenset[str] | None] = {
     "lifetime": frozenset({"duration", "rounds", "ends_on"}),
 }
 
+#: ``on_turn_start`` only carries the self-sustain payload subset (S2).
+_TURN_START_EFFECT_FIELDS: dict[str, frozenset[str] | None] = {
+    "heal": frozenset({"dice"}),
+    "temp_hp": frozenset({"dice", "flat"}),
+    "condition": frozenset({"code", "escape_dc", "escape_checks"}),
+    "remove_condition": None,
+}
+
 #: ``(trigger, effect item key) -> allowed sub-fields`` in this slice.
 #: ``None`` is the list form (``remove_condition``).
 ENABLED_EFFECT_FIELDS: dict[tuple[str, str], frozenset[str] | None] = {
@@ -47,6 +58,16 @@ ENABLED_EFFECT_FIELDS: dict[tuple[str, str], frozenset[str] | None] = {
         ("on_damaged", key): fields
         for key, fields in _TRIGGERED_EFFECT_FIELDS.items()
     },
+    **{
+        ("on_death", key): fields
+        for key, fields in _TRIGGERED_EFFECT_FIELDS.items()
+    },
+    **{
+        ("on_turn_start", key): fields
+        for key, fields in _TURN_START_EFFECT_FIELDS.items()
+    },
+    ("on_reduced_to_0", "revive"): frozenset(),
+    ("on_reduced_to_0", "gate"): frozenset({"save"}),
 }
 
 #: ``trigger -> allowed when keys`` in this slice.
@@ -54,6 +75,9 @@ ENABLED_WHEN_FIELDS: dict[str, frozenset[str]] = {
     "passive": frozenset({"roll", "requires", "against"}),
     "on_hit": frozenset({"attack_kind"}),
     "on_damaged": frozenset({"damage_type_in", "melee_only", "source_within_ft"}),
+    "on_reduced_to_0": frozenset({"damage_type_not", "not_from_critical"}),
+    "on_death": frozenset(),
+    "on_turn_start": frozenset(),
 }
 
 
@@ -109,8 +133,10 @@ def validate_rule_enabled(rule: dict[str, Any], label: str) -> None:
                 )
         if trigger == "passive":
             _validate_passive_item(item, item_label, conditional=conditional)
-        else:
+        elif trigger != "on_reduced_to_0":
             _validate_triggered_item(item, item_label)
+    if trigger == "on_reduced_to_0":
+        _validate_reduced_to_0_rule(rule, label)
 
 
 def _validate_passive_item(
@@ -153,7 +179,11 @@ def _validate_triggered_item(item: dict[str, Any], label: str) -> None:
             dc = save.get("dc")
             if isinstance(dc, bool) or not isinstance(dc, int):
                 raise AbilityRuleError(
-                    f"{label}.gate.save.dc must be an integer in this slice"
+                    f"{label}.gate.save.dc must be an integer"
+                )
+            if not 1 <= dc <= 30:
+                raise AbilityRuleError(
+                    f"{label}.gate.save.dc must be an integer in 1..30"
                 )
         if "size_at_most" in gate and not isinstance(gate.get("size_at_most"), str):
             raise AbilityRuleError(f"{label}.gate.size_at_most must be a string")
@@ -190,3 +220,61 @@ def _string_list(value: Any, label: str) -> None:
         raise AbilityRuleError(f"{label} must be a non-empty list of strings")
     if any(not isinstance(entry, str) or not entry for entry in value):
         raise AbilityRuleError(f"{label} must be a non-empty list of strings")
+
+
+def _validate_reduced_to_0_rule(rule: dict[str, Any], label: str) -> None:
+    """Cross-field closure for ``on_reduced_to_0`` (S2).
+
+    One item only, carrying ``revive: {}`` and optionally ``gate.save`` whose
+    DC is an integer or the closed dynamic object ``{base, plus_damage_taken}``.
+    """
+
+    effects = rule.get("effects")
+    if not isinstance(effects, list) or len(effects) != 1:
+        raise AbilityRuleError(
+            f"{label}.effects must list exactly 1 entry for on_reduced_to_0"
+        )
+    item = effects[0]
+    if not isinstance(item, dict):
+        raise AbilityRuleError(f"{label}.effects[0] must be an object")
+    revive = item.get("revive")
+    if not isinstance(revive, dict):
+        raise AbilityRuleError(f"{label}.effects[0].revive is required")
+    if revive:
+        raise AbilityRuleError(
+            f"{label}.effects[0].revive must be an empty object"
+        )
+    gate = item.get("gate")
+    if gate is None:
+        return
+    if not isinstance(gate, dict) or set(gate) != {"save"}:
+        raise AbilityRuleError(f"{label}.effects[0].gate only allows save")
+    save = gate.get("save")
+    if not isinstance(save, dict):
+        raise AbilityRuleError(f"{label}.effects[0].gate.save must be an object")
+    if not str(save.get("ability") or ""):
+        raise AbilityRuleError(
+            f"{label}.effects[0].gate.save.ability is required"
+        )
+    if "dc" not in save:
+        raise AbilityRuleError(f"{label}.effects[0].gate.save.dc is required")
+    dc = save.get("dc")
+    if isinstance(dc, int) and not isinstance(dc, bool):
+        if not 1 <= dc <= 30:
+            raise AbilityRuleError(
+                f"{label}.effects[0].gate.save.dc must be an integer in 1..30"
+            )
+        return
+    if isinstance(dc, dict):
+        base = dc.get("base")
+        if (
+            set(dc) != {"base", "plus_damage_taken"}
+            or isinstance(base, bool) or not isinstance(base, int)
+            or not 0 <= base <= 30
+            or dc.get("plus_damage_taken") is not True
+        ):
+            raise AbilityRuleError(
+                f"{label}.effects[0].gate.save.dc dynamic object is invalid"
+            )
+        return
+    raise AbilityRuleError(f"{label}.effects[0].gate.save.dc is invalid")

@@ -15,6 +15,9 @@ ATTACK_KINDS = frozenset({"melee", "ranged"})
 _ON_DAMAGED_WHEN_KEYS = frozenset({
     "damage_type_in", "melee_only", "source_within_ft",
 })
+_ON_REDUCED_TO_0_WHEN_KEYS = frozenset({
+    "damage_type_not", "not_from_critical",
+})
 
 
 def match(rule: dict[str, Any], when_context: dict[str, Any]) -> bool:
@@ -37,6 +40,8 @@ def match(rule: dict[str, Any], when_context: dict[str, Any]) -> bool:
         return _match_on_hit(when, when_context)
     if trigger == "on_damaged":
         return _match_on_damaged(when, when_context)
+    if trigger == "on_reduced_to_0":
+        return _match_on_reduced_to_0(when, when_context)
     return False
 
 
@@ -44,16 +49,23 @@ def target_ids(
     rule: dict[str, Any], *, default: str,
     target_id: str | None = None, owner_id: str | None = None,
     source_id: str | None = None,
+    nearby_ids: list[str] | None = None,
 ) -> list[str]:
     """Targets one rule selects, relative to its trigger's ``default``.
 
     ``source_id`` is passed only when the damage source is an existing
     creature; a rule that asks for ``source`` then selects nothing when it is
-    missing.  ``{"within_ft": N}`` target selection is not part of this slice
-    and yields no targets (fail closed).
+    missing.  ``{"within_ft": N}`` distance is the caller's job (the combat
+    engine computes matching ids with its own distance function); this pure
+    helper only orders the precomputed ``nearby_ids`` by actor id and fails
+    closed when they are not supplied.
     """
 
     selected = rule.get("targets", default)
+    if isinstance(selected, dict):
+        if set(selected) != {"within_ft"} or nearby_ids is None:
+            return []
+        return sorted({str(entry) for entry in nearby_ids if entry})
     if not isinstance(selected, str):
         return []
     if selected == "self":
@@ -119,5 +131,26 @@ def _match_on_damaged(when: dict[str, Any], context: dict[str, Any]) -> bool:
         if isinstance(distance, bool) or not isinstance(distance, int):
             return False
         if distance > limit:
+            return False
+    return True
+
+
+def _match_on_reduced_to_0(when: dict[str, Any], context: dict[str, Any]) -> bool:
+    if set(when) - _ON_REDUCED_TO_0_WHEN_KEYS:
+        return False
+    if "damage_type_not" in when:
+        types = when["damage_type_not"]
+        if not isinstance(types, list):
+            return False
+        actual = context.get("damage_type")
+        if not isinstance(actual, str) or not actual:
+            return False
+        if actual in types:
+            return False
+    if "not_from_critical" in when:
+        flag = when["not_from_critical"]
+        if not isinstance(flag, bool):
+            return False
+        if flag and context.get("critical") is True:
             return False
     return True

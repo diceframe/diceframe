@@ -592,6 +592,28 @@ def _check_dimension(key: str, value: Any, label: str) -> None:
                 )
             if not str(save.get("ability") or ""):
                 raise CombatIntentError(f"{label} effect item gate.save needs an ability")
+            dc = save.get("dc")
+            if dc is not None:
+                if isinstance(dc, bool) or not isinstance(dc, int):
+                    if not isinstance(dc, dict):
+                        raise CombatIntentError(
+                            f"{label} effect item gate.save.dc must be an integer "
+                            "or dynamic DC object"
+                        )
+                    if (
+                        set(dc) != {"base", "plus_damage_taken"}
+                        or isinstance(dc.get("base"), bool)
+                        or not isinstance(dc.get("base"), int)
+                        or not 0 <= dc["base"] <= 30
+                        or dc.get("plus_damage_taken") is not True
+                    ):
+                        raise CombatIntentError(
+                            f"{label} effect item gate.save.dc dynamic object is invalid"
+                        )
+                elif not 1 <= dc <= 30:
+                    raise CombatIntentError(
+                        f"{label} effect item gate.save.dc must be in 1..30"
+                    )
     if key == "lifetime":
         tier = value.get("tier")
         if tier is not None and tier not in LIFETIME_TIERS:
