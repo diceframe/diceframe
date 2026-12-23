@@ -81,22 +81,12 @@ MAX_NEW_FILE_LINES = 500
 # Shrink-only baseline for existing non-town files > 500 lines (i18n dictionary stays exempt).
 # When refactoring a file below its limit, lower or remove its entry here.
 FILE_LINE_RATCHET: dict[str, int] = {
-    "api/types.ts": 602,
-    "features/play-panels/PlayDeepPanelsModal.vue": 588,
-    "features/rulesets/RulesetPlayDrawer.vue": 764,
-    "pages/characters/CharactersPage.vue": 854,
-    "pages/overview/OverviewPage.vue": 665,
-    "pages/play/PlayChronicle.vue": 624,
+    "api/types.ts": 599,
     "pages/play/PlayPage.vue": 805,
-    "pages/play/PlaySidebar.vue": 727,
-    "pages/play/PlayToolsModals.vue": 574,
-    "pages/play/TacticalBoardPanel.vue": 917,
-    "pages/settings/ExperiencePanes.vue": 611,
-    "pages/settings/InfraPanes.vue": 730,
-    "pages/settings/ModelsPane.vue": 533,
-    "pages/workspace/ContentPages.vue": 694,
+    "pages/play/PlayToolsModals.vue": 502,
+    "pages/workspace/ContentPages.vue": 524,
     "peer/game/bridge.ts": 638,
-    "styles/app.css": 730,
+    "styles/app.css": 692,
 }
 
 
@@ -254,6 +244,7 @@ COLOR_EXCLUDED_PREFIXES = (
 )
 COLOR_EXCLUDED_FILES = {
     "pages/play/TacticalBoardPanel.vue",  # canvas tactical board
+    "features/tactical-scene/TacticalBoardCanvas.vue",  # extracted canvas tactical board layers
     "features/assistant/AssistantOrbAvatar.vue",  # decorative animated orb art
     "components/common/DfQrCode.vue",  # SVG QR glyph
     "features/honors/BadgeInspectModal.vue",  # SVG badge art lightbox

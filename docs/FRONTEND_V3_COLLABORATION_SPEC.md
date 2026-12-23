@@ -30,7 +30,7 @@
 
 ### 3. 单文件体积红线（防屎山棘轮）
 - **任何新增业务 `.vue` / `.ts` / `.css` 文件不得超过 500 行**（超过即触发 `audit:ui` 失败）。
-- 非 town 存量超限文件（16 条）受 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py) 中的 `FILE_LINE_RATCHET` 锁定；`features/town/**` 中 >500 行的 16 个存量文件受 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定。两者都**只准缩小拆出，不准继续膨胀**；每拆瘦一个文件，顺手下调或移除棘轮条目（紧贴上限的文件须先减行再改）。
+- 非 town 存量超限文件（6 条）受 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py) 中的 `FILE_LINE_RATCHET` 锁定；`features/town/**` 中 >500 行的 13 个存量文件受 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定。两者都**只准缩小拆出，不准继续膨胀**；每拆瘦一个文件，顺手下调或移除棘轮条目（紧贴上限的文件须先减行再改）。
 - 非 town 的计数设计债务（原生控件、手写 Teleport 浮层、任意数值 z-index、硬编码颜色、图标按钮缺可访问名称）由 [scripts/v3_design_system_debt_baseline.json](../scripts/v3_design_system_debt_baseline.json) 的 `debt_counts` 锁定，同样只降不增。
 - `python scripts/audit_v3_design_system.py --update-baseline` 同时维护 town 行数基线与计数债务基线：JSON 不存在时首次运行记录当前实测；已有基线后执行只降不增更新——变矮则下调上限、删除或回到 ≤500 行的文件移除条目；不会上调已存在指标的上限，也不会豁免新增的超大 town 文件；计数债务新增指标键按实测值首次登记。任一份基线文件已存在但不可读、非合法 JSON 或字段类型非法时，命令非零退出且不改写任何文件（fail-closed）。非 town `FILE_LINE_RATCHET` 仍手工维护。
 - 页面文件（`pages/*Page.vue`）只做编排与状态组合，复杂面板、表单和领域逻辑必须下沉到同目录、 `src/composables/` 或 `features/<domain>/` 子组件。
@@ -125,12 +125,12 @@ python -m pytest tests/test_audit_v3_design_system.py tests/test_static_cache_po
 | §一.1 Vue 3 规则（`no-mutating-props` 等） | `npm run lint`（ESLint 10） | 全量 `src/**/*.{ts,vue}`（排除 `town/`、`i18n/locales/`） | **CI 生效**（`frontend-v3` job） |
 | §一.1 复用 `Df*` 原语、双主题可读 | `audit:ui` `design-debt`（仅计数债务） | 非 town、非 `components/ui/**`、非测试的存量原生控件/手写浮层/z-index/硬编码色/图标按钮计数只降不增；双主题可读与 Df* 选用仍为评审约定 | 部分生效（CI） |
 | §一.2 禁原始 JSON | — | — | **评审约定** |
-| §一.3 500 行红线 | `audit:ui` `file-too-large` | 新文件 ≤ 500 行（含新 town 文件）；16 个非 town 存量文件由 `FILE_LINE_RATCHET` 锁定 + 16 个 town 存量文件由 `scripts/v3_design_system_baseline.json` 锁定（排除 `i18n/` 行数与 town/i18n Emoji）；基线文件非法时 fail-closed | 部分生效（CI） |
+| §一.3 500 行红线 | `audit:ui` `file-too-large` | 新文件 ≤ 500 行（含新 town 文件）；6 个非 town 存量文件由 `FILE_LINE_RATCHET` 锁定 + 13 个 town 存量文件由 `scripts/v3_design_system_baseline.json` 锁定（排除 `i18n/` 行数与 town/i18n Emoji）；基线文件非法时 fail-closed | 部分生效（CI） |
 | §一.4 后端契约核实 | 人工核对 + pytest | route/service 由人读 | **评审约定** |
 | §一.5 五语独立词条与键校验 | `npm run locales:check` | 5 语 JSON 对齐 + 零 `@v2-i18n` + 4,788 处静态 `t()` 校验 | **CI 生效**（`frontend-v3` job） |
 | §一.5 反内联双语三元 | `audit:ui` `inline-i18n-ternary` | 匹配 `zh/isZh/isChinese ? '中文' : ...`（反向写法见 T-3） | 部分生效（CI） |
 | §一.6 契约版本 / 自改保护 | `tests/test_ui_bundles.py` | 契约号双写、只验上界、内置包无 `sha256sums.json` 基线（见 T-4 / T-5） | 部分生效（CI） |
-| 单元与组件测试 | `npm run test`（Vitest） | 172 个测试文件 / 842 个用例 | **CI 生效**（`frontend-v3` job） |
+| 单元与组件测试 | `npm run test`（Vitest） | 181 个测试文件 / 894 个用例 | **CI 生效**（`frontend-v3` job） |
 | 完整 `frontend-v3` Node CI | `.github/workflows/ci.yml` `frontend-v3` job | `npm ci --legacy-peer-deps` → `npm run check` → `npm run build` | **CI 生效** |
 
 ### 待办（按优先级；未完成前不得把对应项当作「CI 已保证」）
