@@ -122,8 +122,16 @@ export function hasAccessToken(): boolean {
 }
 
 let ownerCheckCache: { status: 'allowed' | 'login-required' | 'unavailable'; at: number } | null = null
+let lastRequestLocale = ''
+
+function syncCacheLocale(): void {
+  const current = String(i18n.global.locale.value || 'zh-CN')
+  if (lastRequestLocale && lastRequestLocale !== current) invalidateApiCache('/rules')
+  lastRequestLocale = current
+}
 
 export function peekApiCache<T = unknown>(path: string, allowStale = true): T | undefined {
+  syncCacheLocale()
   const hit = getResponseCache.get(buildApiUrl(path))
   if (!hit || (!allowStale && hit.expiresAt <= Date.now())) return undefined
   return hit.value as T
@@ -319,6 +327,7 @@ function withShareLocationQuery(url: string, path: string): string {
 }
 
 export async function api<T = unknown>(path: string, init: ApiRequestInit = {}): Promise<T> {
+  syncCacheLocale()
   const peerClient = activePeerGameClient()
   if (peerClient && peerClient.handlesGamePath(path)) {
     const peerResult = await peerClient.tryApi<T>(path, init)

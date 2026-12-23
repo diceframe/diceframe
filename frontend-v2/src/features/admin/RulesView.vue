@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import type { RuleAttributeEdit, RuleDetailResponse, RuleEditorState, RuleForm, RulesResponse, RuleSummary, RuleTemplate } from '@/api/types'
 import { useToast } from '@/composables/useToast'
@@ -14,7 +14,7 @@ import RuleResourcesEditor from './RuleResourcesEditor.vue'
 
 const toast = useToast()
 const { confirm } = useConfirm()
-const { t } = useLocale()
+const { locale, t } = useLocale()
 
 const props = defineProps<{
   embedded?: boolean
@@ -80,6 +80,7 @@ async function load() {
   catch (e: unknown) { error.value = errorMessage(e) }
 }
 onMounted(load)
+watch(locale, load)
 
 function toRuleAttr(attr: Partial<RuleAttributeEdit> = {}): RuleAttributeEdit {
   return {

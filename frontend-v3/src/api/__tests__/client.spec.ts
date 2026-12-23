@@ -24,6 +24,7 @@ import {
   storeSeatToken,
 } from '../client'
 import { setStoredPlayerPassport } from '@/utils/localCardVault'
+import { i18n } from '@/lib/i18n'
 import { getInFlight } from '../requestCache'
 
 describe('api/client utilities & auth boundaries', () => {
@@ -393,6 +394,30 @@ describe('api/client utilities & auth boundaries', () => {
     await api('/plugins/content/import', { method: 'POST', body: '{}' })
     expect(peekApiCache('/plugins')).toBeUndefined()
     expect(peekApiCache('/rules')).toBeUndefined()
+  })
+
+  it('invalidates cached /rules responses when the UI locale changes', async () => {
+    invalidateApiCache()
+    const prevLocale = i18n.global.locale.value
+    try {
+      const jsonResponse = (body: unknown) =>
+        new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(jsonResponse({ rules: [{ rule_id: 'dnd5e', rule_name: 'D&D 5e 轻量规则' }] }))
+        .mockResolvedValueOnce(jsonResponse({ rules: [{ rule_id: 'dnd5e', rule_name: 'D&D 5e Lite' }] }))
+
+      i18n.global.locale.value = 'zh-CN'
+      expect((await api<{ rules: Array<{ rule_name: string }> }>('/rules')).rules[0]?.rule_name).toBe('D&D 5e 轻量规则')
+      expect(peekApiCache<{ rules: Array<{ rule_name: string }> }>('/rules')?.rules[0]?.rule_name).toBe('D&D 5e 轻量规则')
+
+      i18n.global.locale.value = 'en'
+      expect(peekApiCache('/rules')).toBeUndefined()
+      expect((await api<{ rules: Array<{ rule_name: string }> }>('/rules')).rules[0]?.rule_name).toBe('D&D 5e Lite')
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      i18n.global.locale.value = prevLocale
+      invalidateApiCache()
+    }
   })
 
   it('keeps a newer in-flight GET entry when an invalidated older request settles', async () => {
