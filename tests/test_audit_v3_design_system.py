@@ -9,12 +9,15 @@ blind spots so that widening *or* narrowing an exemption has to show up in a dif
 
 Enforces:
 1. The real tree passes ``audit()`` with zero violations.
-2. ``FILE_LINE_RATCHET`` (non-town) and the town line baseline have no stale entry
-   (a dead allowance silently keeps a removed/shrunk file's budget alive) and behave
-   shrink-only; ``--update-baseline`` never raises a ceiling or enrolls a new town file.
-3. The machine-checked rules actually fire (imports, unscoped style, emoji,
-   page shell, size, town size).
-4. The documented gaps stay documented: exempt trees, the emoji code-point range,
+2. ``FILE_LINE_RATCHET`` (non-town), the town line baseline and the counted-debt
+   baseline have no stale entry (a dead allowance silently keeps a removed/shrunk
+   file's budget alive) and behave shrink-only; ``--update-baseline`` never raises
+   an existing ceiling or enrolls a new town file.
+3. Baseline files fail closed: existing-but-malformed JSON or invalid types make
+   both the audit and ``--update-baseline`` exit non-zero without rewriting files.
+4. The machine-checked rules actually fire (imports, unscoped style, emoji,
+   page shell, size, town size, counted design debt).
+5. The documented gaps stay documented: exempt trees, the emoji code-point range,
    the ternary regex shape, and the directory-based page-shell scan. If one is
    closed, its guard fails and §四 of the spec must be updated in the same change.
 """
@@ -65,6 +68,12 @@ def test_town_line_ratchet_entries_are_not_stale() -> None:
     assert not stale, f"town line baseline has stale entries: {stale}"
 
 
+def test_debt_baseline_covers_every_counted_metric() -> None:
+    """Every implemented counted-debt metric must have a committed shrink-only ceiling."""
+    missing = sorted(set(audit_v3.COUNTED_DEBT_METRICS) - set(audit_v3.DEBT_RATCHET))
+    assert not missing, f"counted debt metrics missing from baseline: {missing}"
+
+
 def test_immersive_exemptions_match_real_files() -> None:
     """Exemptions are keyed by file name, so a renamed page silently frees a rule."""
     found = {p.name for p in audit_v3.V3_SRC.rglob("*.vue")}
@@ -83,10 +92,16 @@ def v3_src(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(audit_v3, "V3_SRC", src)
     monkeypatch.setattr(audit_v3, "FILE_LINE_RATCHET", {})
     monkeypatch.setattr(audit_v3, "TOWN_FILE_LINE_RATCHET", {})
+    monkeypatch.setattr(audit_v3, "DEBT_RATCHET", {})
     monkeypatch.setattr(
         audit_v3,
         "BASELINE_PATH",
         tmp_path / "scripts" / "v3_design_system_baseline.json",
+    )
+    monkeypatch.setattr(
+        audit_v3,
+        "DEBT_BASELINE_PATH",
+        tmp_path / "scripts" / "v3_design_system_debt_baseline.json",
     )
     return src
 
@@ -207,6 +222,191 @@ def test_update_baseline_bootstraps_missing_file_once(v3_src: Path) -> None:
     assert audit_v3.main(["--update-baseline"]) == 0
     data2 = json.loads(audit_v3.BASELINE_PATH.read_text(encoding="utf-8"))
     assert data2["town_file_lines"] == {"features/town/First.ts": 700}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{not json",
+        "[]",
+        '{"metric": "single-file-line-limit"}',
+        '{"town_file_lines": []}',
+        '{"town_file_lines": {"features/town/A.ts": 0}}',
+        '{"town_file_lines": {"features/town/A.ts": -5}}',
+        '{"town_file_lines": {"features/town/A.ts": "600"}}',
+        '{"town_file_lines": {"features/town/A.ts": true}}',
+    ],
+)
+def test_malformed_town_baseline_fails_closed_without_rewriting(
+    v3_src: Path, content: str
+) -> None:
+    audit_v3.BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    audit_v3.BASELINE_PATH.write_text(content, encoding="utf-8")
+    _write(v3_src, "features/town/First.ts", lines=700)
+
+    with pytest.raises(audit_v3.BaselineError):
+        audit_v3.load_town_line_baseline()
+
+    assert audit_v3.main(["--update-baseline"]) != 0
+    assert audit_v3.BASELINE_PATH.read_text(encoding="utf-8") == content
+    assert audit_v3.main([]) != 0
+    assert audit_v3.BASELINE_PATH.read_text(encoding="utf-8") == content
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{not json",
+        "[]",
+        '{"metric": "counted-design-debt"}',
+        '{"debt_counts": []}',
+        '{"debt_counts": {"raw-button": -1}}',
+        '{"debt_counts": {"raw-button": "5"}}',
+        '{"debt_counts": {"raw-button": true}}',
+    ],
+)
+def test_malformed_debt_baseline_fails_closed_without_rewriting(
+    v3_src: Path, content: str
+) -> None:
+    audit_v3.DEBT_BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    audit_v3.DEBT_BASELINE_PATH.write_text(content, encoding="utf-8")
+    _put(v3_src, "components/Widget.vue", '<template><button type="button">Go</button></template>\n')
+
+    with pytest.raises(audit_v3.BaselineError):
+        audit_v3.load_debt_baseline()
+
+    assert audit_v3.main(["--update-baseline"]) != 0
+    assert audit_v3.DEBT_BASELINE_PATH.read_text(encoding="utf-8") == content
+    assert audit_v3.main([]) != 0
+    assert audit_v3.DEBT_BASELINE_PATH.read_text(encoding="utf-8") == content
+
+
+def test_update_baseline_does_not_rewrite_when_other_baseline_is_malformed(
+    v3_src: Path,
+) -> None:
+    _write(v3_src, "features/town/First.ts", lines=700)
+    town_content = '{"metric": "single-file-line-limit", "town_file_lines": {}}'
+    audit_v3.BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    audit_v3.BASELINE_PATH.write_text(town_content, encoding="utf-8")
+    audit_v3.DEBT_BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    audit_v3.DEBT_BASELINE_PATH.write_text("{broken", encoding="utf-8")
+
+    assert audit_v3.main(["--update-baseline"]) != 0
+    assert audit_v3.BASELINE_PATH.read_text(encoding="utf-8") == town_content
+    assert audit_v3.DEBT_BASELINE_PATH.read_text(encoding="utf-8") == "{broken"
+
+
+def test_counted_debt_raw_control_ceiling_passes_then_fails_when_exceeded(
+    v3_src: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _put(
+        v3_src,
+        "components/Widget.vue",
+        "<template>\n"
+        "  <!-- <button type=\"button\">commented</button> -->\n"
+        "  <DfButton><button type=\"button\">Go</button></DfButton>\n"
+        "</template>\n"
+        "<script setup lang=\"ts\">\nconst html = \"<input>\"\n</script>\n",
+    )
+    measured = audit_v3.scan_counted_debt()
+    assert measured["raw-button"] == 1
+    assert measured["raw-input"] == 0
+
+    monkeypatch.setattr(audit_v3, "DEBT_RATCHET", dict(measured))
+    assert audit_v3.audit() == []
+
+    _put(
+        v3_src,
+        "components/Widget.vue",
+        '<template><button type="button">Go</button><button type="button">Stop</button></template>\n',
+    )
+    errors = audit_v3.audit()
+    assert any(e.startswith("[design-debt] raw-button") for e in errors)
+
+
+def test_counted_debt_overlay_zindex_color_and_icon_rules(v3_src: Path) -> None:
+    _put(
+        v3_src,
+        "components/Overlay.vue",
+        '<template><Teleport to="body"><div class="fixed inset-0 z-[12]">'
+        '<button type="button"><X class="h-4 w-4" /></button></div></Teleport></template>\n',
+    )
+    _put(
+        v3_src,
+        "components/Tokens.vue",
+        '<template><div class="z-[var(--z-modal)] bg-[#090b10] text-[rgb(1,2,3)]">'
+        '<button type="button" aria-label="Close"><X /></button>'
+        '<button type="button">Save</button></div></template>\n',
+    )
+    _put(
+        v3_src,
+        "features/map/MapGraph.vue",
+        '<template><svg><rect fill="#123456" />'
+        '<button type="button"><X /></button></svg></template>\n',
+    )
+    _put(
+        v3_src,
+        "components/ScriptColor.vue",
+        "<template><div>ok</div></template>\n"
+        "<script setup lang=\"ts\">\nconst c = '#abcdef'\n</script>\n",
+    )
+    _put(
+        v3_src,
+        "components/CommentOnly.vue",
+        '<template><!-- <button type="button"><X /></button> -->'
+        '<DfButton><button type="button"><X /></button></DfButton></template>\n',
+    )
+
+    measured = audit_v3.scan_counted_debt()
+    assert measured["hand-rolled-overlays"] == 1
+    assert measured["arbitrary-z-index"] == 1
+    assert measured["hardcoded-colors"] == 2
+    assert measured["icon-buttons-missing-label"] == 3
+    assert measured["raw-button"] == 5
+
+
+def test_debt_baseline_update_is_shrink_only_and_never_raises(v3_src: Path) -> None:
+    widget = "components/Widget.vue"
+    _put(
+        v3_src,
+        widget,
+        '<template>' + '<button type="button">x</button>' * 5 + "</template>\n",
+    )
+    audit_v3.DEBT_BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    audit_v3.DEBT_BASELINE_PATH.write_text(
+        json.dumps({"metric": "counted-design-debt", "debt_counts": {"raw-button": 3}}),
+        encoding="utf-8",
+    )
+
+    assert audit_v3.main(["--update-baseline"]) == 0
+    data = json.loads(audit_v3.DEBT_BASELINE_PATH.read_text(encoding="utf-8"))
+    assert data["metric"] == "counted-design-debt"
+    assert isinstance(data["note"], str) and data["note"]
+    # Existing key never raised even though measured (5) exceeds it.
+    assert data["debt_counts"]["raw-button"] == 3
+    # Newly introduced metric keys bootstrap from their measured count.
+    assert data["debt_counts"]["raw-select"] == 0
+    assert any(e.startswith("[design-debt] raw-button") for e in audit_v3.audit())
+
+    _put(
+        v3_src,
+        widget,
+        '<template><button type="button">x</button><button type="button">y</button></template>\n',
+    )
+    assert audit_v3.main(["--update-baseline"]) == 0
+    data2 = json.loads(audit_v3.DEBT_BASELINE_PATH.read_text(encoding="utf-8"))
+    assert data2["debt_counts"]["raw-button"] == 2
+    assert audit_v3.audit() == []
+
+    _put(
+        v3_src,
+        widget,
+        '<template>' + '<button type="button">x</button>' * 3 + "</template>\n",
+    )
+    assert audit_v3.main(["--update-baseline"]) == 0
+    data3 = json.loads(audit_v3.DEBT_BASELINE_PATH.read_text(encoding="utf-8"))
+    assert data3["debt_counts"]["raw-button"] == 2
+    assert any(e.startswith("[design-debt] raw-button") for e in audit_v3.audit())
 
 
 @pytest.mark.parametrize(
