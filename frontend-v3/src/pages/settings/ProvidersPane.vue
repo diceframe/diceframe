@@ -14,7 +14,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
-import { filterModelsByCapability, findProviderDependencies, MODEL_CAPABILITIES } from '@/utils/providerModels'
+import { filterModelsByCapability, findProviderDependencies, MODEL_CAPABILITIES, providerTestTarget } from '@/utils/providerModels'
 import { SETTINGS_PROVIDER_PRESETS as PRESETS, type ProviderPreset } from '@/utils/providerPresets'
 import { isProvidersDirty } from './settingsDirty'
 
@@ -66,7 +66,6 @@ const filteredDrafts = computed(() => {
 const activeProvider = computed(() => drafts.value.find(p => p.id === activeId.value) || null)
 
 const activeChatModels = computed(() => filterModelsByCapability(activeProvider.value, 'chat'))
-
 const catalogModels = computed(() => {
   const p = activeProvider.value
   if (!p) return []
@@ -91,8 +90,8 @@ function addProvider(preset?: ProviderPreset) {
     name: preset?.name || t('providerNamePlaceholder'),
     base_url: preset?.baseUrl || '',
     api_format: preset?.format || 'openai',
-    models: preset?.defaultModel ? [preset.defaultModel] : [],
-    model_capabilities: preset?.defaultModel ? { [preset.defaultModel]: 'chat' } : {},
+    models: [],
+    model_capabilities: {},
   })
   activeId.value = id
   testMsg.value = null
@@ -169,8 +168,12 @@ async function fetchModels() {
     })
     const list = (res.models || []).map(m => String(m).trim()).filter(Boolean)
     fetchedModels.value[p.id] = [...new Set([...p.models, ...list])]
-    if (!list.length) toast.info(t('modelPickerEmpty'))
-    else toast.success(t('providerModelsFetched', { count: list.length }))
+    if (!list.length) {
+      toast.info(t('modelPickerEmpty'))
+    } else {
+      toast.success(t('providerModelsFetched', { count: list.length }))
+      catalogOpen.value = true
+    }
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -181,6 +184,8 @@ async function fetchModels() {
 async function testConnection() {
   const p = activeProvider.value
   if (!p) return
+  const target = providerTestTarget(p, primaryModelDraft.value)
+  if (!target.model) { testMsg.value = { ok: false, text: t(target.imageOnly ? 'testConnectionImageOnly' : 'testConnectionNoChatModel') }; return }
   testing.value = true
   testMsg.value = null
   try {
@@ -189,7 +194,7 @@ async function testConnection() {
       base_url: p.base_url,
       api_format: p.api_format,
       api_key: secrets.value[p.id] || undefined,
-      model: primaryModelDraft.value || p.models[0] || store.config.model || '',
+      model: target.model,
     })
     testMsg.value = { ok: res.ok, text: res.message || res.error || (res.ok ? t('testSucceeded') : t('testFailed')) }
   } catch (err) {

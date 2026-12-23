@@ -30,6 +30,7 @@ from .combat import (
     combat_capabilities as _project_capabilities,
     martial_arts_profile as _martial_arts_profile,
     relaxed_bonus_action_targets,
+    species_capability_projection,
 )
 from .equipment import Dnd2024EquipmentCatalog
 from . import option_pool
@@ -1673,14 +1674,18 @@ class Dnd2024ClassFeatureResolver:
 
         active = self.active_features_for(character)
         feat_owners = self._owned_feat_capability_owners(character)
+        species_owners, species_labels, species_definitions = (
+            species_capability_projection(self.bundle, character)
+        )
         definitions = {
             definition.id: definition for definition in self.resource_definitions(character)
         }
+        definitions.update(species_definitions)
         spellcasting = (character or {}).get("spellcasting")
         class_magic = spellcasting.get("class") if isinstance(spellcasting, Mapping) else None
         return _project_capabilities(
             self.catalog,
-            (*active, *feat_owners),
+            (*active, *feat_owners, *species_owners),
             CombatContext.from_economy(
                 combat_context, actor_id,
                 class_magic=class_magic if isinstance(class_magic, Mapping) else None,
@@ -1688,7 +1693,7 @@ class Dnd2024ClassFeatureResolver:
             ),
             definitions,
             include_unavailable=include_unavailable,
-            extra_labels=capability_labels(feat_owners),
+            extra_labels={**capability_labels(feat_owners), **species_labels},
             feature_owner_ids=frozenset(definition.id for definition in active),
         )
 
@@ -1728,6 +1733,11 @@ class Dnd2024ClassFeatureResolver:
         # 会把合法申报当成"未知能力"拒掉。
         for feat_definition in self._owned_feat_capability_owners(character):
             for capability in feat_definition.capabilities:
+                if capability.id == wanted:
+                    return capability
+        species_owners = species_capability_projection(self.bundle, character)[0]
+        for owner in species_owners:
+            for capability in owner.capabilities:
                 if capability.id == wanted:
                     return capability
         return None

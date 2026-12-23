@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   uiBundleApplyStaged: vi.fn(),
   updateCheck: vi.fn(),
   updateStatus: vi.fn(),
+  updateApply: vi.fn(),
+  updateRollback: vi.fn(),
+  updateHealth: vi.fn(),
 }))
 
 vi.mock('@/api/endpoints', () => ({
@@ -19,6 +22,9 @@ vi.mock('@/api/endpoints', () => ({
     uiBundleApplyStaged: mocks.uiBundleApplyStaged,
     updateCheck: mocks.updateCheck,
     updateStatus: mocks.updateStatus,
+    updateApply: mocks.updateApply,
+    updateRollback: mocks.updateRollback,
+    updateHealth: mocks.updateHealth,
   },
 }))
 
@@ -85,6 +91,31 @@ describe('useUpdateStore silent UI hot-update', () => {
     expect(store.uiHasLocalConflict).toBe(true)
     expect(store.shouldShowPrompt).toBe(true)
     expect(store.uiAppliedNeedsReload).toBe(false)
+  })
+})
+
+describe('useUpdateStore app update reload', () => {
+  it('starts the reload countdown after a launcher-managed update reaches done', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.updateApply.mockResolvedValue({ ok: true })
+      mocks.updateCheck.mockResolvedValue({ ok: true, update_available: false, current_version: '5.0.0' })
+      mocks.updateStatus
+        .mockResolvedValueOnce({ state: 'staged', kind: 'portable', version: '5.0.0', current_version: '4.1.0' })
+        .mockResolvedValueOnce({ state: 'restarting', kind: 'portable', version: '5.0.0', current_version: '4.1.0' })
+        .mockResolvedValueOnce({ state: 'done', kind: 'portable', version: '5.0.0', current_version: '5.0.0' })
+        .mockResolvedValue({ state: 'done', kind: 'portable', version: '5.0.0', current_version: '5.0.0' })
+
+      const store = useUpdateStore()
+      await store.refreshAppStatus()
+      await store.applyAppUpdate()
+      expect(store.appStatus?.state).toBe('restarting')
+      await store.refreshAppStatus()
+      expect(store.reloadCountdown).toBe(5)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
   })
 })
 

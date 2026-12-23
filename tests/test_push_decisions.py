@@ -113,6 +113,37 @@ async def test_luck_and_push_are_exclusive_and_expired_scope_cannot_roll():
         change(inst, module, "a", "confirm", rng=Mock(side_effect=AssertionError("expired")))
 
 
+def test_self_push_resolves_pending_check_in_one_atomic_transaction():
+    inst, module = prepared()
+    rng = Mock(return_value=23)
+    updated = change(inst, module, "a", "self", reason="Use a lamp and search the seams",
+                     consequence="Alarm the guards", rng=rng, viewer_is_gm=True)
+    push = checks.last_checks(inst)[0]["push"]
+    assert updated["roll"] == 23
+    assert push["status"] == "resolved"
+    assert push["reason"] == "Use a lamp and search the seams"
+    assert push["consequence"] == "Alarm the guards"
+    assert push["original"]["roll"] == 60
+    assert not module.pending(inst)
+    assert rng.call_count == 1
+    with pytest.raises((ValueError, PermissionError)):
+        change(inst, module, "a", "self", reason="again", consequence="again", rng=rng, viewer_is_gm=True)
+    assert rng.call_count == 1
+
+
+def test_self_push_requires_keeper_identity_and_enabled_preference():
+    from src.engine import module_hooks
+    inst, module = prepared()
+    with pytest.raises(PermissionError):
+        change(inst, module, "a", "self", reason="new", consequence="risk", viewer_is_gm=False)
+    with pytest.raises(PermissionError):
+        change(inst, module, "b", "self", reason="new", consequence="risk", viewer_is_gm=True)
+    module_hooks.record(inst, module_hooks.PUSH_QUICK_CONFIRM, False)
+    with pytest.raises(ValueError, match="Push quick confirm is disabled"):
+        change(inst, module, "a", "self", reason="new", consequence="risk", viewer_is_gm=True)
+    assert checks.last_checks(inst)[0]["push"]["status"] == "pending"
+
+
 def test_pushed_failure_keeps_explicit_consequence_and_never_doubles_hp():
     inst, module = prepared()
     change(inst, module, "a", "request", reason="new approach")

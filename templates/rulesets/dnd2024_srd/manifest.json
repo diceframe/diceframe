@@ -21,6 +21,7 @@
     ]
   },
   "delegated_subtrees": [
-    "effect_items"
+    "effect_items",
+    "trait_rules"
   ]
 }

@@ -28,4 +28,4 @@ async def push(request: web.Request) -> web.Response:
 
 
 def register(app: web.Application) -> None:
-    app.router.add_post("/api/games/{game_key}/checks/{check_id}/push/{operation:request|offer|reject|decline|confirm}", push)
+    app.router.add_post("/api/games/{game_key}/checks/{check_id}/push/{operation:request|offer|reject|decline|confirm|self}", push)

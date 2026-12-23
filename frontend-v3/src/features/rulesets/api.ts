@@ -180,7 +180,7 @@ export const playDeepApi = {
   pushDecision: (
     gameKey: string,
     checkId: string,
-    operation: 'request' | 'offer' | 'reject' | 'confirm' | 'decline',
+    operation: 'request' | 'offer' | 'reject' | 'confirm' | 'decline' | 'self',
     body: { run_id: string; round_number: number; expected_revision: number; reason?: string; consequence?: string },
   ) =>
     api<{ ok?: boolean; error?: string }>(

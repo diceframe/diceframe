@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from copy import deepcopy
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resolver import ENEMY_REDUCED_TO_ZERO_HP
 from src.rulesets.dnd2024.features.resources import (
@@ -17,6 +18,7 @@ from .effect_items import (
     ORDER_HURL_THROUGH_HELL,
     ORDER_RIDER,
     EffectSource,
+    declared_condition_codes,
     duration_of,
     gate_of,
     normalize_effect_item,
@@ -154,7 +156,7 @@ class CombatHitResolutionMixin:
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             actor_id: str, ability: str, dc: int, source_actor_id: str,
             events: list[dict[str, Any]], rng: Any, *, against_spell: bool = False,
-            forced_outcome: str = "",
+            forced_outcome: str = "", purpose: Any = "",
         ) -> dict[str, Any]: ...
         def _sneak_attack_dice(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -162,6 +164,18 @@ class CombatHitResolutionMixin:
         ) -> str | None: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
+        bundle: Any
+
+    def _species_resistance_source(
+        self, target: dict[str, Any], damage_type: str,
+    ) -> str:
+        """Static species resistance (S2) for ``damage_type``, or ``""``."""
+
+        if target.get("kind") not in {"player", "companion"}:
+            return ""
+        return SpeciesTraitResolver(self.bundle).resistance_source(
+            self._feature_character(target), damage_type,
+        )
 
     def _resist_damage(
         self, target: dict[str, Any], amount: int, damage_type: str,
@@ -205,6 +219,11 @@ class CombatHitResolutionMixin:
         worn_resistance = (worn.get("resistance") or {}).get(damage_type)
         if worn_resistance:
             return max(0, amount // 2), f"item_resistance:{worn_resistance}"
+        # S2：物种静态抗性（龙裔祖先、矮人毒素）与物品抗性同层，排在临时
+        # condition 之前；仍然只在这一个 return 里减半，多个来源不会叠两次。
+        species_resistance = self._species_resistance_source(target, damage_type)
+        if species_resistance:
+            return max(0, amount // 2), species_resistance
         for condition_id, meta in (target.get("conditions") or {}).items():
             types = set((self.catalog.conditions.get(condition_id) or {}).get(
                 "resist_damage_types"
@@ -1221,6 +1240,7 @@ class CombatHitResolutionMixin:
                     instance, combat, target, target_id,
                     str(save["ability"]), int(save.get("dc") or 0),
                     attacker_id, [*events, *applied], rng,
+                    purpose=declared_condition_codes([item]),
                 )
                 applied.append(check)
                 if check["success"]:

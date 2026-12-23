@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppShell from '@/components/shell/AppShell.vue'
 import FirstLaunchLanguageGate from '@/pages/auth/FirstLaunchLanguageGate.vue'
+import UpdateApplyConfirmModal from '@/components/shell/UpdateApplyConfirmModal.vue'
 import UpdateReadinessBanner from '@/components/shell/UpdateReadinessBanner.vue'
 import DfToastHost from '@/components/ui/DfToastHost.vue'
 import { hasStoredLocaleChoice } from '@/lib/i18n'
@@ -29,6 +30,7 @@ const languageChosen = ref(hasStoredLocaleChoice())
         </KeepAlive>
       </RouterView>
     </AppShell>
+    <UpdateApplyConfirmModal />
     <DfToastHost />
   </template>
 </template>

@@ -277,6 +277,7 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
             "advancement_mode": {"type": "string", "enum": ["milestone", "xp"]},
             "gm_style_override": {"type": "object", "properties": {}, "additionalProperties": True},
             "push_enabled": {"type": "boolean"},
+            "push_quick_confirm": {"type": "boolean"},
             "luck_timeout_seconds": {"type": "integer", "minimum": 0, "maximum": 3600},
         }
         def room_props(fields: dict) -> dict:

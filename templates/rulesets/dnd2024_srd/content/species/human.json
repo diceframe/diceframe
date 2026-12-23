@@ -53,5 +53,17 @@
       "source_ref": "srd-5.2.1:p86:human",
       "automation_level": "deterministic"
     }
+  ],
+  "trait_rules": [
+    {
+      "id": "resourceful",
+      "trait_id": "resourceful",
+      "trigger": "on_long_rest",
+      "effects": [
+        {
+          "kind": "grant_heroic_inspiration"
+        }
+      ]
+    }
   ]
 }

@@ -42,6 +42,7 @@ const selectedTargets = ref<string[]>([''])
 const selectedTargetCount = ref(1)
 const selectedResistType = ref('')
 const selectedSummonForm = ref('')
+const selectedSummonCreatureType = ref('')
 const declareLuck = ref(false)
 const declareMaximize = ref(false)
 
@@ -103,6 +104,7 @@ watch(selectedSpell, spell => {
     selectedSlot.value = spell.available_slot_levels[0] ?? 0
   }
   selectedResistType.value = spell.resist_choice?.[0] || ''
+  selectedSummonCreatureType.value = spell.summon_creature_types?.[0] || ''
   const firstLegal = legalTargets.value[0]?.actor_id || ''
   selectedTargetCount.value = 1
   selectedTargets.value = [firstLegal]
@@ -110,6 +112,7 @@ watch(selectedSpell, spell => {
 
 watch(() => selectedSpell.value?.spell_ref, () => {
   selectedSummonForm.value = ''
+  selectedSummonCreatureType.value = selectedSpell.value?.summon_creature_types?.[0] || ''
 })
 
 watch(spellTargetLimit, limit => {
@@ -139,11 +142,12 @@ const spellTargetsValid = computed(() => {
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
   if (spell.mode === 'teleport' && !tp.value.valid) return false
-  if (
-    spell.mode === 'summon'
-    && spell.summon_forms?.length
-    && !spell.summon_forms.some(item => item.id === selectedSummonForm.value)
-  ) return false
+  if (spell.mode === 'summon') {
+    const form = spell.summon_forms?.find(item => item.id === selectedSummonForm.value)
+    if (spell.summon_forms?.length && !form) return false
+    const types = spell.summon_creature_types || []
+    if (!form?.creature_type && types.length > 1 && !types.includes(selectedSummonCreatureType.value)) return false
+  }
   return true
 })
 
@@ -163,6 +167,7 @@ const castPayload = computed<JsonRecord | null>(() => {
     teleportCell: tp.value.usableCell,
     teleportPassengers: tp.value.usablePassengers,
     summonForm: selectedSummonForm.value,
+    summonCreatureType: selectedSummonCreatureType.value,
     summonDistance: tp.value.distance,
     summonCell: tp.value.usableCell,
     spendLuck: declareLuck.value,
@@ -280,6 +285,7 @@ function stageSpell(): void {
       <SummonControls
         v-if="selectedSpell?.mode === 'summon'"
         v-model:form="selectedSummonForm"
+        v-model:creature-type="selectedSummonCreatureType"
         :spell="selectedSpell"
         :grid="grid.isGrid"
         :placement="tp"

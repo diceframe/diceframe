@@ -1276,3 +1276,129 @@ def test_a_grappled_rider_with_escape_is_a_grapple_not_a_plain_condition() -> No
 
     assert riders and riders[0]["kind"] == "grapple"
     assert riders[0]["escape_dc"] == 13
+
+
+def _spellcasting_desc(header: str, *buckets: str) -> str:
+    return "\n".join([header, *buckets])
+
+
+def test_a_spellcasting_action_parses_header_buckets_and_limits() -> None:
+    row = IMP.parse_spellcasting_action({
+        "action_type": "ACTION", "name": "Spellcasting",
+        "desc": _spellcasting_desc(
+            "The priest casts one of the following spells, requiring no Material "
+            "components and using Wisdom as the spellcasting ability "
+            "(spell save DC 13, +5 to hit with spell attacks):",
+            "- **At Will:** Light, Thaumaturgy",
+            "- **1/Day Each:** Spirit Guardians",
+            "- **2/Day Each:** Bless",
+            "- **1/Day:** Command",
+        ),
+    })
+    assert row is not None
+    assert row["id"] == "spellcasting" and row["kind"] == "spellcasting"
+    assert row["cost"] == "action" and row["requires_components"] is True
+    assert row["ability"] == "wis"
+    assert row["save_dc"] == 13 and row["attack_bonus"] == 5
+    assert row["spells"] == [
+        {"spell": "light"},
+        {"spell": "thaumaturgy"},
+        {"spell": "spirit_guardians", "usage_limits": {"per_day": 1}},
+        {"spell": "bless", "usage_limits": {"per_day": 2}},
+        {"spell": "command", "usage_limits": {"per_day": 1}},
+    ]
+
+
+def test_spellcasting_without_dc_and_without_components_keeps_them_absent() -> None:
+    row = IMP.parse_spellcasting_action({
+        "action_type": "ACTION", "name": "Spellcasting",
+        "desc": _spellcasting_desc(
+            "The owl casts one of the following spells, requiring no spell components "
+            "and using Wisdom as the spellcasting ability:",
+            "- **At Will:** Detect Magic",
+        ),
+    })
+    assert row is not None
+    assert row["requires_components"] is False
+    assert "save_dc" not in row and "attack_bonus" not in row
+    assert row["spells"] == [{"spell": "detect_magic"}]
+
+
+def test_spellcasting_accepts_an_empty_at_will_bucket_and_omitted_the() -> None:
+    header = (
+        "The planetar casts one of the following spells, requiring no Material "
+        "components and using Charisma as spellcasting ability (spell save DC 20):"
+    )
+    row = IMP.parse_spellcasting_action({
+        "action_type": "ACTION", "name": "Spellcasting",
+        "desc": _spellcasting_desc(
+            header, "- **At Will:**", "- **1/Day Each:** Commune, Raise Dead",
+        ),
+    })
+    assert row is not None
+    assert row["ability"] == "cha" and row["save_dc"] == 20
+    assert [entry["spell"] for entry in row["spells"]] == ["commune", "raise_dead"]
+
+
+@pytest.mark.parametrize("desc", [
+    _spellcasting_desc(
+        "The x casts one of the following spells and using Wisdom as the spellcasting ability:",
+        "- **At Will:** Light",
+    ),
+    _spellcasting_desc(
+        "The x casts one of the following spells, using Wisdom as the spellcasting ability:",
+        "- **At Will:** Wishful Thinking",
+    ),
+    _spellcasting_desc(
+        "The x casts one of the following spells, using Wisdom as the spellcasting ability:",
+        "- **3/Turn:** Light",
+    ),
+    _spellcasting_desc(
+        "The x casts one of the following spells, using Luck as the spellcasting ability:",
+        "- **At Will:** Light",
+    ),
+    _spellcasting_desc(
+        "The x casts one of the following spells, using Wisdom as the spellcasting ability:",
+        "Spell lists: Light",
+    ),
+])
+def test_spellcasting_fails_closed_on_unknown_shapes_or_spells(desc: str) -> None:
+    assert IMP.parse_spellcasting_action({
+        "action_type": "ACTION", "name": "Spellcasting", "desc": desc,
+    }) is None
+
+
+def test_spellcasting_rejects_a_shared_non_each_bucket_with_several_spells() -> None:
+    desc = _spellcasting_desc(
+        "The x casts one of the following spells, using Wisdom as the "
+        "spellcasting ability:",
+        "- **1/Day:** Command, Bless",
+    )
+    action = {"action_type": "ACTION", "name": "Spellcasting", "desc": desc}
+
+    assert IMP.parse_spellcasting_action(action) is None
+    # 读不懂的桶整条记缺口，而不是把共享池拆成每法术各 1 次。
+    assert IMP.unmapped({"name": "X", "size": "Medium", "actions": [action]}) == [
+        "Spellcasting",
+    ]
+
+
+def test_spellcasting_is_mapped_for_gaps_and_other_named_casts_stay_gaps() -> None:
+    casting = {
+        "action_type": "ACTION", "name": "Spellcasting",
+        "desc": _spellcasting_desc(
+            "The druid casts one of the following spells, using Wisdom as the "
+            "spellcasting ability:",
+            "- **At Will:** Druidcraft, Entangle",
+        ),
+    }
+    assert IMP.unmapped({"name": "Druid", "size": "Medium", "actions": [casting]}) == []
+    hellfire = {
+        "action_type": "ACTION", "name": "Hellfire Spellcasting",
+        "desc": "The pit fiend casts Fireball twice.",
+    }
+    assert IMP.unmapped({"name": "Fiend", "size": "Large", "actions": [hellfire]}) == [
+        "Hellfire Spellcasting",
+    ]
+    assert IMP.DEFAULT_CR_MAX == 5.0
+    assert IMP.CR_MAX == 5.0
