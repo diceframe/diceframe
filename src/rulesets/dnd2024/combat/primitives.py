@@ -448,6 +448,17 @@ INTENT_TYPES = frozenset({
 # 它和其它 pending decision 一样由 resolution 结算、reducer 记账，区别只在
 # 开窗者是 reducer —— 只有它知道"扣完临时 HP 之后是否真的到 0"。
 RELENTLESS_RAGE_DECISION = "relentless_rage"
+# 物种受击反应（'when you take damage'）：伤害已掷出并挂起，等待本人决定
+# 是否花反应减伤/反击。由 reducer 在统一伤害落点开窗，所以豁免、自动、
+# 区域、持续伤害与攻击命中走同一条决策路径。
+SPECIES_DAMAGE_REACTION_DECISION = "species_damage_reaction"
+# 这两个内部键写在伤害事件上：`handled` 表示攻击命中路径已经给过物种反应
+# 窗口（reducer 不再二次开窗），`resolved` 表示这一次挂起的伤害已经结算完毕。
+SPECIES_REACTION_HANDLED_KEY = "species_reaction_handled"
+SPECIES_REACTION_RESOLVED_KEY = "species_reaction_resolved"
+# 命中链（damage_window / savage_attacker / hit_trigger）上的待处理反击：
+# 反击必须等这一击伤害真正提交后才执行，所以随 next_decision 一路传递。
+SPECIES_RETALIATION_KEY = "deferred_species_retaliation"
 # Savage Attacker: offered on a weapon hit, before the damage is revealed, so
 # "use either roll" cannot become "look at the roll, then decide".
 SAVAGE_ATTACKER_DECISION = "savage_attacker"

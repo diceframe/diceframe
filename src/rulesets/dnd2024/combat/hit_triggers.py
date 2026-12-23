@@ -24,7 +24,6 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import (
     SpeciesTraitResolver,
     species_hit_rider_effects,
-    species_speed_penalty_condition_id,
 )
 from src.rulesets.dnd2024.features.capability_costs import (
     ChosenSpellSlotCost,
@@ -58,7 +57,14 @@ from .hit_trigger_candidates import (
     candidate_rows,
     effective_state,
 )
-from .primitives import CombatIntentError, actor_kind, size_at_most
+from .primitives import (
+    SPECIES_REACTION_HANDLED_KEY,
+    SPECIES_RETALIATION_KEY,
+    CombatIntentError,
+    actor_kind,
+    size_at_most,
+)
+from .species_effects import carry_species_retaliation
 from .spell_damage import damage_node_for
 
 HIT_TRIGGER_DECISION = "hit_trigger"
@@ -217,6 +223,10 @@ class CombatHitTriggersMixin:
         def _enemy_zero_hp_feature_events(
             self, instance: Any, combat: dict[str, Any], source_actor_id: str,
             target: dict[str, Any], damage_taken: int,
+        ) -> list[dict[str, Any]]: ...
+        def _deferred_species_retaliation_events(
+            self, instance: Any, combat: dict[str, Any], defender: dict[str, Any],
+            total_damage: int, payload: Any, rng: Any,
         ) -> list[dict[str, Any]]: ...
         @staticmethod
         def _last_hostile_defeated(
@@ -386,6 +396,7 @@ class CombatHitTriggersMixin:
                     "intent_id": str(decision.get("intent_id") or ""),
                     "attack": deepcopy(decision.get("attack") or {}),
                 }
+                carry_species_retaliation(decision, next_decision)
                 events.append({"type": "dnd2024.decision.pending", **next_decision})
                 return events
         return events + self._commit_hit_trigger(
@@ -524,6 +535,18 @@ class CombatHitTriggersMixin:
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, actor_id, target, total,
         ))
+        events.extend(self._deferred_species_retaliation_events(
+            instance, combat, target, total,
+            decision.get(SPECIES_RETALIATION_KEY), rng,
+        ))
+        if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
+            for event in events:
+                if (
+                    event.get("type") == "resource.changed"
+                    and event.get("resource") == "hp"
+                    and str(event.get("target_id") or "") == target_id
+                ):
+                    event[SPECIES_REACTION_HANDLED_KEY] = True
         if self._last_hostile_defeated(combat, target, total):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
         return events
@@ -669,13 +692,12 @@ class CombatHitTriggersMixin:
                     "speed_penalty": dict(speed),
                 })
 
-    def _species_speed_penalty_condition(self, feet: int) -> str:
-        """The catalog effect that reduces Speed by ``feet``, or fail closed."""
+    def _species_speed_penalty_condition(self, code: str) -> str:
+        """The declared species condition id, or fail closed when absent."""
 
-        code = species_speed_penalty_condition_id(self.catalog.conditions, feet)
-        if not code:
+        if not code or code not in self.catalog.conditions:
             raise CombatIntentError(
-                "this speed penalty is not supported by a condition effect",
+                "this speed penalty names a condition that is not declared",
             )
         return code
 
@@ -684,17 +706,16 @@ class CombatHitTriggersMixin:
         target: dict[str, Any], item: Mapping[str, Any], total_damage: int,
     ) -> list[dict[str, Any]]:
         penalty = item.get("speed_penalty") or {}
-        feet = int(penalty.get("feet") or 0)
-        if feet <= 0:
-            return []
-        if int(target.get("hp", 0) or 0) - int(total_damage) <= 0:
-            return []
         duration = {
             "start_of_your_next_turn": "attacker_next_turn_start",
         }.get(str(penalty.get("until") or ""))
         if not duration:
             raise CombatIntentError("this speed penalty duration is not supported")
-        code = self._species_speed_penalty_condition(feet)
+        code = self._species_speed_penalty_condition(
+            str(penalty.get("condition") or ""),
+        )
+        if int(target.get("hp", 0) or 0) - int(total_damage) <= 0:
+            return []
         blocker = self._condition_immunity_blocker(instance, combat, target, code)
         if blocker is not None:
             return [self._condition_blocked_event(target, code, blocker)]

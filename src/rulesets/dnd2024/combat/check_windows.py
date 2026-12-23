@@ -46,11 +46,13 @@ from .action_adapter import roll_damage_node_with_trace
 from .check_modes import mode_from_sources
 from .effect_items import ORDER_HIDE, EffectSource, render_effect
 from .primitives import (
+    SPECIES_RETALIATION_KEY,
     CombatIntentError,
     actor_kind,
     canonical as _canonical,
     player_actor as _player_actor,
 )
+from .species_effects import carry_species_retaliation
 
 
 CHECK_WINDOW_DECISION = "check_window"
@@ -1792,6 +1794,7 @@ class CombatCheckWindowsMixin:
         next_decision = decision.get("next_decision")
         if isinstance(next_decision, dict):
             next_decision = deepcopy(next_decision)
+            carry_species_retaliation(decision, next_decision)
             if spent:
                 held = next_decision.get("damage_event")
                 if isinstance(held, dict):
@@ -1808,6 +1811,7 @@ class CombatCheckWindowsMixin:
         events.extend(self._resolve_committed_hit(
             instance, combat, str(decision["attacker_id"]), target, damage_event,
             int(damage_event["amount"]), rng,
+            deferred_retaliation=decision.get(SPECIES_RETALIATION_KEY),
         ))
         return events
 
@@ -1872,6 +1876,7 @@ class CombatCheckWindowsMixin:
         next_decision = decision.get("next_decision")
         if isinstance(next_decision, dict):
             next_decision = deepcopy(next_decision)
+            carry_species_retaliation(decision, next_decision)
             held = next_decision.get("damage_event")
             if isinstance(held, dict):
                 # 后面的命中触发窗口持有同一份伤害：重掷结果（以及记账）必须
@@ -1894,6 +1899,7 @@ class CombatCheckWindowsMixin:
         events.extend(self._resolve_committed_hit(
             instance, combat, str(decision["actor_id"]), target, damage_event,
             int(damage_event["amount"]), rng,
+            deferred_retaliation=decision.get(SPECIES_RETALIATION_KEY),
         ))
         return events
 

@@ -5,7 +5,8 @@ authoritative consumers:
 
 * static damage resistance in ``_resist_damage`` (once, with a species source);
 * saving-throw Advantage by ability or by the condition a save avoids/ends;
-* Advantage on the escape check that ends Grappled (Goliath Powerful Build);
+* Advantage on saving throws to avoid or end the Grappled condition on
+  yourself (Goliath Powerful Build);
 * effective base Speed (Wood Elf 35) and senses (Drow Darkvision 120);
 * the Long Rest Heroic Inspiration grant (Human Resourceful) via the shared
   grant helper.
@@ -223,7 +224,7 @@ def test_declared_condition_codes_reads_the_authoritative_effect_item_shape() ->
 
 
 # ---------------------------------------------------------------------------
-# 3. check_advantage: escaping Grappled only
+# 3. Powerful Build: saves to avoid/end Grappled, not escape ability checks
 # ---------------------------------------------------------------------------
 
 
@@ -244,28 +245,31 @@ def _escape_events(
     return check, events
 
 
-def test_goliath_has_advantage_to_end_grappled_but_not_restrained() -> None:
+def test_goliath_save_to_avoid_or_end_grappled_has_advantage_only() -> None:
     goliath = _sheet("goliath")
-    check, events = _escape_events(goliath, "grappled")
-
-    assert check["advantage_mode"] == "advantage"
+    engine, instance, combat = _started(goliath)
+    grappled = _save_check(engine, instance, combat, "str", purpose="grappled")
+    assert grappled["advantage_mode"] == "advantage"
     assert {
         "code": "species:goliath:powerful_build", "mode": "advantage",
-    } in check["advantage_sources"]
-    assert check["rolls"] == [3, 18]
-    assert check["natural"] == 18
-    assert any(
-        event["type"] == "condition.removed" and event["condition"] == "grappled"
-        for event in events
-    )
+    } in grappled["advantage_sources"]
+    assert grappled["rolls"] == [3, 18]
+    assert grappled["natural"] == 18
 
-    restrained, _ = _escape_events(goliath, "restrained")
+    restrained = _save_check(engine, instance, combat, "str", purpose="restrained")
     assert "advantage_mode" not in restrained
     assert restrained["rolls"] == [3]
 
+    # 2024 Powerful Build is a saving-throw advantage, not the old escape
+    # ability-check advantage: the escape check stays a single d20.
+    escape, _events = _escape_events(goliath, "grappled")
+    assert "advantage_mode" not in escape
+    assert escape["rolls"] == [3]
 
-def test_human_has_no_escape_advantage() -> None:
-    check, _ = _escape_events(_sheet("human"), "grappled")
+
+def test_human_has_no_grapple_save_advantage() -> None:
+    engine, instance, combat = _started(_sheet("human"))
+    check = _save_check(engine, instance, combat, "str", purpose="grappled")
     assert "advantage_mode" not in check
     assert check["rolls"] == [3]
 

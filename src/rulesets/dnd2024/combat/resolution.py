@@ -54,13 +54,13 @@ from .action_adapter import (
 from ..features.resources import long_effect_active, resource_state
 from ..character.derivation import proficiency_bonus
 from ..character.heroic_inspiration import grant_heroic_inspiration
-from ..character.species_rules import SpeciesTraitResolver
 from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
     world_minutes,
     INITIATIVE_CHOICES,
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
+    SPECIES_DAMAGE_REACTION_DECISION,
     CombatIntentError,
     actor_kind as _actor_kind,
     attack_damage_parts,
@@ -131,6 +131,7 @@ class CombatResolutionMixin(
 
     if TYPE_CHECKING:
         def _declared_capability(self, actor: Any, capability_id: str) -> Any: ...
+        def _finish_species_damage_reaction(self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], intent: dict[str, Any], rng: Any) -> list[dict[str, Any]]: ...
 
     def _activate_item_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
@@ -759,15 +760,10 @@ class CombatResolutionMixin(
             "type": "dnd2024.action.spent", "actor_id": actor_id,
             "resource": str(declared.get("cost") or "action"), "amount": 1,
         }]
-        species_sources = SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
-            self._feature_character(actor) if actor.get("kind") in {"player", "companion"} else None,
-            chosen, purpose="end_grapple" if condition_id == "grappled" else "",
-        )
         if skill:
             events, check = self._skill_check_events(
                 instance, combat, actor, rng, skill=skill, dc=dc, kind="escape",
                 events=events, intent_id=str(intent.get("intent_id") or ""),
-                sources=species_sources,
                 context={
                     "condition": condition_id, "source_actor_id": source_actor_id,
                 },
@@ -777,7 +773,6 @@ class CombatResolutionMixin(
         else:
             check = self._ability_only_escape_check(
                 actor, actor_id, chosen, dc, events, rng,
-                sources=species_sources,
             )
         check["condition"] = condition_id
         check["source_actor_id"] = source_actor_id
@@ -1893,6 +1888,8 @@ class CombatResolutionMixin(
 
         if decision.get("kind") == RELENTLESS_RAGE_DECISION:
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)
+        if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
+            return self._finish_species_damage_reaction(instance, combat, decision, intent, rng)
         movement = decision["movement"]
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],

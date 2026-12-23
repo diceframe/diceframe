@@ -13,12 +13,24 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
+from src.engine.player_control import is_ai_controlled
+from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import (
+    SPECIES_RETALIATE_RANGE_FT,
     SPECIES_TELEPORT_RANGE_FT,
     SpeciesTraitResolver,
 )
 
-from .primitives import CombatIntentError, NDM_DICE_RE, world_minutes
+from .primitives import (
+    NDM_DICE_RE,
+    SPECIES_DAMAGE_REACTION_DECISION,
+    SPECIES_REACTION_HANDLED_KEY,
+    SPECIES_REACTION_RESOLVED_KEY,
+    SPECIES_RETALIATION_KEY,
+    CombatIntentError,
+    actor_kind,
+    world_minutes,
+)
 from .spatial import (
     SpatialError,
     fits_board,
@@ -30,6 +42,35 @@ from .spatial import (
 from .teleport import teleport_plan
 
 
+def mark_species_reaction_handled(value: Any) -> None:
+    """Mark the attack-hit damage chain as already offered the species reaction.
+
+    The hit-reaction window is built before the damage is committed; the
+    reducer opens no second species reaction for a damage event that already
+    passed through that window.  Nested decision chains carry their own copy
+    of the held damage event, so the marker is applied recursively.
+    """
+
+    if not isinstance(value, dict):
+        return
+    if value.get("type") == "resource.changed" and value.get("resource") == "hp":
+        value[SPECIES_REACTION_HANDLED_KEY] = True
+    for key in ("damage_event", "next_decision"):
+        nested = value.get(key)
+        if isinstance(nested, dict):
+            mark_species_reaction_handled(nested)
+
+
+def carry_species_retaliation(
+    source: Mapping[str, Any], target: dict[str, Any],
+) -> None:
+    """Copy a deferred Storm retaliation onto the next decision in the chain."""
+
+    payload = source.get(SPECIES_RETALIATION_KEY)
+    if isinstance(payload, Mapping) and SPECIES_RETALIATION_KEY not in target:
+        target[SPECIES_RETALIATION_KEY] = deepcopy(dict(payload))
+
+
 class CombatSpeciesEffectsMixin:
     """Species active effect handlers; composed into ``Dnd2024CombatEngine``."""
 
@@ -39,6 +80,10 @@ class CombatSpeciesEffectsMixin:
         bundle: Any
 
         def _feature_character(self, actor: dict[str, Any]) -> dict[str, Any]: ...
+        def _reaction_eligible(
+            self, combat: dict[str, Any], actor: dict[str, Any], *,
+            opportunity: bool = False,
+        ) -> bool: ...
         def _actor_view(
             self, instance: Any, combat: dict[str, Any], actor_id: str,
         ) -> dict[str, Any]: ...
@@ -304,7 +349,13 @@ class CombatSpeciesEffectsMixin:
                 continue
             source_ref = str(rule.get("source_ref") or "")
             trait_id = str(rule.get("trait_id") or "")
-            name = labels.get(trait_id) or trait_id.replace("_", " ").title()
+            rule_id = str(rule.get("rule_id") or "")
+            name = (
+                labels.get(rule_id)
+                or labels.get(trait_id)
+                or rule_id
+                or trait_id
+            )
             for effect in rule.get("effects") or []:
                 if not isinstance(effect, Mapping):
                     continue
@@ -334,7 +385,9 @@ class CombatSpeciesEffectsMixin:
                     damage_type = str(effect.get("damage_type") or "")
                     if not damage_type:
                         continue
-                    if self._distance(combat, defender_id, attacker_id) > 60:
+                    if self._distance(combat, defender_id, attacker_id) > (
+                        SPECIES_RETALIATE_RANGE_FT
+                    ):
                         continue
                     choices.append({
                         "feature_id": source_ref,
@@ -343,7 +396,7 @@ class CombatSpeciesEffectsMixin:
                         "effect_kind": "retaliate_damage",
                         "retaliate_dice": dice,
                         "retaliate_damage_type": damage_type,
-                        "retaliate_range_ft": 60,
+                        "retaliate_range_ft": SPECIES_RETALIATE_RANGE_FT,
                         "resource_id": resource_id,
                         "resource_amount": 1,
                         "source_kind": "species",
@@ -394,29 +447,91 @@ class CombatSpeciesEffectsMixin:
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
         return events
 
+    def _species_retaliation_after_damage_events(
+        self, instance: Any, combat: dict[str, Any], defender: dict[str, Any],
+        total_damage: int, choice: Mapping[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        """Storm's Thunder after the triggering damage has been committed.
+
+        A defender dropped to 0 HP by the triggering damage cannot spend the
+        reaction, and a lethal retaliation never rescues them: the hit lands
+        normally and no reaction, pool use or thunder damage is emitted.
+        """
+
+        defender_id = str(defender["actor_id"])
+        attacker_id = str(choice.get("attacker_id") or "")
+        if not attacker_id or attacker_id == defender_id:
+            return []
+        hp = int(defender.get("hp", 0) or 0)
+        temp_hp = max(0, int(defender.get("temp_hp", 0) or 0))
+        hp_loss = max(0, total_damage - min(temp_hp, total_damage))
+        if hp - hp_loss <= 0:
+            return []
+        range_ft = int(choice.get("retaliate_range_ft") or SPECIES_RETALIATE_RANGE_FT)
+        if self._distance(combat, defender_id, attacker_id) > range_ft:
+            return []
+        return self._species_retaliate_damage_events(
+            instance, combat, defender_id, attacker_id, choice, rng,
+        )
+
+    def _species_retaliation_payload(
+        self, decision: dict[str, Any], choice: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        return {
+            "feature_id": str(choice.get("feature_id") or ""),
+            "resource_id": str(choice.get("resource_id") or ""),
+            "resource_amount": int(choice.get("resource_amount") or 1),
+            "retaliate_dice": str(choice.get("retaliate_dice") or ""),
+            "retaliate_damage_type": str(choice.get("retaliate_damage_type") or ""),
+            "retaliate_range_ft": int(
+                choice.get("retaliate_range_ft") or SPECIES_RETALIATE_RANGE_FT
+            ),
+            "defender_id": str(decision.get("actor_id") or ""),
+            "attacker_id": str(decision.get("attacker_id") or ""),
+        }
+
+    def _deferred_species_retaliation_events(
+        self, instance: Any, combat: dict[str, Any], defender: dict[str, Any],
+        total_damage: int, payload: Any, rng: Any,
+    ) -> list[dict[str, Any]]:
+        if not isinstance(payload, Mapping):
+            return []
+        if str(payload.get("defender_id") or "") != str(defender.get("actor_id") or ""):
+            return []
+        return self._species_retaliation_after_damage_events(
+            instance, combat, defender, total_damage, payload, rng,
+        )
+
     def _retaliate_damage_events(
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         choice: Mapping[str, Any], events: list[dict[str, Any]], rng: Any,
     ) -> list[dict[str, Any]]:
-        """Retaliate Damage: the hit lands first, then the reaction hits back."""
+        """Retaliate Damage: the hit lands first, then the reaction hits back.
+
+        When a later hit-trigger / damage-window decision still holds the same
+        hit, the retaliation is deferred onto that chain instead of firing
+        before the damage exists; every chain finisher runs it through the
+        same after-damage tail once the hit has actually committed.
+        """
 
         defender_id = str(decision["actor_id"])
         attacker_id = str(decision["attacker_id"])
         next_decision = decision.get("next_decision")
         if isinstance(next_decision, dict):
-            events.extend(self._species_retaliate_damage_events(
-                instance, combat, defender_id, attacker_id, choice, rng,
-            ))
+            forwarded = deepcopy(next_decision)
+            forwarded[SPECIES_RETALIATION_KEY] = self._species_retaliation_payload(
+                decision, choice,
+            )
             events.append({
-                "type": "dnd2024.decision.pending", **deepcopy(next_decision),
+                "type": "dnd2024.decision.pending", **forwarded,
             })
             return events
         damage_event = deepcopy(decision["damage_event"])
         amount = int(damage_event["amount"])
+        defender = self._actor_view(instance, combat, defender_id)
         events.extend(self._commit_hit_damage(
             instance, combat, damage_event, rng, attacker_id=attacker_id,
         ))
-        defender = self._actor_view(instance, combat, defender_id)
         events.extend(self._multiattack_mark_events(
             self._actor_view(instance, combat, attacker_id), defender,
         ))
@@ -429,13 +544,150 @@ class CombatSpeciesEffectsMixin:
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, attacker_id, defender, total,
         ))
-        hp = int(defender.get("hp", 0) or 0)
-        temp_hp = max(0, int(defender.get("temp_hp", 0) or 0))
-        hp_loss = max(0, total - min(temp_hp, total))
-        if hp - hp_loss <= 0:
-            # 倒下的人不能再花反应：原始伤害照常落地，反击不发生。
-            return events
-        events.extend(self._species_retaliate_damage_events(
-            instance, combat, defender_id, attacker_id, choice, rng,
+        retaliation_choice = {**choice, "attacker_id": attacker_id}
+        events.extend(self._species_retaliation_after_damage_events(
+            instance, combat, defender, total, retaliation_choice, rng,
         ))
         return events
+
+    # ------------------------------------------------------------------
+    # Unified on-damaged reaction decision (reducer-opened)
+    # ------------------------------------------------------------------
+
+    def _validate_species_damage_reaction(
+        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+        request: dict[str, Any],
+    ) -> None:
+        option = str(request.get("option") or "")
+        if option not in {"use", "decline"}:
+            raise CombatIntentError("this reaction option is invalid")
+        if option != "use":
+            return
+        defender_id = str(decision["actor_id"])
+        defender = self._actor_view(instance, combat, defender_id)
+        if not self._reaction_eligible(combat, defender):
+            raise CombatIntentError("the reaction is not available")
+        choice = next(
+            (
+                row for row in decision.get("features") or []
+                if isinstance(row, Mapping)
+            ),
+            None,
+        )
+        if choice is None:
+            raise CombatIntentError("this species reaction has no declared choice")
+        resource_id = str(choice.get("resource_id") or "")
+        if resource_id:
+            state = (
+                ((self._feature_character(defender).get("resources") or {})
+                 .get("species") or {}).get(resource_id)
+            )
+            if not isinstance(state, dict) or int(state.get("current", 0) or 0) < 1:
+                raise CombatIntentError("not enough species reaction uses")
+        if str(choice.get("effect_kind") or "") == "retaliate_damage":
+            attacker_id = str(decision.get("attacker_id") or "")
+            range_ft = int(
+                choice.get("retaliate_range_ft") or SPECIES_RETALIATE_RANGE_FT
+            )
+            if (
+                not attacker_id
+                or self._distance(combat, defender_id, attacker_id) > range_ft
+            ):
+                raise CombatIntentError("the attacker is out of retaliation range")
+
+    def _finish_species_damage_reaction(
+        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+        request: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        defender_id = str(decision["actor_id"])
+        option = str(request.get("option") or "")
+        damage_event = deepcopy(decision["damage_event"])
+        events: list[dict[str, Any]] = [{
+            "type": "dnd2024.decision.cleared",
+            "decision_id": decision["decision_id"],
+            "option": option,
+        }]
+        if option != "use":
+            damage_event[SPECIES_REACTION_RESOLVED_KEY] = True
+            events.append(damage_event)
+            return events
+        choice = next(
+            (
+                row for row in decision.get("features") or []
+                if isinstance(row, Mapping)
+            ),
+            {},
+        )
+        effect_kind = str(choice.get("effect_kind") or "")
+        defender = self._actor_view(instance, combat, defender_id)
+        feature_id = str(choice.get("feature_id") or "")
+        if effect_kind == "damage_reduction":
+            formula = str(choice.get("reduction_dice") or "")
+            segments = NDM_DICE_RE.match(formula)
+            if segments is None:
+                raise CombatIntentError("reduction dice are not an NdM formula")
+            count, size = int(segments.group(1)), int(segments.group(2))
+            rolls = [int(rng.randint(1, size)) for _ in range(count)]
+            ability = str(choice.get("reduction_ability") or "con")
+            modifier = ability_modifier(
+                int((defender.get("abilities") or {}).get(ability, 10) or 10)
+            )
+            original = int(damage_event.get("amount", 0) or 0)
+            reduction = max(0, sum(rolls) + modifier)
+            final = max(0, original - reduction)
+            events.append({
+                "type": "dnd2024.reaction.spent", "actor_id": defender_id,
+                "reason": "reaction_feature",
+            })
+            resource_id = str(choice.get("resource_id") or "")
+            if resource_id:
+                events.append({
+                    "type": "dnd2024.class_resource.spent", "actor_id": defender_id,
+                    "resource_id": resource_id,
+                    "amount": int(choice.get("resource_amount") or 1),
+                })
+            events.append({
+                "type": "dnd2024.damage.reduced", "actor_id": defender_id,
+                "feature_id": feature_id, "original_amount": original,
+                "reduction": reduction, "final_amount": final,
+                "dice": formula, "rolls": rolls, "ability": ability,
+                "ability_modifier": modifier, "class_level_bonus": 0,
+            })
+            if final > 0:
+                damage_event["amount"] = final
+                damage_event["delta"] = -final
+                damage_event[SPECIES_REACTION_RESOLVED_KEY] = True
+                events.append(damage_event)
+            return events
+        if effect_kind == "retaliate_damage":
+            original = int(damage_event.get("amount", 0) or 0)
+            damage_event[SPECIES_REACTION_RESOLVED_KEY] = True
+            events.append(damage_event)
+            choice_with_attacker = {
+                **choice,
+                "attacker_id": str(decision.get("attacker_id") or ""),
+            }
+            events.extend(self._species_retaliation_after_damage_events(
+                instance, combat, defender, original, choice_with_attacker, rng,
+            ))
+            return events
+        raise CombatIntentError("this species reaction is not supported")
+
+    def _automatic_species_damage_reaction(
+        self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+        version: int,
+    ) -> dict[str, Any] | None:
+        del combat
+        kind, raw_id = actor_kind(str(decision.get("actor_id") or ""))
+        if kind == "player" and not is_ai_controlled(instance, raw_id):
+            return None
+        return {
+            "intent_id": (
+                f"auto:species-reaction:{version}:{decision.get('decision_id', '')}"
+            ),
+            "type": "decision.resolve",
+            "expected_version": version,
+            "submitted_by": str(getattr(instance, "gm_uid", "") or ""),
+            "decision_id": str(decision.get("decision_id") or ""),
+            "option": "decline",
+        }

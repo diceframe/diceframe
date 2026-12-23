@@ -334,6 +334,7 @@ def _species_rows(
     """
 
     resolver = SpeciesTraitResolver(engine.bundle)
+    labels = resolver.trait_labels(character)
     size_limit_checked = False
     target_size = ""
     rows: list[dict[str, Any]] = []
@@ -384,11 +385,19 @@ def _species_rows(
                     size_limit_checked = True
                 if not size_at_most(target_size, size_at_most_limit):
                     continue
+        rule_id = str(rule.get("rule_id") or "")
+        trait_id = str(rule.get("trait_id") or "")
         row: dict[str, Any] = {
             "trigger_id": trigger_id,
             "source": "species",
             "feature_id": trigger_id,
-            "rule_id": str(rule.get("rule_id") or ""),
+            "rule_id": rule_id,
+            # Option rules (Giant Ancestry gifts) carry their own localized
+            # label keyed by rule id; fall back to the trait label, never a
+            # title-cased English guess.
+            "name": str(
+                labels.get(rule_id) or labels.get(trait_id) or rule_id or trait_id
+            ),
             "owner": "species",
             "cost": {
                 "slot": "",

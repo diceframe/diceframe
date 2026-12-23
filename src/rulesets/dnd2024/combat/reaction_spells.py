@@ -453,6 +453,16 @@ class CombatReactionSpellsMixin:
         features = self._reaction_feature_choices(
             combat, defender, attacker, damage_event, next_decision, ranged=ranged,
         )
+        if any(
+            row.get("source_kind") == "species"
+            and row.get("effect_kind") in {"damage_reduction", "retaliate_damage"}
+            for row in features
+        ):
+            from .species_effects import mark_species_reaction_handled
+
+            mark_species_reaction_handled(damage_event)
+            if isinstance(next_decision, dict):
+                mark_species_reaction_handled(next_decision)
         parry = self._enemy_reaction_choices(combat, defender, ranged=ranged)
         if not spells and not features and not parry:
             return None

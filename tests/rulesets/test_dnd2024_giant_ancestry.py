@@ -318,7 +318,7 @@ def test_cloud_stride_teleports_within_thirty_feet_on_the_grid() -> None:
     })
     entry = _offered(engine, instance, "giant_ancestry_cloud")
     assert entry is not None
-    assert entry["label"] == "Giant Ancestry"
+    assert entry["label"] == "Cloud's Jaunt"
     assert entry["available"] is True
     assert _cost(entry, "bonus_action")["amount"] == 1
     assert _cost(entry, "resource") == {
@@ -523,7 +523,8 @@ def test_frost_rider_slows_ten_feet_until_the_attacker_next_turn_starts() -> Non
     assert row["damage_dice"] == "1d6"
     assert row["damage_types"] == ["cold"]
     assert row["speed_penalty"] == {
-        "feet": 10, "until": "start_of_your_next_turn",
+        "condition": "goliath_frost_chill",
+        "until": "start_of_your_next_turn",
     }
 
     events = _choose(
@@ -537,12 +538,12 @@ def test_frost_rider_slows_ten_feet_until_the_attacker_next_turn_starts() -> Non
     assert len(cold) == 1 and cold[0]["amount"] == 4
     applied = _of_type(events, "condition.applied")
     assert len(applied) == 1
-    assert applied[0]["condition"] == "slowed_10"
+    assert applied[0]["condition"] == "goliath_frost_chill"
     assert applied[0]["duration"] == "attacker_next_turn_start"
     assert applied[0]["source_actor_id"] == _PLAYER
 
     conditions = _combat(instance)["enemies"]["goblin-1"]["conditions"]
-    assert conditions["slowed_10"]["duration"] == "attacker_next_turn_start"
+    assert conditions["goliath_frost_chill"]["duration"] == "attacker_next_turn_start"
     assert effective_speed(engine.catalog.conditions, conditions, base_speed) == (
         base_speed - 10
     )
@@ -550,10 +551,10 @@ def test_frost_rider_slows_ten_feet_until_the_attacker_next_turn_starts() -> Non
 
     # 敌人的回合里减速仍在，回到进攻者回合开始才到期并恢复速度。
     _end_turn(engine, instance, _PLAYER)
-    assert "slowed_10" in _combat(instance)["enemies"]["goblin-1"]["conditions"]
+    assert "goliath_frost_chill" in _combat(instance)["enemies"]["goblin-1"]["conditions"]
     _end_turn(engine, instance, _ENEMY)
     conditions = _combat(instance)["enemies"]["goblin-1"]["conditions"]
-    assert "slowed_10" not in conditions
+    assert "goliath_frost_chill" not in conditions
     assert effective_speed(engine.catalog.conditions, conditions, base_speed) == (
         base_speed
     )

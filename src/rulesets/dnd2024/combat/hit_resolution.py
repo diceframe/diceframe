@@ -41,6 +41,8 @@ from .action_adapter import (
 from .reaction_spells import attack_is_ranged
 from .primitives import (
     SAVAGE_ATTACKER_DECISION,
+    SPECIES_REACTION_HANDLED_KEY,
+    SPECIES_RETALIATION_KEY,
     CombatIntentError,
     actor_kind as _actor_kind,
     attack_damage_parts,
@@ -141,6 +143,10 @@ class CombatHitResolutionMixin:
             weapon: dict[str, Any], target_id: str,
             damage_event: dict[str, Any], intent: dict[str, Any],
         ) -> dict[str, Any] | None: ...
+        def _deferred_species_retaliation_events(
+            self, instance: Any, combat: dict[str, Any], defender: dict[str, Any],
+            total_damage: int, payload: Any, rng: Any,
+        ) -> list[dict[str, Any]]: ...
         @staticmethod
         def _last_hostile_defeated(
             combat: dict[str, Any], target: dict[str, Any], damage: int,
@@ -950,6 +956,7 @@ class CombatHitResolutionMixin:
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], damage_event: dict[str, Any], damage: int, rng: Any,
         *, settle_attack_declarations: bool = False,
+        deferred_retaliation: Any = None,
     ) -> list[dict[str, Any]]:
         """Submit a final hit's damage and run its trailing consequences."""
 
@@ -988,8 +995,19 @@ class CombatHitResolutionMixin:
             events.extend(self._held_attack_hit_events(
                 instance, combat, attacker_id, target, damage_event, rng,
             ))
+        if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
+            for event in events:
+                if (
+                    event.get("type") == "resource.changed"
+                    and event.get("resource") == "hp"
+                    and str(event.get("target_id") or "") == str(target["actor_id"])
+                ):
+                    event[SPECIES_REACTION_HANDLED_KEY] = True
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, attacker_id, target, total_damage,
+        ))
+        events.extend(self._deferred_species_retaliation_events(
+            instance, combat, target, total_damage, deferred_retaliation, rng,
         ))
         if self._last_hostile_defeated(combat, target, total_damage):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
@@ -1136,6 +1154,14 @@ class CombatHitResolutionMixin:
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
         ))
+        if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
+            for event in events:
+                if (
+                    event.get("type") == "resource.changed"
+                    and event.get("resource") == "hp"
+                    and str(event.get("target_id") or "") == str(target["actor_id"])
+                ):
+                    event[SPECIES_REACTION_HANDLED_KEY] = True
         return events, extra_damage + rider_damage
 
     def _extra_damage_events(
