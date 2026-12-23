@@ -445,7 +445,7 @@ class CombatSavingThrowsMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], rng: Any,
         *, skill: str, dc: int, kind: str, events: list[dict[str, Any]],
         sources: list[dict[str, Any]] | None = None, intent_id: str = "",
-        context: dict[str, Any] | None = None,
+        context: dict[str, Any] | None = None, rely_on_sight: bool = False,
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
         """One d20 skill check: the only place a skill is rolled in combat.
 
@@ -479,7 +479,12 @@ class CombatSavingThrowsMixin:
         ):
             declared.append({"code": condition_id, "mode": "disadvantage"})
         # IT-12：穿戴物品按作用域给该技能优势（如精灵靴的 stealth）。
-        declared.extend(worn_advantage_sources(actor.get("worn"), f"skill:{skill}"))
+        # 带限定词的轴（``skill:perception:sight``，鹰之眼）只在调用方显式声明
+        # 本次检定依赖视觉时生效；无条件轴照常对全部该技能检定生效。
+        scopes = [f"skill:{skill}"]
+        if rely_on_sight:
+            scopes.append(f"skill:{skill}:sight")
+        declared.extend(worn_advantage_sources(actor.get("worn"), *scopes))
         mode = mode_from_sources(declared)
         first = int(rng.randint(1, 20))
         second = int(rng.randint(1, 20)) if mode else None
@@ -558,9 +563,15 @@ class CombatSavingThrowsMixin:
         """Roll one repeated save, without deciding what it does."""
 
         repeat = meta.get("save_repeat") or {}
+        # 法术造成的重复豁免仍是对法术的豁免：条件快照带 ``source_spell_ref``
+        # 就是来源为法术的权威标记（cast 路径写入），因此对法术豁免的穿戴优势
+        # （法术抗性披风）与 Magic Resistance 在后续回合同样生效。非法术来源
+        # 没有这个键，保持普通豁免。
+        against_spell = bool(str(meta.get("source_spell_ref") or ""))
         check = self._saving_throw_check(
             instance, combat, actor, actor_id, str(repeat.get("ability") or ""),
             int(repeat.get("dc", 0) or 0), str(meta.get("source_actor_id") or ""), events, rng,
+            against_spell=against_spell,
         )
         check["repeat_save"] = True
         return check

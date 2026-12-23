@@ -59,9 +59,16 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
 }
 #: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
 #: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
+#: 技能轴还可以带一个限定词 ``skill:<skill_id>:<qualifier>``：限定词只在
+#: 掷骰方明确声明该次检定满足条件时生效（``sight`` = 该检定依赖视觉，如鹰之眼
+#: 的"依赖视觉的感知检定"）。无条件轴不限定，限定轴绝不回退成全量轴——否则
+#: 一次靠听觉的感知检定也会被送上优势。
 #: 本片只表达"持有者自己掷骰有优势"；"他人对你……有劣势"是守方轴，尚未开。
 ADVANTAGE_FIXED_SCOPES = frozenset({"initiative", "spell_save"})
 ADVANTAGE_SKILL_PREFIX = "skill:"
+#: 技能检定轴可声明的限定词：与检定调用方（``_skill_check_events``）的
+#: ``rely_on_sight`` 参数一一对应，加载期只接受这张表里的词。
+ADVANTAGE_SKILL_QUALIFIERS = frozenset({"sight"})
 _SKILL_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 WORN_APPLIES_TO = frozenset({"this_weapon"})
 # 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
@@ -157,6 +164,31 @@ class WornEffects:
         }
 
 
+def parse_advantage_skill_scope(scope: str) -> tuple[str, str]:
+    """``(skill_id, qualifier)`` for one ``skill:...`` scope; ``("", "")`` if not.
+
+    The grammar is ``skill:<skill_id>`` or ``skill:<skill_id>:<qualifier>``.
+    Anything else fails closed: an unknown qualifier is not silently dropped
+    (that would turn a narrow declaration into an unconditional one), and a
+    malformed skill id is not guessed.
+    """
+
+    if not scope.startswith(ADVANTAGE_SKILL_PREFIX):
+        return "", ""
+    parts = scope[len(ADVANTAGE_SKILL_PREFIX):].split(":")
+    if len(parts) > 2:
+        return "", ""
+    skill_id = parts[0]
+    if _SKILL_ID_RE.fullmatch(skill_id) is None:
+        return "", ""
+    qualifier = ""
+    if len(parts) == 2:
+        qualifier = parts[1]
+        if qualifier not in ADVANTAGE_SKILL_QUALIFIERS:
+            return "", ""
+    return skill_id, qualifier
+
+
 def is_advantage_scope(scope: Any) -> bool:
     """Whether ``scope`` is one of the scopes the worn Advantage axis answers."""
 
@@ -166,15 +198,15 @@ def is_advantage_scope(scope: Any) -> bool:
         return True
     if not scope.startswith(ADVANTAGE_SKILL_PREFIX):
         return False
-    return _SKILL_ID_RE.fullmatch(scope[len(ADVANTAGE_SKILL_PREFIX):]) is not None
+    skill_id, _qualifier = parse_advantage_skill_scope(scope)
+    return bool(skill_id)
 
 
 def advantage_skill_id(scope: str) -> str:
     """The skill id named by a ``skill:<id>`` scope (``""`` for fixed scopes)."""
 
-    if not scope.startswith(ADVANTAGE_SKILL_PREFIX):
-        return ""
-    return scope[len(ADVANTAGE_SKILL_PREFIX):]
+    skill_id, _qualifier = parse_advantage_skill_scope(scope)
+    return skill_id
 
 
 def _canonical_ref(value: Any) -> str:

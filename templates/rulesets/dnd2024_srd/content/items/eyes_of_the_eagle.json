@@ -9,6 +9,6 @@
   "rarity": "uncommon",
   "requires_attunement": false,
   "worn": [
-    { "mode": "advantage", "scope": "skill:perception" }
+    { "mode": "advantage", "scope": "skill:perception:sight" }
   ]
 }
