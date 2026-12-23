@@ -135,7 +135,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DfModal :open="modalOpen" :title="t('updateDialogTitle')" width="600px" @close="dismiss">
+  <DfModal :open="modalOpen" :title="t('updateDialogTitle')" width="680px" @close="dismiss">
     <div class="space-y-4 text-xs">
       <p class="text-[var(--text-secondary)] leading-relaxed">{{ t('updateDialogSubtitle') }}</p>
 
@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="appNotesHtml"
-          class="df-prose text-xs rounded-xl bg-[var(--bg-surface-2)]/55 px-4 py-3 max-h-52 overflow-y-auto"
+          class="df-prose text-[13px] leading-relaxed rounded-xl bg-[var(--bg-surface-2)]/55 px-4 py-3.5 max-h-[min(48vh,420px)] overflow-y-auto"
           v-html="appNotesHtml"
         />
       </section>
@@ -188,7 +188,7 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="uiNotesHtml"
-          class="df-prose text-xs rounded-xl bg-[var(--bg-surface-2)]/55 px-4 py-3 max-h-40 overflow-y-auto"
+          class="df-prose text-[13px] leading-relaxed rounded-xl bg-[var(--bg-surface-2)]/55 px-4 py-3.5 max-h-[min(38vh,320px)] overflow-y-auto"
           v-html="uiNotesHtml"
         />
       </section>
