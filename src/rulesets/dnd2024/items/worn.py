@@ -24,6 +24,7 @@ declares its own states stays authoritative.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -40,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 WORN_MODES = frozenset({
     "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-    "condition_immunity", "set_ability", "spell_bonus",
+    "condition_immunity", "set_ability", "spell_bonus", "advantage",
 })
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
@@ -54,7 +55,21 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     # 两轴必须都写：``dc: 0`` 是"这件物品不加 DC"的显式声明，不是缺省。
     # 允许"只写 attack"会让同一张表里出现两种省略约定。
     "spell_bonus": frozenset({"mode", "attack", "dc"}),
+    "advantage": frozenset({"mode", "scope"}),
 }
+#: ``advantage`` 的两条固定轴：先攻，以及对法术的豁免。技能轴写成
+#: ``skill:<skill_id>``，id 属于内容包的技能目录（加载期查，运行期只判形状）。
+#: 技能轴还可以带一个限定词 ``skill:<skill_id>:<qualifier>``：限定词只在
+#: 掷骰方明确声明该次检定满足条件时生效（``sight`` = 该检定依赖视觉，如鹰之眼
+#: 的"依赖视觉的感知检定"）。无条件轴不限定，限定轴绝不回退成全量轴——否则
+#: 一次靠听觉的感知检定也会被送上优势。
+#: 本片只表达"持有者自己掷骰有优势"；"他人对你……有劣势"是守方轴，尚未开。
+ADVANTAGE_FIXED_SCOPES = frozenset({"initiative", "spell_save"})
+ADVANTAGE_SKILL_PREFIX = "skill:"
+#: 技能检定轴可声明的限定词：与检定调用方（``_skill_check_events``）的
+#: ``rely_on_sight`` 参数一一对应，加载期只接受这张表里的词。
+ADVANTAGE_SKILL_QUALIFIERS = frozenset({"sight"})
+_SKILL_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 WORN_APPLIES_TO = frozenset({"this_weapon"})
 # 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
 # 因此没有把词汇表留成空的兼容位。
@@ -127,9 +142,12 @@ class WornEffects:
     spell_bonus: dict[str, int] = field(
         default_factory=lambda: {axis: 0 for axis in SPELL_BONUS_AXES}
     )
+    #: ``scope -> source ref``。优势不叠加：同一作用域两件物品只记先到的那件，
+    #: 与 ``resistance`` 同一取向；事件里的来源因此只有一个，仍可溯源。
+    advantage: dict[str, str] = field(default_factory=dict)
 
     def as_payload(self) -> dict[str, Any]:
-        """All eight keys, always -- consumers read ``.get()`` without probing."""
+        """All nine keys, always -- consumers read ``.get()`` without probing."""
 
         return {
             "attack_bonus": dict(self.attack_bonus),
@@ -142,7 +160,53 @@ class WornEffects:
             "spell_bonus": {
                 axis: int(self.spell_bonus.get(axis, 0)) for axis in SPELL_BONUS_AXES
             },
+            "advantage": dict(self.advantage),
         }
+
+
+def parse_advantage_skill_scope(scope: str) -> tuple[str, str]:
+    """``(skill_id, qualifier)`` for one ``skill:...`` scope; ``("", "")`` if not.
+
+    The grammar is ``skill:<skill_id>`` or ``skill:<skill_id>:<qualifier>``.
+    Anything else fails closed: an unknown qualifier is not silently dropped
+    (that would turn a narrow declaration into an unconditional one), and a
+    malformed skill id is not guessed.
+    """
+
+    if not scope.startswith(ADVANTAGE_SKILL_PREFIX):
+        return "", ""
+    parts = scope[len(ADVANTAGE_SKILL_PREFIX):].split(":")
+    if len(parts) > 2:
+        return "", ""
+    skill_id = parts[0]
+    if _SKILL_ID_RE.fullmatch(skill_id) is None:
+        return "", ""
+    qualifier = ""
+    if len(parts) == 2:
+        qualifier = parts[1]
+        if qualifier not in ADVANTAGE_SKILL_QUALIFIERS:
+            return "", ""
+    return skill_id, qualifier
+
+
+def is_advantage_scope(scope: Any) -> bool:
+    """Whether ``scope`` is one of the scopes the worn Advantage axis answers."""
+
+    if not isinstance(scope, str):
+        return False
+    if scope in ADVANTAGE_FIXED_SCOPES:
+        return True
+    if not scope.startswith(ADVANTAGE_SKILL_PREFIX):
+        return False
+    skill_id, _qualifier = parse_advantage_skill_scope(scope)
+    return bool(skill_id)
+
+
+def advantage_skill_id(scope: str) -> str:
+    """The skill id named by a ``skill:<id>`` scope (``""`` for fixed scopes)."""
+
+    skill_id, _qualifier = parse_advantage_skill_scope(scope)
+    return skill_id
 
 
 def _canonical_ref(value: Any) -> str:
@@ -187,6 +251,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     condition_immunity: dict[str, str] = {}
     set_ability: dict[str, int] = {}
     spell_bonus = {axis: 0 for axis in SPELL_BONUS_AXES}
+    advantage: dict[str, str] = {}
     save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
@@ -259,6 +324,14 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                     if not 0 <= amount <= MAX_WORN_BONUS:
                         continue
                     spell_bonus[axis] += amount
+            elif mode == "advantage":
+                # 运行期同样 fail closed：加载边界不在时（旧存档、合成数据）
+                # 作用域不合法就跳过这一条，绝不猜一个技能名去给优势。
+                scope = row.get("scope")
+                if not is_advantage_scope(scope):
+                    continue
+                # 同一作用域只认先到的那件；优势不会叠成第二颗骰。
+                advantage.setdefault(str(scope), ref)
     return WornEffects(
         attack_bonus=attack,
         damage_bonus=damage,
@@ -268,7 +341,30 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         condition_immunity=condition_immunity,
         set_ability=set_ability,
         spell_bonus=spell_bonus,
+        advantage=advantage,
     )
+
+
+def worn_advantage_sources(
+    worn: Mapping[str, Any] | None, *scopes: str,
+) -> list[dict[str, str]]:
+    """Event rows naming the worn item that grants Advantage on each scope.
+
+    Callers pass the projected ``worn`` payload (``actor["worn"]`` or
+    ``view["worn"]``), never the canonical sheet: the projection is what
+    carries the attunement, equipment and shape gates already applied.  A
+    malformed payload answers nothing, matching every other reader here.
+    """
+
+    granted = worn.get("advantage") if isinstance(worn, Mapping) else None
+    if not isinstance(granted, Mapping):
+        return []
+    rows: list[dict[str, str]] = []
+    for scope in dict.fromkeys(scopes):
+        ref = granted.get(scope)
+        if isinstance(ref, str) and ref:
+            rows.append({"code": ref, "mode": "advantage"})
+    return rows
 
 
 def worn_save_bonus(actor: Mapping[str, Any] | None) -> int:

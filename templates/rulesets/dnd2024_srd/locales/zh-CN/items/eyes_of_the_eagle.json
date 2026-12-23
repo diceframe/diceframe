@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "eyes_of_the_eagle"
+  },
+  "fields": {
+    "name": "鹰之眼",
+    "description": "鹰之眼：佩戴这对水晶镜片时，依赖视觉的感知检定具有优势。在视线清晰的条件下，你能看清极远处小至 2 英尺大小的生物或物体的细节。"
+  }
+}

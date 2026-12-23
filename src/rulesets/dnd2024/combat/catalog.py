@@ -47,6 +47,7 @@ from .spell_condition_refs import (
     first_undeclared_template_condition,
 )
 from .spell_scaling import spell_scaling_error
+from .healing_declarations import validate_healing_declaration
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
@@ -304,6 +305,20 @@ class Dnd2024CombatCatalog:
         spell_catalog = bundle.get("spell_catalog", "srd_spells") or {}
         spell_entries = [item for item in spell_catalog.get("spells", []) if isinstance(item, dict)]
         spell_ids = {str(item.get("id") or "") for item in spell_entries}
+        states = cls._validated_conditions(raw.get("conditions"))
+        # 顶层 ``effects`` 是 bundle 自己保留的字段（实体效果操作数组），
+        # 所以状态效应目录用 ``condition_effects``，避免撞名。
+        condition_effects = cls._validated_conditions(raw.get("condition_effects"))
+        overlap = sorted(set(states) & set(condition_effects))
+        if overlap:
+            # 合并视图里后者会无声盖掉前者：一条规则书状态就这样变成不可手工施加
+            # 的效应，而没有任何地方报错。
+            raise CombatCatalogError(
+                f"combat condition is declared in both sections: {overlap}"
+            )
+        # 解释器（condition_flags / attack_modes / resist）只按 flag 取值，
+        # 所以运行时必须看到合并视图；分表的目的是"谁能被手工施加"。
+        conditions = {**states, **condition_effects}
         # S0-HT1：Eldritch Smite 不再被法术化，`spell_effects` 只剩 339 条
         # 目录法术（与 `spell_catalog` 同一集合）。
         for spell_id, effect in effects.items():
@@ -320,6 +335,7 @@ class Dnd2024CombatCatalog:
             # `failed_arrival`）是嵌套声明，形状表只能管键名，值在这里校验。
             validate_teleport_declaration(effect, spell_id)
             validate_summon_declaration(effect, spell_id, summon_templates)
+            validate_healing_declaration(effect, spell_id, conditions)
             # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
             # 不再参与机制判定，缺键不能靠猜默认值补上。
             range_kind = effect.get("range_kind")
@@ -353,7 +369,9 @@ class Dnd2024CombatCatalog:
                         "combat spell cast_dash needs a single self buff: "
                         f"{spell_id}"
                     )
-            for dice_field in ("damage", "healing", "upcast_damage", "upcast_healing", "extra_damage"):
+            # `healing` takes dice/flat/"all" and is checked by
+            # `validate_healing_declaration` above; the rest stay dice.
+            for dice_field in ("damage", "upcast_damage", "upcast_healing", "extra_damage"):
                 dice = effect.get(dice_field)
                 if dice is not None and not DICE_RE.fullmatch(str(dice)):
                     raise CombatCatalogError(
@@ -493,10 +511,21 @@ class Dnd2024CombatCatalog:
                     not isinstance(code, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", code)
                     for code in removes_conditions
                 )
+                or len(set(removes_conditions)) != len(removes_conditions)
             ):
                 raise CombatCatalogError(
                     f"combat spell removed conditions are invalid: {spell_id}"
                 )
+            if removes_conditions is not None and conditions:
+                unknown = next(
+                    (code for code in removes_conditions if code not in conditions),
+                    None,
+                )
+                if unknown is not None:
+                    raise CombatCatalogError(
+                        "combat spell removed condition is not declared: "
+                        f"{spell_id} -> {unknown}"
+                    )
             ends_on = effect.get("ends_on")
             if ends_on is not None and (
                 not isinstance(ends_on, list)
@@ -575,20 +604,6 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(
                     f"combat spell touch range must be 5 feet: {spell_id}"
                 )
-        states = cls._validated_conditions(raw.get("conditions"))
-        # 顶层 ``effects`` 是 bundle 自己保留的字段（实体效果操作数组），
-        # 所以状态效应目录用 ``condition_effects``，避免撞名。
-        condition_effects = cls._validated_conditions(raw.get("condition_effects"))
-        overlap = sorted(set(states) & set(condition_effects))
-        if overlap:
-            # 合并视图里后者会无声盖掉前者：一条规则书状态就这样变成不可手工施加
-            # 的效应，而没有任何地方报错。
-            raise CombatCatalogError(
-                f"combat condition is declared in both sections: {overlap}"
-            )
-        # 解释器（condition_flags / attack_modes / resist）只按 flag 取值，
-        # 所以运行时必须看到合并视图；分表的目的是"谁能被手工施加"。
-        conditions = {**states, **condition_effects}
         cls._validate_tick_save_alignment(effects, conditions)
         validate_suppression_targets(conditions)
         undeclared = first_undeclared_spell_condition(effects, conditions)

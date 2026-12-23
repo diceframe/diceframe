@@ -19,12 +19,14 @@ import logging
 from copy import deepcopy
 from typing import Any, Mapping
 
+from src.rulesets.dnd2024.content.contracts import CatalogContractError
 from src.rulesets.dnd2024.content.encounter import expand_encounter_enemies
 from src.rulesets.dnd2024.encounters import (
     EncounterRefError,
     resolve_creature_refs,
     uses_creature_refs,
 )
+from src.rulesets.dnd2024.statblock_schema import StatblockSchemaError
 
 from .primitives import CombatIntentError
 
@@ -49,10 +51,12 @@ def resolve_preset_enemies(
     目录分叉——自带预设里的狼曾经没有 traits、咬击也没有 prone rider，
     于是同一只狼在野外遭遇里会绊倒人、在教学遭遇里不会。
 
-    Only the ``creature`` reference is skipped. A ``ref`` into the content
-    catalog keeps raising: a missing runtime catalog is a configuration state
-    of the whole table, not one bad row, and hiding it per preset would make
-    every module encounter quietly vanish.
+    Only the ``creature`` reference and an invalid per-entry ``overrides``
+    merge are skipped per preset: the preset disappears from the table (so
+    starting it is refused as "not available") while the rest keep working.
+    A missing ``ref`` into the content catalog keeps raising: a missing runtime
+    catalog is a configuration state of the whole table, not one bad row, and
+    hiding it per preset would make every module encounter quietly vanish.
     """
 
     enemies = preset.get("enemies")
@@ -76,11 +80,21 @@ def resolve_preset_enemies(
     refs = [entry for entry in enemies if isinstance(entry, dict)]
     if len(refs) != len(enemies):
         raise CombatIntentError("encounter enemy entry must be an object")
-    return expand_encounter_enemies(
-        content_catalog,
-        refs,
-        default_source=str(preset.get("source_ref") or content_source or ""),
-    )
+    try:
+        return expand_encounter_enemies(
+            content_catalog,
+            refs,
+            default_source=str(preset.get("source_ref") or content_source or ""),
+            encounter_id=str(preset.get("id") or ""),
+        )
+    except (CatalogContractError, StatblockSchemaError) as exc:
+        # 条目覆写合并后不合法：只跳过这一条预设（列表与开战都不会崩），
+        # 其余预设照常可用；开战请求会因预设不可用被权威校验拒绝。
+        logger.warning(
+            "encounter preset %s skipped: invalid enemy overrides: %s",
+            preset.get("id"), exc,
+        )
+        return None
 
 
 __all__ = ["resolve_preset_enemies"]

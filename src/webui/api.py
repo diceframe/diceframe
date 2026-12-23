@@ -75,7 +75,6 @@ CANONICAL_ENTRY_DEFAULTS = lorebooks.CANONICAL_ENTRY_DEFAULTS
 
 logger = logging.getLogger("trpg")
 
-
 def can_modify_character(session_uid: str, target_uid: str, gm_uid: str, owner: bool = False) -> bool:
     """角色卡更新/删除权限：仅本人、该局 GM 或已登录 owner 可改，空身份拒绝。"""
     if not session_uid:
@@ -1960,8 +1959,10 @@ class WebAPI:
     async def get_bot_bind_token(self, game_key: str, rotate: bool = False) -> dict[str, Any]:
         return await self._bot_access.get_bind_token(game_key, rotate)
 
-    async def verify_bot_bind_game(self, game_key: str, bind_token: str) -> dict[str, Any]:
-        return await self._bot_access.verify_bind_game(game_key, bind_token)
+    async def verify_bot_bind_game(self, game_key: str, bind_token: str, group_id: str = "") -> dict[str, Any]:
+        return await self._bot_access.verify_bind_game(game_key, bind_token, group_id)
+
+    def bot_binding_status(self, game_key: str) -> dict[str, Any]: return self._bot_access.binding_status(game_key, list_plugins=self.list_plugins)
 
     def bot_actor_allowed(self, game_key: str, user_id: str) -> bool:
         return self._bot_access.actor_allowed(game_key, user_id)

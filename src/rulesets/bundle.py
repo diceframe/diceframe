@@ -179,10 +179,6 @@ def _validate_no_executable_content(
 
     def check(node: Any) -> None:
         if isinstance(node, dict):
-            if delegated and set(node) & delegated:
-                # 整棵子树交给专属校验器，不再往里走——否则只是跳过这一层的
-                # 键名检查，子对象里的同名键照样会撞上黑名单。
-                return
             forbidden = _FORBIDDEN_EXECUTION_KEYS.intersection(
                 str(key).lower() for key in node
             )
@@ -190,7 +186,11 @@ def _validate_no_executable_content(
                 raise RulesetBundleError(
                     f"executable content key is forbidden in {path}: {sorted(forbidden)[0]}"
                 )
-            for value in node.values():
+            for key, value in node.items():
+                if delegated and key in delegated:
+                    # 该子树交给专属校验器（闭合字段集 + 语义校验），不再往里
+                    # 走：只是跳过这一个值，同层其它键仍然受黑名单约束。
+                    continue
                 check(value)
         elif isinstance(node, list):
             for value in node:
@@ -199,19 +199,32 @@ def _validate_no_executable_content(
     check(entity)
 
 
-def _validate_effects(entity: dict[str, Any], path: Path) -> None:
-    for node in _walk(entity):
-        if "effects" not in node:
-            continue
-        effects = node["effects"]
-        if not isinstance(effects, list):
-            raise RulesetBundleError(f"effects must be an array: {path}")
-        for effect in effects:
-            if not isinstance(effect, dict):
-                raise RulesetBundleError(f"effect must be an object: {path}")
-            op = str(effect.get("op") or "")
-            if op not in ALLOWED_EFFECT_OPS:
-                raise RulesetBundleError(f"unknown effect operation {op!r}: {path}")
+def _validate_effects(
+    entity: dict[str, Any], path: Path, delegated: frozenset[str] = frozenset(),
+) -> None:
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            if "effects" in value:
+                effects = value["effects"]
+                if not isinstance(effects, list):
+                    raise RulesetBundleError(f"effects must be an array: {path}")
+                for effect in effects:
+                    if not isinstance(effect, dict):
+                        raise RulesetBundleError(f"effect must be an object: {path}")
+                    op = str(effect.get("op") or "")
+                    if op not in ALLOWED_EFFECT_OPS:
+                        raise RulesetBundleError(
+                            f"unknown effect operation {op!r}: {path}"
+                        )
+            for key, child in value.items():
+                if delegated and key in delegated:
+                    continue
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    walk(entity)
 
 
 class RulesetBundleLoader:
@@ -337,7 +350,7 @@ class RulesetBundleLoader:
                 _validate_no_executable_content(
                     entity, path, manifest.delegated_subtrees,
                 )
-                _validate_effects(entity, path)
+                _validate_effects(entity, path, manifest.delegated_subtrees)
                 # 来源写在实体上而不是靠目录布局：同一条目录（feats/）里可以
                 # 同时装 SRD 与 PHB 的内容，只靠"文件放在哪"是分不出来的。
                 # 缺省归属主包，所以只有非主来源的内容需要显式声明。

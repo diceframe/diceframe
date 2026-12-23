@@ -172,6 +172,24 @@ def test_doctor_clean_synthetic_plan_passes_without_smoke(tmp_path) -> None:
     assert report["smoke"]["skipped"] is True
 
 
+def test_doctor_resolves_core_based_variant_with_injected_core_source(tmp_path) -> None:
+    build_dir = build_sample(tmp_path)
+    _patch(
+        build_dir / "packs/dnd2024/monsters.json",
+        lambda payload: payload.append({
+            "kind": "monster",
+            "profile_id": "goblin_scout",
+            "name": "Goblin Scout",
+            "source_ref": "module:demo-isle-ch1",
+            "base": {"source": "core:srd", "kind": "monster", "id": "goblin-warrior"},
+            "overrides": {"hp": 9},
+        }),
+    )
+    report = _without_smoke(sample_plan(), build_dir)
+    assert report["ok"] is True, report
+    assert report["issues"] == []
+
+
 def test_doctor_reports_plan_blockers_first(tmp_path) -> None:
     plan = sample_plan()
     build_dir = build_sample(tmp_path, plan)

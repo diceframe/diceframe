@@ -560,7 +560,13 @@ def test_resolver_reads_draft_and_canonical_and_recomputes_level(
 def test_old_save_without_trait_rules_resolves_as_empty(
     bundle: LoadedRulesetBundle,
 ) -> None:
-    resolver = SpeciesTraitResolver(bundle)
+    # A pre-S1 bundle has no ``trait_rules`` key at all; reading it through the
+    # S1 resolver must yield empty projections instead of failing.
+    legacy = bundle.get("species", "elf")
+    assert legacy is not None
+    legacy = dict(legacy)
+    legacy.pop("trait_rules", None)
+    resolver = SpeciesTraitResolver(_with_species(bundle, legacy))
     character = _drow_character(level=5)
     assert resolver.active_rules(character) == []
     assert resolver.damage_resistances(character) == []

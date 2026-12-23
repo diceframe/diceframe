@@ -14,6 +14,8 @@
   failure_output_truncated: "Model output was truncated at the token limit. This round was rolled back to the action phase; raise the output limit or simplify your action and retry."
   failure_quality_gate: "Model output did not pass narrative consistency checks. This round was rolled back to the action phase; retry or adjust your action."
   failure_story_format: "The model did not produce valid dialogue-mode narration. This round was rolled back to the action phase; retry or switch to prose mode."
+  invalid_check_plan: "The dedicated check model returned an invalid plan. This round was rolled back to the action phase and your submitted actions were kept. The GM can click \"Advance round\" to retry the check plan (each action is settled only once on retry)."
+  invalid_check_plan_details: "Details: %{details}"
   game_not_found: "Game not found"
   game_not_found_refresh: "Game not found; refresh the page and start again"
   game_restarted_refresh_and_retry: "The game was restarted; refresh and try again"
