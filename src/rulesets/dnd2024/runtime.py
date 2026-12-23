@@ -1650,7 +1650,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             "distance", "round", "turn_index", "previous_actor_id", "condition", "reason",
             "spell_ref", "resource", "roll", "successes", "failures", "stable", "dead", "hp",
             "item_ref", "instance_id", "granted", "feature_id",
-            "source", "window_id", "from_actor_id", "roll_id",
+            "source", "window_id", "from_actor_id",
             "rerolled_from", "rerolled_rolls", "rerolled_die_index",
             "rerolled_window_id", "rerolled_natural", "rerolled_total",
             # 目标列表与标记对象：``spell.cast`` 只带 ``target_ids``（复数），

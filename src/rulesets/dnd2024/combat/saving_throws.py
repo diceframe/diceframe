@@ -22,7 +22,7 @@ from .effect_items import (
     normalize_outcome_row,
     render_effect,
 )
-from . import invocation_effects
+from .invocation_effects import concentration_advantage
 from .primitives import (
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     CombatIntentError,
@@ -397,7 +397,7 @@ class CombatSavingThrowsMixin:
         advantage_sources: list[dict[str, str]] = []
         if extended:
             advantage_sources.append({"code": "extended_spell", "mode": "advantage"})
-        concentration_feature = invocation_effects.concentration_advantage(
+        concentration_feature = concentration_advantage(
             self.features, self._feature_character(target),
         )
         if concentration_feature:

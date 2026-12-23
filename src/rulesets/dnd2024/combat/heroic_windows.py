@@ -27,7 +27,8 @@ from src.localization.messages import t
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
 
-from . import spatial, summon_presence
+from .spatial import POSITION_MODE_GRID, start_input
+from .summon_presence import insert_linked_slots, place_grid_summons, start_initiative
 from .action_adapter import double_dice_counts, formula_node_from_dice_formula
 from .activation_effects import activation_effect_events
 from .effect_items import ORDER_APPLICATION, normalize_outcome_row, render_effect
@@ -870,13 +871,13 @@ class CombatHeroicInspirationMixin:
         dead_actor_ids = set(context.get("dead_actor_ids") or [])
         companions = context.get("companions") or {}
         summons = self._active_summons(instance)
-        summon_presence.start_initiative(summons, rng, intent, initiatives, positions)
+        start_initiative(summons, rng, intent, initiatives, positions)
         initiatives.sort(
             key=lambda row: (-int(row["total"]), row["kind"] != "player", row["actor_id"])
         )
         order = [row["actor_id"] for row in initiatives]
         slots = self._turn_slots(instance, initiatives, enemies, companions)
-        summon_presence.insert_linked_slots(slots, summons, initiatives)
+        insert_linked_slots(slots, summons, initiatives)
         first_index = next(
             index for index, slot in enumerate(slots)
             if slot["actor_id"] not in dead_actor_ids
@@ -901,14 +902,14 @@ class CombatHeroicInspirationMixin:
         surprise = surprise_event(intent)
         if surprise is not None:
             started[0]["surprise"] = surprise
-        grid_input = spatial.start_input(intent)
+        grid_input = start_input(intent)
         if grid_input is not None:
             board, grid_positions = grid_input
             from .species_effects import apply_party_size_footprints
             grid_positions = apply_party_size_footprints(
                 instance, board, grid_positions, intent,
             )
-            summon_presence.place_grid_summons(summons, board, grid_positions)
+            place_grid_summons(summons, board, grid_positions)
             missing = [actor for actor in order if actor not in grid_positions]
             if missing:
                 raise CombatIntentError(
@@ -916,7 +917,7 @@ class CombatHeroicInspirationMixin:
                     + ", ".join(sorted(missing))
                 )
             started[0].update({
-                "position_mode": spatial.POSITION_MODE_GRID,
+                "position_mode": POSITION_MODE_GRID,
                 "board": board,
                 "spatial_position": {
                     actor: grid_positions[actor] for actor in order

@@ -183,7 +183,7 @@ def _death_save(engine, instance, actor_id: str = "player:gm", rolls=()) -> list
         }, SequenceRng([]))
         assert declined["ok"] is True, declined
         assert engine.apply_batch(instance, declined["event_batch"])["applied"] is True
-        events = declined["event_batch"]["events"]
+        events = [*events, *declined["event_batch"]["events"]]
     return events
 
 
