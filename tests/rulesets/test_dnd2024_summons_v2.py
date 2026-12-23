@@ -505,6 +505,7 @@ def _giant_block(form: str, *, slot: int = 4) -> dict:
         "attacks": attacks,
         "actions": actions,
         "traits": [],
+        "ability_rules": [],
         "counterspell_dc": 0,
     }
 
