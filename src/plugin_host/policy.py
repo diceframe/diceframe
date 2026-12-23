@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .contributions import explicit_contribution_permissions, has_explicit_mechanics
 from .support import MAP_CONTRIBUTION_FIELDS, STATIC_PLUGIN_TYPES, plugin_type_descriptor
 
 PERMISSION_DETAILS = {
@@ -27,7 +28,10 @@ PERMISSION_DETAILS = {
 
 
 # Permission ids whose user-facing description lives in locales/plugin_host/host.<language>.yml.
-PERMISSION_MESSAGE_KEYS = {"theme.style": "plugin_host.host.permission_theme_style"}
+PERMISSION_MESSAGE_KEYS = {
+    "mechanics.execute": "plugin_host.host.permission_mechanics_execute",
+    "theme.style": "plugin_host.host.permission_theme_style",
+}
 ALL_PERMISSIONS = frozenset(PERMISSION_DETAILS) | frozenset(PERMISSION_MESSAGE_KEYS)
 
 
@@ -68,6 +72,7 @@ def effective_plugin_permissions(manifest: dict[str, Any], schema: dict[str, Any
     if has_entrypoint(manifest):
         inferred.update({"process.spawn", "plugin.data"})
     inferred.update(plugin_type_descriptor(plugin_type).get("inferred_permissions") or [])
+    inferred.update(explicit_contribution_permissions(manifest))
     contributes = manifest.get("contributes")
     if (
         plugin_type == "content-pack"
@@ -76,6 +81,16 @@ def effective_plugin_permissions(manifest: dict[str, Any], schema: dict[str, Any
     ):
         inferred.add("map.assets")
     return sorted(inferred)
+
+
+def contribution_permission_blockers(manifest: dict[str, Any]) -> tuple[str, ...]:
+    """Explicit ``mechanics`` contributions need the effective ``mechanics.execute`` permission."""
+
+    if not has_explicit_mechanics(manifest):
+        return ()
+    if "mechanics.execute" in effective_plugin_permissions(manifest):
+        return ()
+    return ("mechanics_permission_required",)
 
 
 def _sensitive(field_schema: dict[str, Any]) -> bool:
