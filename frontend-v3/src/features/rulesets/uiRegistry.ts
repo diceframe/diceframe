@@ -1,4 +1,5 @@
 import type { Component } from 'vue'
+import type { RuleSummary } from '@/api/types'
 import { BATTLEMAP_BACKDROPS } from '@/features/tactical-scene/battlemapBackdrops'
 
 /**
@@ -13,6 +14,12 @@ export interface RulesetUiRegistration {
   ids: readonly string[]
   combatStage?: Component
   decisionBanner?: Component
+  /** Encounter preparation panel shown when combat is not active (play drawer). */
+  encounterPrep?: Component
+  /** Out-of-combat field actions panel (play drawer). */
+  fieldPanel?: Component
+  /** Authoritative ruleset character builder workspace. */
+  authoritativeBuilder?: Component
   /** Optional default battlemap resolver for a rule id. */
   defaultBattlemap?: (ruleId?: string) => string
 }
@@ -62,6 +69,18 @@ export function resolveDefaultBattlemap(
     if (entry.defaultBattlemap) return entry.defaultBattlemap(ruleId)
   }
   return BATTLEMAP_BACKDROPS.fantasy
+}
+
+/**
+ * Resolve the authoritative builder component for a rule entry from `/api/rules`,
+ * using its server-declared `ruleset_runtime.id` first and the rule id second.
+ */
+export function resolveRulesetBuilderForRule(
+  ruleId: string,
+  rules: readonly RuleSummary[],
+): Component | null {
+  const rule = rules.find(entry => entry.rule_id === ruleId)
+  return resolveRulesetUi(String(rule?.ruleset_runtime?.id || ''), ruleId)?.authoritativeBuilder || null
 }
 
 /** Test helper: clear all registrations. */

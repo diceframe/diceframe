@@ -14,11 +14,11 @@ import {
   type PersonaSlotKey,
 } from '@/features/rulesets/workbench'
 import { useAppLocale } from '@/lib/i18n'
-import BuilderIdentityStep from './dnd2024/builder/BuilderIdentityStep.vue'
-import BuilderAbilitiesStep from './dnd2024/builder/BuilderAbilitiesStep.vue'
-import BuilderProficienciesStep from './dnd2024/builder/BuilderProficienciesStep.vue'
-import BuilderReviewAndPersonaStep from './dnd2024/builder/BuilderReviewAndPersonaStep.vue'
-import BuilderPreviewSidebar from './dnd2024/builder/BuilderPreviewSidebar.vue'
+import BuilderIdentityStep from './BuilderIdentityStep.vue'
+import BuilderAbilitiesStep from './BuilderAbilitiesStep.vue'
+import BuilderProficienciesStep from './BuilderProficienciesStep.vue'
+import BuilderReviewAndPersonaStep from './BuilderReviewAndPersonaStep.vue'
+import BuilderPreviewSidebar from './BuilderPreviewSidebar.vue'
 import {
   emptyBuilderChoices,
   parseBuilderChoicesResponse,
@@ -26,7 +26,7 @@ import {
   type BuilderMode,
   type BuilderQuickPreset,
   type BuilderStep,
-} from './dnd2024/builder/builderTypes'
+} from './builderTypes'
 
 const props = withDefaults(defineProps<{
   ruleId: string
@@ -382,7 +382,7 @@ const errorMessageText = computed(() =>
 
     <!-- Main 2-Column Workspace: Builder Steps + Sticky Live Preview -->
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_270px] gap-4 min-h-0">
-      <div class="space-y-4 max-h-[58vh] overflow-y-auto pr-1">
+      <div class="space-y-4 max-h-[min(52vh,calc(88vh-22rem))] overflow-y-auto pr-1">
         <BuilderIdentityStep
           v-if="mode === 'expert' || step === 1"
           :rule-id="ruleId"
@@ -454,7 +454,7 @@ const errorMessageText = computed(() =>
         </p>
       </div>
 
-      <div class="max-h-[58vh]">
+      <div class="max-h-[min(52vh,calc(88vh-22rem))]">
         <BuilderPreviewSidebar
           :sheet="wb.evaluation.value?.sheet || null"
           :is-ready="isReady"
@@ -465,7 +465,7 @@ const errorMessageText = computed(() =>
     </div>
 
     <!-- Footer Navigation & Commit -->
-    <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
+    <div class="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-5 py-3">
       <div class="flex items-center gap-2">
         <DfButton variant="ghost" @click="emit('cancel')">{{ t('cancel') }}</DfButton>
         <DfButton v-if="mode !== 'expert' && step > 1" size="sm" variant="outline" @click="step = (step - 1) as BuilderStep">

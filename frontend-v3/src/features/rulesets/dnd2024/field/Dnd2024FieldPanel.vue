@@ -2,6 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { Backpack, Sparkles, Swords, Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
@@ -276,32 +279,41 @@ function submitCapability(): void {
       <!-- Field Spell -->
       <div v-if="mode === 'spell' && spellAction" class="space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <label class="block text-xs text-[var(--text-muted)] space-y-1">
-            <span>{{ t('combatSpellLabel') }}</span>
-            <select v-model="spellRef" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-              <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }}</option>
-            </select>
-          </label>
-          <label v-if="selectedSpell?.available_slot_levels.length" class="block text-xs text-[var(--text-muted)] space-y-1">
-            <span>{{ t('combatSpellSlotLabel') }}</span>
-            <select v-model.number="slotLevel" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs font-mono">
-              <option v-for="lvl in selectedSpell.available_slot_levels" :key="lvl" :value="lvl">
-                {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
-              </option>
-            </select>
-          </label>
+          <DfField :label="t('combatSpellLabel')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect :id="id" v-model="spellRef" size="xs" class="rounded-lg">
+                <option v-for="row in spellRows" :key="row.spell_ref" :value="row.spell_ref">{{ row.name }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
+          <DfField v-if="selectedSpell?.available_slot_levels.length" :label="t('combatSpellSlotLabel')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect
+                :id="id"
+                size="xs"
+                class="rounded-lg font-mono"
+                :model-value="slotLevel"
+                @update:model-value="slotLevel = Number($event)"
+              >
+                <option v-for="lvl in selectedSpell.available_slot_levels" :key="lvl" :value="lvl">
+                  {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
+                </option>
+              </DfSelect>
+            </template>
+          </DfField>
         </div>
         <label v-if="selectedSpell?.ritual" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
-          <input v-model="ritual" type="checkbox" :disabled="Boolean(selectedSpell.ritual_only)">
+          <DfSwitch v-model="ritual" :disabled="Boolean(selectedSpell.ritual_only)" :label="t('fieldRitualCast')" />
           <span>{{ t('fieldRitualCast') }}</span>
         </label>
-        <label v-if="selectedSpell?.target_count" class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('rulesetSelectTarget') }}</span>
-          <select v-model="targetId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-            <option value="">{{ t('combatNone') }}</option>
-            <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
-          </select>
-        </label>
+        <DfField v-if="selectedSpell?.target_count" :label="t('rulesetSelectTarget')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="targetId" size="xs" class="rounded-lg">
+              <option value="">{{ t('combatNone') }}</option>
+              <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
         <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitSpell">
           {{ t('rulesetExecuteAction') }}
         </DfButton>
@@ -309,23 +321,25 @@ function submitCapability(): void {
 
       <!-- Field Magic Item -->
       <div v-else-if="mode === 'item' && itemAction" class="space-y-2.5">
-        <label class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('combatItemSelectLabel') }}</span>
-          <select v-model="itemKey" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-            <option v-for="row in itemRows" :key="itemDockRef(row)" :value="itemDockRef(row)">
-              {{ row.name }}
-              <template v-if="row.charges !== undefined"> ({{ row.charges }}/{{ row.max_charges ?? row.charges }})</template>
-            </option>
-          </select>
-        </label>
+        <DfField :label="t('combatItemSelectLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="itemKey" size="xs" class="rounded-lg">
+              <option v-for="row in itemRows" :key="itemDockRef(row)" :value="itemDockRef(row)">
+                {{ row.name }}
+                <template v-if="row.charges !== undefined"> ({{ row.charges }}/{{ row.max_charges ?? row.charges }})</template>
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
         <ItemSpellSelect v-if="selectedItemSpells.length" v-model:spell="itemSpellRef" :spells="selectedItemSpells" />
-        <label v-if="itemTakesTarget(selectedItem)" class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('rulesetSelectTarget') }}</span>
-          <select v-model="itemTargetId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-            <option value="">{{ t('combatNone') }}</option>
-            <option v-for="tg in legalItemTargets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
-          </select>
-        </label>
+        <DfField v-if="itemTakesTarget(selectedItem)" :label="t('rulesetSelectTarget')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="itemTargetId" size="xs" class="rounded-lg">
+              <option value="">{{ t('combatNone') }}</option>
+              <option v-for="tg in legalItemTargets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
         <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitItem">
           {{ t('combatActivateItemBtn') }}
         </DfButton>
@@ -333,27 +347,34 @@ function submitCapability(): void {
 
       <!-- Field Class Capability -->
       <div v-else-if="capabilityRows.length" class="space-y-2.5">
-        <label class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('combatCapabilityLabel') }}</span>
-          <select v-model="capabilityId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-            <option v-for="row in capabilityRows" :key="String(row.capability_id)" :value="String(row.capability_id)">
-              {{ row.label || row.name || row.capability_id }}
-            </option>
-          </select>
-        </label>
-        <label v-if="capabilityOptions.length" class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('combatCapabilityOptionLabel') }}</span>
-          <select v-model="capabilityPayloadVal" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-            <option v-for="opt in capabilityOptions" :key="String(opt.value)" :value="opt.value">{{ opt.label }}</option>
-          </select>
-        </label>
-        <label v-if="selectedCapability?.requires_target && selectedCapability.targets?.length" class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('rulesetSelectTarget') }}</span>
-          <select v-model="targetId" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-            <option value="">{{ t('combatNone') }}</option>
-            <option v-for="tg in selectedCapability.targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
-          </select>
-        </label>
+        <DfField :label="t('combatCapabilityLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="capabilityId" size="xs" class="rounded-lg">
+              <option v-for="row in capabilityRows" :key="String(row.capability_id)" :value="String(row.capability_id)">
+                {{ row.label || row.name || row.capability_id }}
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField v-if="capabilityOptions.length" :label="t('combatCapabilityOptionLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="capabilityPayloadVal" size="xs" class="rounded-lg">
+              <option v-for="opt in capabilityOptions" :key="String(opt.value)" :value="opt.value">{{ opt.label }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField
+          v-if="selectedCapability?.requires_target && selectedCapability.targets?.length"
+          :label="t('rulesetSelectTarget')"
+          class="space-y-1"
+        >
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="targetId" size="xs" class="rounded-lg">
+              <option value="">{{ t('combatNone') }}</option>
+              <option v-for="tg in selectedCapability.targets" :key="tg.actor_id" :value="tg.actor_id">{{ tg.name || tg.actor_id }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
         <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitCapability">
           {{ t('rulesetExecuteAction') }}
         </DfButton>

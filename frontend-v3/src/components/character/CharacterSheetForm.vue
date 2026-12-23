@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { ChevronDown, ChevronUp, Info, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import PortraitPickerModal from '@/pages/characters/PortraitPickerModal.vue'
 import type { CharacterPortrait } from '@/api/types'
@@ -76,6 +77,19 @@ function fillSuggestedAttributes() {
 
 function addSkill() {
   draft.value.skills.push({ name: '', value: '' })
+}
+
+function looseNumber(raw: string | number): number {
+  const parsed = parseFloat(String(raw))
+  return (Number.isNaN(parsed) ? raw : parsed) as number
+}
+
+function setAttribute(key: string, raw: string | number) {
+  draft.value.attributes[key] = looseNumber(raw)
+}
+
+function setSkillValue(skill: CharacterSkillDraft, raw: string | number) {
+  skill.value = raw
 }
 
 function removeSkill(idx: number) {
@@ -183,10 +197,12 @@ function removeSkill(idx: number) {
               :max="attr.max ?? 20"
               class="min-w-0 w-full accent-[var(--accent)]"
             />
-            <input
-              v-model.number="draft.attributes[attr.key]"
+            <DfInput
               type="number"
-              class="h-7 w-full min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 text-center font-mono text-xs text-[var(--text-primary)] outline-none"
+              class="h-7 min-w-0 rounded-lg px-1.5 text-center font-mono text-xs"
+              :aria-label="localizeAttrKey(attr.key, t, [attr as unknown as Record<string, unknown>], locale)"
+              :model-value="draft.attributes[attr.key]"
+              @update:model-value="setAttribute(attr.key, $event)"
             />
           </div>
         </div>
@@ -204,11 +220,13 @@ function removeSkill(idx: number) {
           <div v-for="(sk, idx) in draft.skills" :key="stableRowKey(sk, 'skill')" class="space-y-1.5">
             <div class="flex items-center gap-1.5">
               <DfInput v-model="sk.name" :placeholder="t('skillName')" class="flex-1" />
-              <input
-                v-model="sk.value"
+              <DfInput
                 type="number"
+                class="h-9 w-20 px-2 font-mono text-xs"
+                :aria-label="t('numericValue')"
                 :placeholder="t('numericValue')"
-                class="h-9 w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)] outline-none"
+                :model-value="sk.value"
+                @update:model-value="setSkillValue(sk, $event)"
               />
               <button
                 type="button"
@@ -222,18 +240,21 @@ function removeSkill(idx: number) {
               <button
                 type="button"
                 class="h-9 w-8 rounded-xl grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                :aria-label="t('deleteSkill')"
                 @click="removeSkill(idx)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
-            <textarea
+            <DfTextarea
               v-if="openSkillEffects[stableRowKey(sk, 'skill')]"
-              v-model="sk.effect"
-              rows="2"
+              :model-value="sk.effect || ''"
+              :rows="2"
               maxlength="500"
               :placeholder="t('skillEffectPlaceholder')"
-              class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none"
+              :aria-label="t('skillEffect')"
+              class="rounded-lg p-2 text-xs"
+              @update:model-value="sk.effect = String($event ?? '')"
             />
           </div>
         </div>
@@ -242,14 +263,15 @@ function removeSkill(idx: number) {
       <!-- Background Story -->
       <div class="space-y-1">
         <div class="flex items-center justify-between text-xs">
-          <label class="font-semibold text-[var(--text-secondary)]">{{ t('background') }} ({{ t('optional') }})</label>
+          <label for="character-background" class="font-semibold text-[var(--text-secondary)]">{{ t('background') }} ({{ t('optional') }})</label>
           <span class="font-mono text-[11px] text-[var(--text-muted)]">{{ draft.background.length }} / 8000</span>
         </div>
-        <textarea
+        <DfTextarea
+          id="character-background"
           v-model="draft.background"
-          rows="3"
+          :rows="3"
           maxlength="8000"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+          class="p-3 text-xs"
         />
       </div>
     </template>

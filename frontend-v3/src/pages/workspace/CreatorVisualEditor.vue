@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { Code2, Eye, LayoutGrid, Plus, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSegmented from '@/components/ui/DfSegmented.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import CreatorSchemaForm from './studio/CreatorSchemaForm.vue'
 import { descriptorFromValue } from '@/features/creator/schemaEngine'
 import { useAppLocale } from '@/lib/i18n'
@@ -110,41 +112,40 @@ function switchMode(mode: 'visual' | 'source') {
   if (mode === 'visual') syncDocFromContent(content.value)
   viewMode.value = mode
 }
+
+function setViewMode(mode: string) {
+  if (mode === 'visual' || mode === 'source') switchMode(mode)
+}
+
+const viewOptions = computed(() => [
+  {
+    id: 'visual',
+    label: detectedKind.value === 'markdown' ? t('creatorVisualPreview') : t('creatorVisualMode'),
+    icon: detectedKind.value === 'markdown' ? Eye : LayoutGrid,
+  },
+  { id: 'source', label: t('creatorSourceMode'), icon: Code2 },
+])
 </script>
 
 <template>
   <div class="space-y-3" data-testid="creator-visual-editor">
     <div v-if="detectedKind !== 'raw'" class="flex items-center justify-between gap-2 text-xs">
-      <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 gap-0.5">
-        <button
-          type="button"
-          class="h-7 px-2.5 rounded-md inline-flex items-center gap-1 cursor-pointer transition-colors"
-          :class="viewMode === 'visual' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
-          @click="switchMode('visual')"
-        >
-          <Eye v-if="detectedKind === 'markdown'" class="h-3.5 w-3.5" />
-          <LayoutGrid v-else class="h-3.5 w-3.5" />
-          <span>{{ detectedKind === 'markdown' ? t('creatorVisualPreview') : t('creatorVisualMode') }}</span>
-        </button>
-        <button
-          type="button"
-          class="h-7 px-2.5 rounded-md inline-flex items-center gap-1 cursor-pointer transition-colors"
-          :class="viewMode === 'source' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
-          @click="switchMode('source')"
-        >
-          <Code2 class="h-3.5 w-3.5" />
-          <span>{{ t('creatorSourceMode') }}</span>
-        </button>
-      </div>
+      <DfSegmented
+        :model-value="viewMode"
+        :options="viewOptions"
+        size="sm"
+        class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-0.5 gap-0.5"
+        @update:model-value="setViewMode"
+      />
       <span v-if="parseError" class="text-[11px] text-[var(--danger)]">{{ parseError }}</span>
     </div>
 
     <!-- Markdown Split Preview -->
     <div v-if="viewMode === 'visual' && detectedKind === 'markdown'" class="grid grid-cols-1 xl:grid-cols-2 gap-3">
-      <textarea
+      <DfTextarea
         v-model="content"
-        rows="20"
-        class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+        :rows="20"
+        class="bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs"
       />
       <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 p-4 overflow-y-auto max-h-[470px] df-prose text-xs" v-html="renderMarkdown(content)" />
     </div>
@@ -171,11 +172,11 @@ function switchMode(mode: 'visual' | 'source') {
       </div>
       <label class="block space-y-1">
         <span class="text-[var(--text-secondary)] font-medium">{{ t('description') }}</span>
-        <textarea
-          :value="String(doc.description || '')"
-          rows="3"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-          @input="setField('description', ($event.target as HTMLTextAreaElement).value)"
+        <DfTextarea
+          :model-value="String(doc.description || '')"
+          :rows="3"
+          class="p-2.5 text-xs"
+          @update:model-value="setField('description', String($event ?? ''))"
         />
       </label>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -234,16 +235,17 @@ function switchMode(mode: 'visual' | 'source') {
               <button
                 type="button"
                 class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer shrink-0"
+                :aria-label="t('deleteLoreEntryAction')"
                 @click="removeLoreEntry(idx)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
-            <textarea
-              :value="String(item.content || '')"
-              rows="3"
-              class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-              @input="updateLoreEntry(idx, 'content', ($event.target as HTMLTextAreaElement).value)"
+            <DfTextarea
+              :model-value="String(item.content || '')"
+              :rows="3"
+              class="rounded-lg p-2 text-xs"
+              @update:model-value="updateLoreEntry(idx, 'content', String($event ?? ''))"
             />
           </div>
         </div>
@@ -259,11 +261,11 @@ function switchMode(mode: 'visual' | 'source') {
     />
 
     <!-- Source Code Editor -->
-    <textarea
+    <DfTextarea
       v-else
       v-model="content"
-      rows="20"
-      class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+      :rows="20"
+      class="bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs"
     />
   </div>
 </template>
