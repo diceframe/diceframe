@@ -1,6 +1,6 @@
-# DiceFrame v5.0.3
+# DiceFrame v5.0.5
 
-5.0.3 是 5.0 的正式版，累计包含自上一个正式版 4.1.0 以来的全部改动：全新的 DiceFrame 界面、跑团与车卡体验、创作工坊、模组导入器，以及 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
+5.0.5 是 5.0 的正式版，累计包含自上一个正式版 4.1.0 以来的全部改动：全新的 DiceFrame 界面、跑团与车卡体验、创作工坊、模组导入器，以及 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
 
 ## 中文
 
@@ -118,9 +118,10 @@
 - 下载与镜像源统一到 `src/net` 管理并放宽超时，支持多镜像按顺序自动切换，Hub 通道保持独立（#1381）。
 - 退役全部 V2 测试与 V2 CI，接入 V3 浏览器冒烟测试；后端 dnd2024 测试拆为 3 个分片、超时延长到 90 分钟并缓存用例耗时，合并门禁在被取消时跳过，CI 明显提速（#1309 / #1310 / #1378 / #1380 / #1382 / #1384 / #1386）。
 - 规则界面边界守卫扩展，规则外壳组件导入解耦（#1377）。
+- 插件与内容包契约：新增 ADR-0019 内容机制沙箱与作者扩展 ABI 设计，并落地统一贡献声明（`declared_contributions`，`mechanics` 结构校验、`mechanics.execute` 权限与 sandbox 信任档，暂不执行作者代码）（#1379 / #1383）。
 
 ### 升级说明
-- 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.3` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
+- 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.5` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
 - 升级前建议先停服并备份完整的 `data/` 文件夹；升级不会删除存档与配置。
 - 老用户升级后默认进入新版界面；如需临时回退，入口在「系统 → 设置 → 关于与维护」的界面版本区域（`/legacy/`）。
 - 旧版直接填写 AI 地址或密钥的配置不会自动转换，请在设置中添加服务商并分配用途。
@@ -128,7 +129,7 @@
 
 ## English
 
-5.0.3 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
+5.0.5 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
 
 ### Brand-new interface and interaction
 - The whole interface has been rebuilt: Overview, Play, Characters, Worlds & Lore, Content Library, Creator Studio, Extension Center, Plugins and Settings all have a new look, with light and dark themes, a command palette and a more consistent page layout (#1123 / #1192 / #1205 / #1215 / #1226).
@@ -244,9 +245,10 @@
 - Download and mirror handling is unified under `src/net` with relaxed timeouts, ordered multi-mirror failover, and the Hub kept as an independent channel (#1381).
 - Retired all V2 tests and V2 CI and wired V3 browser smoke tests; the backend dnd2024 suite now runs in 3 shards with a 90-minute timeout and stored test durations, aggregate gates skip cancelled runs, and CI is noticeably faster (#1309 / #1310 / #1378 / #1380 / #1382 / #1384 / #1386).
 - Extended the ruleset UI boundary guard and decoupled ruleset shell component imports (#1377).
+- Plugin and content-pack contract: added ADR-0019 (content mechanics sandbox and author ABI) and the L1 unified contribution declaration (`declared_contributions`, structural `mechanics` validation, `mechanics.execute` permission and sandbox trust tier; no author code is executed yet) (#1379 / #1383).
 
 ### Upgrade notes
-- This is the stable 5.0 release: Docker images publish both the `5.0.3` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
+- This is the stable 5.0 release: Docker images publish both the `5.0.5` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
 - Before upgrading, stop the server and back up the full `data/` folder. Upgrading does not delete saves or settings.
 - After upgrading, existing users enter the new interface by default; to switch back temporarily, use the interface version area under System → Settings → About & Maintenance (`/legacy/`).
 - Legacy inline AI endpoint/key settings are not migrated automatically; add a provider and assign capabilities in Settings.
@@ -254,8 +256,8 @@
 
 ## Downloads
 
-- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.3-windows-setup.exe`
-- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.3-windows-portable.zip`
-- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.3-docker-update-linux-amd64.zip`
-- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.3-windows.zip`
+- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.5-windows-setup.exe`
+- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.5-windows-portable.zip`
+- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.5-docker-update-linux-amd64.zip`
+- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.5-windows.zip`
 - **校验和 / checksums** · `SHA256SUMS`
