@@ -173,7 +173,7 @@ def core_owned_rulesets_tests(root: Path, manifest: OwnershipManifest) -> set[st
     root_path = Path(root)
     tests_root = root_path / "tests"
     result: set[str] = set()
-    for path in sorted((tests_root / "rulesets").glob("*.py")):
+    for path in sorted((tests_root / "rulesets").rglob("*.py")):
         rel = path.relative_to(tests_root).as_posix()
         if classify_test_path(rel, manifest) == DEFAULT_OWNER:
             result.add(path.relative_to(root_path).as_posix())
