@@ -161,10 +161,10 @@ async function onBookSelectChange(event: Event) {
           <div class="flex items-center justify-between">
             <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('worldsTitle') }}</label>
             <div class="flex items-center gap-1">
-              <button type="button" class="text-[11px] text-[var(--accent-strong)] hover:underline cursor-pointer" @click="openWorldModal(false)"><Plus class="h-3 w-3 inline" /></button>
-              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="openWorldModal(true)"><Edit3 class="h-3 w-3 inline" /></button>
-              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="cloneCurrentWorld"><Copy class="h-3 w-3 inline" /></button>
-              <button v-if="!currentWorldReadOnly" type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="deleteCurrentWorld"><Trash2 class="h-3 w-3 inline" /></button>
+              <button type="button" class="text-[11px] text-[var(--accent-strong)] hover:underline cursor-pointer" :aria-label="t('newWorld')" @click="openWorldModal(false)"><Plus class="h-3 w-3 inline" /></button>
+              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('worldsActionEdit')" @click="openWorldModal(true)"><Edit3 class="h-3 w-3 inline" /></button>
+              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('worldsActionClone')" @click="cloneCurrentWorld"><Copy class="h-3 w-3 inline" /></button>
+              <button v-if="!currentWorldReadOnly" type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('worldsActionDelete')" @click="deleteCurrentWorld"><Trash2 class="h-3 w-3 inline" /></button>
             </div>
           </div>
           <select :value="selectedWorldId" class="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-[13px] text-[var(--text-primary)]" @change="onWorldSelectChange">
@@ -176,8 +176,8 @@ async function onBookSelectChange(event: Event) {
           <div class="flex items-center justify-between">
             <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('lorebook') }}</label>
             <div class="flex items-center gap-1.5">
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBookSettings"><Settings2 class="h-3 w-3 inline" /></button>
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBindings"><Link2 class="h-3 w-3 inline" /></button>
+              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" :aria-label="t('loreBookSettings')" @click="openBookSettings"><Settings2 class="h-3 w-3 inline" /></button>
+              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" :aria-label="t('loreBindingsAria')" @click="openBindings"><Link2 class="h-3 w-3 inline" /></button>
               <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :title="t('delete')" @click="deleteCurrentBook"><Trash2 class="h-3 w-3 inline" /></button>
               <DfMoreMenu :items="bookMoreItems" width="w-44">
                 <template #trigger>

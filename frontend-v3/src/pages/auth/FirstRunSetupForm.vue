@@ -103,6 +103,7 @@ async function onSubmit() {
         <button
           type="button"
           class="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
           @click="showPassword = !showPassword"
         >
           <EyeOff v-if="showPassword" class="h-4 w-4" />

@@ -222,6 +222,7 @@ function removeSkill(idx: number) {
               <button
                 type="button"
                 class="h-9 w-8 rounded-xl grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                :aria-label="t('deleteSkill')"
                 @click="removeSkill(idx)"
               >
                 <Trash2 class="h-3.5 w-3.5" />

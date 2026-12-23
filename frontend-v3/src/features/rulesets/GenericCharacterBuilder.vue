@@ -270,7 +270,7 @@ onMounted(() => { void loadChoices() })
           <div v-for="(_, key) in classLevels" :key="key" class="flex items-center gap-2">
             <span class="flex-1 font-medium text-[var(--text-primary)]">{{ key }}</span>
             <input v-model.number="classLevels[key]" type="number" min="0" max="20" class="h-8 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
-            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="dropClass(String(key))">
+            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('genericBuilderRemoveClass')" @click="dropClass(String(key))">
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
@@ -297,7 +297,7 @@ onMounted(() => { void loadChoices() })
           <div v-for="(row, idx) in skills" :key="stableRowKey(row, 'skill')" class="flex items-center gap-2">
             <input v-model="row.name" type="text" list="v3-generic-builder-skills" :placeholder="t('cardSkillPlaceholder')" class="h-8 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs" />
             <input v-model.number="row.value" type="number" :min="1" :max="skillMax || 9" class="h-8 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
-            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="dropSkill(idx)">
+            <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('deleteSkill')" @click="dropSkill(idx)">
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>

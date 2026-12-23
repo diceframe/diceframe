@@ -338,6 +338,7 @@ onMounted(async () => {
           <button
             type="button"
             class="h-8 w-8 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 grid place-items-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
+            :aria-label="mode === 'dark' ? t('switchToLightTheme') : t('switchToDarkTheme')"
             @click="toggleThemeMode"
           >
             <Sun v-if="mode === 'dark'" class="h-4 w-4" />
@@ -416,6 +417,7 @@ onMounted(async () => {
                 <button
                   type="button"
                   class="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
                   @click="showPassword = !showPassword"
                 >
                   <EyeOff v-if="showPassword" class="h-4 w-4" />

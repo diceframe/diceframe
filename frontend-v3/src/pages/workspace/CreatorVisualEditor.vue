@@ -234,6 +234,7 @@ function switchMode(mode: 'visual' | 'source') {
               <button
                 type="button"
                 class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer shrink-0"
+                :aria-label="t('deleteLoreEntryAction')"
                 @click="removeLoreEntry(idx)"
               >
                 <Trash2 class="h-3.5 w-3.5" />

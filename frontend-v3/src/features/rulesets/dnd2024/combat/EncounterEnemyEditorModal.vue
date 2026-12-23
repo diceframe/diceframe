@@ -174,6 +174,7 @@ function removeAttack(enemy: DraftEnemy, attackId: string): void {
                 v-if="enemy.attacks.length > 1"
                 type="button"
                 class="col-span-1 h-7 inline-grid place-items-center text-[var(--danger)] hover:bg-[var(--danger-soft)] rounded cursor-pointer"
+                :aria-label="t('encounterEditorRemoveAttack')"
                 @click="removeAttack(enemy, atk.id)"
               >
                 <Trash2 class="h-3.5 w-3.5" />

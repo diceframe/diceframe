@@ -52,7 +52,7 @@ function removeInventory(idx: number) {
           <option value="head">{{ t('itemSlotHead') }}</option>
           <option value="none">{{ t('itemSlotNone') }}</option>
         </select>
-        <button type="button" class="col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeEquipment(i)">
+        <button type="button" class="col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeEquipment(i)" :aria-label="t('removeEquipment')">
           <Trash2 class="h-3.5 w-3.5" />
         </button>
       </div>
@@ -69,7 +69,7 @@ function removeInventory(idx: number) {
         <DfInput v-model="it.name" :placeholder="t('itemName')" class="col-span-5" />
         <input v-model.number="it.qty" type="number" min="1" class="col-span-2 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono text-xs" />
         <DfInput v-model="it.effect" :placeholder="t('effect')" class="col-span-4" />
-        <button type="button" class="col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeInventory(i)">
+        <button type="button" class="col-span-1 h-9 grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="removeInventory(i)" :aria-label="t('removeInventoryItem')">
           <Trash2 class="h-3.5 w-3.5" />
         </button>
       </div>
