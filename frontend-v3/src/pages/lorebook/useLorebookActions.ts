@@ -85,7 +85,7 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
         await lorebookApi.createWorld({ name: worldDraft.value.name.trim(), description: worldDraft.value.description })
       }
       worldModalOpen.value = false
-      deps.toast.success(deps.t('settingsSaved'))
+      deps.toast.success(deps.t('saved'))
       await deps.loadWorldsAndBooks()
     } catch (err) { deps.toast.error(errorMessage(err)) } finally { deps.saving.value = false }
   }
@@ -121,7 +121,7 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
     try {
       await lorebookApi.updateBook(deps.selectedBookId.value, bookSettingsDraft.value)
       bookSettingsOpen.value = false
-      deps.toast.success(deps.t('settingsSaved'))
+      deps.toast.success(deps.t('saved'))
       await deps.loadWorldsAndBooks()
     } catch (err) { deps.toast.error(errorMessage(err)) } finally { deps.saving.value = false }
   }
@@ -155,7 +155,7 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
     deps.saving.value = true
     try {
       await lorebookApi.addBinding(deps.selectedBookId.value, binding)
-      deps.toast.success(deps.t('settingsSaved'))
+      deps.toast.success(deps.t('saved'))
       await loadBindings()
       await deps.loadBooksForWorld()
     } catch (err) { deps.toast.error(errorMessage(err)) } finally { deps.saving.value = false }
@@ -187,7 +187,7 @@ export function useLorebookActions(deps: LorebookActionsDeps) {
       newBookName.value = ''
       createBookOpen.value = false
       deps.selectedBookId.value = bookId
-      deps.toast.success(deps.t('settingsSaved'))
+      deps.toast.success(deps.t('loreBookCreated'))
       await deps.loadBooksForWorld()
     } catch (err) { deps.toast.error(errorMessage(err)) } finally { deps.saving.value = false }
   }

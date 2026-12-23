@@ -76,6 +76,12 @@ export function extractOpenScene(res: GameplayResponse | null): RulesetGameplayS
   return s && typeof s === 'object' && 'occurrence_id' in s ? (s as unknown as RulesetGameplayScene) : null
 }
 
+export interface RulesetSubmitResult {
+  ok: boolean
+  code?: string
+  message?: string
+}
+
 export function usePlayRulesetGameplay(
   gameKey: Ref<string>,
   onRefresh: () => void | Promise<void>,
@@ -163,9 +169,9 @@ export function usePlayRulesetGameplay(
     gameplayRes.value = replaceGameplayPayload(gameplayRes.value, gp)
   }
 
-  async function submitRulesetIntent(payload: JsonRecord): Promise<void> {
+  async function runIntent(payload: JsonRecord): Promise<RulesetSubmitResult> {
     const target = gameKey.value
-    if (!target || rulesetBusy.value) return
+    if (!target || rulesetBusy.value) return { ok: false, message: t('requestFailed') }
     const seq = ++epoch
     rulesetBusy.value = true
     try {
@@ -174,20 +180,33 @@ export function usePlayRulesetGameplay(
         expected_version: combatStateVersion.value,
         ...payload,
       })
-      if (target !== gameKey.value || seq !== epoch) return
+      if (target !== gameKey.value || seq !== epoch) return { ok: false }
       if (res?.ok === false) {
-        toast.error(String(res.error || t('requestFailed')))
-        return
+        const message = String(res.error || t('requestFailed'))
+        toast.error(message)
+        return { ok: false, code: res.code, message }
       }
       gameplayRes.value = res
       await onRefresh()
+      return { ok: true }
     } catch (err) {
-      if (target !== gameKey.value || seq !== epoch) return
-      toast.error(errorMessage(err))
+      if (target !== gameKey.value || seq !== epoch) return { ok: false }
+      const message = errorMessage(err)
+      toast.error(message)
       await loadGameplay(target)
+      return { ok: false, message }
     } finally {
       rulesetBusy.value = false
     }
+  }
+
+  async function submitRulesetIntent(payload: JsonRecord): Promise<void> {
+    await runIntent(payload)
+  }
+
+  /** Send a combat chat message through the shared gameplay intent pipeline. */
+  async function submitCombatMessage(text: string): Promise<RulesetSubmitResult> {
+    return runIntent({ type: 'combat.message', text })
   }
 
   async function resolveCombatDecision(
@@ -240,6 +259,7 @@ export function usePlayRulesetGameplay(
     loadGameplay,
     applyGameplayPayload,
     submitRulesetIntent,
+    submitCombatMessage,
     resolveCombatDecision,
   }
 }

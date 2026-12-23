@@ -46,6 +46,7 @@ import {
 } from './playAdventureHelpers'
 import { usePlayBackdrop } from './usePlayBackdrop'
 import { usePlayRulesetGameplay } from './usePlayRulesetGameplay'
+import { usePlayMobileDrawerA11y } from './usePlayMobileDrawerA11y'
 import { usePlaySeatOps } from './usePlaySeatOps'
 
 const CINEMA_STORAGE_KEY = 'df_play_cinema_mode'
@@ -102,6 +103,7 @@ const viewerReadonly = computed(() => isPreview.value && !delegate.value)
 const isMdUp = ref(typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true)
 let mdQuery: MediaQueryList | null = null
 const onMdChange = (ev: MediaQueryListEvent) => { isMdUp.value = ev.matches }
+const { drawerEl: mobileDrawerEl, dialogAttrs: mobileDrawerDialogAttrs } = usePlayMobileDrawerA11y(mobileDrawerOpen, isMdUp, () => t('playRailAriaLabel'))
 
 // Dock, Cinema (persisted), & Mobile Board/Chat Switcher
 const dockSide = ref<'left' | 'right'>('left')
@@ -118,12 +120,9 @@ const boardOpen = ref(false)
 const mobileStageTab = ref<'board' | 'chat'>('board')
 
 // Modals
-const rollModalOpen = ref(false)
-const askGmModalOpen = ref(false)
-const directorModalOpen = ref(false)
-const recapModalOpen = ref(false)
-const inviteModalOpen = ref(false)
-const prefsModalOpen = ref(false)
+const rollModalOpen = ref(false); const askGmModalOpen = ref(false)
+const directorModalOpen = ref(false); const recapModalOpen = ref(false)
+const inviteModalOpen = ref(false); const prefsModalOpen = ref(false)
 const lorebookSelectOpen = ref(false)
 const storyboardModalOpen = ref(false)
 const manualRollsOpen = ref(false)
@@ -139,7 +138,7 @@ const {
   gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
   toggleCombatFullscreen, closeCombatStage, rulesetBusy, hasAuthoritativeCombat,
   combatActive, combatStateVersion, combatActors, pendingDecisions, openScene,
-  encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, resolveCombatDecision,
+  encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, submitCombatMessage, resolveCombatDecision,
 } = usePlayRulesetGameplay(gameKey, () => loadGame())
 const directorProposal = computed<JsonRecord | null>(() => {
   const raw = (game.value as unknown as JsonRecord | null)?.director_proposal || rulesetGameplay.value?.director_proposal
@@ -475,7 +474,7 @@ onBeforeUnmount(() => {
 
         <div v-if="mobileDrawerOpen && game" class="md:hidden fixed inset-0 z-30 bg-[var(--bg-canvas)]/70 backdrop-blur-[2px]" @click="mobileDrawerOpen = false" />
         <aside
-          v-if="(sidebarOpen || mobileDrawerOpen) && game"
+          v-if="(sidebarOpen || mobileDrawerOpen) && game" ref="mobileDrawerEl" v-bind="mobileDrawerDialogAttrs"
           class="min-h-0 flex-col bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--border-subtle)]"
           :class="[
             mobileDrawerOpen ? 'fixed inset-y-0 left-0 z-40 flex w-[84vw] max-w-[340px] bg-[var(--bg-surface-1)] border-r shadow-2xl md:static md:z-auto md:w-auto md:max-w-none md:shadow-none md:bg-[var(--glass-bg)]' : 'hidden md:flex',
@@ -486,7 +485,7 @@ onBeforeUnmount(() => {
         >
           <div class="md:hidden h-11 px-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
             <strong class="text-xs font-bold text-[var(--accent-strong)] truncate">{{ game.world_name || gameKey }}</strong>
-            <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)]" @click="mobileDrawerOpen = false">
+            <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileDrawerOpen = false">
               <X class="h-4 w-4" />
             </button>
           </div>
@@ -666,7 +665,7 @@ onBeforeUnmount(() => {
               @reroll="(r, g, tOff) => runGmAction(() => gamesApi.rerollRound(gameKey, r, g || '', tOff || 0))"
               @select-swipe="(r, idx) => runGmAction(() => gamesApi.selectSwipe(gameKey, r, idx))"
               @continue="(r) => runGmAction(() => gamesApi.continueStory(gameKey, r))"
-              @edit="(r, txt) => runGmAction(() => gamesApi.editNarration(gameKey, r, txt), 'settingsSaved')"
+              @edit="(r, txt) => runGmAction(() => gamesApi.editNarration(gameKey, r, txt), 'saved')"
               @pin="(txt, r) => runGmAction(() => gamesApi.pinMemory(gameKey, txt, r), 'pinned')"
               @fact="(txt, r) => runGmAction(() => gamesApi.addFact(gameKey, txt, r), 'factRecorded')"
               @speak="handleSpeak"
@@ -717,6 +716,7 @@ onBeforeUnmount(() => {
           :combat-active="combatActive"
           :combat-state-version="combatStateVersion"
           :submit-handler="submitAction"
+          :combat-submit-handler="submitCombatMessage"
           @refresh="loadGame()"
           @clear-director="runGmAction(() => gamesApi.directorClear(gameKey))"
           @free-roll="rollModalOpen = true"

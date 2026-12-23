@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import {
   Copy,
   Download,
@@ -54,7 +53,7 @@ const {
   activeGameKey, games,
   visibleWorlds, currentWorld, currentWorldReadOnly, enabledBooksCount, typeCounts,
   currentBook, otherBooks, selectedEntry, filteredEntries, allFilteredSelected,
-  confirmDiscardUnsaved, loadWorldsAndBooks, selectEntry, selectWorldSafe, selectBookSafe,
+  loadWorldsAndBooks, selectEntry, selectWorldSafe, selectBookSafe,
   startNew, startEdit, cancelEdit, saveEntry, removeEntry, moveSelectedEntry,
   toggleEntrySelect, toggleSelectAllFiltered, runBatch, runBatchMove,
   openWorldModal, saveWorld, cloneCurrentWorld, deleteCurrentWorld,
@@ -91,9 +90,6 @@ const bookMoreItems = computed<DfMoreMenuItem[]>(() => [
     onSelect: exportCurrentBook,
   },
 ])
-
-onBeforeRouteLeave(() => confirmDiscardUnsaved())
-onBeforeRouteUpdate((to, from) => (to.query.world !== from.query.world ? confirmDiscardUnsaved() : true))
 
 async function onWorldSelectChange(event: Event) {
   const select = event.target as HTMLSelectElement
