@@ -86,7 +86,30 @@ describe('UI Primitives', () => {
     expect(select.attributes('aria-required')).toBe('true')
     expect(select.classes()).toContain('w-40')
     expect(wrapper.attributes('id')).toBeUndefined()
-    expect(wrapper.classes()).not.toContain('w-40')
+    expect(wrapper.classes()).toContain('w-40')
+  })
+
+  it('DfSelect moves width/flex utilities from class onto the wrapper so inline filters do not wrap as full-width blocks', () => {
+    const auto = mount(DfSelect, {
+      props: { modelValue: 'a', class: 'h-7 w-auto rounded-lg' },
+      slots: { default: '<option value="a">A</option>' },
+    })
+    expect(auto.classes()).toContain('w-auto')
+    expect(auto.classes()).not.toContain('w-full')
+    expect(auto.find('select').classes()).toContain('w-auto')
+
+    const flex = mount(DfSelect, {
+      props: { modelValue: 'a', class: 'flex-1' },
+      slots: { default: '<option value="a">A</option>' },
+    })
+    expect(flex.classes()).toContain('flex-1')
+    expect(flex.classes()).not.toContain('w-full')
+
+    const plain = mount(DfSelect, {
+      props: { modelValue: 'a' },
+      slots: { default: '<option value="a">A</option>' },
+    })
+    expect(plain.classes()).toContain('w-full')
   })
 
   it('DfSelect integrates with DfField slot ids so the label and hint target the inner select', () => {
