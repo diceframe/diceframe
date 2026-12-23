@@ -47,6 +47,7 @@ from .effect_items import ORDER_GM, EffectSource, render_effect
 from .grid_view import tactical_view
 from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
+from .availability_minor import CombatAvailabilityMinorMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
@@ -76,6 +77,7 @@ from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
+from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
 from .spell_repeat import CombatSpellRepeatMixin, combat_expiry_events
 from .species_effects import CombatSpeciesEffectsMixin
 from .turn_start import CombatTurnStartMixin
@@ -128,9 +130,9 @@ def _death_attunement_events(
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
     # environment rules alongside the sibling stage mixins.
-    CombatAvailabilityMixin, CombatConditionsMixin, CombatEnvironmentMixin,
+    CombatAvailabilityMinorMixin, CombatAvailabilityMixin, CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
-    CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
+    CombatSpellResolutionHelpersMixin, CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
     CombatHitResolutionMixin,
     CombatReducerMixin, CombatViewMixin, CombatTriggeredSpellsMixin,
     CombatHitTriggersMixin,
