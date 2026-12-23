@@ -5537,6 +5537,7 @@
   "updateFromStore": "Update from Store",
   "updateLatest": "Up to date",
   "updateLatestToast": "You are already on the latest version",
+  "updateMoreActions": "More",
   "updateNoRelease": "No release",
   "updateReloadCountdown": "Update complete. This page will refresh in {seconds} seconds.",
   "updateRestartNeeded": "Files were replaced. Restart DiceFrame to finish the update.",

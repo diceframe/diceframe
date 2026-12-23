@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertTriangle, CheckCircle2, CloudDownload, History, Package, RefreshCw, RotateCcw, Upload } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, CloudDownload, History, MoreHorizontal, Package, RefreshCw, RotateCcw, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfPopover from '@/components/ui/DfPopover.vue'
 import { systemApi } from '@/api/endpoints'
 import { ApiError, errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -32,6 +33,7 @@ const uiReleaseNotesHtml = computed(() =>
 const cardEl = ref<HTMLElement | null>(null)
 const loading = ref(false)
 const busy = ref(false)
+const moreOpen = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 let autoUiHandled = false
 
@@ -167,6 +169,11 @@ async function rollbackBundle() {
   }
 }
 
+function runMoreAction(action: () => void | Promise<void>): void {
+  moreOpen.value = false
+  void action()
+}
+
 function reloadPage() {
   window.location.reload()
 }
@@ -217,17 +224,39 @@ watch(() => route.query.focus, () => {
           <CloudDownload class="h-3.5 w-3.5" />
           <span>{{ t('checkUiUpdate') }}</span>
         </DfButton>
-        <DfButton size="xs" variant="outline" :loading="loading" @click="load">
-          <RefreshCw class="h-3.5 w-3.5" />
-        </DfButton>
-        <DfButton size="xs" variant="outline" :loading="busy" @click="rollbackBundle">
-          <RotateCcw class="h-3.5 w-3.5" />
-          <span>{{ t('rollback') }}</span>
-        </DfButton>
         <DfButton size="xs" variant="primary" :loading="busy" @click="fileInput?.click()">
           <Upload class="h-3.5 w-3.5" />
           <span>{{ t('uiBundleUploadBtn') }}</span>
         </DfButton>
+        <DfPopover v-model:open="moreOpen" align="end" width="w-48">
+          <template #trigger>
+            <DfButton size="xs" variant="outline" :aria-label="t('updateMoreActions')">
+              <MoreHorizontal class="h-3.5 w-3.5" />
+              <span>{{ t('updateMoreActions') }}</span>
+            </DfButton>
+          </template>
+          <div class="space-y-0.5">
+            <button
+              type="button"
+              :disabled="loading || busy"
+              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
+              @click="runMoreAction(load)"
+            >
+              <RefreshCw class="h-3.5 w-3.5" />
+              <span>{{ t('refresh') }}</span>
+            </button>
+            <div class="my-1 border-t border-[var(--border-subtle)]" />
+            <button
+              type="button"
+              :disabled="busy"
+              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
+              @click="runMoreAction(rollbackBundle)"
+            >
+              <RotateCcw class="h-3.5 w-3.5" />
+              <span>{{ t('rollback') }}</span>
+            </button>
+          </div>
+        </DfPopover>
       </div>
     </div>
 
