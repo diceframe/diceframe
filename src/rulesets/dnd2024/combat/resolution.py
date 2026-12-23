@@ -100,6 +100,7 @@ from .form_exit import CombatFormExitMixin
 from .validation_move_grant import move_grant_cost_feet
 from .saving_throws import CombatSavingThrowsMixin
 from .hit_triggers import HIT_TRIGGER_DECISION
+from .spell_healing import POWER_WORD_HEAL_DECISION, power_word_heal_decision_events
 from .resolution_statblock import _proficiency_bonus_for_cr, _statblock_derived_checks
 # Indomitable Might is a passive declaration on the character, but the check
 # event has to name the feature that rewrote its total.  The id lives here so
@@ -1885,6 +1886,8 @@ class CombatResolutionMixin(
             return self._finish_damage_window(instance, combat, decision, intent, rng)
         if decision.get("kind") == SAVAGE_ATTACKER_DECISION:
             return self._finish_savage_attacker(instance, combat, decision, intent, rng)
+        if decision.get("kind") == POWER_WORD_HEAL_DECISION:
+            return power_word_heal_decision_events(self, instance, combat, decision, str(intent.get("option") or ""))
 
         if decision.get("kind") == RELENTLESS_RAGE_DECISION:
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)

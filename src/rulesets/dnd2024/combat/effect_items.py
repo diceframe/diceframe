@@ -1083,9 +1083,30 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         items.append(_stamp({"heal": heal}))
     if effect.get("temp_hp"):
         items.append(_stamp({"temp_hp": {"dice": str(effect["temp_hp"])}}))
-    if effect.get("removes_conditions"):
-        # 撤销排在施加之前：同一次施放里"解除旧的、挂上新的"就是读它的顺序。
-        items.append(_stamp({"remove_condition": list(effect["removes_conditions"])}))
+    raw_removes = effect.get("removes_conditions")
+    if raw_removes is not None:
+        # 字符串会被 `list(...)` 拆成单个字符：在归一这一步就拒绝，而不是
+        # 静默生成一串永远匹配不到的条件码。
+        if (
+            not isinstance(raw_removes, list)
+            or not raw_removes
+            or any(not isinstance(code, str) or not code for code in raw_removes)
+            or len(set(raw_removes)) != len(raw_removes)
+        ):
+            raise CombatIntentError(
+                "spell removes_conditions must be a non-empty list of unique codes"
+            )
+        if effect.get("prone_reaction_stand"):
+            if "prone" not in raw_removes:
+                raise CombatIntentError(
+                    "spell prone_reaction_stand requires prone removal"
+                )
+            # 倒地由 heal 项的 `prone_reaction_stand` 骑手按是否愿意花反应
+            # 条件解除；不能同时作为无条件 remove_condition 落下去。
+            raw_removes = [code for code in raw_removes if code != "prone"]
+        if raw_removes:
+            # 撤销排在施加之前：同一次施放里"解除旧的、挂上新的"就是读它的顺序。
+            items.append(_stamp({"remove_condition": list(raw_removes)}))
     declared_condition = effect.get("condition")
     if isinstance(declared_condition, dict):
         # 二选一的法术（Blindness/Deafness）用 {choices, picked} 表达；归一在

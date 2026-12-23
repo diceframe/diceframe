@@ -30,7 +30,6 @@ from .spell_healing import healing_spell_events
 from .action_adapter import (
     double_dice_counts,
     formula_node_from_dice_formula,
-    heal_ability_modifier_node,
     maximize_dice_nodes,
     roll_damage_node,
     spell_formula_node,
@@ -1285,10 +1284,11 @@ class CombatSpellResolutionMixin:
                 succeeded = True
             elif mode == "healing":
                 healing_events, restored = healing_spell_events(
-                    self, combat=combat, actor=actor, actor_id=actor_id,
-                    target_id=target_id, target=target, effect=effect,
-                    effect_items=effect_items, spell=spell, slot_level=slot_level,
-                    rng=rng,
+                    self, instance=instance, combat=combat, actor=actor,
+                    actor_id=actor_id, target_id=target_id, target=target,
+                    effect=effect, effect_items=effect_items, spell=spell,
+                    slot_level=slot_level, rng=rng,
+                    intent_id=str(intent.get("intent_id") or ""),
                 )
                 events.extend(healing_events)
                 if restored:

@@ -30,6 +30,7 @@ from src.rulesets.dnd2024.combat.healing_declarations import (
     validate_healing_declaration,
 )
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError
+from src.rulesets.dnd2024.combat.spell_healing import POWER_WORD_HEAL_DECISION
 from src.rulesets.dnd2024.combat.spell_shapes import Resolution, Side, shape_of
 from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
 from src.rulesets.dnd2024.play import EncounterAccess
@@ -137,6 +138,56 @@ def _cast_error(engine, instance, spell: str, slot: int, target: str) -> str:
     return str(resolved["error"])
 
 
+def _pending(instance) -> list[dict]:
+    return list(
+        ruleset_runtime.state(instance)["combat"].get("pending_decisions") or []
+    )
+
+
+def _pending_stand(instance) -> dict:
+    pending = [
+        item for item in _pending(instance)
+        if item.get("kind") == POWER_WORD_HEAL_DECISION
+    ]
+    assert len(pending) == 1, pending
+    return pending[0]
+
+
+def _decide(
+    engine, instance, decision: dict, option: str, *, submitted_by: str = "ally",
+) -> list[dict]:
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    intent = {
+        "intent_id": f"decide-{decision['decision_id']}-{option}",
+        "type": "decision.resolve",
+        "expected_version": version,
+        "submitted_by": submitted_by,
+        "decision_id": decision["decision_id"],
+        "option": option,
+    }
+    resolved = engine.resolve_intent(instance, intent, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    return resolved["event_batch"]["events"]
+
+
+def _decide_error(
+    engine, instance, decision: dict, option: str, *, submitted_by: str,
+) -> str:
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    intent = {
+        "intent_id": f"forged-{decision['decision_id']}-{option}",
+        "type": "decision.resolve",
+        "expected_version": version,
+        "submitted_by": submitted_by,
+        "decision_id": decision["decision_id"],
+        "option": option,
+    }
+    resolved = engine.resolve_intent(instance, intent, SequenceRng([]))
+    assert resolved["ok"] is False, resolved
+    return str(resolved["error"])
+
+
 # ---------------------------------------------------------------------------
 # A. declaration, shape and normalisation
 # ---------------------------------------------------------------------------
@@ -162,10 +213,13 @@ def test_heal_normalizes_to_flat_heal_and_three_ended_conditions() -> None:
 
 
 def test_power_word_heal_normalizes_to_a_full_heal_with_the_prone_rider() -> None:
-    _, items = normalize_spell_effect(S._shipped_effects()["power_word_heal"])
+    effect = S._shipped_effects()["power_word_heal"]
+    assert effect["removes_conditions"] == [*FIVE_CONDITIONS, "prone"]
+    _, items = normalize_spell_effect(effect)
     assert [item["heal"] for item in items if "heal" in item] == [{
         "full": True, "prone_reaction_stand": True,
     }]
+    # 倒地归条件化骑手，不能再作为无条件 remove_condition 落下去。
     assert [
         item["remove_condition"] for item in items if "remove_condition" in item
     ] == [list(FIVE_CONDITIONS)]
@@ -225,6 +279,98 @@ def test_the_loader_refuses_power_word_heal_with_a_flat_upcast_bonus() -> None:
         CombatCatalogError, match="full healing does not take upcast_flat",
     ):
         Dnd2024CombatCatalog.from_bundle(bundle)
+
+
+@pytest.mark.parametrize(
+    ("removes", "expected"),
+    [
+        (
+            "poisoned",
+            "combat spell removed conditions are invalid: probe",
+        ),
+        (
+            [],
+            "combat spell removed conditions are invalid: probe",
+        ),
+        (
+            ["poisoned", "poisoned"],
+            "combat spell removed conditions are invalid: probe",
+        ),
+        (
+            ["Poisoned"],
+            "combat spell removed conditions are invalid: probe",
+        ),
+        (
+            [3],
+            "combat spell removed conditions are invalid: probe",
+        ),
+        (
+            ["not_a_condition"],
+            "combat spell removed condition is not declared: probe -> not_a_condition",
+        ),
+    ],
+)
+def test_healing_declarations_reject_bad_removes_conditions(
+    removes, expected: str,
+) -> None:
+    effect = {
+        "mode": "healing", "healing": "70", "removes_conditions": removes,
+        "range_kind": "feet", "range": 60,
+    }
+    with pytest.raises(CombatCatalogError) as excinfo:
+        validate_healing_declaration(effect, "probe", {"poisoned", "prone"})
+    assert str(excinfo.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("removes", "match"),
+    [
+        ("poisoned", "removed conditions are invalid"),
+        ([], "removed conditions are invalid"),
+        (["poisoned", "poisoned"], "removed conditions are invalid"),
+        (["not_a_condition"], "removed condition is not declared"),
+    ],
+)
+def test_the_loader_refuses_malformed_heal_removes_conditions(
+    removes, match: str,
+) -> None:
+    effect = {**S._shipped_effects()["heal"], "removes_conditions": removes}
+    bundle = S._bundle_with_effect("heal", effect)
+    with pytest.raises(CombatCatalogError, match=match):
+        Dnd2024CombatCatalog.from_bundle(bundle)
+
+
+def test_prone_reaction_stand_requires_the_declaration_to_remove_prone() -> None:
+    effect = {
+        **S._shipped_effects()["power_word_heal"],
+        "removes_conditions": list(FIVE_CONDITIONS),
+    }
+    with pytest.raises(
+        CombatCatalogError,
+        match="prone_reaction_stand requires prone in removes_conditions",
+    ):
+        validate_healing_declaration(
+            effect, "power_word_heal",
+            {*FIVE_CONDITIONS, "prone"},
+        )
+    with pytest.raises(
+        CombatCatalogError,
+        match="prone_reaction_stand requires prone in removes_conditions",
+    ):
+        Dnd2024CombatCatalog.from_bundle(
+            S._bundle_with_effect("power_word_heal", effect),
+        )
+
+
+def test_normalize_rejects_a_string_removes_conditions() -> None:
+    effect = {**S._shipped_effects()["heal"], "removes_conditions": "poisoned"}
+    with pytest.raises(CombatIntentError, match="removes_conditions"):
+        normalize_spell_effect(effect)
+    with pytest.raises(CombatIntentError, match="removes_conditions"):
+        normalize_spell_effect({
+            **S._shipped_effects()["heal"],
+            "removes_conditions": ["poisoned", "poisoned"],
+        })
 
 
 def test_the_heal_item_requires_exactly_one_source_variant() -> None:
@@ -424,7 +570,7 @@ def test_power_word_heal_at_full_hp_still_ends_conditions_without_a_rider() -> N
     assert all(code not in _conditions(instance) for code in FIVE_CONDITIONS)
 
 
-def test_power_word_heal_spends_a_prone_targets_reaction_to_stand() -> None:
+def test_power_word_heal_prone_target_chooses_whether_to_spend_reaction() -> None:
     engine, instance = _combat()
     _canonical(instance)["resources"]["hp"] = 50
     _put_conditions(instance, "prone")
@@ -432,21 +578,125 @@ def test_power_word_heal_spends_a_prone_targets_reaction_to_stand() -> None:
 
     events = _cast(engine, instance, POWER_WORD_HEAL, 9)
 
+    # 施法本身绝不替另一个角色花反应：只开一个等目标决定的窗口。
+    assert not any(
+        event.get("type") == "dnd2024.reaction.spent" for event in events
+    )
+    assert not [
+        event for event in _removed(events)
+        if event.get("condition") == "prone"
+    ]
+    assert "prone" in _conditions(instance)
+    assert S._combat(instance)["reactions"][ALLY] == 1
+    decision = _pending_stand(instance)
+    assert decision["actor_id"] == ALLY
+    assert decision["target_id"] == ALLY
+    assert decision["assigned_to"] == "ally"
+    assert decision["options"] == ["resolve", "decline"]
+
+    # 窗口未决时，施法者不能继续行动或结束回合。
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    blocked = engine.resolve_intent(instance, {
+        "intent_id": "end-turn-while-pending", "type": "end_turn",
+        "expected_version": version, "submitted_by": "gm",
+        "actor_id": PLAYER,
+    }, SequenceRng([]))
+    assert blocked["ok"] is False
+    assert blocked["error"] == "resolve the target's reaction decision first"
+
+    # 目标即使不在自己回合也看得到这个待决窗口。
+    actions = engine.available_intents(instance, "ally")
+    decision_action = next(
+        action for action in actions if action["type"] == "decision.resolve"
+    )
+    assert decision_action["decisions"][0]["decision_id"] == decision["decision_id"]
+    # 施法者/别人不能替人类目标同意。
+    assert _decide_error(
+        engine, instance, decision, "resolve", submitted_by="gm",
+    ) == "only the assigned actor can resolve this spell decision"
+
+    decided = _decide(engine, instance, decision, "resolve", submitted_by="ally")
     spent = [
-        event for event in events
+        event for event in decided
         if event.get("type") == "dnd2024.reaction.spent"
     ]
     assert spent == [{"type": "dnd2024.reaction.spent", "actor_id": ALLY}]
     prone_removals = [
-        event for event in _removed(events)
+        event for event in _removed(decided)
         if event.get("condition") == "prone"
     ]
     assert prone_removals == [{
         "type": "condition.removed", "target_id": ALLY,
         "condition": "prone", "reason": "power_word_heal",
     }]
-    assert events.index(spent[0]) < events.index(prone_removals[0])
+    assert decided.index(spent[0]) < decided.index(prone_removals[0])
     assert "prone" not in _conditions(instance)
+    assert S._combat(instance)["reactions"][ALLY] == 0
+    assert _pending(instance) == []
+
+
+def test_power_word_heal_prone_target_can_decline_the_reaction() -> None:
+    engine, instance = _combat()
+    _canonical(instance)["resources"]["hp"] = 50
+    _put_conditions(instance, "prone")
+
+    _cast(engine, instance, POWER_WORD_HEAL, 9)
+    decision = _pending_stand(instance)
+    decided = _decide(engine, instance, decision, "decline", submitted_by="ally")
+
+    assert not any(
+        event.get("type") == "dnd2024.reaction.spent" for event in decided
+    )
+    assert not [
+        event for event in _removed(decided)
+        if event.get("condition") == "prone"
+    ]
+    assert "prone" in _conditions(instance)
+    assert S._combat(instance)["reactions"][ALLY] == 1
+    assert _pending(instance) == []
+
+
+def test_power_word_heal_stale_stand_decision_fails_closed() -> None:
+    engine, instance = _combat()
+    _canonical(instance)["resources"]["hp"] = 50
+    _put_conditions(instance, "prone")
+
+    _cast(engine, instance, POWER_WORD_HEAL, 9)
+    decision = _pending_stand(instance)
+    # 开窗后反应被别处花掉：同意也不能再扣一次或移除倒地。
+    S._combat(instance)["reactions"][ALLY] = 0
+    decided = _decide(engine, instance, decision, "resolve", submitted_by="ally")
+
+    assert not any(
+        event.get("type") == "dnd2024.reaction.spent" for event in decided
+    )
+    assert not [
+        event for event in _removed(decided)
+        if event.get("condition") == "prone"
+    ]
+    assert "prone" in _conditions(instance)
+    assert S._combat(instance)["reactions"][ALLY] == 0
+    assert _pending(instance) == []
+
+
+def test_power_word_heal_at_full_hp_and_prone_still_offers_to_stand() -> None:
+    engine, instance = _combat()
+    _put_conditions(instance, "prone")
+    events = _cast(engine, instance, POWER_WORD_HEAL, 9)
+
+    main = _main_heal(events)
+    assert main["delta"] == 0 and main["amount"] == 0
+    assert _riders(events) == []
+    decision = _pending_stand(instance)
+    assert decision["actor_id"] == ALLY
+
+    decided = _decide(engine, instance, decision, "resolve", submitted_by="ally")
+    assert any(
+        event.get("type") == "dnd2024.reaction.spent" and event["actor_id"] == ALLY
+        for event in decided
+    )
+    assert "prone" not in _conditions(instance)
+    assert _canonical(instance)["resources"]["hp"] == 122
     assert S._combat(instance)["reactions"][ALLY] == 0
 
 
@@ -477,11 +727,15 @@ def test_power_word_heal_leaves_prone_when_the_reaction_cannot_be_used(
         event for event in events
         if event.get("type") == "dnd2024.reaction.spent"
     ]
+    assert not any(
+        event.get("type") == "dnd2024.decision.pending" for event in events
+    )
     assert not [
         event for event in _removed(events)
         if event.get("condition") == "prone"
     ]
     assert "prone" in _conditions(instance)
+    assert _pending(instance) == []
     assert S._combat(instance)["reactions"][ALLY] == reactions_before
 
 
@@ -490,15 +744,19 @@ def test_power_word_heal_frees_paralysis_before_judging_the_reaction_stand(
     engine, instance = _combat()
     _canonical(instance)["resources"]["hp"] = 50
     _put_conditions(instance, "paralyzed", "stunned", "prone")
-    events = _cast(engine, instance, POWER_WORD_HEAL, 9)
+    _cast(engine, instance, POWER_WORD_HEAL, 9)
+
+    conditions = _conditions(instance)
+    assert "paralyzed" not in conditions and "stunned" not in conditions
+    assert "prone" in conditions
+    decision = _pending_stand(instance)
+    decided = _decide(engine, instance, decision, "resolve", submitted_by="ally")
 
     assert any(
         event.get("type") == "dnd2024.reaction.spent" and event["actor_id"] == ALLY
-        for event in events
+        for event in decided
     )
-    conditions = _conditions(instance)
-    assert "paralyzed" not in conditions and "stunned" not in conditions
-    assert "prone" not in conditions
+    assert "prone" not in _conditions(instance)
     assert S._combat(instance)["reactions"][ALLY] == 0
 
 
@@ -515,13 +773,17 @@ def test_power_word_heal_downed_prone_target_stands_after_being_revived() -> Non
     events = _cast(engine, instance, POWER_WORD_HEAL, 9)
 
     assert _main_heal(events)["delta"] == 122
-    assert any(
-        event.get("type") == "dnd2024.reaction.spent" and event["actor_id"] == ALLY
-        for event in events
-    )
     conditions = _conditions(instance)
     assert "unconscious" not in conditions
     assert "stable" not in conditions
+    assert "prone" in conditions
+    decision = _pending_stand(instance)
+    decided = _decide(engine, instance, decision, "resolve", submitted_by="ally")
+    assert any(
+        event.get("type") == "dnd2024.reaction.spent" and event["actor_id"] == ALLY
+        for event in decided
+    )
+    conditions = _conditions(instance)
     assert "prone" not in conditions
     assert _canonical(instance)["resources"]["hp"] == 122
     assert S._combat(instance)["reactions"][ALLY] == 0
@@ -542,6 +804,109 @@ def test_power_word_heal_blocked_by_cannot_regain_hp_still_ends_conditions() -> 
     ]
     assert "prone" in _conditions(instance)
     assert _canonical(instance)["resources"]["hp"] == 10
+
+
+def test_power_word_heal_on_a_companion_opens_and_auto_resolves_its_decision(
+) -> None:
+    import test_dnd2024_combat as C
+
+    engine, instance = S._instance(deepcopy(_sheet()))
+    C._seed_companion(instance, C._companion("mira", "Mira", hp=20))
+    S._start(
+        engine, instance, positions={"gm": 5},
+        enemies=[S.goblin(position=30, hp=100)], rolls=(3, 20, 2, 15),
+    )
+    S._fresh_turn(engine, instance, PLAYER)
+    companion_id = "companion:mira"
+    companion = (
+        ruleset_runtime.state(instance)["party"]["companions"]["mira"]
+        ["ruleset_character"]
+    )
+    companion["resources"]["hp"] = 5
+    companion["conditions"] = {"prone": {"source": "probe"}}
+    assert S._combat(instance)["reactions"][companion_id] == 1
+
+    events = _cast(engine, instance, POWER_WORD_HEAL, 9, target=companion_id)
+
+    assert _main_heal(events, companion_id)["delta"] == 15
+    decision = _pending_stand(instance)
+    assert decision["actor_id"] == companion_id
+    assert decision["assigned_to"] == "gm"
+    assert "prone" in companion["conditions"]
+    assert not any(
+        event.get("type") == "dnd2024.reaction.spent" for event in events
+    )
+
+    automatic = engine.next_automatic_intent(instance)
+    assert automatic is not None
+    assert automatic["type"] == "decision.resolve"
+    assert automatic["option"] == "resolve"
+    resolved = engine.resolve_intent(instance, automatic, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    decided = resolved["event_batch"]["events"]
+    assert any(
+        event.get("type") == "dnd2024.reaction.spent"
+        and event["actor_id"] == companion_id
+        for event in decided
+    )
+    companion = (
+        ruleset_runtime.state(instance)["party"]["companions"]["mira"]
+        ["ruleset_character"]
+    )
+    assert companion["resources"]["hp"] == 20
+    assert "prone" not in companion["conditions"]
+    assert S._combat(instance)["reactions"][companion_id] == 0
+    assert _pending(instance) == []
+
+
+def test_power_word_heal_on_a_summon_opens_and_auto_resolves_its_decision(
+) -> None:
+    engine, instance = _combat()
+    record = S._bat_record()
+    record["hp"] = 0
+    record["max_hp"] = 1
+    record["conditions"] = {"prone": {"source": "probe"}}
+    S._inject(engine, instance, [{
+        "type": "dnd2024.summon.created",
+        "summon_id": S.FAMILIAR_ID,
+        "actor_id": S.FAMILIAR,
+        "owner_actor_id": PLAYER,
+        "source_spell_ref": "spell:find_familiar",
+        "effect_id": "find_familiar",
+        "record": record,
+        "replaces": True,
+        "placement": {"position": 10},
+        "initiative": {
+            "mode": "own", "roll": 15, "modifier": 2, "total": 17,
+            "joined_late": True,
+        },
+    }])
+    S._fresh_turn(engine, instance, PLAYER)
+    assert S._combat(instance)["reactions"][S.FAMILIAR] == 1
+
+    events = _cast(engine, instance, POWER_WORD_HEAL, 9, target=S.FAMILIAR)
+
+    assert _main_heal(events, S.FAMILIAR)["delta"] == 1
+    decision = _pending_stand(instance)
+    assert decision["actor_id"] == S.FAMILIAR
+    assert decision["assigned_to"] == "gm"
+    assert "prone" in ruleset_runtime.state(instance)["party"]["summons"][
+        S.FAMILIAR_ID
+    ]["conditions"]
+
+    automatic = engine.next_automatic_intent(instance)
+    assert automatic is not None
+    assert automatic["type"] == "decision.resolve"
+    assert automatic["option"] == "resolve"
+    resolved = engine.resolve_intent(instance, automatic, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    summon = ruleset_runtime.state(instance)["party"]["summons"][S.FAMILIAR_ID]
+    assert summon["hp"] == 1
+    assert "prone" not in summon["conditions"]
+    assert S._combat(instance)["reactions"][S.FAMILIAR] == 0
+    assert _pending(instance) == []
 
 
 def test_power_word_heal_refuses_a_dead_or_enemy_target() -> None:
@@ -635,6 +1000,7 @@ def test_heal_settles_out_of_combat_with_slot_cost_and_time() -> None:
     target.setdefault("conditions", {}).update({
         "blinded": {"source": "probe"},
         "poisoned": {"source": "probe"},
+        "prone": {"source": "probe"},
     })
     resolved, events = _field_cast(engine, instance, HEAL, 6, ALLY)
 
@@ -655,6 +1021,11 @@ def test_heal_settles_out_of_combat_with_slot_cost_and_time() -> None:
     assert ally["resources"]["hp"] == min(122, 20 + 70 + 8)
     assert "blinded" not in ally["conditions"]
     assert "poisoned" not in ally["conditions"]
+    # Heal does not carry the prone stand-up rider.
+    assert "prone" in ally["conditions"]
+    assert not any(
+        event.get("type") == "dnd2024.decision.pending" for event in events
+    )
     assert ruleset_runtime.state(instance)["combat"].get("status") != "active"
 
 
@@ -674,8 +1045,14 @@ def test_power_word_heal_out_of_combat_restores_hp_without_a_reaction_event(
     assert not any(
         event.get("type") == "dnd2024.reaction.spent" for event in events
     )
+    assert not any(
+        event.get("type") == "dnd2024.decision.pending" for event in events
+    )
     ally = S._canonical(instance, "ally")
     assert ally["resources"]["hp"] == 122
     assert "charmed" not in ally["conditions"]
-    # Out of combat there is no reaction economy: the prone rider does not fire.
-    assert "prone" in ally["conditions"]
+    # Out of combat there is no reaction economy: the prone target stands
+    # without a reaction budget, and no decision waits in the ledger.
+    assert "prone" not in ally["conditions"]
+    assert not ruleset_runtime.state(instance)["combat"].get("pending_decisions")
+    assert ruleset_runtime.state(instance)["combat"].get("status") != "active"
