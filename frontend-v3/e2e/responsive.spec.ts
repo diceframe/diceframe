@@ -30,17 +30,15 @@ async function expectLorebookLoaded(
 }
 
 /**
- * Known defect in the lorebook page on narrow viewports: the DfPageShell
- * header `#actions` group is `shrink-0` and keeps all four buttons on one row,
- * so `<main>` becomes horizontally scrollable (503px vs 383px at 390px, and
- * 584px at 320px in zh-CN). Until that is fixed the lorebook mobile check
- * pins the document itself and the workbench column instead of `<main>`.
+ * The lorebook page carries four header actions; on narrow viewports the
+ * DfPageShell `#actions` group caps at the viewport width and wraps its buttons
+ * onto extra rows, so `<main>` must not scroll horizontally either.
  */
 async function expectLorebookMobileLayout(
   page: import('@playwright/test').Page,
   label: string,
 ): Promise<void> {
-  await expectNoHorizontalOverflow(page, label, { checkMain: false })
+  await expectNoHorizontalOverflow(page, label)
   const workbench = page.locator('[data-guide-target="lore-entries"]')
   await expect(workbench).toBeVisible()
   const bounds = await workbench.evaluate((el) => {
