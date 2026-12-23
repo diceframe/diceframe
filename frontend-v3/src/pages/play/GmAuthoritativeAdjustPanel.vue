@@ -102,6 +102,14 @@ function setAbility(key: string, value: string | number) {
   abilitiesDirty.value = true
 }
 
+function normalizeAbility(raw: number): number {
+  // Empty drafts ('') fall back to 1 on save; a real 0 must be preserved.
+  const text = String(raw).trim()
+  if (text === '') return 1
+  const parsed = Number(text)
+  return Number.isFinite(parsed) ? Math.round(parsed) : 1
+}
+
 async function applyAdjustment(fullHeal = false) {
   if (busy.value) return
   busy.value = true
@@ -114,7 +122,7 @@ async function applyAdjustment(fullHeal = false) {
           temp_hp: Math.max(0, Math.round(Number(tempHp.value) || 0)),
           gold: Math.max(0, Math.round(Number(gold.value) || 0)),
           ...(abilitiesDirty.value
-            ? { abilities: Object.fromEntries(ABILITY_KEYS.map(key => [key, Math.round(Number(abilities.value[key]) || 1)])) }
+            ? { abilities: Object.fromEntries(ABILITY_KEYS.map(key => [key, normalizeAbility(abilities.value[key])])) }
             : {}),
         }
     const res = await gamesApi.gmAdjustCharacter(props.gameKey, props.player.user_id, payload)
