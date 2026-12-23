@@ -2502,6 +2502,8 @@
   "honorsCampaignCopyCode": "Скопировать код",
   "honorsCampaignLiveBadge": "Открыто событие сообщества",
   "honorsCampaignOngoing": "Постоянно",
+  "honorsCampaignPause": "Приостановить автопрокрутку",
+  "honorsCampaignPlay": "Возобновить автопрокрутку",
   "honorsCampaignStarGo": "★ Поставить Star на GitHub →",
   "honorsCampaignTipClaimable": "Claimable: {badges}",
   "honorsCampaignTipDismiss": "Dismiss this event",

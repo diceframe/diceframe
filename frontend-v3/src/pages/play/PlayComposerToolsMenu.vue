@@ -51,6 +51,8 @@ const items = computed<DfMoreMenuItem[]>(() => {
       <button
         type="button"
         class="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"
+        :aria-label="t('moreActions')"
+        :title="t('moreActions')"
       >
         <Wrench class="h-3.5 w-3.5" />
         <MoreHorizontal class="h-3 w-3" />

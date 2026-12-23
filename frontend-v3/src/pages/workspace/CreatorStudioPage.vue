@@ -101,7 +101,7 @@ const blueprint = computed(() =>
 )
 const projectKind = computed(() => detectStudioProjectKind(projectFiles.value))
 const isDirty = computed(() => activeView.value !== 'overview' && activeView.value !== 'assets' && activeView.value !== 'toolkit' && editorContent.value !== originalContent.value)
-const unsavedGuard = useUnsavedGuard({ isDirty, save: saveCurrentFile, discard: () => { editorContent.value = originalContent.value; externalUpdateConflict.value = false }, beforeUnload: true, routeLeave: true, routeUpdate: true })
+const unsavedGuard = useUnsavedGuard({ isDirty, save: saveCurrentFile, canSave: () => !runningAction.value, discard: () => { editorContent.value = originalContent.value; externalUpdateConflict.value = false }, beforeUnload: true, routeLeave: true, routeUpdate: true })
 const manifestContent = computed(() => projectFiles.value.find(f => f.path === 'plugin.json')?.content || '{}')
 const assetsFilePath = computed(() => projectFiles.value.find(f => /(^|\/)content\/assets\/[^/]+\.json$/i.test(f.path))?.path || 'content/assets/gallery.json')
 const assetsContent = computed(() => projectFiles.value.find(f => f.path === assetsFilePath.value)?.content || '{"schema_version":1,"items":[]}')
@@ -200,7 +200,7 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
       files,
     })
     validatedOk.value = false
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load(true)
     if (openPath) await selectFile(openPath, true)
     return true

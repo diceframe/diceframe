@@ -53,7 +53,7 @@ async function save(useDefault = false) {
       : { file_data: await fileToBase64(draftFile.value), file_name: draftFile.value.name }
     const res = await gamesApi.setSceneImage(props.game.game_key, payload)
     if (!res.ok || !res.scene_image) throw new Error(res.error || t('operationFailed'))
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved', props.game.game_key, res.scene_image)
     draftFile.value = null
     if (localPreview.value.startsWith('blob:')) URL.revokeObjectURL(localPreview.value)

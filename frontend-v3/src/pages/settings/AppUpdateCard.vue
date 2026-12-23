@@ -59,6 +59,7 @@ const moreItems = computed<DfMoreMenuItem[]>(() => {
       label: t('rollbackAction'),
       icon: RotateCcw,
       disabled: actionBusy.value,
+      busy: actionBusy.value,
       onSelect: () => applyAction('rollback'),
     })
   }
@@ -69,6 +70,7 @@ const moreItems = computed<DfMoreMenuItem[]>(() => {
     danger: true,
     dividerBefore: true,
     disabled: actionBusy.value,
+    busy: actionBusy.value,
     onSelect: restartApp,
   })
   return items
@@ -214,7 +216,7 @@ watch(() => route.query.focus, () => {
         >
           <CheckCircle2 class="h-3.5 w-3.5" /><span>{{ t('apply') }}</span>
         </DfButton>
-        <DfMoreMenu :items="moreItems" width="w-52" />
+        <DfMoreMenu :items="moreItems" :busy="actionBusy" width="w-52" />
       </div>
     </div>
 

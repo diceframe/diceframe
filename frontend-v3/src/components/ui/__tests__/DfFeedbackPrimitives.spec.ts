@@ -1,4 +1,4 @@
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { Inbox, LayoutList } from 'lucide-vue-next'
 import { describe, expect, it } from 'vitest'
@@ -131,6 +131,50 @@ describe('DfField', () => {
     expect(hint.exists()).toBe(true)
     expect(hint.text()).toBe('Optional hint')
     expect(wrapper.attributes('data-df-field-hint-id')).toBe(hint.attributes('id'))
+  })
+
+  it('exposes slot props so the slotted control associates with the label without forId', async () => {
+    const errorText = ref('')
+    const Host = defineComponent({
+      setup() {
+        return () => h(DfField, {
+          label: 'Email',
+          hint: 'Used for sign-in',
+          required: true,
+          error: errorText.value,
+        }, {
+          default: (slot: { id: string; hintId: string; errorId: string; invalid: boolean; required: boolean }) =>
+            h('input', {
+              id: slot.id,
+              'aria-describedby': slot.invalid ? slot.errorId : slot.hintId,
+              'aria-invalid': slot.invalid ? 'true' : undefined,
+              'aria-required': slot.required ? 'true' : undefined,
+            }),
+        })
+      },
+    })
+    const wrapper = mount(Host)
+    const label = wrapper.find('label')
+    const input = wrapper.find('input')
+    const generatedId = input.attributes('id')
+
+    expect(generatedId).toBeTruthy()
+    expect(label.attributes('for')).toBe(generatedId)
+    expect(wrapper.attributes('data-df-field-id')).toBe(generatedId)
+    expect(input.attributes('aria-describedby')).toBe(wrapper.find('p[id$="-hint"]').attributes('id'))
+    expect(input.attributes('aria-required')).toBe('true')
+    expect(input.attributes('aria-invalid')).toBeUndefined()
+    expect(wrapper.attributes('data-df-field-required')).toBe('true')
+
+    errorText.value = 'Email is required'
+    await nextTick()
+    const error = wrapper.find('p[id$="-error"]')
+    expect(error.exists()).toBe(true)
+    expect(error.attributes('role')).toBe('alert')
+    expect(label.attributes('for')).toBe(generatedId)
+    expect(input.attributes('aria-describedby')).toBe(error.attributes('id'))
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.attributes('data-df-field-invalid')).toBe('true')
   })
 })
 

@@ -199,7 +199,7 @@ async function save() {
       : buildPayload()
     if (id.value) await catalogApi.updateRule(id.value, payload)
     else await catalogApi.createRule(payload)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
     emit('close')
   } catch (err) {

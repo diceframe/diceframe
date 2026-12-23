@@ -90,6 +90,28 @@ async def test_public_content_uses_configured_github_mirrors(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_hanging_mirror_is_bounded_by_total_timeout(tmp_path, monkeypatch):
+    class HangingMirrorManager:
+        async def fetch_github_url(self, url, **kwargs):
+            await asyncio.sleep(5)
+            return SimpleNamespace(ok=True, data="too late")
+
+    monkeypatch.setattr(content_service, "_TOTAL_TIMEOUT", 0.05)
+    monkeypatch.setattr(content_service, "_PER_SOURCE_TIMEOUT", 0.05)
+    monkeypatch.setattr(content_service, "base_urls", lambda: ())
+    service = content_service.PublicContentService(
+        tmp_path,
+        mirror_manager=HangingMirrorManager(),
+    )
+
+    started = time.monotonic()
+    result = await service.fetch_text("announcements/zh.md", force_refresh=True, allow_cached=False)
+
+    assert result == ""
+    assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.asyncio
 async def test_memory_hit_skips_network(tmp_path, monkeypatch):
     calls = {"n": 0}
 
