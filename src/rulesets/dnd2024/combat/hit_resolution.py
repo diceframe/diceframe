@@ -183,7 +183,8 @@ class CombatHitResolutionMixin(CombatHitMasteryMixin):
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
             intent: dict[str, Any], rng: Any, damage_event: dict[str, Any],
-            damage: int, tail: dict[str, Any],
+            damage: int, tail: dict[str, Any], *,
+            rule_ctx: Any = None, attack_melee: bool | None = None,
         ) -> list[dict[str, Any]]: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
