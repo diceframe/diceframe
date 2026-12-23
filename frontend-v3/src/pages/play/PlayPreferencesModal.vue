@@ -45,7 +45,7 @@ async function savePreferences() {
   busy.value = true
   try {
     await gamesApi.preferencesSave(props.gameKey, prefs.value)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('refresh')
     emit('update:open', false)
   } catch (err) {

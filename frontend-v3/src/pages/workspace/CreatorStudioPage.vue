@@ -35,6 +35,7 @@ import {
   buildModuleInjection,
   type AddableModuleKind,
 } from '@/features/creator/moduleAdders'
+import { useUnsavedGuard } from '@/composables'
 import { useResizablePane } from '@/composables/useResizablePane'
 import { downloadResponse } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
@@ -74,7 +75,6 @@ const submissionOpen = ref(false)
 const validatedOk = ref(false)
 const playtestedOk = ref(false)
 const copilotRef = ref<{ ask: (prompt: string, opts?: { includeActiveFile?: boolean }) => void } | null>(null)
-
 const projectFiles = computed<Array<{ path: string; content: string }>>(() => {
   const p = project.value
   if (!p) return []
@@ -101,6 +101,7 @@ const blueprint = computed(() =>
 )
 const projectKind = computed(() => detectStudioProjectKind(projectFiles.value))
 const isDirty = computed(() => activeView.value !== 'overview' && activeView.value !== 'assets' && activeView.value !== 'toolkit' && editorContent.value !== originalContent.value)
+const unsavedGuard = useUnsavedGuard({ isDirty, save: saveCurrentFile, canSave: () => !runningAction.value, discard: () => { editorContent.value = originalContent.value; externalUpdateConflict.value = false }, beforeUnload: true, routeLeave: true, routeUpdate: true })
 const manifestContent = computed(() => projectFiles.value.find(f => f.path === 'plugin.json')?.content || '{}')
 const assetsFilePath = computed(() => projectFiles.value.find(f => /(^|\/)content\/assets\/[^/]+\.json$/i.test(f.path))?.path || 'content/assets/gallery.json')
 const assetsContent = computed(() => projectFiles.value.find(f => f.path === assetsFilePath.value)?.content || '{"schema_version":1,"items":[]}')
@@ -114,10 +115,9 @@ const manifestMeta = computed(() => ({
 }))
 
 const hasOutputError = computed(() => Boolean(lastResult.value && (lastResult.value.ok === false || lastResult.value.valid === false)))
-
 async function confirmDiscardIfDirty(nextPath?: string): Promise<boolean> {
   if (!isDirty.value || (nextPath && nextPath === selectedFileKey.value)) return true
-  return toast.confirm({ title: selectedFileKey.value, content: t('unsavedChangesConfirm'), danger: true })
+  return unsavedGuard.confirmLeave({ reason: 'custom', title: selectedFileKey.value, content: t('unsavedChangesConfirm') })
 }
 
 async function selectFile(path: string, force = false, explicitView?: StudioViewKind) {
@@ -190,8 +190,8 @@ async function load(preserveSelected = false, respectDirty = false) {
   }
 }
 
-async function patchFilesAndOpen(files: Record<string, string>, openPath?: string) {
-  if (!projectId.value || runningAction.value) return
+async function patchFilesAndOpen(files: Record<string, string>, openPath?: string): Promise<boolean> {
+  if (!projectId.value || runningAction.value) return false
   runningAction.value = 'save'
   try {
     const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
@@ -200,11 +200,13 @@ async function patchFilesAndOpen(files: Record<string, string>, openPath?: strin
       files,
     })
     validatedOk.value = false
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load(true)
     if (openPath) await selectFile(openPath, true)
+    return true
   } catch (err) {
     toast.error(errorMessage(err))
+    return false
   } finally {
     runningAction.value = ''
   }
@@ -247,11 +249,11 @@ function askAiPrompt(prompt: string, includeActiveFile = false) {
   copilotRef.value?.ask(prompt, { includeActiveFile })
 }
 
-async function saveCurrentFile() {
-  if (!projectId.value || !selectedFileKey.value || runningAction.value) return
-  await patchFilesAndOpen({ [selectedFileKey.value]: editorContent.value }, selectedFileKey.value)
-  originalContent.value = editorContent.value
-  externalUpdateConflict.value = false
+async function saveCurrentFile(): Promise<boolean> {
+  if (!projectId.value || !selectedFileKey.value || runningAction.value) return false
+  const ok = await patchFilesAndOpen({ [selectedFileKey.value]: editorContent.value }, selectedFileKey.value)
+  if (ok) { originalContent.value = editorContent.value; externalUpdateConflict.value = false }
+  return ok
 }
 
 async function createNewFile() {
@@ -282,7 +284,7 @@ async function deleteProjectFile(path: string) {
 
 async function runAction(action: 'compile' | 'validate' | 'preview' | 'build' | 'install' | 'playtest' | 'undo' | 'submission') {
   if (!projectId.value || runningAction.value) return
-  if (isDirty.value && action !== 'undo') await saveCurrentFile()
+  if (isDirty.value && action !== 'undo' && !(await saveCurrentFile())) return
   runningAction.value = action
   try {
     const rev = typeof project.value?.revision === 'number' ? project.value.revision : undefined
@@ -334,7 +336,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
 </script>
 
 <template>
-  <DfPageShell hide-header class="!py-4 !px-4 md:!px-6 !space-y-3">
+  <DfPageShell hide-header dense>
     <!-- Top Unified Studio Bar -->
     <CreatorStudioHeader
       :project-name="manifestMeta.name"

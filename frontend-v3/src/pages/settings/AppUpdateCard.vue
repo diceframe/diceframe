@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CheckCircle2, Download, ExternalLink, Power, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -45,6 +47,34 @@ const releasePageUrl = computed(() => String(
   || updateStore.appCheck?.source_url
   || '',
 ))
+
+const moreItems = computed<DfMoreMenuItem[]>(() => {
+  const items: DfMoreMenuItem[] = []
+  if (releasePageUrl.value) {
+    items.push({ id: 'release', label: t('openReleasePage'), icon: ExternalLink, onSelect: openReleasePage })
+  }
+  if (updateStore.appStatus?.rollback?.available !== false) {
+    items.push({
+      id: 'rollback',
+      label: t('rollbackAction'),
+      icon: RotateCcw,
+      disabled: actionBusy.value,
+      busy: actionBusy.value,
+      onSelect: () => applyAction('rollback'),
+    })
+  }
+  items.push({
+    id: 'restart',
+    label: t('restartProgram'),
+    icon: Power,
+    danger: true,
+    dividerBefore: true,
+    disabled: actionBusy.value,
+    busy: actionBusy.value,
+    onSelect: restartApp,
+  })
+  return items
+})
 
 async function checkUpdates() {
   try {
@@ -168,9 +198,6 @@ watch(() => route.query.focus, () => {
           </DfSelect>
         </div>
         <DfButton size="xs" :loading="updateStore.checkingApp" @click="checkUpdates">{{ t('checkUpdate') }}</DfButton>
-        <DfButton size="xs" variant="outline" :disabled="!releasePageUrl" @click="openReleasePage">
-          <ExternalLink class="h-3.5 w-3.5" /><span>{{ t('openReleasePage') }}</span>
-        </DfButton>
         <DfButton
           v-if="updateStore.hasAppUpdate && canSelfUpdate && !isStaged"
           size="xs"
@@ -189,18 +216,7 @@ watch(() => route.query.focus, () => {
         >
           <CheckCircle2 class="h-3.5 w-3.5" /><span>{{ t('apply') }}</span>
         </DfButton>
-        <DfButton
-          v-if="updateStore.appStatus?.rollback?.available !== false"
-          size="xs"
-          variant="outline"
-          :loading="actionBusy"
-          @click="applyAction('rollback')"
-        >
-          <RotateCcw class="h-3.5 w-3.5" /><span>{{ t('rollbackAction') }}</span>
-        </DfButton>
-        <DfButton size="xs" variant="danger" :loading="actionBusy" @click="restartApp">
-          <Power class="h-3.5 w-3.5" /><span>{{ t('restartProgram') }}</span>
-        </DfButton>
+        <DfMoreMenu :items="moreItems" :busy="actionBusy" width="w-52" />
       </div>
     </div>
 

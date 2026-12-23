@@ -1,6 +1,6 @@
 import { computed, ref, watch, type ComputedRef } from 'vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
-import type { RulesetCombatAction, RulesetCombatActor } from './types'
+import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 export interface CapabilityDockOptions {
   actions: ComputedRef<RulesetCombatAction[]>
