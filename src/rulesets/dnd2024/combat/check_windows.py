@@ -1084,6 +1084,7 @@ class CombatCheckWindowsMixin:
         defender: dict[str, Any], damage_event: dict[str, Any],
         intent: dict[str, Any], *, exclude_bards: tuple[str, ...] = (),
         next_decision: dict[str, Any] | None = None,
+        attack_melee: bool | None = None,
     ) -> dict[str, Any] | None:
         """The Cutting Words damage-face window, or ``None``.
 
@@ -1122,6 +1123,7 @@ class CombatCheckWindowsMixin:
             "damage_event": deepcopy(damage_event),
             "damage_sides": die_sides,
             "resource_id": BARDIC_RESOURCE,
+            "attack_melee": bool(attack_melee),
             "next_decision": deepcopy(next_decision) if next_decision else None,
         }
 
@@ -1818,6 +1820,7 @@ class CombatCheckWindowsMixin:
             instance, combat, str(decision["attacker_id"]), target, damage_event,
             int(damage_event["amount"]), rng,
             deferred_retaliation=decision.get(SPECIES_RETALIATION_KEY),
+            attack_melee=decision.get("attack_melee"),
         ))
         return events
 
@@ -1906,6 +1909,7 @@ class CombatCheckWindowsMixin:
             instance, combat, str(decision["actor_id"]), target, damage_event,
             int(damage_event["amount"]), rng,
             deferred_retaliation=decision.get(SPECIES_RETALIATION_KEY),
+            attack_melee=decision.get("attack_melee"),
         ))
         return events
 

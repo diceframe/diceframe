@@ -107,10 +107,12 @@ class CombatHitResolutionMixin:
             defender: dict[str, Any], damage_event: dict[str, Any],
             intent: dict[str, Any], *, exclude_bards: tuple[str, ...] = (),
             next_decision: dict[str, Any] | None = None,
+            attack_melee: bool | None = None,
         ) -> dict[str, Any] | None: ...
         _ability_damage_events: Any
         _ability_on_hit_events: Any
         _ability_rule_context: Any
+        _ability_rule_damage_events: Any
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -350,6 +352,13 @@ class CombatHitResolutionMixin:
         events.extend(self._concentration_events(instance, combat, target, damage, rng))
         if self._last_hostile_defeated(combat, target, damage):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng,
+            melee=not attack_is_ranged(
+                weapon,
+                self._distance(combat, str(actor["actor_id"]), str(target["actor_id"])),
+            ),
+        ))
         return events
 
     def _hit_settlement_events(
@@ -363,6 +372,7 @@ class CombatHitResolutionMixin:
         die_floor: int = 0,
         punch_and_grab: dict[str, Any] | None = None,
         rule_ctx: Any = None,
+        attack_melee: bool | None = None,
     ) -> list[dict[str, Any]]:
         """Damage construction and commit for an already-hit attack.
 
@@ -375,6 +385,12 @@ class CombatHitResolutionMixin:
 
         actor_id = str(actor["actor_id"])
         target_id = str(target["actor_id"])
+        melee = bool(
+            attack_melee if attack_melee is not None
+            else not attack_is_ranged(
+                weapon, self._distance(combat, actor_id, target_id),
+            )
+        )
         critical = bool(check.get("critical"))
         if crit_on_hit and not critical:
             critical = True
@@ -588,19 +604,20 @@ class CombatHitResolutionMixin:
             weapon_rolls=weapon_rolls, extra_total=extra_total,
             modifier=modifier, rage_damage=rage_damage,
             damage_type=damage_type, die_floor=die_floor,
-            next_decision=offer,
+            next_decision=offer, attack_melee=melee,
         )
         tail = savage or offer
         damage_window = self._damage_window_offer(
             instance, combat, actor, target, damage_event, intent,
             exclude_bards=exclude_bards, next_decision=tail,
+            attack_melee=melee,
         )
         next_decision = damage_window or tail
         reaction = self._hit_reaction_offer(
             instance, combat, actor, target, check, damage_event, intent,
             next_decision=next_decision,
             # 拨挡的重定向范围取决于原攻击是近战还是远程，窗口建立时就要定。
-            ranged=attack_is_ranged(weapon, self._distance(combat, actor_id, target_id)),
+            ranged=not melee,
         )
         if reaction is not None and str(target["actor_id"]) in spent_reactions:
             # 同一反应预算已被本次攻击的检定面花掉：不能再开防守反应窗。
@@ -612,9 +629,7 @@ class CombatHitResolutionMixin:
             instance, combat, actor_id, target, damage_event, damage, rng,
             settle_attack_declarations=True,
             rule_ctx=rule_ctx,
-            attack_melee=not attack_is_ranged(
-                weapon, self._distance(combat, actor_id, target_id),
-            ),
+            attack_melee=melee,
         )
 
     def _savage_attacker_offer(
@@ -625,6 +640,7 @@ class CombatHitResolutionMixin:
         weapon_rolls: list[int], extra_total: int, modifier: int,
         rage_damage: int, damage_type: str, die_floor: int,
         next_decision: dict[str, Any] | None,
+        attack_melee: bool | None = None,
     ) -> dict[str, Any] | None:
         """Offer Savage Attacker's "roll twice, keep one" on this weapon hit.
 
@@ -683,6 +699,7 @@ class CombatHitResolutionMixin:
                 "die_floor": int(die_floor),
                 "first_amount": int(damage_event.get("amount") or 0),
             },
+            "attack_melee": bool(attack_melee),
             "next_decision": deepcopy(next_decision) if next_decision else None,
         }
 
@@ -1027,11 +1044,9 @@ class CombatHitResolutionMixin:
         # `on_damaged`（每条伤害写入后按预测 HP 判存活），再在命中全部尾随
         # 后果之后触发攻击方 `on_hit`（目标已倒下则整条跳过，0 伤害仍可触发）。
         ctx = self._ability_rule_context(rule_ctx)
-        for event in list(events):
-            events.extend(self._ability_damage_events(
-                instance, combat, event, rng=rng, ctx=ctx, depth=0,
-                melee=attack_melee,
-            ))
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, ctx=ctx, melee=attack_melee,
+        ))
         events.extend(self._ability_on_hit_events(
             instance, combat, attacker_id=attacker_id,
             target_id=str(target["actor_id"]), rng=rng, ctx=ctx,

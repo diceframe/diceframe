@@ -1170,6 +1170,9 @@ class CombatResolutionMixin(
                 "healing": True, "rolls": heal_dice, "source": "lands_aid",
                 **({"blocked_by": "cannot_regain_hp"} if blocked else {}),
             })
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     def _land_ward_type(self, character: dict[str, Any]) -> str:
@@ -1691,7 +1694,7 @@ class CombatResolutionMixin(
 
         return [
             *self._turn_start_actor_events(actor, rng),
-            *self._turn_start_aura_damage_events(instance, combat, actor),
+            *self._turn_start_aura_damage_events(instance, combat, actor, rng),
             # 先"这个生物带着什么"（光环、持续效果），再"场上有什么"（区域）。
             *self._turn_start_persistent_events(instance, combat, actor, rng),
             *zone_turn_start_events(
@@ -1702,6 +1705,7 @@ class CombatResolutionMixin(
 
     def _turn_start_aura_damage_events(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        rng: Any = None,
     ) -> list[dict[str, Any]]:
         """Holy Nimbus: an enemy that starts its turn inside takes radiant damage.
 
@@ -1754,6 +1758,9 @@ class CombatResolutionMixin(
                 event["resisted"] = True
                 event["resistance"] = resistance
             events.append(event)
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     @staticmethod

@@ -2015,3 +2015,314 @@ def test_fixed_seed_replays_the_same_rule_events() -> None:
         "dnd2024.ability_rule.used", "check.resolved", "resource.changed",
         "condition.applied",
     ]
+
+
+# ---------------------------------------------------------------------------
+# 8. S1 residual wiring: every HP damage path reaches on_damaged; reactions
+#    and hit triggers reach on_hit / on_damaged; enemy/summon temp HP.
+# ---------------------------------------------------------------------------
+
+
+def _spell_intent(instance, *, spell_ref: str, slot_level: int,
+                  target_id: str | None = None,
+                  target_ids: list[str] | None = None,
+                  intent_id: str = "cast-1", actor_id: str = "player:gm") -> dict:
+    intent: dict = {
+        "intent_id": intent_id, "type": "cast_spell",
+        "expected_version": _version(instance), "submitted_by": "gm",
+        "actor_id": actor_id, "spell_ref": spell_ref, "slot_level": slot_level,
+    }
+    if target_ids is not None:
+        intent["target_ids"] = target_ids
+    else:
+        intent["target_id"] = target_id
+    return intent
+
+
+def test_spell_attack_damage_triggers_on_damaged_but_never_on_hit() -> None:
+    rules = [
+        {
+            "id": "zap", "name": "Zap", "text": "Zaps its attacker.",
+            "trigger": "on_hit", "targets": "self",
+            "effects": [{"condition": {"code": "poisoned"}}],
+        },
+        {
+            "id": "frost_burn", "name": "Frost Burn", "text": "Retorts to cold.",
+            "trigger": "on_damaged", "when": {"damage_type_in": ["cold"]},
+            "effects": [{"damage": {"dice": "1d4", "type": "fire"}}],
+        },
+        {
+            "id": "melee_burn", "name": "Melee Burn", "text": "Only blades.",
+            "trigger": "on_damaged", "when": {"melee_only": True},
+            "effects": [{"damage": {"dice": "1d4", "type": "force"}}],
+        },
+    ]
+    engine, instance = _instance("curious_arcanist")
+    _start(engine, instance,
+           [_enemy(rules, position=30, armor_class=5, attacks=[])], [20, 1])
+
+    events = _events(engine, instance, _spell_intent(
+        instance, spell_ref="spell:ray_of_frost", slot_level=0,
+        target_id="enemy:fiend-1",
+    ), [15, 3, 3, 4])
+
+    featured = _featured(events)
+    assert [event["source_feature"] for event in featured] == ["trait:frost_burn"]
+    retort = featured[0]
+    assert retort["target_id"] == "player:gm"
+    assert retort["damage_type"] == "fire" and retort["amount"] == 3
+    assert retort["source_actor_id"] == "enemy:fiend-1"
+    assert "poisoned" not in (_enemy_state(instance).get("conditions") or {})
+    assert _enemy_state(instance).get("usage") is None
+
+
+def test_saving_throw_spell_damage_triggers_on_damaged() -> None:
+    rules = [
+        {
+            "id": "radiant_burn", "name": "Radiant Burn", "text": "Burns bright.",
+            "trigger": "on_damaged", "when": {"damage_type_in": ["radiant"]},
+            "effects": [{"damage": {"dice": "1d4", "type": "fire"}}],
+        },
+        {
+            "id": "melee_burn", "name": "Melee Burn", "text": "Only blades.",
+            "trigger": "on_damaged", "when": {"melee_only": True},
+            "effects": [{"damage": {"dice": "1d4", "type": "force"}}],
+        },
+    ]
+    engine, instance = _instance("kindly_bulwark")
+    _start(engine, instance,
+           [_enemy(rules, position=30, attacks=[])], [20, 1])
+
+    events = _events(engine, instance, _spell_intent(
+        instance, spell_ref="spell:sacred_flame", slot_level=0,
+        target_id="enemy:fiend-1",
+    ), [1, 6, 3])
+
+    assert _saves(events)[0]["success"] is False
+    main = _hp(events, "enemy:fiend-1")[0]
+    assert main["amount"] == 6 and main["damage_type"] == "radiant"
+    featured = _featured(events)
+    assert [event["source_feature"] for event in featured] == ["trait:radiant_burn"]
+    assert featured[0]["target_id"] == "player:gm"
+    assert featured[0]["amount"] == 3
+    assert _enemy_state(instance).get("usage") is None
+
+
+def test_automatic_spell_damage_each_bolt_reaches_on_damaged() -> None:
+    rules = [{
+        "id": "missile_burn", "name": "Missile Burn", "text": "Hates force.",
+        "trigger": "on_damaged", "when": {"damage_type_in": ["force"]},
+        "effects": [{"damage": {"dice": "1d4", "type": "fire"}}],
+    }]
+    engine, instance = _instance("curious_arcanist")
+    _start(engine, instance,
+           [_enemy(rules, position=30, attacks=[])], [20, 1])
+
+    events = _events(engine, instance, _spell_intent(
+        instance, spell_ref="spell:magic_missile", slot_level=1,
+        target_ids=["enemy:fiend-1", "enemy:fiend-1", "enemy:fiend-1"],
+    ), [1, 2, 3, 1, 2, 3])
+
+    main = _hp(events, "enemy:fiend-1")
+    assert [event["amount"] for event in main] == [2, 3, 4]
+    featured = _rule_hp(events, "trait:missile_burn")
+    assert [event["target_id"] for event in featured] == ["player:gm"] * 3
+    assert [event["damage_type"] for event in featured] == ["fire"] * 3
+    assert _enemy_state(instance)["hp"] == 40 - 9
+    assert _enemy_state(instance).get("usage") is None
+
+
+def test_persistent_tick_damage_reaches_the_holder_on_damaged_rule() -> None:
+    rules = [
+        {
+            "id": "acid_burn", "name": "Acid Burn", "text": "Hates acid.",
+            "trigger": "on_damaged", "when": {"damage_type_in": ["acid"]},
+            "effects": [{"damage": {"dice": "1d4", "type": "fire"}}],
+        },
+        {
+            "id": "melee_burn", "name": "Melee Burn", "text": "Only blades.",
+            "trigger": "on_damaged", "when": {"melee_only": True},
+            "effects": [{"damage": {"dice": "1d4", "type": "force"}}],
+        },
+    ]
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules)], [20, 1])
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:fiend-1",
+        "condition": "acid_arrow_acid", "source_actor_id": "player:gm",
+        "source_spell_ref": "spell:acid_arrow", "duration": "target_turn_end",
+        "ticks": [{
+            "at": "holder_turn_end", "damage": "1d4", "damage_type": "acid",
+            "upcast_damage": "1d4", "slot_level": 2, "spell_level": 2,
+            "source_actor_id": "player:gm",
+        }],
+    }])
+
+    _end_turn(engine, instance, "player:gm")
+    events = _end_turn(engine, instance, "enemy:fiend-1", [2, 3])
+
+    assert _hp(events, "enemy:fiend-1")[0]["damage_type"] == "acid"
+    featured = _featured(events)
+    assert [event["source_feature"] for event in featured] == ["trait:acid_burn"]
+    assert featured[0]["target_id"] == "player:gm"
+    assert featured[0]["damage_type"] == "fire" and featured[0]["amount"] == 3
+    assert events.index(_hp(events, "enemy:fiend-1")[0]) < events.index(featured[0])
+
+
+def test_reaction_reduction_landing_a_hit_fires_the_attackers_on_hit_rule() -> None:
+    from dnd2024_monk_common import monk_instance, monk_sheet
+
+    rules = [{
+        "id": "followup", "name": "Followup", "text": "Presses the hit.",
+        "trigger": "on_hit",
+        "effects": [{"damage": {"dice": "1d4", "type": "fire"}}],
+    }]
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(runtime, monk_sheet(runtime, level=3))
+    _start(engine, instance, [_enemy(rules)], [20, 1])
+
+    before_hp = engine._actor_view(instance, _combat(instance), "player:gm")["hp"]
+    _end_turn(engine, instance, "player:gm")
+    _enemy_attack(engine, instance, [15, 6])
+    decision = _combat(instance)["pending_decisions"][0]
+    assert decision["kind"] == "hit_reaction_spell"
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "deflect-1", "type": "decision.resolve",
+        "decision_id": decision["decision_id"],
+        "expected_version": _version(instance), "submitted_by": "gm",
+        "option": "feature", "feature_id": "deflect_attacks",
+    }, SequenceRng([1, 3]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    events = resolved["event_batch"]["events"]
+
+    landed = next(
+        event for event in events
+        if event["type"] == "resource.changed"
+        and event.get("resource") == "hp" and event.get("target_id") == "player:gm"
+    )
+    assert landed["amount"] > 0
+    featured = _featured(events)
+    assert [event["source_feature"] for event in featured] == ["trait:followup"]
+    assert featured[0]["target_id"] == "player:gm"
+    assert featured[0]["damage_type"] == "fire" and featured[0]["amount"] == 3
+    assert events.index(featured[0]) > events.index(landed)
+    after_hp = engine._actor_view(instance, _combat(instance), "player:gm")["hp"]
+    assert before_hp - after_hp == landed["amount"] + featured[0]["amount"]
+
+
+def test_hit_trigger_rider_damage_fires_the_victims_on_damaged_rule() -> None:
+    from test_dnd2024_channel_control import _cleric_sheet
+    from test_dnd2024_hit_trigger_window import _attack, _choose, _combat as _window_combat
+
+    bundle = Dnd2024Runtime().load_bundle("en")
+    engine, instance = _window_combat(_cleric_sheet(bundle, 7))
+    enemy = ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]
+    enemy["ability_rules"] = [{
+        "id": "rider_retort", "name": "Rider Retort", "text": "Hates radiance.",
+        "trigger": "on_damaged", "when": {"damage_type_in": ["radiant"]},
+        "effects": [{"damage": {"dice": "1d4", "type": "cold"}}],
+    }]
+    _attack(engine, instance, weapon="item:mace", decline=False)
+
+    events = _choose(
+        engine, instance,
+        {"trigger_id": "feature:divine_strike", "damage_type": "radiant"},
+        rolls=[5, 3],
+    )
+
+    featured = _featured(events)
+    assert [event["source_feature"] for event in featured] == ["trait:rider_retort"]
+    assert featured[0]["target_id"] == "player:gm"
+    assert featured[0]["damage_type"] == "cold" and featured[0]["amount"] == 3
+
+
+def test_enemy_temp_hp_from_a_rule_absorbs_later_damage_and_is_visible() -> None:
+    rules = [{
+        "id": "ice_shell", "name": "Ice Shell", "text": "Frost armour.",
+        "trigger": "on_damaged", "targets": "self",
+        "effects": [{"temp_hp": {"flat": 5}}],
+    }]
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules)], [20, 1])
+
+    first = _player_attack(engine, instance, [15])
+    grants = [
+        event for event in _of(first, "resource.changed")
+        if event.get("resource") == "temp_hp"
+    ]
+    assert len(grants) == 1
+    assert grants[0]["target_id"] == "enemy:fiend-1"
+    assert grants[0]["amount"] == 5 and grants[0]["delta"] == 5
+    assert grants[0]["source_feature"] == "trait:ice_shell"
+    assert _enemy_state(instance)["hp"] == 36
+    assert _enemy_state(instance)["temp_hp"] == 5
+    view = engine._actor_view(instance, _combat(instance), "enemy:fiend-1")
+    assert view["temp_hp"] == 5
+    assert view["hp"] == 36
+
+    _combat(instance)["economy"]["attacks_remaining"] = 1
+    second = _player_attack(engine, instance, [15])
+    # 4 damage is fully absorbed by 5 temp HP: hp unchanged, temp down to 1.
+    assert _rule_hp(second, "trait:ice_shell") == []
+    assert _hp(second, "enemy:fiend-1")[0]["amount"] == 4
+    assert _enemy_state(instance)["hp"] == 36
+    assert _enemy_state(instance)["temp_hp"] == 1
+
+    _combat(instance)["economy"]["attacks_remaining"] = 1
+    third = _player_attack(engine, instance, [15])
+    # 1 point absorbed, 3 points land on HP; the rule fires again and grants 5.
+    assert _enemy_state(instance)["hp"] == 33
+    assert _enemy_state(instance)["temp_hp"] == 5
+    assert [event["source_feature"] for event in _featured(third)] == [
+        "trait:ice_shell",
+    ]
+
+
+def test_reducer_temp_hp_and_absorption_for_enemies_and_summons() -> None:
+    from src.rulesets.dnd2024.combat.reducer_health import (
+        apply_hp_change,
+        apply_temp_hp_change,
+    )
+    from src.rulesets.events import EventBatchError
+
+    snapshot = {
+        "ruleset_state": {
+            "combat": {"enemies": {"goblin-1": {"hp": 20, "max_hp": 20}}},
+            "party": {"summons": {"wolf-1": {"hp": 20, "max_hp": 20}}},
+        },
+    }
+    apply_temp_hp_change(snapshot, {
+        "type": "resource.changed", "resource": "temp_hp",
+        "target_id": "enemy:goblin-1", "amount": 5,
+    })
+    apply_temp_hp_change(snapshot, {
+        "type": "resource.changed", "resource": "temp_hp",
+        "target_id": "summon:wolf-1", "amount": 4,
+    })
+    enemies = snapshot["ruleset_state"]["combat"]["enemies"]
+    summons = snapshot["ruleset_state"]["party"]["summons"]
+    assert enemies["goblin-1"]["temp_hp"] == 5
+    assert summons["wolf-1"]["temp_hp"] == 4  # keep-max keeps the higher value
+    assert summons["wolf-1"]["hp"] == 20
+
+    apply_hp_change(snapshot, {
+        "type": "resource.changed", "resource": "hp",
+        "target_id": "enemy:goblin-1", "delta": -7, "healing": False,
+    })
+    assert enemies["goblin-1"]["temp_hp"] == 0
+    assert enemies["goblin-1"]["hp"] == 18
+
+    apply_hp_change(snapshot, {
+        "type": "resource.changed", "resource": "hp",
+        "target_id": "summon:wolf-1", "delta": -3, "healing": False,
+    })
+    assert summons["wolf-1"]["temp_hp"] == 1
+    assert summons["wolf-1"]["hp"] == 20
+
+    for target_id in ("enemy:missing-1", "summon:missing-1", "object:x"):
+        with pytest.raises(EventBatchError, match="temp HP target actor is invalid"):
+            apply_temp_hp_change(snapshot, {
+                "type": "resource.changed", "resource": "temp_hp",
+                "target_id": target_id, "amount": 2,
+            })

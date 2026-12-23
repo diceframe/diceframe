@@ -63,6 +63,7 @@ from .primitives import (
     CombatIntentError,
     actor_kind,
     size_at_most,
+    weapon_attack_is_ranged,
 )
 from .species_effects import carry_species_retaliation
 from .spell_damage import damage_node_for
@@ -549,6 +550,14 @@ class CombatHitTriggersMixin:
                     event[SPECIES_REACTION_HANDLED_KEY] = True
         if self._last_hostile_defeated(combat, target, total):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        weapon = (decision.get("attack") or {}).get("weapon") or {}
+        events.extend(self._ability_settled_hit_rule_events(
+            instance, combat, events, rng,
+            attacker_id=actor_id, target_id=target_id,
+            melee=not weapon_attack_is_ranged(
+                weapon, self._distance(combat, actor_id, target_id),
+            ),
+        ))
         return events
 
     def _hit_trigger_feature_pick(

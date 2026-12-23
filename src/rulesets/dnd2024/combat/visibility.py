@@ -14,7 +14,9 @@ from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any
 
-PUBLIC_ENEMY_FIELDS = ("id", "name", "hp", "max_hp", "armor_class", "speed", "conditions")
+PUBLIC_ENEMY_FIELDS = (
+    "id", "name", "hp", "max_hp", "temp_hp", "armor_class", "speed", "conditions",
+)
 PUBLIC_PRESET_FIELDS = ("id", "name", "description", "difficulty")
 _BATCH_LIST_KEYS = ("automatic_event_batches", "resolved_event_batches")
 

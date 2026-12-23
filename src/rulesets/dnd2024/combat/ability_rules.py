@@ -269,6 +269,63 @@ class CombatAbilityRulesMixin:
                 ))
         return out
 
+    def _ability_rule_damage_events(
+        self, instance: Any, combat: dict[str, Any],
+        events: list[dict[str, Any]], rng: Any, *,
+        ctx: AbilityRuleContext | None = None, melee: bool | None = False,
+    ) -> list[dict[str, Any]]:
+        """Fire ``on_damaged`` for each new HP damage event in ``events``.
+
+        For damage paths that do not settle through ``_resolve_committed_hit``
+        (spell damage, area/zone settlement, persistent ticks, channelled and
+        save-action damage, failed teleports, overchannel self-damage).  Rule
+        produced events carry ``source_feature``: their accounting and cascade
+        already ran in ``_ability_damage_events``, so they are never replayed
+        here.  Events stay untouched; only rule events are returned, in damage
+        event order.
+        """
+
+        rule_ctx = self._ability_rule_context(ctx)
+        out: list[dict[str, Any]] = []
+        for event in list(events):
+            if not isinstance(event, dict) or event.get("type") != "resource.changed":
+                continue
+            if str(event.get("resource") or "hp") != "hp":
+                continue
+            if event.get("healing") or event.get("source_feature"):
+                continue
+            if int(event.get("delta", 0) or 0) >= 0:
+                continue
+            out.extend(self._ability_damage_events(
+                instance, combat, event, rng=rng, ctx=rule_ctx, depth=0,
+                melee=melee,
+            ))
+        return out
+
+    def _ability_settled_hit_rule_events(
+        self, instance: Any, combat: dict[str, Any],
+        events: list[dict[str, Any]], rng: Any, *,
+        attacker_id: str, target_id: str, melee: bool | None,
+    ) -> list[dict[str, Any]]:
+        """Trigger rules after a weapon hit settles outside the straight path.
+
+        Reaction and hit-trigger finishers land a weapon hit through
+        ``_commit_hit_damage`` instead of ``_resolve_committed_hit``: fire the
+        victim's ``on_damaged`` per landed damage event first, then the
+        attacker's ``on_hit`` once after every trailing consequence.  One
+        shared context keeps multi-part damage and rule cascades in order.
+        """
+
+        ctx = AbilityRuleContext()
+        out = self._ability_rule_damage_events(
+            instance, combat, events, rng, ctx=ctx, melee=melee,
+        )
+        out.extend(self._ability_on_hit_events(
+            instance, combat, attacker_id=attacker_id, target_id=target_id,
+            rng=rng, ctx=ctx, melee=melee,
+        ))
+        return out
+
     def _ability_damage_events(
         self, instance: Any, combat: dict[str, Any], damage_event: dict[str, Any],
         *, rng: Any, ctx: AbilityRuleContext, depth: int, melee: bool | None,
