@@ -151,7 +151,7 @@ jobs:
       - name: Install CJK font for bot card rendering
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
-      - name: Run backend tests - dnd2024 (shard ${{ matrix.shard }}/2)
+      - name: Run backend tests - dnd2024 (shard ${{ matrix.shard }}/3)
         # 与 core 套件共用同一组 marker：计数守恒由 PR-1 的护栏与验收保证。
         run: >-
           python -m pytest -q -n auto --dist loadfile
