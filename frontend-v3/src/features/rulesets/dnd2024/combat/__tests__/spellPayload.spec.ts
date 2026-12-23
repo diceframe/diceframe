@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 import { aimDegrees } from '../spellAim'
-import { buildCastPayload, castRangeScope, fallbackAnchorName } from '../spellPayload'
+import {
+  buildCastPayload,
+  castRangeScope,
+  fallbackAnchorName,
+  remainsCountLimit,
+  remainsTargetKind,
+} from '../spellPayload'
 import { useSpellPreview, type SpellPreviewResponse } from '../useSpellPreview'
 import { useGridCombat, type PlaceableArea } from '../useGridCombat'
 import { buildBattleTokens } from '../battleView'
@@ -167,6 +173,157 @@ describe('spellAim & spellPayload', () => {
     expect(buildCastPayload({ ...base, spell: single, summonForm: 'bat' })).toMatchObject({ form_ref: 'bat' })
     expect(buildCastPayload({ ...base, spell: single, summonForm: 'bat' })?.summon_creature_type).toBeUndefined()
     expect(buildCastPayload({ ...base, spell: single, summonForm: 'bat', summonCreatureType: 'fiend' })).toBeNull()
+  })
+
+  it('builds remains summon payloads with animate/reassert lists instead of placement', () => {
+    const animDead = {
+      spell_ref: 'spell:animate_dead',
+      mode: 'summon',
+      summon_kind: 'remains',
+      level: 3,
+      range: 10,
+      target_scope: 'self',
+      summon_forms: [
+        { id: 'skeleton', name: 'Skeleton' },
+        { id: 'zombie', name: 'Zombie' },
+      ],
+      summon_creature_types: ['undead'],
+      summon_control: { cost: 'bonus_action', range_ft: 60, hours: 24 },
+      summon_counts: {
+        animate: { base: 1, per_slot: 2 },
+        reassert: { base: 4, per_slot: 2 },
+      },
+    }
+    const base = {
+      actorId: 'player:cleric',
+      spell: animDead,
+      slotLevel: 3,
+      targets: ['player:cleric'],
+      origin: null,
+      degrees: null,
+      resistType: '',
+      teleportDistance: 0,
+      spendLuck: false,
+      overchannel: false,
+    }
+    // Animate: corpse list + form, never a summon_distance / target_cell.
+    const animate = buildCastPayload({
+      ...base,
+      summonForm: 'skeleton',
+      summonRemains: ['enemy:goblin-1'],
+      summonDistance: 10,
+    })
+    expect(animate).toEqual({
+      type: 'cast_spell',
+      actor_id: 'player:cleric',
+      spell_ref: 'spell:animate_dead',
+      slot_level: 3,
+      target_id: 'player:cleric',
+      summon_form: 'skeleton',
+      summon_remains: ['enemy:goblin-1'],
+    })
+    expect(animate?.summon_distance).toBeUndefined()
+    expect(animate?.target_cell).toBeUndefined()
+    // Grid combat changes nothing: remains still rise on the corpse's space.
+    expect(buildCastPayload({
+      ...base,
+      grid: true,
+      summonCell: { x: 2, y: 2 },
+      summonForm: 'skeleton',
+      summonRemains: ['enemy:goblin-1'],
+    })?.target_cell).toBeUndefined()
+
+    expect(buildCastPayload({ ...base, summonRemains: ['enemy:goblin-1'] })).toBeNull()
+    expect(buildCastPayload({
+      ...base, summonForm: 'ghost', summonRemains: ['enemy:goblin-1'],
+    })).toBeNull()
+    expect(buildCastPayload({ ...base, summonForm: 'skeleton' })).toBeNull()
+    expect(buildCastPayload({
+      ...base,
+      summonForm: 'skeleton',
+      summonRemains: ['enemy:goblin-1'],
+      summonReassert: ['summon:animate_dead:gm:1'],
+    })).toBeNull()
+    expect(buildCastPayload({
+      ...base,
+      summonForm: 'skeleton',
+      summonRemains: ['enemy:goblin-1', 'enemy:goblin-1'],
+    })).toBeNull()
+
+    // Reassert: the servant list, and a reassert cast never names a form.
+    const reassert = buildCastPayload({
+      ...base,
+      summonForm: '',
+      summonReassert: ['summon:animate_dead:gm:1', 'summon:animate_dead:gm:2'],
+    })
+    expect(reassert).toEqual({
+      type: 'cast_spell',
+      actor_id: 'player:cleric',
+      spell_ref: 'spell:animate_dead',
+      slot_level: 3,
+      target_id: 'player:cleric',
+      summon_reassert: ['summon:animate_dead:gm:1', 'summon:animate_dead:gm:2'],
+    })
+    // A leftover form choice never rides a reassert cast (the server refuses it).
+    const reassertWithForm = buildCastPayload({
+      ...base,
+      summonForm: 'skeleton',
+      summonReassert: ['summon:animate_dead:gm:1'],
+    })
+    expect(reassertWithForm?.summon_form).toBeUndefined()
+    expect(reassertWithForm?.summon_reassert).toEqual(['summon:animate_dead:gm:1'])
+
+    // A single declared form is optional (Create Undead defaults to Ghoul).
+    const createUndead = {
+      ...animDead,
+      spell_ref: 'spell:create_undead',
+      level: 6,
+      summon_forms: [{ id: 'ghoul', name: 'Ghoul' }],
+    }
+    const defaultForm = buildCastPayload({
+      ...base,
+      spell: createUndead,
+      slotLevel: 6,
+      summonRemains: ['enemy:goblin-1'],
+    })
+    expect(defaultForm?.summon_form).toBeUndefined()
+    expect(defaultForm?.summon_remains).toEqual(['enemy:goblin-1'])
+    expect(buildCastPayload({
+      ...base,
+      spell: createUndead,
+      slotLevel: 6,
+      summonForm: 'ghoul',
+      summonRemains: ['enemy:goblin-1'],
+    })?.summon_form).toBe('ghoul')
+    expect(buildCastPayload({
+      ...base,
+      spell: createUndead,
+      slotLevel: 6,
+      summonForm: 'skeleton',
+      summonRemains: ['enemy:goblin-1'],
+    })).toBeNull()
+  })
+
+  it('classifies remains candidates and slot head counts from the projected row', () => {
+    expect(remainsTargetKind({ kind: 'enemy', hp: 0 })).toBe('animate')
+    expect(remainsTargetKind({ kind: 'enemy', hp: 12 })).toBe('')
+    expect(remainsTargetKind({ kind: 'summon', side: 'party', hp: 13 })).toBe('reassert')
+    expect(remainsTargetKind({ kind: 'player', side: 'party', hp: 20 })).toBe('')
+    expect(remainsTargetKind(null)).toBe('')
+
+    const spell = {
+      spell_ref: 'spell:animate_dead',
+      level: 3,
+      summon_counts: {
+        animate: { base: 1, per_slot: 2 },
+        reassert: { base: 4, per_slot: 2 },
+      },
+    }
+    expect(remainsCountLimit(spell, 'animate', 3)).toBe(1)
+    expect(remainsCountLimit(spell, 'animate', 4)).toBe(3)
+    expect(remainsCountLimit(spell, 'reassert', 3)).toBe(4)
+    expect(remainsCountLimit(spell, 'reassert', 2)).toBe(4)
+    expect(remainsCountLimit({ spell_ref: 'x' }, 'animate', 5)).toBe(0)
   })
 
   it('builds construct payloads with optional strike target and theater/grid placement', () => {

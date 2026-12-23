@@ -259,7 +259,7 @@ def _reassert_plan(
     spell_ref: str, slot_level: int, range_ft: int, now_minutes: int,
     expires: int,
 ) -> dict[str, Any]:
-    if payload.get("summon_form") is not None:
+    if payload.get("summon_form") not in (None, ""):
         raise CombatIntentError("a reassert cast does not take a summon_form")
     targets = _target_list(
         payload, "summon_reassert",

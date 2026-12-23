@@ -1033,6 +1033,7 @@ class CombatValidationMixin(
             (view.feature_id, view.id): view
             for view in self._available_class_capabilities(
                 actor, economy, include_unavailable=True,
+                language=str(getattr(instance, "language", "") or ""),
             )
         }
         view = (

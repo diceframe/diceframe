@@ -173,6 +173,10 @@ export interface RulesetCombatSpell {
   summon_forms?: Array<{ id: string; name: string; creature_type?: string }>
   /** Statblock summons: creature types the ordinary form pool is chosen from. */
   summon_creature_types?: string[]
+  /** Remains summons: the bonus-action command declaration. */
+  summon_control?: { cost?: string; range_ft?: number; hours?: number }
+  /** Remains summons: per-slot animation / reassert head counts. */
+  summon_counts?: Record<string, { base?: number; per_slot?: number }>
 }
 
 /** One familiar attack offered by the Pact of the Chain forgo-attack row. */

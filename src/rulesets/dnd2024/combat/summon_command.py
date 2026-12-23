@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from src.engine.modules import ruleset_runtime
+from src.localization.messages import t
 
 from ..features.models import (
     CapabilityAction,
@@ -42,6 +43,8 @@ COMMAND_ACTION_KIND = "command_summon"
 COMMAND_COSTS = frozenset({"bonus_action"})
 #: Intents an uncommanded servant still owns.
 UNCOMMANDED_INTENTS = frozenset({"dodge", "move", "end_turn"})
+#: Catalog key of the command capability row's display name.
+COMMAND_NAME_KEY = "rulesets.dnd2024.combat.summon_command.command_summon_name"
 
 
 def _summon_records(instance: Any) -> Mapping[str, Any]:
@@ -144,6 +147,7 @@ def capability_views(
     economy: Mapping[str, Any],
     *,
     include_unavailable: bool = False,
+    language: str = "",
 ) -> tuple[CombatCapabilityView, ...]:
     """One command row per spell the owner has servants of."""
 
@@ -172,7 +176,10 @@ def capability_views(
         rows.append(CombatCapabilityView(
             id=f"{COMMAND_PREFIX}{spell_ref}",
             feature_id=spell_ref,
-            name=f"Command {spell.get('name') or spell_ref}",
+            name=t(
+                COMMAND_NAME_KEY, language,
+                spell=str(spell.get("name") or spell_ref),
+            ),
             available=usable,
             blocked_reason="" if usable else f"no {cost.replace('_', ' ')} left this turn",
             requires_hostile_target=False,
@@ -343,6 +350,7 @@ def expiry_events(
 
 __all__ = [
     "COMMAND_ACTION_KIND",
+    "COMMAND_NAME_KEY",
     "COMMAND_PREFIX",
     "capability_views",
     "command_summon_events",

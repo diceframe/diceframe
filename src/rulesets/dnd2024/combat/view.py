@@ -1331,6 +1331,8 @@ class CombatViewMixin(CombatFormViewMixin):
                         ]
                     if isinstance(effect.get("summon_control"), Mapping):
                         row["summon_control"] = deepcopy(dict(effect["summon_control"]))
+                    if isinstance(effect.get("summon_counts"), Mapping):
+                        row["summon_counts"] = deepcopy(dict(effect["summon_counts"]))
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
                 elif not spell_slot_route(actor, ref):

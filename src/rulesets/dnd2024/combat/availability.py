@@ -133,7 +133,7 @@ class CombatAvailabilityMixin:
         ) -> FeatureCapability | None: ...
         def _spell_repeat_views(
             self, actor: dict[str, Any], economy: dict[str, Any],
-            *, include_unavailable: bool = False,
+            *, include_unavailable: bool = False, language: str = "",
         ) -> tuple[CombatCapabilityView, ...]: ...
         def _construct_views(self, actor: dict[str, Any], economy: dict[str, Any], *, include_unavailable: bool = False) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
@@ -178,7 +178,7 @@ class CombatAvailabilityMixin:
 
     def _available_class_capabilities(
         self, actor: dict[str, Any], economy: dict[str, Any],
-        *, include_unavailable: bool = False,
+        *, include_unavailable: bool = False, language: str = "",
     ) -> tuple[CombatCapabilityView, ...]:
         """Feature capabilities with the actor's live conditions applied.
 
@@ -195,6 +195,7 @@ class CombatAvailabilityMixin:
             # 所以与职业能力进同一张候选表，而不是另开一个面板。
             *self._spell_repeat_views(
                 actor, economy, include_unavailable=include_unavailable,
+                language=language,
             ),
             *self._construct_views(actor, economy, include_unavailable=include_unavailable),
         )
@@ -706,7 +707,10 @@ class CombatAvailabilityMixin:
             self.catalog.conditions, actor.get("conditions") or {},
         )["incapacitated"]
         offered_capabilities = (
-            () if incapacitated else self._available_class_capabilities(actor, economy)
+            () if incapacitated else self._available_class_capabilities(
+                actor, economy,
+                language=str(getattr(instance, "language", "") or ""),
+            )
         )
         for capability in offered_capabilities:
             # 同一行能力投影也供 field 入口使用，避免两处各自解释 payload /

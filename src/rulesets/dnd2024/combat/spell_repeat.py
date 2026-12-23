@@ -282,7 +282,7 @@ class CombatSpellRepeatMixin:
 
     def _spell_repeat_views(
         self, actor: dict[str, Any], economy: dict[str, Any],
-        *, include_unavailable: bool = False,
+        *, include_unavailable: bool = False, language: str = "",
     ) -> tuple[CombatCapabilityView, ...]:
         if actor.get("kind") not in {"player", "companion"}:
             return ()
@@ -292,7 +292,7 @@ class CombatSpellRepeatMixin:
         )
         commands = command_views(
             self.catalog.spell_effects, self.spells, actor, economy,
-            include_unavailable=include_unavailable,
+            include_unavailable=include_unavailable, language=language,
         )
         return (*repeat_views, *commands)
 

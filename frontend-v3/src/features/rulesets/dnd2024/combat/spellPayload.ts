@@ -12,6 +12,7 @@ export interface TeleportPassengerInput {
 
 export interface CastPayloadSpell {
   spell_ref: string
+  level?: number
   mode?: string
   origin_mode?: string
   range_scope?: RulesetRangeScope | null
@@ -30,6 +31,10 @@ export interface CastPayloadSpell {
   summon_forms?: Array<{ id: string; name: string; creature_type?: string }>
   /** Statblock summons: creature types the ordinary form pool is chosen from. */
   summon_creature_types?: string[]
+  /** Remains summons: the bonus-action command declaration. */
+  summon_control?: { cost?: string; range_ft?: number; hours?: number }
+  /** Remains summons: per-slot animation / reassert head counts. */
+  summon_counts?: Record<string, { base?: number; per_slot?: number }>
 }
 
 export interface CastPayloadInput {
@@ -57,6 +62,10 @@ export interface CastPayloadInput {
   constructDistance?: number | string
   /** Grid construct placement cell. */
   constructCell?: GridCell | null
+  /** Remains summons: defeated enemies whose remains are animated. */
+  summonRemains?: string[]
+  /** Remains summons: the caster's undead whose control is reasserted. */
+  summonReassert?: string[]
   spendLuck: boolean
   overchannel: boolean
   originActorId?: string
@@ -105,6 +114,62 @@ function addTeleportFields(payload: JsonRecord, input: CastPayloadInput): boolea
   return true
 }
 
+/** Whether one actor is a remains-summon candidate: `animate`, `reassert` or `''`. */
+export function remainsTargetKind(
+  actor: { kind?: string; side?: string; hp?: number } | null | undefined,
+): 'animate' | 'reassert' | '' {
+  if (!actor) return ''
+  if (actor.kind === 'enemy') return Number(actor.hp ?? 0) <= 0 ? 'animate' : ''
+  if (actor.kind === 'summon' && (actor.side ?? 'party') === 'party') return 'reassert'
+  return ''
+}
+
+/** Head count one remains slot animates or reasserts, from the server's counts. */
+export function remainsCountLimit(
+  spell: CastPayloadSpell | null | undefined,
+  kind: 'animate' | 'reassert',
+  slotLevel: number | string,
+): number {
+  const entry = spell?.summon_counts?.[kind]
+  const base = Number(entry?.base ?? 0)
+  const perSlot = Number(entry?.per_slot ?? 0)
+  const level = Number(spell?.level ?? 0)
+  const slot = Number(slotLevel)
+  if (!Number.isFinite(slot)) return Math.max(0, base)
+  return Math.max(0, base + perSlot * Math.max(0, slot - level))
+}
+
+/**
+ * S0-SUMMON S4 remains cast: the corpse list (animate) or the servant list
+ * (reassert), never a placement — the undead rises from the corpse's own
+ * space and the server refuses `summon_distance` / `target_cell` here.
+ */
+function addRemainsFields(
+  payload: JsonRecord, spell: CastPayloadSpell, input: CastPayloadInput,
+): boolean {
+  const remains = (input.summonRemains || []).map(String).filter(Boolean)
+  const reassert = (input.summonReassert || []).map(String).filter(Boolean)
+  if (!remains.length && !reassert.length) return false
+  if (remains.length && reassert.length) return false
+  const ids = remains.length ? remains : reassert
+  if (new Set(ids).size !== ids.length) return false
+  if (reassert.length) {
+    // A reassert cast takes no form: those servants are already made.
+    payload.summon_reassert = ids
+    return true
+  }
+  const forms = Array.isArray(spell.summon_forms) ? spell.summon_forms : []
+  if (forms.length) {
+    const wanted = String(input.summonForm || '').trim()
+    const chosen = forms.find(item => item.id === wanted)
+    if (forms.length > 1 && !chosen) return false
+    if (wanted && !chosen) return false
+    if (chosen) payload.summon_form = chosen.id
+  }
+  payload.summon_remains = ids
+  return true
+}
+
 /**
  * Single builder for `cast_spell` payloads shared by staging and dry-run preview.
  * Returns `null` when the cast is not sendable (e.g. turned area without angle).
@@ -136,7 +201,9 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
   if (input.originActorId) payload.origin_actor_id = input.originActorId
   if (spell.resist_choice?.length) payload.resist_type = input.resistType
   if (spell.mode === 'teleport' && !addTeleportFields(payload, input)) return null
-  if (spell.mode === 'summon') {
+  if (spell.mode === 'summon' && spell.summon_kind === 'remains') {
+    if (!addRemainsFields(payload, spell, input)) return null
+  } else if (spell.mode === 'summon') {
     const forms = Array.isArray(spell.summon_forms) ? spell.summon_forms : []
     let formType = ''
     if (forms.length) {

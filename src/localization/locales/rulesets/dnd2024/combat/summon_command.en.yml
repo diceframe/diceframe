@@ -1,0 +1,3 @@
+# src/rulesets/dnd2024/combat/summon_command.py 投影给请求方的能力行文案。
+"en":
+  command_summon_name: "Command %{spell}"

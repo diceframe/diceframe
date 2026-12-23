@@ -23,10 +23,14 @@ const creatureTypes = computed(() => props.spell?.summon_creature_types || [])
 const selectedForm = computed(() => forms.value.find(item => item.id === form.value) || null)
 // A form that carries its own creature type (Pact of the Chain forms) needs no type choice.
 const showCreatureType = computed(() => (
-  creatureTypes.value.length > 1 && !selectedForm.value?.creature_type
+  !isRemains.value && creatureTypes.value.length > 1 && !selectedForm.value?.creature_type
 ))
 const range = computed(() => Math.max(0, Number(props.spell?.range_base ?? props.spell?.range ?? 0) || 0))
 const isConstruct = computed(() => props.spell?.mode === 'construct')
+// Remains summons rise from the corpse's own space; there is no placement to pick.
+const isRemains = computed(() => (
+  props.spell?.mode === 'summon' && props.spell?.summon_kind === 'remains'
+))
 const cellLabel = computed(() => t(isConstruct.value ? 'combatConstructCell' : 'combatSummonCell'))
 const cellHint = computed(() => t(isConstruct.value ? 'combatConstructCellHint' : 'combatSummonCellHint'))
 const distanceLabel = computed(() => t(isConstruct.value ? 'combatConstructDistance' : 'combatSummonDistance'))
@@ -85,7 +89,7 @@ function setDistanceInput(raw: string | number) {
       </template>
     </DfField>
 
-    <template v-if="grid">
+    <template v-if="grid && !isRemains">
       <div class="flex flex-wrap items-center gap-2" data-testid="summon-cell-row">
         <span class="font-semibold text-[var(--text-secondary)]">{{ cellLabel }}</span>
         <template v-if="placement.usableCell">
@@ -107,7 +111,7 @@ function setDistanceInput(raw: string | number) {
       </div>
     </template>
 
-    <template v-else>
+    <template v-else-if="!isRemains">
       <label class="flex flex-wrap items-center gap-2" for="summon-distance-input">
         <span class="text-[var(--text-secondary)]">{{ distanceLabel }}</span>
         <DfInput

@@ -236,8 +236,14 @@ def _reduce_summon_dismissed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     summon_id = str(event.get("summon_id") or "")
-    if summon_id not in _stored_summons(snapshot):
+    if not summon_id:
         raise EventBatchError("a dismissed summon does not exist")
+    if summon_id not in _stored_summons(snapshot):
+        # Two causes can name one servant in the same batch (its control
+        # deadline sweeping while the caster dies, or the servant drops to
+        # zero HP): the first dismissal already removed it, so a repeated
+        # dismissal is a no-op instead of failing the whole batch.
+        return
     dismiss_summon(snapshot, snapshot["ruleset_state"].get("combat"), summon_id)
 
 

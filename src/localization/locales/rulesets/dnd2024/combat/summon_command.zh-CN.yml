@@ -1,0 +1,3 @@
+# src/rulesets/dnd2024/combat/summon_command.py 投影给请求方的能力行文案。
+"zh-CN":
+  command_summon_name: "指挥 %{spell}"

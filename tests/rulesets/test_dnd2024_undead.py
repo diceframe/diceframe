@@ -1322,6 +1322,10 @@ def test_e_remains_cast_row_projects_forms_and_control() -> None:
     assert row["summon_control"] == {
         "cost": "bonus_action", "range_ft": 60, "hours": 24,
     }
+    assert row["summon_counts"] == {
+        "animate": {"base": 1, "per_slot": 2},
+        "reassert": {"base": 4, "per_slot": 2},
+    }
 
 
 def test_b_a_second_cast_takes_the_next_instance_ordinal() -> None:
@@ -1344,3 +1348,81 @@ def test_b_a_second_cast_takes_the_next_instance_ordinal() -> None:
     assert sorted(_summons(instance)) == [
         "animate_dead:gm:1", "animate_dead:gm:2",
     ]
+
+
+def test_b_a_reassert_cast_ignores_an_empty_summon_form() -> None:
+    engine, instance = _combat_ready()
+    _kill(engine, instance, ENEMY)
+    _cast_ok(
+        engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
+        summon_remains=[ENEMY], summon_form="skeleton",
+    )
+    summon_actor = "summon:animate_dead:gm:1"
+    _fresh_turn(engine, instance, PLAYER)
+    resolved = _cast_ok(
+        engine, instance, spell="spell:animate_dead", slot=3,
+        summon_reassert=[summon_actor], summon_form="",
+    )
+    assert _of_type(_events(resolved), "dnd2024.summon.reasserted")
+    # A real form on a reassert cast is still refused.
+    _fresh_turn(engine, instance, PLAYER, refill_slot=3)
+    error = _cast_error(
+        engine, instance, spell="spell:animate_dead", slot=3,
+        summon_reassert=[summon_actor], summon_form="skeleton",
+    )
+    assert error == "a reassert cast does not take a summon_form"
+
+
+def test_e_a_duplicate_dismissal_in_one_batch_is_a_noop() -> None:
+    engine, instance = _combat_ready()
+    _kill(engine, instance, ENEMY)
+    _cast_ok(
+        engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
+        summon_remains=[ENEMY], summon_form="skeleton",
+    )
+    summon_id = "animate_dead:gm:1"
+    summon_actor = f"summon:{summon_id}"
+    # The control deadline sweep and the servant dropping to zero HP can name
+    # the same record in one batch: the second dismissal must be a no-op.
+    version = _version(instance)
+    intent = {
+        "intent_id": f"inject-{version}", "type": "combat.message",
+        "expected_version": version,
+    }
+    batch = {
+        "batch_id": stable_batch_id(intent, version),
+        "intent_id": intent["intent_id"], "intent_type": "combat.message",
+        "expected_version": version, "result_version": version + 1,
+        "events": [
+            {
+                "type": "resource.changed", "resource": "hp",
+                "target_id": summon_actor, "delta": -50, "amount": 50,
+                "damage_type": "necrotic", "critical": False, "rolls": [],
+                "source_actor_id": PLAYER,
+            },
+            {
+                "type": "dnd2024.summon.dismissed",
+                "summon_id": summon_id, "reason": "control_expired",
+            },
+        ],
+        "source_ref": "test:undead",
+    }
+    assert engine.apply_batch(instance, batch)["applied"] is True
+    assert _summons(instance) == {}
+    assert summon_actor not in (_combat(instance).get("positions") or {})
+
+
+def test_d_command_row_label_follows_the_game_language() -> None:
+    engine, instance = _combat_ready()
+    _kill(engine, instance, ENEMY)
+    _cast_ok(
+        engine, instance, rolls=[11], spell="spell:animate_dead", slot=3,
+        summon_remains=[ENEMY], summon_form="skeleton",
+    )
+    _fresh_turn(engine, instance, PLAYER)
+    instance.language = "zh-CN"
+    labels = [
+        action.get("label") for action in engine.available_intents(instance, "gm")
+        if action.get("capability_id") == "summon_command:spell:animate_dead"
+    ]
+    assert labels == ["指挥 Animate Dead"]
