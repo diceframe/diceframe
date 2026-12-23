@@ -44,7 +44,7 @@
     {
       "id": "damage_resistance",
       "source_ref": "srd-5.2.1:p84:dragonborn",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "darkvision_60",
@@ -55,6 +55,158 @@
       "id": "draconic_flight",
       "source_ref": "srd-5.2.1:p84:dragonborn",
       "automation_level": "guided"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "damage_resistance_black",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "black"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "acid"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_blue",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "blue"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "lightning"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_brass",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "brass"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "fire"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_bronze",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "bronze"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "lightning"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_copper",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "copper"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "acid"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_gold",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "gold"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "fire"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_green",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "green"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "poison"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_red",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "red"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "fire"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_silver",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "silver"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "cold"
+        }
+      ]
+    },
+    {
+      "id": "damage_resistance_white",
+      "trait_id": "damage_resistance",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "white"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "cold"
+        }
+      ]
     }
   ]
 }

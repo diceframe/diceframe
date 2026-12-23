@@ -12,6 +12,9 @@ from src.rulesets.dnd2024.character.attunement import apply_short_rest_attunemen
 from src.rulesets.dnd2024.character.item_targets import owned_item_instances
 from src.rulesets.dnd2024.forms import KnownFormsError, bootstrap_known_forms, replace_one
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from src.rulesets.dnd2024.character.heroic_inspiration import (
+    grant_species_long_rest_inspiration,
+)
 from src.rulesets.dnd2024.combat.catalog import DAMAGE_TYPES
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.models import Dnd2024ClassFeatureCatalog
@@ -490,6 +493,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         if expired:
             events.append({"type": "end_spell_effects", "conditions": expired})
         events.extend(self._recharge_items(character, payload, "long"))
+        events.extend(grant_species_long_rest_inspiration(character, self.bundle))
         return {
             "character": character,
             "events": events,

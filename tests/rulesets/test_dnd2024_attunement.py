@@ -348,7 +348,10 @@ def test_long_rest_keeps_attunement_and_does_not_change_its_state() -> None:
         "refs": [_equipment_target(result["character"], ref)],
     }
     assert result["character"]["armor_class"] == 16
-    assert [event["type"] for event in result["events"]] == ["restore_all_hit_dice"]
+    assert [event["type"] for event in result["events"]] == [
+        "restore_all_hit_dice",
+        "dnd2024.heroic_inspiration.changed",
+    ]
 
 
 def test_unconscious_character_cannot_attune_and_active_combat_blocks_rest() -> None:
