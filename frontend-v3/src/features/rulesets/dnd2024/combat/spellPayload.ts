@@ -1,6 +1,6 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
-import type { GridCell, GridPoint } from './battleView'
-import type { CastOriginOption, RulesetRangeScope } from './types'
+import { UNTURNED_AREA_SHAPES, type GridCell, type GridPoint } from './battleView'
+import type { CastOriginOption, RulesetCombatSpell, RulesetRangeScope } from './types'
 
 export type { CastOriginOption }
 
@@ -150,6 +150,35 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
   if (input.spendLuck) payload.spend_luck = true
   if (input.overchannel) payload.overchannel = true
   return payload
+}
+
+/** Placeable grid area for a staged area spell, or `null` when it needs none. */
+export function castPlaceableArea(
+  spell: RulesetCombatSpell | null | undefined,
+  originActorId: string,
+): {
+  shape: string
+  size_ft: number
+  length_ft: number
+  width_ft: number
+  origin_mode?: string
+  area_aim: 'point' | 'angle'
+  range_scope: RulesetRangeScope | null
+} | null {
+  if (!spell || spell.mode !== 'area') return null
+  const aim = spell.area_aim ?? 'point'
+  const shape = String(spell.shape || '')
+  if (aim !== 'angle' && (spell.origin_mode ?? 'center') !== 'center') return null
+  if (aim !== 'angle' && !UNTURNED_AREA_SHAPES.has(shape)) return null
+  return {
+    shape,
+    size_ft: Number(spell.size_ft || 0),
+    length_ft: Number(spell.length_ft || 0),
+    width_ft: Number(spell.width_ft || 0),
+    origin_mode: spell.origin_mode,
+    area_aim: aim,
+    range_scope: castRangeScope(spell, originActorId),
+  }
 }
 
 /** Range scope projected by the server for the chosen cast origin. */

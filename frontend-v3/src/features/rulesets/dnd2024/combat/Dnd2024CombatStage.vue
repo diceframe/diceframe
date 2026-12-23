@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ScrollText } from 'lucide-vue-next'
 import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
@@ -11,13 +11,11 @@ import CombatTargetContextCard from './CombatTargetContextCard.vue'
 import CombatTheaterArena from './CombatTheaterArena.vue'
 import type { AdjudicableCondition } from './ConditionAdjudicator.vue'
 import GridCombatBoard from './GridCombatBoard.vue'
-import {
-  battleDistance,
-  UNTURNED_AREA_SHAPES,
-} from './battleView'
+import { battleDistance } from './battleView'
 import { formatCombatEventSummary } from './combatSupport'
-import { castRangeScope } from './spellPayload'
+import { castPlaceableArea } from './spellPayload'
 import { useCombatHud } from './useCombatHud'
+import { useCombatDockSafeArea } from './useCombatDockSafeArea'
 import { useGridCombat, type PlaceableArea } from './useGridCombat'
 import { useTeleportCast } from './useTeleportCast'
 import type {
@@ -67,29 +65,9 @@ const treasureResult = ref('')
 const eventsExpanded = ref(false)
 const stageRoot = ref<HTMLElement | null>(null)
 const dockWrap = ref<HTMLElement | null>(null)
-let dockObserver: ResizeObserver | null = null
-
-function syncDockHeight(): void {
-  const height = dockWrap.value?.getBoundingClientRect().height || 0
-  stageRoot.value?.style.setProperty('--combat-dock-safe-bottom', `${Math.ceil(height) + 12}px`)
-}
-
-watch(() => props.fullscreen, async (open) => {
-  dockObserver?.disconnect()
-  dockObserver = null
-  await nextTick()
-  if (!open || !dockWrap.value) return
-  if (typeof ResizeObserver !== 'undefined') {
-    dockObserver = new ResizeObserver(syncDockHeight)
-    dockObserver.observe(dockWrap.value)
-  }
-  syncDockHeight()
-}, { immediate: true })
-
-onBeforeUnmount(() => {
-  dockObserver?.disconnect()
-  dockObserver = null
-})
+// `--combat-dock-safe-bottom` is the occupied bottom strip (dock height + 12px
+// gap); the theater roster padding and fullscreen grid viewport both read it.
+useCombatDockSafeArea({ active: () => props.fullscreen, dock: dockWrap, target: stageRoot })
 
 const gameplay = computed<JsonRecord>(() => {
   const res = props.gameplayRes
@@ -156,23 +134,9 @@ const teleport = useTeleportCast({
   rangeBase: computed(() => Number(selectedSpell.value?.range_base ?? selectedSpell.value?.range ?? 0)),
 })
 
-const placeableArea = computed<PlaceableArea | null>(() => {
-  const spell = selectedSpell.value
-  if (dockTab.value !== 'spell' || !spell || spell.mode !== 'area') return null
-  const aim = spell.area_aim ?? 'point'
-  const shape = String(spell.shape || '')
-  if (aim !== 'angle' && (spell.origin_mode ?? 'center') !== 'center') return null
-  if (aim !== 'angle' && !UNTURNED_AREA_SHAPES.has(shape)) return null
-  return {
-    shape,
-    size_ft: Number(spell.size_ft || 0),
-    length_ft: Number(spell.length_ft || 0),
-    width_ft: Number(spell.width_ft || 0),
-    origin_mode: spell.origin_mode,
-    area_aim: aim,
-    range_scope: castRangeScope(spell, castOriginId.value),
-  }
-})
+const placeableArea = computed<PlaceableArea | null>(() => (
+  dockTab.value === 'spell' ? castPlaceableArea(selectedSpell.value, castOriginId.value) : null
+))
 
 const grid = useGridCombat({
   combat,
