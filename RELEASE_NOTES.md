@@ -23,9 +23,9 @@
 - 角色人设编辑升级为所有规则通用的七项人设面板，建卡、角色卡编辑与入桌回填保持一致（#1300）。
 - 前端界面资源包改为按版本管理：应用升级后旧界面包自动回退，只清理官方旧包，自定义修改与备份包会保留；内置界面也带有真实版本号（#1301）。
 
-- 修复新版界面细节：数字输入框的临时输入不再被改写，开关标签可点击，条目移动与角色卡抽屉交互更顺，补齐保存提示的日/德/俄译文，修复预设角色建卡丢失控制方式（#1373 / #1374 / #1376）。
+- 修复新版界面细节：数字输入框的临时输入不再被改写，开关标签可点击，条目移动与角色卡抽屉交互更顺，补齐保存提示的日/德/俄译文，修复预设角色建卡丢失控制方式，修复筛选下拉框宽度布局（#1373 / #1374 / #1376 / #1390）。
 - 切换界面语言后，规则列表、世界模板与冒险列表会按新语言重新加载（#1375）。
-- 本地构建会写入内置界面版本号；切回内置界面时，不再把本地已有的界面包当成新版本重复下载（#1388）。
+- 本地构建会写入内置界面版本号；切回内置界面时，不再把本地已有的界面包当成新版本重复下载（#1388 / #1391）。
 
 ### 新手引导与首次启动
 - 第一次在本机启动时，可以直接在浏览器里设置访问密码，不用再翻控制台找随机码；控制台底部会显示可点击的访问地址，在桌面系统单独运行时还会自动打开默认浏览器（#1199 / #1214）。
@@ -149,9 +149,9 @@
 - Universal seven-slot persona editor for all rulesets across creation, card editing and join backfill (#1300).
 - UI bundles are versioned from frontend-v3/package.json; app upgrades reset stale official bundles while preserving custom edits and backups, and the built-in UI carries a real version (#1301).
 
-- New-interface fixes: temporary text in numeric fields is no longer rewritten, switch labels are clickable, entry moving and card drawers behave better, Japanese/German/Russian save messages were added, and preset characters keep their control mode (#1373 / #1374 / #1376).
+- New-interface fixes: temporary text in numeric fields is no longer rewritten, switch labels are clickable, entry moving and card drawers behave better, Japanese/German/Russian save messages were added, preset characters keep their control mode, and inline filter dropdown widths are fixed (#1373 / #1374 / #1376 / #1390).
 - After switching the UI language, rule lists, world templates and adventures reload in the new language (#1375).
-- Local builds now stamp the built-in UI version; switching back to builtin no longer treats an already-installed local UI bundle as a new download (#1388).
+- Local builds now stamp the built-in UI version; switching back to builtin no longer treats an already-installed local UI bundle as a new download (#1388 / #1391).
 
 ### Onboarding and first run
 - On the first launch of a new local install, you can set the access password directly in the browser instead of digging through console logs; the console prints a clickable address at the bottom, and standalone desktop runs open the default browser automatically (#1199 / #1214).
