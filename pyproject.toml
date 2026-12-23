@@ -173,6 +173,7 @@ files = [
     "src/rulesets/dnd2024/combat/cast_frame.py",
     "src/rulesets/dnd2024/combat/granted_actions.py",
     "src/rulesets/dnd2024/combat/availability.py",
+    "src/rulesets/dnd2024/combat/chain_familiar.py",
     "src/rulesets/dnd2024/combat/capability_projection.py",
     "src/rulesets/dnd2024/field/availability.py",
     "src/rulesets/dnd2024/field/expiry.py",

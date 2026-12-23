@@ -307,6 +307,7 @@ def test_pact_of_the_chain_is_declared_against_the_warlock_pool() -> None:
         "free_cast_slots": [
             "pact_of_the_chain:1:unlimited:0:spell:find_familiar",
         ],
+        "chain_familiar_spell": "spell:find_familiar",
         "chain_familiar_forms": list(CHAIN_FORMS),
     }
 
@@ -551,8 +552,65 @@ def test_the_form_whitelist_is_read_from_the_declaration() -> None:
     ) == ()
 
 
+def test_extra_forms_are_scoped_to_the_declared_spell() -> None:
+    from src.rulesets.dnd2024.combat.primitives import CombatIntentError
+    from src.rulesets.dnd2024.combat.summoning import summon_cast_plan
+
+    engine, instance = _combat(_sheet((CHAIN,)))
+    combat = _combat_state(instance)
+    actor = engine._actor_view(instance, combat, PLAYER)
+    effect = deepcopy(engine.catalog.spell_effects["find_familiar"])
+    payload = {
+        "form_ref": "imp",
+        "summon_creature_type": "fey",
+        "summon_distance": 5,
+    }
+    allowed = summon_cast_plan(
+        engine, combat, actor, effect, payload,
+        spell_ref=SPELL, slot_level=0, range_ft=10, origin_space_id="",
+    )
+    assert allowed["record"]["creature_type"] == "fiend"
+    with pytest.raises(CombatIntentError, match="form pool"):
+        summon_cast_plan(
+            engine, combat, actor, effect, payload,
+            spell_ref="spell:other_summon", slot_level=0,
+            range_ft=10, origin_space_id="",
+        )
+    # Projection has the same scope: only Find Familiar gains special forms.
+    ordinary = engine._statblock_summon_forms(
+        effect, actor, "spell:other_summon",
+    )
+    assert all("creature_type" not in form for form in ordinary)
+    assert "imp" not in {form["id"] for form in ordinary}
+    familiar_forms = engine._statblock_summon_forms(effect, actor, SPELL)
+    assert "imp" in {form["id"] for form in familiar_forms}
+
+
 # ---------------------------------------------------------------------------
 # 4. forgo-attack success path
+
+
+def test_the_familiar_attack_row_filters_out_of_range_targets() -> None:
+    engine, instance = _instance(_sheet((CHAIN,)))
+    near = goblin(position=10)
+    far = goblin(position=30)
+    far["id"] = "goblin-2"
+    far["name"] = "Far Goblin"
+    _resolve_ok(engine, instance, {
+        "intent_id": "start-two-enemies", "type": "combat.start",
+        "expected_version": 0, "submitted_by": "gm",
+        "enemies": [near, far], "player_positions": {"gm": 0},
+    }, rolls=[20, 1, 10])
+    _cast_familiar(engine, instance, form="imp", distance=5)
+    _fresh_turn(engine, instance, PLAYER)
+    row = next(
+        action for action in engine.available_intents(instance, "gm")
+        if action["type"] == "familiar_attack"
+    )
+    assert [target["actor_id"] for target in row["targets"]] == [
+        "enemy:goblin-1",
+    ]
+    assert row["targets"][0]["distance_ft"] == 5
 
 
 def test_forgo_attack_pays_the_owner_attack_and_the_familiar_reaction() -> None:

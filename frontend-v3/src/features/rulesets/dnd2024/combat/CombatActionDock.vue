@@ -59,6 +59,16 @@ const moveDistance = ref(15)
 const findAction = (type: string) => props.actions.find(r => r.type === type) || null
 const attackAction = computed(() => findAction('attack'))
 const familiarAttackAction = computed(() => findAction('familiar_attack'))
+const attackPaneTargets = computed<RulesetCombatActor[]>(() => (
+  attackAction.value?.targets?.length
+    ? attackAction.value.targets
+    : (familiarAttackAction.value?.targets || [])
+))
+const familiarPaneTargets = computed<RulesetCombatActor[]>(() => (
+  familiarAttackAction.value?.targets?.length
+    ? familiarAttackAction.value.targets
+    : (attackAction.value?.targets || [])
+))
 const spellAction = computed(() => findAction('cast_spell'))
 const moveAction = computed(() => findAction('move'))
 const itemAction = computed(() => findAction('activate_item'))
@@ -325,7 +335,8 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       :light-actions="actionLightRows"
       :cleave-action="cleaveAction"
       :target-id="targetId"
-      :targets="attackAction?.targets || familiarAttackAction?.targets || []"
+      :targets="attackPaneTargets"
+      :familiar-targets="familiarPaneTargets"
       :distance-to-target="distanceToTarget"
       :busy="busy"
       @stage="emit('stage', $event)"

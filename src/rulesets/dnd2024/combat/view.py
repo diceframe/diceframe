@@ -37,7 +37,7 @@ from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
-from .chain_familiar import chain_familiar_forms
+from .chain_familiar import chain_familiar_forms_for_spell
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .equipment_view import (
@@ -478,7 +478,7 @@ class CombatViewMixin(CombatFormViewMixin):
         return None
 
     def _statblock_summon_forms(
-        self, effect: Mapping[str, Any], actor: dict[str, Any],
+        self, effect: Mapping[str, Any], actor: dict[str, Any], spell_ref: str,
     ) -> list[dict[str, str]]:
         pool = effect.get("summon_form_pool") or {}
         options: list[dict[str, str]] = []
@@ -497,7 +497,10 @@ class CombatViewMixin(CombatFormViewMixin):
                 options.append({
                     "id": form_id, "name": str(entry.get("name") or form_id),
                 })
-        for form_ref in chain_familiar_forms(self.features, self._feature_character(actor)):
+        extra_forms = chain_familiar_forms_for_spell(
+            self.features, self._feature_character(actor), spell_ref,
+        )
+        for form_ref in extra_forms:
             if form_ref in seen:
                 continue
             entry = self._statblock_by_ref(form_ref)
@@ -1270,7 +1273,9 @@ class CombatViewMixin(CombatFormViewMixin):
                             str(item) for item in effect.get("summon_creature_types") or []
                         ]
                     if str(effect.get("summon_kind") or "") == "statblock":
-                        row["summon_forms"] = self._statblock_summon_forms(effect, actor)
+                        row["summon_forms"] = self._statblock_summon_forms(
+                            effect, actor, ref,
+                        )
                     template_id = str(effect.get("summon_template") or "")
                     template = (
                         (self.catalog.summon_templates or {}).get(template_id)

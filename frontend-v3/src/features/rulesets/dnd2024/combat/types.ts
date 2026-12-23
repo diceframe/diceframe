@@ -81,6 +81,8 @@ export interface RulesetCombatActor {
   armor_class?: number
   ac?: number
   position?: number
+  /** Familiar-attack row only: distance from the commanded familiar in feet. */
+  distance_ft?: number
   spatial_position?: {
     x: number
     y: number

@@ -27,7 +27,7 @@ from src.engine.modules import ruleset_runtime
 
 from ..character.builder import ability_modifier
 from .catalog_errors import CombatCatalogError
-from .chain_familiar import chain_familiar_forms
+from .chain_familiar import chain_familiar_forms_for_spell
 from .effect_items import ORDER_SPELL, EffectSource, render_effect
 from .initiative import roll_initiative
 from .primitives import CombatIntentError, actor_kind, summon_actor
@@ -297,8 +297,8 @@ def summon_cast_plan(
     if not spell_ref:
         raise CombatIntentError("a summon cast needs a spell_ref")
     kind = str(effect.get("summon_kind") or "")
-    extra_forms = chain_familiar_forms(
-        engine.features, engine._feature_character(actor),
+    extra_forms = chain_familiar_forms_for_spell(
+        engine.features, engine._feature_character(actor), spell_ref,
     )
     if kind == "statblock" and str(payload.get("form_ref") or "") in extra_forms:
         # A chained familiar's declared special form carries its own creature

@@ -3514,6 +3514,7 @@
             "free_cast_slots": [
               "pact_of_the_chain:1:unlimited:0:spell:find_familiar"
             ],
+            "chain_familiar_spell": "spell:find_familiar",
             "chain_familiar_forms": [
               "imp",
               "pseudodragon",

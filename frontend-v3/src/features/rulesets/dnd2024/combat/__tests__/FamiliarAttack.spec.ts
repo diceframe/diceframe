@@ -6,7 +6,7 @@ import CombatAttackPane from '../CombatAttackPane.vue'
 import SummonControls from '../SummonControls.vue'
 import type { TeleportCast } from '../useTeleportCast'
 import type { GridCombat } from '../useGridCombat'
-import type { RulesetCombatAction, RulesetCombatSpell } from '../types'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from '../types'
 
 function stubPlacement(): TeleportCast {
   return {
@@ -70,7 +70,11 @@ const FAMILIAR_ROW: RulesetCombatAction = {
       long_range: 5,
     },
   ],
-  targets: [{ actor_id: 'enemy:goblin-1', name: 'Goblin', hp: 27, max_hp: 27 }],
+  targets: [{ actor_id: 'enemy:goblin-1', name: 'Goblin', hp: 27, max_hp: 27, distance_ft: 5 }],
+}
+
+const FAR_TARGET: RulesetCombatActor = {
+  actor_id: 'enemy:goblin-2', name: 'Far Goblin', hp: 27, max_hp: 27, distance_ft: 30,
 }
 
 describe('SummonControls creature type', () => {
@@ -136,9 +140,88 @@ describe('CombatAttackPane familiar attack', () => {
     })
     wrapper.unmount()
   })
+
+  it('filters familiar targets by attack range and disables an out-of-range target', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const row = {
+      ...FAMILIAR_ROW,
+      targets: [...(FAMILIAR_ROW.targets || []), FAR_TARGET],
+    }
+    const wrapper = mount(CombatAttackPane, {
+      global: { plugins: [i18n] },
+      props: {
+        attackAction: null,
+        familiarAction: row,
+        lightActions: [],
+        cleaveAction: null,
+        targetId: 'enemy:goblin-1',
+        targets: row.targets || [],
+        distanceToTarget: 5,
+      },
+    })
+    expect(
+      wrapper.get('[data-testid="familiar-attack-target"]')
+        .findAll('option')
+        .map(o => o.attributes('value')),
+    ).toEqual(['', 'enemy:goblin-1'])
+    expect(wrapper.get('[data-testid="familiar-attack-btn"]').attributes('disabled')).toBeUndefined()
+
+    const far = mount(CombatAttackPane, {
+      global: { plugins: [i18n] },
+      props: {
+        attackAction: null,
+        familiarAction: row,
+        lightActions: [],
+        cleaveAction: null,
+        targetId: 'enemy:goblin-2',
+        targets: row.targets || [],
+        distanceToTarget: 30,
+      },
+    })
+    expect(far.get('[data-testid="familiar-attack-btn"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+    far.unmount()
+  })
 })
 
 describe('CombatActionDock familiar attack', () => {
+  it('uses familiar targets instead of attack targets when both exist', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const attackRow: RulesetCombatAction = {
+      type: 'attack',
+      actor_id: 'player:gm',
+      weapons: [],
+      targets: [FAR_TARGET],
+    }
+    const familiarRow = { ...FAMILIAR_ROW, targets: [FAMILIAR_ROW.targets![0]] }
+    const wrapper = mount(CombatActionDock, {
+      global: { plugins: [i18n] },
+      props: {
+        gameKey: 'g1',
+        stateVersion: 7,
+        actions: [attackRow, familiarRow, { type: 'end_turn', actor_id: 'player:gm' }],
+        currentActor: { actor_id: 'player:gm', name: 'Warlock', kind: 'player', hp: 18, max_hp: 20 },
+        economy: { action: true, bonus_action: true, movement: 30 },
+        tokens: [],
+        grid: stubGrid(),
+        targetId: 'enemy:goblin-1',
+        distanceToTarget: 5,
+        tab: 'attack',
+        spellRef: '',
+        castOriginId: '',
+      },
+    })
+    expect(
+      wrapper.get('[data-testid="familiar-attack-target"]')
+        .findAll('option')
+        .map(o => o.attributes('value')),
+    ).toEqual(['', 'enemy:goblin-1'])
+    expect(
+      wrapper.find('[data-testid="familiar-attack-target"] option[value="enemy:goblin-2"]').exists(),
+    ).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows the attack tab when only familiar_attack is available and stages it', async () => {
     i18n.global.locale.value = 'zh-CN'
     const wrapper = mount(CombatActionDock, {

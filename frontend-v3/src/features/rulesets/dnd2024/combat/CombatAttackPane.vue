@@ -15,6 +15,8 @@ const props = defineProps<{
   cleaveAction: RulesetCombatAction | null
   targetId: string
   targets: RulesetCombatActor[]
+  /** Targets reachable by the familiar's attacks; defaults to `targets`. */
+  familiarTargets?: RulesetCombatActor[] | null
   distanceToTarget: number
   busy?: boolean
 }>()
@@ -50,16 +52,34 @@ watch(familiarAttacks, list => {
   }
 }, { immediate: true })
 
+const familiarRange = computed(() => {
+  const attack = selectedFamiliarAttack.value
+  return Math.max(1, Number(attack?.long_range ?? attack?.range ?? 5) || 5)
+})
+const familiarTargetSource = computed<RulesetCombatActor[]>(() => (
+  props.familiarTargets ?? props.targets
+))
+const familiarTargetList = computed(() => familiarTargetSource.value.filter((target) => {
+  const distance = Number(target.distance_ft)
+  return !Number.isFinite(distance) || distance <= familiarRange.value
+}))
+const familiarTargetInRange = computed(() => {
+  const distance = Number(
+    familiarTargetSource.value.find(target => target.actor_id === props.targetId)?.distance_ft,
+  )
+  return !Number.isFinite(distance) || distance <= familiarRange.value
+})
 const canFamiliarAttack = computed(() => Boolean(
   props.familiarAction
   && selectedFamiliarAttack.value
   && props.targetId
+  && familiarTargetInRange.value
   && !props.busy,
 ))
 
 function stageFamiliarAttack(): void {
   const attack = selectedFamiliarAttack.value
-  if (!attack || !props.targetId || !props.familiarAction) return
+  if (!attack || !props.targetId || !props.familiarAction || !familiarTargetInRange.value) return
   emit('stage', {
     type: 'familiar_attack',
     actor_id: props.familiarAction.actor_id,
@@ -321,7 +341,7 @@ function stageCleave(): void {
             @change="emit('update:targetId', ($event.target as HTMLSelectElement).value)"
           >
             <option value="">{{ t('combatNone') }}</option>
-            <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">
+            <option v-for="tg in familiarTargetList" :key="tg.actor_id" :value="tg.actor_id">
               {{ tg.name }} (HP {{ tg.hp ?? '?' }}/{{ tg.max_hp ?? '?' }})
             </option>
           </select>

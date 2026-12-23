@@ -32,10 +32,10 @@ from .check_modes import action_pool_available
 from .environment import wall_cover_row
 from .primitives import CombatIntentError
 
-#: Parameter key that declares the forms beyond the spell's ordinary pool.
+#: Parameter keys that declare the forms beyond the spell's ordinary pool and
+#: the single spell those forms are allowed for.
 _CHAIN_FORMS_KEY = "chain_familiar_forms"
-#: The summon record this rule owns is the one Find Familiar created.
-_FAMILIAR_SPELL_ID = "find_familiar"
+_CHAIN_SPELL_KEY = "chain_familiar_spell"
 #: Closed payload field set for a ``familiar_attack`` intent.
 _FAMILIAR_ATTACK_FIELDS = frozenset({
     "intent_id", "type", "expected_version", "submitted_by",
@@ -45,28 +45,60 @@ _FAMILIAR_ATTACK_FIELDS = frozenset({
 _ATTACK_VERB = "attack"
 
 
-def chain_familiar_forms(
+def chain_familiar_declaration(
     features: Any, character: Mapping[str, Any] | None,
-) -> tuple[str, ...]:
-    """The extra stat-block forms ``character`` may pick for a chained familiar.
+) -> tuple[str, tuple[str, ...]]:
+    """``(spell_id, extra_forms)`` declared by the owned invocation.
 
-    Empty when the character owns no feature declaring the parameter, which is
-    also the answer for "no chained familiar": no extra form is offered, and a
-    cast naming one falls back to the spell's own form pool.
+    Both halves live on the same declaration: a whitelist without its spell
+    would let any stat-block summon borrow the special forms, so the scope is
+    read together and fails closed when either piece is missing.
     """
 
     for definition in features.features_for(character):
         raw = definition.parameters.get(_CHAIN_FORMS_KEY)
-        if raw:
-            return tuple(str(item) for item in raw)
-    return ()
+        if not raw:
+            continue
+        spell = str(definition.parameters.get(_CHAIN_SPELL_KEY) or "").strip()
+        spell_id = spell.removeprefix("spell:")
+        if not spell_id:
+            return "", ()
+        return spell_id, tuple(str(item) for item in raw)
+    return "", ()
+
+
+def chain_familiar_forms(
+    features: Any, character: Mapping[str, Any] | None,
+) -> tuple[str, ...]:
+    """The extra stat-block forms ``character`` may pick for its familiar.
+
+    Empty when the character owns no active feature declaring both the spell
+    and the extra forms.
+    """
+
+    return chain_familiar_declaration(features, character)[1]
+
+
+def chain_familiar_forms_for_spell(
+    features: Any, character: Mapping[str, Any] | None, spell_ref: str,
+) -> tuple[str, ...]:
+    """The extra forms only for the spell the declaration scoped them to."""
+
+    spell_id, forms = chain_familiar_declaration(features, character)
+    if not spell_id or not forms:
+        return ()
+    if str(spell_ref or "").removeprefix("spell:") != spell_id:
+        return ()
+    return forms
 
 
 def _familiar_record(
-    instance: Any, actor_id: str,
+    instance: Any, actor_id: str, spell_id: str,
 ) -> Mapping[str, Any] | None:
-    """The single Find Familiar record owned by ``actor_id``, or fail closed."""
+    """The single ``spell_id`` summon record owned by ``actor_id``, fail closed."""
 
+    if not spell_id:
+        return None
     state = ruleset_runtime.read_state(instance)
     party = state.get("party") if isinstance(state, Mapping) else None
     summons = party.get("summons") if isinstance(party, Mapping) else None
@@ -77,7 +109,7 @@ def _familiar_record(
         if isinstance(record, Mapping)
         and str(record.get("owner_actor_id") or "") == actor_id
         and str(record.get("source_spell_ref") or "")
-        == f"spell:{_FAMILIAR_SPELL_ID}"
+        == f"spell:{spell_id}"
     ]
     if not rows:
         return None
@@ -92,14 +124,16 @@ def _chained_familiar(
 ) -> tuple[Mapping[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """``(record, view, attacks)`` for the owner's one living familiar."""
 
+    spell_id, forms = chain_familiar_declaration(
+        engine.features, engine._feature_character(actor),
+    )
     if (
         actor.get("kind") not in {"player", "companion"}
-        or not chain_familiar_forms(
-            engine.features, engine._feature_character(actor),
-        )
+        or not spell_id
+        or not forms
     ):
         raise CombatIntentError("this actor cannot command a chained familiar")
-    record = _familiar_record(instance, str(actor["actor_id"]))
+    record = _familiar_record(instance, str(actor["actor_id"]), spell_id)
     if record is None:
         raise CombatIntentError("you have no familiar to command")
     familiar_id = str(record.get("actor_id") or "")
@@ -108,6 +142,10 @@ def _chained_familiar(
     familiar = engine._actor_view(instance, combat, familiar_id)
     attacks = engine._available_attacks(familiar)
     return record, familiar, attacks
+
+
+def _attack_long_range(attack: Mapping[str, Any]) -> int:
+    return int(attack.get("long_range") or attack.get("range", 5) or 5)
 
 
 def _owner_can_attack(economy: Mapping[str, Any]) -> bool:
@@ -168,7 +206,7 @@ def validate_familiar_attack(
     if attack is None:
         raise CombatIntentError("the familiar has no such attack")
     distance = engine._distance(combat, familiar_id, target_id)
-    long_range = int(attack.get("long_range") or attack.get("range", 5))
+    long_range = _attack_long_range(attack)
     if distance > long_range:
         raise CombatIntentError(
             f"target is out of range ({distance} > {long_range} feet)"
@@ -240,16 +278,29 @@ def familiar_attack_row(
         return None
     if not _owner_can_attack(economy) or not attacks:
         return None
-    targets = [
-        target
-        for target in engine._hostile_targets(
-            instance, combat, str(familiar["actor_id"]),
-        )
-        if int(target.get("hp", 0) or 0) > 0
-    ]
+    familiar_id = str(familiar["actor_id"])
+    targets: list[dict[str, Any]] = []
+    for target in engine._hostile_targets(instance, combat, familiar_id):
+        if int(target.get("hp", 0) or 0) <= 0:
+            continue
+        target_id = str(target.get("actor_id") or "")
+        if not target_id:
+            continue
+        if wall_cover_row(combat, familiar_id, target_id) is not None:
+            continue
+        distance = engine._distance(combat, familiar_id, target_id)
+        reachable = [
+            item for item in attacks
+            if isinstance(item, Mapping)
+            and distance <= _attack_long_range(item)
+        ]
+        if not reachable:
+            continue
+        row = deepcopy(target)
+        row["distance_ft"] = distance
+        targets.append(row)
     if not targets:
         return None
-    familiar_id = str(familiar["actor_id"])
     return {
         "type": "familiar_attack",
         "label": "Familiar Attack",
