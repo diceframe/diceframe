@@ -12,6 +12,7 @@ from src.rulesets.dnd2024.content.catalog import (
     DndContentCatalog,
     core_catalog_sources,
     load_catalog_dir,
+    validate_catalog_source,
 )
 
 from tools.df_import.build import CATALOG_DIR
@@ -82,8 +83,10 @@ def _check_catalogs(
     elif catalog_dir.is_dir():
         try:
             source = load_catalog_dir(catalog_dir, source_label=f"module:{plugin_id}")
-            # Resolve variants against the same core:srd source the runtime
-            # injects so variants based on core monsters validate offline too.
+            # Same gate as validate_content_module: resolve variants against
+            # the injected core:srd source and reject encounter entries whose
+            # overrides merge into an invalid stat block.
+            validate_catalog_source([source])
             catalog = DndContentCatalog([source, *core_catalog_sources()])
             module_source = next(
                 (item for item in catalog.sources() if item.label == source.label),

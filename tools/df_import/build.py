@@ -14,6 +14,7 @@ defaults are forced here so the author agent cannot get them wrong:
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 from pathlib import Path
@@ -25,6 +26,7 @@ from tools.df_import.plan import (
     plan_digest,
     require_valid_plan,
 )
+from tools.df_import.plan_schema import is_variant_record
 
 ADVENTURE_FORMAT_V2 = "diceframe:adventure-graph-v2"
 REQUIRED_RUNTIME = {"id": "core:dnd2024", "minimum_version": 1}
@@ -291,15 +293,48 @@ def _transition(transition: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _variant_catalog_record(
+    kind: str, record: dict[str, Any], plugin_id: str, id_field: str,
+) -> dict[str, Any]:
+    """Keep a variant record's author fields; the catalog loader resolves it."""
+
+    if not record.get(id_field):
+        raise PlanError(f"{kind} variant record requires {id_field}")
+    if "base" not in record:
+        raise PlanError(f"{kind} variant record requires base")
+    payload: dict[str, Any] = {
+        "kind": kind,
+        id_field: str(record[id_field]),
+        "source_ref": f"module:{plugin_id}",
+        "base": copy.deepcopy(record.get("base")),
+    }
+    if "name" in record:
+        payload["name"] = str(record.get("name") or "")
+    if "overrides" in record:
+        payload["overrides"] = copy.deepcopy(record.get("overrides"))
+    if "description" in record:
+        payload["description"] = str(record.get("description") or "")
+    ordered = {"kind": kind, id_field: payload[id_field]}
+    if "name" in payload:
+        ordered["name"] = payload["name"]
+    ordered["source_ref"] = payload["source_ref"]
+    for key, value in payload.items():
+        if key not in ordered:
+            ordered[key] = value
+    return ordered
+
+
 def _catalog_record(kind: str, record: dict[str, Any], plugin_id: str, id_field: str) -> dict[str, Any]:
+    if kind in ("monster", "npc_statblock") and is_variant_record(record):
+        return _variant_catalog_record(kind, record, plugin_id, id_field)
     allowed = {
         "monster": (
             "profile_id", "name", "hp", "armor_class", "speed", "abilities",
-            "attacks", "description", "creature_type",
+            "attacks", "description", "creature_type", "ability_rules",
         ),
         "npc_statblock": (
             "statblock_id", "name", "hp", "armor_class", "speed", "abilities",
-            "attacks", "description", "creature_type",
+            "attacks", "description", "creature_type", "ability_rules",
         ),
         "encounter_profile": ("encounter_id", "name", "difficulty", "enemies", "description"),
     }[kind]
@@ -322,16 +357,26 @@ def _catalog_record(kind: str, record: dict[str, Any], plugin_id: str, id_field:
                 if isinstance(attack, dict)
             ]
         elif field == "enemies":
-            payload[field] = [
-                {"ref": str(enemy["ref"]), "count": int(enemy["count"])}
-                for enemy in record.get("enemies") or []
-                if isinstance(enemy, dict)
-            ]
+            entries: list[dict[str, Any]] = []
+            for enemy in record.get("enemies") or []:
+                if not isinstance(enemy, dict):
+                    continue
+                entry: dict[str, Any] = {
+                    "ref": str(enemy["ref"]),
+                    "count": int(enemy["count"]),
+                }
+                if "overrides" in enemy:
+                    entry["overrides"] = copy.deepcopy(enemy.get("overrides"))
+                entries.append(entry)
+            payload[field] = entries
         elif field == "abilities":
             payload[field] = {
                 key: int(record["abilities"][key])
                 for key in ("str", "dex", "con", "int", "wis", "cha")
             }
+        elif field == "ability_rules":
+            if field in record:
+                payload[field] = copy.deepcopy(record.get(field))
         elif field in record:
             payload[field] = record[field]
     payload["source_ref"] = f"module:{plugin_id}"
