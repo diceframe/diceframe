@@ -214,7 +214,7 @@
 | `peer/game/bridge.ts` | 638 | 638 |
 | `styles/app.css` | 730 | 681 |
 
-- `features/town/**` 存量 > 500 行的 19 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `copy.ts`（3305）、`NewTownWizardModal.vue`（3177）、`TownHud.vue`（2750）、`store.ts`（2556）、`Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`TownLobbyView.vue`（1221）、`TownScene.ts`（1219）；完整 19 条见 JSON。基线条目当前值等于实测行数（即棘轮上限）。
+- `features/town/**` 存量 > 500 行的 18 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `NewTownWizardModal.vue`（3177）、`TownHud.vue`（2750）、`store.ts`（2556）、`Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`TownLobbyView.vue`（1221）、`TownScene.ts`（1219）、`WorldForgeModal.vue`（1050）；完整 18 条见 JSON。基线条目当前值等于实测行数（即棘轮上限；`copy.ts` 已拆分为 `copy/*`，原 3305 行条目已移除）。
 - `python scripts/audit_v3_design_system.py --update-baseline` 用于维护 town 基线：JSON 不存在时首次运行会记录当前 >500 行的 town 文件；已有基线后只做**只降不增**更新——文件变矮则下调上限，文件删除或回到 ≤ 500 行则移除条目，**不会上调**已增长文件的上限，也**不会**把新增的超大 town 文件纳入豁免（新 town 文件始终受 500 行限制）。
 
 ---
