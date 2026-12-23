@@ -80,6 +80,7 @@ class CombatSavingThrowsMixin:
             ...
         _ability_check_window_offer: Any
         _ability_check_reroll_offers: Any
+        _skill_check_reroll_offers: Any
         _heroic_apply_save_action_branch: Any
         _death_save_reroll_offers: Any
         _save_action_reroll_offers: Any
@@ -627,9 +628,17 @@ class CombatSavingThrowsMixin:
         if mode:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
+        settlement = {"kind": kind, "intent_id": intent_id, **(context or {})}
+        if instance is not None:
+            windows = self._skill_check_reroll_offers(
+                instance, actor, event, settlement,
+            )
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
+                return events, None
         window = self._ability_check_window_offer(
-            instance, combat, actor, event,
-            {"kind": kind, "intent_id": intent_id, **(context or {})},
+            instance, combat, actor, event, settlement,
         )
         if window is not None:
             events.append({"type": "dnd2024.decision.pending", **window})

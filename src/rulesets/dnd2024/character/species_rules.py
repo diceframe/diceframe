@@ -97,7 +97,7 @@ USES_FIELDS = frozenset({"resource_id", "maximum", "recovery"})
 WHEN_CHOICE_FIELDS = frozenset({"choice_id", "option_id"})
 
 SAVE_ADVANTAGE_CONDITIONS = frozenset({
-    "charmed", "frightened", "grappled", "poisoned",
+    "charmed", "frightened", "poisoned",
 })
 CHECK_ADVANTAGE_PURPOSES = frozenset({"end_grapple"})
 USES_RECOVERIES = frozenset({"long_rest", "short_or_long_rest"})
@@ -110,7 +110,12 @@ SPELL_GRANT_REPLACEABLES = frozenset({"wizard_cantrip_long_rest"})
 TARGET_SIZES = frozenset({
     "tiny", "small", "medium", "large", "huge", "gargantuan",
 })
-BREATH_WEAPON_SHAPES = frozenset({"cone_15", "line_30"})
+#: 吐息武器形状 -> 结算区域几何；新增形状必须同时登记，消费方 fail closed。
+BREATH_WEAPON_SHAPE_AREAS: dict[str, dict[str, Any]] = {
+    "cone_15": {"shape": "cone", "size_ft": 15},
+    "line_30": {"shape": "line", "size_ft": 30, "width_ft": 5},
+}
+BREATH_WEAPON_SHAPES = frozenset(BREATH_WEAPON_SHAPE_AREAS)
 #: 吐息武器的伤害骰按角色总等级分档（SRD：1/5/11/17 级）。
 BREATH_WEAPON_DICE_STEPS: tuple[tuple[int, str], ...] = (
     (17, "4d10"), (11, "3d10"), (5, "2d10"), (1, "1d10"),
@@ -122,7 +127,8 @@ def breath_weapon_dice(level: int) -> str:
         if level >= minimum:
             return formula
     return "1d10"
-    return "1d10"
+
+
 FLIGHT_END_REASONS = frozenset({"retire", "incapacitated"})
 RIDER_SPEED_UNTIL = "start_of_your_next_turn"
 PROFICIENCY_BONUS_TOKEN = "proficiency_bonus"
@@ -172,7 +178,7 @@ def species_hit_rider_effects(rule: Mapping[str, Any]) -> list[Mapping[str, Any]
 
 
 _HIT_RIDER_CONDITION_FIELDS = frozenset({"code", "max_target_size"})
-_HIT_RIDER_SPEED_FIELDS = frozenset({"condition", "until"})
+_HIT_RIDER_SPEED_FIELDS = frozenset({"feet", "until"})
 
 
 class SpeciesDeclarationError(ValueError):
@@ -279,11 +285,11 @@ def _validate_hit_rider(
         )
         if set(penalty) != _HIT_RIDER_SPEED_FIELDS:
             raise _error(
-                species_id, f"{label}.speed_penalty requires condition and until",
+                species_id, f"{label}.speed_penalty requires feet and until",
             )
-        if not isinstance(penalty.get("condition"), str) or not penalty["condition"]:
+        if not _is_positive_int(penalty.get("feet")):
             raise _error(
-                species_id, f"{label}.speed_penalty.condition must be a condition id",
+                species_id, f"{label}.speed_penalty.feet must be a positive integer",
             )
         if penalty.get("until") != RIDER_SPEED_UNTIL:
             raise _error(
@@ -662,14 +668,6 @@ def _validate_effect_references(
                 species_id,
                 f"{label}.condition names an unknown condition: {condition['code']!r}",
             )
-        penalty = effect.get("speed_penalty")
-        if isinstance(penalty, Mapping):
-            code = penalty.get("condition")
-            if isinstance(code, str) and code not in condition_ids:
-                raise _error(
-                    species_id,
-                    f"{label}.speed_penalty names an unknown condition: {code!r}",
-                )
     elif kind == "retaliate_damage":
         if effect["damage_type"] not in DAMAGE_TYPES:
             raise _error(

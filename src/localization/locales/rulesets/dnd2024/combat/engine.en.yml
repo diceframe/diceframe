@@ -14,6 +14,7 @@
   breath_weapon_shape_invalid: "this breath weapon does not have that shape"
   breath_weapon_targets_required: "a breath weapon needs at least one hostile target"
   breath_weapon_target_invalid: "a breath weapon can only target living hostile creatures"
+  breath_weapon_targets_duplicate: "a breath weapon cannot target the same creature twice"
   breath_weapon_out_of_range: "a target is outside this breath weapon's reach"
   breath_weapon_attack_unavailable: "the Attack action is no longer available"
   breath_weapon_pact_only: "the attacks left in this action are for your pact weapon only"

@@ -14,6 +14,7 @@
   breath_weapon_shape_invalid: "该吐息武器没有这种形状"
   breath_weapon_targets_required: "吐息武器至少需要一个敌对目标"
   breath_weapon_target_invalid: "吐息武器只能以存活的敌对生物为目标"
+  breath_weapon_targets_duplicate: "吐息武器不能重复选择同一个目标"
   breath_weapon_out_of_range: "目标超出了这次吐息武器的范围"
   breath_weapon_attack_unavailable: "攻击动作已不可用"
   breath_weapon_pact_only: "本次动作剩余的攻击次数仅限契约武器使用"

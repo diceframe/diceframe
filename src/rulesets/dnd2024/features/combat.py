@@ -303,12 +303,18 @@ class CombatContext:
         attack_verbs = {
             str(item) for item in source.get("extra_action_verbs") or ()
         }
-        attack_action_available = (
-            budget("action") >= 1
-            or budget("surge_action") >= 1
-            or (budget("extra_action") >= 1 and "attack" in attack_verbs)
-            or budget("attacks_remaining") >= 1
-        )
+        if budget("extra_action") >= 1 and "attack" in attack_verbs:
+            attack_action_available = True
+        elif budget("surge_action") >= 1:
+            attack_action_available = True
+        else:
+            # 与 attack_budget / reducer 同一口径：剩有攻击额度时只能花掉
+            # 其中的非契约份额；没有额度才看普通 action 能否开新额度。
+            remaining = budget("attacks_remaining")
+            pact_only = min(budget("pact_attacks_remaining"), remaining)
+            attack_action_available = (
+                remaining > pact_only if remaining > 0 else budget("action") >= 1
+            )
         return cls(
             action=budget("action"),
             bonus_action=budget("bonus_action"),

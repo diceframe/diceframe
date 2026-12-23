@@ -58,6 +58,7 @@ from .chain_familiar import familiar_attack_events
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
 from .heroic_windows import CombatHeroicInspirationMixin
+from .heroic_checks import CombatHeroicCheckMixin
 from .divine_actions import CombatDivineActionsMixin
 from .gaze_of_two_minds import CombatGazeOfTwoMindsMixin
 from .terrain import reachable_cells
@@ -134,7 +135,8 @@ def _death_attunement_events(
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
     # environment rules alongside the sibling stage mixins.
-    CombatHeroicInspirationMixin, CombatAvailabilityMinorMixin, CombatAvailabilityHelpersMixin, CombatAvailabilityMixin,
+    CombatHeroicInspirationMixin, CombatHeroicCheckMixin,
+    CombatAvailabilityMinorMixin, CombatAvailabilityHelpersMixin, CombatAvailabilityMixin,
     CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
     CombatSpellResolutionHelpersMixin, CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,

@@ -381,6 +381,52 @@ def test_breath_weapon_multi_target_saves_and_half_damage_round_down() -> None:
     assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 1
 
 
+def test_breath_weapon_rejects_duplicate_targets() -> None:
+    engine, instance, _ = _started(_dragon("red"), enemies=_goblin_pair())
+    error = _reject(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="line_30",
+        target_ids=["enemy:goblin-1", "enemy:goblin-1"],
+        intent_id="duplicate-target",
+    ))
+    assert error == t(
+        "rulesets.dnd2024.combat.engine.breath_weapon_targets_duplicate"
+    )
+    assert _state(instance)["combat"]["economy"]["action"] == 1
+    assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 2
+
+
+def test_breath_weapon_killing_the_last_enemy_ends_combat_in_victory() -> None:
+    engine, instance, _ = _started(_dragon("red"), enemies=[goblin(hp=6)])
+    batch = _submit(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+    ), SequenceRng([1, 6]))
+    assert _state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 0
+    ended = _of_type(batch, "dnd2024.combat.ended")
+    assert ended == [{"type": "dnd2024.combat.ended", "reason": "victory"}]
+
+
+def test_breath_weapon_pact_only_remainder_is_refused_before_settlement() -> None:
+    from src.rulesets.dnd2024.features.combat import CombatContext
+
+    pact_only = CombatContext.from_economy({
+        "action": 1, "attacks_remaining": 1, "pact_attacks_remaining": 1,
+    }, _PLAYER)
+    assert pact_only.attack_action_available is False
+    assert CombatContext.from_economy({"action": 1}, _PLAYER).attack_action_available is True
+
+    engine, instance, _ = _started(_dragon("red"))
+    economy = _state(instance)["combat"]["economy"]
+    economy["attacks_remaining"] = 1
+    economy["pact_attacks_remaining"] = 1
+    error = _reject(engine, instance, _capability_intent(
+        instance, "breath_weapon_red", shape="cone_15", target_ids=[_ENEMY],
+        intent_id="pact-only",
+    ))
+    assert error == t("rulesets.dnd2024.combat.engine.breath_weapon_pact_only")
+    assert economy["action"] == 1
+    assert _canon(instance)["resources"]["species"]["breath_weapon"]["current"] == 2
+
+
 def test_breath_weapon_requires_shape_targets_range_and_attack_action() -> None:
     engine, instance, _ = _started(_dragon("black"), enemies=[goblin(hp=40, position=20)])
 

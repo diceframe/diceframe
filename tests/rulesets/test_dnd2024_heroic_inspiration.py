@@ -417,6 +417,43 @@ def test_ability_check_reroll() -> None:
     assert _canonical(instance)["heroic_inspiration"]["granted"] is False
 
 
+def test_skill_check_reroll_covers_escape_and_removes_the_condition() -> None:
+    engine, instance = _instance()
+    _start(engine, instance)
+    _grant(instance)
+    _canonical(instance).setdefault("conditions", {})["grappled"] = {
+        "escape_dc": 12, "source_actor_id": "",
+    }
+    version = int(ruleset_runtime.state(instance)["version"])
+    batch = _apply(engine, instance, {
+        "intent_id": "escape-1", "type": "escape", "expected_version": version,
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "condition": "grappled", "check": "str",
+    }, SequenceRng([1]))
+    window = _pending(batch)
+    assert window is not None and window["surface"] == "skill_check"
+    assert window["rolls"] == [1]
+    assert "grappled" in _canonical(instance)["conditions"]
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        SequenceRng([18]),
+    )
+    check = next(
+        event for event in decided["events"]
+        if event.get("type") == "check.resolved" and event.get("kind") == "escape"
+    )
+    assert check["natural"] == 18 and check["success"] is True
+    assert check["condition"] == "grappled"
+    assert check["rerolled_rolls"] == [1]
+    assert _of_type(decided, "condition.removed") == [{
+        "type": "condition.removed", "target_id": "player:gm",
+        "condition": "grappled",
+    }]
+    assert "grappled" not in _canonical(instance)["conditions"]
+    assert _canonical(instance)["heroic_inspiration"]["granted"] is False
+
+
 def test_saving_throw_reroll_uses_new_face_and_adv_disadvantage_keeps_group() -> None:
     engine, instance = _instance()
     # Wyrmling breathes fire at the player: the player's save is a party d20.

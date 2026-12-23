@@ -83,6 +83,7 @@ class CombatHeroicInspirationMixin:
         _heroic_superior_inspiration_refills: Any
         _ability_damage_events: Any
         _ability_rule_context: Any
+        _heroic_finish_skill_check: Any
         _hit_reaction_offer: Any
         _hit_settlement_events: Any
         _hit_trigger_offer: Any
@@ -554,6 +555,10 @@ class CombatHeroicInspirationMixin:
             return self._heroic_finish_ability_check(
                 instance, combat, decision, events, reroll,
             )
+        if surface == "skill_check":
+            return self._heroic_finish_skill_check(
+                instance, combat, decision, events, reroll,
+            )
         if surface == "save_action":
             return self._heroic_finish_save_action(
                 instance, combat, decision, events, reroll, rng,
@@ -601,7 +606,11 @@ class CombatHeroicInspirationMixin:
             return events
         target = option
         owner = str(decision.get("owner_id") or "")
-        if target == owner or target not in getattr(instance, "players", {}):
+        eligible = [str(item) for item in (decision.get("eligible_target_ids") or [])]
+        if (
+            target == owner or target not in getattr(instance, "players", {})
+            or target not in eligible
+        ):
             return events
         sheet = instance.get_character_sheet(target)
         canonical = (sheet or {}).get("ruleset_character")

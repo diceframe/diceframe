@@ -561,6 +561,7 @@ def test_draconic_flight_grants_flight_for_ten_minutes_and_one_long_rest_use(
             "expires_at": started_at + 10,
             "detail": {
                 "fly_speed": speed,
+                "speed_from": "walk",
                 "ends_on": ["retire", "incapacitated"],
                 "source_ref": "species:dragonborn:draconic_flight",
                 "rule_id": "draconic_flight",

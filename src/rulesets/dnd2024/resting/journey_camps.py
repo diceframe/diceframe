@@ -80,10 +80,12 @@ def plan_camp_rests(
     """算出营地恢复的落账计划，**不写任何状态**。
 
     返回 ``{"camps": [...], "sheets": {uid: updated}, "settled": [...],
-    "skipped": [...], "events": [...]}``。``settled`` 是真正落账的长休
-    （``{"uid", "camp"}``）：走完了几个营地由 ``camps[].completed`` 表达，
-    这两个数在多角色时要分开看。调用方负责把 ``sheets`` 写回去（与休息服务
-    同款：改 sheet + ``ruleset_operation_log``，不进 ledger）。
+    "skipped": [...], "events": [...], "rests": [...]}``。``settled`` 是真正
+    落账的长休（``{"uid", "camp"}``）：走完了几个营地由 ``camps[].completed``
+    表达，这两个数在多角色时要分开看。``rests`` 按结算顺序记录每次长休前
+    的角色卡与 operation_id，供调用方在写回角色卡后登记溢出转赠等需要实例
+    上下文的后续决策。调用方负责把 ``sheets`` 写回去（与休息服务同款：改
+    sheet + ``ruleset_operation_log``，不进 ledger）。
 
     逐人独立：一个人的失败只进 ``skipped``，不影响其他人，也不中断旅程。
     """
@@ -91,7 +93,8 @@ def plan_camp_rests(
     windows = camp_windows(camps, until_walked)
     done = [window for window in windows if window["completed"]]
     plan: dict[str, Any] = {
-        "camps": windows, "sheets": {}, "settled": [], "skipped": [], "events": [],
+        "camps": windows, "sheets": {}, "settled": [], "skipped": [],
+        "events": [], "rests": [],
     }
     # 没有长休入口的 ruleset 什么都不做：与 `_rest_duration` 的「未声明即无时间」
     # 同款，而不是替它编一套恢复。
@@ -110,6 +113,7 @@ def plan_camp_rests(
                     "uid": uid, "camp": window["index"], "reason": refusal,
                 })
                 continue
+            before = deepcopy(sheet)
             try:
                 result = runtime.complete_rest(None, sheet, "long")
             except ValueError as exc:
@@ -126,6 +130,9 @@ def plan_camp_rests(
             # 营地的结果丢掉，而力竭是逐次递减的，丢掉就少减一级。
             plan["sheets"][uid] = sheet
             plan["settled"].append({"uid": uid, "camp": window["index"]})
+            plan["rests"].append({
+                "uid": uid, "before": before, "operation_id": operation_id,
+            })
             plan["events"].extend(deepcopy(result.get("events") or []))
     return plan
 
