@@ -468,6 +468,7 @@ describe('CombatActionDock spellcasting tab', () => {
         actions: [
           spellcastingAction([holdMonster()]),
           { type: 'cast_spell', actor_id: 'player:gm', targets: TARGETS, spells: [] },
+          { type: 'move', actor_id: 'player:gm', movement_remaining: 30 },
         ],
         currentActor: TARGETS[3]!,
         economy: { action: true }, tokens: [], grid: stubGrid(),
@@ -481,5 +482,11 @@ describe('CombatActionDock spellcasting tab', () => {
 
     await wrapper.setProps({ tab: 'spell' })
     expect(wrapper.emitted('preview-affected')?.at(-1)?.[0]).toEqual([])
+
+    // Unmounting the player spell pane also emits an empty preview set.
+    const beforeUnmount = wrapper.emitted('preview-affected')?.length || 0
+    await wrapper.setProps({ tab: 'move' })
+    expect(wrapper.emitted('preview-affected')?.at(-1)?.[0]).toEqual([])
+    expect((wrapper.emitted('preview-affected')?.length || 0)).toBeGreaterThan(beforeUnmount)
   })
 })
