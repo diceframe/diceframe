@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BookOpen,
@@ -18,6 +18,15 @@ import {
   Shield,
   Users,
 } from 'lucide-vue-next'
+import {
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  VisuallyHidden,
+} from 'reka-ui'
 import { usePeerEntryVisibility } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
@@ -33,6 +42,11 @@ const { peerEntryVisible, loaded: peerLoaded, refresh: refreshPeerEntry } = useP
 const query = ref('')
 const activeIdx = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
+const isOpen = computed(() => props.open)
+
+function onOpenChange(next: boolean) {
+  if (!next) emit('close')
+}
 
 interface PaletteEntry {
   id: string
@@ -94,10 +108,7 @@ function select(item: PaletteEntry) {
 
 function onDocumentKeydown(e: KeyboardEvent) {
   if (!props.open) return
-  if (e.key === 'Escape') {
-    e.preventDefault()
-    emit('close')
-  } else if (e.key === 'ArrowDown') {
+  if (e.key === 'ArrowDown') {
     e.preventDefault()
     if (entries.value.length) activeIdx.value = (activeIdx.value + 1) % entries.value.length
   } else if (e.key === 'ArrowUp') {
@@ -110,14 +121,12 @@ function onDocumentKeydown(e: KeyboardEvent) {
   }
 }
 
-watch(() => props.open, async (open) => {
+watch(() => props.open, (open) => {
   if (open) {
     document.addEventListener('keydown', onDocumentKeydown)
     query.value = ''
     activeIdx.value = 0
     if (!peerLoaded.value) void refreshPeerEntry()
-    await nextTick()
-    inputEl.value?.focus()
   } else {
     document.removeEventListener('keydown', onDocumentKeydown)
   }
@@ -133,13 +142,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/32 dark:bg-black/52"
-      @mousedown.self="emit('close')"
-    >
-      <div class="df-liquid-glass w-full max-w-[560px] rounded-2xl overflow-hidden">
+  <DialogRoot :open="isOpen" @update:open="onOpenChange">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/52" />
+      <DialogContent
+        class="fixed left-1/2 top-[12vh] z-[var(--z-modal)] -translate-x-1/2 w-[calc(100vw-2rem)] max-w-[560px] df-liquid-glass rounded-2xl overflow-hidden outline-none"
+        aria-modal="true"
+        :aria-label="t('appCmdPaletteTitle')"
+      >
+        <VisuallyHidden>
+          <DialogTitle>{{ t('appCmdPaletteTitle') }}</DialogTitle>
+          <DialogDescription>{{ t('appCmdPalettePlaceholder') }}</DialogDescription>
+        </VisuallyHidden>
         <div class="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--border-subtle)]">
           <Search class="h-4 w-4 text-[var(--text-muted)] shrink-0" />
           <input
@@ -203,7 +217,7 @@ onBeforeUnmount(() => {
             {{ t('appCmdPaletteEmpty') }}
           </p>
         </div>
-      </div>
-    </div>
-  </Teleport>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>

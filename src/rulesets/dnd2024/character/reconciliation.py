@@ -45,6 +45,7 @@ from .derivation import (
     rederive_skill_values,
 )
 from .primitives import ABILITY_IDS, derived_save, ref_id as _ref_id
+from .species_resources import sync_species_resources
 from .species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.items.charges import initialize_item_state
@@ -837,6 +838,10 @@ class Dnd2024CharacterStateReconciler:
         features = Dnd2024ClassFeatureResolver(self.bundle)
 
         previous_item_state = deepcopy(canonical_equipment.get("item_state"))
+        # 旧档可能没有 resources.species（该字段先于物种资源池上线）：读取侧
+        # 已 fail closed，这里在协调时按同一份同步策略补齐，让旧歌利亚角色
+        # 的共享池可结算。幂等短路把这次变化算进去，补齐会落盘一次。
+        species_changed = sync_species_resources(self.bundle, canonical)
         # 零数量只是历史行，不属于持有；只为 qty == 1 的实例初始化充能。
         held_pairs = [
             (str(entry["instance_id"]), str(entry["item_ref"]))
@@ -906,6 +911,7 @@ class Dnd2024CharacterStateReconciler:
             and canonical_equipment.get("item_state") == previous_item_state
             and not ended_bindings
             and not ended_pact_weapon
+            and not species_changed
         ):
             canonical_equipment["items"] = original_items
             return None
@@ -1120,6 +1126,7 @@ class Dnd2024CharacterStateReconciler:
             warnings.append(
                 "canonical attunement state is missing; initialised empty"
             )
+        species_changed = sync_species_resources(self.bundle, canonical)
         if (
             not migrated
             and canonical.get("attunement") == {"refs": attuned_target_list}
@@ -1155,6 +1162,7 @@ class Dnd2024CharacterStateReconciler:
             and derived.get("attunement_slots") == slots
             and derived.get("attunement_pending") == pending
             and equipment.get("item_state") == previous_item_state
+            and not species_changed
         ):
             equipment["items"] = (
                 existing_items if isinstance(existing_items, list) else None

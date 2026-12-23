@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.engine.modules import ruleset_runtime
+from src.engine.persona_profile import PROFILE_FIELDS
 from src.webui.character_card_projection import dedupe_cards
 from src.engine import module_hooks
 from src.webui.character_contracts import MAX_BIO_CHARS
@@ -36,16 +37,6 @@ class RulesetCharacterDependencies:
     validate_portrait: Callable[[Any], dict[str, str] | None]
 
 
-PROFILE_FIELDS = frozenset({
-    "pronouns",
-    "appearance",
-    "personality",
-    "backstory",
-    "ideals",
-    "bonds",
-    "flaws",
-    "notes",
-})
 PROFILE_PATCH_FIELDS = frozenset({"character_name", "portrait", "profile", "roleplay_profile"})
 MAX_CHARACTER_NAME_CHARS = 120
 

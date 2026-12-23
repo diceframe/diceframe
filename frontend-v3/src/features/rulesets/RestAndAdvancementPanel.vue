@@ -8,13 +8,14 @@ import { rulesetGameplayApi, type JsonRecord, type RestSubmissionOptions } from 
 import type { PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
-import AdvancementChoiceModal from './AdvancementChoiceModal.vue'
+import AdvancementWorkbenchHost from './workbench/components/AdvancementWorkbenchHost.vue'
 import BookOfShadowsField, { type BookOfShadowsSpec } from './BookOfShadowsField.vue'
 
 const props = defineProps<{
   gameKey: string
   players: PlayerSeat[]
   activeUserId: string
+  ruleId?: string
 }>()
 
 const emit = defineEmits<{ refresh: [] }>()
@@ -57,6 +58,7 @@ const canonical = computed<JsonRecord>(() => {
   const rc = sheet.value.ruleset_character
   return rc && typeof rc === 'object' ? (rc as JsonRecord) : {}
 })
+const canAdvance = computed(() => Boolean(sheet.value.ruleset_character))
 const resources = computed<JsonRecord>(() => {
   const r = canonical.value.resources
   return r && typeof r === 'object' ? (r as JsonRecord) : {}
@@ -387,9 +389,9 @@ watch(targetUid, () => { void loadData() })
             <div v-for="row in hitDiceRows" :key="row.die" class="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-2.5 py-1.5">
               <span class="font-mono font-semibold text-[var(--text-primary)]">{{ row.die }} ({{ row.available }})</span>
               <div class="flex items-center gap-1">
-                <button type="button" :data-testid="`hit-die-dec-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" @click="stepHitDie(row.die, row.available, -1)"><Minus class="h-3 w-3" /></button>
+                <button type="button" :data-testid="`hit-die-dec-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" :aria-label="t('rulesetHitDieDecrease', { die: row.die })" @click="stepHitDie(row.die, row.available, -1)"><Minus class="h-3 w-3" /></button>
                 <span class="w-6 text-center font-mono">{{ hitDiceSpend[row.die] || 0 }}</span>
-                <button type="button" :data-testid="`hit-die-inc-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" @click="stepHitDie(row.die, row.available, 1)"><Plus class="h-3 w-3" /></button>
+                <button type="button" :data-testid="`hit-die-inc-${row.die}`" class="h-6 w-6 inline-grid place-items-center rounded border border-[var(--border-subtle)] cursor-pointer" :aria-label="t('rulesetHitDieIncrease', { die: row.die })" @click="stepHitDie(row.die, row.available, 1)"><Plus class="h-3 w-3" /></button>
               </div>
             </div>
           </div>
@@ -457,7 +459,7 @@ watch(targetUid, () => { void loadData() })
       </div>
 
       <!-- Interactive Requirements-Driven Character Advancement -->
-      <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
+      <div v-if="canAdvance" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
             <ArrowUpCircle class="h-4 w-4 text-[var(--accent-strong)]" />
@@ -473,14 +475,13 @@ watch(targetUid, () => { void loadData() })
       </div>
     </div>
 
-    <AdvancementChoiceModal
+    <AdvancementWorkbenchHost
       v-model:open="advModalOpen"
       :character="sheet"
+      :rule-id="ruleId || ''"
       :game-key="gameKey"
       :user-id="targetUid"
-      :revision="sheetRevision"
       @applied="loadData(); emit('refresh')"
-      @chain-completed="loadData(); emit('refresh')"
     />
   </div>
 </template>

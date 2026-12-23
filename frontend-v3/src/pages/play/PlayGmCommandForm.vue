@@ -41,7 +41,7 @@ async function run() {
   try {
     const res = await gamesApi.gmCommand(props.gameKey, text)
     command.value = ''
-    const message = typeof res.message === 'string' && res.message.trim() ? res.message : t('settingsSaved')
+    const message = typeof res.message === 'string' && res.message.trim() ? res.message : t('saved')
     toast.success(message)
     emit('ran')
   } catch (err) {
@@ -81,7 +81,6 @@ function onEnter(e: KeyboardEvent) {
         {{ t('gmCommandMore') }}
       </button>
     </div>
-    <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]">{{ t('gmCommandHint') }}</p>
   </div>
 
   <DfModal :open="helpOpen" :title="t('gmCommandHelpTitle')" size="lg" @update:open="helpOpen = $event">

@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, CheckCircle2, CloudDownload, History, Package, RefreshCw, RotateCcw, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import { systemApi } from '@/api/endpoints'
 import { ApiError, errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -28,6 +30,26 @@ const updateStore = useUpdateStore()
 const uiReleaseNotesHtml = computed(() =>
   renderMarkdown(selectReleaseNotes(updateStore.uiCheck?.release_notes, locale.value).text, { images: false }),
 )
+
+const moreItems = computed<DfMoreMenuItem[]>(() => [
+  {
+    id: 'refresh',
+    label: t('refresh'),
+    icon: RefreshCw,
+    disabled: loading.value || busy.value,
+    busy: loading.value,
+    onSelect: load,
+  },
+  {
+    id: 'rollback',
+    label: t('rollback'),
+    icon: RotateCcw,
+    disabled: busy.value,
+    busy: busy.value,
+    dividerBefore: true,
+    onSelect: rollbackBundle,
+  },
+])
 
 const cardEl = ref<HTMLElement | null>(null)
 const loading = ref(false)
@@ -99,7 +121,7 @@ async function confirmStagedBackupApply() {
   busy.value = true
   try {
     await updateStore.applyStagedUi('backup_and_replace')
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -114,7 +136,7 @@ async function uploadBundle(file: File, onConflict: 'prompt' | 'backup_and_repla
     form.append('on_conflict', onConflict)
     form.append('file', file)
     updateStore.uiStatus = await systemApi.uiBundleInstall(form)
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     if (err instanceof ApiError && err.code === 'LOCAL_MODIFICATIONS_DETECTED' && onConflict === 'prompt') {
       const proceed = await toast.confirm({ title: t('uiBundleConflictTitle'), content: t('uiBundleConflictBody') })
@@ -137,13 +159,13 @@ async function activateBundle(bundleId: string) {
   busy.value = true
   try {
     updateStore.uiStatus = await systemApi.uiBundleActivate(bundleId, 'prompt')
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     if (err instanceof ApiError && err.code === 'LOCAL_MODIFICATIONS_DETECTED') {
       const proceed = await toast.confirm({ title: t('uiBundleConflictTitle'), content: t('uiBundleConflictBody') })
       if (proceed) {
         updateStore.uiStatus = await systemApi.uiBundleActivate(bundleId, 'backup_and_replace')
-        toast.success(t('updateUiDoneReload'))
+        toast.info(t('updateUiDoneReload'))
       }
       return
     }
@@ -159,7 +181,7 @@ async function rollbackBundle() {
   busy.value = true
   try {
     updateStore.uiStatus = await systemApi.uiBundleRollback()
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -217,17 +239,11 @@ watch(() => route.query.focus, () => {
           <CloudDownload class="h-3.5 w-3.5" />
           <span>{{ t('checkUiUpdate') }}</span>
         </DfButton>
-        <DfButton size="xs" variant="outline" :loading="loading" @click="load">
-          <RefreshCw class="h-3.5 w-3.5" />
-        </DfButton>
-        <DfButton size="xs" variant="outline" :loading="busy" @click="rollbackBundle">
-          <RotateCcw class="h-3.5 w-3.5" />
-          <span>{{ t('rollback') }}</span>
-        </DfButton>
         <DfButton size="xs" variant="primary" :loading="busy" @click="fileInput?.click()">
           <Upload class="h-3.5 w-3.5" />
           <span>{{ t('uiBundleUploadBtn') }}</span>
         </DfButton>
+        <DfMoreMenu :items="moreItems" :busy="loading || busy" width="w-48" />
       </div>
     </div>
 
@@ -304,7 +320,7 @@ watch(() => route.query.focus, () => {
     <!-- Remote Hot-Update Activated Successfully -->
     <div
       v-else-if="remoteDl.state === 'done'"
-      class="rounded-xl border border-[color-mix(in_srgb,var(--success)_45%,transparent)] bg-[var(--success-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--success)]"
+      class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
     >
       <span>{{ t('updateUiDoneReload') }}</span>
       <DfButton size="xs" variant="primary" @click="reloadPage">

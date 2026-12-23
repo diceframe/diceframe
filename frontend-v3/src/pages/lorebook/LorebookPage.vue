@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { computed, ref } from 'vue'
 import {
   Copy,
   Download,
@@ -10,6 +9,7 @@ import {
   History,
   Link2,
   Lock,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Search,
@@ -19,22 +19,29 @@ import {
   Upload,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { LORE_CANONICAL_TYPES, useLorebookWorkspace } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { loreTypeLabel } from '@/lib/ruleDisplay'
 import LorebookBindingsModal from './LorebookBindingsModal.vue'
 import LorebookEditorPane from './LorebookEditorPane.vue'
 import LorebookImportModal from './LorebookImportModal.vue'
+import { useLorebookPageGuide } from './useLorebookPageGuide'
 import LorebookPreviewModal from './LorebookPreviewModal.vue'
 import LorebookRecoveryDialog from './LorebookRecoveryDialog.vue'
 
 const CANONICAL_TYPES = LORE_CANONICAL_TYPES
 const { t } = useAppLocale()
+useLorebookPageGuide()
 const importBookInput = ref<HTMLInputElement | null>(null)
 
 const {
@@ -49,7 +56,7 @@ const {
   activeGameKey, games,
   visibleWorlds, currentWorld, currentWorldReadOnly, enabledBooksCount, typeCounts,
   currentBook, otherBooks, selectedEntry, filteredEntries, allFilteredSelected,
-  confirmDiscardUnsaved, loadWorldsAndBooks, selectEntry, selectWorldSafe, selectBookSafe,
+  loadWorldsAndBooks, selectEntry, selectWorldSafe, selectBookSafe,
   startNew, startEdit, cancelEdit, saveEntry, removeEntry, moveSelectedEntry,
   toggleEntrySelect, toggleSelectAllFiltered, runBatch, runBatchMove,
   openWorldModal, saveWorld, cloneCurrentWorld, deleteCurrentWorld,
@@ -58,8 +65,34 @@ const {
   runAiGenerateLore,
 } = useLorebookWorkspace()
 
-onBeforeRouteLeave(() => confirmDiscardUnsaved())
-onBeforeRouteUpdate((to, from) => (to.query.world !== from.query.world ? confirmDiscardUnsaved() : true))
+const loreMoreItems = computed<DfMoreMenuItem[]>(() => [
+  {
+    id: 'recovery',
+    label: t('loreRecoveryAction'),
+    icon: History,
+    onSelect: () => { recoveryOpen.value = true },
+  },
+  {
+    id: 'refresh',
+    label: t('refresh'),
+    icon: RefreshCw,
+    disabled: loading.value,
+    dividerBefore: true,
+    onSelect: loadWorldsAndBooks,
+  },
+])
+
+const bookMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'create', label: t('createLorebook'), icon: Plus, onSelect: () => { createBookOpen.value = true } },
+  { id: 'import', label: t('import'), icon: Upload, onSelect: () => { importBookInput.value?.click() } },
+  {
+    id: 'export',
+    label: t('export'),
+    icon: Download,
+    disabled: !selectedBookId.value,
+    onSelect: exportCurrentBook,
+  },
+])
 
 async function onWorldSelectChange(event: Event) {
   const select = event.target as HTMLSelectElement
@@ -72,43 +105,36 @@ async function onBookSelectChange(event: Event) {
   await selectBookSafe(select.value)
   select.value = selectedBookId.value
 }
+
+function looseNumber(raw: string | number): number {
+  const parsed = parseFloat(String(raw))
+  return (Number.isNaN(parsed) ? raw : parsed) as number
+}
+
+function setBookNumber(key: 'scan_depth' | 'token_budget', raw: string | number) {
+  bookSettingsDraft.value[key] = looseNumber(raw)
+}
 </script>
 
 <template>
   <DfPageShell eyebrow="WORLD LOREBOOK" :title="t('lorebook')" :subtitle="t('lorebookSubtitle')">
     <input ref="importBookInput" type="file" accept=".json,application/json" class="hidden" @change="handleImportBookSelect" />
     <template #actions>
-      <DfButton size="sm" variant="accent-soft" :disabled="!selectedWorldId" @click="aiGenOpen = true">
-        <Sparkles class="h-4 w-4" />
-        <span>{{ t('loreAiGenerate') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="recoveryOpen = true">
-        <History class="h-4 w-4" />
-        <span>{{ t('loreRecoveryAction') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="createBookOpen = true">
-        <Plus class="h-4 w-4" />
-        <span>{{ t('createLorebook') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" @click="importBookInput?.click()">
-        <Upload class="h-4 w-4" />
-        <span>{{ t('import') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" :disabled="!selectedBookId" @click="exportCurrentBook">
-        <Download class="h-4 w-4" />
-        <span>{{ t('export') }}</span>
-      </DfButton>
-      <DfButton size="sm" variant="outline" :disabled="!selectedWorldId && !selectedBookId" @click="previewOpen = true">
-        <FlaskConical class="h-4 w-4 text-[var(--accent-strong)]" />
-        <span>{{ t('activationPreview') }}</span>
-      </DfButton>
-      <DfButton size="sm" :loading="loading" @click="loadWorldsAndBooks">
-        <RefreshCw class="h-4 w-4" />
-      </DfButton>
-      <DfButton size="sm" variant="primary" :disabled="!selectedBookId" @click="startNew">
-        <Plus class="h-4 w-4" />
-        <span>{{ t('addLoreEntry') }}</span>
-      </DfButton>
+      <div data-guide-target="lore-actions" class="flex flex-wrap items-center gap-2.5">
+        <DfButton size="sm" variant="accent-soft" :disabled="!selectedWorldId" @click="aiGenOpen = true">
+          <Sparkles class="h-4 w-4" />
+          <span>{{ t('loreAiGenerate') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="outline" :disabled="!selectedWorldId && !selectedBookId" @click="previewOpen = true">
+          <FlaskConical class="h-4 w-4 text-[var(--accent-strong)]" />
+          <span>{{ t('activationPreview') }}</span>
+        </DfButton>
+        <DfButton size="sm" variant="primary" :disabled="!selectedBookId" @click="startNew">
+          <Plus class="h-4 w-4" />
+          <span>{{ t('addLoreEntry') }}</span>
+        </DfButton>
+        <DfMoreMenu :items="loreMoreItems" size="sm" width="w-44" />
+      </div>
     </template>
 
     <!-- Built-in Read-Only World Clone Prompt Banner -->
@@ -134,55 +160,74 @@ async function onBookSelectChange(event: Event) {
         </span>
         <div class="inline-flex items-center gap-2">
           <span class="text-[var(--text-muted)]">{{ t('contentLanguageFilter') }}</span>
-          <select v-model="contentLang" class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]">
+          <DfSelect v-model="contentLang" size="xs" class="h-7 w-auto rounded-lg pl-2 text-xs" :aria-label="t('contentLanguageFilter')">
             <option value="zh">简体中文</option>
             <option value="en">English</option>
             <option value="all">{{ t('all') }}</option>
-          </select>
+          </DfSelect>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div data-guide-target="lore-context" class="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div class="space-y-1">
           <div class="flex items-center justify-between">
             <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('worldsTitle') }}</label>
             <div class="flex items-center gap-1">
-              <button type="button" class="text-[11px] text-[var(--accent-strong)] hover:underline cursor-pointer" @click="openWorldModal(false)"><Plus class="h-3 w-3 inline" /></button>
-              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="openWorldModal(true)"><Edit3 class="h-3 w-3 inline" /></button>
-              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="cloneCurrentWorld"><Copy class="h-3 w-3 inline" /></button>
-              <button v-if="!currentWorldReadOnly" type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="deleteCurrentWorld"><Trash2 class="h-3 w-3 inline" /></button>
+              <button type="button" class="text-[11px] text-[var(--accent-strong)] hover:underline cursor-pointer" :aria-label="t('newWorld')" @click="openWorldModal(false)"><Plus class="h-3 w-3 inline" /></button>
+              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('worldsActionEdit')" @click="openWorldModal(true)"><Edit3 class="h-3 w-3 inline" /></button>
+              <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('worldsActionClone')" @click="cloneCurrentWorld"><Copy class="h-3 w-3 inline" /></button>
+              <button v-if="!currentWorldReadOnly" type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :aria-label="t('worldsActionDelete')" @click="deleteCurrentWorld"><Trash2 class="h-3 w-3 inline" /></button>
             </div>
           </div>
-          <select :value="selectedWorldId" class="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-[13px] text-[var(--text-primary)]" @change="onWorldSelectChange">
+          <DfSelect
+            :model-value="selectedWorldId"
+            size="sm"
+            class="h-[34px] rounded-lg text-[13px]"
+            :aria-label="t('worldsTitle')"
+            @change="onWorldSelectChange"
+          >
             <option v-for="w in (visibleWorlds.length ? visibleWorlds : worlds)" :key="w.id || w.world_id" :value="w.id || w.world_id">{{ w.name || w.world_name || w.id }}</option>
-          </select>
+          </DfSelect>
         </div>
 
         <div class="space-y-1">
           <div class="flex items-center justify-between">
             <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('lorebook') }}</label>
             <div class="flex items-center gap-1.5">
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBookSettings"><Settings2 class="h-3 w-3 inline" /></button>
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBindings"><Link2 class="h-3 w-3 inline" /></button>
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="deleteCurrentBook"><Trash2 class="h-3 w-3 inline" /></button>
+              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" :aria-label="t('loreBookSettings')" @click="openBookSettings"><Settings2 class="h-3 w-3 inline" /></button>
+              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" :aria-label="t('loreBindingsAria')" @click="openBindings"><Link2 class="h-3 w-3 inline" /></button>
+              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :title="t('delete')" @click="deleteCurrentBook"><Trash2 class="h-3 w-3 inline" /></button>
+              <DfMoreMenu :items="bookMoreItems" width="w-44">
+                <template #trigger>
+                  <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('moreActions')" :title="t('moreActions')">
+                    <MoreHorizontal class="h-3.5 w-3.5 inline" />
+                  </button>
+                </template>
+              </DfMoreMenu>
             </div>
           </div>
-          <select :value="selectedBookId" class="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-[13px] text-[var(--text-primary)]" @change="onBookSelectChange">
+          <DfSelect
+            :model-value="selectedBookId"
+            size="sm"
+            class="h-[34px] rounded-lg text-[13px]"
+            :aria-label="t('lorebook')"
+            @change="onBookSelectChange"
+          >
             <option v-for="b in books" :key="b.id" :value="b.id">{{ b.name }}</option>
-          </select>
+          </DfSelect>
         </div>
 
         <div class="space-y-1">
           <label class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('search') }}</label>
           <div class="relative">
             <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input v-model="search" type="search" :placeholder="t('loreEntrySearchPlaceholder')" class="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-3 text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]" />
+            <DfInput v-model="search" type="search" :placeholder="t('loreEntrySearchPlaceholder')" class="h-[34px] rounded-lg pl-8 pr-3 text-[13px]" />
           </div>
         </div>
       </div>
 
       <!-- Type Tabs + Status/Visibility/Trigger Filters -->
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+      <div data-guide-target="lore-filters" class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
         <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
           <button
             v-for="tp in (['all', ...CANONICAL_TYPES] as const)"
@@ -197,24 +242,24 @@ async function onBookSelectChange(event: Event) {
           </button>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 text-xs">
-          <select v-model="statusFilter" class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[11px]">
+          <DfSelect v-model="statusFilter" size="xs" class="h-7 w-auto rounded-lg pl-2 text-[11px]" :aria-label="t('loreFilterLabel')">
             <option value="all">{{ t('all') }}</option>
             <option value="enabled">{{ t('statusEnabled') }}</option>
             <option value="disabled">{{ t('statusDisabled') }}</option>
-          </select>
-          <select v-model="visibilityFilter" class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[11px]">
+          </DfSelect>
+          <DfSelect v-model="visibilityFilter" size="xs" class="h-7 w-auto rounded-lg pl-2 text-[11px]" :aria-label="t('loreVisibilityLabel')">
             <option value="all">{{ t('visibilityAll') }}</option>
             <option value="public">{{ t('visibilityPublic') }}</option>
             <option value="gm">{{ t('visibilityGm') }}</option>
             <option value="characters">{{ t('visibilityCharacters') }}</option>
-          </select>
-          <select v-model="triggerFilter" class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-[11px]">
+          </DfSelect>
+          <DfSelect v-model="triggerFilter" size="xs" class="h-7 w-auto rounded-lg pl-2 text-[11px]" :aria-label="t('loreFieldTrigger')">
             <option value="all">{{ t('triggerAll') }}</option>
             <option value="keyword">{{ t('triggerKeyword') }}</option>
             <option value="always">{{ t('triggerAlways') }}</option>
             <option value="hybrid">{{ t('triggerHybrid') }}</option>
             <option value="semantic">{{ t('triggerSemantic') }}</option>
-          </select>
+          </DfSelect>
         </div>
       </div>
 
@@ -242,7 +287,7 @@ async function onBookSelectChange(event: Event) {
     <!-- Master-Detail Workbench -->
     <DfLoadingState :loading="loading" :loaded="loaded" :error="loadError" variant="split" @retry="loadWorldsAndBooks">
       <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] gap-4 items-start">
-        <div class="space-y-2">
+        <div data-guide-target="lore-entries" class="space-y-2">
           <p v-if="!filteredEntries.length" class="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-1)] py-14 text-center text-xs text-[var(--text-muted)]">
             {{ t('noLoreEntries') }}
           </p>
@@ -296,8 +341,16 @@ async function onBookSelectChange(event: Event) {
     <!-- Modals -->
     <DfModal :open="worldModalOpen" :title="t('worldsTitle')" width="max-w-md" @close="worldModalOpen = false">
       <div class="space-y-3">
-        <div class="space-y-1"><label class="text-xs">{{ t('name') }}</label><DfInput v-model="worldDraft.name" /></div>
-        <div class="space-y-1"><label class="text-xs">{{ t('content') }}</label><textarea v-model="worldDraft.description" rows="4" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-xs" /></div>
+        <DfField for-id="lore-world-name" :label="t('name')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model="worldDraft.name" />
+          </template>
+        </DfField>
+        <DfField for-id="lore-world-description" :label="t('content')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="worldDraft.description" :rows="4" class="rounded-lg p-2.5 text-xs" />
+          </template>
+        </DfField>
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="worldModalOpen = false">{{ t('cancel') }}</DfButton>
@@ -306,7 +359,13 @@ async function onBookSelectChange(event: Event) {
     </DfModal>
 
     <DfModal :open="createBookOpen" :title="t('createLorebook')" width="max-w-sm" @close="createBookOpen = false">
-      <div class="space-y-2"><label class="text-xs font-semibold">{{ t('name') }}</label><DfInput v-model="newBookName" /></div>
+      <div class="space-y-2">
+        <DfField for-id="lore-book-new-name" :label="t('name')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model="newBookName" />
+          </template>
+        </DfField>
+      </div>
       <template #footer>
         <DfButton variant="ghost" @click="createBookOpen = false">{{ t('cancel') }}</DfButton>
         <DfButton variant="primary" :loading="saving" :disabled="!newBookName.trim()" @click="createBook">{{ t('create') }}</DfButton>
@@ -315,12 +374,24 @@ async function onBookSelectChange(event: Event) {
 
     <DfModal :open="bookSettingsOpen" :title="t('settings')" width="max-w-md" @close="bookSettingsOpen = false">
       <div class="space-y-3 text-xs">
-        <div class="space-y-1"><label>{{ t('name') }}</label><DfInput v-model="bookSettingsDraft.name" /></div>
+        <DfField for-id="lore-book-settings-name" :label="t('name')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model="bookSettingsDraft.name" />
+          </template>
+        </DfField>
         <div class="flex items-center justify-between"><span>{{ t('statusEnabled') }}</span><DfSwitch v-model="bookSettingsDraft.enabled" /></div>
         <div class="flex items-center justify-between"><span>{{ t('loreRecursiveScanning') }}</span><DfSwitch v-model="bookSettingsDraft.recursive_scanning" /></div>
         <div class="grid grid-cols-2 gap-3">
-          <div><label>{{ t('loreFieldScanDepth') }}</label><input v-model.number="bookSettingsDraft.scan_depth" type="number" class="h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></div>
-          <div><label>{{ t('loreTokenBudget') }}</label><input v-model.number="bookSettingsDraft.token_budget" type="number" class="h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></div>
+          <DfField for-id="lore-book-scan-depth" :label="t('loreFieldScanDepth')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" type="number" class="h-8 rounded-lg px-2 font-mono" :model-value="bookSettingsDraft.scan_depth" @update:model-value="setBookNumber('scan_depth', $event)" />
+            </template>
+          </DfField>
+          <DfField for-id="lore-book-token-budget" :label="t('loreTokenBudget')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" type="number" class="h-8 rounded-lg px-2 font-mono" :model-value="bookSettingsDraft.token_budget" @update:model-value="setBookNumber('token_budget', $event)" />
+            </template>
+          </DfField>
         </div>
       </div>
       <template #footer>
@@ -332,10 +403,10 @@ async function onBookSelectChange(event: Event) {
     <DfModal :open="batchMoveOpen" :title="t('loreBatchMove')" width="max-w-sm" @close="batchMoveOpen = false">
       <div class="space-y-3 text-xs">
         <p class="text-[var(--text-secondary)]">{{ t('loreBatchMoveHint', { count: selectedEntryIds.length }) }}</p>
-        <select v-model="batchMoveTarget" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs">
+        <DfSelect v-model="batchMoveTarget" size="sm" class="h-9 rounded-lg pl-2.5 text-xs" :aria-label="t('loreBatchMove')">
           <option value="">—</option>
           <option v-for="b in otherBooks" :key="b.id" :value="b.id">{{ b.name }}</option>
-        </select>
+        </DfSelect>
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="batchMoveOpen = false">{{ t('cancel') }}</DfButton>
@@ -345,10 +416,10 @@ async function onBookSelectChange(event: Event) {
 
     <DfModal :open="aiGenOpen" :title="t('loreAiGenerate')" width="max-w-md" @close="aiGenOpen = false">
       <div class="space-y-3 text-xs">
-        <textarea v-model="aiGenPrompt" rows="4" :placeholder="t('openingPromptPlaceholder')" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 outline-none" />
+        <DfTextarea v-model="aiGenPrompt" :rows="4" :placeholder="t('openingPromptPlaceholder')" class="rounded-xl p-3 text-xs" />
         <div class="flex items-center gap-2">
           <span>{{ t('loreGenerateCount') }}</span>
-          <input v-model.number="aiGenCount" type="number" min="1" max="10" class="h-8 w-20 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" />
+          <DfInput type="number" min="1" max="10" class="h-8 w-20 rounded-lg px-2 font-mono" :aria-label="t('loreGenerateCount')" :model-value="aiGenCount" @update:model-value="aiGenCount = looseNumber($event)" />
         </div>
       </div>
       <template #footer>

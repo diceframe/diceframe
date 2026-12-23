@@ -91,6 +91,33 @@ def test_coc_special_stats_locale_overlays(locale: str, sanity_name: str, luck_n
     assert stats["luck"]["max"] == 99
 
 
+def test_diy_rule_attribute_description_is_passed_through() -> None:
+    from src.webui.services.characters import _format_rule_attr
+
+    attr = _format_rule_attr({
+        "key": "mana",
+        "name": "法力",
+        "name_en": "MANA",
+        "min": 0,
+        "max": 20,
+        "description": "施放法术时消耗的资源。",
+    })
+    assert attr["description"] == "施放法术时消耗的资源。"
+
+
+def test_character_schema_exposes_localized_rule_attribute_descriptions() -> None:
+    loader = RuleBundleLoader()
+    zh = RuleSystem(loader.load_rule("templates/rules", "freeform_cyberpunk", "zh-CN"))
+    en = RuleSystem(loader.load_rule("templates/rules", "freeform_cyberpunk", "en"))
+
+    zh_attrs = {item["key"]: item for item in _character_schema_for_rule(zh)["rule_attrs"]}
+    en_attrs = {item["key"]: item for item in _character_schema_for_rule(en)["rule_attrs"]}
+
+    assert zh_attrs["str"]["description"] == "影响近战搏斗、负重与体力对抗。"
+    assert en_attrs["str"]["description"] == "melee combat, carry capacity, and physical contests."
+    assert zh_attrs["str"]["description"] != en_attrs["str"]["description"]
+
+
 def test_legacy_full_copy_rules_remain_loadable() -> None:
     loader = RuleBundleLoader()
 

@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { AlertTriangle, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfSegmented from '@/components/ui/DfSegmented.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import type { LoreImportPreviewResponse } from '@/api/modules/lorebook'
 import type { LorebookCard, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
@@ -37,6 +39,46 @@ const existingBookId = ref('')
 const bindingMode = ref<'world' | 'game' | 'character' | 'global' | 'none'>('world')
 const characterUid = ref('')
 const duplicatePolicy = ref<'update' | 'duplicate' | 'skip'>('update')
+
+const policyOptions = computed(() => [
+  { id: 'update', label: t('loreConflictUpdate') },
+  { id: 'duplicate', label: t('loreConflictDuplicate') },
+  { id: 'skip', label: t('loreConflictSkip') },
+])
+
+const targetOptions = computed(() => [
+  { id: 'new', label: t('loreImportTargetNew') },
+  { id: 'existing', label: t('loreImportTargetExisting') },
+])
+
+const bindingOptions = computed(() => [
+  {
+    id: 'world',
+    label: `${t('loreScopeWorld')}${props.worldName ? ` (${props.worldName})` : ''}`,
+    disabled: !props.worldId,
+  },
+  { id: 'game', label: t('loreScopeGame'), disabled: !props.gameKey },
+  { id: 'character', label: t('loreScopeCharacter'), disabled: !props.characters.length },
+  { id: 'global', label: t('loreScopeGlobal') },
+  { id: 'none', label: t('loreImportBindingNone') },
+])
+
+function setDuplicatePolicy(value: string) {
+  if (value === 'update' || value === 'duplicate' || value === 'skip') duplicatePolicy.value = value
+}
+
+function setTarget(value: string) {
+  if (value === 'new' || value === 'existing') target.value = value
+}
+
+function setBindingMode(value: string) {
+  if (
+    value === 'world' || value === 'game' || value === 'character'
+    || value === 'global' || value === 'none'
+  ) {
+    bindingMode.value = value
+  }
+}
 
 const entryCount = computed(() =>
   props.preview?.counts?.entries ?? props.preview?.entries?.length ?? 0,
@@ -126,43 +168,33 @@ function submitConfirm() {
           {{ t('loreImportConflictStrategy') }}
           <span v-if="conflictCount > 0" class="ml-1 text-[var(--warning)]">({{ conflictCount }})</span>
         </legend>
-        <div class="grid grid-cols-3 gap-1.5">
-          <button
-            v-for="policy in (['update', 'duplicate', 'skip'] as const)"
-            :key="policy"
-            type="button"
-            class="h-8 rounded-lg border font-medium cursor-pointer"
-            :class="duplicatePolicy === policy
-              ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)]'"
-            @click="duplicatePolicy = policy"
-          >
-            {{ policy === 'update' ? t('loreConflictUpdate') : policy === 'duplicate' ? t('loreConflictDuplicate') : t('loreConflictSkip') }}
-          </button>
-        </div>
+        <DfSegmented
+          :model-value="duplicatePolicy"
+          :options="policyOptions"
+          :aria-label="t('loreImportConflictStrategy')"
+          class="grid w-full grid-cols-3 gap-1.5"
+          @update:model-value="setDuplicatePolicy"
+        />
       </fieldset>
 
       <!-- Target Book Selection -->
       <fieldset class="rounded-xl border border-[var(--border-subtle)] p-3 space-y-2">
         <legend class="px-1.5 font-semibold text-[var(--text-secondary)]">{{ t('loreImportTargetLegend') }}</legend>
-        <div class="flex flex-wrap gap-3">
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input v-model="target" type="radio" value="new" class="accent-[var(--accent)]" />
-            <span>{{ t('loreImportTargetNew') }}</span>
-          </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input v-model="target" type="radio" value="existing" class="accent-[var(--accent)]" />
-            <span>{{ t('loreImportTargetExisting') }}</span>
-          </label>
-        </div>
-        <select
+        <DfSegmented
+          :model-value="target"
+          :options="targetOptions"
+          :aria-label="t('loreImportTargetLegend')"
+          @update:model-value="setTarget"
+        />
+        <DfSelect
           v-if="target === 'existing'"
           v-model="existingBookId"
-          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
+          size="xs"
+          :aria-label="t('loreImportTargetExisting')"
         >
           <option value="">—</option>
           <option v-for="b in books" :key="b.id" :value="b.id">{{ b.name }}</option>
-        </select>
+        </DfSelect>
         <p v-if="importsIntoPrimary" class="flex items-start gap-1.5 text-[11px] text-[var(--warning)]">
           <AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <span>{{ t('loreImportPrimaryWarning') }}</span>
@@ -172,36 +204,21 @@ function submitConfirm() {
       <!-- Binding Target Selection -->
       <fieldset class="rounded-xl border border-[var(--border-subtle)] p-3 space-y-2">
         <legend class="px-1.5 font-semibold text-[var(--text-secondary)]">{{ t('loreImportBindingLegend') }}</legend>
-        <div class="flex flex-wrap gap-3">
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input v-model="bindingMode" type="radio" value="world" :disabled="!worldId" class="accent-[var(--accent)]" />
-            <span>{{ t('loreScopeWorld') }}{{ worldName ? ` (${worldName})` : '' }}</span>
-          </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input v-model="bindingMode" type="radio" value="game" :disabled="!gameKey" class="accent-[var(--accent)]" />
-            <span>{{ t('loreScopeGame') }}</span>
-          </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input v-model="bindingMode" type="radio" value="character" :disabled="!characters.length" class="accent-[var(--accent)]" />
-            <span>{{ t('loreScopeCharacter') }}</span>
-          </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input v-model="bindingMode" type="radio" value="global" class="accent-[var(--accent)]" />
-            <span>{{ t('loreScopeGlobal') }}</span>
-          </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input v-model="bindingMode" type="radio" value="none" class="accent-[var(--accent)]" />
-            <span>{{ t('loreImportBindingNone') }}</span>
-          </label>
-        </div>
-        <select
+        <DfSegmented
+          :model-value="bindingMode"
+          :options="bindingOptions"
+          :aria-label="t('loreImportBindingLegend')"
+          @update:model-value="setBindingMode"
+        />
+        <DfSelect
           v-if="bindingMode === 'character'"
           v-model="characterUid"
-          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
+          size="xs"
+          :aria-label="t('loreScopeCharacter')"
         >
           <option value="">—</option>
           <option v-for="ch in characters" :key="ch.user_id" :value="ch.user_id">{{ ch.character_name || ch.user_id }}</option>
-        </select>
+        </DfSelect>
       </fieldset>
     </div>
 

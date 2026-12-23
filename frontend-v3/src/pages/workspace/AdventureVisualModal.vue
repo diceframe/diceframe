@@ -2,8 +2,10 @@
 import { ref, watch } from 'vue'
 import { Plus, Sparkles, Swords, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -192,7 +194,7 @@ async function save() {
       : (id.value && packageFiles.value ? buildUpdateFilesPayload() : buildPayload())
     if (id.value) await catalogApi.updateAdventure(id.value, payload)
     else await catalogApi.createAdventure(payload)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
     emit('close')
   } catch (err) {
@@ -235,9 +237,21 @@ function tabLabel(tb: 'overview' | 'flow' | 'encounters' | 'json'): string {
 
       <!-- TAB 1: Overview -->
       <template v-if="tab === 'overview'">
-        <div class="space-y-1"><label class="text-[var(--text-secondary)] font-medium">{{ t('worldName') }}</label><DfInput v-model="title" /></div>
-        <div class="space-y-1"><label class="text-[var(--text-secondary)] font-medium">{{ t('description') }}</label><textarea v-model="description" rows="2" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
-        <div class="space-y-1"><label class="text-[var(--text-secondary)] font-medium">{{ t('openingPrompt') }}</label><textarea v-model="openingPrompt" rows="3" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" /></div>
+        <DfField for-id="adv-visual-title" :label="t('worldName')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" v-model="title" />
+          </template>
+        </DfField>
+        <DfField for-id="adv-visual-description" :label="t('description')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="description" rows="2" class="p-2.5 text-xs" />
+          </template>
+        </DfField>
+        <DfField for-id="adv-visual-opening-prompt" :label="t('openingPrompt')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="openingPrompt" rows="3" class="p-2.5 text-xs" />
+          </template>
+        </DfField>
       </template>
 
       <!-- TAB 2: Visual Acts / Flow Cards -->
@@ -255,11 +269,22 @@ function tabLabel(tb: 'overview' | 'flow' | 'encounters' | 'json'): string {
               <span class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-mono text-[10.5px]">#{{ idx + 1 }}</span>
               <DfInput v-model="act.title" :placeholder="t('worldName')" class="flex-1" />
               <DfInput v-model="act.goal" :placeholder="t('advActGoalPlaceholder')" class="flex-1" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="acts.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="acts.splice(idx, 1)" :aria-label="t('advRemoveAct')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
-            <textarea v-model="act.summary" rows="2" :placeholder="t('description')" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 outline-none" />
+            <DfField :for-id="`adv-act-summary-${idx}`" class="flex-1">
+              <template #default="{ id }">
+                <DfTextarea
+                  :id="id"
+                  v-model="act.summary"
+                  rows="2"
+                  :placeholder="t('description')"
+                  :aria-label="t('description')"
+                  class="rounded-lg bg-[var(--bg-surface-1)] p-2 text-xs"
+                />
+              </template>
+            </DfField>
           </div>
         </div>
       </div>
@@ -278,17 +303,28 @@ function tabLabel(tb: 'overview' | 'flow' | 'encounters' | 'json'): string {
             <div class="flex items-center gap-2">
               <DfInput v-model="enc.name" :placeholder="t('worldName')" class="flex-1" />
               <DfInput v-model="enc.difficulty" placeholder="standard / lethal" class="w-32" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="encounters.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="encounters.splice(idx, 1)" :aria-label="t('advRemoveEncounter')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
-            <textarea v-model="enc.enemies" rows="2" :placeholder="t('advEncountersPlaceholder')" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 outline-none" />
+            <DfField :for-id="`adv-enc-enemies-${idx}`" class="flex-1">
+              <template #default="{ id }">
+                <DfTextarea
+                  :id="id"
+                  v-model="enc.enemies"
+                  rows="2"
+                  :placeholder="t('advEncountersPlaceholder')"
+                  :aria-label="t('advEncountersPlaceholder')"
+                  class="rounded-lg bg-[var(--bg-surface-1)] p-2 text-xs"
+                />
+              </template>
+            </DfField>
           </div>
         </div>
       </div>
 
       <!-- TAB 4: Expert JSON -->
-      <textarea v-else v-model="rawJson" rows="10" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono outline-none" />
+      <DfTextarea v-else v-model="rawJson" rows="10" :aria-label="t('advTabJson')" class="p-3 font-mono text-xs" />
     </div>
 
     <template #footer>

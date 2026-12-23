@@ -4,9 +4,9 @@ import { BookmarkPlus, Dices, ShieldCheck, SlidersHorizontal, Sparkles } from 'l
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
-import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
-import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
+import { characterBackstoryOf, withRulesetBackstory, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { canonicalHasCompatibleRule } from '@/features/create/createDraftStorage'
 import { rollLocalAbilitiesForSchema, suggestAttributesFromSchema } from '@/pages/characters/characterSchemaHelper'
 import type { PartyDraft } from './CreatePartyStep.vue'
@@ -24,6 +24,8 @@ const props = defineProps<{
   activeRuleId: string
   gameLanguage: string
   ruleBuilder: RuleBuilderDiscovery
+  /** Server-declared ruleset runtime id (`ruleset_runtime.id`) of the active rule. */
+  rulesetId?: string
   initialTab?: 'sheet' | 'builder'
 }>()
 
@@ -55,8 +57,11 @@ const formDraft = ref<CharacterFormDraft>({
   skills: [],
 })
 
+const authoritativeBuilder = computed(() =>
+  resolveRulesetUi(props.rulesetId, props.activeRuleId)?.authoritativeBuilder || null,
+)
 const hasGenericBuilder = computed(() => Boolean(props.activeRuleId && props.ruleBuilder.genericChoices))
-const hasAuthoritativeBuilder = computed(() => Boolean(props.activeRuleId && props.ruleBuilder.supported && !hasGenericBuilder.value))
+const hasAuthoritativeBuilder = computed(() => Boolean(authoritativeBuilder.value && props.activeRuleId && props.ruleBuilder.supported && !hasGenericBuilder.value))
 const hasAnyBuilder = computed(() => hasGenericBuilder.value || hasAuthoritativeBuilder.value)
 const seatHasAuth = computed(() => canonicalHasCompatibleRule(props.seat?.ruleset_character, props.activeRuleId))
 
@@ -112,7 +117,7 @@ function hydrateDraftFromSeat(seat: PartyDraft) {
     level: Number(seat.level || 1),
     hp: seat.hp ?? '',
     max_hp: seat.max_hp ?? '',
-    background: seat.background || '',
+    background: characterBackstoryOf(seat as unknown as Record<string, unknown>),
     portrait: seat.portrait ? { ...seat.portrait } : null,
     attributes: attrs,
     skills,
@@ -181,6 +186,10 @@ async function persistToLibraryIfRequested(patch: Partial<PartyDraft>) {
 }
 
 async function applySheetChanges() {
+  const baseCanonical = seatHasAuth.value && props.seat?.ruleset_character ? props.seat.ruleset_character : undefined
+  const rulesetCharacter = baseCanonical
+    ? (withRulesetBackstory(baseCanonical, formDraft.value.background) ?? baseCanonical)
+    : undefined
   const patch: Partial<PartyDraft> = {
     character_name: formDraft.value.character_name.trim(),
     race: formDraft.value.race.trim(),
@@ -196,14 +205,14 @@ async function applySheetChanges() {
       value: s.value,
       ...(s.effect?.trim() ? { effect: s.effect.trim() } : {}),
     })),
-    ...(seatHasAuth.value && props.seat?.ruleset_character ? { ruleset_character: props.seat.ruleset_character } : {}),
+    ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
   }
   await persistToLibraryIfRequested(patch)
   emit('save', patch)
   emit('close')
 }
 
-async function onGenericBuilderSubmit(character: Record<string, unknown>) {
+async function onGenericBuilderSubmit(character: Record<string, unknown>, _options?: { targetLevel?: number }) {
   const rec = character
   const canonical = (rec.ruleset_character && typeof rec.ruleset_character === 'object'
     ? rec.ruleset_character
@@ -215,7 +224,7 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
     level: Number(rec.level || 1),
     hp: rec.hp !== undefined && rec.hp !== null ? Number(rec.hp) : '',
     max_hp: rec.max_hp !== undefined && rec.max_hp !== null ? Number(rec.max_hp) : '',
-    background: String(rec.background || ''),
+    background: canonical ? characterBackstoryOf(rec) : (characterBackstoryOf(rec) || formDraft.value.background),
     portrait: (rec.portrait && typeof rec.portrait === 'object' ? rec.portrait : null) as CharacterPortrait | null,
     attributes: (rec.attributes && typeof rec.attributes === 'object' ? rec.attributes : {}) as Record<string, number>,
     skills: Array.isArray(rec.skills)
@@ -277,7 +286,8 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>) {
         @submit="onGenericBuilderSubmit"
         @cancel="editorTab = 'sheet'"
       />
-      <AuthoritativeCharacterBuilder
+      <component
+        :is="authoritativeBuilder"
         v-else-if="editorTab === 'builder' && hasAuthoritativeBuilder"
         :key="`${activeRuleId}:${gameLanguage || locale}`"
         :rule-id="activeRuleId"

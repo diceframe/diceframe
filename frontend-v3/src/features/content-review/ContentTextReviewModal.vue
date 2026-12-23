@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { CheckCircle2, FileText, Sparkles, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
+import { useUnsavedGuard } from '@/composables'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
-defineProps<{ open: boolean }>()
+const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{
   'update:open': [value: boolean]
   committed: []
@@ -23,53 +26,104 @@ const text = ref('')
 const busy = ref(false)
 const previewData = ref<Record<string, unknown> | null>(null)
 const reviewData = ref<Record<string, unknown> | null>(null)
+let stateSeq = 0
+
+const isDirty = computed(() => props.open && (
+  step.value !== 1
+  || filename.value !== 'notes.md'
+  || text.value.trim() !== ''
+  || Boolean(previewData.value)
+  || Boolean(reviewData.value)
+))
+
+function resetState() {
+  stateSeq += 1
+  step.value = 1
+  filename.value = 'notes.md'
+  text.value = ''
+  busy.value = false
+  previewData.value = null
+  reviewData.value = null
+}
+
+const unsavedGuard = useUnsavedGuard({
+  isDirty,
+  active: computed(() => props.open),
+  discard: resetState,
+  beforeUnload: true,
+  routeLeave: true,
+})
+
+watch(() => props.open, () => { resetState() })
+
+async function handleOpenChange(next: boolean) {
+  if (next) {
+    emit('update:open', true)
+    return
+  }
+  if (!(await unsavedGuard.confirmLeave({ reason: 'close' }))) return
+  resetState()
+  emit('update:open', false)
+}
 
 async function onFilePick(ev: Event) {
   const file = (ev.target as HTMLInputElement).files?.[0]
   if (!file) return
+  const token = stateSeq
   filename.value = file.name
-  text.value = await file.text()
+  const content = await file.text()
+  if (token !== stateSeq) return
+  text.value = content
 }
 
 async function runPreview() {
   if (!text.value.trim() || busy.value) return
+  const token = stateSeq
   busy.value = true
   try {
-    previewData.value = await catalogApi.contentReview('preview', {
+    const nextPreview = await catalogApi.contentReview('preview', {
       text: text.value,
       filename: filename.value || 'notes.md',
       language: locale.value,
     })
+    if (token !== stateSeq) return
+    previewData.value = nextPreview
     step.value = 2
   } catch (err) {
+    if (token !== stateSeq) return
     toast.error(errorMessage(err))
   } finally {
-    busy.value = false
+    if (token === stateSeq) busy.value = false
   }
 }
 
 async function runReview() {
   if (!previewData.value || busy.value) return
+  const token = stateSeq
   busy.value = true
   try {
     const draft = (previewData.value.draft && typeof previewData.value.draft === 'object'
       ? previewData.value.draft
       : previewData.value) as Record<string, unknown>
-    reviewData.value = await catalogApi.contentReview('review', {
+    const nextReview = await catalogApi.contentReview('review', {
       ...draft,
       filename: filename.value || String(draft.filename || 'notes.md'),
       language: locale.value,
     })
+    if (token !== stateSeq) return
+    reviewData.value = nextReview
     step.value = 3
   } catch (err) {
+    if (token !== stateSeq) return
     toast.error(errorMessage(err))
   } finally {
-    busy.value = false
+    if (token === stateSeq) busy.value = false
   }
 }
 
 async function runCommit() {
   if (!reviewData.value || busy.value) return
+  const token = stateSeq
   busy.value = true
   try {
     const draft = (reviewData.value.draft && typeof reviewData.value.draft === 'object'
@@ -80,22 +134,22 @@ async function runCommit() {
       reviewed: true,
       plan_digest: reviewData.value.plan_digest,
     })
+    if (token !== stateSeq) return
     toast.success(t('importSuccess'))
     emit('committed')
+    resetState()
     emit('update:open', false)
-    step.value = 1
-    previewData.value = null
-    reviewData.value = null
   } catch (err) {
+    if (token !== stateSeq) return
     toast.error(errorMessage(err))
   } finally {
-    busy.value = false
+    if (token === stateSeq) busy.value = false
   }
 }
 </script>
 
 <template>
-  <DfModal :open="open" :title="t('contentReviewTitle')" size="xl" @update:open="emit('update:open', $event)">
+  <DfModal :open="open" :title="t('contentReviewTitle')" size="xl" @update:open="handleOpenChange">
     <div class="space-y-4">
       <p class="text-xs text-[var(--text-muted)]">{{ t('contentReviewSubtitle') }}</p>
 
@@ -116,7 +170,7 @@ async function runCommit() {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <FileText class="h-4 w-4 text-[var(--accent-strong)]" />
-            <input v-model="filename" type="text" class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-mono">
+            <DfInput v-model="filename" type="text" :aria-label="t('file')" class="h-8 w-48 rounded-lg px-2.5 font-mono text-xs" />
           </div>
           <label class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs cursor-pointer hover:border-[var(--accent-border)]">
             <Upload class="h-3.5 w-3.5" />
@@ -124,11 +178,12 @@ async function runCommit() {
             <input type="file" accept=".md,.txt,.markdown" class="hidden" @change="onFilePick">
           </label>
         </div>
-        <textarea
+        <DfTextarea
           v-model="text"
-          rows="10"
+          :rows="10"
+          :aria-label="t('content')"
           :placeholder="t('contentReviewPasteHint')"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] leading-relaxed"
+          class="p-3 text-xs leading-relaxed"
         />
         <div class="flex justify-end">
           <DfButton size="sm" variant="primary" :disabled="!text.trim()" :loading="busy" @click="runPreview">

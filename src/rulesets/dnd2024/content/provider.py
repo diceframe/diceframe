@@ -27,12 +27,26 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from src.rulesets.dnd2024.content.catalog import DndContentCatalog, catalog_from_sources
+from src.rulesets.dnd2024.content.catalog import (
+    CatalogSource,
+    DndContentCatalog,
+    catalog_from_runtime_sources,
+)
 
 # 一个实例的模组 catalog 来源：(label, {kind: {record_id: record}})
-ModuleContentSources = Callable[[Any], Iterable[tuple[str, Mapping[str, Mapping[str, Any]]]]]
+# 也接受已校验的 CatalogSource（core 缓存来源走免重复校验路径）。
+ModuleContentSourceItem = (
+    tuple[str, Mapping[str, Mapping[str, Any]]] | CatalogSource
+)
+ModuleContentSources = Callable[[Any], Iterable[ModuleContentSourceItem]]
 
 OWNING_MODULE_LABEL_PREFIX = "module:"
+
+
+def _source_label(item: ModuleContentSourceItem) -> str:
+    if isinstance(item, CatalogSource):
+        return item.label
+    return str(item[0])
 
 
 def source_rank(label: str, owning_module_id: str) -> int:
@@ -47,20 +61,26 @@ def source_rank(label: str, owning_module_id: str) -> int:
 
 
 def ordered_sources(
-    sources: Iterable[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    sources: Iterable[ModuleContentSourceItem],
     *,
     owning_module_id: str = "",
-) -> list[tuple[str, Mapping[str, Mapping[str, Any]]]]:
+) -> list[ModuleContentSourceItem]:
     """Deterministic, explicit chain order (owning module → other modules → core)."""
 
+    items = list(sources)
     return sorted(
-        ((str(label), records) for label, records in sources),
-        key=lambda item: (source_rank(item[0], owning_module_id), item[0]),
+        items,
+        key=lambda item: (
+            source_rank(_source_label(item), owning_module_id),
+            _source_label(item),
+        ),
     )
 
 
 def adventure_local_records(
     entities: Mapping[str, Mapping[str, Any]] | None,
+    *,
+    source_label: str = "",
 ) -> dict[str, dict[str, Any]]:
     """Catalog-shaped records inside one loaded adventure bundle (§5.1 chain head).
 
@@ -83,7 +103,9 @@ def adventure_local_records(
             continue
         for record_id, record in bucket.items():
             try:
-                validated = validate_catalog_record(kind, record)
+                validated = validate_catalog_record(
+                    kind, record, owner_source=source_label,
+                )
             except Exception:  # noqa: BLE001 - 非 catalog 形状的冒险实体跳过
                 continue
             records.setdefault(kind, {})[str(record_id)] = validated
@@ -109,9 +131,14 @@ class DndContentCatalogProvider:
         adventure_label: str = "",
         adventure_records: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> DndContentCatalog:
-        """Build the ordered chain; duplicate refs inside one label fail closed."""
+        """Build the ordered chain, isolating broken sources at the runtime boundary.
 
-        chain: list[tuple[str, Mapping[str, Mapping[str, Any]]]] = []
+        Offline validation remains the hard gate; runtime construction skips a
+        single broken module/adventure source (logged) so gameplay never crashes
+        because one source failed to resolve.
+        """
+
+        chain: list[ModuleContentSourceItem] = []
         if adventure_label and adventure_records:
             chain.append((str(adventure_label), adventure_records))
         chain.extend(self._collect(self._module_sources, instance))
@@ -119,22 +146,23 @@ class DndContentCatalogProvider:
         ordered = ordered_sources(chain, owning_module_id=owning_module_id)
         if not ordered:
             return DndContentCatalog([])
-        return catalog_from_sources(ordered)
+        return catalog_from_runtime_sources(ordered)
 
     @staticmethod
     def _collect(
         provider: ModuleContentSources | None, instance: Any,
-    ) -> list[tuple[str, Mapping[str, Mapping[str, Any]]]]:
+    ) -> list[ModuleContentSourceItem]:
         if provider is None:
             return []
         try:
-            return [(str(label), records) for label, records in provider(instance)]
+            return list(provider(instance))
         except Exception:  # noqa: BLE001 - 组合根数据问题不应让战斗无法开始
             return []
 
 
 __all__ = [
     "DndContentCatalogProvider",
+    "ModuleContentSourceItem",
     "ModuleContentSources",
     "adventure_local_records",
     "ordered_sources",

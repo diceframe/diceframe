@@ -11,22 +11,28 @@
   },
   "attributes": {
     "str": {
-      "name": "Strength"
+      "name": "Strength",
+      "description": "melee attacks, forcing doors, lifting heavy objects, and grappling."
     },
     "dex": {
-      "name": "Dexterity"
+      "name": "Dexterity",
+      "description": "dodging, stealth, lockpicking, ranged aim, and turn order."
     },
     "con": {
-      "name": "Constitution"
+      "name": "Constitution",
+      "description": "max HP, endurance, and resisting poison or harsh environments."
     },
     "int": {
-      "name": "Intelligence"
+      "name": "Intelligence",
+      "description": "deduction, lore recall, arcane spellcasting, and investigation."
     },
     "wis": {
-      "name": "Wisdom"
+      "name": "Wisdom",
+      "description": "spotting ambushes, reading lies, perception, and wilderness tracking."
     },
     "cha": {
-      "name": "Charisma"
+      "name": "Charisma",
+      "description": "persuasion, bluffing, intimidation, bargaining, and inspiring allies."
     }
   },
   "classes": {

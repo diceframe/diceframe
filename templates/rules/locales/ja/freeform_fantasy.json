@@ -46,22 +46,28 @@
   },
   "attributes": {
     "str": {
-      "name": "筋力"
+      "name": "筋力",
+      "description": "近接攻撃、扉のこじ開け、重い物の運搬や力比べに影響。"
     },
     "dex": {
-      "name": "敏捷力"
+      "name": "敏捷力",
+      "description": "回避、隠密、鍵開け、遠距離攻撃、行動順に影響。"
     },
     "con": {
-      "name": "耐久力"
+      "name": "耐久力",
+      "description": "最大 HP、毒や悪環境への抵抗力、スタミナに影響。"
     },
     "int": {
-      "name": "知力"
+      "name": "知力",
+      "description": "推理分析、知識・文献調査、魔法の習得に影響。"
     },
     "wis": {
-      "name": "判断力"
+      "name": "判断力",
+      "description": "奇襲の察知、嘘の見破り、探索や追跡に影響。"
     },
     "cha": {
-      "name": "魅力"
+      "name": "魅力",
+      "description": "説得、交渉、威圧、ハッタリ、仲間の鼓舞に影響。"
     }
   },
   "classes": {

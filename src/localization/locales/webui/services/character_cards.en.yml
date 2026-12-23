@@ -5,6 +5,7 @@
   diceframe_card_not_npc: "A DiceFrame character card cannot be imported as an NPC; choose \"Import as character card\""
   duplicate_cards_unsafe_recovery: "The character card library contains duplicate cards, so it cannot be restored safely"
   file_data_missing: "No file data was provided"
+  invalid_persona_profile: "Invalid persona profile format or content is too long"
   library_read_failed: "Failed to read the character card library"
   lorebook_library_disabled: "The lorebook library is not enabled"
   npc_import_needs_world: "Importing as an NPC requires a target world"

@@ -934,3 +934,221 @@ def test_forged_large_size_effect_that_does_not_fit_is_refused(
     view = _view(engine, instance, combat)
     assert view["size"] == "medium"
     assert view["long_effects"] == {}
+
+
+# ---------------------------------------------------------------------------
+# 6. Review regressions: footprint sync, legacy pools, ledger spend, overlap
+# ---------------------------------------------------------------------------
+
+
+def _end_combat(engine, instance) -> None:
+    state = ruleset_runtime.state(instance)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"end-{state.get('version', 0)}", "type": "combat.end",
+        "expected_version": int(state.get("version", 0) or 0),
+        "submitted_by": "gm",
+    }, SequenceRng([]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+
+
+def _restart_grid(engine, instance, positions: dict, uid: str = "gm") -> None:
+    state = ruleset_runtime.state(instance)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"restart-{state.get('version', 0)}",
+        "type": "combat.start",
+        "expected_version": int(state.get("version", 0) or 0),
+        "submitted_by": uid,
+        "enemies": [goblin(position=5)],
+        "player_positions": {"gm": 0},
+        "board": {**deepcopy(BOARD), "walls": []},
+        "spatial_positions": deepcopy(positions),
+    }, SequenceRng([20, 1]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+
+
+def test_large_form_expiry_projects_and_syncs_small_footprint(goliath_five) -> None:
+    engine, instance = _grid_start(goliath_five, {
+        _PLAYER: {"x": 1, "y": 1},
+        "enemy:goblin-1": {"x": 5, "y": 5},
+    })
+    started_at = world_minutes(instance)
+    _apply(engine, instance, _capability(engine, instance, "large_form"))
+    combat = _combat(instance)
+    assert combat["spatial_position"][_PLAYER]["footprint"] == {"w": 2, "h": 2}
+
+    instance.world_state["clock"] = clock_from_minutes(started_at + 10)
+    projected = engine.read_state(instance)
+    assert projected["combat"]["spatial_position"][_PLAYER]["footprint"] == {
+        "w": 1, "h": 1,
+    }
+    view = _view(engine, instance, projected["combat"])
+    assert view["size"] == "medium"
+    game = engine.gameplay_view(instance)
+    actor = next(
+        entry for entry in game["combat"]["actors"] if entry["actor_id"] == _PLAYER
+    )
+    assert actor["spatial_position"]["footprint"] == {"w": 1, "h": 1}
+
+    _next_turn(engine, instance, _PLAYER)
+    assert _combat(instance)["spatial_position"][_PLAYER]["footprint"] == {
+        "w": 1, "h": 1,
+    }
+    assert _view(engine, instance, _combat(instance))["size"] == "medium"
+
+
+def test_new_grid_combat_keeps_unexpired_large_form_footprint(goliath_five) -> None:
+    engine, instance = _grid_start(goliath_five, {
+        _PLAYER: {"x": 1, "y": 1},
+        "enemy:goblin-1": {"x": 5, "y": 5},
+    })
+    _apply(engine, instance, _capability(engine, instance, "large_form"))
+    _end_combat(engine, instance)
+    _restart_grid(engine, instance, {
+        _PLAYER: {"x": 1, "y": 1},
+        "enemy:goblin-1": {"x": 5, "y": 5},
+    })
+    combat = _combat(instance)
+    assert combat["spatial_position"][_PLAYER]["footprint"] == {"w": 2, "h": 2}
+    assert _view(engine, instance, combat)["size"] == "large"
+
+
+def test_new_grid_combat_refuses_unexpired_large_form_that_does_not_fit(
+    goliath_five,
+) -> None:
+    engine, instance = _grid_start(goliath_five, {
+        _PLAYER: {"x": 1, "y": 1},
+        "enemy:goblin-1": {"x": 5, "y": 5},
+    })
+    _apply(engine, instance, _capability(engine, instance, "large_form"))
+    _end_combat(engine, instance)
+    state = ruleset_runtime.state(instance)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"restart-{state['version']}", "type": "combat.start",
+        "expected_version": int(state["version"]), "submitted_by": "gm",
+        "enemies": [goblin(position=5)], "player_positions": {"gm": 0},
+        "board": {**deepcopy(BOARD), "walls": []},
+        "spatial_positions": {
+            _PLAYER: {"x": 11, "y": 8},
+            "enemy:goblin-1": {"x": 5, "y": 5},
+        },
+    }, SequenceRng([20, 1]))
+    assert resolved["ok"] is False
+    assert "token does not fit inside the board" in resolved["error"]
+
+
+def test_legacy_character_without_species_pool_projects_fail_closed(
+    goliath_five,
+) -> None:
+    engine, instance = _started(goliath_five)
+    _canonical(instance)["resources"].pop("species", None)
+    assert _offered(engine, instance, "large_form") is None
+    resolved = _capability(engine, instance, "large_form")
+    assert resolved["ok"] is False
+    assert resolved["error"] == (
+        "not enough Large Form: this capability needs 1, the character has 0"
+    )
+
+    orc_engine, orc_instance = _started(_sheet("orc"))
+    _canonical(orc_instance)["resources"].pop("species", None)
+    assert _offered(orc_engine, orc_instance, "adrenaline_rush") is None
+    overdraw = orc_engine.resolve_intent(orc_instance, {
+        "intent_id": "legacy-spend", "type": "class_capability",
+        "actor_id": _PLAYER, "capability_id": "adrenaline_rush",
+        "expected_version": int(
+            ruleset_runtime.state(orc_instance).get("version", 0) or 0
+        ),
+        "submitted_by": "gm",
+    }, SequenceRng([]))
+    assert overdraw["ok"] is False
+    assert "not enough Adrenaline Rush" in overdraw["error"]
+    _inject(orc_engine, orc_instance, [{
+        "type": "resource.changed", "resource": "hp",
+        "target_id": _PLAYER, "source_actor_id": "gm",
+        "delta": -12, "amount": 12,
+    }])
+    character = _canonical(orc_instance)
+    assert character["resources"]["hp"] == 0
+    assert "unconscious" in character["conditions"]
+
+
+def test_relentless_endurance_spend_is_recorded_as_resource_event(orc_sheet) -> None:
+    engine, instance = _started(orc_sheet)
+    _inject(engine, instance, [{
+        "type": "resource.changed", "resource": "hp",
+        "target_id": _PLAYER, "source_actor_id": "gm",
+        "delta": -12, "amount": 12,
+    }])
+    ledger = ruleset_runtime.event_ledger(instance)
+    events = ledger[-1]["events"]
+    assert _of_type(events, "dnd2024.class_resource.spent") == [{
+        "type": "dnd2024.class_resource.spent",
+        "actor_id": _PLAYER,
+        "resource_id": "relentless_endurance",
+        "amount": 1,
+    }]
+    assert _species_resources(instance)["relentless_endurance"]["current"] == 0
+
+
+def test_two_large_form_events_cannot_overlap_tokens_in_one_batch(
+    goliath_five,
+) -> None:
+    engine, instance = monk_instance(
+        _RUNTIME, deepcopy(goliath_five), uid="gm",
+    )
+    instance.players["ally"] = {
+        "character_name": "Ally", "character_sheet": deepcopy(goliath_five),
+    }
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start",
+        "expected_version": 0, "submitted_by": "gm",
+        "enemies": [goblin(position=5)],
+        "player_positions": {"gm": 0, "ally": 0},
+        "board": {**deepcopy(BOARD), "walls": []},
+        "spatial_positions": {
+            "player:gm": {"x": 1, "y": 1},
+            "player:ally": {"x": 2, "y": 2},
+            "enemy:goblin-1": {"x": 5, "y": 5},
+        },
+    }, SequenceRng([20, 18, 1]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    before = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    events = []
+    for actor_id in ("player:gm", "player:ally"):
+        events.append({
+            "type": "dnd2024.long_effect.applied",
+            "actor_id": actor_id,
+            "effect_id": "species:goliath:large_form",
+            "effect": {
+                "feature_id": "species:goliath:large_form",
+                "expires_at": world_minutes(instance) + 10,
+                "detail": {
+                    "size": "large",
+                    "source_ref": "species:goliath:large_form",
+                    "rule_id": "large_form",
+                },
+            },
+        })
+    with pytest.raises(EventBatchError, match="does not fit on the board"):
+        engine.apply_batch(instance, _raw_batch(instance, events, "two-large"))
+    assert int(ruleset_runtime.state(instance).get("version", 0) or 0) == before
+    combat = _combat(instance)
+    assert combat["spatial_position"]["player:gm"]["footprint"] == {"w": 1, "h": 1}
+    assert combat["spatial_position"]["player:ally"]["footprint"] == {"w": 1, "h": 1}
+
+
+def test_species_temp_hp_uses_declared_source_and_character_proficiency(
+    orc_sheet,
+) -> None:
+    level_five = advance(_RUNTIME, deepcopy(orc_sheet), 5)
+    engine, instance = _started(level_five)
+    combat = _combat(instance)
+    actor = _view(engine, instance, combat)
+    capability = engine._declared_capability(actor, "adrenaline_rush")
+    assert capability is not None
+    assert capability.effect_source == "species"
+    actor.pop("proficiency_bonus", None)
+    events = engine._species_temp_hp_events(actor, capability, SequenceRng([]))
+    assert events[0]["amount"] == 3

@@ -25,9 +25,10 @@ if str(ROOT) not in sys.path:
 from src.template_catalog import is_user_template_file
 
 try:
-    from . import build_assistant_knowledge
+    from . import build_assistant_knowledge, build_ui_bundle
 except ImportError:  # Direct execution: python scripts/build_release.py
     import build_assistant_knowledge
+    import build_ui_bundle
 
 DIST_DIR = ROOT / "dist"
 BUILD_ROOT = DIST_DIR / "_release_build"
@@ -65,6 +66,12 @@ ROOT_DIRS = [
     "static-shared",
     "templates",
 ]
+
+#: Runtime subset of tools/ needed by the in-product adventure importer.
+RUNTIME_IMPORTER_SCRIPTS = (
+    "scripts/package_plugin.py",
+    "scripts/validate_content_module.py",
+)
 
 FRONTEND_FILES = [
     ".npmrc",
@@ -268,6 +275,7 @@ def prepare_package_tree(package_dir: Path, *, include_cloudflared: bool = False
         copy_file(ROOT / rel, package_dir / rel)
     for rel in ROOT_DIRS:
         copy_tree(ROOT / rel, package_dir / rel)
+    copy_tree(ROOT / "tools" / "df_import", package_dir / "tools" / "df_import")
 
     frontend_dir = package_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)
@@ -298,6 +306,9 @@ def prepare_runtime_app_tree(app_dir: Path) -> None:
     copy_file(ROOT / "web_server.py", app_dir / "web_server.py")
     for rel in ("legal", "plugins", "prompts", "src", "static-shared", "templates"):
         copy_tree(ROOT / rel, app_dir / rel)
+    for rel in RUNTIME_IMPORTER_SCRIPTS:
+        copy_file(ROOT / rel, app_dir / rel)
+    copy_tree(ROOT / "tools" / "df_import", app_dir / "tools" / "df_import")
     frontend_dir = app_dir / "frontend-v2"
     frontend_dir.mkdir(parents=True, exist_ok=True)
     for rel in FRONTEND_FILES:
@@ -334,6 +345,7 @@ def build_frontend(package_dir: Path) -> None:
         shutil.rmtree(frontend_v3_dir / "node_modules", ignore_errors=True)
         for tsbuild in frontend_v3_dir.glob("*.tsbuildinfo"):
             tsbuild.unlink(missing_ok=True)
+        build_ui_bundle.write_builtin_manifest(package_dir / "static-v3")
 
 
 def make_zip(package_dir: Path, output_zip: Path) -> None:
@@ -371,6 +383,8 @@ def validate_zip(output_zip: Path) -> None:
         raise RuntimeError("Release zip is missing built frontend assets")
     if not any(name.endswith("/static-v3/index.html") for name in names):
         raise RuntimeError("Release zip is missing static-v3/index.html")
+    if not any(name.endswith("/static-v3/ui-manifest.json") for name in names):
+        raise RuntimeError("Release zip is missing static-v3/ui-manifest.json")
     if not any("/static-v3/assets/" in name and name.endswith(".js") for name in names):
         raise RuntimeError("Release zip is missing built frontend-v3 assets")
     if not any(name.endswith("/static-shared/favicon.svg") for name in names):

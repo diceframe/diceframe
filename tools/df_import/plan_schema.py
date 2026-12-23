@@ -1,0 +1,265 @@
+"""Plan schema constants, field-key contracts, issue formatting and small validators.
+
+Shared by ``plan.py`` (normalization) and ``plan_check.py`` (offline validation)
+so both stay below the repository's default module-size guideline.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+PLAN_VERSION = 1
+
+
+PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+
+
+REF_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$")
+
+
+LOCALE_RE = re.compile(r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
+
+
+DAMAGE_RE = re.compile(r"^\d+d\d+(?:[+-]\d+)?$")
+
+
+NODE_TYPES = ("scene", "objective", "decision", "encounter", "milestone", "reference", "ending")
+
+
+VISIBILITIES = ("public", "gm")
+
+
+DEGRADATION_WHERE = ("description", "book", "gm_node", "dropped")
+
+
+MEDIA_KINDS = ("map", "illustration", "decoration", "unknown")
+
+
+MEDIA_HANDLING = ("transcribed_to_text", "skipped", "reference_only", "unknown")
+
+
+DIFFICULTIES = ("story", "standard", "challenging", "lethal")
+
+
+ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
+
+
+CREATURE_TYPES = (
+    "aberration", "beast", "celestial", "construct", "dragon", "elemental",
+    "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead",
+)
+
+
+OPTIONAL_RUNTIME_IDS = ("core:dnd2024",)
+
+
+_TOP_KEYS = (
+    "plan_version", "module", "source", "world", "adventure", "catalogs",
+    "media", "degradations", "decisions", "open_questions", "verification",
+)
+
+
+_MODULE_KEYS = (
+    "plugin_id", "adventure_id", "name", "version", "language", "runtime",
+    "world_policy", "source_policy", "description", "chapter_dir",
+)
+
+
+_SOURCE_KEYS = ("files", "sections")
+
+
+_FILE_KEYS = ("path", "sha256", "pages_total")
+
+
+_SECTION_KEYS = ("section_id", "pages", "deferred")
+
+
+_WORLD_KEYS = ("world_id", "template", "book")
+
+
+_TEMPLATE_KEYS = ("world_name", "language", "description", "world_setting", "starter_scene", "default_rule")
+
+
+_BOOK_KEYS = ("id", "name", "entries")
+
+
+_BOOK_ENTRY_KEYS = ("id", "name", "type", "tier", "keywords", "content", "visibility", "source_pages")
+
+
+_ADVENTURE_KEYS = (
+    "name", "summary", "chapters", "start_node_ids", "nodes", "objectives",
+    "milestones", "world_seed", "automation_level", "estimated_minutes",
+    "recommended_level",
+)
+
+
+_CHAPTER_KEYS = ("id", "name")
+
+
+_NODE_KEYS = (
+    "id", "type", "visibility", "name", "description", "source_pages",
+    "chapter_id", "optional", "transitions", "on_complete", "encounter_ref",
+    "scene_ref", "npc_refs", "choice_mode",
+)
+
+
+_TRANSITION_KEYS = ("to", "conditions", "choice_id", "choice_label")
+
+
+_PROGRESS_KEYS = ("id", "name", "visibility", "node_ids")
+
+
+_SEED_KEYS = ("entities", "relations", "facts", "processes")
+
+
+_CATALOGS_KEYS = ("monsters", "encounters", "npcs")
+
+
+_MONSTER_KEYS = (
+    "profile_id", "name", "hp", "armor_class", "speed", "abilities", "attacks",
+    "description", "creature_type", "source_pages",
+)
+
+
+_NPC_KEYS = (
+    "statblock_id", "name", "hp", "armor_class", "speed", "abilities", "attacks",
+    "description", "creature_type", "source_pages",
+)
+
+
+_ATTACK_KEYS = ("id", "name", "damage", "attack_bonus", "range")
+
+
+_ENCOUNTER_KEYS = ("encounter_id", "name", "difficulty", "enemies", "description", "source_pages")
+
+
+_ENEMY_KEYS = ("ref", "count")
+
+
+_MEDIA_KEYS = ("assets",)
+
+
+_ASSET_KEYS = ("asset_id", "source_page", "kind", "handling", "path", "confidence")
+
+
+_DEGRADATION_KEYS = ("id", "kind", "target", "source_pages", "what", "where", "why")
+
+
+_DECISION_KEYS = ("id", "kind", "source_pages", "what", "why")
+
+
+_OPEN_QUESTION_KEYS = ("id", "blocking", "what", "handling")
+
+
+_VERIFICATION_KEYS = ("smoke_encounters", "expected_ending", "expected_terminal_nodes")
+
+
+class PlanError(ValueError):
+    """Raised when a plan is unreadable or fails a blocking check."""
+
+
+def issue(
+    code: str,
+    severity: str,
+    path: str,
+    message: str,
+    *,
+    expected: str = "",
+    actual: str = "",
+    fix: str = "",
+) -> dict[str, str]:
+    return {
+        "code": code,
+        "severity": severity,
+        "path": path,
+        "message": message,
+        "expected": expected,
+        "actual": actual,
+        "fix": fix,
+    }
+
+
+def _obj(value: Any, path: str, issues: list[dict[str, str]], *, required: bool) -> dict[str, Any]:
+    if value is None:
+        if required:
+            issues.append(issue("plan_field_invalid", "blocker", path, "required object is missing"))
+        return {}
+    if not isinstance(value, dict):
+        issues.append(issue("plan_field_invalid", "blocker", path, "must be an object"))
+        return {}
+    return value
+
+
+def _list(value: Any, path: str, issues: list[dict[str, str]]) -> list[Any]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        issues.append(issue("plan_field_invalid", "blocker", path, "must be an array"))
+        return []
+    return value
+
+
+def _items(value: Any) -> list[Any]:
+    """Return ``value`` when it is a list, else an empty list (no duplicate issues)."""
+
+    return value if isinstance(value, list) else []
+
+
+def _text(value: Any, path: str, issues: list[dict[str, str]], *, required: bool) -> str:
+    if value is None:
+        if required:
+            issues.append(issue("plan_field_invalid", "blocker", path, "required text is missing"))
+        return ""
+    if not isinstance(value, str):
+        issues.append(issue("plan_field_invalid", "blocker", path, "must be a string"))
+        return ""
+    if required and not value.strip():
+        issues.append(issue("plan_field_invalid", "blocker", path, "must not be blank"))
+        return ""
+    return value
+
+
+def _int_range(value: Any, path: str, minimum: int, maximum: int, issues: list[dict[str, str]]) -> None:
+    if not isinstance(value, int) or isinstance(value, bool) or not minimum <= value <= maximum:
+        issues.append(issue(
+            "plan_field_invalid", "blocker", path, "integer out of range",
+            expected=f"{minimum}..{maximum}", actual=repr(value),
+        ))
+
+
+def _page_range(value: Any, path: str, issues: list[dict[str, str]]) -> None:
+    if not isinstance(value, list) or len(value) != 2 or not all(
+        isinstance(item, int) and not isinstance(item, bool) for item in value
+    ):
+        issues.append(issue("plan_field_invalid", "blocker", path, "pages must be [start, end]"))
+        return
+    if not 1 <= value[0] <= value[1]:
+        issues.append(issue("plan_field_invalid", "blocker", path, "pages range is invalid", actual=repr(value)))
+
+
+def _check_keys(value: dict[str, Any], allowed: tuple[str, ...], path: str, issues: list[dict[str, str]]) -> None:
+    extra = sorted(set(value) - set(allowed))
+    if extra:
+        issues.append(issue(
+            "plan_unknown_field", "blocker", f"{path}.{extra[0]}",
+            f"unknown field {extra[0]!r}", fix="remove the field or use the documented plan schema",
+        ))
+
+
+def _index_of(items: list[Any], target: Any) -> int:
+    for index, item in enumerate(items):
+        if item is target:
+            return index
+    return -1
+
+
+def _find_node(adventure: dict[str, Any], node_id: str) -> dict[str, Any] | None:
+    for node in _items(adventure.get("nodes")):
+        if isinstance(node, dict) and node.get("id") == node_id:
+            return node
+    return None

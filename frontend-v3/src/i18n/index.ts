@@ -17,6 +17,7 @@ export const LOCALE_OPTIONS: Array<{ value: AppLocale; label: string; short: str
 ]
 
 export const LOCALE_STORAGE_KEY = 'diceframe_locale'
+export const LOCALE_CHOSEN_KEY = 'diceframe_locale_chosen_v1'
 
 export function normalizeLocale(raw: unknown): AppLocale | null {
   const text = String(raw || '').trim().toLowerCase()
@@ -27,6 +28,28 @@ export function normalizeLocale(raw: unknown): AppLocale | null {
   if (text === 'ru' || text.startsWith('ru-') || text.startsWith('ru_')) return 'ru'
   if (text === 'en' || text.startsWith('en-') || text.startsWith('en_')) return 'en'
   return null
+}
+
+export function hasStoredLocaleChoice(
+  storage: Pick<Storage, 'getItem'> | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): boolean {
+  if (!storage) return false
+  try {
+    if (storage.getItem(LOCALE_CHOSEN_KEY) === '1') return true
+    return Boolean(
+      normalizeLocale(storage.getItem(LOCALE_STORAGE_KEY))
+      || normalizeLocale(storage.getItem('trpg_locale')),
+    )
+  } catch {
+    return true
+  }
+}
+
+export function markLocaleChosen(
+  storage: Pick<Storage, 'setItem'> | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): void {
+  if (!storage) return
+  try { storage.setItem(LOCALE_CHOSEN_KEY, '1') } catch { /* ignore */ }
 }
 
 function resolveInitialLocale(): AppLocale {

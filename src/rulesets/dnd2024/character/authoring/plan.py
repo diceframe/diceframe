@@ -6,7 +6,7 @@ import logging
 import re
 from typing import Any
 
-from src.localization.messages import t
+from src.localization.messages import has, t
 from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..persona_suggestions import persona_suggestions
@@ -36,6 +36,38 @@ logger = logging.getLogger("trpg")
 _AUTHORING_NS = "rulesets.dnd2024.character.authoring"
 _ISSUE_CODE_RE = re.compile(ISSUE_CODE_PATTERN)
 _AUTOMATION_VALUES = frozenset({"deterministic", "guided", "reference"})
+_KNOWN_REASON_CODES = frozenset({
+    "not_proficient",
+    "already_expertise",
+    "already_known",
+    "not_standard",
+    "effect_not_implemented",
+    "already_owned",
+    "already_bound",
+    "no_eligible_cantrip",
+    "level",
+    "prerequisite_invocation",
+    "ability_prerequisite",
+    "feature",
+    "proficiency",
+    "spellcasting",
+    "damage",
+    "attack_roll",
+    "range",
+    "unknown",
+})
+_METAMAGIC_OPTION_IDS = frozenset({
+    "careful_spell",
+    "distant_spell",
+    "empowered_spell",
+    "extended_spell",
+    "heightened_spell",
+    "quickened_spell",
+    "seeking_spell",
+    "subtle_spell",
+    "transmuted_spell",
+    "twinned_spell",
+})
 
 
 def _text(key: str, locale: str, **params: Any) -> str:
@@ -64,7 +96,12 @@ def _automation(value: Any) -> AutomationLevel | None:
 def _issue_from_reason(reason: Any, locale: str) -> Issue:
     text = str(reason) if reason is not None else ""
     code = text if _ISSUE_CODE_RE.fullmatch(text) else "option_unavailable"
-    message = text if text.strip() else _text("issue.option_unavailable", locale)
+    if code in _KNOWN_REASON_CODES:
+        message = _text(f"option_reason.{code}", locale)
+    elif text.strip():
+        message = text
+    else:
+        message = _text("issue.option_unavailable", locale)
     return Issue(code=code, severity=IssueSeverity.WARNING, message=message)
 
 
@@ -137,6 +174,154 @@ def _value_options(rows: Any, locale: str) -> list[PlanOption]:
         for row in rows
         if isinstance(row, dict)
     ]
+
+
+def _advancement_facts(
+    row: dict[str, Any], locale: str, bundle: LoadedRulesetBundle,
+) -> dict[str, Any]:
+    """Lift engine-private option fields into `PlanOption.facts` for advancement."""
+
+    facts: dict[str, Any] = {}
+    if "ability_increase" in row:
+        facts["ability_increase"] = row.get("ability_increase")
+    if "bind_options" in row:
+        raw_binds = row.get("bind_options")
+        binds: list[dict[str, Any]] = []
+        if isinstance(raw_binds, list):
+            for raw in raw_binds:
+                if not isinstance(raw, dict):
+                    continue
+                value = str(raw.get("value") or "")
+                if not value:
+                    continue
+                available = raw.get("available", True) is not False
+                reasons = raw.get("unavailable_reasons")
+                issues: list[Issue] = []
+                if not available and isinstance(reasons, list):
+                    issues = [
+                        _issue_from_reason(reason, locale)
+                        for reason in reasons
+                    ]
+                binds.append({
+                    "value": value,
+                    "name": _advancement_ref_name(bundle, value),
+                    "available": available,
+                    "unavailable_reasons": [
+                        issue.model_dump(mode="json") for issue in issues
+                    ],
+                })
+        facts["bind_options"] = binds
+    return facts
+
+
+def _advancement_options(
+    rows: Any, locale: str, bundle: LoadedRulesetBundle, *,
+    ref_key: str = "value",
+) -> list[PlanOption]:
+    if not isinstance(rows, list):
+        return []
+    options: list[PlanOption] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        options.append(_option_from_row(
+            row,
+            locale,
+            ref_key=ref_key,
+            facts=_advancement_facts(row, locale, bundle),
+        ))
+    return options
+
+
+def _advancement_ref_name(bundle: LoadedRulesetBundle, ref: str) -> str:
+    if ref.startswith("spell:"):
+        spell_id = ref.split(":", 1)[1]
+        catalog = bundle.get("spell_catalog", "srd_spells") or {}
+        rows = catalog.get("spells") if isinstance(catalog, dict) else None
+        for row in rows or []:
+            if not isinstance(row, dict) or str(row.get("id")) != spell_id:
+                continue
+            name = row.get("name")
+            if isinstance(name, str) and name.strip():
+                return name
+        return humanize_id(spell_id)
+    name = _resolve_choice_name(bundle, ref)
+    if ":" in ref and name == humanize_id(ref):
+        return humanize_id(ref.split(":", 1)[1])
+    return name
+
+
+def _metamagic_option_name(option_id: str, locale: str) -> str:
+    if option_id in _METAMAGIC_OPTION_IDS:
+        key = f"{_AUTHORING_NS}.metamagic.{option_id}"
+        if has(key, locale):
+            return _text(f"metamagic.{option_id}", locale)
+    return humanize_id(option_id)
+
+
+def _metamagic_options(rows: Any, locale: str) -> list[PlanOption]:
+    options: list[PlanOption] = []
+    if not isinstance(rows, list):
+        return options
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        value = str(row.get("value") or "")
+        localized = _metamagic_option_name(value, locale)
+        options.append(_option_from_row({**row, "name": localized}, locale, ref_key="value"))
+    return options
+
+
+def _replace_option(
+    raw: Any, bundle: LoadedRulesetBundle,
+    name_by_ref: dict[str, str] | None = None,
+) -> dict[str, Any] | None:
+    raw_name: Any = ""
+    if isinstance(raw, str):
+        ref, object_ref = raw, ""
+    elif isinstance(raw, dict):
+        ref = str(raw.get("ref") or "")
+        object_ref = str(raw.get("object_ref") or "")
+        raw_name = raw.get("name")
+    else:
+        return None
+    if not ref:
+        return None
+    if isinstance(raw_name, str) and raw_name.strip():
+        name = raw_name.strip()
+    elif name_by_ref and ref in name_by_ref:
+        name = name_by_ref[ref]
+    else:
+        name = _advancement_ref_name(bundle, ref)
+    row: dict[str, Any] = {
+        "ref": ref,
+        "object_ref": object_ref or None,
+        "name": name,
+    }
+    if object_ref:
+        row["binding_name"] = _advancement_ref_name(bundle, object_ref)
+    return row
+
+
+def _normalize_replace(
+    raw: dict[str, Any], bundle: LoadedRulesetBundle,
+    name_by_ref: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    def normalize_list(rows: Any) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        if not isinstance(rows, list):
+            return out
+        for row in rows:
+            option = _replace_option(row, bundle, name_by_ref)
+            if option is not None:
+                out.append(option)
+        return out
+
+    return {
+        "count": _as_int(raw.get("count")),
+        "drop_options": normalize_list(raw.get("drop_options")),
+        "add_options": normalize_list(raw.get("add_options")),
+    }
 
 
 def _resolve_choice_name(bundle: LoadedRulesetBundle, value: str) -> str:
@@ -643,7 +828,7 @@ def _advancement_requirement(
     required = bool(raw.get("required", True))
 
     if kind == "single":
-        options = _value_options(options_rows, locale)
+        options = _advancement_options(options_rows, locale, bundle)
         if req_id == "subclass_ref":
             return Requirement(
                 id="subclass_ref",
@@ -653,7 +838,7 @@ def _advancement_requirement(
                 min_selections=1,
                 max_selections=1,
                 options=options,
-                payload=payload,
+                payload={**payload, "draft_key": "choices.subclass_ref"},
             )
         if req_id in ("feat_ref", "epic_boon_ref"):
             return Requirement(
@@ -664,7 +849,7 @@ def _advancement_requirement(
                 min_selections=1,
                 max_selections=1,
                 options=options,
-                payload=payload,
+                payload={**payload, "draft_key": f"choices.{req_id}"},
             )
         logger.warning("unknown single requirement id: %s", req_id)
         return None
@@ -700,7 +885,7 @@ def _advancement_requirement(
             min_selections=total,
             max_selections=total,
             options=options,
-            payload=payload,
+            payload={**payload, "draft_key": "choices.ability_score_increases"},
         )
 
     if kind == "spell_selection":
@@ -749,16 +934,41 @@ def _advancement_requirement(
             min_selections=0,
             max_selections=None,
             options=spell_options,
-            payload=payload,
+            payload={**payload, "draft_key": "choices.class_spell_choices"},
         )
 
     if kind == "feature_choice":
+        owner = str(raw.get("owner") or "")
+        feature_id = str(raw.get("feature_id") or "")
+        choice_id = str(raw.get("choice_id") or "")
         if not req_id:
-            req_id = (
-                f"feature_choice:{raw.get('owner')}:{raw.get('feature_id')}"
-                f":{raw.get('choice_id')}"
-            )
+            req_id = f"feature_choice:{owner}:{feature_id}:{choice_id}"
         count = _as_int(raw.get("count"))
+        normalized_payload = {
+            key: value
+            for key, value in payload.items()
+            if key != "choice_id"
+        }
+        normalized_payload["slot"] = {
+            "owner": owner,
+            "feature_id": feature_id,
+            "choice_id": choice_id,
+        }
+        normalized_payload["draft_key"] = "choices.feature_choices"
+        raw_replace = raw.get("replace")
+        if isinstance(raw_replace, dict):
+            name_by_ref: dict[str, str] = {}
+            for row in options_rows:
+                if not isinstance(row, dict):
+                    continue
+                value = row.get("value")
+                name = row.get("name")
+                if value is None or not isinstance(name, str) or not name.strip():
+                    continue
+                name_by_ref[str(value)] = name
+            normalized_payload["replace"] = _normalize_replace(
+                raw_replace, bundle, name_by_ref,
+            )
         return Requirement(
             id=req_id,
             kind=RequirementKind.FEATURE_OPTION,
@@ -766,8 +976,8 @@ def _advancement_requirement(
             required=required,
             min_selections=count,
             max_selections=count,
-            options=_value_options(options_rows, locale),
-            payload=payload,
+            options=_advancement_options(options_rows, locale, bundle),
+            payload=normalized_payload,
         )
 
     if kind == "metamagic":
@@ -779,11 +989,20 @@ def _advancement_requirement(
             required=True,
             min_selections=count,
             max_selections=count,
-            options=_value_options(options_rows, locale),
-            payload=payload,
+            options=_metamagic_options(options_rows, locale),
+            payload={**payload, "draft_key": "choices.metamagic_option_ids"},
         )
 
     if kind == "metamagic_replace":
+        raw_known = raw.get("known")
+        known_options = [
+            {
+                "value": str(item),
+                "name": _metamagic_option_name(str(item), locale),
+            }
+            for item in (raw_known if isinstance(raw_known, list) else [])
+            if str(item)
+        ]
         return Requirement(
             id=req_id or "metamagic_replace",
             kind=RequirementKind.CHOICE,
@@ -791,13 +1010,22 @@ def _advancement_requirement(
             required=False,
             min_selections=0,
             max_selections=1,
-            options=_value_options(options_rows, locale),
-            payload=payload,
+            options=_metamagic_options(options_rows, locale),
+            payload={
+                **payload,
+                "known_options": known_options,
+                "draft_key": "choices.metamagic_replace",
+            },
         )
 
     if kind == "known_forms":
         form_options = [
-            _option_from_row(row, locale, ref_key="value", facts={"cr": row.get("cr")})
+            _option_from_row(
+                row,
+                locale,
+                ref_key="value",
+                facts={"cr": row.get("cr"), **_advancement_facts(row, locale, bundle)},
+            )
             for row in options_rows
             if isinstance(row, dict)
         ]
@@ -810,15 +1038,55 @@ def _advancement_requirement(
             min_selections=count,
             max_selections=count,
             options=form_options,
-            payload=payload,
+            payload={**payload, "draft_key": "choices.known_form_refs"},
         )
 
     logger.warning("unknown advancement requirement kind: %s", kind)
     return None
 
 
+def _hp_method_requirement(
+    bundle: LoadedRulesetBundle, class_ref: str | None, locale: str,
+) -> Requirement | None:
+    if not class_ref:
+        return None
+    class_id = str(class_ref).removeprefix("class:")
+    class_entity = bundle.get("class", class_id)
+    if not isinstance(class_entity, dict):
+        return None
+    hit_die = _as_int(class_entity.get("hit_die"))
+    if hit_die <= 0:
+        return None
+    return Requirement(
+        id="hp_method",
+        kind=RequirementKind.CHOICE,
+        title=_text("requirement.hp_method", locale),
+        required=True,
+        min_selections=1,
+        max_selections=1,
+        options=[
+            PlanOption(
+                ref="fixed", name=_text("option.hp_fixed", locale),
+            ),
+            PlanOption(
+                ref="rolled", name=_text("option.hp_rolled", locale),
+            ),
+        ],
+        payload={
+            "draft_key": "choices.hp_method",
+            "roll_draft_key": "choices.hp_roll",
+            "hit_die": hit_die,
+            "fixed_hp_per_level": _as_int(class_entity.get("fixed_hp_per_level")),
+            "min_roll": 1,
+            "default_ref": "fixed",
+        },
+    )
+
+
 def advancement_requirements(
     engine_requirements: list[dict[str, Any]], bundle: LoadedRulesetBundle,
+    *,
+    class_ref: str | None = None,
 ) -> list[Requirement]:
     """Map advancement preview requirements onto workbench requirements."""
 
@@ -830,4 +1098,7 @@ def advancement_requirements(
         requirement = _advancement_requirement(raw, bundle, locale)
         if requirement is not None:
             result.append(requirement)
+    hp_requirement = _hp_method_requirement(bundle, class_ref, locale)
+    if hp_requirement is not None:
+        result.append(hp_requirement)
     return result

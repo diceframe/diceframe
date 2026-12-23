@@ -57,8 +57,22 @@ class SpeciesCapabilityOwner:
     capabilities: tuple[FeatureCapability, ...]
 
 
-def _species_humanize(identifier: str) -> str:
-    return str(identifier).replace("_", " ").strip().title()
+def _species_rule_label(
+    trait_labels: Mapping[str, str], rule_id: str, trait_id: str,
+) -> str:
+    """Localized label for one species rule, preferring its own rule id.
+
+    Option rules (Goliath's six Giant Ancestry gifts) carry their own label
+    keyed by ``rule_id``; when a rule has no dedicated label the trait's
+    localized label is used.  If neither exists the canonical id is returned
+    -- never an English title-cased guess.
+    """
+
+    for key in (rule_id, trait_id):
+        value = trait_labels.get(str(key))
+        if isinstance(value, str) and value:
+            return value
+    return str(rule_id or trait_id)
 
 
 def species_capability_projection(
@@ -107,6 +121,7 @@ def species_capability_projection(
             cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
             requires_hostile_target=False,
             actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+            effect_source="species",
             target_kind="teleport" if "teleport" in kinds else "none",
             origin_limit_ft=(
                 SPECIES_TELEPORT_RANGE_FT if "teleport" in kinds else 0
@@ -124,11 +139,15 @@ def species_capability_projection(
                 requires=(ACTIVE_LONG_EFFECT_REQUIREMENT + source_ref,),
             ))
         trait_id = str(rule.get("trait_id") or "")
-        label = trait_labels.get(trait_id) or _species_humanize(trait_id or rule_id)
+        label = _species_rule_label(trait_labels, rule_id, trait_id)
         labels[rule_id] = label
         labels[f"{rule_id}_end"] = label
         if resource_id:
-            labels[resource_id] = label
+            # 共享池的名字属于特性而不是某一个选项（六个巨人先祖共用一个池）。
+            labels.setdefault(
+                resource_id,
+                trait_labels.get(trait_id) or trait_id or resource_id,
+            )
         owners.append(SpeciesCapabilityOwner(source_ref, {}, tuple(capabilities)))
 
     resources_state: Any = None
@@ -143,27 +162,34 @@ def species_capability_projection(
         if not resource_id:
             continue
         entry = resources_state.get(resource_id)
-        entry = entry if isinstance(entry, Mapping) else {}
+        entry = entry if isinstance(entry, Mapping) else None
         resolved_max = row.get("maximum")
         resolved_max = (
             int(resolved_max)
             if isinstance(resolved_max, int) and not isinstance(resolved_max, bool)
             else 0
         )
-        raw_max = entry.get("maximum", resolved_max)
-        raw_current = entry.get("current", raw_max)
-        maximum = (
-            int(raw_max)
-            if isinstance(raw_max, int) and not isinstance(raw_max, bool)
-            else resolved_max
-        )
-        current = (
-            int(raw_current)
-            if isinstance(raw_current, int) and not isinstance(raw_current, bool)
-            else maximum
-        )
+        if entry is not None:
+            raw_max = entry.get("maximum")
+            maximum = (
+                int(raw_max)
+                if isinstance(raw_max, int) and not isinstance(raw_max, bool)
+                else resolved_max
+            )
+            raw_current = entry.get("current")
+            current = (
+                int(raw_current)
+                if isinstance(raw_current, int) and not isinstance(raw_current, bool)
+                else 0
+            )
+            current = max(0, min(maximum, current)) if maximum >= 0 else 0
+        else:
+            # 状态真正缺失时 fail closed：声明的上限仍然可知，但当前可用
+            # 次数为 0，能力投影为不可用，绝不假装池是满的。
+            maximum = resolved_max
+            current = 0
         trait_id = str(row.get("trait_id") or "")
-        name = trait_labels.get(trait_id) or _species_humanize(trait_id or resource_id)
+        name = trait_labels.get(trait_id) or trait_id or resource_id
         labels.setdefault(resource_id, name)
         definitions[resource_id] = ResourceDefinition(
             id=resource_id,

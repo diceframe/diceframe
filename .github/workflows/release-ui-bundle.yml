@@ -65,7 +65,6 @@ jobs:
           mkdir -p dist-ui
           python scripts/build_ui_bundle.py \
             --version "${{ steps.meta.outputs.version }}" \
-            --source static-v3 \
             --output "dist-ui/DiceFrame-ui-v${{ steps.meta.outputs.version }}.zip"
           cd dist-ui
           sha256sum "DiceFrame-ui-v${{ steps.meta.outputs.version }}.zip" > "DiceFrame-ui-v${{ steps.meta.outputs.version }}.zip.sha256"

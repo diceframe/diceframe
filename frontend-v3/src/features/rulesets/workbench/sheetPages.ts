@@ -8,9 +8,11 @@ import {
 import type {
   CharacterPlan,
   CharacterSheetProjection,
+  Evaluation,
   Issue,
   SheetDiff,
   SheetSection,
+  WorkbenchTarget,
 } from './types.gen'
 
 export interface BookPage {
@@ -37,6 +39,32 @@ export interface BookmarkItem {
 export interface BookmarkCountsOptions {
   diffCounts?: Partial<Record<WorkbenchPage, DiffCounts>> | null
   issueCounts?: Partial<Record<WorkbenchPage, number>> | null
+  /** Pages already read for the current revision; their new badges stay hidden. */
+  seenPages?: readonly WorkbenchPage[] | null
+}
+
+function trimmed(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** Stable character key for per-character read state (card id, or seat identity). */
+export function seenCharacterIdOf(target: WorkbenchTarget | null | undefined): string | null {
+  if (!target) return null
+  if (target.kind === 'card') return trimmed(target.card_id) || null
+  if (target.kind === 'seat') {
+    const gameKey = trimmed(target.game_key)
+    const userId = trimmed(target.user_id)
+    return gameKey && userId ? `seat:${gameKey}:${userId}` : null
+  }
+  return null
+}
+
+/** Revision identity for "new" badges; changes after commit/level-up or projection update. */
+export function seenRevisionKey(
+  evaluation: Pick<Evaluation, 'projection_revision' | 'expected_revision'> | null | undefined,
+): string {
+  if (!evaluation) return ''
+  return `${evaluation.projection_revision}:${evaluation.expected_revision ?? 'new'}`
 }
 
 function sectionsOf(projection: CharacterSheetProjection | null | undefined): SheetSection[] {
@@ -113,6 +141,7 @@ export function bookmarkItems(
   pages: readonly BookPage[],
   options: BookmarkCountsOptions = {},
 ): BookmarkItem[] {
+  const seen = new Set(options.seenPages ?? [])
   return pages.map(({ page, sections }) => {
     let filled = 0
     let total = 0
@@ -129,7 +158,7 @@ export function bookmarkItems(
       total,
       empty: filled === 0,
       issueCount: options.issueCounts?.[page] ?? 0,
-      newCount: options.diffCounts?.[page]?.added ?? 0,
+      newCount: seen.has(page) ? 0 : (options.diffCounts?.[page]?.added ?? 0),
     }
   })
 }

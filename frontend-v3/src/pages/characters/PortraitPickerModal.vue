@@ -100,7 +100,7 @@ async function handleUpload(e: Event) {
     const assetId = res.portrait?.asset_id || res.asset_id || ''
     const url = res.portrait?.url || res.url || (assetId ? `/api/avatars/${encodeURIComponent(assetId)}` : '')
     emit('select', { kind: 'upload', asset_id: assetId, url, path: res.portrait?.path || res.path })
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await loadUserAvatars()
     emit('close')
   } catch (err) {
@@ -170,6 +170,7 @@ watch(() => props.open, (isOpen) => {
             <button
               type="button"
               class="absolute top-1 right-1 h-6 w-6 rounded-md bg-black/70 text-rose-300 grid place-items-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              :aria-label="t('deleteAvatarAction')"
               @click.stop="removeUserAvatar(av.asset_id)"
             >
               <Trash2 class="h-3 w-3" />

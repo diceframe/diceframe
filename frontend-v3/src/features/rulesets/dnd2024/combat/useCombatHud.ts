@@ -3,7 +3,7 @@ import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay
 import { buildBattleTokens, type BattleToken } from './battleView'
 import { localizeCombatTerm } from './combatSupport'
 import { combatEventsFromResult } from './feedback'
-import type { RulesetCombatActor } from './types'
+import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 import { useCombatPortraits } from './useCombatPortraits'
 import { useFeedback } from './useFeedback'
 

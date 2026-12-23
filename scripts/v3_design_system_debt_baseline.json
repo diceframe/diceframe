@@ -1,0 +1,14 @@
+{
+  "note": "Shrink-only ceilings for counted design debt in non-town frontend-v3 UI (features/town/**, i18n/**, tests and components/ui/** are excluded). Audit fails when a measured count exceeds its ceiling. Existing keys only lower on --update-baseline; a metric key absent from the file is seeded at its measured count; keys for retired metrics are dropped. Malformed files fail closed.",
+  "metric": "counted-design-debt",
+  "debt_counts": {
+    "arbitrary-z-index": 0,
+    "hand-rolled-overlays": 1,
+    "hardcoded-colors": 0,
+    "icon-buttons-missing-label": 0,
+    "raw-button": 493,
+    "raw-input": 85,
+    "raw-select": 29,
+    "raw-textarea": 25
+  }
+}

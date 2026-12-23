@@ -1,0 +1,4 @@
+"zh-CN":
+  import_failed: "导入失败，尚未生成内容包。请查看服务端日志了解详情。"
+  package_invalid: "生成的内容包未通过校验。"
+  report_contains_spoiler: "报告包含 %{count} 个剧透词，已拒绝返回。"

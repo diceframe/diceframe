@@ -105,6 +105,8 @@ class CheckDecisionService:
         if inst is None:
             return refusal("GAME_NOT_FOUND")
         gm_uid = keeper_uid(inst)
+        if operation == "self" and not viewer.is_gm:
+            return refusal("PUSH_FORBIDDEN")
         uid = acting_uid(inst, viewer, operation)
         if not uid or (uid != gm_uid and uid not in inst.players):
             return refusal("PUSH_FORBIDDEN")
@@ -120,7 +122,8 @@ class CheckDecisionService:
                     transaction = StagedGameTransaction(inst)
                     result = check_decisions.change(transaction.staged, check_id, uid, operation,
                         run_id=body.get("run_id"), round_number=body.get("round_number"),
-                        expected_revision=body.get("expected_revision"), reason=body.get("reason"), consequence=body.get("consequence"))
+                        expected_revision=body.get("expected_revision"), reason=body.get("reason"), consequence=body.get("consequence"),
+                        viewer_is_gm=viewer.is_gm)
                     transaction.publish(inst)
                     try:
                         await self.deps.save_instance(inst)

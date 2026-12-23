@@ -21,28 +21,36 @@
   },
   "attributes": {
     "str": {
-      "name": "筋力"
+      "name": "筋力",
+      "description": "近接攻撃、扉のこじ開け、重い物の運搬や力比べに影響。"
     },
     "con": {
-      "name": "体力"
+      "name": "体力",
+      "description": "最大 HP、毒や悪環境への抵抗力、スタミナに影響。"
     },
     "siz": {
-      "name": "体格"
+      "name": "体格",
+      "description": "体の大きさ、最大 HP、近接での体格差に影響。"
     },
     "dex": {
-      "name": "敏捷"
+      "name": "敏捷",
+      "description": "回避、隠密、鍵開け、遠距離攻撃、行動順に影響。"
     },
     "app": {
-      "name": "外見"
+      "name": "外見",
+      "description": "第一印象や社交的な好感度に影響。"
     },
     "int": {
-      "name": "知性"
+      "name": "知性",
+      "description": "推理分析、文献調査、手がかりの発見と知識の想起に影響。"
     },
     "pow": {
-      "name": "精神力"
+      "name": "精神力",
+      "description": "精神抵抗、魔力素質、恐怖への耐性に影響。"
     },
     "edu": {
-      "name": "教育"
+      "name": "教育",
+      "description": "専門知識、技能ポイント、歴史資料の読解に影響。"
     }
   },
   "classes": {

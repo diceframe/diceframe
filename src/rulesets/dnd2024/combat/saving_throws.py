@@ -11,7 +11,7 @@ from src.engine.dice_identity import dice_for
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from ..features.resources import long_effect_active
-from ..items.worn import worn_save_bonus
+from ..items.worn import worn_advantage_sources, worn_save_bonus
 from .effect_items import (
     ORDER_APPLICATION,
     ORDER_PLAIN,
@@ -180,6 +180,10 @@ class CombatSavingThrowsMixin:
             )
             if isinstance(declared, list) and ability in {str(item) for item in declared}:
                 sources.append({"code": "danger_sense", "mode": "advantage"})
+        if against_spell:
+            # IT-12：穿戴物品的"对法术豁免有优势"（法术抗性披风）。读投影，
+            # 同调与形态过滤已由它完成；来源带物品 ref，事件里可溯源。
+            sources.extend(worn_advantage_sources(actor.get("worn"), "spell_save"))
         # S2：物种静态豁免优势（侏儒狡黠按属性；妖精血统/勇气/矮人体魄按
         # 豁免目的）。追加在既有来源之后，无物种行时事件形状一字不变。
         if actor.get("kind") in {"player", "companion"}:
@@ -468,7 +472,7 @@ class CombatSavingThrowsMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], rng: Any,
         *, skill: str, dc: int, kind: str, events: list[dict[str, Any]],
         sources: list[dict[str, Any]] | None = None, intent_id: str = "",
-        context: dict[str, Any] | None = None,
+        context: dict[str, Any] | None = None, rely_on_sight: bool = False,
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
         """One d20 skill check: the only place a skill is rolled in combat.
 
@@ -501,6 +505,13 @@ class CombatSavingThrowsMixin:
             ability=check_ability or self._skill_default_ability(skill),
         ):
             declared.append({"code": condition_id, "mode": "disadvantage"})
+        # IT-12：穿戴物品按作用域给该技能优势（如精灵靴的 stealth）。
+        # 带限定词的轴（``skill:perception:sight``，鹰之眼）只在调用方显式声明
+        # 本次检定依赖视觉时生效；无条件轴照常对全部该技能检定生效。
+        scopes = [f"skill:{skill}"]
+        if rely_on_sight:
+            scopes.append(f"skill:{skill}:sight")
+        declared.extend(worn_advantage_sources(actor.get("worn"), *scopes))
         for source in SpeciesTraitResolver(self.bundle).check_advantage_event_sources(
             self._feature_character(actor),
             check_ability or self._skill_default_ability(skill),
@@ -577,9 +588,15 @@ class CombatSavingThrowsMixin:
         """Roll one repeated save, without deciding what it does."""
 
         repeat = meta.get("save_repeat") or {}
+        # 法术造成的重复豁免仍是对法术的豁免：条件快照带 ``source_spell_ref``
+        # 就是来源为法术的权威标记（cast 路径写入），因此对法术豁免的穿戴优势
+        # （法术抗性披风）与 Magic Resistance 在后续回合同样生效。非法术来源
+        # 没有这个键，保持普通豁免。
+        against_spell = bool(str(meta.get("source_spell_ref") or ""))
         check = self._saving_throw_check(
             instance, combat, actor, actor_id, str(repeat.get("ability") or ""),
             int(repeat.get("dc", 0) or 0), str(meta.get("source_actor_id") or ""), events, rng,
+            against_spell=against_spell,
             # 重复豁免是"结束该状态"的那次检定：目的取自条件本身。
             purpose=condition_id,
         )

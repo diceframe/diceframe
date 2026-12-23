@@ -12,6 +12,7 @@ from typing import Any
 from aiohttp import web
 
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
+from src.version import __version__
 from src.web_transport import ServerTransport
 from src.webui.abuse_guard import (
     ABUSE_GUARD_KEY,
@@ -47,6 +48,7 @@ from src.webui.routes.embedding_models import register_embedding_models
 from src.webui.routes.generation import register_generation
 from src.webui.routes.honors import HONORS_SERVICE_KEY, register_honors
 from src.webui.routes.hub import register_hub
+from src.webui.routes.importer import register_importer
 from src.webui.routes.launcher import LAUNCHER_DATA_DIR_KEY, register_launcher
 from src.webui.routes.legal import register_legal
 from src.webui.routes.lorebooks import register_lorebooks
@@ -166,7 +168,9 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     ui_bundle_manager = UiBundleManager(
         Path(host_data),
         Path(dependencies.static_v2_dir).parent / "static-v3",
+        app_version=__version__,
     )
+    ui_bundle_manager.reconcile_app_version()
     application[UI_BUNDLE_MANAGER_KEY] = ui_bundle_manager
     application[UI_BUNDLE_REMOTE_KEY] = UiBundleRemoteUpdater(
         ui_bundle_manager,
@@ -214,6 +218,7 @@ def register_routes(
     register_ruleset_workbench(application)
     register_adventures(application)
     register_modules(application)
+    register_importer(application, data_dir=dependencies.data_dir)
     register_character_cards(application)
     register_content(application)
     register_creator(application)

@@ -2,6 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { Backpack, Diamond, Footprints, Play, Shield, Sparkles, Square, Swords, Triangle, Wand2, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
@@ -24,7 +27,7 @@ import {
 import { useCapabilityDock } from './useCapabilityDock'
 import type { TeleportCast } from './useTeleportCast'
 import type { GridCombat } from './useGridCombat'
-import type { RulesetCombatAction, RulesetCombatActor } from './types'
+import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey: string
@@ -58,6 +61,17 @@ const moveDistance = ref(15)
 
 const findAction = (type: string) => props.actions.find(r => r.type === type) || null
 const attackAction = computed(() => findAction('attack'))
+const familiarAttackAction = computed(() => findAction('familiar_attack'))
+const attackPaneTargets = computed<RulesetCombatActor[]>(() => (
+  attackAction.value?.targets?.length
+    ? attackAction.value.targets
+    : (familiarAttackAction.value?.targets || [])
+))
+const familiarPaneTargets = computed<RulesetCombatActor[]>(() => (
+  familiarAttackAction.value?.targets?.length
+    ? familiarAttackAction.value.targets
+    : (attackAction.value?.targets || [])
+))
 const spellAction = computed(() => findAction('cast_spell'))
 const moveAction = computed(() => findAction('move'))
 const itemAction = computed(() => findAction('activate_item'))
@@ -173,7 +187,7 @@ function simpleLabel(type: string): string {
 }
 
 const tabs = computed(() => [
-  { id: 'attack' as const, label: t('combatWeaponLabel'), icon: Swords, show: Boolean(attackAction.value || actionLightRows.value.length || cleaveAction.value) },
+  { id: 'attack' as const, label: t('combatWeaponLabel'), icon: Swords, show: Boolean(attackAction.value || familiarAttackAction.value || actionLightRows.value.length || cleaveAction.value) },
   { id: 'spell' as const, label: t('combatSpellLabel'), icon: Wand2, show: Boolean(spellAction.value) },
   { id: 'move' as const, label: t('combatMoveBtn'), icon: Footprints, show: Boolean(moveAction.value) },
   { id: 'item' as const, label: t('combatItemTab'), icon: Backpack, show: Boolean(itemList.value.length) },
@@ -320,10 +334,12 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
     <CombatAttackPane
       v-if="activeTabVisible && activeTab === 'attack'"
       :attack-action="attackAction"
+      :familiar-action="familiarAttackAction"
       :light-actions="actionLightRows"
       :cleave-action="cleaveAction"
       :target-id="targetId"
-      :targets="attackAction?.targets || []"
+      :targets="attackPaneTargets"
+      :familiar-targets="familiarPaneTargets"
       :distance-to-target="distanceToTarget"
       :busy="busy"
       @stage="emit('stage', $event)"
@@ -361,18 +377,14 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       v-else-if="activeTab === 'item' && itemList.length"
       class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-2.5"
     >
-      <label class="block text-xs text-[var(--text-muted)] space-y-1">
-        <span>{{ t('combatItemSelectLabel') }}</span>
-        <select
-          v-model="selectedItemKey"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-        >
+      <DfField for-id="combat-dock-item-select" :label="t('combatItemSelectLabel')" class="space-y-1">
+        <DfSelect id="combat-dock-item-select" v-model="selectedItemKey" size="xs" class="rounded-lg">
           <option v-for="item in itemList" :key="itemDockRef(item)" :value="itemDockRef(item)">
             {{ item.name }}
             <template v-if="item.charges !== undefined"> ({{ item.charges }}/{{ item.max_charges ?? item.charges }})</template>
           </option>
-        </select>
-      </label>
+        </DfSelect>
+      </DfField>
 
       <ItemSpellSelect
         v-if="selectedItemSpells.length"
@@ -380,18 +392,19 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
         :spells="selectedItemSpells"
       />
 
-      <label v-if="itemTakesTarget(selectedItem)" class="block text-xs text-[var(--text-muted)] space-y-1">
-        <span>{{ t('rulesetSelectTarget') }}</span>
-        <select
-          v-model="selectedItemTargetId"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-        >
+      <DfField
+        v-if="itemTakesTarget(selectedItem)"
+        for-id="combat-dock-item-target"
+        :label="t('rulesetSelectTarget')"
+        class="space-y-1"
+      >
+        <DfSelect id="combat-dock-item-target" v-model="selectedItemTargetId" size="xs" class="rounded-lg">
           <option value="">{{ t('combatNone') }}</option>
           <option v-for="tg in legalItemTargets" :key="tg.actor_id" :value="tg.actor_id">
             {{ tg.name }}
           </option>
-        </select>
-      </label>
+        </DfSelect>
+      </DfField>
 
       <DfButton size="xs" variant="primary" :disabled="!canStageItem || busy" :loading="busy" @click="stageItem">
         <Backpack class="h-3.5 w-3.5" />
@@ -404,62 +417,62 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
       v-else-if="activeTab === 'feature' && capabilityActions.length"
       class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-2.5"
     >
-      <label class="block text-xs text-[var(--text-muted)] space-y-1">
-        <span>{{ t('combatCapabilityLabel') }}</span>
-        <select
-          v-model="capDock.selectedCapabilityId.value"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-        >
+      <DfField for-id="combat-dock-capability" :label="t('combatCapabilityLabel')" class="space-y-1">
+        <DfSelect id="combat-dock-capability" v-model="capDock.selectedCapabilityId.value" size="xs" class="rounded-lg">
           <option v-for="cap in capabilityActions" :key="String(cap.capability_id)" :value="String(cap.capability_id)">
             {{ cap.label || cap.name || cap.capability_id }}
             <template v-if="cap.costs?.length"> · {{ capDock.capabilityCostLabel(cap) }}</template>
           </option>
-        </select>
-      </label>
+        </DfSelect>
+      </DfField>
 
-      <label
+      <DfField
         v-if="capDock.selectedCapability.value?.requires_target"
-        class="block text-xs text-[var(--text-muted)] space-y-1"
+        for-id="combat-dock-capability-target"
+        :label="t('rulesetSelectTarget')"
+        class="space-y-1"
       >
-        <span>{{ t('rulesetSelectTarget') }}</span>
-        <select
-          v-model="capDock.capabilityTargetId.value"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-        >
+        <DfSelect id="combat-dock-capability-target" v-model="capDock.capabilityTargetId.value" size="xs" class="rounded-lg">
           <option value="">{{ t('combatNone') }}</option>
           <option v-for="tg in capDock.capabilityTargets.value" :key="tg.actor_id" :value="tg.actor_id">
             {{ tg.name }}
           </option>
-        </select>
-      </label>
+        </DfSelect>
+      </DfField>
 
-      <label
+      <DfField
         v-if="capDock.selectedCapability.value?.payload && capDock.capabilityPayloadOptions().length"
-        class="block text-xs text-[var(--text-muted)] space-y-1"
+        for-id="combat-dock-capability-payload"
+        :label="t('combatCapabilityOptionLabel')"
+        class="space-y-1"
       >
-        <span>{{ t('combatCapabilityOptionLabel') }}</span>
-        <select
+        <DfSelect
+          id="combat-dock-capability-payload"
           v-model="capDock.capabilityPayloadChoice.value"
-          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
+          size="xs"
+          class="rounded-lg"
         >
           <option v-for="opt in capDock.capabilityPayloadOptions()" :key="String(opt)" :value="opt">
             {{ capDock.capabilityPayloadLabel(opt) }}
           </option>
-        </select>
-      </label>
+        </DfSelect>
+      </DfField>
 
-      <label
+      <DfField
         v-if="capDock.selectedCapability.value?.target_kind === 'position'"
-        class="block text-xs text-[var(--text-muted)] space-y-1"
+        for-id="combat-dock-capability-origin"
+        :label="t('combatCapabilityOriginFt')"
+        class="space-y-1"
       >
-        <span>{{ t('combatCapabilityOriginFt') }}</span>
-        <input
-          v-model.number="capDock.capabilityOrigin.value"
+        <DfInput
+          id="combat-dock-capability-origin"
           type="number"
           step="5"
-          class="w-28 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono"
-        >
-      </label>
+          class="w-28 h-8 rounded-lg font-mono text-xs"
+          :model-value="capDock.capabilityOrigin.value"
+          @update:model-value="capDock.capabilityOrigin.value = Number($event)"
+        />
+      </DfField>
 
       <DfButton
         size="xs"

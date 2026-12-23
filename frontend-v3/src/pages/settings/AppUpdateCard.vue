@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Download, Power, RotateCcw } from 'lucide-vue-next'
+import { CheckCircle2, Download, ExternalLink, Power, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -38,6 +40,41 @@ const selfUpdateHint = computed(() => String(updateStore.appStatus?.self_update?
 const isStaged = computed(() => appState.value === 'staged')
 const isDone = computed(() => appState.value === 'done')
 const isFailed = computed(() => appState.value === 'failed')
+const releasePageUrl = computed(() => String(
+  updateStore.appCheck?.release_url
+  || updateStore.appCheck?.latest?.html_url
+  || updateStore.appCheck?.releases_url
+  || updateStore.appCheck?.source_url
+  || '',
+))
+
+const moreItems = computed<DfMoreMenuItem[]>(() => {
+  const items: DfMoreMenuItem[] = []
+  if (releasePageUrl.value) {
+    items.push({ id: 'release', label: t('openReleasePage'), icon: ExternalLink, onSelect: openReleasePage })
+  }
+  if (updateStore.appStatus?.rollback?.available !== false) {
+    items.push({
+      id: 'rollback',
+      label: t('rollbackAction'),
+      icon: RotateCcw,
+      disabled: actionBusy.value,
+      busy: actionBusy.value,
+      onSelect: () => applyAction('rollback'),
+    })
+  }
+  items.push({
+    id: 'restart',
+    label: t('restartProgram'),
+    icon: Power,
+    danger: true,
+    dividerBefore: true,
+    disabled: actionBusy.value,
+    busy: actionBusy.value,
+    onSelect: restartApp,
+  })
+  return items
+})
 
 async function checkUpdates() {
   try {
@@ -78,8 +115,7 @@ async function applyAction(kind: 'apply' | 'rollback') {
   }
   actionBusy.value = true
   try {
-    const res = kind === 'apply' ? await systemApi.updateApply() : await systemApi.updateRollback()
-    await updateStore.refreshAppStatus()
+    const res = kind === 'apply' ? await updateStore.applyAppUpdate() : await updateStore.rollbackAppUpdate()
     if (res && res.ok === false) toast.error(String(res.error || t('error')))
     else toast.success(t('settingsSaved'))
   } catch (err) {
@@ -89,14 +125,29 @@ async function applyAction(kind: 'apply' | 'rollback') {
   }
 }
 
+function openReleasePage() {
+  const url = releasePageUrl.value
+  if (!/^https?:\/\//i.test(url)) return
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
 async function restartApp() {
   const ok = await toast.confirm({ title: t('restartProgram'), content: t('restartProgramConfirm'), danger: true })
   if (!ok) return
+  actionBusy.value = true
   try {
-    await systemApi.restart()
+    const result = await systemApi.restart()
     toast.info(t('restartProgramStarted'))
+    const ready = await updateStore.waitForApplicationRestart(String(result?.boot_id || ''))
+    if (ready) {
+      window.location.reload()
+      return
+    }
+    toast.warning(t('restartProgramTimeout'))
   } catch (err) {
     toast.error(errorMessage(err))
+  } finally {
+    actionBusy.value = false
   }
 }
 
@@ -165,18 +216,7 @@ watch(() => route.query.focus, () => {
         >
           <CheckCircle2 class="h-3.5 w-3.5" /><span>{{ t('apply') }}</span>
         </DfButton>
-        <DfButton
-          v-if="updateStore.appStatus?.rollback?.available !== false"
-          size="xs"
-          variant="outline"
-          :loading="actionBusy"
-          @click="applyAction('rollback')"
-        >
-          <RotateCcw class="h-3.5 w-3.5" /><span>{{ t('rollbackAction') }}</span>
-        </DfButton>
-        <DfButton size="xs" variant="danger" @click="restartApp">
-          <Power class="h-3.5 w-3.5" /><span>{{ t('restartProgram') }}</span>
-        </DfButton>
+        <DfMoreMenu :items="moreItems" :busy="actionBusy" width="w-52" />
       </div>
     </div>
 
@@ -192,7 +232,7 @@ watch(() => route.query.focus, () => {
     </div>
 
     <div v-else-if="isStaged || isDone" class="rounded-xl border border-[color-mix(in_srgb,var(--success)_40%,transparent)] bg-[var(--success-soft)] px-3 py-2 text-xs text-[var(--success)]">
-      {{ t('updateStagedReady') }}
+      {{ isDone && updateStore.appStatus?.restart_needed ? t('updateRestartNeeded') : t('updateStagedReady') }}
     </div>
     <p v-else-if="isFailed && updateStore.appStatus?.error" class="text-xs text-[var(--danger)]">{{ updateStore.appStatus.error }}</p>
     <p v-else-if="!canSelfUpdate && selfUpdateHint" class="text-xs text-[var(--text-muted)]">{{ selfUpdateHint }}</p>

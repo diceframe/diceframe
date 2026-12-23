@@ -141,6 +141,7 @@ GM_STYLE_OVERRIDE = "gm_style_override"
 DICE_REVEAL_MODE = "dice_reveal_mode"
 LUCK_TIMEOUT_SECONDS = "luck_timeout_seconds"
 PUSH_ENABLED = "push_enabled"
+PUSH_QUICK_CONFIRM = "push_quick_confirm"
 QUICK_ACTIONS_ENABLED = "quick_actions_enabled"
 RUN_LIFECYCLE_VIEW = "run_lifecycle_view"  # public status/id/revision only
 # Optional chronicle & affection read/record projections.

@@ -2,8 +2,10 @@
 import { ref, watch } from 'vue'
 import { Code2, LayoutGrid, Plus, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { catalogApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { RuleSummary } from '@/api/types'
@@ -199,7 +201,7 @@ async function save() {
       : buildPayload()
     if (id.value) await catalogApi.updateRule(id.value, payload)
     else await catalogApi.createRule(payload)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
     emit('close')
   } catch (err) {
@@ -227,16 +229,33 @@ async function save() {
 
       <template v-if="!jsonMode">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label class="space-y-1"><span class="text-[var(--text-secondary)] font-medium">{{ t('ruleSystem') }}</span><DfInput v-model="name" /></label>
-          <label class="space-y-1"><span class="text-[var(--text-secondary)] font-medium">{{ t('ruleFieldHostTitle') }}</span><DfInput v-model="gmTitle" /></label>
-          <label class="space-y-1"><span class="text-[var(--text-secondary)] font-medium">{{ t('ruleFieldDiceMechanic') }}</span><DfInput v-model="diceMechanic" /></label>
-          <label class="space-y-1"><span class="text-[var(--text-secondary)] font-medium">{{ t('ruleFieldCurrency') }}</span><DfInput v-model="currencyName" /></label>
+          <DfField for-id="rule-visual-name" :label="t('ruleSystem')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="name" />
+            </template>
+          </DfField>
+          <DfField for-id="rule-visual-gm-title" :label="t('ruleFieldHostTitle')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="gmTitle" />
+            </template>
+          </DfField>
+          <DfField for-id="rule-visual-dice-mechanic" :label="t('ruleFieldDiceMechanic')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="diceMechanic" />
+            </template>
+          </DfField>
+          <DfField for-id="rule-visual-currency" :label="t('ruleFieldCurrency')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput :id="id" v-model="currencyName" />
+            </template>
+          </DfField>
         </div>
 
-        <label class="block space-y-1">
-          <span class="text-[var(--text-secondary)] font-medium">{{ t('description') }}</span>
-          <textarea v-model="description" rows="2" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" />
-        </label>
+        <DfField for-id="rule-visual-description" :label="t('description')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="description" rows="2" class="p-2.5 text-xs" />
+          </template>
+        </DfField>
 
         <!-- Visual Attributes List -->
         <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3 space-y-2">
@@ -252,7 +271,7 @@ async function save() {
               <DfInput v-model="attr.name" :placeholder="t('worldName')" />
               <DfInput v-model.number="attr.min" type="number" />
               <DfInput v-model.number="attr.max" type="number" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="attrs.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="attrs.splice(idx, 1)" :aria-label="t('ruleRemoveAttribute')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
@@ -274,20 +293,21 @@ async function save() {
               <DfInput v-model="res.name" :placeholder="t('worldName')" />
               <DfInput v-model.number="res.max" type="number" placeholder="100" />
               <DfInput :model-value="res.initial ?? ''" type="number" :placeholder="t('optional')" @update:model-value="res.initial = String($event).trim() ? Number($event) : undefined" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="resources.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="resources.splice(idx, 1)" :aria-label="t('ruleRemoveResource')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         </section>
 
-        <label class="block space-y-1">
-          <span class="text-[var(--text-secondary)] font-medium">{{ t('ruleFieldSystemPrompt') }}</span>
-          <textarea v-model="systemPrompt" rows="4" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 outline-none" />
-        </label>
+        <DfField for-id="rule-visual-system-prompt" :label="t('ruleFieldSystemPrompt')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="systemPrompt" rows="4" class="p-2.5 text-xs" />
+          </template>
+        </DfField>
       </template>
 
-      <textarea v-else v-model="rawJson" rows="14" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono outline-none" />
+      <DfTextarea v-else v-model="rawJson" rows="14" :aria-label="t('ruleJsonSync')" class="p-3 font-mono text-xs" />
     </div>
 
     <template #footer>

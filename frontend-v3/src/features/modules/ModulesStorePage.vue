@@ -202,7 +202,7 @@ async function installOrUpdate(item: ModuleMarketItem) {
   try {
     if (updating) {
       await installTasks.start(key, meta, () => modulesFeatureApi.update(item.id))
-      toast.success(t('settingsSaved'))
+      toast.success(t('saved'))
     } else {
       const res = await installTasks.start(key, meta, () => modulesFeatureApi.installMarket(item.id, false))
       if (res.enabled === false) {
@@ -230,7 +230,7 @@ async function updateAll() {
   )))
   const failed = results.filter(r => r.status === 'rejected').length
   if (failed) toast.warning(`${results.length - failed}/${results.length}`)
-  else toast.success(t('settingsSaved'))
+  else toast.success(t('saved'))
 }
 
 async function onPickPackage(file: File | null) {
@@ -272,13 +272,12 @@ async function commitLocalPackage() {
     importBusy.value = false
   }
 }
-
-onMounted(loadAll)
+onMounted(() => { void loadAll(); if (String(route.query.import || '') === '1') importOpen.value = true })
 watch(() => installTasks.completionTick, () => { void loadAll() })
 </script>
 
 <template>
-  <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('pluginContentPackBoundary')">
+  <DfPageShell eyebrow="CONTENT PACKS" :title="t('modulesLibrary')" :subtitle="t('modulesMarketLead')">
     <template #actions>
       <DfButton v-if="updatableCount > 0" size="sm" variant="accent-soft" :loading="modulesBusy" @click="updateAll">
         <CloudDownload class="h-4 w-4" />
@@ -292,6 +291,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
         <BookOpen class="h-4 w-4" />
         <span>{{ t('modCompendiumImport') }}</span>
       </DfButton>
+      <DfButton size="sm" variant="outline" @click="router.push('/modules/import')"><Sparkles class="h-4 w-4" /><span>{{ t('modImportGuideEntry') }}</span></DfButton>
       <DfButton size="sm" variant="outline" @click="importOpen = true">
         <Upload class="h-4 w-4" />
         <span>{{ t('import') }}</span>
@@ -324,7 +324,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
     <section
       v-if="activeTab === 'store' && featuredPack"
       class="df-hero-frame df-corner-ornaments relative overflow-hidden rounded-2xl p-6 flex flex-wrap items-center justify-between gap-5"
-      :class="featuredCoverUrl ? 'df-on-media bg-[#0e1118]' : 'bg-[var(--bg-surface-1)]'"
+      :class="featuredCoverUrl ? 'df-on-media bg-[var(--module-spotlight-bg)]' : 'bg-[var(--bg-surface-1)]'"
       data-testid="module-spotlight"
     >
       <template v-if="featuredCoverUrl">
@@ -334,7 +334,7 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
           class="pointer-events-none absolute inset-0 w-full h-full object-cover"
         >
         <div
-          class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0b0e14]/92 via-[#0b0e14]/75 to-[#0b0e14]/55"
+          class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--overlay-scrim-base)]/92 via-[var(--overlay-scrim-base)]/75 to-[var(--overlay-scrim-base)]/55"
           aria-hidden="true"
         />
       </template>
@@ -464,7 +464,6 @@ watch(() => installTasks.completionTick, () => { void loadAll() })
     </DfLoadingState>
 
     <ModuleMarketDetailModal :item="detailItem" :busy="Boolean(detailItem && moduleRunningIds.includes(detailItem.id))" @close="detailItem = null" @install="installOrUpdate" />
-
     <!-- Local 2-Step .dfplugin Import Modal -->
     <DfModal :open="importOpen" :title="t('import')" width="max-w-md" @close="importOpen = false">
       <div class="space-y-3 text-xs">

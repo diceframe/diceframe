@@ -2,9 +2,11 @@
 import { computed, ref } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { configApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -121,28 +123,30 @@ function applyOptimized() {
 <template>
   <div v-if="store.config.imagegen_enabled" class="space-y-2.5 pt-1">
     <!-- Style Prefix -->
-    <div class="space-y-1">
-      <div class="flex items-center justify-between gap-2">
-        <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('imagegenStylePrefix') }}</label>
-        <DfButton
-          size="xs"
-          variant="outline"
-          :loading="optimizingField === 'style_prefix'"
-          :disabled="disabled || !fieldVal('style_prefix').trim() || Boolean(optimizingField)"
-          @click="optimizePrompt('style_prefix')"
-        >
-          <Sparkles class="h-3 w-3" />
-          <span>{{ t('imagegenOptimizePrompt') }}</span>
-        </DfButton>
-      </div>
-      <textarea
-        :value="fieldVal('style_prefix')"
-        rows="2"
-        :placeholder="t('imagegenStylePrefixPlaceholder')"
-        class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-        @input="setFieldVal('style_prefix', ($event.target as HTMLTextAreaElement).value)"
-      />
-    </div>
+    <DfField for-id="imagegen-style-prefix" class="space-y-1">
+      <template #default="{ id }">
+        <div class="flex items-center justify-between gap-2">
+          <label :for="id" class="text-xs font-medium text-[var(--text-secondary)]">{{ t('imagegenStylePrefix') }}</label>
+          <DfButton
+            size="xs"
+            variant="outline"
+            :loading="optimizingField === 'style_prefix'"
+            :disabled="disabled || !fieldVal('style_prefix').trim() || Boolean(optimizingField)"
+            @click="optimizePrompt('style_prefix')"
+          >
+            <Sparkles class="h-3 w-3" />
+            <span>{{ t('imagegenOptimizePrompt') }}</span>
+          </DfButton>
+        </div>
+        <DfTextarea
+          :id="id"
+          :model-value="fieldVal('style_prefix')"
+          :rows="2"
+          :placeholder="t('imagegenStylePrefixPlaceholder')"
+          @update:model-value="setFieldVal('style_prefix', String($event))"
+        />
+      </template>
+    </DfField>
 
     <!-- Advanced Image Prompt Settings (4 additional fields + size/quality/timeout) -->
     <details class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-2.5">
@@ -159,52 +163,56 @@ function applyOptimized() {
         </div>
 
         <!-- Manual Rules -->
-        <div class="space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenManualRules') }}</label>
-            <DfButton
-              size="xs"
-              variant="outline"
-              :loading="optimizingField === 'manual_rules'"
-              :disabled="disabled || !fieldVal('manual_rules').trim() || Boolean(optimizingField)"
-              @click="optimizePrompt('manual_rules')"
-            >
-              <Sparkles class="h-3 w-3" />
-              <span>{{ t('imagegenOptimizePrompt') }}</span>
-            </DfButton>
-          </div>
-          <textarea
-            :value="fieldVal('manual_rules')"
-            rows="2"
-            :placeholder="t('imagegenManualRulesPlaceholder')"
-            class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none"
-            @input="setFieldVal('manual_rules', ($event.target as HTMLTextAreaElement).value)"
-          />
-        </div>
+        <DfField for-id="imagegen-manual-rules" class="space-y-1">
+          <template #default="{ id }">
+            <div class="flex items-center justify-between gap-2">
+              <label :for="id" class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenManualRules') }}</label>
+              <DfButton
+                size="xs"
+                variant="outline"
+                :loading="optimizingField === 'manual_rules'"
+                :disabled="disabled || !fieldVal('manual_rules').trim() || Boolean(optimizingField)"
+                @click="optimizePrompt('manual_rules')"
+              >
+                <Sparkles class="h-3 w-3" />
+                <span>{{ t('imagegenOptimizePrompt') }}</span>
+              </DfButton>
+            </div>
+            <DfTextarea
+              :id="id"
+              :model-value="fieldVal('manual_rules')"
+              :rows="2"
+              :placeholder="t('imagegenManualRulesPlaceholder')"
+              @update:model-value="setFieldVal('manual_rules', String($event))"
+            />
+          </template>
+        </DfField>
 
         <!-- Manual Prompt -->
-        <div class="space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenManualPrompt') }}</label>
-            <DfButton
-              size="xs"
-              variant="outline"
-              :loading="optimizingField === 'manual_prompt'"
-              :disabled="disabled || !fieldVal('manual_prompt').trim() || Boolean(optimizingField)"
-              @click="optimizePrompt('manual_prompt')"
-            >
-              <Sparkles class="h-3 w-3" />
-              <span>{{ t('imagegenOptimizePrompt') }}</span>
-            </DfButton>
-          </div>
-          <textarea
-            :value="fieldVal('manual_prompt')"
-            rows="2"
-            :placeholder="t('imagegenManualPromptPlaceholder')"
-            class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none"
-            @input="setFieldVal('manual_prompt', ($event.target as HTMLTextAreaElement).value)"
-          />
-        </div>
+        <DfField for-id="imagegen-manual-prompt" class="space-y-1">
+          <template #default="{ id }">
+            <div class="flex items-center justify-between gap-2">
+              <label :for="id" class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenManualPrompt') }}</label>
+              <DfButton
+                size="xs"
+                variant="outline"
+                :loading="optimizingField === 'manual_prompt'"
+                :disabled="disabled || !fieldVal('manual_prompt').trim() || Boolean(optimizingField)"
+                @click="optimizePrompt('manual_prompt')"
+              >
+                <Sparkles class="h-3 w-3" />
+                <span>{{ t('imagegenOptimizePrompt') }}</span>
+              </DfButton>
+            </div>
+            <DfTextarea
+              :id="id"
+              :model-value="fieldVal('manual_prompt')"
+              :rows="2"
+              :placeholder="t('imagegenManualPromptPlaceholder')"
+              @update:model-value="setFieldVal('manual_prompt', String($event))"
+            />
+          </template>
+        </DfField>
 
         <p v-if="store.config.imagegen_auto_use_manual_prompt" class="text-[11px] text-[var(--text-muted)]">
           {{ t('imagegenAutoUsesManualHint') }}
@@ -212,52 +220,56 @@ function applyOptimized() {
 
         <template v-else>
           <!-- Auto Rules -->
-          <div class="space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <label class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenAutoRules') }}</label>
-              <DfButton
-                size="xs"
-                variant="outline"
-                :loading="optimizingField === 'auto_rules'"
-                :disabled="disabled || !fieldVal('auto_rules').trim() || Boolean(optimizingField)"
-                @click="optimizePrompt('auto_rules')"
-              >
-                <Sparkles class="h-3 w-3" />
-                <span>{{ t('imagegenOptimizePrompt') }}</span>
-              </DfButton>
-            </div>
-            <textarea
-              :value="fieldVal('auto_rules')"
-              rows="2"
-              :placeholder="t('imagegenAutoRulesPlaceholder')"
-              class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none"
-              @input="setFieldVal('auto_rules', ($event.target as HTMLTextAreaElement).value)"
-            />
-          </div>
+          <DfField for-id="imagegen-auto-rules" class="space-y-1">
+            <template #default="{ id }">
+              <div class="flex items-center justify-between gap-2">
+                <label :for="id" class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenAutoRules') }}</label>
+                <DfButton
+                  size="xs"
+                  variant="outline"
+                  :loading="optimizingField === 'auto_rules'"
+                  :disabled="disabled || !fieldVal('auto_rules').trim() || Boolean(optimizingField)"
+                  @click="optimizePrompt('auto_rules')"
+                >
+                  <Sparkles class="h-3 w-3" />
+                  <span>{{ t('imagegenOptimizePrompt') }}</span>
+                </DfButton>
+              </div>
+              <DfTextarea
+                :id="id"
+                :model-value="fieldVal('auto_rules')"
+                :rows="2"
+                :placeholder="t('imagegenAutoRulesPlaceholder')"
+                @update:model-value="setFieldVal('auto_rules', String($event))"
+              />
+            </template>
+          </DfField>
 
           <!-- Auto Prompt -->
-          <div class="space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <label class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenAutoPrompt') }}</label>
-              <DfButton
-                size="xs"
-                variant="outline"
-                :loading="optimizingField === 'auto_prompt'"
-                :disabled="disabled || !fieldVal('auto_prompt').trim() || Boolean(optimizingField)"
-                @click="optimizePrompt('auto_prompt')"
-              >
-                <Sparkles class="h-3 w-3" />
-                <span>{{ t('imagegenOptimizePrompt') }}</span>
-              </DfButton>
-            </div>
-            <textarea
-              :value="fieldVal('auto_prompt')"
-              rows="2"
-              :placeholder="t('imagegenAutoPromptPlaceholder')"
-              class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none"
-              @input="setFieldVal('auto_prompt', ($event.target as HTMLTextAreaElement).value)"
-            />
-          </div>
+          <DfField for-id="imagegen-auto-prompt" class="space-y-1">
+            <template #default="{ id }">
+              <div class="flex items-center justify-between gap-2">
+                <label :for="id" class="text-[11.5px] text-[var(--text-secondary)]">{{ t('imagegenAutoPrompt') }}</label>
+                <DfButton
+                  size="xs"
+                  variant="outline"
+                  :loading="optimizingField === 'auto_prompt'"
+                  :disabled="disabled || !fieldVal('auto_prompt').trim() || Boolean(optimizingField)"
+                  @click="optimizePrompt('auto_prompt')"
+                >
+                  <Sparkles class="h-3 w-3" />
+                  <span>{{ t('imagegenOptimizePrompt') }}</span>
+                </DfButton>
+              </div>
+              <DfTextarea
+                :id="id"
+                :model-value="fieldVal('auto_prompt')"
+                :rows="2"
+                :placeholder="t('imagegenAutoPromptPlaceholder')"
+                @update:model-value="setFieldVal('auto_prompt', String($event))"
+              />
+            </template>
+          </DfField>
         </template>
 
         <div class="text-[11px] pt-1 border-t border-[var(--border-subtle)] space-y-0.5" :class="budgetWarning ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'">
@@ -268,26 +280,42 @@ function applyOptimized() {
         <p v-if="optimizerError" class="text-[11px] text-[var(--danger)]">{{ optimizerError }}</p>
 
         <div class="grid grid-cols-2 gap-2 pt-1">
-          <div class="space-y-1">
-            <label class="text-[11px] text-[var(--text-muted)]">{{ t('imagegenSquareSize') }}</label>
-            <DfInput v-model="store.config.imagegen_square_size" :placeholder="t('imagegenDefaultSizeHint')" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] text-[var(--text-muted)]">{{ t('imagegenLandscapeSize') }}</label>
-            <DfInput v-model="store.config.imagegen_landscape_size" :placeholder="t('imagegenDefaultSizeHint')" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] text-[var(--text-muted)]">{{ t('imagegenQuality') }}</label>
-            <DfInput v-model="store.config.imagegen_quality" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] text-[var(--text-muted)]">{{ t('imagegenTimeout') }}</label>
-            <DfInput
-              type="number"
-              :model-value="Number(store.config.imagegen_timeout_seconds || 120)"
-              @update:model-value="store.config.imagegen_timeout_seconds = Number($event) || 120"
-            />
-          </div>
+          <DfField for-id="imagegen-square-size" :label="t('imagegenSquareSize')">
+            <template #default="{ id }">
+              <DfInput
+                :id="id"
+                v-model="store.config.imagegen_square_size"
+                :placeholder="t('imagegenDefaultSizeHint')"
+              />
+            </template>
+          </DfField>
+          <DfField for-id="imagegen-landscape-size" :label="t('imagegenLandscapeSize')">
+            <template #default="{ id }">
+              <DfInput
+                :id="id"
+                v-model="store.config.imagegen_landscape_size"
+                :placeholder="t('imagegenDefaultSizeHint')"
+              />
+            </template>
+          </DfField>
+          <DfField for-id="imagegen-quality" :label="t('imagegenQuality')">
+            <template #default="{ id }">
+              <DfInput
+                :id="id"
+                v-model="store.config.imagegen_quality"
+              />
+            </template>
+          </DfField>
+          <DfField for-id="imagegen-timeout" :label="t('imagegenTimeout')">
+            <template #default="{ id }">
+              <DfInput
+                :id="id"
+                type="number"
+                :model-value="Number(store.config.imagegen_timeout_seconds || 120)"
+                @update:model-value="store.config.imagegen_timeout_seconds = Number($event) || 120"
+              />
+            </template>
+          </DfField>
         </div>
       </div>
     </details>
@@ -304,13 +332,23 @@ function applyOptimized() {
           <span class="font-semibold text-[var(--text-secondary)]">
             {{ t('imagegenOptimizeOriginal') }} ({{ optimizerPreview.source.length }})
           </span>
-          <textarea :value="optimizerPreview.source" readonly rows="4" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[var(--text-secondary)] outline-none" />
+          <DfTextarea
+            :model-value="optimizerPreview.source"
+            readonly
+            :rows="4"
+            class="text-[var(--text-secondary)]"
+          />
         </div>
         <div class="space-y-1">
           <span class="font-semibold text-[var(--accent-strong)]">
             {{ t('imagegenOptimizeResult') }} ({{ optimizerPreview.optimized.length }})
           </span>
-          <textarea :value="optimizerPreview.optimized" readonly rows="5" class="w-full rounded-lg border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-2.5 text-[var(--text-primary)] outline-none" />
+          <DfTextarea
+            :model-value="optimizerPreview.optimized"
+            readonly
+            :rows="5"
+            class="border-[var(--accent-border)]"
+          />
         </div>
         <p v-if="optimizerPreview.stale" class="text-[var(--danger)]">{{ t('imagegenOptimizeStale') }}</p>
       </div>

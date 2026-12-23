@@ -27,7 +27,7 @@ import EncounterSurpriseSection, { type SurpriseTargetOption } from './Encounter
 import { buildDraftEnemies, expandDraftEnemies } from './encounterDraftHelper'
 import { useEncounterAiProposal } from './useEncounterAiProposal'
 import { localizeCombatTerm } from './combatSupport'
-import type { RulesetCombatAction } from './types'
+import type { RulesetCombatAction } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string

@@ -2,6 +2,7 @@
 "zh-CN":
   branch_invalid: "分支名称非法"
   commit_sha_invalid: "Git commit SHA 必须是 40 位十六进制字符串"
+  download_incomplete: "下载不完整：期望 %{expected} bytes，实际只收到 %{actual} bytes"
   download_too_large: "下载内容超过限制：%{max_bytes} bytes"
   github_only: "目前只支持 GitHub 插件仓库"
   mirror_id_charset: "镜像源 ID 只能包含小写字母、数字、-、_"

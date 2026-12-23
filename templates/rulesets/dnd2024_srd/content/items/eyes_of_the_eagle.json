@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "eyes_of_the_eagle",
+  "source_ref": "dmg-2024:treasure:eyes-of-the-eagle",
+  "srd_scope": "srd-5.2.1:p221:magic-item:77",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "worn": [
+    { "mode": "advantage", "scope": "skill:perception:sight" }
+  ]
+}

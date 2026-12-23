@@ -2,27 +2,19 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
 import { isRequirementExpanded } from '../uiState'
-import IdentityStep from './IdentityStep.vue'
-import RequirementBlock from './RequirementBlock.vue'
-import type { BuilderChoices, BuilderChoicesStatus } from '../choices'
+import { formatWorkbenchIssue } from '../errors'
+import AdvancementRequirementBlock from './AdvancementRequirementBlock.vue'
 import type { CharacterWorkbench } from '../workbenchTypes'
 import type { PlanOption } from '../types.gen'
 
 const props = withDefaults(defineProps<{
   workbench: CharacterWorkbench
-  choices?: BuilderChoices | null
-  choicesStatus?: BuilderChoicesStatus
-  choicesError?: string | null
   focusRequirementId?: string | null
 }>(), {
-  choices: null,
-  choicesStatus: 'idle',
-  choicesError: null,
   focusRequirementId: null,
 })
 
 const emit = defineEmits<{
-  'retry-choices': []
   'inspect-option': [option: PlanOption]
 }>()
 
@@ -31,7 +23,9 @@ const root = ref<HTMLElement | null>(null)
 
 const plan = computed(() => props.workbench.plan.value)
 const requirements = computed(() => plan.value?.requirements ?? [])
-const isCreation = computed(() => props.workbench.mode === 'creation')
+const globalIssues = computed(() => props.workbench.issues.value.filter(
+  (issue) => !issue.requirement_id && (issue.severity ?? 'error') !== 'info',
+))
 const showEvaluating = computed(() => props.workbench.planStatus.value === 'loading' && !plan.value)
 const showEmpty = computed(() => (
   !showEvaluating.value
@@ -58,18 +52,14 @@ watch(
 
 <template>
   <div ref="root" data-testid="workbench-workspace" class="space-y-4">
-    <IdentityStep
-      v-if="isCreation"
-      :workbench="workbench"
-      :choices="choices"
-      :status="choicesStatus"
-      :error-message="choicesError"
-      @retry="emit('retry-choices')"
-    />
-
-    <p v-if="!isCreation" data-testid="advancement-readonly" class="text-xs text-[var(--text-muted)]">
-      {{ t('workbenchWorkspace.advancementReadOnly') }}
-    </p>
+    <section v-if="globalIssues.length > 0" data-testid="advancement-issues" class="space-y-1 rounded-xl border border-[var(--accent-border)] p-2">
+      <h3 class="text-xs font-medium text-[var(--accent-strong)]">{{ t('workbenchAdvancement.issuesTitle') }}</h3>
+      <ul class="space-y-0.5">
+        <li v-for="(issue, index) in globalIssues" :key="index" class="text-xs text-[var(--text-secondary)]">
+          {{ formatWorkbenchIssue(t, issue) }}
+        </li>
+      </ul>
+    </section>
 
     <p v-if="showEvaluating" data-testid="workspace-evaluating" class="text-xs text-[var(--text-muted)]">
       {{ t('workbenchWorkspace.evaluating') }}
@@ -78,7 +68,7 @@ watch(
       {{ t('workbenchWorkspace.noRequirements') }}
     </p>
     <div v-else class="space-y-3">
-      <RequirementBlock
+      <AdvancementRequirementBlock
         v-for="requirement in requirements"
         :key="requirement.id"
         :workbench="workbench"

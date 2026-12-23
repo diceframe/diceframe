@@ -47,12 +47,8 @@
       "trigger": "passive",
       "effects": [
         {
-          "kind": "check_advantage",
-          "abilities": [
-            "str",
-            "dex"
-          ],
-          "purpose": "end_grapple"
+          "kind": "save_advantage",
+          "against_condition": "grappled"
         }
       ]
     },
@@ -135,7 +131,7 @@
             "type": "cold"
           },
           "speed_penalty": {
-            "feet": 10,
+            "condition": "goliath_frost_chill",
             "until": "start_of_your_next_turn"
           }
         }

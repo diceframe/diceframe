@@ -85,6 +85,17 @@ After switching to module mode, choose a package before checking its required ru
 
 Open the **adventure workbench** from **Content → Content library** to create an original adventure, generate an AI draft, import a native package, import a script/external module, or organize existing text. Saved games pin the adventure's identity, version and digest. Updates, disable and uninstall are blocked when they would break those bindings; inspect the affected saves instead of deleting package files.
 
+## Import a content pack from a module PDF (AI assistant + import wizard)
+
+If you have a D&D 2024 module PDF with a text layer and want a ready-to-play content pack, open **Content → Content packs → Import from module PDF** (the same entry is available from the adventure page in the library):
+
+1. Check the scope: a single chapter or starting chapter with a text layer; scanned or image-only PDFs need OCR first. Personal local use only; do not redistribute converted copyrighted content.
+2. Download the **import kit** and copy the **task brief**, then hand both plus the PDF to your AI assistant. The assistant only needs to deliver one `plan.json`. The assistant you choose reads the PDF on your machine; DiceFrame does not upload the source or call a model.
+3. Upload `plan.json` on the wizard page. DiceFrame validates it in the background and builds a content pack (adventure graph, world template, GM Book, monsters and encounters); the page shows only a zero-spoiler summary. If validation fails, copy the issues back to your assistant, let it revise, and upload again.
+4. After it passes, preview the install impact, confirm installation and enable the pack when prompted. When creating a game, pick this pack's world template (keep the default if it is preselected).
+
+This route differs from **Import script / external module**: that route only produces a GM text draft and does not generate a world template, catalogs or combat mechanics. The wizard produces a complete content pack, and the two routes never replace each other. Import does not execute module scripts or silently turn external numbers into engine mechanics; unmodeled abilities remain prose.
+
 ## Import a script, PDF or external module
 
 The import page accepts UTF-8 Markdown/TXT, Foundry Adventure export JSON, unencrypted Fantasy Grounds XML/`.mod`, and PDFs with a text layer. It reads local data into a draft. It does not execute module scripts, install an entire Foundry system, read arbitrary LevelDB collections or fetch external attachments. Scanned PDFs need OCR before import.

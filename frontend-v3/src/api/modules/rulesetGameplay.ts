@@ -103,14 +103,6 @@ export interface EncounterMapPrepareResponse {
   error?: string
 }
 
-export interface AdvancementPreviewResponse {
-  ok?: boolean
-  revision?: number
-  advancement?: JsonRecord
-  error?: string
-  [key: string]: unknown
-}
-
 export interface AdvancementApplyResponse {
   ok?: boolean
   revision?: number
@@ -136,18 +128,16 @@ export interface RestSubmissionOptions {
   bookOfShadows?: { cantrips: string[]; rituals: string[] }
 }
 
-function rulePath(ruleId: string, suffix: string, language = ''): string {
-  const query = language ? `?language=${encodeURIComponent(language)}` : ''
-  return `/rules/${encodeURIComponent(ruleId)}/${suffix}${query}`
-}
-
 export const rulesetGameplayApi = {
   // Authoritative Ruleset Gameplay Intents & Decisions
   availableActions: (gameKey: string) =>
     api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/available-actions`),
 
   submitIntent: (gameKey: string, intent: JsonRecord) => {
-    const gesture = intent.entropy === undefined ? sampleGestureEntropy() : null
+    // Adventure commands accept an exact field set on the server; injecting
+    // gestural entropy into them is rejected as an unexpected command field.
+    const adventureCommand = String(intent.type || '').startsWith('adventure.')
+    const gesture = intent.entropy === undefined && !adventureCommand ? sampleGestureEntropy() : null
     const body = gesture
       ? { ...intent, entropy: gesture.entropy, entropy_source: gesture.entropySource }
       : intent
@@ -172,6 +162,12 @@ export const rulesetGameplayApi = {
   // Encounter Planning & Tactical Scene Queries
   planTemporaryEncounter: (gameKey: string) =>
     api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/ruleset/temporary-encounter`, {
+      method: 'POST',
+      body: '{}',
+    }),
+
+  advanceCombatScheduler: (gameKey: string) =>
+    api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/combat/scheduler/advance`, {
       method: 'POST',
       body: '{}',
     }),
@@ -218,56 +214,7 @@ export const rulesetGameplayApi = {
       body: JSON.stringify(body),
     }),
 
-  // Advancement (Live Character, Character Card, Standalone Ruleset)
-  previewLiveAdvancement: (gameKey: string, userId: string, choices: JsonRecord) =>
-    api<AdvancementPreviewResponse>(
-      `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/advancement/preview`,
-      { method: 'POST', body: JSON.stringify({ choices }) },
-    ),
-
-  applyLiveAdvancement: (
-    gameKey: string,
-    userId: string,
-    choices: JsonRecord,
-    expectedRevision: number,
-    operationId: string,
-  ) =>
-    api<AdvancementApplyResponse>(
-      `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/advancement/apply`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          choices,
-          expected_revision: expectedRevision,
-          operation_id: operationId,
-        }),
-      },
-    ),
-
-  previewCardAdvancement: (cardId: string, choices: JsonRecord) =>
-    api<AdvancementPreviewResponse>(
-      `/character-cards/${encodeURIComponent(cardId)}/advancement/preview`,
-      { method: 'POST', body: JSON.stringify({ choices }) },
-    ),
-
-  applyCardAdvancement: (
-    cardId: string,
-    choices: JsonRecord,
-    expectedRevision: number,
-    operationId: string,
-  ) =>
-    api<AdvancementApplyResponse>(
-      `/character-cards/${encodeURIComponent(cardId)}/advancement/apply`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          choices,
-          expected_revision: expectedRevision,
-          operation_id: operationId,
-        }),
-      },
-    ),
-
+  // Advancement card pending-choice repair
   fetchCardPendingChoices: (cardId: string) =>
     api<PendingChoicesResponse>(
       `/character-cards/${encodeURIComponent(cardId)}/choices/pending`,
@@ -290,28 +237,6 @@ export const rulesetGameplayApi = {
         }),
       },
     ),
-
-  previewRulesetAdvancement: (
-    ruleId: string,
-    character: JsonRecord,
-    choices: JsonRecord,
-    language = '',
-  ) =>
-    api<AdvancementPreviewResponse>(rulePath(ruleId, 'advancement/preview', language), {
-      method: 'POST',
-      body: JSON.stringify({ character, choices }),
-    }),
-
-  applyRulesetAdvancement: (
-    ruleId: string,
-    character: JsonRecord,
-    choices: JsonRecord,
-    language = '',
-  ) =>
-    api<AdvancementApplyResponse>(rulePath(ruleId, 'advancement/apply', language), {
-      method: 'POST',
-      body: JSON.stringify({ character, choices }),
-    }),
 
   // Rest, Spell Preparation & Rituals
   restOptions: (gameKey: string, userId: string) =>

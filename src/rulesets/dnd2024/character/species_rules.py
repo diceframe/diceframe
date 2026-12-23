@@ -30,13 +30,13 @@ from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id
 __all__ = [
     "EFFECT_KINDS",
     "SENSE_CODES",
+    "SPECIES_RETALIATE_RANGE_FT",
     "SPECIES_TELEPORT_RANGE_FT",
     "SPECIES_TRAIT_TRIGGERS",
     "SpeciesDeclarationError",
     "SpeciesTraitResolver",
     "sense_rows",
     "species_hit_rider_effects",
-    "species_speed_penalty_condition_id",
     "validate_species_trait_rule_references",
     "validate_trait_rules",
 ]
@@ -95,7 +95,9 @@ TRAIT_RULE_FIELDS = frozenset({
 USES_FIELDS = frozenset({"resource_id", "maximum", "recovery"})
 WHEN_CHOICE_FIELDS = frozenset({"choice_id", "option_id"})
 
-SAVE_ADVANTAGE_CONDITIONS = frozenset({"charmed", "frightened", "poisoned"})
+SAVE_ADVANTAGE_CONDITIONS = frozenset({
+    "charmed", "frightened", "grappled", "poisoned",
+})
 CHECK_ADVANTAGE_PURPOSES = frozenset({"end_grapple"})
 USES_RECOVERIES = frozenset({"long_rest", "short_or_long_rest"})
 SPELL_GRANT_MODES = frozenset({"cantrip", "always_prepared"})
@@ -113,6 +115,8 @@ RIDER_SPEED_UNTIL = "start_of_your_next_turn"
 PROFICIENCY_BONUS_TOKEN = "proficiency_bonus"
 #: 物种 ``teleport`` 效果的固定上限（尺）：附赠动作传送到 30 尺内未占格。
 SPECIES_TELEPORT_RANGE_FT = 30
+#: 物种反击伤害（Storm's Thunder）的固定射程（尺）：60 尺内伤害来源。
+SPECIES_RETALIATE_RANGE_FT = 60
 
 #: 每种效果自己的键集（不含 ``kind``）；未知键由验证器拒绝。
 EFFECT_FIELDS: dict[str, frozenset[str]] = {
@@ -154,21 +158,8 @@ def species_hit_rider_effects(rule: Mapping[str, Any]) -> list[Mapping[str, Any]
     ]
 
 
-def species_speed_penalty_condition_id(
-    conditions: Mapping[str, Any], feet: int,
-) -> str:
-    """Catalog effect condition whose ``speed_modifier`` equals ``-feet``."""
-
-    for code, entry in conditions.items():
-        if (
-            isinstance(entry, Mapping)
-            and entry.get("kind") == "effect"
-            and entry.get("speed_modifier") == -int(feet)
-        ):
-            return str(code)
-    return ""
 _HIT_RIDER_CONDITION_FIELDS = frozenset({"code", "max_target_size"})
-_HIT_RIDER_SPEED_FIELDS = frozenset({"feet", "until"})
+_HIT_RIDER_SPEED_FIELDS = frozenset({"condition", "until"})
 
 
 class SpeciesDeclarationError(ValueError):
@@ -275,10 +266,12 @@ def _validate_hit_rider(
         )
         if set(penalty) != _HIT_RIDER_SPEED_FIELDS:
             raise _error(
-                species_id, f"{label}.speed_penalty requires feet and until",
+                species_id, f"{label}.speed_penalty requires condition and until",
             )
-        if not _is_positive_int(penalty.get("feet")):
-            raise _error(species_id, f"{label}.speed_penalty.feet must be positive")
+        if not isinstance(penalty.get("condition"), str) or not penalty["condition"]:
+            raise _error(
+                species_id, f"{label}.speed_penalty.condition must be a condition id",
+            )
         if penalty.get("until") != RIDER_SPEED_UNTIL:
             raise _error(
                 species_id,
@@ -417,9 +410,30 @@ def _validate_effect(
             seen_shapes.add(shape)
 
 
+def _when_choice_key(rule: Mapping[str, Any]) -> tuple[str, str]:
+    when = rule.get("when_choice")
+    if not isinstance(when, Mapping):
+        return "", ""
+    return str(when.get("choice_id") or ""), str(when.get("option_id") or "")
+
+
+def _mutually_exclusive_rules(
+    first: Mapping[str, Any], second: Mapping[str, Any],
+) -> bool:
+    first_choice, first_option = _when_choice_key(first)
+    second_choice, second_option = _when_choice_key(second)
+    return bool(
+        first_choice
+        and first_choice == second_choice
+        and first_option
+        and second_option
+        and first_option != second_option
+    )
+
+
 def _validate_uses(
     uses: Any, rule: Mapping[str, Any], label: str, species_id: str,
-    seen_resource_uses: dict[str, tuple[Any, str]],
+    seen_resource_uses: dict[str, dict[str, Any]],
 ) -> None:
     if not isinstance(uses, Mapping):
         raise _error(species_id, f"{label}.uses must be an object")
@@ -442,12 +456,36 @@ def _validate_uses(
     # 一个熟练加值池）：它们必须声明完全相同的 maximum/recovery，否则同一池
     # 会有两套上限，同步与恢复谁先谁后就成了未定义行为。定义不同的重名拒绝。
     signature = (maximum, recovery)
-    if resource_id in seen_resource_uses:
-        if seen_resource_uses[resource_id] != signature:
+    record = seen_resource_uses.get(resource_id)
+    if record is not None:
+        if record["signature"] != signature:
             raise _error(
                 species_id,
                 f"{label}.uses returns resource_id {resource_id!r} with a different definition",
             )
+        for previous in record["rules"]:
+            exclusive = _mutually_exclusive_rules(previous, rule)
+            same_trait = previous.get("trait_id") == rule.get("trait_id")
+            if not (exclusive or same_trait):
+                raise _error(
+                    species_id,
+                    f"{label}.uses shares resource_id {resource_id!r} without "
+                    "being mutually exclusive or sharing a trait",
+                )
+            if (
+                not exclusive
+                and str(previous.get("trigger") or "") == "on_hit"
+                and str(rule.get("trigger") or "") == "on_hit"
+            ):
+                raise _error(
+                    species_id,
+                    f"{label}.uses shares resource_id {resource_id!r} with another "
+                    "simultaneous on-hit rule",
+                )
+        record["rules"].append(rule)
+    else:
+        record = {"signature": signature, "rules": [rule]}
+        seen_resource_uses[resource_id] = record
     if rule.get("trigger") == "passive":
         effects = rule.get("effects")
         kinds = {
@@ -459,7 +497,6 @@ def _validate_uses(
                 species_id,
                 f"{label}.uses is only allowed on active/triggered rules or spell grants",
             )
-    seen_resource_uses.setdefault(resource_id, signature)
 
 
 def validate_trait_rules(species: Mapping[str, Any]) -> None:
@@ -491,7 +528,7 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
         choice_options[choice_id] = options
 
     seen_rule_ids: set[str] = set()
-    seen_resource_uses: dict[str, tuple[Any, str]] = {}
+    seen_resource_uses: dict[str, dict[str, Any]] = {}
     for index, rule in enumerate(raw_rules):
         label = f"trait_rules[{index}]"
         if not isinstance(rule, Mapping):
@@ -600,6 +637,14 @@ def _validate_effect_references(
                 species_id,
                 f"{label}.condition names an unknown condition: {condition['code']!r}",
             )
+        penalty = effect.get("speed_penalty")
+        if isinstance(penalty, Mapping):
+            code = penalty.get("condition")
+            if isinstance(code, str) and code not in condition_ids:
+                raise _error(
+                    species_id,
+                    f"{label}.speed_penalty names an unknown condition: {code!r}",
+                )
     elif kind == "retaliate_damage":
         if effect["damage_type"] not in DAMAGE_TYPES:
             raise _error(
@@ -726,7 +771,7 @@ class SpeciesTraitResolver:
         return species if isinstance(species, dict) else None
 
     @staticmethod
-    def _total_level(character: Mapping[str, Any] | None) -> int:
+    def total_level(character: Mapping[str, Any] | None) -> int:
         if not isinstance(character, Mapping):
             return 1
         build = character.get("build")
@@ -783,7 +828,7 @@ class SpeciesTraitResolver:
         rules = species.get("trait_rules")
         if not isinstance(rules, list) or not rules:
             return []
-        level = self._total_level(character)
+        level = self.total_level(character)
         answers = self._choice_answers(character)
         rows: list[dict[str, Any]] = []
         for raw in rules:
@@ -1053,7 +1098,7 @@ class SpeciesTraitResolver:
     ) -> list[dict[str, Any]]:
         """Species resource pools declared by active rules, with resolved max."""
 
-        level = self._total_level(character)
+        level = self.total_level(character)
         rows: list[dict[str, Any]] = []
         seen_resource_ids: set[str] = set()
         for rule in self.active_rules(character):

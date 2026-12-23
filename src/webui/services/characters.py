@@ -451,7 +451,7 @@ def _format_rule_attr(attr: dict) -> dict:
     key = attr["key"]
     name = attr.get("name") or _ATTR_NAME_ZH.get(key, key)
     name_en = attr.get("name_en") or _ATTR_NAME_EN.get(key, key.upper())
-    return {
+    row = {
         "key": key,
         "name": name,
         "name_en": name_en,
@@ -459,6 +459,10 @@ def _format_rule_attr(attr: dict) -> dict:
         "min": attr.get("min", 3),
         "max": attr.get("max", 18),
     }
+    description = str(attr.get("description") or attr.get("desc") or attr.get("hint") or "").strip()
+    if description:
+        row["description"] = description
+    return row
 
 
 def _fallback_rule_attrs() -> list[dict[str, Any]]:
@@ -985,6 +989,23 @@ async def _update_character_authority(
             cs.pop("roleplay_profile", None)
         else:
             cs["roleplay_profile"] = rp
+    if "profile" in updates:
+        from src.engine.persona_profile import merge_persona_profile
+
+        try:
+            profile = merge_persona_profile(
+                cs.get("profile"), updates.pop("profile"), max_chars=MAX_BIO_CHARS,
+            )
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "error": t("webui.services.characters.invalid_persona_profile", error=str(exc)),
+                "error_code": "invalid_persona_profile",
+            }
+        if profile is None:
+            cs.pop("profile", None)
+        else:
+            cs["profile"] = profile
     explicit_hp_update = (
         "hp" in updates
         or "max_hp" in updates
@@ -1905,6 +1926,20 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
         clean_rp = normalize_roleplay_profile(raw_rp)
         if clean_rp:
             cs["roleplay_profile"] = clean_rp
+    raw_profile = character.get("profile")
+    if raw_profile:
+        from src.engine.persona_profile import validate_persona_profile
+
+        try:
+            clean_profile = validate_persona_profile(raw_profile, max_chars=MAX_BIO_CHARS)
+        except ValueError:
+            return {
+                "ok": False,
+                "error": t("webui.services.characters.invalid_persona_profile"),
+                "error_code": "invalid_persona_profile",
+            }
+        if clean_profile:
+            cs["profile"] = clean_profile
     if professional_character:
         cs["rule_binding"] = deepcopy(character["rule_binding"])
         cs["ruleset_character"] = deepcopy(character["ruleset_character"])

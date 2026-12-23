@@ -20,22 +20,28 @@
   },
   "attributes": {
     "str": {
-      "name": "Strength"
+      "name": "Strength",
+      "description": "melee combat, carry capacity, and physical contests."
     },
     "dex": {
-      "name": "Dexterity"
+      "name": "Dexterity",
+      "description": "firearms, stealth, driving, and turn order."
     },
     "con": {
-      "name": "Constitution"
+      "name": "Constitution",
+      "description": "hit points, damage resistance, and cyberware tolerance."
     },
     "int": {
-      "name": "Intelligence"
+      "name": "Intelligence",
+      "description": "hacking, tech work, and investigation."
     },
     "wis": {
-      "name": "Wisdom"
+      "name": "Wisdom",
+      "description": "scouting, spotting ambushes, and reading a situation."
     },
     "cha": {
-      "name": "Charisma"
+      "name": "Charisma",
+      "description": "streetwise talk, deals, and intimidation."
     }
   },
   "classes": {

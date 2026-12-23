@@ -127,6 +127,7 @@ const busy = ref(false)
 const error = ref('')
 const showForgotHint = ref(false)
 const firstRunEligible = ref(false)
+const firstRunChecked = ref(false)
 const useStandardLogin = ref(false)
 const inFirstRunMode = computed(() => firstRunEligible.value && !useStandardLogin.value)
 
@@ -136,6 +137,12 @@ const serverConnected = ref(!standalone || Boolean(serverUrl.value))
 const serverNeedsPassword = ref(true)
 const serverBusy = ref(false)
 const serverError = ref('')
+const authFormEligible = computed(() => !standalone || (serverConnected.value && serverNeedsPassword.value))
+const authFormsPending = computed(() => {
+  if (!authFormEligible.value) return false
+  if (standalone && serverBusy.value) return true
+  return !firstRunChecked.value
+})
 
 function resolveRedirectPath(raw: unknown): string {
   if (typeof raw !== 'string') return '/overview'
@@ -163,12 +170,15 @@ async function connectServer() {
   }
   serverBusy.value = true
   serverError.value = ''
+  firstRunChecked.value = false
+  firstRunEligible.value = false
   try {
     setBackendUrl(normalized)
     serverUrl.value = normalized
     const cfg = await api<AppConfig>('/config')
     serverConnected.value = true
     serverNeedsPassword.value = Boolean(cfg.access_password?.configured)
+    await checkFirstRunEligible()
     if (!serverNeedsPassword.value) await navigateAfterLogin()
   } catch (err) {
     serverConnected.value = false
@@ -184,6 +194,8 @@ async function checkFirstRunEligible() {
     firstRunEligible.value = Boolean(res?.eligible)
   } catch {
     firstRunEligible.value = false
+  } finally {
+    firstRunChecked.value = true
   }
 }
 
@@ -253,7 +265,7 @@ onMounted(async () => {
     if (serverUrl.value) await connectServer()
   }
   await claimPairingFromQuery()
-  if (!standalone || serverConnected.value) await checkFirstRunEligible()
+  if (!standalone) await checkFirstRunEligible()
 })
 </script>
 
@@ -264,15 +276,15 @@ onMounted(async () => {
       <!-- Left Atmospheric Door Canvas (Seamless dark blend in dark mode; crisp framed editorial plate in light mode) -->
       <aside
         class="hidden lg:block relative"
-        :class="mode === 'dark' ? 'df-on-media overflow-hidden bg-[#090b10]' : 'p-4 pr-0 bg-[var(--bg-canvas)]'"
+        :class="mode === 'dark' ? 'df-on-media overflow-hidden bg-[var(--auth-stage-bg)]' : 'p-4 pr-0 bg-[var(--bg-canvas)]'"
         @mouseenter="scenesHovered = true"
         @mouseleave="scenesHovered = false"
         @focusin="scenesFocused = true"
         @focusout="scenesFocused = false"
       >
         <div
-          class="df-on-media relative w-full h-full overflow-hidden bg-[#090b10]"
-          :class="mode === 'light' ? 'rounded-[22px] ring-1 ring-black/10 shadow-[0_22px_50px_-24px_rgba(24,20,14,0.42)]' : ''"
+          class="df-on-media relative w-full h-full overflow-hidden bg-[var(--auth-stage-bg)]"
+          :class="mode === 'light' ? 'rounded-[22px] ring-1 ring-black/10 shadow-[0_22px_50px_-24px_var(--auth-hero-shadow-color)]' : ''"
         >
           <img
             v-for="scene in scenes"
@@ -288,8 +300,8 @@ onMounted(async () => {
           <div
             class="pointer-events-none absolute inset-0"
             :style="mode === 'dark'
-              ? 'background: linear-gradient(180deg, rgba(10,12,18,0.16) 0%, transparent 26%, transparent 68%, rgba(10,12,18,0.74) 100%), linear-gradient(90deg, transparent 76%, color-mix(in srgb, var(--bg-canvas) 92%, transparent) 97%, var(--bg-canvas) 100%);'
-              : 'background: linear-gradient(180deg, rgba(10,12,18,0.10) 0%, transparent 28%, transparent 66%, rgba(10,12,18,0.68) 100%);'"
+              ? 'background: linear-gradient(180deg, var(--auth-hero-scrim-stop-16) 0%, transparent 26%, transparent 68%, var(--auth-hero-scrim-stop-74) 100%), linear-gradient(90deg, transparent 76%, color-mix(in srgb, var(--bg-canvas) 92%, transparent) 97%, var(--bg-canvas) 100%);'
+              : 'background: var(--auth-hero-scrim-light);'"
           />
           <!-- Bottom-Left Minimal Scene Door Switcher -->
           <nav
@@ -301,7 +313,7 @@ onMounted(async () => {
               :key="scene.id"
               type="button"
               class="inline-flex items-center gap-2 py-1 text-xs font-medium cursor-pointer transition-colors"
-              :class="scene.id === activeDoor.id ? 'text-[#f8f4ec]' : 'text-[#f2efe9]/60 hover:text-white/95'"
+              :class="scene.id === activeDoor.id ? 'text-[var(--auth-door-text-active)]' : 'text-[var(--auth-door-text-idle)]/60 hover:text-white/95'"
               :aria-current="scene.id === activeDoor.id ? 'true' : undefined"
               @click="selectDoor(scene.id)"
             >
@@ -310,7 +322,7 @@ onMounted(async () => {
                 :class="scene.id === activeDoor.id ? 'w-7 bg-[var(--accent)]' : 'w-[18px] bg-white/30'"
                 aria-hidden="true"
               />
-              <span class="drop-shadow-[0_1px_8px_rgba(0,0,0,0.75)]">{{ scene.tag }}</span>
+              <span class="drop-shadow-[0_1px_8px_var(--auth-door-text-shadow-color)]">{{ scene.tag }}</span>
             </button>
           </nav>
         </div>
@@ -326,6 +338,7 @@ onMounted(async () => {
           <button
             type="button"
             class="h-8 w-8 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 grid place-items-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
+            :aria-label="mode === 'dark' ? t('switchToLightTheme') : t('switchToDarkTheme')"
             @click="toggleThemeMode"
           >
             <Sun v-if="mode === 'dark'" class="h-4 w-4" />
@@ -373,9 +386,15 @@ onMounted(async () => {
             <p v-if="serverError" class="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">{{ serverError }}</p>
           </div>
 
+          <!-- Wait for first-run status before choosing between setup and login -->
+          <div v-if="authFormsPending" class="space-y-3.5" aria-hidden="true">
+            <div class="h-11 rounded-[10px] bg-[var(--bg-surface-1)]/60 animate-pulse" />
+            <div class="h-11 rounded-[10px] bg-[var(--bg-surface-2)]/70 animate-pulse" />
+          </div>
+
           <!-- Local First-Run Setup Form -->
           <FirstRunSetupForm
-            v-if="inFirstRunMode && (!standalone || (serverConnected && serverNeedsPassword))"
+            v-else-if="inFirstRunMode && authFormEligible"
             :mode="mode"
             :disabled="serverBusy"
             @completed="onFirstRunCompleted"
@@ -383,7 +402,7 @@ onMounted(async () => {
           />
 
           <!-- Access Password Form -->
-          <form v-else-if="!standalone || (serverConnected && serverNeedsPassword)" class="space-y-3.5" @submit.prevent="onSubmit">
+          <form v-else-if="authFormEligible" class="space-y-3.5" @submit.prevent="onSubmit">
             <label class="block space-y-2 text-xs font-medium text-[var(--text-secondary)]">
               <span>{{ t('accessPassword') }}</span>
               <div class="relative">
@@ -398,6 +417,7 @@ onMounted(async () => {
                 <button
                   type="button"
                   class="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
                   @click="showPassword = !showPassword"
                 >
                   <EyeOff v-if="showPassword" class="h-4 w-4" />
@@ -411,8 +431,8 @@ onMounted(async () => {
               :disabled="busy || serverBusy"
               class="h-11 w-full rounded-[10px] text-sm font-semibold tracking-wide cursor-pointer transition-all disabled:opacity-50"
               :class="mode === 'dark'
-                ? 'bg-[#f2ece0] text-[#12141a] hover:bg-white'
-                : 'bg-[#181b24] text-[#f8f5ef] hover:bg-[#272c38]'"
+                ? 'bg-[var(--auth-cta-on-dark-bg)] text-[var(--auth-cta-on-dark-fg)] hover:bg-white'
+                : 'bg-[var(--auth-cta-on-light-bg)] text-[var(--auth-cta-on-light-fg)] hover:bg-[var(--auth-cta-on-light-hover)]'"
             >
               {{ busy ? t('validating') : t('enter') }}
             </button>

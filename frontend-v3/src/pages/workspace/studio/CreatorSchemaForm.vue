@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { Plus, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import {
   appendArrayItem,
   applyField,
@@ -89,38 +92,43 @@ function removeRow(list: ListFieldDef, idx: number) {
           <DfSwitch
             :model-value="readBool(field.path)"
             :disabled="disabled"
+            :label="field.label"
             @update:model-value="writeField(field, $event)"
           />
         </div>
-        <template v-else>
-          <label class="block font-medium text-[var(--text-secondary)]">{{ field.label }}</label>
-          <textarea
-            v-if="field.type === 'textarea'"
-            :value="readField(field.path)"
-            rows="3"
-            :disabled="disabled"
-            :placeholder="field.placeholder"
-            class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-            @input="writeField(field, ($event.target as HTMLTextAreaElement).value)"
-          />
-          <select
-            v-else-if="field.type === 'select' && field.options?.length"
-            :value="readField(field.path)"
-            :disabled="disabled"
-            class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-            @change="writeField(field, ($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="opt in field.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-          </select>
-          <DfInput
-            v-else
-            :type="field.type === 'number' ? 'number' : 'text'"
-            :model-value="readField(field.path)"
-            :disabled="disabled || field.type === 'readonly'"
-            :placeholder="field.placeholder"
-            @update:model-value="writeField(field, $event)"
-          />
-        </template>
+        <DfField v-else :for-id="`creator-schema-${field.path}`" :label="field.label" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea
+              v-if="field.type === 'textarea'"
+              :id="id"
+              :model-value="readField(field.path)"
+              :rows="3"
+              :disabled="disabled"
+              :placeholder="field.placeholder"
+              class="p-2.5 text-xs"
+              @update:model-value="writeField(field, $event)"
+            />
+            <DfSelect
+              v-else-if="field.type === 'select' && field.options?.length"
+              :id="id"
+              class="pl-2.5 text-xs"
+              :model-value="readField(field.path)"
+              :disabled="disabled"
+              @update:model-value="writeField(field, $event)"
+            >
+              <option v-for="opt in field.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            </DfSelect>
+            <DfInput
+              v-else
+              :id="id"
+              :type="field.type === 'number' ? 'number' : 'text'"
+              :model-value="readField(field.path)"
+              :disabled="disabled || field.type === 'readonly'"
+              :placeholder="field.placeholder"
+              @update:model-value="writeField(field, $event)"
+            />
+          </template>
+        </DfField>
       </div>
     </div>
 
@@ -163,29 +171,34 @@ function removeRow(list: ListFieldDef, idx: number) {
             </button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div
+            <DfField
               v-for="sub in list.fields"
               :key="sub.path"
+              :for-id="`creator-schema-${list.path}-${idx}-${sub.path}`"
+              :label="sub.label"
               class="space-y-1"
               :class="sub.type === 'textarea' ? 'sm:col-span-2' : ''"
             >
-              <label class="block text-[11px] text-[var(--text-muted)]">{{ sub.label }}</label>
-              <textarea
-                v-if="sub.type === 'textarea'"
-                :value="readField(sub.path, item)"
-                rows="2"
-                :disabled="disabled"
-                class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-                @input="writeListItem(list, idx, sub, ($event.target as HTMLTextAreaElement).value)"
-              />
-              <DfInput
-                v-else
-                :type="sub.type === 'number' ? 'number' : 'text'"
-                :model-value="readField(sub.path, item)"
-                :disabled="disabled"
-                @update:model-value="writeListItem(list, idx, sub, $event)"
-              />
-            </div>
+              <template #default="{ id }">
+                <DfTextarea
+                  v-if="sub.type === 'textarea'"
+                  :id="id"
+                  :model-value="readField(sub.path, item)"
+                  :rows="2"
+                  :disabled="disabled"
+                  class="rounded-lg p-2 text-xs"
+                  @update:model-value="writeListItem(list, idx, sub, $event)"
+                />
+                <DfInput
+                  v-else
+                  :id="id"
+                  :type="sub.type === 'number' ? 'number' : 'text'"
+                  :model-value="readField(sub.path, item)"
+                  :disabled="disabled"
+                  @update:model-value="writeListItem(list, idx, sub, $event)"
+                />
+              </template>
+            </DfField>
           </div>
         </div>
       </div>

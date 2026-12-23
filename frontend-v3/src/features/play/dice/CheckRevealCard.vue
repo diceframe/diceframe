@@ -5,6 +5,8 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
 import type { CheckResult } from '@/api/types'
 import { playDeepApi } from '@/features/rulesets/api'
+import { suggestPushRisk } from '@/features/play/pushRisk'
+import { pushDecisionPermissions } from '@/pages/play/playActionPermissions'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -23,6 +25,8 @@ const props = withDefaults(defineProps<{
   roundNumber?: number
   actorId?: string
   isGm?: boolean
+  pushQuickConfirm?: boolean
+  scene?: string
   readonly?: boolean
   animate?: boolean
   canDecideLuck?: boolean
@@ -36,6 +40,8 @@ const props = withDefaults(defineProps<{
   canDecideLuck: false,
   busy: false,
   clickMode: false,
+  pushQuickConfirm: true,
+  scene: '',
   reveal: null,
   canReveal: true,
   revealerName: '',
@@ -47,7 +53,7 @@ const emit = defineEmits<{
   refresh: []
 }>()
 
-const { t } = useAppLocale()
+const { locale, t } = useAppLocale()
 const toast = useToastStore()
 
 const pendingClickReveal = computed(() => props.clickMode && !props.reveal)
@@ -55,6 +61,8 @@ const revealed = ref(!props.animate && !pendingClickReveal.value)
 const trayExpanded = ref(false)
 const recentReveal = ref(false)
 const pushDraft = ref('')
+const pushRiskDraft = ref('')
+const pushAiBusy = ref(false)
 const pushBusy = ref(false)
 let revealTimer: number | undefined
 let trayTimer: number | undefined
@@ -202,8 +210,38 @@ const plannerSources = computed(() => {
 
 const canPushAct = computed(() => !props.readonly && Boolean(props.gameKey && props.check.check_id))
 const isOwnCheck = computed(() => !props.check.actor_uid || props.check.actor_uid === props.actorId)
+const pushPerms = computed(() => pushDecisionPermissions(
+  props.check as Record<string, unknown>, props.actorId || '', Boolean(props.isGm), props.pushQuickConfirm !== false,
+))
+const quickSelf = computed(() => canPushAct.value && pushPerms.value.canSelf)
+watch(() => props.check.check_id, () => { pushDraft.value = ''; pushRiskDraft.value = '' })
 
-async function runPushOp(op: 'request' | 'offer' | 'reject' | 'confirm' | 'decline') {
+async function suggestRisk() {
+  if (!props.gameKey || pushAiBusy.value) return
+  const reason = pushDraft.value.trim()
+  if (!reason) return
+  pushAiBusy.value = true
+  try {
+    const text = await suggestPushRisk({
+      locale: locale.value,
+      skill: String(props.check.skill || props.check.label || ''),
+      actorName: String(props.check.actor_name || ''),
+      reason,
+      scene: props.scene || '',
+    })
+    if (!text) {
+      toast.error(t('pushQuickAiFailed'))
+      return
+    }
+    pushRiskDraft.value = text
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    pushAiBusy.value = false
+  }
+}
+
+async function runPushOp(op: 'request' | 'offer' | 'reject' | 'confirm' | 'decline' | 'self') {
   if (!props.gameKey || !props.check.check_id || pushBusy.value) return
   const pushRec = (props.check.push || {}) as Record<string, unknown>
   pushBusy.value = true
@@ -214,9 +252,11 @@ async function runPushOp(op: 'request' | 'offer' | 'reject' | 'confirm' | 'decli
       expected_revision: Number(pushRec.revision ?? 0),
       ...(op === 'request' || op === 'reject' ? { reason: pushDraft.value.trim() } : {}),
       ...(op === 'offer' ? { consequence: pushDraft.value.trim() } : {}),
+      ...(op === 'self' ? { reason: pushDraft.value.trim(), consequence: pushRiskDraft.value.trim() } : {}),
     })
     if (res?.ok === false) throw new Error(res.error || t('requestFailed'))
     pushDraft.value = ''
+    pushRiskDraft.value = ''
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
@@ -363,7 +403,33 @@ onBeforeUnmount(stopTimers)
       </div>
       <p v-if="check.push.reason" class="text-[var(--text-secondary)]">{{ t('pushReasonLabel') }}: {{ check.push.reason }}</p>
       <p v-if="check.push.consequence" class="text-[var(--warning)]">{{ t('pushRiskLabel') }}: {{ check.push.consequence }}</p>
-      <div v-if="canPushAct" class="space-y-1.5">
+      <div v-if="canPushAct && quickSelf" class="space-y-1.5">
+        <p class="text-[11px] text-[var(--text-muted)]">{{ t('pushQuickHint') }}</p>
+        <input
+          v-model="pushDraft"
+          type="text"
+          :placeholder="t('pushReasonLabel')"
+          class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+        >
+        <textarea
+          v-model="pushRiskDraft"
+          rows="2"
+          :placeholder="t('pushRiskLabel')"
+          class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none resize-y"
+        />
+        <div class="flex flex-wrap gap-1.5">
+          <DfButton size="xs" variant="outline" :loading="pushAiBusy" :disabled="pushBusy || !pushDraft.trim()" @click="suggestRisk">
+            {{ t('pushQuickAiBtn') }}
+          </DfButton>
+          <DfButton size="xs" variant="primary" :loading="pushBusy" :disabled="!pushDraft.trim() || !pushRiskDraft.trim()" @click="runPushOp('self')">
+            {{ t('pushConfirmBtn') }}
+          </DfButton>
+          <DfButton size="xs" variant="ghost" :loading="pushBusy" @click="runPushOp('decline')">
+            {{ t('pushDeclineBtn') }}
+          </DfButton>
+        </div>
+      </div>
+      <div v-else-if="canPushAct" class="space-y-1.5">
         <input
           v-model="pushDraft"
           type="text"

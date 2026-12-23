@@ -4,26 +4,19 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import WorkbenchLayout from '../components/WorkbenchLayout.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { harness } from './helpers'
-import {
-  abilitiesRequirement,
-  abilityErrorIssue,
-  cantripsRequirement,
-  classSkillsRequirement,
-  equipmentRequirement,
-  identityChoices,
-  mageProjection,
-  personaRequirement,
-} from './fixtures'
+import { abilityErrorIssue, mageDiff, mageProjection } from './fixtures'
+import { seenStorageKey } from '../storage'
+import { featRequirement, hpRequirement, spellRequirement } from './advancementFixtures'
 import type { CharacterSheetProjection, Evaluation, Requirement } from '../types.gen'
 
 function layoutRequirements(): Requirement[] {
-  return [
-    abilitiesRequirement(),
-    cantripsRequirement(),
-    classSkillsRequirement(),
-    equipmentRequirement(),
-    personaRequirement(),
-  ]
+  const spells = spellRequirement()
+  spells.options = (spells.options ?? []).map((option) => (
+    option.ref === 'spell:fire_bolt'
+      ? { ...option, description: 'Hurl a mote of fire at a creature or object within range.' }
+      : option
+  ))
+  return [hpRequirement(), spells, featRequirement()]
 }
 
 interface LayoutOptions {
@@ -34,10 +27,14 @@ interface LayoutOptions {
   compact?: boolean
   showWorkshop?: boolean
   actionsSlot?: string
+  legacySeen?: boolean
 }
 
 async function mountLayout(options: LayoutOptions = {}) {
   const h = harness({
+    mode: 'advancement',
+    target: { kind: 'card', card_id: 'card-1' },
+    targetLevel: 2,
     planRequirements: options.planRequirements ?? layoutRequirements(),
     initialDraft: options.initialDraft,
     evalOver: {
@@ -48,12 +45,11 @@ async function mountLayout(options: LayoutOptions = {}) {
       ...(options.evalOver ?? {}),
     },
   })
+  if (options.legacySeen) h.storage.data.set(seenStorageKey('card-1'), '1')
   await h.store.open()
   const wrapper = mount(WorkbenchLayout, {
     props: {
       workbench: h.store,
-      choices: identityChoices(),
-      choicesStatus: 'ready',
       projection: options.projection,
       compact: options.compact,
       showWorkshop: options.showWorkshop,
@@ -73,14 +69,14 @@ describe('WorkbenchLayout', () => {
 
   it('switches depth from the topbar without clearing existing overrides', async () => {
     const { h, wrapper } = await mountLayout()
-    h.store.toggleOverride('cantrips', true)
+    h.store.toggleOverride('class_spell_choices', true)
     await nextTick()
     const tabs = wrapper.findAll('[data-testid="workbench-depth"] [role="tab"]')
     expect(tabs).toHaveLength(2)
     await tabs[1]!.trigger('mousedown', { button: 0 })
     await nextTick()
     expect(h.store.ui.value.depth).toBe('full')
-    expect(h.store.ui.value.overrides.cantrips).toBe(true)
+    expect(h.store.ui.value.overrides.class_spell_choices).toBe(true)
     wrapper.unmount()
   })
 
@@ -90,7 +86,7 @@ describe('WorkbenchLayout', () => {
     expect(wrapper.find('[data-testid="workbench-topbar"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="workbench-workspace"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="sheet-manual"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="identity-step"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="req-block-hp_method"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="workbench-readiness"]').text()).toBe(
       t('workbenchWorkspace.incompleteReadiness', { count: 0 }),
     )
@@ -99,6 +95,41 @@ describe('WorkbenchLayout', () => {
     const ready = await mountLayout({ evalOver: { readiness: 'ready' } })
     expect(ready.wrapper.find('[data-testid="workbench-ready"]').text()).toBe(t('workbenchWorkspace.ready'))
     ready.wrapper.unmount()
+  })
+
+  it('keeps keyboard focus on the bookmark after switching pages with the arrow keys', async () => {
+    const { wrapper } = await mountLayout()
+    const overview = wrapper.find('[data-testid="sheet-bookmark-overview"]').element as HTMLElement
+    overview.focus()
+    overview.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    await flushPromises()
+    const features = wrapper.find('[data-testid="sheet-bookmark-features"]')
+    expect(features.attributes('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(features.element)
+    wrapper.unmount()
+  })
+
+  it('clears a page new badge after viewing it and persists the seen pages', async () => {
+    const { h, wrapper } = await mountLayout({ evalOver: { diff: mageDiff() } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="sheet-bookmark-spells"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(false)
+    const saved = JSON.parse(h.storage.data.get(seenStorageKey('card-1'))!)
+    expect(saved).toMatchObject({ schema_version: 1, revision: 'rev1:new' })
+    expect(saved.pages).toEqual(['spells'])
+    wrapper.unmount()
+  })
+
+  it('migrates legacy seen markers to the current revision so later revisions show new badges', async () => {
+    const { h, wrapper } = await mountLayout({ evalOver: { diff: mageDiff() }, legacySeen: true })
+    await flushPromises()
+    const migrated = JSON.parse(h.storage.data.get(seenStorageKey('card-1'))!)
+    expect(migrated).toMatchObject({ schema_version: 1, revision: 'rev1:new' })
+    expect(migrated.pages).toHaveLength(5)
+    expect(wrapper.find('[data-testid="sheet-bookmark-spells"] [data-testid="sheet-bookmark-new"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('shows the sheet empty state when the projection has no sections', async () => {
@@ -114,7 +145,7 @@ describe('WorkbenchLayout', () => {
       evalOver: {
         issues: [
           abilityErrorIssue,
-          { code: 'option_unavailable', severity: 'warning', requirement_id: 'cantrips' },
+          { code: 'option_unavailable', severity: 'warning', requirement_id: 'class_spell_choices' },
         ],
       },
     })
@@ -196,7 +227,7 @@ describe('WorkbenchLayout', () => {
     const projection = mageProjection()
     const identity = projection.sections[0]!
     identity.empty_slots = [
-      { id: 'slot-target', label: 'Pick a cantrip', requirement_id: 'cantrips' },
+      { id: 'slot-target', label: 'Pick a cantrip', requirement_id: 'class_spell_choices' },
       { id: 'slot-unknown', label: 'Mystery slot', requirement_id: 'background_choice' },
     ]
     const { h, wrapper } = await mountLayout({ evalOver: { sheet: projection } })
@@ -206,16 +237,16 @@ describe('WorkbenchLayout', () => {
     await slots[1]!.trigger('click')
     await flushPromises()
     expect(h.store.ui.value.page).toBe('overview')
-    expect(h.store.ui.value.overrides.cantrips).toBeUndefined()
+    expect(h.store.ui.value.overrides.class_spell_choices).toBeUndefined()
 
     await slots[0]!.trigger('click')
     await flushPromises()
     await nextTick()
     await nextTick()
     expect(h.store.ui.value.page).toBe('spells')
-    expect(h.store.ui.value.overrides.cantrips).toBe(true)
-    expect(document.activeElement).toBe(wrapper.find('[data-requirement-id="cantrips"]').element)
-    expect(wrapper.find('[data-testid="option-spell:light"]').exists()).toBe(true)
+    expect(h.store.ui.value.overrides.class_spell_choices).toBe(true)
+    expect(document.activeElement).toBe(wrapper.find('[data-requirement-id="class_spell_choices"]').element)
+    expect(wrapper.find('[data-testid="option-spell:fire_bolt"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
