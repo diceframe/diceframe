@@ -99,21 +99,31 @@ def load_catalog_dir(path: Path, *, source_label: str) -> CatalogSource:
     root = Path(path)
     records: dict[tuple[str, str], dict[str, Any]] = {}
     if not root.is_dir():
-        raise CatalogLoadError(f"catalog source is not a directory: {source_label}")
+        raise CatalogLoadError(
+            f"catalog source is not a directory: {source_label}",
+            code="catalog_source_not_directory",
+        )
     for json_path in sorted(root.rglob("*.json")):
         try:
             payload = json.loads(json_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
-            raise CatalogLoadError(f"catalog JSON invalid: {json_path.name}: {exc}") from exc
+            raise CatalogLoadError(
+                f"catalog JSON invalid: {json_path.name}: {exc}",
+                code="catalog_json_invalid",
+            ) from exc
         entries = payload if isinstance(payload, list) else [payload]
         for entry in entries:
             if not isinstance(entry, dict):
-                raise CatalogLoadError(f"catalog entry must be an object: {json_path.name}")
+                raise CatalogLoadError(
+                    f"catalog entry must be an object: {json_path.name}",
+                    code="catalog_entry_not_object",
+                )
             entry = dict(entry)
             kind = str(entry.pop("kind", "") or "")
             if kind not in _VALIDATORS:
                 raise CatalogLoadError(
-                    f"catalog entry kind is invalid: {kind!r} ({json_path.name})"
+                    f"catalog entry kind is invalid: {kind!r} ({json_path.name})",
+                    code="catalog_entry_kind_invalid",
                 )
             try:
                 validated = _run_validator(kind, entry, owner_source=source_label)
@@ -127,7 +137,8 @@ def load_catalog_dir(path: Path, *, source_label: str) -> CatalogSource:
             if key in records:
                 # 母方案 §10：same source+kind+id duplicate → validation error。
                 raise CatalogLoadError(
-                    f"catalog duplicate ref in {source_label}: {kind}:{record_id}"
+                    f"catalog duplicate ref in {source_label}: {kind}:{record_id}",
+                    code="catalog_duplicate_ref",
                 )
             records[key] = validated
     return CatalogSource(label=source_label, records=records)
@@ -144,9 +155,15 @@ def validate_catalog_record(
 
     validator = _VALIDATORS.get(kind)
     if validator is None:
-        raise CatalogLoadError(f"unknown catalog kind: {kind!r}")
+        raise CatalogLoadError(
+            f"unknown catalog kind: {kind!r}",
+            code="catalog_entry_kind_invalid",
+        )
     if not isinstance(record, Mapping):
-        raise CatalogLoadError(f"catalog entry must be an object: {kind}")
+        raise CatalogLoadError(
+            f"catalog entry must be an object: {kind}",
+            code="catalog_entry_not_object",
+        )
     payload = {key: value for key, value in record.items() if key != "kind"}
     return _run_validator(kind, payload, owner_source=owner_source)
 
@@ -194,18 +211,23 @@ def _resolve_one_source(
         if depth > MAX_VARIANT_CHAIN_DEPTH:
             raise CatalogLoadError(
                 f"{kind} {record_id} base: variant chain exceeds depth "
-                f"{MAX_VARIANT_CHAIN_DEPTH}"
+                f"{MAX_VARIANT_CHAIN_DEPTH}",
+                code="variant_chain_too_deep",
             )
         if key in stack:
             chain = " -> ".join(f"{item[1]}:{item[2]}" for item in (*stack, key))
             raise CatalogLoadError(
-                f"{kind} {record_id} base: variant cycle: {chain}"
+                f"{kind} {record_id} base: variant cycle: {chain}",
+                code="variant_cycle",
             )
         # 缓存只用于同一根链内已算出的结果；链深不能因缓存命中而绕过检查，
         # 因此缓存不短路递归——每次解析按当前根重新数 base 跳数。
         raw = lookup_raw(source_label, kind, record_id)
         if raw is None:  # pragma: no cover - callers always pass a loaded key
-            raise CatalogLoadError(f"{kind} {record_id}: catalog record disappeared")
+            raise CatalogLoadError(
+                f"{kind} {record_id}: catalog record disappeared",
+                code="catalog_record_missing",
+            )
         base = raw.get("base") if isinstance(raw, dict) else None
         if isinstance(base, str):
             base_kind, _, base_id = base.partition(":")
@@ -216,16 +238,21 @@ def _resolve_one_source(
             base_id = str(base_ref.get("id") or "")
             base_source = str(base_ref.get("source") or source_label)
         if base_source == source_label and base_kind == kind and base_id == record_id:
-            raise CatalogLoadError(f"{kind} {record_id} base: self reference")
+            raise CatalogLoadError(
+                f"{kind} {record_id} base: self reference",
+                code="variant_self_reference",
+            )
         if base_source not in available_labels:
             raise CatalogLoadError(
-                f"{kind} {record_id} base: source {base_source!r} is not available"
+                f"{kind} {record_id} base: source {base_source!r} is not available",
+                code="variant_base_source_missing",
             )
         base_raw = lookup_raw(base_source, base_kind, base_id)
         if base_raw is None:
             raise CatalogLoadError(
                 f"{kind} {record_id} base: unresolved {base_kind}:{base_id} "
-                f"in source {base_source!r}"
+                f"in source {base_source!r}",
+                code="variant_base_unresolved",
             )
         if _is_variant_record(base_raw):
             base_resolved = resolve_variant(
@@ -344,7 +371,8 @@ def _merged_validation_sources(
     for source in sources:
         if not isinstance(source, CatalogSource):
             raise CatalogLoadError(
-                "catalog validation requires loaded CatalogSource objects"
+                "catalog validation requires loaded CatalogSource objects",
+                code="catalog_validation_input_invalid",
             )
         current = merged.get(source.label)
         if current is None:
@@ -355,7 +383,8 @@ def _merged_validation_sources(
         for key, record in source.records.items():
             if key in current.records:
                 raise CatalogLoadError(
-                    f"catalog duplicate ref in {source.label}: {key[0]}:{key[1]}"
+                    f"catalog duplicate ref in {source.label}: {key[0]}:{key[1]}",
+                    code="catalog_duplicate_ref",
                 )
             current.records[key] = record
     return list(merged.values())
@@ -375,7 +404,10 @@ def validate_catalog_source(
 
     sources = [source] if isinstance(source, CatalogSource) else list(source)
     if not sources:
-        raise CatalogLoadError("catalog validation requires at least one source")
+        raise CatalogLoadError(
+            "catalog validation requires at least one source",
+            code="catalog_validation_input_invalid",
+        )
     merged = _merged_validation_sources(sources)
     catalog = DndContentCatalog([*merged, *core_catalog_sources()])
     for item in merged:
@@ -394,12 +426,16 @@ def _source_from_prevalidated(
     normalized: dict[tuple[str, str], dict[str, Any]] = {}
     for kind, by_id in records.items():
         if kind not in _VALIDATORS:
-            raise CatalogLoadError(f"catalog entry kind is invalid: {kind!r}")
+            raise CatalogLoadError(
+                f"catalog entry kind is invalid: {kind!r}",
+                code="catalog_entry_kind_invalid",
+            )
         for record_id, record in by_id.items():
             key = (kind, str(record_id))
             if key in normalized:
                 raise CatalogLoadError(
-                    f"catalog duplicate ref in {label}: {kind}:{record_id}"
+                    f"catalog duplicate ref in {label}: {kind}:{record_id}",
+                    code="catalog_duplicate_ref",
                 )
             normalized[key] = copy.deepcopy(record)
     return CatalogSource(label=label, records=normalized)
@@ -481,7 +517,10 @@ class DndContentCatalog:
 
     def count(self, kind: str) -> int:
         if kind not in CATALOG_KINDS:
-            raise CatalogLoadError(f"unknown catalog kind: {kind!r}")
+            raise CatalogLoadError(
+                f"unknown catalog kind: {kind!r}",
+                code="catalog_entry_kind_invalid",
+            )
         return sum(1 for source in self._sources for key in source.records if key[0] == kind)
 
     def records_for(self, kind: str) -> dict[str, dict[str, Any]]:
@@ -493,7 +532,10 @@ class DndContentCatalog:
         """
 
         if kind not in CATALOG_KINDS:
-            raise CatalogLoadError(f"unknown catalog kind: {kind!r}")
+            raise CatalogLoadError(
+                f"unknown catalog kind: {kind!r}",
+                code="catalog_entry_kind_invalid",
+            )
         flat: dict[str, dict[str, Any]] = {}
         for source in self._sources:
             for (record_kind, record_id), record in source.records.items():
@@ -511,7 +553,10 @@ def _source_from_mapping(label: str, records: Mapping[str, Mapping[str, Any]]) -
     normalized: dict[tuple[str, str], dict[str, Any]] = {}
     for kind, by_id in records.items():
         if kind not in _VALIDATORS:
-            raise CatalogLoadError(f"catalog entry kind is invalid: {kind!r}")
+            raise CatalogLoadError(
+                f"catalog entry kind is invalid: {kind!r}",
+                code="catalog_entry_kind_invalid",
+            )
         for record_id, record in by_id.items():
             # 与文件装载一致：record 可以自带 ``kind``（文件里的自描述条目），
             # 契约本身不接受该字段。
@@ -522,7 +567,10 @@ def _source_from_mapping(label: str, records: Mapping[str, Mapping[str, Any]]) -
             validated = _run_validator(kind, payload, owner_source=label)
             key = (kind, str(record_id))
             if key in normalized:
-                raise CatalogLoadError(f"catalog duplicate ref in {label}: {key[0]}:{key[1]}")
+                raise CatalogLoadError(
+                    f"catalog duplicate ref in {label}: {key[0]}:{key[1]}",
+                    code="catalog_duplicate_ref",
+                )
             normalized[key] = validated
     return CatalogSource(label=label, records=normalized)
 
@@ -553,7 +601,8 @@ def catalog_from_sources(
             identity = (label, kind, record_id)
             if identity in seen:
                 raise CatalogLoadError(
-                    f"catalog duplicate ref in {label}: {kind}:{record_id}"
+                    f"catalog duplicate ref in {label}: {kind}:{record_id}",
+                    code="catalog_duplicate_ref",
                 )
             seen.add(identity)
         loaded.append(source)

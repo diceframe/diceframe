@@ -30,6 +30,7 @@ from src.rulesets.dnd2024.content.contracts import (
     CatalogContractError,
 )
 from src.rulesets.dnd2024.content.diagnostics import (
+    CATALOG_LOAD_DIAGNOSTIC_CODES,
     DIAGNOSTIC_CODES,
     DIAGNOSTICS,
     FALLBACK_DIAGNOSTIC_CODE,
@@ -159,9 +160,50 @@ def test_fixture_coverage_kinds_and_unique_names() -> None:
         assert len(positives) >= 2, kind
         assert len(negatives) >= 3, kind
         covered_codes.update(case["expect"]["code"] for case in negatives)
-    registered_content_codes = set(DIAGNOSTICS) - {FALLBACK_DIAGNOSTIC_CODE}
+    load_codes = set(CATALOG_LOAD_DIAGNOSTIC_CODES)
+    registered_content_codes = (
+        set(DIAGNOSTICS) - {FALLBACK_DIAGNOSTIC_CODE} - load_codes
+    )
     assert BOOK_CONTENT_CODES <= registered_content_codes
-    assert covered_codes == registered_content_codes
+    assert covered_codes <= set(DIAGNOSTICS)
+    assert covered_codes & registered_content_codes == registered_content_codes
+    # Variant resolution fixtures cover the high-risk load/resolution codes.
+    assert {
+        "variant_cycle",
+        "variant_self_reference",
+        "variant_chain_too_deep",
+        "variant_base_unresolved",
+        "variant_base_source_missing",
+    } <= covered_codes
+
+
+def test_fixture_cases_cover_variant_and_encounter_override_contexts() -> None:
+    by_kind = load_cases(FIXTURES_DIR)
+    monster_names = {case["name"] for case in by_kind["monster"]}
+    assert {
+        "variant_own_source_context",
+        "variant_minimal_catalog_resolution",
+        "variant_cycle",
+        "variant_self_reference",
+        "variant_depth_exceeded",
+        "variant_unresolved_base",
+        "variant_missing_core_source",
+        "variant_core_base_with_core",
+    } <= monster_names
+    encounter_names = {case["name"] for case in by_kind["encounter_profile"]}
+    assert {
+        "encounter_override_merged_valid",
+        "encounter_override_merged_invalid",
+    } <= encounter_names
+    contexts = [
+        case["context"]
+        for kind in ("monster", "encounter_profile")
+        for case in by_kind[kind]
+        if "context" in case
+    ]
+    assert {context["mode"] for context in contexts} == {
+        "record", "catalog", "validate_source",
+    }
 
 
 def test_negative_fixtures_keep_error_type_message_keywords() -> None:
@@ -251,6 +293,128 @@ def test_load_cases_rejects_bad_fixture(tmp_path: Path) -> None:
     }), encoding="utf-8")
     with pytest.raises(ValueError, match="not registered"):
         load_cases(unknown_code)
+
+
+@pytest.mark.parametrize(
+    ("context", "match"),
+    [
+        ("nope", "context must be an object"),
+        ({"mode": "bogus"}, "context.mode is invalid"),
+        ({"extra": 1}, "unknown context field"),
+        ({"mode": "catalog"}, "owner_source is required"),
+        ({"mode": "record", "include_core": True}, "only valid in catalog mode"),
+        (
+            {"mode": "record", "owner_source": "module:m",
+             "records": {"item": [_item_record()]}},
+            "requires catalog or validate_source mode",
+        ),
+        (
+            {"mode": "catalog", "owner_source": "module:m",
+             "records": {"dragon": []}},
+            "unknown kind",
+        ),
+        (
+            {"mode": "catalog", "owner_source": "module:m",
+             "records": {"item": "nope"}},
+            "must be a list",
+        ),
+    ],
+)
+def test_load_cases_rejects_bad_context(
+    tmp_path: Path, context: Any, match: str,
+) -> None:
+    directory = tmp_path / "bad-context"
+    directory.mkdir()
+    (directory / "item.json").write_text(json.dumps({
+        "kind": "item",
+        "cases": [{
+            "name": "x",
+            "record": _item_record(),
+            "context": context,
+            "expect": {"ok": True},
+        }],
+    }), encoding="utf-8")
+    with pytest.raises(ValueError, match=match):
+        load_cases(directory)
+
+
+def test_runner_compares_catalog_load_error_codes(tmp_path: Path) -> None:
+    directory = tmp_path / "load-codes"
+    directory.mkdir()
+    (directory / "monster.json").write_text(json.dumps({
+        "kind": "monster",
+        "cases": [
+            {
+                "name": "self_reference_expects_wrong_code",
+                "record": {
+                    "profile_id": "contract_self",
+                    "base": "monster:contract_self",
+                },
+                "context": {"mode": "catalog", "owner_source": "module:m"},
+                "expect": {"ok": False, "code": "variant_cycle"},
+            },
+            {
+                "name": "self_reference_expects_ok",
+                "record": {
+                    "profile_id": "contract_self",
+                    "base": "monster:contract_self",
+                },
+                "context": {"mode": "catalog", "owner_source": "module:m"},
+                "expect": {"ok": True},
+            },
+        ],
+    }), encoding="utf-8")
+    report = run_conformance(directory)
+    assert report["ok"] is False
+    failed = {item["name"]: item for item in report["failed"]}
+    assert set(failed) == {
+        "self_reference_expects_wrong_code", "self_reference_expects_ok",
+    }
+    for item in failed.values():
+        assert "CatalogLoadError[variant_self_reference]" in item["actual"]
+
+
+def test_catalog_ast_guard_all_load_errors_declare_registered_codes() -> None:
+    source = (
+        ROOT / "src" / "rulesets" / "dnd2024" / "content" / "catalog.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    class _LoadGuard(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self.violations: list[str] = []
+            self.checked = 0
+
+        def visit_Call(self, node: ast.Call) -> None:
+            func = node.func
+            if isinstance(func, ast.Name) and func.id == "CatalogLoadError":
+                self.checked += 1
+                keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+                code = keywords.get("code")
+                if code is None:
+                    self.violations.append(f"line {node.lineno}: missing code=")
+                elif isinstance(code, ast.Constant) and isinstance(code.value, str):
+                    if code.value not in DIAGNOSTICS:
+                        self.violations.append(
+                            f"line {node.lineno}: unregistered code {code.value!r}"
+                        )
+                elif (
+                    isinstance(code, ast.Attribute)
+                    and isinstance(code.value, ast.Name)
+                    and code.value.id == "exc"
+                    and code.attr == "code"
+                ):
+                    pass
+                else:
+                    self.violations.append(
+                        f"line {node.lineno}: code must be a registered literal or passthrough"
+                    )
+            self.generic_visit(node)
+
+    guard = _LoadGuard()
+    guard.visit(tree)
+    assert guard.checked >= 10
+    assert guard.violations == []
 
 
 # ---- diagnostics registry and AST guard ----------------------------------
@@ -353,7 +517,111 @@ def test_non_contract_catalog_load_error_has_no_code(tmp_path: Path) -> None:
     (directory / "broken.json").write_text("{not json", encoding="utf-8")
     with pytest.raises(CatalogLoadError) as caught:
         load_catalog_dir(directory, source_label="module:contract-pack")
-    assert caught.value.code is None
+    assert caught.value.code == "catalog_json_invalid"
+
+
+def test_catalog_load_and_variant_errors_carry_registered_codes(tmp_path: Path) -> None:
+    from src.rulesets.dnd2024.content.catalog import (
+        catalog_from_sources,
+        validate_catalog_record,
+    )
+
+    def load_code(directory: Path) -> str | None:
+        try:
+            load_catalog_dir(directory, source_label="module:contract-pack")
+        except CatalogLoadError as exc:
+            return exc.code
+        return None
+
+    assert load_code(tmp_path / "missing") == "catalog_source_not_directory"
+
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    _write_catalog(broken, "broken.json", [1])
+    assert load_code(broken) == "catalog_entry_not_object"
+    (broken / "broken.json").write_text("{not json", encoding="utf-8")
+    assert load_code(broken) == "catalog_json_invalid"
+
+    unknown = tmp_path / "unknown"
+    unknown.mkdir()
+    _write_catalog(unknown, "records.json", {"kind": "dragon", "id": "x"})
+    assert load_code(unknown) == "catalog_entry_kind_invalid"
+
+    duplicate = tmp_path / "duplicate"
+    duplicate.mkdir()
+    monster = _valid_monster()
+    _write_catalog(duplicate, "records.json", [monster, monster])
+    assert load_code(duplicate) == "catalog_duplicate_ref"
+
+    with pytest.raises(CatalogLoadError) as caught:
+        validate_catalog_record("dragon", {})
+    assert caught.value.code == "catalog_entry_kind_invalid"
+    with pytest.raises(CatalogLoadError) as caught:
+        validate_catalog_record("item", ["not", "an", "object"])
+    assert caught.value.code == "catalog_entry_not_object"
+    with pytest.raises(CatalogLoadError) as caught:
+        validate_catalog_source([])
+    assert caught.value.code == "catalog_validation_input_invalid"
+
+    def variant(profile_id: str, base: object) -> dict[str, Any]:
+        return {"profile_id": profile_id, "base": base}
+
+    def resolution_code(monsters: dict[str, dict[str, Any]]) -> str | None:
+        try:
+            catalog_from_sources([("module:contract-pack", {"monster": monsters})])
+        except CatalogLoadError as exc:
+            return exc.code
+        return None
+
+    assert resolution_code({
+        "contract_self": variant("contract_self", "monster:contract_self"),
+    }) == "variant_self_reference"
+    assert resolution_code({
+        "contract_a": variant("contract_a", "monster:contract_b"),
+        "contract_b": variant("contract_b", "monster:contract_a"),
+    }) == "variant_cycle"
+    assert resolution_code({
+        "contract_missing": variant("contract_missing", "monster:nope"),
+    }) == "variant_base_unresolved"
+    assert resolution_code({
+        "contract_core": variant(
+            "contract_core",
+            {"source": "core:srd", "kind": "monster", "id": "goblin-warrior"},
+        ),
+    }) == "variant_base_source_missing"
+    chain: dict[str, dict[str, Any]] = {"contract_goblin": monster}
+    for depth in range(1, 11):
+        previous = "contract_goblin" if depth == 1 else f"contract_v{depth - 1}"
+        chain[f"contract_v{depth}"] = variant(
+            f"contract_v{depth}", f"monster:{previous}",
+        )
+    assert resolution_code(chain) == "variant_chain_too_deep"
+    assert set(CATALOG_LOAD_DIAGNOSTIC_CODES) <= set(DIAGNOSTICS)
+
+
+def test_module_validation_reports_catalog_load_diagnostic_code(tmp_path: Path) -> None:
+    plugin_dir = _make_module(
+        tmp_path, records={"items.json": {"kind": "item", **_item_record()}},
+    )
+    catalog_dir = plugin_dir / "packs" / "dnd2024"
+    _write_catalog(catalog_dir, "monsters.json", [
+        _valid_monster(),
+        {
+            "kind": "monster", "profile_id": "contract_cycle_a",
+            "base": "monster:contract_cycle_b",
+        },
+        {
+            "kind": "monster", "profile_id": "contract_cycle_b",
+            "base": "monster:contract_cycle_a",
+        },
+    ])
+    manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+    validation = validate_module_package(
+        manifest, deps=_deps(), directory=plugin_dir, require_content_pack=True,
+    )
+    assert validation.ok is False
+    assert [item["code"] for item in validation.diagnostics] == ["variant_cycle"]
+    assert validation.diagnostics[0]["directory"] == "dnd2024"
 
 
 def test_variant_resolution_and_encounter_overrides_keep_codes(tmp_path: Path) -> None:
