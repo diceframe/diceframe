@@ -25,6 +25,7 @@ from src.engine.dice_identity import dice_for
 from src.engine.player_control import is_ai_controlled
 from src.localization.messages import t
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from src.rulesets.dnd2024.character.item_targets import item_definition_id
 from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
 
 from .spatial import POSITION_MODE_GRID, start_input
@@ -73,6 +74,7 @@ class CombatHeroicInspirationMixin:
         _damage_window_offer: Any
         _death_save_check_window: Any
         _death_save_outcome_events: Any
+        _destroy_check_events: Any
         _distance: Any
         _failed_attack_window_offer: Any
         _fresh_economy: Any
@@ -93,6 +95,8 @@ class CombatHeroicInspirationMixin:
         _turn_slots: Any
         _turn_start_events: Any
         _unarmed_option_events: Any
+
+        bundle: Any
 
         def read_state(self, instance: Any) -> dict[str, Any]: ...
 
@@ -1219,4 +1223,12 @@ class CombatHeroicInspirationMixin:
             "target_id": target_id,
             "cost": declaration.get("cost"),
         })
+        item = self.bundle.get("item", item_definition_id(item_ref))
+        if isinstance(item, dict):
+            # 与直通路径同一条销毁判定，且排在全部效果之后：免收时
+            # ``spent_charges`` 为 0，辅助方法按既有契约不掷骰。
+            events.extend(self._destroy_check_events(
+                instance, actor_id, item_ref, item, instance_id,
+                charge_cost=spent_charges, rng=rng,
+            ))
         return events

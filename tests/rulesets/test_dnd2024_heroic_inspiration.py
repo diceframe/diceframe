@@ -576,6 +576,76 @@ def test_multi_die_damage_reroll_selects_one_die_and_must_use_new_value() -> Non
     assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18 - 7
 
 
+def test_hit_damage_reroll_resists_once_from_raw_damage() -> None:
+    engine, instance = _instance()
+    enemy = {**_goblin(), "resist_damage_types": ["slashing"]}
+    _start_with(engine, instance, enemy, [20, 1])
+    _grant(instance)
+    attack = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
+    attack_window = _pending(attack)
+    assert attack_window is not None
+    after_attack = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, attack_window, "decline"),
+        SequenceRng([3, 4]),
+    )
+    window = _pending(after_attack)
+    assert window is not None and window["surface"] == "hit_damage"
+    # Raw 3 + 4 + 3 = 10, resisted on the preview: 5.
+    assert window["damage_event"]["amount"] == 5
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=1),
+        SequenceRng([6]),
+    )
+    damage = next(
+        e for e in decided["events"]
+        if e.get("type") == "resource.changed" and e.get("resource") == "hp"
+    )
+    assert damage["rolls"] == [3, 6]
+    # Raw 3 + 6 + 3 = 12, resisted once -> 6 (not (5 + 2) // 2 = 3).
+    assert damage["amount"] == 6
+    assert damage["resisted"] is True
+    assert damage["resistance"] == "statblock:resist"
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 18 - 6
+
+
+def test_hit_damage_reroll_doubles_vulnerability_once_from_raw_damage() -> None:
+    engine, instance = _instance()
+    enemy = {
+        **_goblin(), "hp": 40,
+        "vulnerable_damage_types": ["slashing"],
+    }
+    _start_with(engine, instance, enemy, [20, 1])
+    _grant(instance)
+    attack = _apply(engine, instance, _attack_intent(instance), SequenceRng([15]))
+    attack_window = _pending(attack)
+    assert attack_window is not None
+    after_attack = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, attack_window, "decline"),
+        SequenceRng([3, 4]),
+    )
+    window = _pending(after_attack)
+    assert window is not None and window["surface"] == "hit_damage"
+    assert window["damage_event"]["amount"] == 20
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=1),
+        SequenceRng([6]),
+    )
+    damage = next(
+        e for e in decided["events"]
+        if e.get("type") == "resource.changed" and e.get("resource") == "hp"
+    )
+    assert damage["rolls"] == [3, 6]
+    # Raw 12 doubled once -> 24 (not (20 + 2) * 2 = 44).
+    assert damage["amount"] == 24
+    assert damage["resisted"] is True
+    assert damage["resistance"] == "statblock:vulnerable"
+    assert ruleset_runtime.state(instance)["combat"]["enemies"]["goblin-1"]["hp"] == 40 - 24
+
+
 def test_healing_spell_reroll_uses_selected_die() -> None:
     engine, instance = _instance(wizard=True)
     _start(engine, instance)
@@ -644,6 +714,50 @@ def test_item_charge_die_reroll_is_available_for_a_player_holder() -> None:
     assert not [e for e in decided["events"] if e["type"] == "dnd2024.item.charge_spent"]
     assert [e for e in decided["events"] if e["type"] == "dnd2024.item.activated"]
     assert _canonical(instance)["heroic_inspiration"]["granted"] is False
+
+
+def test_item_charge_reroll_emits_destroy_check_when_charges_spend() -> None:
+    runtime = Dnd2024Runtime()
+    sheet = _thief_sheet(runtime)
+    definition = _charged_potion()
+    definition["id"] = "charged_potion_destroying"
+    definition["charges"] = {"max": 1}
+    definition["destroy_on_empty"] = {"die": "1d20", "threshold": 20}
+    item_ref = _install_item(runtime, definition)
+    _carry(sheet, {item_ref: 1})
+    _reconcile(runtime, sheet)
+    instance = _item_instance(sheet)
+    engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
+    _start(engine, instance)
+    _grant(instance)
+    version = int(ruleset_runtime.state(instance)["version"])
+    batch = _apply(engine, instance, {
+        "intent_id": "umd-destroy-hi", "type": "activate_item",
+        "expected_version": version, "submitted_by": "gm",
+        "actor_id": "player:gm", "item_ref": item_ref,
+    }, SequenceRng([1]))
+    window = _pending(batch)
+    assert window is not None and window["surface"] == "item_charge"
+    decided = _apply(
+        engine, instance,
+        _decision_intent(engine, instance, window, "spend", die_index=0),
+        # d6 reroll 2 (no waiver), 2d4 healing 3+4, d20 destroy check 10.
+        SequenceRng([2, 3, 4, 10]),
+    )
+    rolled = [e for e in decided["events"] if e["type"] == "dnd2024.item.charge_roll"]
+    assert rolled and rolled[0]["roll"] == 2 and rolled[0]["waived"] is False
+    checks = [
+        e for e in decided["events"] if e["type"] == "dnd2024.item.destroy_check"
+    ]
+    assert checks and checks[0]["roll"] == 10 and checks[0]["destroyed"] is True
+    assert [e for e in decided["events"] if e["type"] == "dnd2024.item.destroyed"]
+    activated = [
+        index for index, event in enumerate(decided["events"])
+        if event["type"] == "dnd2024.item.activated"
+    ]
+    destroy = [index for index, event in enumerate(decided["events"])
+               if event["type"] == "dnd2024.item.destroy_check"]
+    assert activated and destroy and destroy[0] > activated[0]
 
 
 def test_decision_replay_is_idempotent_and_never_rerolls() -> None:

@@ -473,9 +473,9 @@ class CombatHitResolutionMixin:
             rage_damage = int(self.features.feature_value(
                 self._feature_character(actor), "rage", "rage_damage", 0,
             ) or 0)
-        damage = max(0, weapon_total + extra_total + modifier + rage_damage)
+        raw_damage = max(0, weapon_total + extra_total + modifier + rage_damage)
         rolls = [*weapon_rolls, *extra_rolls]
-        damage, resistance = self._resist_damage(target, damage, damage_type)
+        damage, resistance = self._resist_damage(target, raw_damage, damage_type)
         damage_event: dict[str, Any] = {
             "type": "resource.changed", "resource": "hp", "target_id": target_id,
             "delta": -damage, "amount": damage, "damage_type": damage_type,
@@ -598,7 +598,8 @@ class CombatHitResolutionMixin:
         }
         if not heroic_blocked:
             hi = self._heroic_hit_damage_offer(
-                instance, actor_id, check, intent, damage_event, tail_ctx, damage,
+                instance, actor_id, check, intent, damage_event, tail_ctx,
+                raw_damage,
             )
             if hi is not None:
                 return [{"type": "dnd2024.decision.pending", **hi}]
