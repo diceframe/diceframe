@@ -21,7 +21,7 @@ import zipfile
 
 import aiohttp
 
-from src.version import DEFAULT_UPDATE_REPOSITORY
+from src.version import DEFAULT_UPDATE_REPOSITORY, version_below
 
 logger = logging.getLogger("trpg")
 
@@ -29,6 +29,8 @@ UI_API_CONTRACT_VERSION = 1
 MAX_UI_BUNDLE_BYTES = 64 * 1024 * 1024
 MAX_UI_BUNDLE_FILES = 2500
 UI_RELEASE_TAG_PREFIX = "ui-v"
+# Legacy built-ins built before ui-manifest.json stamping had no version; keep
+# the last version they actually shipped so old installs can still self-check.
 _FALLBACK_BUILTIN_UI_VERSION = "3.0.0"
 AUTO_SYNC_INITIAL_DELAY_SEC = 8.0
 AUTO_SYNC_INTERVAL_SEC = 6 * 3600.0
@@ -189,11 +191,25 @@ class UiBundleManager:
             return "unchanged"
         active_id = pointer["active_id"]
         if active_id != "builtin":
+            builtin_version = str(
+                self._read_manifest(self._builtin_dir, "builtin").get("version") or "",
+            ).strip()
+            if not builtin_version or builtin_version.lower() == "builtin":
+                builtin_version = _FALLBACK_BUILTIN_UI_VERSION
             keep_old = False
             try:
                 old_dir = self._bundle_dir(active_id)
                 if old_dir.is_dir():
                     manifest = self._read_manifest(old_dir, active_id)
+                    active_version = str(manifest.get("version") or "").strip()
+                    if active_version and not version_below(builtin_version, active_version):
+                        self._write_pointer(active_id, pointer["previous_id"])
+                        self._prune_old_bundles()
+                        logger.info(
+                            "App version changed (%s); kept newer-or-equal UI bundle %s",
+                            self._app_version, active_id,
+                        )
+                        return "kept_external"
                     report = self.inspect_modifications(old_dir)
                     is_backup = (
                         active_id.startswith("custom-backup-")
