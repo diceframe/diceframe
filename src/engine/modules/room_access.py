@@ -47,6 +47,8 @@ def fresh() -> dict[str, Any]:
         "max_players": 6,
         "player_access_open": True,
         "bot_bind_token": "",
+        "bot_bound_group_id": "",
+        "bot_bound_at": "",
         "room_password_hash": "",
         "room_tokens": [],
         "seat_credentials": {},
@@ -103,6 +105,20 @@ def bot_bind_token(instance: Any) -> str:
 
 def replace_bot_bind_token(instance: Any, value: str) -> None:
     get_module_state(instance, MODULE_NAME)["bot_bind_token"] = value
+
+
+def bot_bound_group_id(instance: Any) -> str:
+    return str(get_module_state(instance, MODULE_NAME).get("bot_bound_group_id") or "")
+
+
+def bot_bound_at(instance: Any) -> str:
+    return str(get_module_state(instance, MODULE_NAME).get("bot_bound_at") or "")
+
+
+def record_bot_binding(instance: Any, group_id: str) -> None:
+    state = get_module_state(instance, MODULE_NAME)
+    state["bot_bound_group_id"] = str(group_id or "").strip()[:128]
+    state["bot_bound_at"] = _now(None).isoformat()
 
 
 # ---- room password ---------------------------------------------------------
