@@ -78,7 +78,7 @@ async function createFromHeroPrompt() {
       source: buildCreatorScaffold(quickKind.value, projectName, promptText, locale.value),
     })
     quickPrompt.value = ''
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     const createdId = String(res.project?.id || '')
     if (createdId) {
       await router.push({ name: 'creator-studio', params: { projectId: createdId }, query: { prompt: promptText } })
@@ -104,7 +104,7 @@ async function createProject() {
     title.value = ''
     description.value = ''
     createOpen.value = false
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load()
   } catch (err) {
     toast.error(errorMessage(err))

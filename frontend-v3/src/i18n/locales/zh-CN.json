@@ -2502,6 +2502,8 @@
   "honorsCampaignCopyCode": "复制兑换码",
   "honorsCampaignLiveBadge": "全服活动开放中",
   "honorsCampaignOngoing": "长期开放",
+  "honorsCampaignPause": "暂停自动轮播",
+  "honorsCampaignPlay": "继续自动轮播",
   "honorsCampaignStarGo": "★ 给项目点 Star 领码 →",
   "honorsCampaignTipClaimable": "可领取「{badges}」",
   "honorsCampaignTipDismiss": "不再提示此活动",

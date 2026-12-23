@@ -75,4 +75,68 @@ describe('useOverlayA11y', () => {
     expect(onClose).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('only lets the topmost active overlay handle Escape', async () => {
+    const makeHost = (name: string, onClose: () => void) => defineComponent({
+      setup() {
+        const el = ref<HTMLElement | null>(null)
+        useOverlayA11y({ active: ref(true), container: el, onClose })
+        return () => h('div', { ref: el, 'data-overlay': name, tabindex: -1 })
+      },
+    })
+    const lowerClose = vi.fn()
+    const upperClose = vi.fn()
+    const lower = mount(makeHost('lower', lowerClose), { attachTo: document.body })
+    const upper = mount(makeHost('upper', upperClose), { attachTo: document.body })
+    await nextTick()
+
+    pressKey(document, 'Escape')
+    expect(upperClose).toHaveBeenCalledTimes(1)
+    expect(lowerClose).not.toHaveBeenCalled()
+
+    upper.unmount()
+    pressKey(document, 'Escape')
+    expect(lowerClose).toHaveBeenCalledTimes(1)
+    lower.unmount()
+  })
+
+  it('ignores Escape while an IME composition is active', () => {
+    const onClose = vi.fn()
+    const Host = defineComponent({
+      setup() {
+        const el = ref<HTMLElement | null>(null)
+        useOverlayA11y({ active: ref(true), container: el, onClose })
+        return () => h('div', { ref: el })
+      },
+    })
+    const wrapper = mount(Host)
+    pressKey(document, 'Escape', { isComposing: true })
+    pressKey(document, 'Escape', { keyCode: 229 })
+    expect(onClose).not.toHaveBeenCalled()
+    pressKey(document, 'Escape')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('restores focus when unmounted while active', async () => {
+    const trigger = document.createElement('button')
+    trigger.textContent = 'Open'
+    document.body.appendChild(trigger)
+    trigger.focus()
+
+    const Host = defineComponent({
+      setup() {
+        const el = ref<HTMLElement | null>(null)
+        useOverlayA11y({ active: ref(true), container: el })
+        return () => h('div', { ref: el, tabindex: -1 })
+      },
+    })
+    const wrapper = mount(Host, { attachTo: document.body })
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(wrapper.element)
+
+    wrapper.unmount()
+    expect(document.activeElement).toBe(trigger)
+  })
 })

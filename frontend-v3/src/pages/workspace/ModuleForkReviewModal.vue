@@ -116,7 +116,7 @@ async function commitFork() {
       plan_digest: review.value.plan_digest,
     })
     if (res.ok === false) throw new Error(String(res.error || t('requestFailed')))
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
     emit('close')
   } catch (err) {
