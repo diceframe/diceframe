@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ScrollText } from 'lucide-vue-next'
 import type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
@@ -65,6 +65,31 @@ const previewAffected = ref<string[]>([])
 const treasureTableRef = ref('')
 const treasureResult = ref('')
 const eventsExpanded = ref(false)
+const stageRoot = ref<HTMLElement | null>(null)
+const dockWrap = ref<HTMLElement | null>(null)
+let dockObserver: ResizeObserver | null = null
+
+function syncDockHeight(): void {
+  const height = dockWrap.value?.getBoundingClientRect().height || 0
+  stageRoot.value?.style.setProperty('--combat-dock-safe-bottom', `${Math.ceil(height) + 12}px`)
+}
+
+watch(() => props.fullscreen, async (open) => {
+  dockObserver?.disconnect()
+  dockObserver = null
+  await nextTick()
+  if (!open || !dockWrap.value) return
+  if (typeof ResizeObserver !== 'undefined') {
+    dockObserver = new ResizeObserver(syncDockHeight)
+    dockObserver.observe(dockWrap.value)
+  }
+  syncDockHeight()
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  dockObserver?.disconnect()
+  dockObserver = null
+})
 
 const gameplay = computed<JsonRecord>(() => {
   const res = props.gameplayRes
@@ -234,129 +259,128 @@ function rollTreasure(): void {
   <!-- EDGE-TO-EDGE FULLSCREEN IMMERSIVE GAME HUD -->
   <div
     v-if="fullscreen"
-    class="fixed inset-0 z-40 bg-[#070b13] overflow-hidden select-none flex flex-col"
+    ref="stageRoot"
+    class="fixed inset-0 z-40 bg-[#070b13] overflow-hidden select-none"
     data-testid="dnd2024-combat-stage"
     data-fullscreen="true"
   >
-    <!-- Battlefield area: the dock below owns its own row, never covers this -->
-    <div class="relative flex-1 min-h-0 overflow-hidden">
-      <!-- Full-Viewport Battle Canvas (Grid or Theater) -->
-      <div class="absolute inset-0">
-        <GridCombatBoard
-          v-if="grid.isGrid && grid.board"
-          :game-key="gameKey"
-          :rule-id="ruleId" :is-gm="isGm"
-          fullscreen
-          :board="grid.board"
-          :zones="combat?.zones"
-          :tokens="tokens" :floaters="floaters"
-          :movement-remaining="Number(moveAction?.movement_remaining || 0)"
-          :target-id="selectedTargetId"
-          :selectable-ids="actors.map(a => a.actor_id)"
-          :selected-cell="grid.selectedCell"
-          :reachable="grid.reachable"
-          :can-move="grid.canMove"
-          :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
-          :preview-affected="previewAffected"
-          :range-cells="grid.rangeCells"
-          :range-gates="grid.rangeGates"
-          :diagonal="grid.diagonalRule"
-          :teleport-cells="grid.teleportCells"
-          @select-token="selectedTargetId = $event"
-          @choose-cell="grid.chooseCell($event)"
-          @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
-        />
-        <CombatTheaterArena
-          v-else
+    <!-- Full-Viewport Battle Canvas (Grid or Theater) -->
+    <div class="absolute inset-0">
+      <GridCombatBoard
+        v-if="grid.isGrid && grid.board"
+        :game-key="gameKey"
+        :rule-id="ruleId" :is-gm="isGm"
+        fullscreen
+        :board="grid.board"
+        :zones="combat?.zones"
+        :tokens="tokens" :floaters="floaters"
+        :movement-remaining="Number(moveAction?.movement_remaining || 0)"
+        :target-id="selectedTargetId"
+        :selectable-ids="actors.map(a => a.actor_id)"
+        :selected-cell="grid.selectedCell"
+        :reachable="grid.reachable"
+        :can-move="grid.canMove"
+        :placement="grid.canPlace || grid.originPoint ? { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay } : null"
+        :preview-affected="previewAffected"
+        :range-cells="grid.rangeCells"
+        :range-gates="grid.rangeGates"
+        :diagonal="grid.diagonalRule"
+        :teleport-cells="grid.teleportCells"
+        @select-token="selectedTargetId = $event"
+        @choose-cell="grid.chooseCell($event)"
+        @pick-cell="(cell, inter) => grid.chooseOrigin(cell, inter)"
+      />
+      <CombatTheaterArena
+        v-else
+        :actors="initiativeActors"
+        :current-actor-id="currentActorId"
+        :selected-target-id="selectedTargetId"
+        :rule-id="ruleId" :floaters="floaters" :portrait-for="portraitForActor"
+        fullscreen
+        @select="selectedTargetId = $event"
+      />
+    </div>
+
+    <!-- Top Centered Floating Initiative Strip -->
+    <div class="pointer-events-none absolute top-3 inset-x-4 z-20 flex justify-center">
+      <div class="pointer-events-auto w-full max-w-5xl">
+        <CombatInitiativeStrip
+          :round="Number(combat?.round || 1)"
           :actors="initiativeActors"
           :current-actor-id="currentActorId"
           :selected-target-id="selectedTargetId"
-          :rule-id="ruleId" :floaters="floaters" :portrait-for="portraitForActor"
+          :rule-id="ruleId"
           fullscreen
+          can-fullscreen
+          show-close
+          :can-end-combat="canEndCombat"
+          :busy="busy"
           @select="selectedTargetId = $event"
+          @toggle-fullscreen="emit('toggle-fullscreen')"
+          @end-combat="confirmAndEndCombat"
+          @close="emit('close')"
         />
       </div>
+    </div>
 
-      <!-- Top Centered Floating Initiative Strip -->
-      <div class="pointer-events-none absolute top-3 inset-x-4 z-20 flex justify-center">
-        <div class="pointer-events-auto w-full max-w-5xl">
-          <CombatInitiativeStrip
-            :round="Number(combat?.round || 1)"
-            :actors="initiativeActors"
-            :current-actor-id="currentActorId"
-            :selected-target-id="selectedTargetId"
-            :rule-id="ruleId"
-            fullscreen
-            can-fullscreen
-            show-close
-            :can-end-combat="canEndCombat"
-            :busy="busy"
-            @select="selectedTargetId = $event"
-            @toggle-fullscreen="emit('toggle-fullscreen')"
-            @end-combat="confirmAndEndCombat"
-            @close="emit('close')"
-          />
-        </div>
+    <!-- Floating Pending Decisions (only rendered when active) -->
+    <div
+      v-if="pendingDecisions.length"
+      class="pointer-events-none absolute top-[76px] inset-x-4 z-30 flex justify-center"
+    >
+      <div class="pointer-events-auto w-full max-w-2xl space-y-2">
+        <CombatDecisionBanner
+          v-for="(dec, idx) in pendingDecisions"
+          :key="String(dec.decision_id || dec.id || idx)"
+          :decision="dec"
+          :actors="actors"
+          :busy="busy"
+          sticky
+          @decide="(opt, extra) => emit('decide', dec, opt, extra)"
+        />
       </div>
+    </div>
 
-      <!-- Floating Pending Decisions (only rendered when active) -->
-      <div
-        v-if="pendingDecisions.length"
-        class="pointer-events-none absolute top-[76px] inset-x-4 z-30 flex justify-center"
-      >
-        <div class="pointer-events-auto w-full max-w-2xl space-y-2">
-          <CombatDecisionBanner
-            v-for="(dec, idx) in pendingDecisions"
-            :key="String(dec.decision_id || dec.id || idx)"
-            :decision="dec"
-            :actors="actors"
-            :busy="busy"
-            sticky
-            @decide="(opt, extra) => emit('decide', dec, opt, extra)"
-          />
-        </div>
+    <!-- Floating Left Target Context & On-Demand GM Tools -->
+    <div class="pointer-events-none absolute left-4 top-[82px] z-20 w-[300px] max-w-[85vw] space-y-2">
+      <div class="pointer-events-auto">
+        <CombatTargetContextCard
+          v-model:treasure-ref="treasureTableRef"
+          :target="selectedTarget"
+          :distance-ft="distanceToTarget"
+          :rule-id="ruleId"
+          :is-gm="isGm"
+          :condition-catalog="conditionCatalog"
+          :adjudication-targets="adjudicationTargets"
+          :treasure-tables="treasureTables"
+          :treasure-result="treasureResult"
+          :busy="busy"
+          @adjudicate-condition="emit('submit', $event)"
+          @roll-treasure="rollTreasure"
+        />
       </div>
-
-      <!-- Floating Left Target Context & On-Demand GM Tools -->
-      <div class="pointer-events-none absolute left-4 top-[82px] z-20 w-[300px] max-w-[85vw] space-y-2">
-        <div class="pointer-events-auto">
-          <CombatTargetContextCard
-            v-model:treasure-ref="treasureTableRef"
-            :target="selectedTarget"
-            :distance-ft="distanceToTarget"
-            :rule-id="ruleId"
-            :is-gm="isGm"
-            :condition-catalog="conditionCatalog"
-            :adjudication-targets="adjudicationTargets"
-            :treasure-tables="treasureTables"
-            :treasure-result="treasureResult"
-            :busy="busy"
-            @adjudicate-condition="emit('submit', $event)"
-            @roll-treasure="rollTreasure"
-          />
-        </div>
-        <div v-if="recentEvents.length" class="pointer-events-auto">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-            @click="eventsExpanded = !eventsExpanded"
-          >
-            <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-            <span>{{ t('combatRecentEvents') }} ({{ recentEvents.length }})</span>
-          </button>
-          <div
-            v-if="eventsExpanded"
-            class="mt-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-2.5 space-y-1 max-h-44 overflow-y-auto"
-          >
-            <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-[11px] text-[var(--text-secondary)]">
-              {{ ev.actor_name ? `${ev.actor_name} · ` : '' }}{{ formatCombatEventSummary(ev, t) }}
-            </div>
+      <div v-if="recentEvents.length" class="pointer-events-auto">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          @click="eventsExpanded = !eventsExpanded"
+        >
+          <ScrollText class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+          <span>{{ t('combatRecentEvents') }} ({{ recentEvents.length }})</span>
+        </button>
+        <div
+          v-if="eventsExpanded"
+          class="mt-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-2.5 space-y-1 max-h-44 overflow-y-auto"
+        >
+          <div v-for="(ev, idx) in recentEvents" :key="String(ev.event_id || idx)" class="text-[11px] text-[var(--text-secondary)]">
+            {{ ev.actor_name ? `${ev.actor_name} · ` : '' }}{{ formatCombatEventSummary(ev, t) }}
           </div>
         </div>
       </div>
     </div>
-    <!-- Bottom Game Action Dock (in flow so a tall pane never covers the battlefield) -->
-    <div class="pointer-events-none relative z-20 shrink-0 px-4 pb-3 pt-1 flex justify-center">
+
+    <!-- Bottom Centered Floating Game Action Dock -->
+    <div ref="dockWrap" class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-4xl">
         <CombatActionDock
           v-model:tab="dockTab"
