@@ -79,6 +79,8 @@ class CombatHeroicInspirationMixin:
         _failed_attack_window_offer: Any
         _fresh_economy: Any
         _heroic_superior_inspiration_refills: Any
+        _ability_damage_events: Any
+        _ability_rule_context: Any
         _hit_reaction_offer: Any
         _hit_settlement_events: Any
         _hit_trigger_offer: Any
@@ -511,6 +513,7 @@ class CombatHeroicInspirationMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         target: dict[str, Any], weapon: dict[str, Any], check_event: dict[str, Any],
         settlement: dict[str, Any], events: list[dict[str, Any]], rng: Any,
+        *, rule_ctx: Any = None,
     ) -> list[dict[str, Any]]:
         actor_id = str(actor["actor_id"])
         target_id = str(target["actor_id"])
@@ -560,6 +563,7 @@ class CombatHeroicInspirationMixin:
                         horde_breaker=horde_breaker, die_floor=die_floor,
                         punch_and_grab=self._punch_and_grab_marker(intent),
                         heroic_blocked=heroic_blocked,
+                        rule_ctx=rule_ctx,
                     )
                     events.extend(damage_events)
                     if any(
@@ -582,6 +586,7 @@ class CombatHeroicInspirationMixin:
                     crit_on_hit=crit_on_hit, granted_by=granted_by,
                     horde_breaker=horde_breaker, die_floor=die_floor,
                     heroic_blocked=heroic_blocked,
+                    rule_ctx=rule_ctx,
                 ))
         else:
             events.extend(self._miss_mastery_events(
@@ -707,6 +712,7 @@ class CombatHeroicInspirationMixin:
         self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
         action_id: str, actor_id: str, target_id: str, target: dict[str, Any],
         check: dict[str, Any], events: list[dict[str, Any]], rng: Any,
+        *, rule_ctx: Any = None,
     ) -> None:
         del action_id
         branch = action.get("on_fail") if not check["success"] else action.get("on_success")
@@ -724,6 +730,12 @@ class CombatHeroicInspirationMixin:
                     if event is not None:
                         event["source_actor_id"] = actor_id
                         events.append(event)
+                        # 豁免/效果伤害不是"攻击"：`melee_only` / `attack_kind` 判 false。
+                        events.extend(self._ability_damage_events(
+                            instance, combat, event, rng=rng,
+                            ctx=self._ability_rule_context(rule_ctx), depth=0,
+                            melee=False, victim=target,
+                        ))
                     continue
                 events.extend(self._apply_effect_items(
                     instance, combat, actor_id, target, [("save_action", item)], rng,
@@ -1065,10 +1077,17 @@ class CombatHeroicInspirationMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
         intent: dict[str, Any], rng: Any, damage_event: dict[str, Any],
-        damage: int, tail: dict[str, Any],
+        damage: int, tail: dict[str, Any], *,
+        rule_ctx: Any = None, attack_melee: bool | None = None,
     ) -> list[dict[str, Any]]:
         target_id = str(target["actor_id"])
         actor_id = str(actor["actor_id"])
+        melee = bool(
+            attack_melee if attack_melee is not None
+            else not attack_is_ranged(
+                weapon, self._distance(combat, actor_id, target_id),
+            )
+        )
         offer = self._hit_trigger_offer(
             instance, combat, actor, weapon, target_id, damage_event, intent,
         )
@@ -1081,21 +1100,18 @@ class CombatHeroicInspirationMixin:
             extra_total=int(tail["extra_total"]),
             modifier=int(tail["modifier"]), rage_damage=int(tail["rage_damage"]),
             damage_type=str(tail["damage_type"]), die_floor=int(tail["die_floor"]),
-            next_decision=offer,
+            next_decision=offer, attack_melee=melee,
         )
         follow = savage or offer
         damage_window = self._damage_window_offer(
             instance, combat, actor, target, damage_event, intent,
             exclude_bards=tuple(tail.get("exclude_bards") or ()),
-            next_decision=follow,
+            next_decision=follow, attack_melee=melee,
         )
         next_decision = damage_window or follow
         reaction = self._hit_reaction_offer(
             instance, combat, actor, target, check, damage_event, intent,
-            next_decision=next_decision,
-            ranged=attack_is_ranged(
-                weapon, self._distance(combat, actor_id, target_id),
-            ),
+            next_decision=next_decision, ranged=not melee,
         )
         if reaction is not None and target_id in tuple(tail.get("spent_reactions") or ()):
             reaction = None
@@ -1105,6 +1121,7 @@ class CombatHeroicInspirationMixin:
         return self._resolve_committed_hit(
             instance, combat, actor_id, target, damage_event, damage, rng,
             settle_attack_declarations=True,
+            rule_ctx=rule_ctx, attack_melee=melee,
         )
 
     # ------------------------------------------------------------- spell heal

@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 
 from src.memory.local_embedding import LocalModelError, list_installed_models
+from src.net.downloads import model_weight_timeout, small_fetch_timeout
 
 
 class ModelCatalogError(ValueError):
@@ -167,7 +168,7 @@ class LocalModelManager:
         else:
             async with session.get(
                 url, allow_redirects=True, proxy=self.proxy_url,
-                timeout=aiohttp.ClientTimeout(total=30),
+                timeout=small_fetch_timeout(),
             ) as response:
                 if response.status != 200:
                     raise ModelCatalogError(f"remote catalog fetch failed: HTTP {response.status}")
@@ -361,7 +362,7 @@ class LocalModelManager:
                                 async with session.get(
                                     source, allow_redirects=True,
                                     proxy=self.proxy_url,
-                                    timeout=aiohttp.ClientTimeout(total=900),
+                                    timeout=model_weight_timeout(),
                                 ) as response:
                                     final_parsed = urlsplit(str(response.url))
                                     final_host = str(final_parsed.hostname or "").lower()

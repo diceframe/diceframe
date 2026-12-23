@@ -6,14 +6,18 @@ projection, source priority, cost events and canonical resource settlement.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+
 from .feat_spells import feat_spell_grants, spend_feat_free_cast
 from .font_of_magic import font_slots
+from .species_spells import species_spell_grants
 
 
 def spellcasting_projection(
@@ -35,8 +39,21 @@ def spellcasting_projection(
             ]
         )
     )
-    grants = [*projected["spell_grants"], *feat_spell_grants(character)]
+    bundle = getattr(features, "bundle", None)
+    species_grants = (
+        species_spell_grants(character, SpeciesTraitResolver(bundle))
+        if bundle is not None else []
+    )
+    grants = [
+        *projected["spell_grants"],
+        *species_grants,
+        *feat_spell_grants(character),
+    ]
     slots = features.free_cast_slots(character)
+    resources = character.get("resources") if isinstance(character, Mapping) else None
+    species_resources = (
+        resources.get("species") if isinstance(resources, Mapping) else None
+    )
     return {
         "font_slots": font_slots(character),
         "class_spell_refs": class_refs,
@@ -52,18 +69,20 @@ def spellcasting_projection(
         "spell_grants": deepcopy(grants),
         "free_cast_slots": deepcopy(slots),
         "class_resources": deepcopy(projected["class_resources"]),
+        "species_resources": deepcopy(species_resources or {}),
     }
 
 
 def spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]:
-    """Class-known spells use class ability; feat-only spells use their grant."""
+    """Class-known spells use class ability; feat/species spells use their grant."""
     if spell_ref in actor.get("class_spell_refs", []):
         return actor
     grant = next(
         (
             row
             for row in actor.get("spell_grants", [])
-            if row.get("spell_ref") == spell_ref and row.get("source") == "feat"
+            if row.get("spell_ref") == spell_ref
+            and row.get("source") in {"feat", "species"}
         ),
         None,
     )
@@ -136,6 +155,15 @@ def free_cast_resource(
     # 还有余额的池，而不是"第一个带池的授予"——否则第一个池空了，第二个池的
     # 余额就永远用不上。
     for grant in (row for row in grants if row.get("resource_id")):
+        if grant.get("source") == "species":
+            pool = (actor.get("species_resources") or {}).get(grant["resource_id"])
+            if isinstance(pool, Mapping) and int(pool.get("current", 0) or 0) > 0:
+                return {
+                    "kind": "species",
+                    "resource_id": str(grant["resource_id"]),
+                    "source_ref": str(grant.get("source_ref") or ""),
+                }
+            continue
         pool = next(
             (
                 row
@@ -201,6 +229,16 @@ def spell_cost_events(
                 "spell_level": int(source["spell_level"]),
             }
         ]
+    if source.get("kind") == "species":
+        return [
+            {
+                "type": "dnd2024.class_resource.spent",
+                "actor_id": actor_id,
+                "resource_id": source["resource_id"],
+                "amount": 1,
+                "source_ref": source["source_ref"],
+            }
+        ]
     return [
         {
             "type": "dnd2024.class_resource.spent",
@@ -223,7 +261,19 @@ def apply_free_cast_cost(character: dict[str, Any], event: dict[str, Any]) -> No
         return
     if event_type == "dnd2024.class_resource.spent":
         resource_id = str(event["resource_id"])
-        state = (character.get("resources") or {}).get("class", {}).get(resource_id)
+        resources = character.get("resources") or {}
+        species_state = resources.get("species")
+        if isinstance(species_state, dict) and resource_id in species_state:
+            state = species_state.get(resource_id)
+            if not isinstance(state, dict):
+                raise ValueError(f"species resource is not initialized: {resource_id}")
+            current = int(state.get("current", 0) or 0)
+            amount = int(event.get("amount", 1) or 1)
+            if amount < 1 or current < amount:
+                raise ValueError(f"species resource is already spent: {resource_id}")
+            state["current"] = current - amount
+            return
+        state = resources.get("class", {}).get(resource_id)
         if not isinstance(state, dict):
             raise ValueError(f"class resource is not initialized: {resource_id}")
         current = int(state.get("current", 0) or 0)

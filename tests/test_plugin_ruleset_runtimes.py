@@ -193,10 +193,25 @@ def _write_runtime_package(root: Path, plugin_id: str, *, broken: bool = False,
                            runtime_id: str = RUNTIME_ID, entrypoint: list[str] | None = None,
                            slow_resolve: float = 0.0, rule_id: str = "t3sample",
                            sequential_checks: bool = False,
-                           sequential_ops: bool = True, forge_history: bool = False) -> Path:
+                           sequential_ops: bool = True, forge_history: bool = False,
+                           contract_version: int | None = None) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     package_dir = root / plugin_id
     package_dir.mkdir(exist_ok=True)
+    ruleset_runtime = {
+        "runtime_id": runtime_id,
+        "runtime_version": 1,
+        "capabilities": {
+            "character_builder": "professional",
+            "authoritative_intents": True,
+            "versioned_state": True,
+            **({"sequential_checks": True, "composite_action": True}
+               if sequential_checks else {}),
+        },
+        "timeout_seconds": 10,
+    }
+    if contract_version is not None:
+        ruleset_runtime["contract_version"] = contract_version
     manifest = {
         "schema_version": 1,
         "id": plugin_id,
@@ -206,18 +221,7 @@ def _write_runtime_package(root: Path, plugin_id: str, *, broken: bool = False,
         "plugin_type": "ruleset-runtime",
         "entrypoint": entrypoint or ["{python}", "runtime/server.py"],
         "permissions": ["ruleset.execute"],
-        "ruleset_runtime": {
-            "runtime_id": runtime_id,
-            "runtime_version": 1,
-            "capabilities": {
-                "character_builder": "professional",
-                "authoritative_intents": True,
-                "versioned_state": True,
-                **({"sequential_checks": True, "composite_action": True}
-                   if sequential_checks else {}),
-            },
-            "timeout_seconds": 10,
-        },
+        "ruleset_runtime": ruleset_runtime,
         "contributes": {"rules": ["rules/*.json"]},
         "config_schema": "config.schema.json",
     }

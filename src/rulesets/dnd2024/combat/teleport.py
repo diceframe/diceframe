@@ -518,4 +518,7 @@ def _failed_arrival_events(
             event["relentless"] = relentless
         events.append(event)
         events.extend(engine._concentration_events(instance, combat, target, damage, rng))
+    events.extend(engine._ability_rule_damage_events(
+        instance, combat, events, rng, melee=False,
+    ))
     return events

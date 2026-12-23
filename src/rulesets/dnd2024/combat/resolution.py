@@ -75,7 +75,6 @@ from .primitives import (
     player_actor as _player_actor,
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     stand_up_declaration,
-    trait_ids,
     trait_params,
 )
 from .check_modes import (
@@ -858,10 +857,9 @@ class CombatResolutionMixin(
                 continue
             adjacent_hostiles.append(target)
         actor = self._actor_view(instance, combat, actor_id)
-        if "flyby" in trait_ids(actor.get("traits")):
-            # Flyby：这只生物飞离触及范围不引发借机攻击，因此威胁表直接清空。
-            # 规则原文的前提是"飞行中"，而本引擎没有飞行状态——这个特质只
-            # 挂在靠飞行移动的 stat block 上，登记为已知简化。
+        # Flyby 旧特质与被动态的 `opportunity_attacks: "none"` 都清空威胁表；
+        # 声明了 `trait_id=flyby` 的显式规则取代旧分支（规则见 `ability_rules`）。
+        if self._opportunity_attacks_waived(actor):
             adjacent_hostiles = []
         disengaged = bool(economy.get("disengaged")) or "disengaged" in actor["conditions"]
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
@@ -1114,6 +1112,9 @@ class CombatResolutionMixin(
                 "healing": True, "rolls": heal_dice, "source": "lands_aid",
                 **({"blocked_by": "cannot_regain_hp"} if blocked else {}),
             })
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     def _land_ward_type(self, character: dict[str, Any]) -> str:
@@ -1635,7 +1636,7 @@ class CombatResolutionMixin(
 
         return [
             *self._turn_start_actor_events(actor, rng),
-            *self._turn_start_aura_damage_events(instance, combat, actor),
+            *self._turn_start_aura_damage_events(instance, combat, actor, rng),
             # 先"这个生物带着什么"（光环、持续效果），再"场上有什么"（区域）。
             *self._turn_start_persistent_events(instance, combat, actor, rng),
             *zone_turn_start_events(
@@ -1646,6 +1647,7 @@ class CombatResolutionMixin(
 
     def _turn_start_aura_damage_events(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        rng: Any = None,
     ) -> list[dict[str, Any]]:
         """Holy Nimbus: an enemy that starts its turn inside takes radiant damage.
 
@@ -1698,6 +1700,9 @@ class CombatResolutionMixin(
                 event["resisted"] = True
                 event["resistance"] = resistance
             events.append(event)
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     @staticmethod

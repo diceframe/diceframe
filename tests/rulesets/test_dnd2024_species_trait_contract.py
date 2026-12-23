@@ -101,6 +101,7 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("dwarf", "dwarven_resilience"),
     ("dwarf", "dwarven_toughness"),
     ("elf", "darkvision_60"),
+    ("elf", "elven_lineage"),
     ("elf", "fey_ancestry"),
     ("elf", "keen_senses"),
     ("gnome", "darkvision_60"),
@@ -115,14 +116,19 @@ IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
     ("orc", "darkvision_120"),
     ("orc", "relentless_endurance"),
     ("tiefling", "darkvision_60"),
+    ("tiefling", "fiendish_legacy"),
+    ("tiefling", "otherworldly_presence"),
 })
 
 
 #: Traits whose live mechanism is a ``trait_rules`` declaration of this kind.
-TRAIT_RULE_MECHANISMS: dict[str, str] = {
+#: A tuple lists every declared kind the trait needs to be fully backed.
+TRAIT_RULE_MECHANISMS: dict[str, str | tuple[str, ...]] = {
     "damage_resistance": "damage_resistance",
     "dwarven_resilience": "damage_resistance",
+    "elven_lineage": "spell_grant",
     "fey_ancestry": "save_advantage",
+    "fiendish_legacy": ("damage_resistance", "spell_grant"),
     "gnomish_cunning": "save_advantage",
     "brave": "save_advantage",
     "adrenaline_rush": "dash",
@@ -131,6 +137,7 @@ TRAIT_RULE_MECHANISMS: dict[str, str] = {
     "large_form": "large_form",
     "giant_ancestry": "teleport",
     "resourceful": "grant_heroic_inspiration",
+    "otherworldly_presence": "spell_grant",
 }
 
 
@@ -171,18 +178,20 @@ def _has_existing_mechanism(species: dict[str, Any], trait_id: str) -> bool:
             and choice.get("count") == 1
             and choice.get("category") == "origin"
         )
-    rule_kind = TRAIT_RULE_MECHANISMS.get(trait_id)
-    if rule_kind is not None:
+    rule_kinds = TRAIT_RULE_MECHANISMS.get(trait_id)
+    if rule_kinds is not None:
+        wanted = (rule_kinds,) if isinstance(rule_kinds, str) else rule_kinds
         rules = species.get("trait_rules")
-        return isinstance(rules, list) and any(
-            isinstance(rule, dict)
-            and rule.get("trait_id") == trait_id
-            and any(
-                isinstance(effect, dict) and effect.get("kind") == rule_kind
-                for effect in rule.get("effects") or []
-            )
+        if not isinstance(rules, list):
+            return False
+        declared = {
+            str(effect.get("kind"))
             for rule in rules
-        )
+            if isinstance(rule, dict) and rule.get("trait_id") == trait_id
+            for effect in rule.get("effects") or []
+            if isinstance(effect, dict)
+        }
+        return set(wanted).issubset(declared)
     return False
 
 

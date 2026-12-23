@@ -54,20 +54,20 @@ from .primitives import (
     two_handed_weapon_refs,
 )
 from .check_modes import HUNTERS_MARK_REF, marked_target_id, owned_mark
+from .hit_mastery import CombatHitMasteryMixin
 from src.rulesets.dnd2024.features.attack_declarations import (
     HELD_HIT_KEY,
     HURL,
     committed_hit_events,
     held_hit_declarations,
 )
-from .weapon_masteries import WEAPON_MASTERY_EFFECTS, WEAPON_MASTERY_FEATURE_ID
 
 if TYPE_CHECKING:
     from ..features.resolver import Dnd2024ClassFeatureResolver
     from .catalog import Dnd2024CombatCatalog
 
 
-class CombatHitResolutionMixin:
+class CombatHitResolutionMixin(CombatHitMasteryMixin):
     """Turn a committed hit into damage, riders, and the target's response."""
 
     __slots__ = ()
@@ -107,7 +107,12 @@ class CombatHitResolutionMixin:
             defender: dict[str, Any], damage_event: dict[str, Any],
             intent: dict[str, Any], *, exclude_bards: tuple[str, ...] = (),
             next_decision: dict[str, Any] | None = None,
+            attack_melee: bool | None = None,
         ) -> dict[str, Any] | None: ...
+        _ability_damage_events: Any
+        _ability_on_hit_events: Any
+        _ability_rule_context: Any
+        _ability_rule_damage_events: Any
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -269,98 +274,6 @@ class CombatHitResolutionMixin:
             return amount // 2, ward
         return amount, ""
 
-    def _weapon_mastery_effect(
-        self, actor: dict[str, Any], weapon: dict[str, Any],
-    ) -> dict[str, Any] | None:
-        """The declared mastery effect this attack may use, or ``None``.
-
-        Unlock is the ``weapon_mastery`` feature; enemies have stat-block
-        attacks without a mastery slot and never qualify.  A catalog property
-        that is registered as ``unimplemented`` fails closed.
-        """
-
-        if actor["kind"] not in {"player", "companion"}:
-            return None
-        mastery_id = str(weapon.get("mastery") or "")
-        effect = WEAPON_MASTERY_EFFECTS.get(mastery_id)
-        if not effect or effect.get("kind") == "unimplemented":
-            return None
-        if not self.features.has_feature(
-            self._feature_character(actor), WEAPON_MASTERY_FEATURE_ID,
-        ):
-            return None
-        return effect
-
-    @staticmethod
-    def _mastery_effect_entry(mastery: dict[str, Any], actor_id: str) -> dict[str, Any]:
-        """One mastery effect as the commit step needs it.
-
-        Conditions are the simple case; push and topple keep their own kind
-        because they need positions or a saving throw, and both of those are
-        only authoritative at commit time (a Shield can still cancel the hit).
-        """
-
-        kind = str(mastery.get("kind") or "")
-        if kind == "push":
-            return {
-                "kind": "push",
-                "feet": int(mastery.get("feet") or 0),
-                "size_at_most": str(mastery.get("size_at_most") or ""),
-                "source_actor_id": actor_id,
-            }
-        if kind == "save_condition":
-            return {
-                "kind": "save_condition",
-                "ability": str(mastery.get("ability") or "con"),
-                "condition": str(mastery["condition"]),
-                "duration": str(mastery.get("duration") or "until_stand"),
-                "source_actor_id": actor_id,
-            }
-        if kind == "granted_attack":
-            # Cleave 不在命中时产生任何效果：它授予的是"下一击"的资格，
-            # 由 attack 意图上的 `cleave_from` 声明、由校验回答。
-            return {}
-        return {
-            "condition": str(mastery["condition"]),
-            "duration": str(mastery["duration"]),
-            "source_actor_id": actor_id,
-        }
-
-    def _miss_mastery_events(
-        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-        target: dict[str, Any], weapon: dict[str, Any], modifier: int,
-        damage_type: str, rng: Any,
-    ) -> list[dict[str, Any]]:
-        """Graze: fixed damage on a miss, with no damage dice.
-
-        ``rolls`` stays empty (SP2 ordering: no extra die slot), the ability
-        modifier floors at zero, and the damage still passes resistance,
-        concentration and the victory check.
-        """
-
-        effect = self._weapon_mastery_effect(actor, weapon)
-        if not effect or effect.get("kind") != "miss_damage":
-            return []
-        amount = max(0, int(modifier))
-        if amount <= 0:
-            return []
-        damage, resistance = self._resist_damage(target, amount, damage_type)
-        event = {
-            "type": "resource.changed", "resource": "hp",
-            "target_id": str(target["actor_id"]),
-            "delta": -damage, "amount": damage, "damage_type": damage_type,
-            "critical": False, "rolls": [],
-            "source_actor_id": str(actor["actor_id"]),
-        }
-        if resistance:
-            event["resisted"] = True
-            event["resistance"] = resistance
-        events: list[dict[str, Any]] = [event]
-        events.extend(self._concentration_events(instance, combat, target, damage, rng))
-        if self._last_hostile_defeated(combat, target, damage):
-            events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
-        return events
-
     def _hit_settlement_events(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
@@ -372,6 +285,8 @@ class CombatHitResolutionMixin:
         die_floor: int = 0,
         punch_and_grab: dict[str, Any] | None = None,
         heroic_blocked: bool = False,
+        rule_ctx: Any = None,
+        attack_melee: bool | None = None,
     ) -> list[dict[str, Any]]:
         """Damage construction and commit for an already-hit attack.
 
@@ -384,6 +299,12 @@ class CombatHitResolutionMixin:
 
         actor_id = str(actor["actor_id"])
         target_id = str(target["actor_id"])
+        melee = bool(
+            attack_melee if attack_melee is not None
+            else not attack_is_ranged(
+                weapon, self._distance(combat, actor_id, target_id),
+            )
+        )
         critical = bool(check.get("critical"))
         if crit_on_hit and not critical:
             critical = True
@@ -606,6 +527,7 @@ class CombatHitResolutionMixin:
         return self._hit_settlement_tail(
             instance, combat, actor, target, weapon, check, intent, rng,
             damage_event, damage, tail_ctx,
+            rule_ctx=rule_ctx, attack_melee=melee,
         )
 
     def _savage_attacker_offer(
@@ -616,6 +538,7 @@ class CombatHitResolutionMixin:
         weapon_rolls: list[int], extra_total: int, modifier: int,
         rage_damage: int, damage_type: str, die_floor: int,
         next_decision: dict[str, Any] | None,
+        attack_melee: bool | None = None,
     ) -> dict[str, Any] | None:
         """Offer Savage Attacker's "roll twice, keep one" on this weapon hit.
 
@@ -674,6 +597,7 @@ class CombatHitResolutionMixin:
                 "die_floor": int(die_floor),
                 "first_amount": int(damage_event.get("amount") or 0),
             },
+            "attack_melee": bool(attack_melee),
             "next_decision": deepcopy(next_decision) if next_decision else None,
         }
 
@@ -959,6 +883,7 @@ class CombatHitResolutionMixin:
         target: dict[str, Any], damage_event: dict[str, Any], damage: int, rng: Any,
         *, settle_attack_declarations: bool = False,
         deferred_retaliation: Any = None,
+        rule_ctx: Any = None, attack_melee: bool | None = None,
     ) -> list[dict[str, Any]]:
         """Submit a final hit's damage and run its trailing consequences."""
 
@@ -1013,6 +938,18 @@ class CombatHitResolutionMixin:
         ))
         if self._last_hostile_defeated(combat, target, total_damage):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        # MONSTER-ABILITIES S1：先按本次命中的所有 HP 伤害事件触发受击方
+        # `on_damaged`（每条伤害写入后按预测 HP 判存活），再在命中全部尾随
+        # 后果之后触发攻击方 `on_hit`（目标已倒下则整条跳过，0 伤害仍可触发）。
+        ctx = self._ability_rule_context(rule_ctx)
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, ctx=ctx, melee=attack_melee,
+        ))
+        events.extend(self._ability_on_hit_events(
+            instance, combat, attacker_id=attacker_id,
+            target_id=str(target["actor_id"]), rng=rng, ctx=ctx,
+            melee=attack_melee,
+        ))
         return events
 
     def _held_attack_hit_events(

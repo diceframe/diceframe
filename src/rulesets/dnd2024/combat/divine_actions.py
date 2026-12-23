@@ -56,6 +56,7 @@ class CombatDivineActionsMixin:
         _concentration_events: Callable[[Any, dict[str, Any], dict[str, Any], int, Any], list[dict[str, Any]]]
         _enemy_zero_hp_feature_events: Callable[[Any, dict[str, Any], str, dict[str, Any], int], list[dict[str, Any]]]
         _last_hostile_defeated: Callable[[dict[str, Any], dict[str, Any], int], bool]
+        _ability_rule_damage_events: Callable[..., list[dict[str, Any]]]
 
     def _capability_range(
         self, actor: dict[str, Any], capability: Any,
@@ -453,6 +454,9 @@ class CombatDivineActionsMixin:
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, actor_id, target, amount,
             ))
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     def _turn_undead_events(
@@ -608,6 +612,9 @@ class CombatDivineActionsMixin:
                 if self._last_hostile_defeated(combat, target, amount):
                     # 灼烧亡灵是这次驱散的实际伤害来源：它同样可以结束战斗。
                     events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     def _abjure_foes_events(

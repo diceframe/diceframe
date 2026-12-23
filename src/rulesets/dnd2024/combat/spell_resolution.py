@@ -102,6 +102,7 @@ class CombatSpellResolutionMixin:
 
     if TYPE_CHECKING:
         # Supplied by the combat engine and its other mixins; no runtime state.
+        _ability_rule_damage_events: Any
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
         def _blessed_healer_events(
             self, actor: dict[str, Any], actor_id: str, slot_level: int,
@@ -827,6 +828,7 @@ class CombatSpellResolutionMixin:
                 "resource_id": "lucky_points",
             })
         defeated_targets: set[str] = set()
+        rule_damage_events: list[dict[str, Any]] = []
         # 多道射线/多目标按目标累计本次伤害：每束都用施法前的 HP 判断会漏掉
         # 几束合计才击倒的目标，全部敌人倒下时战斗也不会结束。
         dealt: dict[str, int] = {}
@@ -991,6 +993,7 @@ class CombatSpellResolutionMixin:
                     if relentless:
                         damage_event["relentless"] = relentless
                     events.append(damage_event)
+                    rule_damage_events.append(damage_event)
                     if effect.get("heal_self_fraction"):
                         # 自愈由**本次命中的实际伤害**派生：暴击翻倍与抗性都在
                         # 上面结算完了，这里只取它们的结果；Hunter's Mark 的
@@ -1031,6 +1034,7 @@ class CombatSpellResolutionMixin:
                     )
                     if mark_event is not None:
                         events.append(mark_event)
+                        rule_damage_events.append(mark_event)
                     events.extend(self._concentration_events(
                         instance, combat, target, damage + mark_damage, rng,
                     ))
@@ -1071,6 +1075,7 @@ class CombatSpellResolutionMixin:
                         if relentless:
                             miss["relentless"] = relentless
                         events.append(miss)
+                        rule_damage_events.append(miss)
                         miss_damage = int(miss.get("amount", 0) or 0)
                         events.extend(self._concentration_events(
                             instance, combat, target, miss_damage, rng,
@@ -1212,6 +1217,7 @@ class CombatSpellResolutionMixin:
                         if relentless:
                             damage_event["relentless"] = relentless
                         events.append(damage_event)
+                        rule_damage_events.append(damage_event)
                         events.extend(self._concentration_events(instance, combat, target, damage, rng))
                         dealt[target_id] = dealt.get(target_id, 0) + damage
                         total_dealt = dealt[target_id]
@@ -1272,6 +1278,7 @@ class CombatSpellResolutionMixin:
                 if relentless:
                     damage_event["relentless"] = relentless
                 events.append(damage_event)
+                rule_damage_events.append(damage_event)
                 events.extend(self._concentration_events(instance, combat, target, damage, rng))
                 dealt[target_id] = dealt.get(target_id, 0) + damage
                 total_dealt = dealt[target_id]
@@ -1526,6 +1533,9 @@ class CombatSpellResolutionMixin:
                         item, target_id=target_id, source_actor_id=origin.space_id,
                         source=spell_source, direction=direction,
                     ))
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, rule_damage_events, rng, melee=False,
+        ))
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的
         # 一部分，自伤是"施法后立即"的代价，二者都不该被战斗结束顺序吞掉。
         if overchannel:

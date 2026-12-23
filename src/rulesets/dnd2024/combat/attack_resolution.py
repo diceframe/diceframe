@@ -17,10 +17,10 @@ from .effect_items import (
 from .primitives import (
     CombatIntentError,
     attack_damage_parts,
-    trait_ids,
     weapon_attack_is_ranged,
     two_handed_weapon_refs,
 )
+from .ability_rules import AbilityRuleContext
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
 from .flanking import flanking_bonus_rolls, flanking_source
 from src.rulesets.dnd2024.options import option_values
@@ -77,6 +77,7 @@ class CombatAttackResolutionMixin:
 
     if TYPE_CHECKING:
         _ally_within: Any
+        _passive_attack_sources: Any
         _defensive_tactics_sources: Any
         _feature_character: Any
         features: Any
@@ -235,13 +236,11 @@ class CombatAttackResolutionMixin:
                     character, "studied_attacks", "mode", "",
                 ) or "advantage"),
             })
-        if (
-            "pack_tactics" in trait_ids(actor.get("traits"))
-            and self._ally_within(instance, combat, actor, target, 5)
-        ):
-            # Pack Tactics 问的不是"攻击者身边有没有同伙"，而是"目标身边有没有
-            # 攻击者的同伙"——那只同伙也是目标的敌人。
-            extra.append({"code": "pack_tactics", "mode": "advantage"})
+        # Pack Tactics 旧分支与 S1 被动态 `when.roll == "attack"` 的
+        # `modifier.roll` 来源都按声明序追加（显式 `trait_id` 行取代旧分支）。
+        extra.extend(self._passive_attack_sources(
+            instance, combat, actor, target, legacy=True,
+        ))
         # 猎人 7 的防御战术：两个选项都是"这一掷"的事实，不是条件，来源在
         # 各自的模块里合成（`combat/defensive_tactics.py`）。
         extra.extend(
@@ -504,6 +503,9 @@ class CombatAttackResolutionMixin:
         action = self._declared_action(actor, intent)
         if action is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("multiattack profile is not available to the actor")
+        # 一次 Multiattack 的每一击/动作段共享同一份规则本地账本：前一段用掉
+        # 的 per_turn/recharge 规则，后一段在同一批内必须看得到（见 ability_rules）。
+        rule_ctx = AbilityRuleContext()
         parts = self._multiattack_parts(actor, action, intent)
         # 攻击上限只数攻击：动作型 part（S0-MM8f）不占攻击次数。
         total = sum(count for kind, _payload, count in parts if kind == "attack")
@@ -551,7 +553,7 @@ class CombatAttackResolutionMixin:
                     action_paid = True
                 part_events = self._multiattack_action_part_events(
                     instance, working_combat, payload, actor_id, target_id,
-                    int(count), rng, used_this_batch,
+                    int(count), rng, used_this_batch, rule_ctx,
                 )
                 self._stamp_check_roll_ids(part_events, roll_seq)
                 events.extend(part_events)
@@ -606,6 +608,7 @@ class CombatAttackResolutionMixin:
                     # Multiattack is its own action, not the Attack action.
                     from_attack_action=False,
                     multiattack=True,
+                    rule_ctx=rule_ctx,
                 )
                 if made == 0:
                     action_paid = True
@@ -662,7 +665,7 @@ class CombatAttackResolutionMixin:
     def _multiattack_action_part_events(
         self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
         actor_id: str, target_id: str, count: int, rng: Any,
-        used_this_batch: dict[str, int],
+        used_this_batch: dict[str, int], rule_ctx: Any = None,
     ) -> list[dict[str, Any]]:
         """One save action inside a Multiattack ("makes two Claws and uses X").
 
@@ -705,6 +708,7 @@ class CombatAttackResolutionMixin:
             })
             self._settle_save_action_for_target(
                 instance, combat, action, action_id, actor_id, target_id, produced, rng,
+                rule_ctx,
             )
             resolved = produced[start:]
             target_hp, target_temp_hp = _apply_damage_events(
@@ -882,6 +886,7 @@ class CombatAttackResolutionMixin:
         opportunity: bool = False,
         from_attack_action: bool | None = None,
         multiattack: bool = False,
+        rule_ctx: Any = None,
     ) -> list[dict[str, Any]]:
         if from_attack_action is None:
             # Only a real Attack action qualifies for Punch and Grab.  Internal
@@ -1213,5 +1218,5 @@ class CombatAttackResolutionMixin:
             return events
         return self._attack_post_roll_events(
             instance, combat, actor, target, weapon, check_event, settlement,
-            events, rng,
+            events, rng, rule_ctx=rule_ctx,
         )

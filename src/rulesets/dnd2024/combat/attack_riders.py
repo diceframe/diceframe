@@ -42,6 +42,7 @@ class CombatAttackRidersMixin:
         _position: Any
         _all_targets: Any
         _distance: Any
+        _ability_rule_damage_events: Any
 
     @staticmethod
     def _opportunity_attack_average(actor: dict[str, Any], attack: dict[str, Any]) -> float:
@@ -120,6 +121,9 @@ class CombatAttackRidersMixin:
             "round": int(combat.get("round", 0)),
             "turn_index": int(combat.get("turn_index", 0)),
         })
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     def _mark_damage_die(self, actor: dict[str, Any], effect: dict[str, Any]) -> int:

@@ -32,6 +32,7 @@ from .primitives import (
     world_minutes,
 )
 from .stable_wake import stable_wake
+from .ability_rules import AbilityRuleContext
 from .check_modifiers import active_modifiers, check_total
 from .check_modes import (
     check_disadvantage_sources,
@@ -86,6 +87,9 @@ class CombatSavingThrowsMixin:
         _cover_save_bonus: Any
         _saving_throw_aura_bonus: Any
         _consume_save_markers: Any
+        _ability_damage_events: Any
+        _ability_rule_context: Any
+        _passive_save_sources: Any
         _save_window_offer: Any
         _death_save_check_window: Any
         def _end_turn_events(
@@ -285,9 +289,11 @@ class CombatSavingThrowsMixin:
                 "usage_limits": deepcopy(action.get("usage_limits")),
             },
         ]
+        rule_ctx = AbilityRuleContext()
         for index, target_id in enumerate(target_ids):
             if self._settle_save_action_for_target(
                 instance, combat, action, action_id, actor_id, target_id, events, rng,
+                rule_ctx,
                 remaining_target_ids=target_ids[index + 1:],
             ):
                 break
@@ -296,7 +302,8 @@ class CombatSavingThrowsMixin:
     def _settle_save_action_for_target(
         self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
         action_id: str, actor_id: str, target_id: str,
-        events: list[dict[str, Any]], rng: Any, *,
+        events: list[dict[str, Any]], rng: Any,
+        rule_ctx: AbilityRuleContext | None = None, *,
         remaining_target_ids: list[str] | None = None,
         heroic_blocked: bool = False,
     ) -> bool:
@@ -342,7 +349,7 @@ class CombatSavingThrowsMixin:
         events.append(check)
         self._heroic_apply_save_action_branch(
             instance, combat, action, action_id, actor_id, target_id, target, check,
-            events, rng,
+            events, rng, rule_ctx=rule_ctx,
         )
         return False
 
@@ -774,9 +781,11 @@ class CombatSavingThrowsMixin:
             # Holy Ward：光环持有者被邪魔或亡灵迫使的豁免有优势。来源生物
             # 类型来自权威视图，不由客户端声明。
             save_sources.append({"code": "holy_nimbus", "mode": "advantage"})
-        traits = actor.get("traits")
-        if against_spell and "magic_resistance" in trait_ids(traits):
-            save_sources.append({"code": "magic_resistance", "mode": "advantage"})
+        # Magic Resistance 旧分支与 S1 被动态 `when.roll == "save"` 的
+        # `modifier.roll` 来源（显式 `trait_id` 行取代旧分支）。
+        save_sources.extend(self._passive_save_sources(
+            actor, against_spell=against_spell, legacy=True,
+        ))
         # S0-SP2/S0-MV S2：条件施加的豁免优劣势（Enfeebled 限定 Strength-based
         # D20 Tests，Haste 给 Dexterity 豁免优势）。disadvantage 先追加，既有
         # 事件的来源顺序不变。
