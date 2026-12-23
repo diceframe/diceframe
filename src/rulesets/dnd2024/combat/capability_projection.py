@@ -15,6 +15,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+
+
+def _shape_payload(engine: Any, actor: dict[str, Any], capability: Any) -> dict[str, Any] | None:
+    """S5 species breath shape candidates come from the active rule's shapes."""
+
+    profile = SpeciesTraitResolver(engine.bundle).breath_weapon_profile(
+        engine._feature_character(actor), str(capability.id),
+    )
+    options = list((profile or {}).get("shapes") or [])
+    if not options:
+        return None
+    return {"kind": "shape", "field": "shape", "options": options}
+
 
 def project_capability_action(
     engine: Any,
@@ -51,7 +65,11 @@ def project_capability_action(
         ):
             return None
         if declared.payload_kind:
-            payload = engine._capability_payload(declared, instance, actor)
+            payload = (
+                _shape_payload(engine, actor, declared)
+                if declared.payload_kind == "shape"
+                else engine._capability_payload(declared, instance, actor)
+            )
             if payload is None:
                 # No candidate means the price cannot be paid: unlearned form,
                 # empty slots or exhausted uses all leave nothing to pick.

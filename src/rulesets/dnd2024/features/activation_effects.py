@@ -67,6 +67,16 @@ class EffectOperations(Protocol):
         capability: FeatureCapability, intent: dict[str, Any],
     ) -> str: ...
 
+    def _validate_species_breath_weapon(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: FeatureCapability, intent: dict[str, Any],
+    ) -> str: ...
+
+    def _species_breath_weapon_events(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: FeatureCapability, intent: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]: ...
+
     def _steady_aim_events(
         self, actor: dict[str, Any],
     ) -> list[dict[str, Any]]: ...
@@ -176,6 +186,23 @@ def validate_teleport(
 ) -> str:
     return context.operations._validate_species_teleport(
         context.instance, context.combat, context.actor, capability, context.intent,
+    )
+
+
+def validate_breath_weapon(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    return context.operations._validate_species_breath_weapon(
+        context.instance, context.combat, context.actor, capability, context.intent,
+    )
+
+
+def breath_weapon(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._species_breath_weapon_events(
+        context.instance, context.combat, context.actor,
+        capability, context.intent, rng,
     )
 
 

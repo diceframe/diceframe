@@ -104,7 +104,7 @@ TARGET_KINDS = frozenset({
 #: The kinds of extra value a capability may require beyond its target.
 #: Each one names a closed vocabulary the intent must satisfy; the projection
 #: ships the candidate values so a client never invents one.
-CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses", "item", "weapon"})
+CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses", "item", "weapon", "shape"})
 
 #: payload kind -> the intent field that carries it. The field name belongs to
 #: the declaration, not to combat: that is what keeps ``validation.py`` from
@@ -123,6 +123,8 @@ CAPABILITY_PAYLOAD_FIELDS: dict[str, str] = {
     # 候选来自 combat catalog 的 simple/martial melee 武器表，与「绑定已拥有实例」
     # 的 item 载荷是两个入口。
     "weapon": "weapon_ref",
+    # S5 物种吐息：形状从声明的 shapes 里选（cone_15 / line_30）。
+    "shape": "shape",
 }
 
 
@@ -226,6 +228,8 @@ class CapabilityAction:
 
 
 ACTIVE_LONG_EFFECT_REQUIREMENT = "active_long_effect:"
+#: 只能由 Attack action 的攻击次数支付（替换其中一次攻击，S5）。
+ATTACK_ACTION_REQUIREMENT = "attack_action"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1334,16 +1338,18 @@ class Dnd2024ClassFeatureCatalog:
             raise ClassFeatureError(f"{capability_id}.requires must be an array")
         requires: list[str] = []
         for prerequisite in raw_requires:
-            if not isinstance(prerequisite, str) or not prerequisite.startswith(
-                ACTIVE_LONG_EFFECT_REQUIREMENT,
+            if not isinstance(prerequisite, str) or not (
+                prerequisite == ATTACK_ACTION_REQUIREMENT
+                or prerequisite.startswith(ACTIVE_LONG_EFFECT_REQUIREMENT)
             ):
                 raise ClassFeatureError(
                     f"{capability_id}.requires has an unknown prerequisite: {prerequisite!r}"
                 )
-            _require_id(
-                prerequisite.removeprefix(ACTIVE_LONG_EFFECT_REQUIREMENT),
-                f"{capability_id}.requires effect id",
-            )
+            if prerequisite != ATTACK_ACTION_REQUIREMENT:
+                _require_id(
+                    prerequisite.removeprefix(ACTIVE_LONG_EFFECT_REQUIREMENT),
+                    f"{capability_id}.requires effect id",
+                )
             if prerequisite in requires:
                 raise ClassFeatureError(f"{capability_id}.requires repeats {prerequisite!r}")
             requires.append(prerequisite)

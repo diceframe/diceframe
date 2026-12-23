@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Iterable
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.character.primitives import proficiency_bonus
 from src.engine.player_control import is_ai_controlled
+from src.localization.messages import t
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.species_rules import (
     SPECIES_RETALIATE_RANGE_FT,
@@ -25,6 +26,7 @@ from src.rulesets.dnd2024.character.species_rules import (
 from src.rulesets.dnd2024.features.resources import effective_character_size
 
 from .footprints import space_available, with_size_footprints
+from .check_modes import action_pool_available
 from .primitives import (
     CombatIntentError,
     NDM_DICE_RE,
@@ -34,6 +36,7 @@ from .primitives import (
     SPECIES_RETALIATION_KEY,
     actor_kind,
     canonical as _canonical,
+    save_action_target_ids,
     world_minutes,
 )
 from .spatial import (
@@ -45,6 +48,12 @@ from .spatial import (
     normalize_positions,
 )
 from .teleport import teleport_plan
+
+
+def _breath_intent_field(intent: dict[str, Any], key: str, default: Any = None) -> Any:
+    """Read one submitted capability field without duplicating key literals."""
+
+    return intent.get(key, default)
 
 
 def party_size_overrides(
@@ -174,6 +183,9 @@ class CombatSpeciesEffectsMixin:
             target: dict[str, Any], damage_event: dict[str, Any], rng: Any,
             *, multiplier: float = 1.0,
         ) -> tuple[list[dict[str, Any]], int]: ...
+        _attack_cost_event: Any
+        _saving_throw_check: Any
+        _damage_instance_event: Any
 
     def _normalize_projected_state(
         self, instance: Any, state: dict[str, Any],
@@ -189,6 +201,117 @@ class CombatSpeciesEffectsMixin:
             self._feature_character(actor), capability.id, kind,
         )
         return effect
+
+    def _species_breath_weapon_profile(
+        self, actor: dict[str, Any], capability: Any,
+    ) -> dict[str, Any]:
+        return SpeciesTraitResolver(self.bundle).breath_weapon_profile(
+            self._feature_character(actor), capability.id,
+        ) or {}
+
+    def _validate_species_breath_weapon(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: Any, intent: dict[str, Any],
+    ) -> str:
+        """Reject a breath use missing a shape, a target, reach or an attack."""
+
+        profile = self._species_breath_weapon_profile(actor, capability)
+        if not profile:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_unavailable")
+        shape = str(_breath_intent_field(intent, "shape", "") or "")
+        declared = [str(item) for item in (profile.get("shapes") or [])]
+        if not shape:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_shape_required")
+        if shape not in declared:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_shape_invalid")
+        targets = save_action_target_ids(intent)
+        if not targets:
+            return t("rulesets.dnd2024.combat.engine.breath_weapon_targets_required")
+        actor_id = str(actor["actor_id"])
+        side = str(actor.get("side") or "")
+        limit = 15 if shape == "cone_15" else 30
+        for target_id in targets:
+            target = self._actor_view(instance, combat, target_id)
+            if (
+                str(target.get("side") or "") == side
+                or int(target.get("hp", 0) or 0) <= 0
+            ):
+                return t("rulesets.dnd2024.combat.engine.breath_weapon_target_invalid")
+            if self._distance(combat, actor_id, target_id) > limit:
+                return t("rulesets.dnd2024.combat.engine.breath_weapon_out_of_range")
+        economy = combat.get("economy") or {}
+        remaining = int(economy.get("attacks_remaining", 0) or 0)
+        if not action_pool_available(economy, "action", "attack"):
+            if remaining <= 0:
+                return t("rulesets.dnd2024.combat.engine.breath_weapon_attack_unavailable")
+            if int(economy.get("pact_attacks_remaining", 0) or 0) >= remaining:
+                return t("rulesets.dnd2024.combat.engine.breath_weapon_pact_only")
+        return ""
+
+    def _species_breath_weapon_events(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        capability: Any, intent: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        """One Attack-action replacement: DEX save vs 8+CON+PB, half on success.
+
+        The attack budget is paid through the same ``attack.spent`` event the
+        normal Attack action emits, so the action opens once and breath spends
+        exactly one of its attacks.  Each target rolls its own save and damage
+        instance; the shape and ancestry-bound type ride the events.
+        """
+
+        profile = self._species_breath_weapon_profile(actor, capability)
+        if not profile:
+            raise CombatIntentError(
+                t("rulesets.dnd2024.combat.engine.breath_weapon_unavailable")
+            )
+        actor_id = str(actor["actor_id"])
+        shape = str(_breath_intent_field(intent, "shape", "") or "")
+        targets = save_action_target_ids(intent)
+        con_modifier = ability_modifier(
+            int((actor.get("abilities") or {}).get("con", 10) or 10)
+        )
+        dc = 8 + con_modifier + int(actor.get("proficiency_bonus", 0) or 0)
+        dice = str(profile.get("dice") or "1d10")
+        damage_type = str(profile.get("damage_type") or "")
+        area = (
+            {"shape": "cone", "size_ft": 15}
+            if shape == "cone_15"
+            else {"shape": "line", "size_ft": 30, "width_ft": 5}
+        )
+        events: list[dict[str, Any]] = [
+            self._attack_cost_event(combat, actor, attack_action=True),
+        ]
+        for target_id in targets:
+            target = self._actor_view(instance, combat, target_id)
+            check = self._saving_throw_check(
+                instance, combat, target, target_id, "dex", dc, actor_id,
+                events, rng,
+            )
+            check.update({
+                "source_action": "breath_weapon",
+                "feature_id": capability.feature_id,
+                "rule_id": capability.id,
+                "breath_weapon_shape": shape,
+                "breath_weapon_area": deepcopy(area),
+                "breath_weapon_damage_type": damage_type,
+                "breath_weapon_dice": dice,
+                "breath_weapon_dc": dc,
+            })
+            events.append(check)
+            damage_event, _amount = self._damage_instance_event(
+                dice, damage_type, target, False, rng,
+                half=bool(check.get("success")),
+            )
+            if damage_event is not None:
+                damage_event.update({
+                    "source_actor_id": actor_id,
+                    "feature_id": capability.feature_id,
+                    "rule_id": capability.id,
+                    "source_action": "breath_weapon",
+                })
+                events.append(damage_event)
+        return events
 
     def _species_temp_hp_events(
         self, actor: dict[str, Any], capability: Any, rng: Any,

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "dragonborn",
   "size_options": [
     "medium"
@@ -34,12 +34,12 @@
     {
       "id": "draconic_ancestry",
       "source_ref": "srd-5.2.1:p84:dragonborn",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "breath_weapon",
       "source_ref": "srd-5.2.1:p84:dragonborn",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "damage_resistance",
@@ -207,6 +207,236 @@
           "damage_type": "cold"
         }
       ]
+    },
+    {
+      "id": "breath_weapon_black",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "black"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_blue",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "blue"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_brass",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "brass"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_bronze",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "bronze"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_copper",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "copper"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_gold",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "gold"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_green",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "green"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_red",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "red"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_silver",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "silver"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "breath_weapon_white",
+      "trait_id": "breath_weapon",
+      "when_choice": {
+        "choice_id": "draconic_ancestry",
+        "option_id": "white"
+      },
+      "trigger": "attack_replace",
+      "effects": [
+        {
+          "kind": "breath_weapon",
+          "shapes": [
+            "cone_15",
+            "line_30"
+          ]
+        }
+      ],
+      "uses": {
+        "resource_id": "breath_weapon",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
     },
     {
       "id": "draconic_flight",

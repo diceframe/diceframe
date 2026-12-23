@@ -219,9 +219,11 @@ const optionStrings = computed(() => decisionOptions.value.map(o => (
 const isHeroicDecision = computed(() => (
   props.decision.kind === 'heroic_inspiration_reroll'
   || props.decision.kind === 'heroic_inspiration_transfer'
+  || props.decision.kind === 'species_trait_reroll'
 ))
 const heading = computed(() => {
   if (props.decision.kind === 'heroic_inspiration_reroll') return t('combatDecisionHeroicRerollTitle')
+  if (props.decision.kind === 'species_trait_reroll') return t('combatDecisionLuckRerollTitle')
   if (props.decision.kind === 'heroic_inspiration_transfer') return t('combatDecisionHeroicTransferTitle')
   if (isWindow.value) {
     const kindLabel = props.decision.kind === 'damage_window'

@@ -1,6 +1,7 @@
 import { computed, ref, watch, type ComputedRef } from 'vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
+import { useAppLocale } from '@/lib/i18n'
 
 export interface CapabilityDockOptions {
   actions: ComputedRef<RulesetCombatAction[]>
@@ -14,6 +15,7 @@ export interface CapabilityItemOption {
 }
 
 export function useCapabilityDock(options: CapabilityDockOptions) {
+  const { t } = useAppLocale()
   const capabilityActions = options.actions
   const selectedCapabilityId = ref('')
   const selectedCapability = computed(() => capabilityActions.value.find(
@@ -83,6 +85,9 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     if (payload.kind === 'item' || payload.kind === 'weapon') {
       return capabilityItemOptions().map(option => option.target)
     }
+    if (payload.kind === 'shape') {
+      return (payload.options as unknown[]).map(row => String(row))
+    }
     return (payload.options as number[]).map(row => Number(row))
   }
 
@@ -96,6 +101,10 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
       const rows = payload.options as Array<{ ref?: string; name?: string }>
       const match = rows.find(row => String(row.ref || '') === String(value))
       if (match?.name) return match.name
+    }
+    if (payload?.kind === 'shape') {
+      if (String(value) === 'cone_15') return t('combatShapeCone15')
+      if (String(value) === 'line_30') return t('combatShapeLine30')
     }
     return String(value)
   }
@@ -145,7 +154,8 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     if (declared) {
       const field = String(declared.field || '')
       if (!field) return
-      payload[field] = declared.kind === 'form' || declared.kind === 'item' || declared.kind === 'weapon'
+      payload[field] = declared.kind === 'form' || declared.kind === 'item'
+        || declared.kind === 'weapon' || declared.kind === 'shape'
         ? String(capabilityPayloadChoice.value || '')
         : Number(capabilityPayloadChoice.value)
     }

@@ -127,7 +127,11 @@ from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 from ..statblock_validation import validate_enemy_profiles
 from src.localization.messages import t
-from .heroic_windows import HEROIC_REROLL_DECISION, HEROIC_TRANSFER_DECISION
+from .heroic_windows import (
+    HEROIC_REROLL_DECISION,
+    HEROIC_TRANSFER_DECISION,
+    SPECIES_TRAIT_REROLL_DECISION,
+)
 
 
 _TURN_DECISION_ERRORS = {
@@ -317,7 +321,8 @@ class CombatValidationMixin(
             if not (
                 isinstance(pending_decision, dict)
                 and pending_decision.get("kind") in {
-                    HEROIC_REROLL_DECISION, HEROIC_TRANSFER_DECISION,
+                    HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
+                    HEROIC_TRANSFER_DECISION,
                 }
             ):
                 raise CombatIntentError("combat is not active")
@@ -490,7 +495,9 @@ class CombatValidationMixin(
                         "only the assigned actor can resolve this spell decision"
                     )
                 return
-            if decision.get("kind") == HEROIC_REROLL_DECISION:
+            if decision.get("kind") in {
+                HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
+            }:
                 self._validate_heroic_reroll(instance, combat, decision, intent)
                 return
             if decision.get("kind") == HEROIC_TRANSFER_DECISION:
@@ -793,6 +800,8 @@ class CombatValidationMixin(
         pending_kinds = {row.get("kind") for row in combat.get("pending_decisions", [])}
         if HEROIC_REROLL_DECISION in pending_kinds:
             return t("rulesets.dnd2024.combat.engine.heroic_inspiration_reroll_pending")
+        if SPECIES_TRAIT_REROLL_DECISION in pending_kinds:
+            return t("rulesets.dnd2024.combat.engine.species_trait_reroll_pending")
         return next(
             (message for kind, message in _TURN_DECISION_ERRORS.items() if kind in pending_kinds),
             "",
@@ -850,6 +859,10 @@ class CombatValidationMixin(
                 raise CombatIntentError(
                     f"uses must be between 1 and {max(1, ceiling)}"
                 )
+            return
+        if kind == "shape":
+            if not isinstance(value, str) or not value.strip():
+                raise CombatIntentError("this capability needs a shape")
             return
         assert kind in {"item", "weapon"}, f"unknown capability payload: {kind}"
     def _validate_drag(
@@ -1087,11 +1100,16 @@ class CombatValidationMixin(
             if validate is not None:
                 validate(capability, action, context)
         if capability.requires_hostile_target:
-            target = self._actor_view(
-                instance, combat, str(intent.get("target_id") or ""),
-            )
-            if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
+            hostile_ids = save_action_target_ids(intent)
+            if not hostile_ids:
                 raise CombatIntentError("this capability requires a living hostile target")
+            for hostile_id in hostile_ids:
+                target = self._actor_view(instance, combat, hostile_id)
+                if (
+                    str(target.get("side") or "") == str(actor.get("side") or "")
+                    or target["hp"] <= 0
+                ):
+                    raise CombatIntentError("this capability requires a living hostile target")
 
     def _validate_creature_targets(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],

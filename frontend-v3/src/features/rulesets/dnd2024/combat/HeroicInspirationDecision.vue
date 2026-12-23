@@ -20,6 +20,8 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const isHeroicReroll = computed(() => props.decision.kind === 'heroic_inspiration_reroll')
+const isLuckReroll = computed(() => props.decision.kind === 'species_trait_reroll')
+const isReroll = computed(() => isHeroicReroll.value || isLuckReroll.value)
 const isHeroicTransfer = computed(() => props.decision.kind === 'heroic_inspiration_transfer')
 const heroicRolls = computed<number[]>(() => (
   Array.isArray(props.decision.rolls) ? (props.decision.rolls as unknown[]).map(Number) : []
@@ -50,9 +52,9 @@ const transferTargets = computed<Array<{ uid: string; label: string }>>(() => {
 </script>
 
 <template>
-  <template v-if="isHeroicReroll">
-    <p class="text-xs text-[var(--text-secondary)]">{{ t('combatDecisionHeroicRerollPick') }}</p>
-    <div class="flex flex-wrap gap-2" role="group" :aria-label="t('combatDecisionHeroicRerollPick')">
+  <template v-if="isReroll">
+    <p class="text-xs text-[var(--text-secondary)]">{{ isLuckReroll ? t('combatDecisionLuckRerollPick') : t('combatDecisionHeroicRerollPick') }}</p>
+    <div class="flex flex-wrap gap-2" role="group" :aria-label="isLuckReroll ? t('combatDecisionLuckRerollPick') : t('combatDecisionHeroicRerollPick')">
       <DfButton
         v-for="idx in heroicSelectable"
         :key="idx"
@@ -72,10 +74,10 @@ const transferTargets = computed<Array<{ uid: string; label: string }>>(() => {
         size="xs"
         variant="primary"
         :loading="busy"
-        data-testid="heroic-reroll-spend"
+        :data-testid="isLuckReroll ? 'luck-reroll-spend' : 'heroic-reroll-spend'"
         @click="emit('decide', 'spend', { die_index: selectedDieIndex })"
       >
-        {{ t('combatDecisionHeroicRerollSpend') }}
+        {{ isLuckReroll ? t('combatDecisionLuckRerollSpend') : t('combatDecisionHeroicRerollSpend') }}
       </DfButton>
       <DfButton
         size="xs"

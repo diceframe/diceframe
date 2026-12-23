@@ -79,10 +79,10 @@ class CombatSavingThrowsMixin:
         ) -> str:
             ...
         _ability_check_window_offer: Any
-        _heroic_ability_check_offer: Any
+        _ability_check_reroll_offers: Any
         _heroic_apply_save_action_branch: Any
-        _heroic_death_save_offer: Any
-        _heroic_save_offer: Any
+        _death_save_reroll_offers: Any
+        _save_action_reroll_offers: Any
         _relentless_hunter_holds: Any
         _cover_save_bonus: Any
         _saving_throw_aura_bonus: Any
@@ -332,7 +332,7 @@ class CombatSavingThrowsMixin:
         )
         check["source_action"] = action_id
         if not heroic_blocked:
-            window = self._heroic_save_offer(
+            windows = self._save_action_reroll_offers(
                 instance, target, check,
                 {
                     "surface": "save_action",
@@ -343,8 +343,9 @@ class CombatSavingThrowsMixin:
                     "remaining_target_ids": list(remaining_target_ids or ()),
                 },
             )
-            if window is not None:
-                events.append({"type": "dnd2024.decision.pending", **window})
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
                 return True
         events.append(check)
         self._heroic_apply_save_action_branch(
@@ -497,9 +498,10 @@ class CombatSavingThrowsMixin:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
         if instance is not None:
-            window = self._heroic_ability_check_offer(instance, actor, event)
-            if window is not None:
-                events.append({"type": "dnd2024.decision.pending", **window})
+            windows = self._ability_check_reroll_offers(instance, actor, event)
+            if windows:
+                for window in windows:
+                    events.append({"type": "dnd2024.decision.pending", **window})
                 return events
         events.append(event)
         return events
@@ -1023,9 +1025,10 @@ class CombatSavingThrowsMixin:
                 "type": "dnd2024.class_resource.spent", "actor_id": actor_id,
                 "resource_id": "lucky_points",
             })
-        heroic = self._heroic_death_save_offer(instance, actor, check_event)
-        if heroic is not None:
-            events.append({"type": "dnd2024.decision.pending", **heroic})
+        windows = self._death_save_reroll_offers(instance, actor, check_event)
+        if windows:
+            for window in windows:
+                events.append({"type": "dnd2024.decision.pending", **window})
             return events
         window = self._death_save_check_window(instance, combat, actor, check_event)
         if window is not None:

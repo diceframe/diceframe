@@ -95,7 +95,11 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from src.rulesets.dnd2024.features.kinds import KIND_HANDLERS, KindContext
 from src.rulesets.dnd2024.features.models import FeatureCapability, SpellSlotCost
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION
-from .heroic_windows import HEROIC_REROLL_DECISION, HEROIC_TRANSFER_DECISION
+from .heroic_windows import (
+    HEROIC_REROLL_DECISION,
+    HEROIC_TRANSFER_DECISION,
+    SPECIES_TRAIT_REROLL_DECISION,
+)
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
@@ -429,9 +433,12 @@ class CombatResolutionMixin(
             "companions": companions, "offered": [],
             "started_fields": started_fields,
         }
-        window = self._heroic_initiative_offer(instance, context)
-        if window is not None:
-            return [{"type": "dnd2024.decision.pending", **window}]
+        windows = self._initiative_reroll_offers(instance, context)
+        if windows:
+            return [
+                {"type": "dnd2024.decision.pending", **window}
+                for window in windows
+            ]
         return self._heroic_start_combat_continue(instance, context, rng)
 
     def _initiative_opening_events(
@@ -1861,7 +1868,9 @@ class CombatResolutionMixin(
             return self._finish_savage_attacker(instance, combat, decision, intent, rng)
         if decision.get("kind") == POWER_WORD_HEAL_DECISION:
             return power_word_heal_decision_events(self, instance, combat, decision, str(intent.get("option") or ""))
-        if decision.get("kind") == HEROIC_REROLL_DECISION:
+        if decision.get("kind") in {
+            HEROIC_REROLL_DECISION, SPECIES_TRAIT_REROLL_DECISION,
+        }:
             return self._finish_heroic_reroll(instance, combat, decision, intent, rng)
         if decision.get("kind") == HEROIC_TRANSFER_DECISION:
             return self._finish_heroic_transfer(instance, combat, decision, intent)

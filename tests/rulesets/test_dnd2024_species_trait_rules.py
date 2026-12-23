@@ -493,7 +493,12 @@ def test_catalog_backed_effects_pass_full_bundle_validation(
             "spell_ref": "spell:speak_with_animals",
             "ability_from_choice": "lineage_spellcasting_ability",
         }]),
-        _rule(id="breath", trait_id="elven_lineage", trigger="attack_replace", effects=[
+        _rule(id="resistance_breath", trait_id="elven_lineage", when_choice={
+            "choice_id": "elven_lineage", "option_id": "wood_elf",
+        }, effects=[{"kind": "damage_resistance", "damage_type": "fire"}]),
+        _rule(id="breath", trait_id="elven_lineage", when_choice={
+            "choice_id": "elven_lineage", "option_id": "wood_elf",
+        }, trigger="attack_replace", effects=[
             {"kind": "breath_weapon", "shapes": ["cone_15", "line_30"]},
         ]),
     ]

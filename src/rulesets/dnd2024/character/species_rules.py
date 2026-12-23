@@ -35,6 +35,7 @@ __all__ = [
     "SPECIES_TRAIT_TRIGGERS",
     "SpeciesDeclarationError",
     "SpeciesTraitResolver",
+    "breath_weapon_dice",
     "sense_rows",
     "species_hit_rider_effects",
     "validate_species_trait_rule_references",
@@ -110,6 +111,18 @@ TARGET_SIZES = frozenset({
     "tiny", "small", "medium", "large", "huge", "gargantuan",
 })
 BREATH_WEAPON_SHAPES = frozenset({"cone_15", "line_30"})
+#: 吐息武器的伤害骰按角色总等级分档（SRD：1/5/11/17 级）。
+BREATH_WEAPON_DICE_STEPS: tuple[tuple[int, str], ...] = (
+    (17, "4d10"), (11, "3d10"), (5, "2d10"), (1, "1d10"),
+)
+
+
+def breath_weapon_dice(level: int) -> str:
+    for minimum, formula in BREATH_WEAPON_DICE_STEPS:
+        if level >= minimum:
+            return formula
+    return "1d10"
+    return "1d10"
 FLIGHT_END_REASONS = frozenset({"retire", "incapacitated"})
 RIDER_SPEED_UNTIL = "start_of_your_next_turn"
 PROFICIENCY_BONUS_TOKEN = "proficiency_bonus"
@@ -575,6 +588,18 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
             raise _error(species_id, f"{label}.effects must be a non-empty array")
         for effect_index, effect in enumerate(effects):
             _validate_effect(effect, f"{label}.effects[{effect_index}]", species_id)
+        effect_kinds = {
+            str(effect.get("kind") or "") for effect in effects
+            if isinstance(effect, Mapping)
+        }
+        if "breath_weapon" in effect_kinds and trigger != "attack_replace":
+            raise _error(
+                species_id, f"{label}.breath_weapon requires trigger 'attack_replace'",
+            )
+        if "reroll_natural_one" in effect_kinds and trigger != "d20_test":
+            raise _error(
+                species_id, f"{label}.reroll_natural_one requires trigger 'd20_test'",
+            )
 
         if "uses" in rule and rule["uses"] is not None:
             _validate_uses(rule["uses"], rule, label, species_id, seen_resource_uses)
@@ -690,6 +715,19 @@ def validate_species_trait_rule_references(bundle: Any) -> None:
         if not rules:
             continue
         species_id = str(species.get("id") or "<unknown>")
+        resistance_types: dict[tuple[str, str], list[str]] = {}
+        for candidate in rules:
+            if not isinstance(candidate, Mapping):
+                continue
+            choice = _when_choice_key(candidate)
+            for effect in candidate.get("effects") or []:
+                if (
+                    isinstance(effect, Mapping)
+                    and effect.get("kind") == "damage_resistance"
+                ):
+                    resistance_types.setdefault(choice, []).append(
+                        str(effect.get("damage_type") or "")
+                    )
         for index, rule in enumerate(rules):
             if not isinstance(rule, Mapping):
                 continue
@@ -704,6 +742,29 @@ def validate_species_trait_rule_references(bundle: Any) -> None:
                     condition_ids=condition_ids,
                     spells=spells,
                 )
+                if effect.get("kind") != "breath_weapon":
+                    continue
+                # 吐息伤害类型必须由同一 when_choice 的 damage_resistance 行
+                # 绑定：同一条祖先选择同时给出抗性与吐息，不能另写一份类型。
+                choice = _when_choice_key(rule)
+                if not (choice[0] and choice[1]):
+                    raise _error(
+                        species_id,
+                        f"{rule_label} breath_weapon needs when_choice to bind damage type",
+                    )
+                bound = resistance_types.get(choice, [])
+                if len(bound) != 1:
+                    raise _error(
+                        species_id,
+                        f"{rule_label} breath_weapon needs exactly one damage_resistance "
+                        "rule for the same choice",
+                    )
+                if bound[0] not in DAMAGE_TYPES:
+                    raise _error(
+                        species_id,
+                        f"{rule_label} breath_weapon binds an unknown damage type: "
+                        f"{bound[0]!r}",
+                    )
 
 
 def _purpose_conditions(purpose: Any) -> set[str]:
@@ -1170,6 +1231,59 @@ class SpeciesTraitResolver:
             uses = rule.get("uses")
             if isinstance(uses, Mapping) and uses.get("resource_id"):
                 return str(uses["resource_id"])
+        return ""
+
+    def breath_weapon_profile(
+        self, character: Mapping[str, Any] | None, rule_id: str = "",
+    ) -> dict[str, Any] | None:
+        """Active ``breath_weapon`` effect with its ancestry-bound type and dice.
+
+        The damage type is not a second declaration: it is read from the active
+        ``damage_resistance`` rule carrying the same ``when_choice`` option
+        (loading rejects a breath rule without that sibling).  Dice follow the
+        character's total level, the same ``1/5/11/17`` steps as the sheet.
+        """
+
+        rules = self.active_rules(character)
+        wanted = str(rule_id or "")
+        resistance_types: dict[tuple[str, str], str] = {}
+        for rule in rules:
+            choice = _when_choice_key(rule)
+            if not (choice[0] and choice[1]):
+                continue
+            for effect in self._effects(rule, "damage_resistance"):
+                damage_type = effect.get("damage_type")
+                if isinstance(damage_type, str) and damage_type:
+                    resistance_types.setdefault(choice, damage_type)
+        for rule in rules:
+            if wanted and str(rule.get("rule_id") or "") != wanted:
+                continue
+            effects = self._effects(rule, "breath_weapon")
+            if not effects:
+                continue
+            choice = _when_choice_key(rule)
+            damage_type = resistance_types.get(choice, "")
+            if not damage_type:
+                return None
+            row = self._effect_row(rule, effects[0])
+            row["damage_type"] = damage_type
+            row["dice"] = breath_weapon_dice(self.total_level(character))
+            uses = rule.get("uses")
+            if isinstance(uses, Mapping):
+                row["uses"] = deepcopy(dict(uses))
+            return row
+        return None
+
+    def luck_reroll_source(
+        self, character: Mapping[str, Any] | None,
+    ) -> str:
+        """Source ref of the active ``d20_test`` natural-1 reroll rule, or empty."""
+
+        for rule in self.active_rules(character):
+            if str(rule.get("trigger") or "") != "d20_test":
+                continue
+            if self._effects(rule, "reroll_natural_one"):
+                return str(rule.get("source_ref") or "")
         return ""
 
     def capabilities(
