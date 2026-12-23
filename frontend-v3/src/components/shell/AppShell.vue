@@ -12,6 +12,7 @@ import DevicePairingModal from '@/components/common/DevicePairingModal.vue'
 import PlaybookGuideModal from '@/components/common/PlaybookGuideModal.vue'
 import ContextualGuide from '@/components/guide/ContextualGuide.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfDrawer from '@/components/ui/DfDrawer.vue'
 import DfPopover from '@/components/ui/DfPopover.vue'
 import AnnouncementModal from './AnnouncementModal.vue'
 import DfAgentShell from '@/features/assistant/DfAgentShell.vue'
@@ -20,7 +21,7 @@ import StartupPrivacyModal from './StartupPrivacyModal.vue'
 import ThemePanelDrawer from './ThemePanelDrawer.vue'
 import UpdatePromptModal from './UpdatePromptModal.vue'
 import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
-import { useGlobalNetworkActivity, useOverlayA11y, useStartupFlow, useUiPreferences } from '@/composables'
+import { useGlobalNetworkActivity, useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { platformShortcut } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
@@ -40,18 +41,11 @@ const { visible: networkBusy } = useGlobalNetworkActivity(220)
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
-const mobileDrawerEl = ref<HTMLElement | null>(null)
 const paletteOpen = ref(false)
 const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
 const pairingModalOpen = ref(false)
 const playbookOpen = ref(false)
-useOverlayA11y({
-  active: mobileOpen,
-  container: mobileDrawerEl,
-  onClose: () => { mobileOpen.value = false },
-  trapFocus: true,
-})
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
@@ -292,81 +286,77 @@ onBeforeUnmount(() => {
     </aside>
 
     <!-- Mobile Drawer (Full Quick Actions: Create, Town, Announcements, Pairing, Table Switcher) -->
-    <Teleport to="body">
-      <div v-if="mobileOpen" class="fixed inset-0 z-[var(--z-modal)] md:hidden flex">
-        <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="mobileOpen = false" />
-        <aside
-          ref="mobileDrawerEl"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="t('navigationMenu')"
-          tabindex="-1"
-          class="relative z-10 w-[280px] max-w-[85vw] bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] flex flex-col outline-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
-        >
-          <div class="h-[58px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
-            <BrandLogo :size="28" />
-            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileOpen = false">
-              <X class="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div class="px-3 pt-3 pb-2 space-y-2 border-b border-[var(--border-subtle)]">
-            <DfButton variant="primary" size="sm" class="w-full" @click="mobileOpen = false; router.push('/create')">
-              <Plus class="h-4 w-4" />
-              <span>{{ t('createNewGame') }}</span>
-            </DfButton>
-            <div class="grid grid-cols-3 gap-1.5">
-              <DfButton variant="outline" size="xs" class="w-full" @click="mobileOpen = false; router.push('/town')">
-                <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-                <span class="truncate">{{ t('navTownWorlds') }}</span>
-              </DfButton>
-              <DfButton variant="outline" size="xs" class="w-full relative" @click="openMobileAnnouncements">
-                <Bell class="h-3.5 w-3.5" />
-                <span class="truncate">{{ t('announcementsTitle') }}</span>
-                <span v-if="hasUnreadAnnouncement" class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--danger)]" />
-              </DfButton>
-              <DfButton variant="outline" size="xs" class="w-full" @click="openMobilePairing">
-                <QrCode class="h-3.5 w-3.5" />
-                <span class="truncate">{{ t('pairingTitle') }}</span>
-              </DfButton>
-            </div>
-          </div>
-
-          <nav class="flex-1 overflow-y-auto p-3 space-y-5">
-            <div v-if="recentGames.length" class="space-y-1">
-              <p class="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                {{ t('recentTables') }}
-              </p>
-              <button
-                v-for="g in recentGames.slice(0, 5)"
-                :key="g.game_key"
-                type="button"
-                class="w-full flex items-center justify-between gap-2 h-8 rounded-lg px-2.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-                @click="jumpToTable(g.game_key)"
-              >
-                <span class="truncate font-medium">{{ g.world_name || g.game_key }}</span>
-                <span class="font-mono text-[10px] text-[var(--text-muted)] shrink-0">R{{ g.round_number || 1 }}</span>
-              </button>
-            </div>
-
-            <div v-for="group in navGroups" :key="group.id" class="space-y-1">
-              <p class="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ group.label }}</p>
-              <RouterLink
-                v-for="item in group.items"
-                :key="item.name"
-                :to="item.to"
-                class="flex items-center gap-2.5 h-[38px] rounded-xl px-3 text-[13.5px] font-medium"
-                :class="isActive(item.name) ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'"
-              >
-                <component :is="item.icon" class="h-4 w-4 shrink-0" />
-                <span>{{ item.label }}</span>
-                <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
-              </RouterLink>
-            </div>
-          </nav>
-        </aside>
+    <DfDrawer
+      :open="mobileOpen"
+      :title="t('navigationMenu')"
+      side="left"
+      width="w-[280px] max-w-[85vw]"
+      content-class="md:hidden bg-[var(--bg-surface-1)] border-[var(--border-subtle)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+      overlay-class="bg-black/65 backdrop-blur-xs md:hidden"
+      @close="mobileOpen = false"
+    >
+      <div class="h-[58px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
+        <BrandLogo :size="28" />
+        <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileOpen = false">
+          <X class="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
-    </Teleport>
+
+      <div class="px-3 pt-3 pb-2 space-y-2 border-b border-[var(--border-subtle)]">
+        <DfButton variant="primary" size="sm" class="w-full" @click="mobileOpen = false; router.push('/create')">
+          <Plus class="h-4 w-4" />
+          <span>{{ t('createNewGame') }}</span>
+        </DfButton>
+        <div class="grid grid-cols-3 gap-1.5">
+          <DfButton variant="outline" size="xs" class="w-full" @click="mobileOpen = false; router.push('/town')">
+            <Compass class="h-3.5 w-3.5 text-[var(--accent-strong)]" />
+            <span class="truncate">{{ t('navTownWorlds') }}</span>
+          </DfButton>
+          <DfButton variant="outline" size="xs" class="w-full relative" @click="openMobileAnnouncements">
+            <Bell class="h-3.5 w-3.5" />
+            <span class="truncate">{{ t('announcementsTitle') }}</span>
+            <span v-if="hasUnreadAnnouncement" class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--danger)]" />
+          </DfButton>
+          <DfButton variant="outline" size="xs" class="w-full" @click="openMobilePairing">
+            <QrCode class="h-3.5 w-3.5" />
+            <span class="truncate">{{ t('pairingTitle') }}</span>
+          </DfButton>
+        </div>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto p-3 space-y-5">
+        <div v-if="recentGames.length" class="space-y-1">
+          <p class="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {{ t('recentTables') }}
+          </p>
+          <button
+            v-for="g in recentGames.slice(0, 5)"
+            :key="g.game_key"
+            type="button"
+            class="w-full flex items-center justify-between gap-2 h-8 rounded-lg px-2.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            @click="jumpToTable(g.game_key)"
+          >
+            <span class="truncate font-medium">{{ g.world_name || g.game_key }}</span>
+            <span class="font-mono text-[10px] text-[var(--text-muted)] shrink-0">R{{ g.round_number || 1 }}</span>
+          </button>
+        </div>
+
+        <div v-for="group in navGroups" :key="group.id" class="space-y-1">
+          <p class="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ group.label }}</p>
+          <RouterLink
+            v-for="item in group.items"
+            :key="item.name"
+            :to="item.to"
+            class="flex items-center gap-2.5 h-[38px] rounded-xl px-3 text-[13.5px] font-medium"
+            :class="isActive(item.name) ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'"
+          >
+            <component :is="item.icon" class="h-4 w-4 shrink-0" />
+            <span>{{ item.label }}</span>
+            <span v-if="item.name === 'settings' && updateStore.hasAnyUpdate" class="ml-auto h-2 w-2 rounded-full bg-[var(--danger)] shrink-0" />
+          </RouterLink>
+        </div>
+      </nav>
+    </DfDrawer>
 
     <!-- Main Column -->
     <div class="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden">
