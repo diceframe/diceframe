@@ -100,10 +100,12 @@ class UiBundleManager:
         builtin_dir: Path,
         *,
         api_contract_version: int = UI_API_CONTRACT_VERSION,
+        app_version: str = "",
     ) -> None:
         self._bundles_root = Path(data_dir) / "ui_bundles"
         self._builtin_dir = Path(builtin_dir)
         self._api_contract_version = int(api_contract_version)
+        self._app_version = str(app_version or "").strip()
 
     @property
     def bundles_root(self) -> Path:
@@ -131,6 +133,7 @@ class UiBundleManager:
                     "active_id": str(data.get("active_id") or "builtin"),
                     "previous_id": str(data.get("previous_id") or "builtin"),
                     "updated_at": data.get("updated_at"),
+                    "app_version": str(data.get("app_version") or ""),
                 }
         except (OSError, ValueError):
             pass
@@ -142,10 +145,29 @@ class UiBundleManager:
             "active_id": active_id,
             "previous_id": previous_id,
             "updated_at": int(time.time()),
+            **({"app_version": self._app_version} if self._app_version else {}),
         }
         tmp = self._bundles_root / f".{_ACTIVE_FILE}.{time.time_ns()}.tmp"
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self._active_pointer_path())
+
+    def reconcile_app_version(self) -> str:
+        """Drop a stale external UI bundle when the app itself was updated."""
+        if not self._app_version or not self._active_pointer_path().is_file():
+            return "unchanged"
+        pointer = self._read_pointer()
+        if str(pointer.get("app_version") or "") == self._app_version:
+            return "unchanged"
+        active_id = pointer["active_id"]
+        if active_id != "builtin":
+            self._write_pointer("builtin", active_id)
+            logger.info(
+                "App version changed (%s); switched active UI bundle %s back to builtin",
+                self._app_version, active_id,
+            )
+            return "reset_to_builtin"
+        self._write_pointer("builtin", pointer["previous_id"])
+        return "recorded"
 
     def _bundle_dir(self, bundle_id: str) -> Path:
         if bundle_id == "builtin":
