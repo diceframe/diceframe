@@ -17,6 +17,7 @@ from .primitives import CombatIntentError
 from .spellcasting_intent import (
     spellcasting_cast_payload,
     spellcasting_entry,
+    spellcasting_slot_level,
     spellcasting_spell_id,
     spellcasting_target_ids,
 )
@@ -52,8 +53,8 @@ class CombatEnemySpellcastingMixin:
         effect = self.catalog.spell_effects.get(spell_id)
         if not isinstance(spell, Mapping) or not isinstance(effect, Mapping):
             raise CombatIntentError("spell is not deterministically automated yet")
-        slot_level = entry.get("slot_level", spell.get("level"))
-        if isinstance(slot_level, bool) or not isinstance(slot_level, int):
+        slot_level = spellcasting_slot_level(entry, spell)
+        if slot_level is None:
             raise CombatIntentError("this spellcasting entry has no valid slot level")
         cost = str(action.get("cost") or "action")
         events: list[dict[str, Any]] = [

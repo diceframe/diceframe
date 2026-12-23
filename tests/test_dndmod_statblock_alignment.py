@@ -246,8 +246,80 @@ def _spellcasting_action() -> dict:
         "spells": [
             {"spell": "light"},
             {"spell": "spirit_guardians", "usage_limits": {"per_day": 1}},
+            {"spell": "hold_monster"},
         ],
     }
+
+
+def test_a_content_pack_monster_casts_from_its_spellcasting_action() -> None:
+    record = {**_full_monster(), "cr": "1", "xp": 200}
+    record["actions"] = [_spellcasting_action()]
+    validated = validate_monster_profile(record)
+    catalog = catalog_from_sources([
+        ("module:castle-module", {"monster": {record["profile_id"]: validated}}),
+    ])
+    enemy = expand_encounter_enemies(
+        catalog, [{"ref": "monster:clockwork_brute"}],
+        default_source="module:castle-module",
+    )[0]
+
+    runtime = Dnd2024Runtime()
+    engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
+    instance = GameInstance(
+        game_key=("test", "statblock-content-cast", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    choices = runtime.builder_choices(None, {"locale": "en"})
+    preset = next(
+        item for item in choices["quick_presets"]
+        if item["id"] == "relentless_vanguard"
+    )
+    sheet = runtime.finalize_character(
+        None, {**preset["draft"], "locale": "en", "name": "Arden"},
+    )
+    instance.players["gm"] = {"character_name": "Arden", "character_sheet": sheet}
+    assert instance.bind_ruleset_runtime(sheet["rule_binding"])
+
+    started = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [enemy], "mode": "sandbox",
+        "player_positions": {"gm": 30},
+    }, random.Random(7))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(instance, started["event_batch"])["applied"] is True
+
+    actor = "enemy:clockwork_brute"
+    for _ in range(12):
+        combat = ruleset_runtime.state(instance)["combat"]
+        current = str(combat["initiative"][combat["turn_index"]])
+        if current == actor:
+            break
+        version = int(ruleset_runtime.state(instance)["version"])
+        ended = engine.resolve_intent(instance, {
+            "intent_id": f"end-{version}", "type": "end_turn",
+            "expected_version": version, "submitted_by": "gm", "actor_id": current,
+        }, random.Random(1))
+        assert ended["ok"] is True, ended
+        assert engine.apply_batch(instance, ended["event_batch"])["applied"] is True
+    else:
+        raise AssertionError("the content-pack monster never got a turn")
+
+    version = int(ruleset_runtime.state(instance)["version"])
+    cast = engine.resolve_intent(instance, {
+        "intent_id": "content-cast-1", "type": "spellcasting",
+        "expected_version": version, "submitted_by": "gm", "actor_id": actor,
+        "action_id": "spellcasting", "spell_ref": "spell:hold_monster",
+        "target_ids": ["player:gm"],
+    }, random.Random(3))
+    assert cast["ok"] is True, cast
+    assert engine.apply_batch(instance, cast["event_batch"])["applied"] is True
+    check = next(
+        event for event in cast["event_batch"]["events"]
+        if event.get("type") == "check.resolved"
+        and event.get("kind") == "saving_throw"
+        and event.get("source_actor_id") == actor
+    )
+    assert check["target"] == 13 and check["dc_source"] == "statblock"
 
 
 def test_a_module_monster_spellcasting_action_uses_the_shared_contract() -> None:

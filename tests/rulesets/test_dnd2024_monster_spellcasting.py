@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import pytest
+
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError
+from src.rulesets.dnd2024.combat.spellcasting_intent import spellcasting_spell_blocker
+from src.rulesets.dnd2024.combat.statblock_view import statblock_actor_view
 from src.rulesets.dnd2024.play import EncounterAccess
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.rulesets.dnd2024.statblock_spellcasting import validate_spellcasting_action
 
 
 @dataclass
@@ -33,14 +39,26 @@ def _character(runtime: Dnd2024Runtime, preset_id: str, name: str) -> dict:
     return character
 
 
-def _instance() -> tuple[Dnd2024CombatEngine, GameInstance]:
+def _instance(
+    *, ally: bool = False, level: int = 1,
+) -> tuple[Dnd2024CombatEngine, GameInstance]:
     runtime = Dnd2024Runtime()
     instance = GameInstance(
         game_key=("test", "dnd2024-monster-spellcasting", "bot"),
         rule_id="dnd2024_srd", gm_uid="gm", language="en",
     )
     first = _character(runtime, "stalwart_guardian", "Arden")
-    instance.players["gm"] = {"character_name": "Arden", "character_sheet": first}
+    players = {"gm": {"character_name": "Arden", "character_sheet": first}}
+    if ally:
+        second = _character(runtime, "stalwart_guardian", "Mira")
+        players["ally"] = {"character_name": "Mira", "character_sheet": second}
+    for player in players.values():
+        build = player["character_sheet"]["ruleset_character"].setdefault("build", {})
+        build["level"] = level
+        for row in build.get("class_levels") or []:
+            if isinstance(row, dict):
+                row["level"] = level
+    instance.players.update(players)
     assert instance.bind_ruleset_runtime(first["rule_binding"])
     return Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox()), instance
 
@@ -66,10 +84,14 @@ def _action(
     return row
 
 
-def _enemy(action: dict, *, counterspell_dc: int | None = None) -> dict:
+def _enemy(
+    action: dict, *, counterspell_dc: int | None = None,
+    hp: int = 60, cr: str = "1", position: int = 5,
+) -> dict:
     enemy = {
-        "id": "wyrmling-1", "name": "Wyrmling", "hp": 60, "armor_class": 16,
-        "speed": 30, "position": 5, "initiative_modifier": 10, "size": "medium",
+        "id": "wyrmling-1", "name": "Wyrmling", "hp": hp, "armor_class": 16,
+        "speed": 30, "position": position, "initiative_modifier": 10, "size": "medium",
+        "cr": cr,
         "abilities": {"str": 15, "dex": 10, "con": 13, "int": 10, "wis": 16, "cha": 13},
         "saving_throws": {},
         "attacks": [],
@@ -88,12 +110,36 @@ def _events(engine, instance, intent: dict, rng) -> list[dict]:
     return resolved["event_batch"]["events"]
 
 
-def _start(engine, instance, enemy: dict) -> list[dict]:
+def _start(
+    engine, instance, enemy: dict, *, extra: dict | None = None,
+    rng: SequenceRng | None = None,
+) -> list[dict]:
     intent = {
         "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
         "submitted_by": "gm", "enemies": [enemy],
     }
-    return _events(engine, instance, intent, SequenceRng([1, 20]))
+    if extra:
+        intent.update(extra)
+    return _events(engine, instance, intent, rng or SequenceRng([1, 20]))
+
+
+def _inject(engine, instance, events: list[dict]) -> None:
+    """Apply raw events through the same reducer ``apply_batch`` uses."""
+
+    from src.rulesets.events import stable_batch_id
+
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    intent = {
+        "intent_id": f"inject-{version}", "type": "combat.message",
+        "expected_version": version,
+    }
+    batch = {
+        "batch_id": stable_batch_id(intent, version),
+        "intent_id": intent["intent_id"], "intent_type": "combat.message",
+        "expected_version": version, "result_version": version + 1,
+        "events": list(events), "source_ref": "test:monster-spellcasting",
+    }
+    assert engine.apply_batch(instance, batch)["applied"] is True
 
 
 def _next_turn(engine, instance, actor_id: str) -> None:
@@ -400,3 +446,329 @@ def test_unimplemented_spells_are_refused_with_a_clear_error() -> None:
     ), SequenceRng([1]))
     assert rejected["ok"] is False
     assert "not deterministically automated yet" in str(rejected.get("error") or rejected)
+
+
+def test_spellcasting_counts_as_action_or_bonus_action_for_turn_choice_limits() -> None:
+    engine, instance = _instance()
+    enemy = _enemy(_action([{"spell": "hold_monster"}]))
+    enemy["actions"].append(_action(
+        [{"spell": "sacred_flame"}], cost="bonus_action",
+        action_id="spellcasting-bonus", name="Quick Spellcasting",
+    ))
+    _start(engine, instance, enemy)
+    combat = _state(instance)
+    actor = engine._actor_view(instance, combat, "enemy:wyrmling-1")
+
+    assert engine._intent_choice(
+        {"type": "spellcasting", "action_id": "spellcasting"},
+        "spellcasting", actor,
+    ) == "action"
+    assert engine._intent_choice(
+        {"type": "spellcasting", "action_id": "spellcasting-bonus"},
+        "spellcasting", actor,
+    ) == "bonus_action"
+
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:wyrmling-1",
+        "condition": "slowed",
+    }])
+    _cast(engine, instance, SequenceRng([1]), spell_ref="spell:hold_monster",
+          target_ids=["player:gm"])
+    rejected = engine.resolve_intent(instance, _cast_intent(
+        instance, spell_ref="spell:sacred_flame", target_ids=["player:gm"],
+        action_id="spellcasting-bonus",
+    ), SequenceRng([1]))
+    assert rejected["ok"] is False
+    assert "already chose to take an action" in str(
+        rejected.get("error") or rejected,
+    )
+
+
+def test_bonus_action_spellcasting_spends_bonus_action_and_rejects_when_spent() -> None:
+    engine, instance = _instance()
+    enemy = _enemy(_action(
+        [{"spell": "sacred_flame"}], cost="bonus_action",
+        action_id="spellcasting-bonus", name="Quick Spellcasting",
+    ))
+    enemy["actions"].append(_action([{"spell": "hold_monster"}]))
+    _start(engine, instance, enemy)
+
+    events = _cast(engine, instance, SequenceRng([1, 1]),
+                   spell_ref="spell:sacred_flame", target_ids=["player:gm"],
+                   action_id="spellcasting-bonus")
+    spent = [
+        row for row in _of_type(events, "dnd2024.action.spent")
+        if row.get("actor_id") == "enemy:wyrmling-1"
+    ]
+    assert [row["resource"] for row in spent] == ["bonus_action"]
+    economy = _state(instance)["economy"]
+    assert economy["bonus_action"] == 0 and economy["action"] == 1
+
+    rejected = engine.resolve_intent(instance, _cast_intent(
+        instance, spell_ref="spell:sacred_flame", target_ids=["player:gm"],
+        action_id="spellcasting-bonus",
+    ), SequenceRng([1]))
+    assert rejected["ok"] is False
+    assert "bonus action has already been spent" in str(
+        rejected.get("error") or rejected,
+    )
+    assert _state(instance)["economy"]["action"] == 1
+
+    events = _cast(engine, instance, SequenceRng([1]),
+                   spell_ref="spell:hold_monster", target_ids=["player:gm"])
+    spent = [
+        row for row in _of_type(events, "dnd2024.action.spent")
+        if row.get("actor_id") == "enemy:wyrmling-1"
+    ]
+    assert [row["resource"] for row in spent] == ["action"]
+    assert _state(instance)["economy"]["action"] == 0
+
+
+def test_bonus_action_spent_blocker_code_exists() -> None:
+    engine, _instance_unused = _instance()
+    action = _action([{"spell": "sacred_flame"}], cost="bonus_action")
+    entry = action["spells"][0]
+    kwargs = {
+        "action": action, "entry": entry,
+        "spell": engine.spells.get("spell:sacred_flame"),
+        "effect": engine.catalog.spell_effects["sacred_flame"],
+    }
+    assert spellcasting_spell_blocker(**kwargs, cost_available=False) == (
+        "bonus_action_spent"
+    )
+    assert spellcasting_spell_blocker(**kwargs, cost_available=True) == ""
+
+
+@pytest.mark.parametrize(
+    ("cr", "expected_dice"),
+    [("1", 1), ("5", 2), ("11", 3), ("17", 4)],
+)
+def test_monster_cantrip_damage_scales_with_statblock_cr(
+    cr: str, expected_dice: int,
+) -> None:
+    engine, instance = _instance(level=max(1, int(cr)))
+    _start(engine, instance, _enemy(
+        _action([{"spell": "sacred_flame"}]), cr=cr,
+    ))
+
+    events = _cast(engine, instance, SequenceRng([1, 1, 1, 1, 1]),
+                   spell_ref="spell:sacred_flame", target_ids=["player:gm"])
+
+    damage = next(
+        row for row in _of_type(events, "resource.changed")
+        if row.get("resource") == "hp"
+    )
+    assert len(damage["rolls"]) == expected_dice
+    assert damage["delta"] == -expected_dice
+
+
+def test_monster_cantrip_target_limit_uses_statblock_cr_in_validation() -> None:
+    engine, instance = _instance(level=5)
+    _start(engine, instance, _enemy(
+        _action([{"spell": "eldritch_blast"}], attack_bonus=5), cr="5",
+    ))
+    allowed = engine.resolve_intent(instance, _cast_intent(
+        instance, spell_ref="spell:eldritch_blast",
+        target_ids=["player:gm", "player:gm"],
+    ), SequenceRng([15, 1, 1, 1, 1]))
+    assert allowed["ok"] is True, allowed
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        _action([{"spell": "eldritch_blast"}], attack_bonus=5), cr="1",
+    ))
+    rejected = engine.resolve_intent(instance, _cast_intent(
+        instance, spell_ref="spell:eldritch_blast",
+        target_ids=["player:gm", "player:gm"],
+    ), SequenceRng([15, 1, 1]))
+    assert rejected["ok"] is False
+    assert "1 to 1 unique targets" in str(rejected.get("error") or rejected)
+
+
+def test_an_incapacitated_enemy_cannot_cast_from_its_statblock() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_action([{"spell": "hold_monster"}])))
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "enemy:wyrmling-1",
+        "condition": "incapacitated",
+    }])
+
+    rejected = engine.resolve_intent(instance, _cast_intent(
+        instance, spell_ref="spell:hold_monster", target_ids=["player:gm"],
+    ), SequenceRng([1]))
+
+    assert rejected["ok"] is False
+    assert "incapacitated actor cannot take actions" in str(
+        rejected.get("error") or rejected,
+    )
+
+
+def test_an_ally_only_spell_cannot_target_a_hostile_creature() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_action([{"spell": "cure_wounds"}])))
+
+    rejected = engine.resolve_intent(instance, _cast_intent(
+        instance, spell_ref="spell:cure_wounds", target_ids=["player:gm"],
+    ), SequenceRng([1]))
+
+    assert rejected["ok"] is False
+    assert "allied target" in str(rejected.get("error") or rejected)
+
+
+def test_invalid_unaffected_ids_are_rejected() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_action([{"spell": "hold_monster"}])))
+
+    for value, message in (
+        ("player:gm", "unaffected_ids must be a list"),
+        (["player:gm"], "does not designate unaffected creatures"),
+    ):
+        rejected = engine.resolve_intent(instance, _cast_intent(
+            instance, spell_ref="spell:hold_monster", target_ids=["player:gm"],
+            extra={"unaffected_ids": value},
+        ), SequenceRng([1]))
+        assert rejected["ok"] is False, value
+        assert message in str(rejected.get("error") or rejected)
+
+
+def test_a_successful_save_keeps_the_enemys_concentration() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_action([{"spell": "hold_monster"}])))
+
+    events = _cast(engine, instance, SequenceRng([20]),
+                   spell_ref="spell:hold_monster", target_ids=["player:gm"])
+
+    check = next(
+        row for row in _of_type(events, "check.resolved")
+        if row.get("kind") == "saving_throw"
+    )
+    assert check["success"] is True
+    assert not [
+        row for row in _of_type(events, "condition.applied")
+        if row.get("condition") == "paralyzed"
+    ]
+    assert _state(instance)["enemies"]["wyrmling-1"]["concentration"]["spell_ref"] == (
+        "spell:hold_monster"
+    )
+
+
+def test_an_area_spell_uses_the_printed_save_dc() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        _action([{"spell": "entangle"}], save_dc=17),
+    ))
+
+    events = _cast(engine, instance, SequenceRng([1]),
+                   spell_ref="spell:entangle", target_ids=["player:gm"])
+
+    check = next(
+        row for row in _of_type(events, "check.resolved")
+        if row.get("kind") == "saving_throw"
+    )
+    assert check["target"] == 17 and check["dc_source"] == "statblock"
+    zones = _of_type(events, "dnd2024.zone.created")
+    assert zones and zones[0]["save_dc"] == 17
+
+
+def test_killing_a_concentrating_enemy_removes_its_zone_and_conditions() -> None:
+    engine, instance = _instance(ally=True)
+    _start(
+        engine, instance,
+        _enemy(_action([{"spell": "entangle"}]), hp=10, position=30),
+        extra={"player_positions": {"gm": 0, "ally": 30}},
+        rng=SequenceRng([1, 1, 20]),
+    )
+    _cast(engine, instance, SequenceRng([1]),
+          spell_ref="spell:entangle", target_ids=["player:gm"])
+    combat = _state(instance)
+    assert any(
+        zone.get("caster_id") == "enemy:wyrmling-1" and zone.get("concentration")
+        for zone in (combat.get("zones") or {}).values()
+    )
+    assert combat["enemies"]["wyrmling-1"]["concentration"]["spell_ref"] == (
+        "spell:entangle"
+    )
+    player_conditions = instance.get_character_sheet("gm")["ruleset_character"][
+        "conditions"
+    ]
+    assert any(
+        meta.get("concentration_owner") == "enemy:wyrmling-1"
+        for meta in player_conditions.values() if isinstance(meta, dict)
+    )
+
+    _next_turn(engine, instance, "player:ally")
+    _events(engine, instance, {
+        "intent_id": "kill-1", "type": "attack",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "ally", "actor_id": "player:ally",
+        "target_id": "enemy:wyrmling-1", "weapon_ref": "item:greatsword",
+    }, SequenceRng([20, 6, 6, 6, 6, 6, 6]))
+
+    combat = _state(instance)
+    enemy = combat["enemies"]["wyrmling-1"]
+    assert int(enemy["hp"]) == 0
+    assert "defeated" in enemy["conditions"]
+    assert enemy["concentration"] is None
+    assert not any(
+        zone.get("caster_id") == "enemy:wyrmling-1"
+        for zone in (combat.get("zones") or {}).values()
+    )
+    player_conditions = instance.get_character_sheet("gm")["ruleset_character"][
+        "conditions"
+    ]
+    assert not any(
+        isinstance(meta, dict)
+        and meta.get("concentration_owner") == "enemy:wyrmling-1"
+        for meta in player_conditions.values()
+    )
+    view = engine._actor_view(instance, combat, "enemy:wyrmling-1")
+    assert view["concentration"] is None
+
+
+def test_statblock_view_keeps_unknown_and_ambiguous_spellcasting_numbers_none() -> None:
+    entry = _enemy(_action([{"spell": "hold_monster"}], save_dc=13))
+    view = statblock_actor_view(
+        "enemy:wyrmling-1", kind="enemy", side="enemy", entry=entry,
+    )
+    assert view["spell_save_dc"] == 13
+    assert view["spell_attack_bonus"] is None
+    assert view["spell_ability"] == "wis"
+
+    attack_only = _enemy(_action(
+        [{"spell": "scorching_ray"}], save_dc=None, attack_bonus=5,
+    ))
+    attack_view = statblock_actor_view(
+        "enemy:wyrmling-1", kind="enemy", side="enemy", entry=attack_only,
+    )
+    assert attack_view["spell_save_dc"] is None
+    assert attack_view["spell_attack_bonus"] == 5
+
+    multi = _enemy(_action([{"spell": "hold_monster"}], save_dc=13))
+    multi["actions"].append(_action(
+        [{"spell": "hold_monster"}], save_dc=17,
+        action_id="spellcasting-b", name="Greater Spellcasting",
+    ))
+    multi_view = statblock_actor_view(
+        "enemy:wyrmling-1", kind="enemy", side="enemy", entry=multi,
+    )
+    assert multi_view["spell_save_dc"] is None
+    assert multi_view["spell_attack_bonus"] is None
+    assert len(multi_view["actions"]) == 2
+
+    dead = {**entry, "hp": 0, "conditions": {"defeated": {"source": "zero_hp"}},
+            "concentration": {"spell_ref": "spell:hold_monster", "target_ids": []}}
+    dead_view = statblock_actor_view(
+        "enemy:wyrmling-1", kind="enemy", side="enemy", entry=dead,
+    )
+    assert dead_view["concentration"] is None
+
+
+@pytest.mark.parametrize("spells", [
+    [{"spell": "light"}, {"spell": "light"}],
+    [{"spell": "light", "usage_limits": {"per_day": 0}}],
+    [{"spell": "light", "usage_limits": {"per_day": 11}}],
+    [{"spell": "light", "slot_level": True}],
+])
+def test_spellcasting_action_contract_rejects_bad_entries(spells: list[dict]) -> None:
+    with pytest.raises(CombatIntentError):
+        validate_spellcasting_action(_action(spells), "test spellcasting")
