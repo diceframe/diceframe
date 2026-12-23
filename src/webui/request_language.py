@@ -45,6 +45,22 @@ def preferred_language(header: object) -> str:
     return min(candidates)[2] if candidates else ""
 
 
+#: Response header marking content negotiated from Accept-Language.
+VARY_ACCEPT_LANGUAGE = {"Vary": "Accept-Language"}
+
+
+def request_language(request: web.Request) -> str:
+    """Resolve the content language for one request.
+
+    An explicit, non-blank ``?language=`` query value wins; otherwise the
+    highest-weighted supported ``Accept-Language`` entry is negotiated.
+    """
+    explicit = str(request.query.get("language", "") or "").strip()
+    if explicit:
+        return explicit
+    return preferred_language(request.headers.get("Accept-Language"))
+
+
 @web.middleware
 async def request_language_middleware(request: web.Request, handler) -> web.StreamResponse:
     token = set_request_language(preferred_language(request.headers.get("Accept-Language")))
