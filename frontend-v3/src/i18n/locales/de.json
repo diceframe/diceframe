@@ -2749,6 +2749,7 @@
   "itemName": "Name",
   "itemSlotArmor": "Rüstungsslot",
   "itemSlotHead": "Kopf",
+  "itemSlotLabel": "Slot",
   "itemSlotMainHand": "Haupthand",
   "itemSlotNone": "Kein Slot",
   "itemSlotOffHand": "Nebenhand",

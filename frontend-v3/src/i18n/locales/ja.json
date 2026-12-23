@@ -2749,6 +2749,7 @@
   "itemName": "名前",
   "itemSlotArmor": "防具枠",
   "itemSlotHead": "頭",
+  "itemSlotLabel": "スロット",
   "itemSlotMainHand": "利き手",
   "itemSlotNone": "部位なし",
   "itemSlotOffHand": "逆手",

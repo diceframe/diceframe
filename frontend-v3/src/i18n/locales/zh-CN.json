@@ -2749,6 +2749,7 @@
   "itemName": "名称",
   "itemSlotArmor": "护甲位",
   "itemSlotHead": "头部",
+  "itemSlotLabel": "槽位",
   "itemSlotMainHand": "主手",
   "itemSlotNone": "不占部位",
   "itemSlotOffHand": "副手",

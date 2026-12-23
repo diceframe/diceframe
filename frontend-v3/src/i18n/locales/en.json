@@ -2749,6 +2749,7 @@
   "itemName": "Name",
   "itemSlotArmor": "Armor slot",
   "itemSlotHead": "Head",
+  "itemSlotLabel": "Slot",
   "itemSlotMainHand": "Main hand",
   "itemSlotNone": "No slot",
   "itemSlotOffHand": "Off hand",
