@@ -27,7 +27,6 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import { errorMessage } from '@/api/client'
 import { catalogApi } from '@/api/modules/catalog'
-import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { TacticalSceneProjection } from '@/api/types'
 import CreateSceneDialog from '@/features/tactical-scene/CreateSceneDialog.vue'
 import TacticalAiBackdropButton from '@/features/tactical-scene/TacticalAiBackdropButton.vue'
@@ -38,7 +37,7 @@ import TokenBindDialog from '@/features/tactical-scene/TokenBindDialog.vue'
 import TacticalTurnTracker from '@/features/tactical-scene/TacticalTurnTracker.vue'
 import TacticalSceneProposalButton from '@/features/tactical-scene/TacticalSceneProposalButton.vue'
 import { canMoveTurnToken } from '@/features/tactical-scene/tacticalTurn'
-import { resolveTacticalBackgroundUrl } from '@/features/tactical-scene/tacticalBackground'
+import { useTacticalBoardAssets } from '@/features/tactical-scene/useTacticalBoardAssets'
 import { defaultBattlemapForRule } from '@/features/rulesets/dnd2024/combat/battlemapAssets'
 import {
   WALL_BLOCKS_RESTRICTION,
@@ -283,7 +282,10 @@ let lastY = 0
 const draggingTokenId = ref('')
 const dragOffset = ref({ x: 0, y: 0 })
 const localTokenPos = ref<Record<string, { x: number; y: number }>>({})
-const tokenPortraits = ref<Record<string, string>>({})
+const { resolvedBgUrl, tokenPortraits } = useTacticalBoardAssets(
+  () => props.scene,
+  () => String(props.gameKey || ''),
+)
 
 const sceneRect = computed(() => {
   const d = props.scene?.dimensions
@@ -331,37 +333,6 @@ const gridLines = computed(() => {
   }
   return lines
 })
-const resolvedBgUrl = ref('')
-
-watch(
-  () => [props.scene?.background?.asset_id, props.scene?.background?.source_path, props.gameKey],
-  async () => { resolvedBgUrl.value = await resolveTacticalBackgroundUrl(props.gameKey || '', props.scene?.background) },
-  { immediate: true },
-)
-
-watch(
-  () => [props.scene?.placeables?.tokens, props.gameKey],
-  async () => {
-    const map = props.scene?.placeables?.tokens || {}
-    const next: Record<string, string> = {}
-    for (const tok of Object.values(map)) {
-      const tex = (tok as unknown as Record<string, unknown>).texture as Record<string, unknown> | null | undefined
-      if (!tex || typeof tex !== 'object') continue
-      const assetId = String(tex.asset_id || '')
-      const sourcePath = String(tex.source_path || '')
-      if (assetId && props.gameKey) {
-        try {
-          next[tok.canonical_id] = await resolveAuthBlobUrl(`/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(assetId)}`)
-          continue
-        } catch { /* fallback */ }
-      }
-      if (sourcePath.startsWith('http') || sourcePath.startsWith('/')) next[tok.canonical_id] = sourcePath
-    }
-    tokenPortraits.value = next
-  },
-  { immediate: true },
-)
-
 const tokens = computed(() => {
   const map = props.scene?.placeables?.tokens || {}
   return Object.values(map)

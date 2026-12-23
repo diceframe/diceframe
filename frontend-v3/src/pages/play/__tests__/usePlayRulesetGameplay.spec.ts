@@ -133,4 +133,84 @@ describe('usePlayRulesetGameplay', () => {
     )
     expect(onRefresh).toHaveBeenCalledTimes(2)
   })
+
+  it('applyGameplayPayload replaces gameplay and clears stale top-level decisions/actions', async () => {
+    const gameKey = ref('g-1')
+    mockAvailableActions.mockResolvedValue({
+      gameplay: {
+        state_version: 5,
+        combat: {
+          status: 'active',
+          pending_decisions: [{ decision_id: 'old-dec', kind: 'hit_trigger' }],
+        },
+      },
+      available_actions: [
+        { type: 'decision.resolve', decisions: [{ decision_id: 'old-avail', kind: 'hit_trigger' }] },
+      ],
+    })
+
+    const state = usePlayRulesetGameplay(gameKey, vi.fn())
+    await state.loadGameplay()
+    expect(state.pendingDecisions.value.map(d => d.decision_id)).toEqual(['old-avail'])
+    expect(state.combatActive.value).toBe(true)
+
+    // Fresh payload with no pending decisions must not inherit old top-level fields.
+    state.applyGameplayPayload({
+      state_version: 6,
+      combat: { status: 'active', pending_decisions: [] },
+    })
+    expect(state.gameplayRes.value?.available_actions).toBeUndefined()
+    expect(state.pendingDecisions.value).toEqual([])
+    expect(state.combatStateVersion.value).toBe(6)
+
+    // Fresh payload decisions/actions are visible without stale shadowing.
+    state.applyGameplayPayload({
+      state_version: 7,
+      available_actions: [
+        { type: 'decision.resolve', decisions: [{ decision_id: 'new-avail', kind: 'hit_trigger' }] },
+      ],
+      combat: {
+        status: 'active',
+        pending_decisions: [{ decision_id: 'new-combat', kind: 'check_window' }],
+      },
+    })
+    expect(state.pendingDecisions.value.map(d => d.decision_id)).toEqual(['new-avail'])
+    expect(state.combatStateVersion.value).toBe(7)
+
+    // Combat ending in the payload must clear old combat state instead of falling back to it.
+    state.applyGameplayPayload({
+      state_version: 8,
+      combat: { status: 'none', pending_decisions: [] },
+    })
+    expect(state.combatActive.value).toBe(false)
+    expect(state.pendingDecisions.value).toEqual([])
+
+    state.applyGameplayPayload(null)
+    expect(state.gameplayRes.value).toBeNull()
+    expect(state.hasAuthoritativeCombat.value).toBe(false)
+    expect(state.pendingDecisions.value).toEqual([])
+  })
+
+  it('ignores intent responses that arrive after the gameKey switched', async () => {
+    const gameKey = ref('g-1')
+    const onRefresh = vi.fn()
+    let resolveIntent!: (value: unknown) => void
+    mockSubmitIntent.mockImplementation(() => new Promise(resolve => { resolveIntent = resolve }))
+
+    const state = usePlayRulesetGameplay(gameKey, onRefresh)
+    const pending = state.submitRulesetIntent({ type: 'combat.end' })
+    gameKey.value = 'g-2'
+    await nextTick()
+
+    resolveIntent({
+      ok: true,
+      gameplay: { state_version: 9, combat: { status: 'active', pending_decisions: [{ decision_id: 'stale' }] } },
+    })
+    await pending
+
+    expect(mockSubmitIntent).toHaveBeenCalledTimes(1)
+    expect(state.gameplayRes.value).toBeNull()
+    expect(state.pendingDecisions.value).toEqual([])
+    expect(onRefresh).not.toHaveBeenCalled()
+  })
 })

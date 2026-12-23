@@ -80,6 +80,12 @@ const actionRows = computed<JsonRecord[]>(() => {
   return Array.isArray(raw) ? (raw as JsonRecord[]) : []
 })
 
+function gameplayPayload(): JsonRecord {
+  // Pass the fresh available_actions alongside the gameplay projection so the
+  // parent can replace its derived action list instead of keeping stale ones.
+  return { ...gameplay.value, available_actions: actionRows.value }
+}
+
 const combat = computed<JsonRecord | null>(() => {
   const c = gameplay.value.combat || gameplayRes.value?.combat
   return c && typeof c === 'object' ? (c as JsonRecord) : null
@@ -132,7 +138,7 @@ async function loadAll(): Promise<void> {
   lastActionNotice.value = ''
   try {
     gameplayRes.value = await rulesetGameplayApi.availableActions(props.gameKey)
-    emit('gameplay-updated', gameplay.value)
+    emit('gameplay-updated', gameplayPayload())
     fieldRefreshKey.value += 1
     void loadMap()
   } catch (err) {
@@ -157,12 +163,12 @@ async function submitEnvelope(payload: JsonRecord): Promise<void> {
       ...payload,
     })
     if (res?.ok === false) {
-      toast.error(String(res.error || 'Intent rejected'))
+      toast.error(String(res.error || t('requestFailed')))
       return
     }
     gameplayRes.value = res
     lastActionNotice.value = String(payload.type || '')
-    emit('gameplay-updated', gameplay.value)
+    emit('gameplay-updated', gameplayPayload())
     fieldRefreshKey.value += 1
     emit('refresh')
     if (
@@ -194,7 +200,7 @@ async function resolveCombatDecision(dec: RulesetPendingDecision, option: string
       ...extra,
     })
     gameplayRes.value = res
-    emit('gameplay-updated', gameplay.value)
+    emit('gameplay-updated', gameplayPayload())
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
