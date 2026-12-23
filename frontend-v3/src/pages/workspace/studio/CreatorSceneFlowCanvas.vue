@@ -2,7 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { AlertTriangle, Code2, GitBranch, Link2, List, Plus, Sparkles, Star, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import {
   computeSceneFlowLayout,
   normalizeSceneNodes,
@@ -206,24 +209,27 @@ function typeBadgeClass(type: string): string {
     </div>
 
     <!-- Source JSON Mode -->
-    <textarea
+    <DfTextarea
       v-else-if="mode === 'source'"
       v-model="content"
-      rows="20"
-      class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+      :rows="20"
+      :aria-label="t('creatorSourceMode')"
+      class="bg-[var(--bg-canvas)]/80 p-3.5 font-mono text-xs"
     />
 
     <!-- Visual Canvas / Card List + Selected Node Inspector -->
     <div v-else class="space-y-3">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label class="space-y-1">
-          <span class="font-medium text-[var(--text-secondary)]">{{ t('creatorAdventureTitle') }}</span>
-          <DfInput :model-value="String(doc.name || '')" @update:model-value="commit({ ...doc, name: String($event) })" />
-        </label>
-        <label class="space-y-1">
-          <span class="font-medium text-[var(--text-secondary)]">{{ t('description') }}</span>
-          <DfInput :model-value="String(doc.summary || doc.description || '')" @update:model-value="commit({ ...doc, summary: String($event) })" />
-        </label>
+        <DfField for-id="creator-scene-adventure-title" :label="t('creatorAdventureTitle')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" :model-value="String(doc.name || '')" @update:model-value="commit({ ...doc, name: String($event) })" />
+          </template>
+        </DfField>
+        <DfField for-id="creator-scene-description" :label="t('description')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput :id="id" :model-value="String(doc.summary || doc.description || '')" @update:model-value="commit({ ...doc, summary: String($event) })" />
+          </template>
+        </DfField>
       </div>
 
       <!-- Interactive SVG + Card Flow Canvas -->
@@ -345,33 +351,39 @@ function typeBadgeClass(type: string): string {
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <label class="space-y-1 sm:col-span-2">
-            <span class="text-[11px] text-[var(--text-muted)]">{{ t('creatorSchemaFieldName') }}</span>
-            <DfInput :model-value="selectedNode.name" @update:model-value="updateSelectedField('name', String($event))" />
-          </label>
-          <label class="space-y-1">
-            <span class="text-[11px] text-[var(--text-muted)]">{{ t('creatorSchemaFieldType') }}</span>
-            <select
-              :value="selectedNode.type"
-              class="w-full h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
-              @change="updateSelectedField('type', ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="scene">scene</option>
-              <option value="encounter">encounter</option>
-              <option value="npc">npc</option>
-            </select>
-          </label>
+          <DfField for-id="creator-node-name" :label="t('creatorSchemaFieldName')" class="space-y-1 sm:col-span-2">
+            <template #default="{ id }">
+              <DfInput :id="id" :model-value="selectedNode.name" @update:model-value="updateSelectedField('name', String($event))" />
+            </template>
+          </DfField>
+          <DfField for-id="creator-node-type" :label="t('creatorSchemaFieldType')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect
+                :id="id"
+                size="sm"
+                class="pl-2.5 text-xs"
+                :model-value="selectedNode.type"
+                @update:model-value="updateSelectedField('type', String($event))"
+              >
+                <option value="scene">scene</option>
+                <option value="encounter">encounter</option>
+                <option value="npc">npc</option>
+              </DfSelect>
+            </template>
+          </DfField>
         </div>
 
-        <label class="block space-y-1">
-          <span class="text-[11px] text-[var(--text-muted)]">{{ t('description') }}</span>
-          <textarea
-            :value="selectedNode.description"
-            rows="3"
-            class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-            @input="updateSelectedField('description', ($event.target as HTMLTextAreaElement).value)"
-          />
-        </label>
+        <DfField for-id="creator-node-description" :label="t('description')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea
+              :id="id"
+              :model-value="selectedNode.description"
+              :rows="3"
+              class="p-2.5 text-xs"
+              @update:model-value="updateSelectedField('description', String($event))"
+            />
+          </template>
+        </DfField>
 
         <!-- Transitions / Branch Links -->
         <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">

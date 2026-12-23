@@ -1,0 +1,141 @@
+/* Double-bevel architectural hero frame with subtle corner accents */
+.df-hero-frame {
+  position: relative;
+  border: 1px solid var(--accent-border);
+  box-shadow:
+    0 28px 70px -26px rgba(0, 0, 0, 0.82),
+    0 0 0 1px var(--frame-inner-ring) inset,
+    0 1px 0 rgba(255, 255, 255, 0.1) inset;
+}
+
+html.light .df-hero-frame {
+  border-color: var(--accent-border);
+  box-shadow:
+    0 8px 24px -12px rgba(45, 34, 18, 0.10),
+    0 1px 3px rgba(45, 34, 18, 0.05),
+    0 0 0 1px rgba(255, 255, 255, 0.78) inset;
+}
+
+.df-hero-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0 14% auto 14%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent-strong), transparent);
+  opacity: 0.8;
+}
+
+/* Geometric 4-corner precision brackets (adapt to Fantasy, Sci-Fi, CoC & Wuxia!) */
+.df-corner-ornaments::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0.72;
+  background:
+    linear-gradient(var(--accent-strong), var(--accent-strong)) top left / 16px 1.5px no-repeat,
+    linear-gradient(var(--accent-strong), var(--accent-strong)) top left / 1.5px 16px no-repeat,
+    linear-gradient(var(--accent-strong), var(--accent-strong)) top right / 16px 1.5px no-repeat,
+    linear-gradient(var(--accent-strong), var(--accent-strong)) top right / 1.5px 16px no-repeat,
+    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom left / 16px 1.5px no-repeat,
+    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom left / 1.5px 16px no-repeat,
+    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom right / 16px 1.5px no-repeat,
+    linear-gradient(var(--accent-strong), var(--accent-strong)) bottom right / 1.5px 16px no-repeat;
+}
+
+/* Theme-colored smoked metallic gilded-outline primary button (restrained luxury) */
+.df-btn-luxury-primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 20%, rgba(30, 27, 23, 0.90)) 0%,
+    color-mix(in srgb, var(--accent) 13%, rgba(20, 18, 16, 0.94)) 100%
+  );
+  color: var(--accent-strong);
+  border-color: color-mix(in srgb, var(--accent-strong) 54%, transparent) !important;
+  box-shadow:
+    0 8px 20px -12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.df-btn-luxury-primary:hover {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 28%, rgba(36, 32, 26, 0.94)) 0%,
+    color-mix(in srgb, var(--accent) 19%, rgba(24, 21, 18, 0.96)) 100%
+  );
+  border-color: color-mix(in srgb, var(--accent-strong) 80%, transparent) !important;
+}
+html.light .df-btn-luxury-primary {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 15%, #fcf8ef) 0%,
+    color-mix(in srgb, var(--accent) 24%, #f2e7d0) 100%
+  );
+  color: var(--accent-strong);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent) !important;
+  box-shadow:
+    0 6px 16px -10px rgba(40, 28, 12, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+html.light .df-btn-luxury-primary:hover {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 22%, #fdfaf3) 0%,
+    color-mix(in srgb, var(--accent) 32%, #eedfb9) 100%
+  );
+  border-color: color-mix(in srgb, var(--accent) 76%, transparent) !important;
+}
+html.light .df-on-media .df-btn-luxury-primary {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 20%, rgba(30, 27, 23, 0.90)) 0%,
+    color-mix(in srgb, var(--accent) 13%, rgba(20, 18, 16, 0.94)) 100%
+  );
+  color: var(--accent-strong);
+  border-color: color-mix(in srgb, var(--accent-strong) 54%, transparent) !important;
+  box-shadow:
+    0 8px 20px -12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.df-btn-luxury-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 22%, rgba(255, 255, 255, 0.18) 48%, transparent 74%);
+  transform: translateX(-130%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.df-btn-luxury-primary:hover::after {
+  transform: translateX(130%);
+}
+
+/* Recessed medallion socket for featured icons */
+.df-medallion {
+  background: var(--medallion-bg);
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 8px 20px -10px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: var(--accent-strong);
+}
+
+/* Ornamental Diamond Rule (─── ◆ ───) */
+.df-ornate-divider {
+  position: relative;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent-border) 30%, var(--accent-strong) 50%, var(--accent-border) 70%, transparent 100%);
+  opacity: 0.72;
+}
+.df-ornate-divider::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--accent-strong);
+  box-shadow: 0 0 10px var(--accent-glow);
+}

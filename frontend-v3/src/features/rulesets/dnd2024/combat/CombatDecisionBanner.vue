@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { AlertTriangle, Check, ShieldAlert, Sparkles, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeCombatTerm } from './combatSupport'
@@ -293,41 +295,45 @@ const heading = computed(() => {
           <strong class="text-[var(--text-primary)]">
             {{ triggerLabel(row) }}<template v-if="row.damage_dice"> · {{ row.damage_dice }}</template>
           </strong>
-          <select
+          <DfSelect
             v-if="(row.damage_types || []).length > 1"
-            :value="pickOf(row).damage_type"
-            class="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
-            @change="updatePick(row, 'damage_type', ($event.target as HTMLSelectElement).value)"
+            size="xs"
+            class="rounded-md"
+            :aria-label="t('combatEditorDamageType')"
+            :model-value="pickOf(row).damage_type || ''"
+            @update:model-value="updatePick(row, 'damage_type', String($event))"
           >
             <option v-for="dtype in row.damage_types" :key="dtype" :value="dtype">
               {{ localizedTerm(dtype) }}
             </option>
-          </select>
-          <select
+          </DfSelect>
+          <DfSelect
             v-if="row.available_slot_levels?.length"
-            :value="pickOf(row).slot_level"
-            class="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono"
-            @change="updatePick(row, 'slot_level', Number(($event.target as HTMLSelectElement).value))"
+            size="xs"
+            class="rounded-md font-mono"
+            :aria-label="t('combatSpellSlotLabel')"
+            :model-value="pickOf(row).slot_level ?? 0"
+            @update:model-value="updatePick(row, 'slot_level', Number($event))"
           >
             <option v-for="lvl in row.available_slot_levels" :key="lvl" :value="lvl">
               {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
             </option>
-          </select>
+          </DfSelect>
           <label v-if="row.condition?.optional" class="inline-flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              :checked="Boolean(pickOf(row).condition)"
-              @change="updatePick(row, 'condition', ($event.target as HTMLInputElement).checked)"
-            >
+            <DfSwitch
+              :model-value="Boolean(pickOf(row).condition)"
+              :label="`${t('combatDecisionApplyCond')} ${localizedTerm(row.condition.code)}`"
+              @update:model-value="updatePick(row, 'condition', $event)"
+            />
             <span>{{ t('combatDecisionApplyCond') }} {{ localizedTerm(row.condition.code) }}</span>
           </label>
           <label v-if="row.heal" class="inline-flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              :checked="Boolean(pickOf(row).heal)"
+            <DfSwitch
+              :model-value="Boolean(pickOf(row).heal)"
               :disabled="Number(row.hit_dice_available || 0) <= 0"
-              @change="updatePick(row, 'heal', ($event.target as HTMLInputElement).checked)"
-            >
+              :label="t('combatDecisionSpendHitDieHeal')"
+              @update:model-value="updatePick(row, 'heal', $event)"
+            />
             <span>{{ t('combatDecisionSpendHitDieHeal') }}</span>
           </label>
           <DfButton size="xs" variant="primary" :loading="busy" @click="chooseTrigger(row)">
@@ -362,24 +368,29 @@ const heading = computed(() => {
         <span>{{ outcomeSummary.text }}</span>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <select
+        <DfSelect
           v-if="reactionSpells.length > 1"
           v-model="reactionSpellRef"
-          class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs"
+          size="xs"
+          class="rounded-lg"
+          :aria-label="t('combatSpellLabel')"
         >
           <option v-for="spell in reactionSpells" :key="spell.spell_ref" :value="spell.spell_ref">
             {{ spell.name }}
           </option>
-        </select>
-        <select
+        </DfSelect>
+        <DfSelect
           v-if="reactionSpell && reactionSpell.available_slot_levels.length > 1"
-          v-model.number="reactionSlot"
-          class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs font-mono"
+          size="xs"
+          class="rounded-lg font-mono"
+          :aria-label="t('combatSpellSlotLabel')"
+          :model-value="reactionSlot"
+          @update:model-value="reactionSlot = Number($event)"
         >
           <option v-for="slot in reactionSpell.available_slot_levels" :key="slot" :value="slot">
             {{ slot === 0 ? t('combatDecisionSlotFree') : `Lv.${slot}` }}
           </option>
-        </select>
+        </DfSelect>
         <DfButton
           v-if="reactionSpell"
           size="xs"

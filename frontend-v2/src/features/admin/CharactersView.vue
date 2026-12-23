@@ -601,6 +601,13 @@ watch(() => route.query.pane, rawPane => {
   if (rawPane === 'current' || rawPane === 'library') activePane.value = rawPane
 })
 
+watch(locale, async (reqLocale) => {
+  try {
+    const result = await api<RulesResponse>('/rules')
+    if (locale.value === reqLocale) rules.value = result.rules || []
+  } catch { /* keep current rules on transient failure */ }
+})
+
 onMounted(async () => {
   if (route.query.edit_user) activePane.value = 'current'
   const mountedGame = game.value

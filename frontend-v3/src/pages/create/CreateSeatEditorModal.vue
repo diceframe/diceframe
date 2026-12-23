@@ -4,8 +4,8 @@ import { BookmarkPlus, Dices, ShieldCheck, SlidersHorizontal, Sparkles } from 'l
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
-import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import { characterBackstoryOf, withRulesetBackstory, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { canonicalHasCompatibleRule } from '@/features/create/createDraftStorage'
 import { rollLocalAbilitiesForSchema, suggestAttributesFromSchema } from '@/pages/characters/characterSchemaHelper'
@@ -24,6 +24,8 @@ const props = defineProps<{
   activeRuleId: string
   gameLanguage: string
   ruleBuilder: RuleBuilderDiscovery
+  /** Server-declared ruleset runtime id (`ruleset_runtime.id`) of the active rule. */
+  rulesetId?: string
   initialTab?: 'sheet' | 'builder'
 }>()
 
@@ -55,8 +57,11 @@ const formDraft = ref<CharacterFormDraft>({
   skills: [],
 })
 
+const authoritativeBuilder = computed(() =>
+  resolveRulesetUi(props.rulesetId, props.activeRuleId)?.authoritativeBuilder || null,
+)
 const hasGenericBuilder = computed(() => Boolean(props.activeRuleId && props.ruleBuilder.genericChoices))
-const hasAuthoritativeBuilder = computed(() => Boolean(props.activeRuleId && props.ruleBuilder.supported && !hasGenericBuilder.value))
+const hasAuthoritativeBuilder = computed(() => Boolean(authoritativeBuilder.value && props.activeRuleId && props.ruleBuilder.supported && !hasGenericBuilder.value))
 const hasAnyBuilder = computed(() => hasGenericBuilder.value || hasAuthoritativeBuilder.value)
 const seatHasAuth = computed(() => canonicalHasCompatibleRule(props.seat?.ruleset_character, props.activeRuleId))
 
@@ -281,7 +286,8 @@ async function onGenericBuilderSubmit(character: Record<string, unknown>, _optio
         @submit="onGenericBuilderSubmit"
         @cancel="editorTab = 'sheet'"
       />
-      <AuthoritativeCharacterBuilder
+      <component
+        :is="authoritativeBuilder"
         v-else-if="editorTab === 'builder' && hasAuthoritativeBuilder"
         :key="`${activeRuleId}:${gameLanguage || locale}`"
         :rule-id="activeRuleId"

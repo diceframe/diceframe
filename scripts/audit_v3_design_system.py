@@ -32,6 +32,7 @@ Usage::
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -81,22 +82,6 @@ MAX_NEW_FILE_LINES = 500
 # Shrink-only baseline for existing non-town files > 500 lines (i18n dictionary stays exempt).
 # When refactoring a file below its limit, lower or remove its entry here.
 FILE_LINE_RATCHET: dict[str, int] = {
-    "api/types.ts": 602,
-    "features/play-panels/PlayDeepPanelsModal.vue": 588,
-    "features/rulesets/RulesetPlayDrawer.vue": 764,
-    "pages/characters/CharactersPage.vue": 854,
-    "pages/overview/OverviewPage.vue": 665,
-    "pages/play/PlayChronicle.vue": 624,
-    "pages/play/PlayPage.vue": 805,
-    "pages/play/PlaySidebar.vue": 727,
-    "pages/play/PlayToolsModals.vue": 574,
-    "pages/play/TacticalBoardPanel.vue": 917,
-    "pages/settings/ExperiencePanes.vue": 611,
-    "pages/settings/InfraPanes.vue": 730,
-    "pages/settings/ModelsPane.vue": 533,
-    "pages/workspace/ContentPages.vue": 694,
-    "peer/game/bridge.ts": 638,
-    "styles/app.css": 730,
 }
 
 
@@ -213,8 +198,16 @@ _init_baseline_ratchets()
 ZH_TERNARY_RE = re.compile(r"\b(?:zh|isZh|isChinese)\s*\?\s*['\"`][^'\"`]*[\u4e00-\u9fff]")
 UNSCOPED_STYLE_RE = re.compile(r"<style(?![^>]*\bscoped\b)[^>]*>", re.IGNORECASE)
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF]")
-RULESET_BOUNDARY_IMPORT_RE = re.compile(r"""['"]([^'"]*rulesets/dnd2024[^'"]*)['"]""")
-RULESET_BOUNDARY_PREFIXES = ("pages/play/", "features/tactical-scene/", "components/")
+# Any quoted module specifier; relative ones are resolved against the file's directory.
+MODULE_SPECIFIER_RE = re.compile(r"""['"]([^'"\s]+)['"]""")
+RULESET_BOUNDARY_PREFIXES = (
+    "pages/play/",
+    "features/tactical-scene/",
+    "components/",
+    "features/rulesets/",
+)
+# Ruleset modules own their internal imports; only the generic shell around them is guarded.
+RULESET_MODULE_PREFIXES = ("features/rulesets/dnd2024",)
 RULESET_BOUNDARY_ALLOWLIST: set[str] = set()
 
 # ---------------------------------------------------------------------------
@@ -254,6 +247,7 @@ COLOR_EXCLUDED_PREFIXES = (
 )
 COLOR_EXCLUDED_FILES = {
     "pages/play/TacticalBoardPanel.vue",  # canvas tactical board
+    "features/tactical-scene/TacticalBoardCanvas.vue",  # extracted canvas tactical board layers
     "features/assistant/AssistantOrbAvatar.vue",  # decorative animated orb art
     "components/common/DfQrCode.vue",  # SVG QR glyph
     "features/honors/BadgeInspectModal.vue",  # SVG badge art lightbox
@@ -401,15 +395,45 @@ def build_updated_debt_ratchet(
     return updated
 
 
+def _is_ruleset_module_path(rel_path: str) -> bool:
+    return any(
+        rel_path == prefix or rel_path.startswith(prefix + "/")
+        for prefix in RULESET_MODULE_PREFIXES
+    )
+
+
 def is_ruleset_boundary_guarded(rel_src: str) -> bool:
     """Generic play/tactical/UI files must consume ruleset UI via the uiRegistry."""
     if "__tests__" in rel_src or ".spec." in rel_src or rel_src in RULESET_BOUNDARY_ALLOWLIST:
         return False
+    if _is_ruleset_module_path(rel_src):
+        return False
     return any(rel_src.startswith(prefix) for prefix in RULESET_BOUNDARY_PREFIXES)
 
 
-def find_ruleset_boundary_imports(text: str) -> list[str]:
-    return sorted(set(RULESET_BOUNDARY_IMPORT_RE.findall(text)))
+def _resolves_to_ruleset_module(spec: str, base_dir: str) -> bool:
+    if spec.startswith("."):
+        if not base_dir:
+            return False
+        target = posixpath.normpath(posixpath.join(base_dir, spec))
+    elif spec.startswith("@/"):
+        target = spec[2:]
+    else:
+        target = spec
+    if _is_ruleset_module_path(target):
+        return True
+    # Keep matching textual references for non-relative aliases/protocol specifiers.
+    return any(prefix in spec for prefix in RULESET_MODULE_PREFIXES)
+
+
+def find_ruleset_boundary_imports(text: str, rel_src: str = "") -> list[str]:
+    """Return module specifiers in ``text`` that resolve into a ruleset module."""
+    base_dir = posixpath.dirname(rel_src)
+    return sorted({
+        spec
+        for spec in MODULE_SPECIFIER_RE.findall(text)
+        if _resolves_to_ruleset_module(spec, base_dir)
+    })
 
 
 def scan_town_oversized_files() -> dict[str, int]:
@@ -570,7 +594,7 @@ def audit() -> list[str]:
             errors.append(f"[inline-i18n-ternary] {rel_repo} contains an inline bilingual ternary")
 
         if is_ruleset_boundary_guarded(rel_src):
-            for spec in find_ruleset_boundary_imports(text):
+            for spec in find_ruleset_boundary_imports(text, rel_src):
                 errors.append(
                     f"[ruleset-boundary] {rel_repo} imports `{spec}`; generic play/UI code must "
                     "resolve ruleset UI via `features/rulesets/uiRegistry.ts`"

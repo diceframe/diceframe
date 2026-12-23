@@ -60,7 +60,7 @@ function coverOf(item: ModuleMarketItem): string {
           class="pointer-events-none absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
         >
         <div
-          class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e14]/95 via-[#0b0e14]/72 to-[#0b0e14]/45"
+          class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--overlay-scrim-base)]/95 via-[var(--overlay-scrim-base)]/72 to-[var(--overlay-scrim-base)]/45"
           aria-hidden="true"
         />
       </template>

@@ -2,7 +2,10 @@
 import { ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, Plus, RotateCcw, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { useAppLocale } from '@/lib/i18n'
 
 export interface DraftEnemyAttack {
@@ -91,6 +94,13 @@ function removeAttack(enemy: DraftEnemy, attackId: string): void {
   if (enemy.attacks.length <= 1) return
   enemy.attacks = enemy.attacks.filter(a => a.id !== attackId)
 }
+
+// Mirrors Vue's v-model.number: numeric strings become numbers, empty/invalid input stays a string.
+function numberValue(raw: string | number): number {
+  if (typeof raw === 'number') return raw
+  const parsed = parseFloat(raw)
+  return (Number.isNaN(parsed) ? raw : parsed) as unknown as number
+}
 </script>
 
 <template>
@@ -103,23 +113,25 @@ function removeAttack(enemy: DraftEnemy, attackId: string): void {
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0 flex-1">
-            <input v-model="enemy.selected" type="checkbox">
-            <input
+            <DfSwitch v-model="enemy.selected" :label="t('selected')" />
+            <DfInput
               v-model="enemy.name"
-              type="text"
-              class="flex-1 min-w-[120px] h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)]"
-            >
+              :aria-label="t('name')"
+              class="flex-1 min-w-[120px] w-auto h-8 rounded-lg px-2 text-xs"
+            />
           </div>
           <div class="flex items-center gap-2 text-xs">
             <label class="inline-flex items-center gap-1 text-[var(--text-muted)]">
               <span>×</span>
-              <input
-                v-model.number="enemy.quantity"
+              <DfInput
+                :model-value="enemy.quantity"
                 type="number"
                 min="1"
                 max="12"
-                class="w-14 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
-              >
+                :aria-label="t('combatEditorQuantity')"
+                class="w-14 h-8 rounded-lg px-2 font-mono text-xs"
+                @update:model-value="enemy.quantity = numberValue($event)"
+              />
             </label>
             <button
               type="button"
@@ -135,22 +147,54 @@ function removeAttack(enemy: DraftEnemy, attackId: string): void {
 
         <div v-if="isExpanded(enemy.id)" class="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <label class="space-y-1 text-[var(--text-muted)]">
-              <span>HP</span>
-              <input v-model.number="enemy.hp" type="number" min="1" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs">
-            </label>
-            <label class="space-y-1 text-[var(--text-muted)]">
-              <span>AC</span>
-              <input v-model.number="enemy.armor_class" type="number" min="1" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs">
-            </label>
-            <label class="space-y-1 text-[var(--text-muted)]">
-              <span>{{ t('encounterEditorSpeed') }}</span>
-              <input v-model.number="enemy.speed" type="number" min="0" step="5" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs">
-            </label>
-            <label class="space-y-1 text-[var(--text-muted)]">
-              <span>{{ t('encounterEditorInit') }}</span>
-              <input v-model.number="enemy.initiative_modifier" type="number" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs">
-            </label>
+            <DfField :for-id="`encounter-${enemy.id}-hp`" :label="t('hp')" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput
+                  :id="id"
+                  :model-value="enemy.hp"
+                  type="number"
+                  min="1"
+                  class="h-8 rounded-lg px-2 font-mono text-xs"
+                  @update:model-value="enemy.hp = numberValue($event)"
+                />
+              </template>
+            </DfField>
+            <DfField :for-id="`encounter-${enemy.id}-ac`" label="AC" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput
+                  :id="id"
+                  :model-value="enemy.armor_class"
+                  type="number"
+                  min="1"
+                  class="h-8 rounded-lg px-2 font-mono text-xs"
+                  @update:model-value="enemy.armor_class = numberValue($event)"
+                />
+              </template>
+            </DfField>
+            <DfField :for-id="`encounter-${enemy.id}-speed`" :label="t('encounterEditorSpeed')" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput
+                  :id="id"
+                  :model-value="enemy.speed"
+                  type="number"
+                  min="0"
+                  step="5"
+                  class="h-8 rounded-lg px-2 font-mono text-xs"
+                  @update:model-value="enemy.speed = numberValue($event)"
+                />
+              </template>
+            </DfField>
+            <DfField :for-id="`encounter-${enemy.id}-init`" :label="t('encounterEditorInit')" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput
+                  :id="id"
+                  :model-value="enemy.initiative_modifier"
+                  type="number"
+                  class="h-8 rounded-lg px-2 font-mono text-xs"
+                  @update:model-value="enemy.initiative_modifier = numberValue($event)"
+                />
+              </template>
+            </DfField>
           </div>
 
           <div class="space-y-2">
@@ -166,14 +210,38 @@ function removeAttack(enemy: DraftEnemy, attackId: string): void {
               :key="atk.id"
               class="grid grid-cols-12 gap-1.5 items-center text-xs"
             >
-              <input v-model="atk.name" type="text" :placeholder="t('name')" class="col-span-4 h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs">
-              <input v-model.number="atk.attack_bonus" type="number" class="col-span-2 h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 font-mono text-xs" title="+Hit">
-              <input v-model="atk.damage" type="text" class="col-span-3 h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs" placeholder="1d6+2">
-              <input v-model.number="atk.range" type="number" min="5" step="5" class="col-span-2 h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 font-mono text-xs">
+              <DfInput
+                v-model="atk.name"
+                :aria-label="t('name')"
+                :placeholder="t('name')"
+                class="col-span-4 h-7 rounded px-2 text-xs"
+              />
+              <DfInput
+                :model-value="atk.attack_bonus"
+                type="number"
+                title="+Hit"
+                class="col-span-2 h-7 rounded px-1.5 font-mono text-xs"
+                @update:model-value="atk.attack_bonus = numberValue($event)"
+              />
+              <DfInput
+                v-model="atk.damage"
+                :aria-label="t('damage')"
+                placeholder="1d6+2"
+                class="col-span-3 h-7 rounded px-2 font-mono text-xs"
+              />
+              <DfInput
+                :model-value="atk.range"
+                type="number"
+                min="5"
+                step="5"
+                class="col-span-2 h-7 rounded px-1.5 font-mono text-xs"
+                @update:model-value="atk.range = numberValue($event)"
+              />
               <button
                 v-if="enemy.attacks.length > 1"
                 type="button"
                 class="col-span-1 h-7 inline-grid place-items-center text-[var(--danger)] hover:bg-[var(--danger-soft)] rounded cursor-pointer"
+                :aria-label="t('encounterEditorRemoveAttack')"
                 @click="removeAttack(enemy, atk.id)"
               >
                 <Trash2 class="h-3.5 w-3.5" />

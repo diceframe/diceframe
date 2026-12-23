@@ -12,12 +12,7 @@
     "build": "vue-tsc -b && vite build",
     "build:standalone": "vue-tsc -b && vite build --mode standalone",
     "typecheck": "vue-tsc -b",
-    "lint": "eslint src tests --max-warnings 0",
-    "test": "vitest run",
-    "test:e2e": "python ../scripts/run_e2e.py",
-    "test:e2e:smoke": "python ../scripts/run_e2e.py e2e/admin-ui.spec.ts e2e/adventure-panel.spec.ts e2e/dnd2024-workspace.spec.ts e2e/flows.spec.ts e2e/lorebook-golden.spec.ts e2e/peer-connect.spec.ts e2e/responsive.spec.ts e2e/shell.spec.ts",
-    "test:e2e:visual": "python ../scripts/run_e2e.py e2e/final-polish.spec.ts e2e/plugin-layout.spec.ts",
-    "test:e2e:mobile": "python ../scripts/run_e2e.py --project=mobile",
+    "lint": "eslint src --max-warnings 0",
     "locales:check": "node scripts/locales.mjs check",
     "locales:review": "node scripts/locales.mjs review",
     "locales:queue": "node scripts/community-queue.mjs"

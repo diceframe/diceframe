@@ -1,0 +1,162 @@
+/* ============================================================================
+   Multi-Genre Theme Skins (Fantasy / Arcane / Wuxia-Jade / Crimson / Cyberpunk / Eldritch)
+   All skins swap luxury material gradients, glow orbs, and medallion rings cleanly!
+   ============================================================================ */
+
+/* Royal Arcane (Amethyst & Starlight) */
+html[data-skin="royal"] {
+  --accent: #8b7cf6;
+  --accent-strong: #beb3ff;
+  --accent-deep: #6251d8;
+  --accent-soft: rgba(139, 124, 246, 0.17);
+  --accent-border: rgba(154, 140, 255, 0.44);
+  --accent-glow: rgba(139, 124, 246, 0.3);
+  --accent-fg: #ffffff;
+  --bg-active: rgba(139, 124, 246, 0.16);
+  --btn-primary-bg: linear-gradient(180deg, #a799ff 0%, #8372f2 52%, #6352d4 100%);
+  --btn-primary-shadow: 0 12px 28px -10px rgba(139, 124, 246, 0.55), inset 0 1px 0 rgba(244, 240, 255, 0.5);
+  --title-gradient: linear-gradient(180deg, #ffffff 0%, #d2caff 100%);
+  --frame-inner-ring: rgba(167, 153, 255, 0.15);
+  --ambient-orb-1: rgba(139, 124, 246, 0.24);
+  --ambient-orb-2: rgba(217, 155, 240, 0.13);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(167, 153, 255, 0.24), rgba(16, 15, 34, 0.92) 72%);
+}
+html.light[data-skin="royal"] {
+  --accent: #6d5ce8;
+  --accent-strong: #523fd0;
+  --accent-soft: rgba(109, 92, 232, 0.12);
+  --accent-border: rgba(109, 92, 232, 0.36);
+  --accent-glow: rgba(109, 92, 232, 0.2);
+  --bg-active: rgba(109, 92, 232, 0.12);
+  --btn-primary-bg: linear-gradient(180deg, #7c6bf0 0%, #6351dc 55%, #4d3cc0 100%);
+  --title-gradient: linear-gradient(180deg, #1b1636 0%, #4b39b8 100%);
+  --frame-inner-ring: rgba(109, 92, 232, 0.12);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(109, 92, 232, 0.2), rgba(252, 251, 255, 0.94) 72%);
+}
+
+/* Jade Mist (Wuxia / Xianxia Celadon & Ink) */
+html[data-skin="jade"] {
+  --accent: #2ea888;
+  --accent-strong: #67e0bf;
+  --accent-deep: #1b7f65;
+  --accent-soft: rgba(46, 168, 136, 0.17);
+  --accent-border: rgba(68, 200, 164, 0.44);
+  --accent-glow: rgba(46, 168, 136, 0.28);
+  --accent-fg: #051812;
+  --bg-active: rgba(46, 168, 136, 0.16);
+  --btn-primary-bg: linear-gradient(180deg, #62deb9 0%, #2ea888 52%, #1d8066 100%);
+  --btn-primary-shadow: 0 12px 28px -10px rgba(46, 168, 136, 0.52), inset 0 1px 0 rgba(230, 255, 247, 0.58);
+  --title-gradient: linear-gradient(180deg, #f3fffb 0%, #a5eed8 100%);
+  --frame-inner-ring: rgba(103, 224, 191, 0.15);
+  --ambient-orb-1: rgba(46, 168, 136, 0.22);
+  --ambient-orb-2: rgba(140, 205, 195, 0.13);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(103, 224, 191, 0.22), rgba(10, 24, 22, 0.92) 72%);
+}
+html.light[data-skin="jade"] {
+  --accent: #188a6d;
+  --accent-strong: #0d6a52;
+  --accent-soft: rgba(24, 138, 109, 0.12);
+  --accent-border: rgba(24, 138, 109, 0.36);
+  --accent-glow: rgba(24, 138, 109, 0.18);
+  --accent-fg: #ffffff;
+  --bg-active: rgba(24, 138, 109, 0.12);
+  --btn-primary-bg: linear-gradient(180deg, #259f80 0%, #168266 56%, #0f6850 100%);
+  --title-gradient: linear-gradient(180deg, #0d241e 0%, #156e57 100%);
+  --frame-inner-ring: rgba(24, 138, 109, 0.12);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(24, 138, 109, 0.18), rgba(248, 253, 251, 0.94) 72%);
+}
+
+/* Crimson Ember (Gothic / Dark Drama) */
+html[data-skin="crimson"] {
+  --accent: #e05a65;
+  --accent-strong: #ff949d;
+  --accent-deep: #b33843;
+  --accent-soft: rgba(224, 90, 101, 0.17);
+  --accent-border: rgba(240, 108, 118, 0.44);
+  --accent-glow: rgba(224, 90, 101, 0.28);
+  --accent-fg: #ffffff;
+  --bg-active: rgba(224, 90, 101, 0.16);
+  --btn-primary-bg: linear-gradient(180deg, #f57a84 0%, #dc515d 52%, #b2343f 100%);
+  --btn-primary-shadow: 0 12px 28px -10px rgba(224, 90, 101, 0.55), inset 0 1px 0 rgba(255, 232, 234, 0.48);
+  --title-gradient: linear-gradient(180deg, #fff5f6 0%, #ffb8be 100%);
+  --frame-inner-ring: rgba(255, 148, 157, 0.14);
+  --ambient-orb-1: rgba(224, 90, 101, 0.22);
+  --ambient-orb-2: rgba(224, 150, 90, 0.13);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(255, 148, 157, 0.22), rgba(28, 12, 16, 0.92) 72%);
+}
+html.light[data-skin="crimson"] {
+  --accent: #c93b47;
+  --accent-strong: #9f2530;
+  --accent-soft: rgba(201, 59, 71, 0.12);
+  --accent-border: rgba(201, 59, 71, 0.36);
+  --accent-glow: rgba(201, 59, 71, 0.18);
+  --bg-active: rgba(201, 59, 71, 0.12);
+  --btn-primary-bg: linear-gradient(180deg, #db4d59 0%, #c1333f 56%, #9b222d 100%);
+  --title-gradient: linear-gradient(180deg, #2a1013 0%, #99222d 100%);
+  --frame-inner-ring: rgba(201, 59, 71, 0.12);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(201, 59, 71, 0.18), rgba(255, 249, 249, 0.94) 72%);
+}
+
+/* Neon Cyber (Cyberpunk / Sci-Fi Holo HUD) */
+html[data-skin="cyber"] {
+  --accent: #22d3ee;
+  --accent-strong: #67e8f9;
+  --accent-deep: #0891b2;
+  --accent-soft: rgba(34, 211, 238, 0.16);
+  --accent-border: rgba(34, 211, 238, 0.46);
+  --accent-glow: rgba(34, 211, 238, 0.32);
+  --accent-fg: #04151c;
+  --bg-active: rgba(34, 211, 238, 0.16);
+  --btn-primary-bg: linear-gradient(180deg, #67e8f9 0%, #22d3ee 50%, #0891b2 100%);
+  --btn-primary-shadow: 0 12px 30px -10px rgba(34, 211, 238, 0.58), inset 0 1px 0 rgba(236, 254, 255, 0.72);
+  --title-gradient: linear-gradient(180deg, #f0fdff 0%, #8beeff 100%);
+  --frame-inner-ring: rgba(103, 232, 249, 0.16);
+  --ambient-orb-1: rgba(34, 211, 238, 0.24);
+  --ambient-orb-2: rgba(232, 72, 180, 0.16);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(34, 211, 238, 0.24), rgba(8, 16, 28, 0.92) 72%);
+}
+html.light[data-skin="cyber"] {
+  --accent: #0891b2;
+  --accent-strong: #0e7490;
+  --accent-soft: rgba(8, 145, 178, 0.12);
+  --accent-border: rgba(8, 145, 178, 0.38);
+  --accent-glow: rgba(8, 145, 178, 0.2);
+  --accent-fg: #ffffff;
+  --bg-active: rgba(8, 145, 178, 0.12);
+  --btn-primary-bg: linear-gradient(180deg, #06b6d4 0%, #0891b2 56%, #0e7490 100%);
+  --title-gradient: linear-gradient(180deg, #0b222a 0%, #0e7490 100%);
+  --frame-inner-ring: rgba(8, 145, 178, 0.12);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(8, 145, 178, 0.18), rgba(246, 253, 255, 0.94) 72%);
+}
+
+/* Eldritch Brass (Cosmic Horror / CoC / Investigation) */
+html[data-skin="eldritch"] {
+  --accent: #c7a265;
+  --accent-strong: #e3c38a;
+  --accent-deep: #8c6b35;
+  --accent-soft: rgba(199, 162, 101, 0.15);
+  --accent-border: rgba(199, 162, 101, 0.42);
+  --accent-glow: rgba(94, 168, 148, 0.24);
+  --accent-fg: #14110b;
+  --bg-active: rgba(199, 162, 101, 0.15);
+  --btn-primary-bg: linear-gradient(180deg, #e5c690 0%, #c0995a 52%, #8e6c34 100%);
+  --btn-primary-shadow: 0 12px 28px -10px rgba(199, 162, 101, 0.48), inset 0 1px 0 rgba(255, 247, 230, 0.55);
+  --title-gradient: linear-gradient(180deg, #f8f4e8 0%, #d4be94 100%);
+  --frame-inner-ring: rgba(199, 162, 101, 0.14);
+  --ambient-orb-1: rgba(66, 138, 124, 0.22);
+  --ambient-orb-2: rgba(199, 162, 101, 0.16);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(199, 162, 101, 0.22), rgba(14, 20, 20, 0.94) 72%);
+}
+html.light[data-skin="eldritch"] {
+  --accent: #7a5c28;
+  --accent-strong: #5d4418;
+  --accent-soft: rgba(122, 92, 40, 0.12);
+  --accent-border: rgba(122, 92, 40, 0.36);
+  --accent-glow: rgba(66, 138, 124, 0.16);
+  --accent-fg: #ffffff;
+  --bg-active: rgba(122, 92, 40, 0.12);
+  --btn-primary-bg: linear-gradient(180deg, #916e33 0%, #775824 56%, #5c4217 100%);
+  --title-gradient: linear-gradient(180deg, #1a1914 0%, #5c4217 100%);
+  --frame-inner-ring: rgba(122, 92, 40, 0.12);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(122, 92, 40, 0.18), rgba(250, 248, 242, 0.94) 72%);
+}

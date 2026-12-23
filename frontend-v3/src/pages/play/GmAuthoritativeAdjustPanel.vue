@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { Coins, Heart, HeartPulse, ShieldAlert, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
 import { errorMessage } from '@/api/client'
 import { gamesApi } from '@/api/endpoints'
 import type { PlayerSeat } from '@/api/types'
@@ -70,6 +72,44 @@ function bumpHp(delta: number) {
   hp.value = Math.max(0, Math.min(maxHp.value, hp.value + delta))
 }
 
+function parseNumeric(value: string | number, fallback = 0): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback
+  // Keep non-numeric drafts ('' / '1.') instead of coercing to the fallback so
+  // controlled DfInput fields do not rewrite themselves while typing; payload
+  // normalization happens in applyAdjustment.
+  const parsed = parseFloat(value)
+  return (Number.isNaN(parsed) ? value : parsed) as unknown as number
+}
+
+function setHp(value: string | number) {
+  hp.value = parseNumeric(value)
+}
+
+function setMaxHp(value: string | number) {
+  maxHp.value = parseNumeric(value, 1)
+}
+
+function setTempHp(value: string | number) {
+  tempHp.value = parseNumeric(value)
+}
+
+function setGold(value: string | number) {
+  gold.value = parseNumeric(value)
+}
+
+function setAbility(key: string, value: string | number) {
+  abilities.value[key] = parseNumeric(value, 1)
+  abilitiesDirty.value = true
+}
+
+function normalizeAbility(raw: number): number {
+  // Empty drafts ('') fall back to 1 on save; a real 0 must be preserved.
+  const text = String(raw).trim()
+  if (text === '') return 1
+  const parsed = Number(text)
+  return Number.isFinite(parsed) ? Math.round(parsed) : 1
+}
+
 async function applyAdjustment(fullHeal = false) {
   if (busy.value) return
   busy.value = true
@@ -81,7 +121,9 @@ async function applyAdjustment(fullHeal = false) {
           hp: Math.max(0, Math.min(Math.max(1, Math.round(Number(maxHp.value) || 1)), Math.round(Number(hp.value) || 0))),
           temp_hp: Math.max(0, Math.round(Number(tempHp.value) || 0)),
           gold: Math.max(0, Math.round(Number(gold.value) || 0)),
-          ...(abilitiesDirty.value ? { abilities: { ...abilities.value } } : {}),
+          ...(abilitiesDirty.value
+            ? { abilities: Object.fromEntries(ABILITY_KEYS.map(key => [key, normalizeAbility(abilities.value[key])])) }
+            : {}),
         }
     const res = await gamesApi.gmAdjustCharacter(props.gameKey, props.player.user_id, payload)
     if (res?.ok === false) throw new Error(res.error || t('requestFailed'))
@@ -116,51 +158,65 @@ async function applyAdjustment(fullHeal = false) {
 
     <!-- Vitals & Currency Grid -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-      <label class="space-y-1">
-        <span class="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
-          <Heart class="h-3 w-3 text-[var(--danger)]" />HP
-        </span>
-        <div class="flex items-center gap-1">
-          <input
-            v-model.number="hp"
+      <DfField for-id="gm-adjust-hp" class="space-y-1">
+        <template #default="{ id }">
+          <label :for="id" class="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
+            <Heart class="h-3 w-3 text-[var(--danger)]" />HP
+          </label>
+          <DfInput
+            :id="id"
+            :model-value="hp"
             type="number"
             min="0"
             :max="maxHp"
-            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-          >
-        </div>
-      </label>
-      <label class="space-y-1">
-        <span class="text-[11px] text-[var(--text-muted)]">{{ t('maxHpLabel') }}</span>
-        <input
-          v-model.number="maxHp"
-          type="number"
-          min="1"
-          max="9999"
-          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-        >
-      </label>
-      <label class="space-y-1">
-        <span class="text-[11px] text-[var(--text-muted)]">{{ t('dossierTempHp') }}</span>
-        <input
-          v-model.number="tempHp"
-          type="number"
-          min="0"
-          max="9999"
-          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-        >
-      </label>
-      <label class="space-y-1">
-        <span class="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
-          <Coins class="h-3 w-3 text-[var(--accent-strong)]" />{{ t('gmAdjustGold') }}
-        </span>
-        <input
-          v-model.number="gold"
-          type="number"
-          min="0"
-          class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-        >
-      </label>
+            class="h-8 rounded-lg bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+            @update:model-value="setHp"
+          />
+        </template>
+      </DfField>
+      <DfField for-id="gm-adjust-max-hp" class="space-y-1">
+        <template #default="{ id }">
+          <label :for="id" class="text-[11px] text-[var(--text-muted)]">{{ t('maxHpLabel') }}</label>
+          <DfInput
+            :id="id"
+            :model-value="maxHp"
+            type="number"
+            min="1"
+            max="9999"
+            class="h-8 rounded-lg bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+            @update:model-value="setMaxHp"
+          />
+        </template>
+      </DfField>
+      <DfField for-id="gm-adjust-temp-hp" class="space-y-1">
+        <template #default="{ id }">
+          <label :for="id" class="text-[11px] text-[var(--text-muted)]">{{ t('dossierTempHp') }}</label>
+          <DfInput
+            :id="id"
+            :model-value="tempHp"
+            type="number"
+            min="0"
+            max="9999"
+            class="h-8 rounded-lg bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+            @update:model-value="setTempHp"
+          />
+        </template>
+      </DfField>
+      <DfField for-id="gm-adjust-gold" class="space-y-1">
+        <template #default="{ id }">
+          <label :for="id" class="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
+            <Coins class="h-3 w-3 text-[var(--accent-strong)]" />{{ t('gmAdjustGold') }}
+          </label>
+          <DfInput
+            :id="id"
+            :model-value="gold"
+            type="number"
+            min="0"
+            class="h-8 rounded-lg bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+            @update:model-value="setGold"
+          />
+        </template>
+      </DfField>
     </div>
 
     <!-- Quick HP Delta Chips -->
@@ -190,17 +246,22 @@ async function applyAdjustment(fullHeal = false) {
         <span class="text-[var(--text-muted)]">{{ t('gmAdjustDerivedHint') }}</span>
       </div>
       <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
-        <label v-for="key in ABILITY_KEYS" :key="key" class="space-y-1 text-center">
-          <span class="block text-[10.5px] font-medium text-[var(--text-muted)]">{{ localizeAttrKey(key, t) }}</span>
-          <input
-            v-model.number="abilities[key]"
-            type="number"
-            min="1"
-            max="30"
-            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1 text-center font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-            @input="abilitiesDirty = true"
-          >
-        </label>
+        <DfField v-for="key in ABILITY_KEYS" :key="key" :for-id="`gm-adjust-ability-${key}`" class="space-y-1">
+          <template #default="{ id }">
+            <label :for="id" class="block text-[10.5px] font-medium text-[var(--text-muted)] text-center">
+              {{ localizeAttrKey(key, t) }}
+            </label>
+            <DfInput
+              :id="id"
+              :model-value="abilities[key]"
+              type="number"
+              min="1"
+              max="30"
+              class="h-8 rounded-lg bg-[var(--bg-surface-1)] px-1 text-center font-mono text-xs"
+              @update:model-value="setAbility(key, $event)"
+            />
+          </template>
+        </DfField>
       </div>
     </div>
 

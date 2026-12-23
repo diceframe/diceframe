@@ -53,8 +53,8 @@ function onCardClick() {
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: linear-gradient(180deg, rgba(8,11,19,0.48) 0%, rgba(8,11,19,0.72) 48%, rgba(8,11,19,0.96) 100%);'
-          : 'background: linear-gradient(180deg, rgba(252,249,243,0.38) 0%, rgba(250,246,238,0.82) 46%, rgba(248,244,235,0.97) 100%);'"
+          ? 'background: var(--overview-save-scrim-grid-dark);'
+          : 'background: var(--overview-save-scrim-grid-light);'"
       />
     </div>
 
@@ -158,8 +158,8 @@ function onCardClick() {
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: linear-gradient(90deg, rgba(8,11,19,0.96) 0%, rgba(8,11,19,0.82) 52%, rgba(8,11,19,0.58) 100%);'
-          : 'background: linear-gradient(90deg, rgba(252,249,243,0.97) 0%, rgba(250,246,238,0.90) 56%, rgba(248,244,235,0.68) 100%);'"
+          ? 'background: var(--overview-save-scrim-list-dark);'
+          : 'background: var(--overview-save-scrim-list-light);'"
       />
     </div>
 
