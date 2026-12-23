@@ -1,0 +1,151 @@
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tailwind v4 semantic token bridge (preserves runtime dark/light & genre skin switching) */
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface-1: var(--bg-surface-1);
+  --color-surface-2: var(--bg-surface-2);
+  --color-surface-3: var(--bg-surface-3);
+  --color-elevated: var(--bg-elevated);
+  --color-ink-primary: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-deep: var(--accent-deep);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
+  --color-accent-fg: var(--accent-fg);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+}
+
+/* DiceFrame v3 — Multi-Genre Flagship Tabletop Design System */
+:root {
+  color-scheme: dark;
+  --bg-canvas: #070a12;
+  --bg-surface-1: #0f1523;
+  --bg-popover: #111827;
+  --bg-surface-2: #161f33;
+  --bg-surface-3: #202c46;
+  --bg-elevated: #141c2e;
+  --bg-hover: rgba(255, 255, 255, 0.058);
+  --bg-active: rgba(226, 168, 78, 0.16);
+
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-default: rgba(255, 255, 255, 0.15);
+  --border-strong: rgba(255, 255, 255, 0.25);
+
+  --text-primary: #f6f8fc;
+  --text-secondary: #cfd9e8;
+  --text-muted: #8a9ab5;
+
+  /* Default Skin: Starlit Sanctuary (Champagne Gold on Obsidian Navy) */
+  --accent: #dfa048;
+  --accent-strong: #f8ca7a;
+  --accent-deep: #b2701c;
+  --accent-soft: rgba(223, 160, 72, 0.16);
+  --accent-border: rgba(232, 178, 92, 0.44);
+  --accent-glow: rgba(223, 160, 72, 0.28);
+  --accent-fg: #160f05;
+
+  /* Swappable Luxury Material Tokens (every genre theme overrides these cleanly!) */
+  --btn-primary-bg: linear-gradient(180deg, #f8cf84 0%, #df9d40 52%, #b9771e 100%);
+  --btn-primary-shadow: 0 12px 28px -10px rgba(223, 160, 72, 0.55), inset 0 1px 0 rgba(255, 250, 232, 0.65);
+  --title-gradient: linear-gradient(180deg, #fffaf0 0%, #f5d69b 100%);
+  --frame-inner-ring: rgba(248, 202, 122, 0.14);
+  --ambient-orb-1: rgba(223, 160, 72, 0.22);
+  --ambient-orb-2: rgba(96, 145, 240, 0.14);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(248, 202, 122, 0.22), rgba(14, 20, 34, 0.92) 72%);
+
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.14);
+
+  /* Centralized z-index layers (keep in sync with DESIGN_SYSTEM.md §3) */
+  --z-drawer-mobile: 30;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-banner: 60;
+  --z-inspect: 70;
+  --z-guide: 80;
+  --z-guide-card: 81;
+  --z-toast: 85;
+  --z-popover: 90;
+
+  --glass-bg: rgba(15, 21, 35, 0.78);
+  --glass-bg-strong: rgba(11, 16, 28, 0.88);
+  --glass-shadow:
+    0 20px 48px -20px rgba(0, 0, 0, 0.76),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px var(--frame-inner-ring);
+
+  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Noto Serif SC", "Songti SC", "STSong", "Georgia", serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+}
+
+html.light {
+  color-scheme: light;
+  --bg-canvas: #f4f1ea;
+  --bg-surface-1: #fcfbf7;
+  --bg-popover: #ffffff;
+  --bg-surface-2: #f2eee4;
+  --bg-surface-3: #e6dfd1;
+  --bg-elevated: #ffffff;
+  --bg-hover: rgba(25, 20, 12, 0.05);
+  --bg-active: rgba(184, 122, 34, 0.13);
+
+  --border-subtle: rgba(34, 26, 16, 0.1);
+  --border-default: rgba(34, 26, 16, 0.16);
+  --border-strong: rgba(34, 26, 16, 0.28);
+
+  --text-primary: #17130e;
+  --text-secondary: #3f372d;
+  --text-muted: #6e6456;
+
+  --accent: #b87a22;
+  --accent-strong: #8f590e;
+  --accent-deep: #744507;
+  --accent-soft: rgba(184, 122, 34, 0.12);
+  --accent-border: rgba(184, 122, 34, 0.38);
+  --accent-glow: rgba(184, 122, 34, 0.2);
+  --accent-fg: #ffffff;
+
+  --btn-primary-bg: linear-gradient(180deg, #cf8e30 0%, #b4741a 58%, #935b0d 100%);
+  --btn-primary-shadow: 0 10px 22px -10px rgba(146, 92, 16, 0.45), inset 0 1px 0 rgba(255, 245, 224, 0.45);
+  --title-gradient: linear-gradient(180deg, #1d160e 0%, #5b3b12 100%);
+  --frame-inner-ring: rgba(184, 122, 34, 0.12);
+  --ambient-orb-1: rgba(206, 152, 64, 0.16);
+  --ambient-orb-2: rgba(112, 146, 210, 0.1);
+  --medallion-bg: radial-gradient(circle at 32% 24%, rgba(206, 152, 64, 0.22), rgba(252, 250, 244, 0.94) 72%);
+
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.11);
+  --warning: #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.12);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.11);
+  --info: #2563eb;
+  --info-soft: rgba(37, 99, 235, 0.11);
+
+  --glass-bg: rgba(252, 251, 247, 0.88);
+  --glass-bg-strong: rgba(255, 254, 250, 0.95);
+  --glass-shadow:
+    0 6px 20px -10px rgba(45, 34, 18, 0.08),
+    0 1px 2px rgba(45, 34, 18, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
