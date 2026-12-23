@@ -47,6 +47,7 @@ from .spell_condition_refs import (
     first_undeclared_template_condition,
 )
 from .spell_scaling import spell_scaling_error
+from .healing_declarations import validate_healing_declaration
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, area_declared_error, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
@@ -320,6 +321,7 @@ class Dnd2024CombatCatalog:
             # `failed_arrival`）是嵌套声明，形状表只能管键名，值在这里校验。
             validate_teleport_declaration(effect, spell_id)
             validate_summon_declaration(effect, spell_id, summon_templates)
+            validate_healing_declaration(effect, spell_id)
             # S0-RG1：射程语义（range_kind）是闭集且必填；散文 `range_text`
             # 不再参与机制判定，缺键不能靠猜默认值补上。
             range_kind = effect.get("range_kind")
@@ -353,7 +355,9 @@ class Dnd2024CombatCatalog:
                         "combat spell cast_dash needs a single self buff: "
                         f"{spell_id}"
                     )
-            for dice_field in ("damage", "healing", "upcast_damage", "upcast_healing", "extra_damage"):
+            # `healing` takes dice/flat/"all" and is checked by
+            # `validate_healing_declaration` above; the rest stay dice.
+            for dice_field in ("damage", "upcast_damage", "upcast_healing", "extra_damage"):
                 dice = effect.get(dice_field)
                 if dice is not None and not DICE_RE.fullmatch(str(dice)):
                     raise CombatCatalogError(

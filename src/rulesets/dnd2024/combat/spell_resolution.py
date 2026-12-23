@@ -26,6 +26,7 @@ from .item_cast import item_caster_view
 from .spell_damage import damage_node_for
 from .spell_shapes import Resolution, Window, ZoneKind, shape_of
 from .spell_repeat import self_heal_events
+from .spell_healing import healing_spell_events
 from .action_adapter import (
     double_dice_counts,
     formula_node_from_dice_formula,
@@ -1283,34 +1284,14 @@ class CombatSpellResolutionMixin:
                     ))
                 succeeded = True
             elif mode == "healing":
-                healing_node = spell_formula_node(
-                    str(effect["healing"]), effect.get("upcast_healing"),
-                    spell, slot_level, actor,
+                healing_events, restored = healing_spell_events(
+                    self, combat=combat, actor=actor, actor_id=actor_id,
+                    target_id=target_id, target=target, effect=effect,
+                    effect_items=effect_items, spell=spell, slot_level=slot_level,
+                    rng=rng,
                 )
-                if effect.get("add_spell_ability"):
-                    healing_node = heal_ability_modifier_node(healing_node, actor)
-                # Owner-scoped on purpose: the short id alone would let any
-                # future class that declares a same-named feature turn this
-                # heal into a maximized one.
-                maximized = self.features.has_feature(
-                    self._feature_character(actor),
-                    "supreme_healing",
-                    owner="subclass:life_domain",
-                )
-                if maximized:
-                    healing_node = maximize_dice_nodes(healing_node)
-                healing, rolls = roll_damage_node(healing_node, rng)
-                healing = max(1, healing)
-                # 颤栗之触：目标在施法者回合结束前无法恢复生命值。
-                blocked = "cannot_regain_hp" in target["conditions"]
-                events.append({
-                    "type": "resource.changed", "resource": "hp", "target_id": target_id,
-                    "delta": 0 if blocked else healing, "amount": 0 if blocked else healing,
-                    "healing": True, "rolls": rolls,
-                    **({"maximized": True} if maximized else {}),
-                    **({"blocked_by": "cannot_regain_hp"} if blocked else {}),
-                })
-                if not blocked and healing > 0:
+                events.extend(healing_events)
+                if restored:
                     healed_targets.append(target_id)
                     events.extend(self._healing_rider_events(
                         actor, target_id, target, slot_level, spell, actor_id,
