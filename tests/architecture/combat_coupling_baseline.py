@@ -278,7 +278,10 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:potent_spellcasting"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:relentless_rage"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:sorcery_incarnate"),
-    DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "feature_literal", "has_feature:supreme_healing"),
+    # S0-SP: re-key the existing `supreme_healing` read moved verbatim with the
+    # healing settlement extracted out of `spell_resolution.py` into
+    # `spell_healing.py` (same debt, different file; total unchanged).
+    DependencyDebt("src/rulesets/dnd2024/combat/spell_healing.py", "feature_literal", "has_feature:supreme_healing"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "actor_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "cantrip_temp_hp_target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "damage_type"),

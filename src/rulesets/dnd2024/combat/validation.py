@@ -101,6 +101,7 @@ from .check_windows import (
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION, validate_hit_trigger
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
+from .spell_healing import POWER_WORD_HEAL_DECISION
 from .validation_attack import CombatValidationAttackMixin
 from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
@@ -124,6 +125,7 @@ _TURN_DECISION_ERRORS = {
     DAMAGE_WINDOW_DECISION: "resolve the pending check window first",
     RELENTLESS_RAGE_DECISION: "resolve the relentless rage decision first",
     SAVAGE_ATTACKER_DECISION: "resolve the savage attacker decision first",
+    POWER_WORD_HEAL_DECISION: "resolve the target's reaction decision first",
 }
 
 
@@ -425,7 +427,20 @@ class CombatValidationMixin(
                     return
                 validate_hit_trigger(self, instance, combat, decision, intent)
                 return
-            elif submitted_by != str(decision.get("assigned_to") or gm_uid):
+            if decision.get("kind") == POWER_WORD_HEAL_DECISION:
+                kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
+                expected_owner = (
+                    gm_uid
+                    if kind in {"companion", "summon"}
+                    or (kind == "player" and is_ai_controlled(instance, raw_id))
+                    else str(decision.get("assigned_to") or gm_uid)
+                )
+                if submitted_by != expected_owner:
+                    raise CombatIntentError(
+                        "only the assigned actor can resolve this spell decision"
+                    )
+                return
+            if submitted_by != str(decision.get("assigned_to") or gm_uid):
                 raise CombatIntentError("only the assigned GM can resolve this reaction")
             # 借机攻击的最终资格由 resolution 的 _reaction_eligible 复查：
             # 开窗后威胁者失能 / 禁反应 / 反应耗尽时清除决策并继续移动。
