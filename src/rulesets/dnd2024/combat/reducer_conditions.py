@@ -10,7 +10,8 @@ from src.rulesets.events import EventBatchError
 
 from .primitives import actor_kind as _actor_kind
 from src.rulesets.dnd2024.features.resources import effective_character_size
-from .spatial import fits_board, footprint_for_size, is_grid, space_available
+from .footprints import space_available
+from .spatial import fits_board, footprint_for_size, is_grid
 from .reducer_common import (
     EventHandler,
     ReduceContext,

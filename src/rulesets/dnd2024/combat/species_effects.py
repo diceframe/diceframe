@@ -9,18 +9,21 @@ or trait id: every fact comes from the active rule's ``effects`` entry.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.character.primitives import proficiency_bonus
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features.resources import effective_character_size
 
+from .footprints import space_available, with_size_footprints
 from .primitives import CombatIntentError, actor_kind, canonical as _canonical, world_minutes
 from .spatial import (
+    SpatialError,
     footprint_for_size,
+    intent_swarm_ids,
     is_grid,
-    space_available,
+    normalize_positions,
 )
 
 
@@ -57,6 +60,24 @@ def party_size_overrides(
     return sizes
 
 
+def apply_party_size_footprints(
+    instance: Any, board: Mapping[str, Any],
+    positions: dict[str, dict[str, Any]], intent: Mapping[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Resize grid positions for active party size effects before placement."""
+
+    sizes = party_size_overrides(instance, list(positions), world_minutes(instance))
+    if not sizes:
+        return positions
+    try:
+        return normalize_positions(
+            with_size_footprints(positions, sizes), board,
+            share=intent_swarm_ids(intent),
+        )
+    except SpatialError as exc:
+        raise CombatIntentError(str(exc)) from exc
+
+
 class CombatSpeciesEffectsMixin:
     """Species active effect handlers; composed into ``Dnd2024CombatEngine``."""
 
@@ -66,6 +87,14 @@ class CombatSpeciesEffectsMixin:
         bundle: Any
 
         def _feature_character(self, actor: dict[str, Any]) -> dict[str, Any]: ...
+        def _normalize_combat_state(self, state: dict[str, Any]) -> dict[str, Any]: ...
+
+    def _normalize_projected_state(
+        self, instance: Any, state: dict[str, Any],
+    ) -> dict[str, Any]:
+        normalized = self._normalize_combat_state(state)
+        self._sync_effective_footprints(instance, normalized)
+        return normalized
 
     def _species_rule_effect(
         self, actor: dict[str, Any], capability: Any, kind: str,

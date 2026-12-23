@@ -208,9 +208,7 @@ class Dnd2024CombatEngine(
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
-        normalized = self._normalize_combat_state(state)
-        self._sync_effective_footprints(instance, normalized)
-        return normalized
+        return self._normalize_projected_state(instance, state)
 
     def read_state(self, instance: Any) -> dict[str, Any]:
         """Pure read-only state projection: never mutates live authoritative state.
@@ -227,9 +225,7 @@ class Dnd2024CombatEngine(
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
-        normalized = self._normalize_combat_state(raw_state)
-        self._sync_effective_footprints(instance, normalized)
-        return normalized
+        return self._normalize_projected_state(instance, raw_state)
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -734,8 +730,7 @@ class Dnd2024CombatEngine(
                 before_characters, updated["characters"],
             )
             emitted = updated.pop("emitted_events", None)
-            if isinstance(emitted, list) and emitted:
-                derived = [*emitted, *derived]
+            derived = [*(emitted if isinstance(emitted, list) else ()), *derived]
             if derived:
                 result_batch["events"] = [*result_batch["events"], *derived]
                 for entry in reversed(ledger):
