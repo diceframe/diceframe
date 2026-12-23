@@ -65,6 +65,11 @@ def _damage_list(value: Any, label: str) -> None:
 
 
 def _condition_list(value: Any, label: str) -> None:
+    # Condition ids are not a global closed set: combat catalogs and module
+    # content may register extra condition ids, and
+    # ``statblock_validation._validate_condition_immunities`` deliberately
+    # enforces only the canonical shape for the same reason.  Membership is
+    # checked where the live catalog is available, not against CONDITION_CODES.
     if not isinstance(value, list) or not 1 <= len(value) <= 20:
         raise CombatIntentError(f"{label} must list 1 to 20 condition codes")
     seen: set[str] = set()

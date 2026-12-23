@@ -344,5 +344,6 @@ def derive_template_statblock(
         "attacks": attacks,
         "actions": actions,
         "traits": [],
+        "ability_rules": deepcopy(template.get("ability_rules") or []),
         "counterspell_dc": 0,
     }

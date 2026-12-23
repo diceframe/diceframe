@@ -7,7 +7,12 @@ new rules are always visible to the next reader.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import Any
+
+#: Optional presentation hook: returns localized ``name`` / ``text`` for one
+#: rule row.  A missing or malformed answer falls back to the content text.
+RuleLocalizer = Callable[[dict[str, Any]], Mapping[str, Any] | None]
 
 #: Static ``modifier`` fields that produce unconditional passive facts in S0.
 #: Kept here so both the enabled table (``effects``) and the projection read
@@ -38,22 +43,36 @@ def rule_source_code(rule: dict[str, Any]) -> str:
     return f"trait:{str(rule.get('id') or '')}"
 
 
-def rule_display_rows(record: Any) -> list[dict[str, str]]:
+def rule_display_rows(
+    record: Any, *, localize: RuleLocalizer | None = None,
+) -> list[dict[str, str]]:
     """Display rows for custom traits: rules without a closed-set ``trait_id``.
 
     Closed-set rows already have a printed ``traits[]`` entry and are not
-    repeated here; order is declaration order.
+    repeated here; order is declaration order.  Content ``name`` / ``text``
+    are the safe fallback; a caller with a locale layer may pass ``localize``
+    and only non-empty string overrides are accepted.  (No locale overlay is
+    shipped for monster ability rule rows yet, so today the content text is
+    the displayed one.)
     """
 
     rows: list[dict[str, str]] = []
     for rule in effective_rules(record):
         if rule.get("trait_id"):
             continue
-        rows.append({
+        row = {
             "id": str(rule.get("id") or ""),
             "name": str(rule.get("name") or ""),
             "text": str(rule.get("text") or ""),
-        })
+        }
+        if localize is not None:
+            localized = localize(rule)
+            if isinstance(localized, Mapping):
+                for field in ("name", "text"):
+                    value = localized.get(field)
+                    if isinstance(value, str) and value.strip():
+                        row[field] = value
+        rows.append(row)
     return rows
 
 

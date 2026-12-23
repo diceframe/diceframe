@@ -525,6 +525,7 @@ def _bat_stat_block() -> dict:
         }],
         "actions": [],
         "traits": [],
+        "ability_rules": [],
         "counterspell_dc": 0,
     }
 
@@ -589,6 +590,7 @@ def _steed_stat_block(*, ac: int, hp: int, hit_dice: str, speeds: dict,
         }],
         "actions": [],
         "traits": [],
+        "ability_rules": [],
         "counterspell_dc": 0,
     }
 
@@ -656,6 +658,7 @@ def _dragon_stat_block(*, ac: int, hp: int, hit_dice: str, dice: str,
             },
         ],
         "traits": [],
+        "ability_rules": [],
         "counterspell_dc": 0,
     }
 

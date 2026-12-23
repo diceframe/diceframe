@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import random
 
 import pytest
@@ -342,3 +343,106 @@ def test_resolver_helpers_ignore_non_passive_rules() -> None:
     ]}
     assert passive_facts(record)["armor_class_bonus"] == 1
     assert [row["id"] for row in rule_display_rows(record)] == ["a", "b"]
+
+
+def test_custom_trait_display_rows_localize_with_safe_fallback() -> None:
+    from src.rulesets.dnd2024.combat.statblock_view import statblock_actor_view
+
+    record = {"ability_rules": [
+        {"id": "a", "name": "A", "text": "A.", "trigger": "passive",
+         "effects": [{"modifier": {"armor_class": 1}}]},
+        {"id": "t", "trait_id": "flyby", "trigger": "passive",
+         "effects": [{"modifier": {"armor_class": 1}}]},
+    ]}
+    assert rule_display_rows(record) == [{"id": "a", "name": "A", "text": "A."}]
+
+    def localize(rule: dict) -> dict:
+        if rule.get("id") != "a":
+            return {}
+        # Blank and non-string values must not erase the content fallback.
+        return {"name": "   ", "text": "本地化规则"}
+
+    rows = rule_display_rows(record, localize=localize)
+    assert rows == [{"id": "a", "name": "A", "text": "本地化规则"}]
+    assert rule_display_rows(record, localize=lambda _rule: {"name": 5}) == [
+        {"id": "a", "name": "A", "text": "A."},
+    ]
+
+    view = statblock_actor_view(
+        "enemy:x", kind="enemy", side="enemy",
+        entry={
+            "hp": 10, "max_hp": 10, "abilities": {},
+            "ability_rules": record["ability_rules"],
+        },
+        localize_rule=localize,
+    )
+    assert view["custom_traits"] == [{
+        "id": "a", "name": "A", "text": "本地化规则",
+    }]
+
+
+def test_summoned_form_keeps_ability_rules() -> None:
+    from src.rulesets.dnd2024.combat.statblock_view import statblock_actor_view
+    from src.rulesets.dnd2024.combat.summoning import derive_form_statblock
+
+    entry = _s0_monster()
+    derived = derive_form_statblock(entry, creature_type="elemental", caster={})
+    assert derived["ability_rules"] == entry["ability_rules"]
+    view = statblock_actor_view(
+        "summon:ember_warden", kind="summon", side="party", entry=derived,
+    )
+    assert view["armor_class"] == derived["armor_class"] + 2
+    assert view["speed"] == 60
+    assert view["custom_traits"][0]["id"] == "warded_hide"
+
+
+def test_summoned_template_carries_and_validates_ability_rules() -> None:
+    from src.rulesets.dnd2024.combat.catalog_errors import CombatCatalogError
+    from src.rulesets.dnd2024.combat.statblock_view import statblock_actor_view
+    from src.rulesets.dnd2024.combat.summon_declarations import validate_template
+    from src.rulesets.dnd2024.combat.summon_templates import (
+        derive_template_statblock,
+    )
+
+    bundle = Dnd2024Runtime().load_bundle("en")
+    template = next(
+        copy.deepcopy(entry)
+        for payload in bundle.list("summon_template_catalog")
+        for entry in payload.get("entries") or []
+        if entry.get("id") == "otherworldly_steed"
+    )
+    template["ability_rules"] = _s0_monster()["ability_rules"]
+    validate_template(template, "test template")
+    caster = {
+        "spell_attack_bonus": 5, "spell_save_dc": 13, "proficiency_bonus": 2,
+    }
+    derived = derive_template_statblock(
+        template, slot_level=3, caster=caster,
+        creature_type=str(template["creature_types"][0]),
+    )
+    assert derived["ability_rules"] == template["ability_rules"]
+    view = statblock_actor_view(
+        "summon:otherworldly_steed", kind="summon", side="party", entry=derived,
+    )
+    assert view["armor_class"] == derived["armor_class"] + 2
+    assert view["custom_traits"][0]["id"] == "warded_hide"
+
+    bad = copy.deepcopy(template)
+    bad["ability_rules"][0]["trigger"] = "on_cast"
+    with pytest.raises(CombatCatalogError) as caught:
+        validate_template(bad, "bad template")
+    assert "ability_rules[0].trigger" in str(caught.value)
+
+
+def test_modifier_condition_ids_allow_dynamic_module_conditions() -> None:
+    # Condition ids are not a global closed set: module catalogs may register
+    # extra conditions, so the shared modifier validator checks canonical
+    # shape only (same policy as statblock condition_immunities).
+    validate_effect_item(
+        {"modifier": {"immune_conditions": ["charmed", "module_surge"]}},
+        "test",
+    )
+    with pytest.raises(CombatIntentError):
+        validate_effect_item(
+            {"modifier": {"immune_conditions": ["Bad Code"]}}, "test",
+        )

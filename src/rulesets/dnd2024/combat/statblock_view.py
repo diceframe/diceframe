@@ -15,7 +15,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from ..abilities.resolver import passive_facts, rule_display_rows
+from ..abilities.resolver import RuleLocalizer, passive_facts, rule_display_rows
 from .primitives import actor_kind
 from .statblock import movement_budget
 
@@ -29,12 +29,18 @@ def _merge_feet(target: dict[str, Any], extra: dict[str, int]) -> None:
 
 def statblock_actor_view(
     actor_id: str, *, kind: str, side: str, entry: dict[str, Any],
+    localize_rule: RuleLocalizer | None = None,
 ) -> dict[str, Any]:
     """Build the actor view for one stat-block entry.
 
     ``entry`` is the normalized stat block: the enemy record for kind
     ``enemy`` or ``record["derived"]`` with ``hp`` / ``max_hp`` /
     ``conditions`` / ``usage`` for kind ``summon``.
+
+    Custom trait display rows use the content ``name`` / ``text`` as the
+    fallback; callers with a locale layer may inject ``localize_rule``.  No
+    monster ability-rule locale overlay ships yet, so the fallback is what is
+    projected today.
     """
 
     _, raw_id = actor_kind(actor_id)
@@ -79,7 +85,7 @@ def statblock_actor_view(
         "traits": deepcopy(entry.get("traits") or []),
         # MONSTER-ABILITIES S0：自定义能力规则与其展示行；`traits[]` 保持闭集。
         "ability_rules": deepcopy(entry.get("ability_rules") or []),
-        "custom_traits": rule_display_rows(entry),
+        "custom_traits": rule_display_rows(entry, localize=localize_rule),
         **({"reactions": deepcopy(entry["reactions"])}
            if entry.get("reactions") else {}),
         "conditions": deepcopy(entry.get("conditions") or {}),
