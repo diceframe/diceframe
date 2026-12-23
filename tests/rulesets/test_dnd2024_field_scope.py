@@ -73,6 +73,7 @@ EXPECTED_SPELL_MODES: dict[str, str] = {
 EXPECTED_UNSUPPORTED_CAPABILITY_KINDS = frozenset({
     "action_surge",
     "bind_pact_weapon",
+    "command_summon",
     "conjure_pact_weapon",
     "construct_maneuver",
     "dash",
