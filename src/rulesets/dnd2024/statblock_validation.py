@@ -36,6 +36,7 @@ from .combat.validation_conversion import validate_convert_action
 from .combat.validation_forms_enemy import validate_form_change
 from .combat.validation_move_grant import validate_grant_move
 from .combat.validation_multiattack import validate_multiattack_action, validate_save_action
+from .statblock_spellcasting import validate_spellcasting_action
 from .combat.validation_traits import validate_trait_rows
 
 
@@ -534,6 +535,9 @@ def _validate_enemy_actions(
             continue
         if kind == "convert_action":
             validate_convert_action(action, f"{label} {action_id}")
+            continue
+        if kind == "spellcasting":
+            validate_spellcasting_action(action, f"{label} {action_id}")
             continue
         raise CombatIntentError(f"{label} action kind is not supported")
 

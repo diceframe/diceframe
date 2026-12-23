@@ -747,3 +747,14 @@ async def test_manager_install_runtime_skips_inference_until_model_is_installed(
     assert result["ok"] is True
     assert runtime.root == (tmp_path / "data" / "runtime" / "tts").resolve()
     assert probed_models == [None], "no weights means no inference self-test"
+
+@pytest.mark.asyncio
+async def test_status_marks_runtime_uninstallable_when_pip_is_missing(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(runtime_install, "pip_available", lambda: False)
+    owner = LocalTtsRuntimeOwner(tmp_path / "rt", probe_fn=lambda *_: _ok_probe())
+
+    status = owner.status()
+
+    assert status.state == STATE_MISSING
+    assert status.installable is False
+    assert "pip" in status.detail

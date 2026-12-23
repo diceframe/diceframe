@@ -4,15 +4,19 @@ import { Sparkles, Swords } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
-import { cleaveIntent, lightExtraIntent } from './combatSupport'
-import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatWeapon } from './types'
+import { cleaveIntent, lightExtraIntent, localizeCombatTerm } from './combatSupport'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatWeapon, RulesetFamiliarAttack } from './types'
 
 const props = defineProps<{
   attackAction: RulesetCombatAction | null
+  /** Pact of the Chain forgo-attack row: lets the holder's familiar attack with its Reaction. */
+  familiarAction?: RulesetCombatAction | null
   lightActions: RulesetCombatAction[]
   cleaveAction: RulesetCombatAction | null
   targetId: string
   targets: RulesetCombatActor[]
+  /** Targets reachable by the familiar's attacks; defaults to `targets`. */
+  familiarTargets?: RulesetCombatActor[] | null
   distanceToTarget: number
   busy?: boolean
 }>()
@@ -31,6 +35,59 @@ const shoveEffect = ref<'push' | 'prone'>('push')
 const cunningEffects = ref<string[]>([])
 
 const weapons = computed<RulesetCombatWeapon[]>(() => props.attackAction?.weapons || [])
+const weaponPaneShown = computed(() => Boolean(props.attackAction && weapons.value.length))
+const familiarAttacks = computed<RulesetFamiliarAttack[]>(() => (
+  Array.isArray(props.familiarAction?.attacks) ? props.familiarAction.attacks : []
+))
+const selectedFamiliarAttackId = ref('')
+const selectedFamiliarAttack = computed(() => (
+  familiarAttacks.value.find(a => a.id === selectedFamiliarAttackId.value)
+  || familiarAttacks.value[0]
+  || null
+))
+
+watch(familiarAttacks, list => {
+  if (!list.some(a => a.id === selectedFamiliarAttackId.value)) {
+    selectedFamiliarAttackId.value = String(list[0]?.id || '')
+  }
+}, { immediate: true })
+
+const familiarRange = computed(() => {
+  const attack = selectedFamiliarAttack.value
+  return Math.max(1, Number(attack?.long_range ?? attack?.range ?? 5) || 5)
+})
+const familiarTargetSource = computed<RulesetCombatActor[]>(() => (
+  props.familiarTargets ?? props.targets
+))
+const familiarTargetList = computed(() => familiarTargetSource.value.filter((target) => {
+  const distance = Number(target.distance_ft)
+  return !Number.isFinite(distance) || distance <= familiarRange.value
+}))
+const familiarTargetInRange = computed(() => {
+  const distance = Number(
+    familiarTargetSource.value.find(target => target.actor_id === props.targetId)?.distance_ft,
+  )
+  return !Number.isFinite(distance) || distance <= familiarRange.value
+})
+const canFamiliarAttack = computed(() => Boolean(
+  props.familiarAction
+  && selectedFamiliarAttack.value
+  && props.targetId
+  && familiarTargetInRange.value
+  && !props.busy,
+))
+
+function stageFamiliarAttack(): void {
+  const attack = selectedFamiliarAttack.value
+  if (!attack || !props.targetId || !props.familiarAction || !familiarTargetInRange.value) return
+  emit('stage', {
+    type: 'familiar_attack',
+    actor_id: props.familiarAction.actor_id,
+    target_id: props.targetId,
+    attack_id: attack.id,
+  })
+}
+
 const selectedWeapon = computed(() => (
   weapons.value.find(w => (w.weapon_ref || w.id) === selectedWeaponId.value) || weapons.value[0] || null
 ))
@@ -125,7 +182,7 @@ function formatDamageLabel(raw: unknown): string {
     const rec = raw as Record<string, unknown>
     const dice = String(rec.dice || rec.formula || rec.expr || rec.expression || rec.amount || '').trim()
     const dtype = String(rec.damage_type || rec.type || '').trim()
-    return [dice, dtype].filter(Boolean).join(' ')
+    return [dice, dtype ? localizeCombatTerm(dtype, t) : ''].filter(Boolean).join(' ')
   }
   return ''
 }
@@ -138,7 +195,7 @@ function stageCleave(): void {
 
 <template>
   <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-3">
-    <div v-if="attackAction && weapons.length" class="space-y-2.5">
+    <div v-if="weaponPaneShown" class="space-y-2.5">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <label class="block text-xs text-[var(--text-muted)] space-y-1">
           <span>{{ t('combatWeaponLabel') }}</span>
@@ -179,7 +236,7 @@ function stageCleave(): void {
           <input v-model="declareTwoHanded" type="checkbox">
           <span>{{ t('combatTwoHanded') }} ({{ formatDamageLabel(selectedWeapon.damage_two_handed) }})</span>
         </label>
-        <label v-if="attackAction.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
+        <label v-if="attackAction?.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
           <input v-model="declareLuck" type="checkbox">
           <span>{{ t('combatSpendLuck') }}</span>
         </label>
@@ -246,6 +303,60 @@ function stageCleave(): void {
       <DfButton size="xs" variant="primary" :disabled="!canAttack" :loading="busy" @click="stageAttack">
         <Swords class="h-3.5 w-3.5" />
         <span>{{ t('combatAttackBtn') }}</span>
+      </DfButton>
+    </div>
+
+    <!-- Pact of the Chain: forgo one attack so the familiar attacks with its Reaction -->
+    <div
+      v-if="familiarAction && familiarAttacks.length"
+      class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2.5 space-y-2 text-xs"
+      data-testid="familiar-attack-panel"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <strong class="text-[var(--text-primary)]">{{ t('combatFamiliarAttack') }}</strong>
+        <span v-if="familiarAction.familiar" class="text-[11px] font-mono text-[var(--text-muted)]" data-testid="familiar-attack-summary">
+          {{ familiarAction.familiar.name }} (HP {{ familiarAction.familiar.hp ?? '?' }}/{{ familiarAction.familiar.max_hp ?? '?' }})
+        </span>
+      </div>
+      <p class="text-[11px] text-[var(--text-muted)]">{{ t('combatFamiliarAttackHint') }}</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('combatFamiliarAttackSelect') }}</span>
+          <select
+            v-model="selectedFamiliarAttackId"
+            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
+            data-testid="familiar-attack-select"
+          >
+            <option v-for="a in familiarAttacks" :key="a.id" :value="a.id">
+              {{ a.name }}{{ formatDamageLabel(a.damage) ? ` · ${formatDamageLabel(a.damage)}` : '' }}
+            </option>
+          </select>
+        </label>
+        <label v-if="!weaponPaneShown" class="block text-xs text-[var(--text-muted)] space-y-1">
+          <span>{{ t('rulesetSelectTarget') }}</span>
+          <select
+            :value="targetId"
+            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
+            data-testid="familiar-attack-target"
+            @change="emit('update:targetId', ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ t('combatNone') }}</option>
+            <option v-for="tg in familiarTargetList" :key="tg.actor_id" :value="tg.actor_id">
+              {{ tg.name }} (HP {{ tg.hp ?? '?' }}/{{ tg.max_hp ?? '?' }})
+            </option>
+          </select>
+        </label>
+      </div>
+      <DfButton
+        size="xs"
+        variant="primary"
+        :disabled="!canFamiliarAttack"
+        :loading="busy"
+        data-testid="familiar-attack-btn"
+        @click="stageFamiliarAttack"
+      >
+        <Sparkles class="h-3.5 w-3.5" />
+        <span>{{ t('combatFamiliarAttackBtn') }}</span>
       </DfButton>
     </div>
 

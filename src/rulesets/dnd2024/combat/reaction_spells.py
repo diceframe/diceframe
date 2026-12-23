@@ -156,7 +156,7 @@ class CombatReactionSpellsMixin:
 
     def _reaction_eligible(
         self, combat: dict[str, Any], actor: dict[str, Any], *,
-        opportunity: bool = False,
+        opportunity: bool = False, require_budget: bool = True,
     ) -> bool:
         """Whether ``actor`` may spend a reaction right now.
 
@@ -171,11 +171,17 @@ class CombatReactionSpellsMixin:
         one condition for both strengths made those two features stronger than
         the sentence they came from (S0-F15 §4.3.3), so the narrow block has
         its own code and only the opportunity-attack path reads it.
+
+        ``require_budget`` is ``False`` only where no turn economy exists:
+        out-of-combat Power Word Heal lets a prone target stand without a
+        combat reaction pool, while the remaining eligibility gates stay.
         """
 
         if int(actor.get("hp", 0) or 0) <= 0:
             return False
-        if int((combat.get("reactions") or {}).get(actor.get("actor_id"), 0) or 0) < 1:
+        if require_budget and int(
+            (combat.get("reactions") or {}).get(actor.get("actor_id"), 0) or 0
+        ) < 1:
             return False
         conditions = actor.get("conditions") or {}
         if "dead" in conditions or "reaction_blocked" in conditions:

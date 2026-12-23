@@ -65,7 +65,19 @@ async def api_embedding_models(request: web.Request) -> web.Response:
             status=403,
         )
     try:
-        return web.json_response({"ok": True, "models": await asyncio.to_thread(_manager(request).catalog)})
+        state = request.app.get("config_state") or {}
+        active_model_id = (
+            str(state.get("embedding_local_model_id") or "")
+            if state.get("embedding_enabled")
+            and str(state.get("embedding_source") or "") == "local"
+            else ""
+        )
+        models = await asyncio.to_thread(_manager(request).catalog)
+        for model in models:
+            installed = bool(model.get("status") == "installed")
+            model["installed"] = installed
+            model["active"] = installed and str(model.get("id") or "") == active_model_id
+        return web.json_response({"ok": True, "models": models})
     except ModelCatalogError as exc:
         return _failure(
             "webui.routes.embedding_models.invalid_embedding_model", exc,
@@ -92,7 +104,7 @@ async def api_embedding_model_install(request: web.Request) -> web.Response:
             status=422,
         )
     custom_source_url = ""
-    if request.can_read_body:
+    if getattr(request, "can_read_body", False):
         try:
             body = await request.json()
             if isinstance(body, dict):

@@ -58,8 +58,8 @@ class CombatValidationChoicesMixin:
         if intent_type == "move":
             return "move"
         if intent_type in {
-            "attack", "multiattack", "save_action", "form.change", "dash", "dodge", "disengage",
-            "hide", "stabilize", "activate_item",
+            "attack", "multiattack", "save_action", "spellcasting", "form.change",
+            "dash", "dodge", "disengage", "hide", "stabilize", "activate_item",
         }:
             # S0-MM10A：仅当该动作类型确实由对应的声明授予且成本为 bonus_action 时，
             # 才按附赠动作槽计入 Abjure Foes 的三选一限制，防止 attack 等动作带
@@ -68,6 +68,8 @@ class CombatValidationChoicesMixin:
             if isinstance(declared, dict) and str(declared.get("cost") or "") == "bonus_action":
                 kind = str(declared.get("kind") or "")
                 if intent_type == "save_action" and kind == "save_action":
+                    return "bonus_action"
+                if intent_type == "spellcasting" and kind == "spellcasting":
                     return "bonus_action"
                 if intent_type == "form.change" and kind == "form_change":
                     return "bonus_action"

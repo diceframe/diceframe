@@ -57,6 +57,7 @@ export interface AppConfig {
   embedding_local_model_id?: string
   embedding_max_input?: number
   embedding_model_catalog?: Array<Record<string, unknown>>
+  embedding_config_revision?: string
   imagegen_enabled?: boolean
   imagegen_provider_ref?: string
   imagegen_model?: string
@@ -378,6 +379,7 @@ export interface GameDetail {
   }
   quick_actions?: string[]
   quick_actions_enabled?: boolean
+  push_quick_confirm?: boolean
   plot_tracker?: PlotTracker
   table_chronicle?: TableChronicleProjection
   table_surface?: TableSurfaceProjection

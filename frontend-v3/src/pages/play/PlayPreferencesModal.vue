@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { KeyRound } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -87,6 +88,13 @@ watch(() => props.open, (isOpen) => { if (isOpen) void loadPrefs() })
 
       <!-- GM-only Room Password -->
       <div v-if="isGm" class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <span class="block text-xs font-semibold text-[var(--text-secondary)]">{{ t('pushQuickConfirm') }}</span>
+            <p class="text-[11px] text-[var(--text-muted)]">{{ t('pushQuickConfirmHint') }}</p>
+          </div>
+          <DfSwitch :model-value="prefs.push_quick_confirm !== false" @update:model-value="prefs.push_quick_confirm = $event" />
+        </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('roomPassword') }}</span>
           <DfButton size="xs" variant="outline" @click="emit('update:open', false); emit('open-room-password')">

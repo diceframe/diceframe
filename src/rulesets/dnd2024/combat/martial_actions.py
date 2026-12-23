@@ -59,7 +59,12 @@ class CombatMartialActionsMixin:
         ) -> None: ...
         _strength_total_replacement: Callable[[dict[str, Any], str, int], tuple[int, dict[str, Any]]]
         _consume_save_markers: Callable[[str, dict[str, Any]], list[dict[str, Any]]]
-        _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
+        def _saving_throw_check(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+            actor_id: str, ability: str, dc: int, source_actor_id: str,
+            events: list[dict[str, Any]], rng: Any, *, against_spell: bool = False,
+            forced_outcome: str = "", purpose: Any = "",
+        ) -> dict[str, Any]: ...
         _brutal_effect_events: Callable[
             [Any, dict[str, Any], str, dict[str, Any], dict[str, Any], Any],
             list[dict[str, Any]],
@@ -645,6 +650,7 @@ class CombatMartialActionsMixin:
             check = self._saving_throw_check(
                 instance, combat, target, target_id, ability, dc, attacker_id,
                 events, rng,
+                purpose=condition,
             )
             check["source_feature"] = str(effect.get("feature_id") or "")
             total, replacement = self._strength_total_replacement(
@@ -791,8 +797,12 @@ class CombatMartialActionsMixin:
             return []
         if not ability or (choice == "push" and distance <= 0):
             return []
+        pending_condition = (
+            str(row.get("topple_condition") or "") if choice == "topple" else ""
+        )
         check = self._saving_throw_check(
             instance, combat, target, target_id, ability, dc, attacker_id, events, rng,
+            purpose=pending_condition,
         )
         check["source_feature"] = "open_hand_technique"
         total, replacement = self._strength_total_replacement(
@@ -821,7 +831,7 @@ class CombatMartialActionsMixin:
             events.append(pushed)
             events.extend(move_entry_events(self, instance, combat, pushed, rng=rng))
         else:
-            condition = str(row.get("topple_condition") or "")
+            condition = pending_condition
             if condition:
                 events.extend(render_effect(
                     # Prone 的结束是"站起来"（花一半移动力），不是整场战斗。

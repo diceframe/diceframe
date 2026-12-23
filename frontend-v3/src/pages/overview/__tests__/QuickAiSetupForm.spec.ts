@@ -24,11 +24,12 @@ vi.mock('@/stores/useToastStore', () => ({
 }))
 
 describe('QuickAiSetupForm', () => {
-  it('pre-fills defaultModel for DeepSeek preset and renders API Key help drawer', () => {
+  it('does not pre-fill a stale model for provider presets and renders API Key help drawer', () => {
     setActivePinia(createPinia())
     const wrapper = mount(QuickAiSetupForm, { props: { showActions: true } })
     const vm = wrapper.vm as unknown as { canSave: boolean }
-    expect(vm.canSave).toBe(true)
+    expect(vm.canSave).toBe(false)
+    expect(wrapper.html()).not.toContain('deepseek-chat')
     expect(wrapper.html()).toContain('https://platform.deepseek.com/api_keys')
   })
 })

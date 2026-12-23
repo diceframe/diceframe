@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "orc",
   "size_options": [
     "medium"
@@ -16,7 +16,7 @@
     {
       "id": "adrenaline_rush",
       "source_ref": "srd-5.2.1:p86:orc",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "darkvision_120",
@@ -26,7 +26,43 @@
     {
       "id": "relentless_endurance",
       "source_ref": "srd-5.2.1:p86:orc",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "adrenaline_rush",
+      "trait_id": "adrenaline_rush",
+      "trigger": "bonus_action",
+      "effects": [
+        {
+          "kind": "dash"
+        },
+        {
+          "kind": "temp_hp",
+          "amount": "proficiency_bonus"
+        }
+      ],
+      "uses": {
+        "resource_id": "adrenaline_rush",
+        "maximum": "proficiency_bonus",
+        "recovery": "short_or_long_rest"
+      }
+    },
+    {
+      "id": "relentless_endurance",
+      "trait_id": "relentless_endurance",
+      "trigger": "on_reduced_to_0",
+      "effects": [
+        {
+          "kind": "drop_to_one_hp"
+        }
+      ],
+      "uses": {
+        "resource_id": "relentless_endurance",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
     }
   ]
 }
