@@ -213,6 +213,9 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
         keys=frozenset({
             "mode", "range", "range_kind", "target_count", "target_scope",
             "healing", "add_spell_ability", "upcast_healing", "upcast_flat",
+            # S0-SP heal / Power Word Heal: end conditions while healing,
+            # and let a prone target spend its Reaction to stand up.
+            "removes_conditions", "prone_reaction_stand",
         }),
         required=frozenset({"healing"}),
     ),

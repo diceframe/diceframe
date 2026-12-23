@@ -45,6 +45,7 @@ from .derivation import (
     rederive_skill_values,
 )
 from .primitives import ABILITY_IDS, derived_save, ref_id as _ref_id
+from .species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.items.charges import initialize_item_state
 from src.rulesets.dnd2024.items.composition import (
@@ -280,14 +281,20 @@ def _resolve_base_speed(
 
     stored_base = derived.get("speed_base")
     if isinstance(stored_base, int) and not isinstance(stored_base, bool) and stored_base > 0:
-        return stored_base
-    base = _base_speed(canonical, bundle)
-    if base > 0:
-        return base
-    stored = derived.get("speed")
-    if isinstance(stored, int) and not isinstance(stored, bool):
-        return stored
-    return 0
+        base = stored_base
+    else:
+        base = _base_speed(canonical, bundle)
+        if base <= 0:
+            stored = derived.get("speed")
+            base = (
+                stored
+                if isinstance(stored, int) and not isinstance(stored, bool)
+                else 0
+            )
+    if base <= 0:
+        return 0
+    # S2：有效基础速度取原值与激活 `speed_set` 的最大值，再进唯一公式。
+    return SpeciesTraitResolver(bundle).base_speed(canonical, base)
 
 
 def build_item_identity_index(bundles: Iterable[Any]) -> dict[str, str]:
@@ -629,6 +636,7 @@ class Dnd2024CharacterStateReconciler:
         # 函数内 import：``items.worn`` 反向依赖 ``character.attunement``，
         # 模块级 import 会把本模块拉进架构审计的 import cycle（IT-1 同一手法）。
         from src.rulesets.dnd2024.items.worn import (
+            condition_set_ability,
             effective_abilities,
             worn_effects,
         )
@@ -636,7 +644,12 @@ class Dnd2024CharacterStateReconciler:
         worn = worn_effects(
             {"equipment_refs": list(item_refs), "attuned_refs": bound}, self.bundle,
         )
-        effective = effective_abilities(abilities, worn.set_ability)
+        # 静态穿戴（腰带）与限时条件（力量药水）都是"属性变为 N"，走同一个
+        # 取高函数；条件 meta 从 canonical 读，与战斗视图同一份事实。
+        effective = effective_abilities(
+            effective_abilities(abilities, worn.set_ability),
+            condition_set_ability(canonical.get("conditions")),
+        )
         # 装备实例条目（带通用附魔层的 base_item_ref）优先于去重的 ref 视图：
         # 同款层的两件不同基座不能塌成同一个 ref。
         equipped = list(equipped_items or ()) or list(item_refs)

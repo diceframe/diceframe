@@ -36,22 +36,27 @@ CAST_FIXED_BOUNDS: dict[str, tuple[int, int]] = {
 }
 #: ``activation.effect`` 的轴：``healing`` 恢复 HP，``temp_hp`` 授予临时生命值，
 #: ``resistance`` 抗一种伤害（或全部）一段时间，``condition`` 给目标施加一个
-#: 限时/摘除即止的状态。**"替代角色施放法术"不在这张表里**：法术不是一种效果，
-#: 是一条可以选清单，形状也不同（``activation.spells``，每条一个充能价）。同一
-#: 件物品**不许** ``effect`` 与 ``spells`` 同给——两个来源都会写一条
-#: ``resource.changed`` 或一条 ``spell.cast``，读的一侧只能挑一个。
-ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance", "condition"})
+#: 限时/摘除即止的状态，``set_ability`` 在一段时间内把一项属性变为给定值。
+#: **"替代角色施放法术"不在这张表里**：法术不是一种效果，是一条可以选清单，
+#: 形状也不同（``activation.spells``，每条一个充能价）。同一件物品**不许**
+#: ``effect`` 与 ``spells`` 同给——两个来源都会写一条 ``resource.changed`` 或
+#: 一条 ``spell.cast``，读的一侧只能挑一个。
+ACTIVATION_EFFECT_MODES = frozenset({
+    "healing", "temp_hp", "resistance", "condition", "set_ability",
+})
 _EFFECT_KEYS = frozenset({
     "mode", "healing", "temp_hp", "resistance", "duration_minutes",
-    "condition", "ends_on", "while_worn",
+    "condition", "ends_on", "while_worn", "ability", "score",
 })
 #: 每个 mode 的**载荷键闭集**。``resistance`` 是唯一的两键 mode：抗什么与抗
 #: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
-#: 或"默认抗火焰"都不是数据里写过的事。
+#: 或"默认抗火焰"都不是数据里写过的事。``set_ability`` 与 ``resistance`` 同构：
+#: 属性、目标值、持续多久三者缺一不可。
 _EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     "healing": frozenset({"healing"}),
     "temp_hp": frozenset({"temp_hp"}),
     "resistance": frozenset({"resistance", "duration_minutes"}),
+    "set_ability": frozenset({"ability", "score", "duration_minutes"}),
 }
 #: ``condition`` 的载荷是可选的组合（时长 / 摘除即止 / 触发即止），所以不放进
 #: 严格等值的 ``_EFFECT_PAYLOAD_KEYS``：键闭集在这里，必填与至少一种结束方式
@@ -157,10 +162,10 @@ def validate_worn_declaration(
     """
 
     from .worn import (
-        DAMAGE_TYPE_MODES, MAX_SET_ABILITY, MAX_WORN_BONUS, MIN_SET_ABILITY,
-        MIN_WORN_BONUS, SPELL_BONUS_AXES, VALUE_MODES, WEAPON_ONLY_MODES,
-        WORN_ABILITIES, WORN_APPLIES_TO, WORN_DAMAGE_TYPES, WORN_MODE_KEYS,
-        WORN_MODES, advantage_skill_id, is_advantage_scope,
+        DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, SPELL_BONUS_AXES,
+        VALUE_MODES, WEAPON_ONLY_MODES, WORN_APPLIES_TO, WORN_DAMAGE_TYPES,
+        WORN_MODE_KEYS, WORN_MODES, advantage_skill_id, is_advantage_scope,
+        normalise_set_ability,
     )
 
     if not isinstance(item, Mapping):
@@ -221,20 +226,14 @@ def validate_worn_declaration(
                 seen.add(key)
             continue
         elif mode == "set_ability":
-            # ``score`` 是属性**值**，不是加值：1..30 而不是 1..3。写成 0 或
-            # 31 是数据错误，不是"取消效果"的写法。
-            ability = row.get("ability")
-            if not isinstance(ability, str) or ability not in WORN_ABILITIES:
-                raise ItemActivationError(f"unknown ability: {ability!r}")
-            score = row.get("score")
-            if (
-                isinstance(score, bool)
-                or not isinstance(score, int)
-                or not MIN_SET_ABILITY <= score <= MAX_SET_ABILITY
-            ):
-                raise ItemActivationError(
-                    "worn.score must be an integer between 1 and 30"
+            # ``score`` 是属性**值**，不是加值：1..30 而不是 1..3。边界与限时
+            # 属性设定共用 ``normalise_set_ability``，两处不能各写一份。
+            try:
+                ability, _score = normalise_set_ability(
+                    row.get("ability"), row.get("score"), where="worn",
                 )
+            except ValueError as exc:
+                raise ItemActivationError(str(exc)) from None
             # 一件物品对同一属性设定两次是数据错误；不同属性（力 19 + 敏 19）
             # 是合法的，所以判别键必须带属性名。
             key = (str(mode), ability)
@@ -775,6 +774,37 @@ def build_item_deactivation_events(
     ]
 
 
+def build_item_set_ability_event(
+    *,
+    item_ref: str,
+    target_id: str,
+    ability: str,
+    score: int,
+    minutes: int,
+    now_minute: int,
+    source_actor_id: str,
+) -> dict[str, Any]:
+    """Build the shared timed-ability event for combat and exploration.
+
+    与限时抗性同一条条件通道：``condition`` 是携带 meta 的载体（属性设定不是
+    战斗目录里的状态，所以不走 ``condition`` mode 的目录校验）。条件码带属性
+    与分值（``set_ability_str_25``），让不同分档可共存、由 ``effective_abilities``
+    取高；同码再施加一次就是刷新时长（同分值再喝一瓶不叠加）。meta 上的
+    ``set_ability`` 是视图与对账器唯一读取的键。
+    """
+
+    return {
+        "type": "condition.applied",
+        "target_id": target_id,
+        "condition": f"set_ability_{ability}_{score}",
+        "duration_minutes": minutes,
+        "expires_at_minute": now_minute + minutes,
+        "set_ability": {ability: score},
+        "source_actor_id": source_actor_id,
+        "item_ref": item_ref,
+    }
+
+
 def validate_activation_declaration(
     item: Mapping[str, Any], *, spell_ids: Iterable[str] | None = None,
     spell_levels: Mapping[str, int] | None = None,
@@ -785,7 +815,8 @@ def validate_activation_declaration(
     Items without an activation declaration return ``None``; every declared
     key is whitelisted so content errors fail closed instead of being ignored.
     Exactly one shape comes back: ``effect`` (one of healing / temp_hp /
-    resistance / condition) or ``spells`` (a list of castable spells), never both.
+    resistance / condition / set_ability) or ``spells`` (a list of castable
+    spells), never both.
 
     ``condition_ids`` is the bundle's combat-catalog condition list: an
     ``effect.condition`` naming a state the pack does not define is a typo and
@@ -868,7 +899,7 @@ def validate_activation_declaration(
     mode = effect.get("mode")
     if not isinstance(mode, str) or mode not in ACTIVATION_EFFECT_MODES:
         raise ItemActivationError(
-            "activation.effect.mode must be healing, temp_hp, resistance or condition"
+            "activation.effect.mode must be healing, temp_hp, resistance, condition or set_ability"
         )
     payload_keys = frozenset(set(effect) - {"mode"})
     unknown = sorted(payload_keys - _EFFECT_MODE_KEYS[mode])
@@ -955,6 +986,27 @@ def validate_activation_declaration(
         normalised = {
             "mode": "resistance",
             "resistance": damage_type,
+            "duration_minutes": minutes,
+        }
+    elif mode == "set_ability":
+        from .worn import normalise_set_ability
+
+        try:
+            ability, score = normalise_set_ability(
+                effect.get("ability"), effect.get("score"),
+                where="activation.effect",
+            )
+        except ValueError as exc:
+            raise ItemActivationError(str(exc)) from None
+        minutes = effect.get("duration_minutes")
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:
+            raise ItemActivationError(
+                "activation.effect.duration_minutes must be a positive integer"
+            )
+        normalised = {
+            "mode": "set_ability",
+            "ability": ability,
+            "score": score,
             "duration_minutes": minutes,
         }
     else:

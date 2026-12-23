@@ -318,7 +318,13 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
                 if adventure is not None else ""
             ),
             adventure_records=(
-                adventure_local_records(adventure.entities)
+                adventure_local_records(
+                    adventure.entities,
+                    source_label=(
+                        f"adventure:{adventure.manifest.adventure_id}"
+                        if adventure is not None else ""
+                    ),
+                )
                 if adventure is not None else None
             ),
         )
@@ -356,15 +362,18 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             return f"adventure:{adventure.manifest.adventure_id}"
         return ""
 
-    def _core_content_sources(self) -> list[tuple[str, dict[str, dict[str, Any]]]]:
+    def _core_content_sources(self) -> list[Any]:
         """Core D&D content contributed by the ruleset bundle itself.
 
-        目前 bundle 只带 encounter_catalog（内联 statblock）与 combat/spell
-        catalog，没有 ``monster`` 记录；因此核心来源在 ContentRef 链上是空集，
-        但链路位置保留——模块引用 core ``item``/怪物时语义不变。
+        把 bundle 自带的 180 条 SRD 怪物按 ``id → profile_id`` 映射成
+        ``monster`` 记录，来源标签固定 ``core:srd``；只读内存构造，不改写
+        ``srd_monsters.json``。链路位置在 owning module / 其它模组之后。
+        返回已校验的 CatalogSource，避免每次运行时目录构造重复校验 180 条记录。
         """
 
-        return []
+        from src.rulesets.dnd2024.content.catalog import core_catalog_sources
+
+        return list(core_catalog_sources())
 
     def adventure_rules_evaluator(self, instance: Any) -> Any:
         """FIX-04 §6.4：``rules.*`` gate 的 D&D adapter（证据不足 = 不放行）。
@@ -617,8 +626,13 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def _exploration_engine(
         self, locale: str = "", travel: Any = None, *, instance: Any = None,
     ) -> Dnd2024ExplorationEngine:
-        return Dnd2024ExplorationEngine(self.load_bundle(locale), locale=locale, bundle_validated=True, travel=travel,
-            content=journey_content(self, instance) if instance is not None else None)
+        bundle = self.load_bundle(locale)
+        return Dnd2024ExplorationEngine(
+            bundle, locale=locale, bundle_validated=True, travel=travel,
+            content=journey_content(self, instance) if instance is not None else None,
+            locale_loader=self.load_bundle,
+            supported_locales=tuple(bundle.manifest.supported_locales),
+        )
 
     def travel_options(
         self, instance: Any, travel: Any, *, transport: str = "foot", pace: str = "normal",

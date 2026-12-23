@@ -38,6 +38,9 @@ from src.rulesets.dnd2024.character.item_targets import (
 )
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.health_display import sync_health_display
+from src.rulesets.dnd2024.character.reconciliation import (
+    Dnd2024CharacterStateReconciler,
+)
 from src.rulesets.dnd2024.combat.action_adapter import (
     heal_ability_modifier_node,
     roll_damage_node,
@@ -68,7 +71,7 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
 )
 from src.rulesets.dnd2024.exploration.character_events import apply_character_state
-from src.rulesets.dnd2024.items.worn import spell_numbers_of
+from src.rulesets.dnd2024.items.worn import condition_set_ability, spell_numbers_of
 from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
@@ -176,6 +179,11 @@ class Dnd2024ExplorationEngine:
     #: Only the intent paths pass ``instance``; ``apply_batch`` deliberately does
     #: not, because it applies events ``resolve_intent`` already chose.
     content: JourneyContent | None = None
+    #: 全 locale 物品名称索引的加载入口：与战斗/field 引擎同一契约，由 runtime
+    #: 注入。探索批次在限时属性设定变化后会重算装备派生；没有它时旧存档里只写
+    #: 本地化显示名的装备会在重算时丢失身份。
+    locale_loader: Any | None = None
+    supported_locales: tuple[str, ...] = ()
     catalog: Dnd2024CombatCatalog = field(init=False)
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)
@@ -319,6 +327,18 @@ class Dnd2024ExplorationEngine:
             if rows:
                 expired[actor_id] = rows
         return expired
+
+    def _reconciler(self) -> Dnd2024CharacterStateReconciler:
+        """The character reconciler with every supported locale's name index."""
+
+        locale_bundles = (
+            [self.locale_loader(name) for name in self.supported_locales]
+            if self.locale_loader is not None and self.supported_locales
+            else []
+        )
+        return Dnd2024CharacterStateReconciler(
+            self.bundle, locale_bundles=locale_bundles,
+        )
 
     def _spell_refs(self, canonical: dict[str, Any]) -> list[str]:
         return spellcasting_projection(canonical, self.features)["spell_refs"]
@@ -1037,6 +1057,12 @@ class Dnd2024ExplorationEngine:
                 for uid in instance.players
             },
         }
+        # 限时属性设定（力量药水）也经由属性间接影响派生：记录应用前的条件
+        # 属性覆盖，施用或到期后只在真的变了时重算一次角色派生。
+        before_ability_conditions = {
+            uid: condition_set_ability(canonical.get("conditions"))
+            for uid, canonical in snapshot["characters"].items()
+        }
         updated, ledger, duplicate = apply_event_batch(
             snapshot, ruleset_runtime.event_ledger(instance), batch, self._reduce_event,
         )
@@ -1053,6 +1079,12 @@ class Dnd2024ExplorationEngine:
                     sheet, batch.get("events") or [], f"player:{uid}",
                 )
                 sync_health_display(sheet, canonical)
+                if before_ability_conditions.get(uid) != condition_set_ability(
+                    canonical.get("conditions")
+                ):
+                    self._reconciler().reconcile(
+                        sheet, frozenset({"equipment"}),
+                    )
                 updated_sheets[uid] = sheet
             ruleset_runtime.replace_state(instance, ruleset_state)
             for uid, sheet in updated_sheets.items():

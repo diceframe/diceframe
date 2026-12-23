@@ -267,7 +267,8 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # + IT-12 的 4 件 worn advantage 物品（精灵靴、鹰之眼、法术抗性披风、
         # 哨兵盾牌；首批使用 worn.advantage）
         # + IT-13 的 4 件限时状态物品（隐形斗篷、隐形药水、无敌药水、隐形戒指）
-        "item": 291,
+        # + IT-14 的 6 件限时属性设定物品（力量药水六型）
+        "item": 297,
         "tool": 32,
         "quick_character_preset": 6,
     }

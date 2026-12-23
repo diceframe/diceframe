@@ -54,7 +54,7 @@
     {
       "id": "fey_ancestry",
       "source_ref": "srd-5.2.1:p84-85:elf",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "keen_senses",
@@ -65,6 +65,50 @@
       "id": "trance",
       "source_ref": "srd-5.2.1:p84-85:elf",
       "automation_level": "guided"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "fey_ancestry",
+      "trait_id": "fey_ancestry",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "save_advantage",
+          "against_condition": "charmed"
+        }
+      ]
+    },
+    {
+      "id": "drow_darkvision",
+      "trait_id": "elven_lineage",
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "drow"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "sense_override",
+          "sense": "darkvision",
+          "range_ft": 120
+        }
+      ]
+    },
+    {
+      "id": "wood_elf_speed",
+      "trait_id": "elven_lineage",
+      "when_choice": {
+        "choice_id": "elven_lineage",
+        "option_id": "wood_elf"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "speed_set",
+          "feet": 35
+        }
+      ]
     }
   ]
 }

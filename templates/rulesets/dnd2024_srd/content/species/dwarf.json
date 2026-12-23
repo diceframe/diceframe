@@ -22,7 +22,7 @@
     {
       "id": "dwarven_resilience",
       "source_ref": "srd-5.2.1:p84:dwarf",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "dwarven_toughness",
@@ -33,6 +33,23 @@
       "id": "stonecunning",
       "source_ref": "srd-5.2.1:p84:dwarf",
       "automation_level": "guided"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "dwarven_resilience",
+      "trait_id": "dwarven_resilience",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "poison"
+        },
+        {
+          "kind": "save_advantage",
+          "against_condition": "poisoned"
+        }
+      ]
     }
   ]
 }

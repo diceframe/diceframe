@@ -56,7 +56,9 @@ from .errors import ExplorationIntentError
 #: 探索侧没有法术结算：``activation_effect_events`` 只拿得到目标映射
 #: （hp / max_hp / conditions），照加一个词的结果是"扣充能、发 spell.cast、
 #: 零伤害"——比拒绝更糟。要能脱战放法术，得先有一个脱战可结算的载体。
-SUPPORTED_ACTIVATION_MODES = frozenset({"healing", "temp_hp", "resistance", "condition"})
+SUPPORTED_ACTIVATION_MODES = frozenset({
+    "healing", "temp_hp", "resistance", "condition", "set_ability",
+})
 
 
 def canonical_actor_id(value: Any) -> str:

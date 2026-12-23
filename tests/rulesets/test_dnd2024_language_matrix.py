@@ -120,7 +120,7 @@ def _check_display_fields_no_cross_language_leak() -> None:
 
     en_summaries = feature_summaries(en)
     zh_summaries = feature_summaries(zh)
-    assert len(en_summaries) == len(zh_summaries) == 237
+    assert len(en_summaries) == len(zh_summaries) == 238
     assert all(not _has_cjk(text) for text in en_summaries.values())
     assert all(_has_cjk(text) for text in zh_summaries.values())
 
@@ -164,7 +164,7 @@ def _check_display_fields_no_cross_language_leak() -> None:
         assert trait_rows == 33
 
         items = bundle.list("item")
-        assert len(items) == 291
+        assert len(items) == 297
         for item in items:
             description = item_description(bundle, f"item:{item['id']}")
             assert description is not None, (bundle.locale, item["id"])
@@ -207,7 +207,7 @@ def test_chinese_and_english_overlays_share_key_sets() -> None:
     zh_feature = feature_fields["zh-CN"]
     en_feature = feature_fields["en"]
     assert set(zh_feature["summaries"]) == set(en_feature["summaries"])
-    assert len(zh_feature["summaries"]) == 237
+    assert len(zh_feature["summaries"]) == 238
     assert all(_has_cjk(text) for text in zh_feature["summaries"].values())
     assert all(not _has_cjk(text) for text in en_feature["summaries"].values())
     assert set(zh_feature["labels"]) == set(en_feature["labels"])
@@ -274,7 +274,7 @@ def test_chinese_and_english_overlays_share_key_sets() -> None:
     item_files = sorted(
         path.stem for path in (BUNDLE_ROOT / "content" / "items").glob("*.json")
     )
-    assert len(item_files) == 291
+    assert len(item_files) == 297
     for item_id in item_files:
         zh_item = _read_json(
             BUNDLE_ROOT / "locales" / "zh-CN" / "items" / f"{item_id}.json",
@@ -291,7 +291,7 @@ def test_content_coverage_counts() -> None:
     loader = RulesetBundleLoader(RULESETS_DIR)
     bundle = loader.load("dnd2024_srd", "zh-CN")
     assert len(spell_descriptions(bundle)) == 339
-    assert len(feature_summaries(bundle)) == 237
+    assert len(feature_summaries(bundle)) == 238
 
     labels = bundle.get("class_feature_catalog", "srd_class_features")["labels"]
     assert all(labels.get(feature_id, "").strip() for feature_id in MISSING_FEATURE_LABEL_IDS)
@@ -317,6 +317,6 @@ def test_content_coverage_counts() -> None:
         ]
         assert len(trait_rows) == 33
         items = bundle.list("item")
-        assert len(items) == 291
+        assert len(items) == 297
         assert all(str(row.get("name") or "").strip() for row in items)
         assert all(item_description(bundle, f"item:{row['id']}") for row in items)
