@@ -151,7 +151,14 @@ def _preset_sheet(preset_id: str, level: int = 1, *, subclass_ref: str | None = 
 
 
 def _barbarian(level: int = 11) -> dict:
-    return _preset_sheet("relentless_vanguard", level)
+    sheet = _preset_sheet("relentless_vanguard", level)
+    # 这些用例测试野蛮人特性，不是兽人「坚韧不屈」；先用掉物种次数，
+    # 避免首次 0 HP 被自动改写成 1 HP（物种特性有专门用例覆盖）。
+    species_resources = sheet["ruleset_character"]["resources"].get("species") or {}
+    endurance = species_resources.get("relentless_endurance")
+    if isinstance(endurance, dict):
+        endurance["current"] = 0
+    return sheet
 
 
 def _rogue(level: int = 7) -> dict:

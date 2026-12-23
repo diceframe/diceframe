@@ -51,6 +51,7 @@ from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
+from .chain_familiar import familiar_attack_events
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
 from .divine_actions import CombatDivineActionsMixin
@@ -77,6 +78,7 @@ from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_repeat import CombatSpellRepeatMixin
+from .species_effects import CombatSpeciesEffectsMixin
 from .turn_start import CombatTurnStartMixin
 from .hit_resolution import CombatHitResolutionMixin
 from .validation import CombatValidationMixin
@@ -139,7 +141,7 @@ class Dnd2024CombatEngine(
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
-    CombatDefensiveTacticsMixin,
+    CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin,
 ):
     bundle: LoadedRulesetBundle
     encounter_access: EncounterAccess = field(default_factory=EncounterAccess.blocked)
@@ -208,7 +210,7 @@ class Dnd2024CombatEngine(
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
-        return self._normalize_combat_state(state)
+        return self._normalize_projected_state(instance, state)
 
     def read_state(self, instance: Any) -> dict[str, Any]:
         """Pure read-only state projection: never mutates live authoritative state.
@@ -225,7 +227,7 @@ class Dnd2024CombatEngine(
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
-        return self._normalize_combat_state(raw_state)
+        return self._normalize_projected_state(instance, raw_state)
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -396,6 +398,8 @@ class Dnd2024CombatEngine(
                 "actor_id": _player_actor(str(intent.get("submitted_by") or "")),
                 "text": str(intent.get("text") or "").strip(),
             })
+        elif intent_type == "familiar_attack":
+            events.extend(familiar_attack_events(self, instance, combat, intent, rng))
         elif intent_type == "attack":
             # 换手只是这一次攻击里附带的一次装备/卸下，所以它和攻击在同一个
             # 批次里结算：事件先落地，攻击按换手之后的手部状态判定。
@@ -446,6 +450,8 @@ class Dnd2024CombatEngine(
                 events.append({"type": "dnd2024.decision.pending", **window})
             else:
                 events.extend(self._spell_events(instance, combat, intent, rng))
+        elif intent_type == "spellcasting":
+            events.extend(self._enemy_spellcasting_events(instance, combat, intent, rng))
         elif intent_type == "activate_item":
             events.extend(self._activate_item_events(instance, combat, intent, rng))
         elif intent_type == "move":
@@ -729,6 +735,8 @@ class Dnd2024CombatEngine(
             derived, dead_uids = _death_attunement_events(
                 before_characters, updated["characters"],
             )
+            emitted = updated.pop("emitted_events", None)
+            derived = [*(emitted if isinstance(emitted, list) else ()), *derived]
             if derived:
                 result_batch["events"] = [*result_batch["events"], *derived]
                 for entry in reversed(ledger):
