@@ -1,15 +1,56 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type GameplayResponse, type JsonRecord } from '@/api/modules/rulesetGameplay'
-import { intentId } from '@/features/rulesets/dnd2024/combat/combatSupport'
+import { intentId } from '@/lib/intentId'
 import type {
   RulesetCombatAction,
   RulesetCombatActor,
   RulesetCombatState,
+  RulesetGameplayScene,
   RulesetPendingDecision,
-} from '@/features/rulesets/dnd2024/combat/types'
-import type { RulesetGameplayScene } from '@/features/rulesets/SceneCard.vue'
+} from '@/features/rulesets/contracts/playContract'
+import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+
+const GAMEPLAY_RESPONSE_META_KEYS = ['ok', 'game_key', 'rule_id', 'ruleset_runtime', 'version'] as const
+const GAMEPLAY_DERIVED_TOP_LEVEL_KEYS = [
+  'available_actions',
+  'panels',
+  'pending_decisions',
+  'combat',
+  'combat_transcript',
+  'recent_combat_events',
+  'campaign',
+  'encounter',
+  'result',
+] as const
+
+/**
+ * Build the next gameplay response from a fresh gameplay projection.
+ *
+ * Metadata from the previous response is kept, but top-level derived fields
+ * (available_actions, pending_decisions, combat, ...) are never inherited:
+ * keeping them would let stale decisions shadow and flash against the new
+ * gameplay payload. Fresh copies carried by the payload itself are mirrored.
+ */
+export function replaceGameplayPayload(
+  previous: GameplayResponse | null,
+  gp: JsonRecord | null,
+): GameplayResponse | null {
+  if (!gp) return null
+  const next: GameplayResponse = { gameplay: gp }
+  const nextRecord = next as JsonRecord
+  if (previous) {
+    const previousRecord = previous as JsonRecord
+    for (const key of GAMEPLAY_RESPONSE_META_KEYS) {
+      if (previousRecord[key] !== undefined) nextRecord[key] = previousRecord[key]
+    }
+  }
+  for (const key of GAMEPLAY_DERIVED_TOP_LEVEL_KEYS) {
+    if (gp[key] !== undefined) nextRecord[key] = gp[key]
+  }
+  return next
+}
 
 /** Extract normalized pending decisions from available_actions or gameplay payload. */
 export function extractPendingDecisions(res: GameplayResponse | null): RulesetPendingDecision[] {
@@ -35,11 +76,18 @@ export function extractOpenScene(res: GameplayResponse | null): RulesetGameplayS
   return s && typeof s === 'object' && 'occurrence_id' in s ? (s as unknown as RulesetGameplayScene) : null
 }
 
+export interface RulesetSubmitResult {
+  ok: boolean
+  code?: string
+  message?: string
+}
+
 export function usePlayRulesetGameplay(
   gameKey: Ref<string>,
   onRefresh: () => void | Promise<void>,
 ) {
   const toast = useToastStore()
+  const { t } = useAppLocale()
   const gameplayRes = ref<GameplayResponse | null>(null)
   const combatSplitActive = ref(false)
   const combatFullscreen = ref(false)
@@ -56,6 +104,12 @@ export function usePlayRulesetGameplay(
   const combat = computed<RulesetCombatState | null>(() => {
     const c = rulesetGameplay.value?.combat || gameplayRes.value?.combat
     return c && typeof c === 'object' ? (c as RulesetCombatState) : null
+  })
+
+  // Server-declared runtime identity from the gameplay projection (`ruleset_runtime.id`).
+  const rulesetRuntimeId = computed(() => {
+    const runtime = gameplayRes.value?.ruleset_runtime as { id?: string } | undefined
+    return runtime?.id ? String(runtime.id) : ''
   })
 
   const hasAuthoritativeCombat = computed(() => Boolean(combat.value))
@@ -118,19 +172,13 @@ export function usePlayRulesetGameplay(
   }
 
   function applyGameplayPayload(gp: JsonRecord | null): void {
-    if (!gp) {
-      gameplayRes.value = null
-      return
-    }
-    gameplayRes.value = {
-      ...(gameplayRes.value || {}),
-      gameplay: gp,
-    }
+    gameplayRes.value = replaceGameplayPayload(gameplayRes.value, gp)
   }
 
-  async function submitRulesetIntent(payload: JsonRecord): Promise<void> {
+  async function runIntent(payload: JsonRecord): Promise<RulesetSubmitResult> {
     const target = gameKey.value
-    if (!target || rulesetBusy.value) return
+    if (!target || rulesetBusy.value) return { ok: false, message: t('requestFailed') }
+    const seq = ++epoch
     rulesetBusy.value = true
     try {
       const res = await rulesetGameplayApi.submitIntent(target, {
@@ -138,18 +186,33 @@ export function usePlayRulesetGameplay(
         expected_version: combatStateVersion.value,
         ...payload,
       })
+      if (target !== gameKey.value || seq !== epoch) return { ok: false }
       if (res?.ok === false) {
-        toast.error(String(res.error || 'Intent rejected'))
-        return
+        const message = String(res.error || t('requestFailed'))
+        toast.error(message)
+        return { ok: false, code: res.code, message }
       }
       gameplayRes.value = res
       await onRefresh()
+      return { ok: true }
     } catch (err) {
-      toast.error(errorMessage(err))
+      if (target !== gameKey.value || seq !== epoch) return { ok: false }
+      const message = errorMessage(err)
+      toast.error(message)
       await loadGameplay(target)
+      return { ok: false, message }
     } finally {
       rulesetBusy.value = false
     }
+  }
+
+  async function submitRulesetIntent(payload: JsonRecord): Promise<void> {
+    await runIntent(payload)
+  }
+
+  /** Send a combat chat message through the shared gameplay intent pipeline. */
+  async function submitCombatMessage(text: string): Promise<RulesetSubmitResult> {
+    return runIntent({ type: 'combat.message', text })
   }
 
   async function resolveCombatDecision(
@@ -160,6 +223,7 @@ export function usePlayRulesetGameplay(
     const target = gameKey.value
     const decisionId = String(dec.decision_id || dec.id || '')
     if (!target || !decisionId || rulesetBusy.value) return
+    const seq = ++epoch
     rulesetBusy.value = true
     try {
       const res = await rulesetGameplayApi.resolveDecision(target, decisionId, {
@@ -170,9 +234,11 @@ export function usePlayRulesetGameplay(
         option,
         ...extra,
       })
+      if (target !== gameKey.value || seq !== epoch) return
       gameplayRes.value = res
       await onRefresh()
     } catch (err) {
+      if (target !== gameKey.value || seq !== epoch) return
       toast.error(errorMessage(err))
       await loadGameplay(target)
     } finally {
@@ -192,6 +258,7 @@ export function usePlayRulesetGameplay(
     hasAuthoritativeCombat,
     combatActive,
     combatStateVersion,
+    rulesetRuntimeId,
     combatActors,
     pendingDecisions,
     openScene,
@@ -199,6 +266,7 @@ export function usePlayRulesetGameplay(
     loadGameplay,
     applyGameplayPayload,
     submitRulesetIntent,
+    submitCombatMessage,
     resolveCombatDecision,
   }
 }

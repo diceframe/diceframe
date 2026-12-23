@@ -97,6 +97,8 @@ TARGET_KINDS = frozenset({
     "none", "creature", "bloodied_creature", "undead", "hostile",
     # 一个战场坐标：Nature's Sanctuary 的 15 尺 Cube 以它为中心。
     "position",
+    # 传送落点：物种 ``teleport`` 能力把 30 尺内的落点交给校验器。
+    "teleport",
 })
 
 #: The kinds of extra value a capability may require beyond its target.
@@ -289,6 +291,11 @@ class FeatureCapability:
     # 必须在某个区域里才成立（Nature's Sanctuary 的"移动"要求那块 Cube 还在）。
     # 区域是战场图上的运行时事实，同样不是角色身上的 condition。
     requires_zone_kind: str = ""
+    # Where the effect payload lives: class/feat feature parameters read by
+    # ``Dnd2024ClassFeatureResolver`` (default) or an active species rule's
+    # ``effects`` entry resolved through ``SpeciesTraitResolver``.  Declared by
+    # the capability producer so dispatch never parses ids.
+    effect_source: str = "feature"
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,6 +396,11 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "free_cast_slots": ("str_list",),
     # F32 的"特性把目录内法术放进列表"机制；`always_prepared` 本身保留。
     "always_prepared": ("str_list",),
+    # Pact of the Chain: the declared stat-block forms a chained familiar may take
+    # beyond the spell's ordinary form pool, scoped to the declared spell.
+    # Combat trusts only these ids.
+    "chain_familiar_forms": ("str_list",),
+    "chain_familiar_spell": ("str",),
     # 声明式命中触发契约（S0-HT1）：形状由 `features.hit_trigger_contract`
     # 读取，这里只登记键与粗类型，避免池选项的未知键静默通过。
     "damage_dice": ("str",),
@@ -1420,9 +1432,9 @@ class Dnd2024ClassFeatureCatalog:
             raise ClassFeatureError(
                 f"{capability_id}.origin_limit_ft must be a non-negative integer"
             )
-        if origin_limit_ft and target_kind != "position":
+        if origin_limit_ft and target_kind not in {"position", "teleport"}:
             raise ClassFeatureError(
-                f"{capability_id}.origin_limit_ft only applies to a position target"
+                f"{capability_id}.origin_limit_ft only applies to a position or teleport target"
             )
         origin_move_limit_ft = raw.get("origin_move_limit_ft", 0)
         if (

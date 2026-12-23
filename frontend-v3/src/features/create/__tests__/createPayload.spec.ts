@@ -169,6 +169,7 @@ describe('features/create/buildCreateGamePayload', () => {
       portrait: { url: '/api/portraits/arthur.png' },
       attributes: { STR: 55, INT: 80, POW: 65 },
       skills: [{ name: 'Spot Hidden', value: 75 }],
+      profile: { personality: 'Quietly observant', ideals: 'Truth first', backstory: 'Old story' },
     }
     hydrateSeatFromCard(seat, card, 'coc7e')
     expect(seat.character_name).toBe('Arthur')
@@ -177,6 +178,15 @@ describe('features/create/buildCreateGamePayload', () => {
     expect(seat.max_hp).toBe(16)
     expect(seat.attributes?.INT).toBe(80)
     expect(seat.skills?.[0]?.name).toBe('Spot Hidden')
+    expect(seat.profile).toEqual({
+      pronouns: '',
+      appearance: '',
+      personality: 'Quietly observant',
+      backstory: 'Old story',
+      ideals: 'Truth first',
+      bonds: '',
+      flaws: '',
+    })
 
     const player = buildSeatPlayerPayload(seat, card, 'coc7e', 'human', 'Arthur')
     expect(player.hp).toBe(14)
@@ -185,6 +195,7 @@ describe('features/create/buildCreateGamePayload', () => {
     expect(player.attributes).toEqual({ STR: 55, INT: 80, POW: 65 })
     expect(player.skills).toEqual([{ name: 'Spot Hidden', value: 75 }])
     expect(player.portrait).toEqual({ url: '/api/portraits/arthur.png' })
+    expect(player.profile).toEqual(seat.profile)
   })
 
   it('hydrates authoritative seat background from canonical profile.backstory instead of the legacy background name', () => {
@@ -203,6 +214,7 @@ describe('features/create/buildCreateGamePayload', () => {
     hydrateSeatFromCard(seat, card, 'dnd2024_srd')
     expect(seat.background).toBe('Raised by wolves')
     expect(seat.ruleset_character).toBeTruthy()
+    expect(seat.profile).toBeUndefined()
   })
 
   it('syncs inline backstory edits into the authoritative seat canonical profile', () => {
@@ -267,5 +279,33 @@ describe('features/create/buildCreateGamePayload', () => {
     syncSeatBackstory(otherSeat, 'dnd2024_srd', 'Ignored', [otherCard])
     expect(otherSeat.background).toBe('Ignored')
     expect(otherSeat.ruleset_character).toBeUndefined()
+  })
+
+  it('attaches creation-time AI seat settings only when the seat is AI-controlled', () => {
+    const seat: PartyDraft = {
+      id: 'seat-ai',
+      character_name: 'Aria',
+      race: '',
+      class: '',
+      background: '',
+      control: 'ai',
+      ai_seat: {
+        provider_ref: 'p1',
+        model: 'chat-a',
+        style: 'bold',
+        speech_mode: 'action_only',
+        custom_note: '  Protect the gate  ',
+      },
+    }
+    const ai = buildSeatPlayerPayload(seat, null, 'freeform_fantasy', 'ai', 'Aria')
+    expect(ai.ai_seat).toEqual({
+      provider_ref: 'p1',
+      model: 'chat-a',
+      style: 'bold',
+      speech_mode: 'action_only',
+      custom_note: 'Protect the gate',
+    })
+    const human = buildSeatPlayerPayload(seat, null, 'freeform_fantasy', 'human', 'Aria')
+    expect(human.ai_seat).toBeUndefined()
   })
 })

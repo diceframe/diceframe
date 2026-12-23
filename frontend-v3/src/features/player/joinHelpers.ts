@@ -1,6 +1,7 @@
 import type { CharacterCard } from '@/api/types'
 import type { CharacterFormDraft, RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import { withRulesetBackstory } from '@/features/rulesets/builderHelper'
+import { PERSONA_SLOTS, personaProfileOf, personaProfilePayload } from '@/pages/characters/personaProfile'
 
 export function normalizeRuleAttributes(raw: unknown): RuleAttrSpec[] {
   if (Array.isArray(raw)) {
@@ -71,6 +72,10 @@ export function buildJoinPlayerPayload(
   const rulesetCharacter = matchedCanonical
     ? (withRulesetBackstory(matchedCanonical as Record<string, unknown>, draft.background) ?? matchedCanonical)
     : undefined
+  const matchedFields = !rulesetCharacter ? personaProfileOf(options.matchedCard) : null
+  const profile = matchedFields && PERSONA_SLOTS.some(slot => Boolean(matchedFields[slot.key]?.trim()))
+    ? personaProfilePayload(matchedFields)
+    : undefined
   return {
     character_name: draft.character_name.trim(),
     race: draft.race.trim() || undefined,
@@ -88,6 +93,7 @@ export function buildJoinPlayerPayload(
       })),
     character_card_id: isServerCard ? options.selectedCardId : undefined,
     ...(rulesetCharacter ? { ruleset_character: rulesetCharacter } : {}),
+    ...(profile ? { profile } : {}),
     join_as_new: true,
   }
 }

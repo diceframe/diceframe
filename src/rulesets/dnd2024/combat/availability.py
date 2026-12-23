@@ -32,10 +32,12 @@ from .check_modes import (
     sense_declarations,
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
+from .chain_familiar import familiar_attack_row
 from .obscurement import LAND_AID_RANGE_FT
 from .granted_actions import granted_action_rows
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
+    SPECIES_DAMAGE_REACTION_DECISION,
     slot_available,
     CombatIntentError,
     action_available_in_form,
@@ -65,7 +67,11 @@ from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
-from .visibility import public_pending_decisions
+from .spell_healing import (
+    POWER_WORD_HEAL_DECISION,
+    automatic_power_word_heal_intent,
+)
+from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +98,10 @@ class CombatAvailabilityMixin:
         ) -> dict[str, Any] | None: ...
         def _automatic_damage_window(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
+        ) -> dict[str, Any] | None: ...
+        def _automatic_species_damage_reaction(
+            self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+            version: int,
         ) -> dict[str, Any] | None: ...
         def _automatic_hit_reaction(
             self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], version: int,
@@ -387,6 +397,8 @@ class CombatAvailabilityMixin:
             item for item in combat.get("pending_decisions", [])
             if item.get("kind") in {
                 HIT_REACTION_DECISION, CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION,
+                POWER_WORD_HEAL_DECISION,
+                SPECIES_DAMAGE_REACTION_DECISION,
             } and item.get("assigned_to") == actor_id
         ]
         if reactions:
@@ -400,11 +412,7 @@ class CombatAvailabilityMixin:
         if actor_id == gm_uid:
             # 反制/机会攻击等决策指派给 GM，可能出现在非自身回合（例如
             # 敌方回合触发反制窗口）。不能因“不是当前玩家”而对真实 GM 隐藏。
-            gm_pending = [
-                item for item in combat.get("pending_decisions", [])
-                if item.get("assigned_to") == actor_id
-                and item.get("kind") not in {HIT_TRIGGER_DECISION, HIT_REACTION_DECISION}
-            ]
+            gm_pending = gm_pending_decisions(instance, combat, actor_id)
             if gm_pending:
                 return [*communication, {
                     "type": "decision.resolve", "label": "Resolve reaction",
@@ -481,6 +489,9 @@ class CombatAvailabilityMixin:
                     ),
                     **self._attack_state_options(actor, combat),
                 })
+            familiar_row = familiar_attack_row(self, instance, combat, actor, economy, version)
+            if familiar_row:
+                actions.append(familiar_row)
             hide_gate = self.hide_preconditions(instance, combat, current)
             actions.extend([
                 {"type": "dash", "label": "Dash", "actor_id": current, "expected_version": version},
@@ -1160,6 +1171,8 @@ class CombatAvailabilityMixin:
                 return self._automatic_check_window(instance, combat, decision, version)
             if decision.get("kind") == DAMAGE_WINDOW_DECISION:
                 return self._automatic_damage_window(instance, combat, decision, version)
+            if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
+                return self._automatic_species_damage_reaction(instance, combat, decision, version)
             if decision.get("kind") == COUNTER_SPELL_DECISION:
                 # 反制是 GM 的人类判断；但 GM 自己在队伍里有角色时（单人局里
                 # GM 就是施法者），由他替敌人决定等于施法者决定自己是否被反制。
@@ -1174,6 +1187,10 @@ class CombatAvailabilityMixin:
                     "decision_id": str(decision.get("decision_id") or ""),
                     "option": "counter",
                 }
+            if decision.get("kind") == POWER_WORD_HEAL_DECISION:
+                return automatic_power_word_heal_intent(
+                    self, instance, combat, decision, version,
+                )
             threats = [str(item) for item in decision.get("threat_actor_ids") or []]
             option = (
                 "resolve"

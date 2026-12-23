@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "mantle_of_spell_resistance"
+  },
+  "fields": {
+    "name": "法术抗性披风",
+    "description": "法术抗性披风：需同调；穿着这件披风时，对抗法术的豁免检定具有优势。"
+  }
+}

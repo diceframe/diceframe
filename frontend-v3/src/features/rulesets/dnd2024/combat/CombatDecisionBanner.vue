@@ -11,7 +11,7 @@ import type {
   RulesetCombatSpell,
   RulesetHitTriggerOption,
   RulesetPendingDecision,
-} from './types'
+} from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   decision: RulesetPendingDecision

@@ -10,6 +10,8 @@ from ..timeunits import ROUNDS_PER_MINUTE, duration_turns
 
 
 DICE_RE = re.compile(r"^(\d+)d(\d+)([+-]\d+)?$")
+# 减伤/反击类骰公式必须是纯 NdM（正骰数、正面数、不带加值）。
+NDM_DICE_RE = re.compile(r"^([1-9]\d{0,2})d([1-9]\d{0,3})$")
 # 徒手打击的 canonical 攻击引用：它是每个 player-like actor 的天然攻击能力，
 # 不是捆绑物品，因此没有 "item:" 前缀，也永远不写入 equipment.item_refs。
 UNARMED_STRIKE_REF = "unarmed_strike"
@@ -414,6 +416,8 @@ INTENT_TYPES = frozenset({
     # 效应不在施加范围内，但 GM 可以移除它们（清理动作）。
     "gm_condition",
     "attack", "cast_spell", "activate_item", "move", "dash", "dodge", "disengage", "hide", "end_turn",
+    # S0-F35c: the owner forgoes one attack so their chained familiar attacks with its Reaction.
+    "familiar_attack",
     "death_save", "stabilize", "decision.resolve",
     # 一次裸属性检定。成本由调用方声明（可能是动作、附赠动作或免费）：
     # 规则里它既可能是"花动作开锁"，也可能是对抗/失败窗口的一部分。
@@ -432,6 +436,9 @@ INTENT_TYPES = frozenset({
     # S0-MM3c：目标掷一次豁免，失败吃全额、成功吃（数据声明的）半伤。
     # 掷骰由服务端做，客户端只提交动作 id。
     "save_action",
+    # MC-S1：敌人用 stat block 上印刷的施法列表施放法术。与 cast_spell 分开，
+    # 所以不会走玩家法术位/超魔/已知法术规则，也不会误开反制窗口。
+    "spellcasting",
     # S0-MM9B：敌人的形态切换。它不是 Wild Shape——那条是角色级状态（已知形态表、
     # 持续等级/2 小时、写进角色卡），走 class_capability；敌人的形态只是这一场
     # 战斗里的样子（尺寸与速度覆盖），跟着 ``combat["enemies"]`` 生灭。
@@ -446,6 +453,17 @@ INTENT_TYPES = frozenset({
 # 它和其它 pending decision 一样由 resolution 结算、reducer 记账，区别只在
 # 开窗者是 reducer —— 只有它知道"扣完临时 HP 之后是否真的到 0"。
 RELENTLESS_RAGE_DECISION = "relentless_rage"
+# 物种受击反应（'when you take damage'）：伤害已掷出并挂起，等待本人决定
+# 是否花反应减伤/反击。由 reducer 在统一伤害落点开窗，所以豁免、自动、
+# 区域、持续伤害与攻击命中走同一条决策路径。
+SPECIES_DAMAGE_REACTION_DECISION = "species_damage_reaction"
+# 这两个内部键写在伤害事件上：`handled` 表示攻击命中路径已经给过物种反应
+# 窗口（reducer 不再二次开窗），`resolved` 表示这一次挂起的伤害已经结算完毕。
+SPECIES_REACTION_HANDLED_KEY = "species_reaction_handled"
+SPECIES_REACTION_RESOLVED_KEY = "species_reaction_resolved"
+# 命中链（damage_window / savage_attacker / hit_trigger）上的待处理反击：
+# 反击必须等这一击伤害真正提交后才执行，所以随 next_decision 一路传递。
+SPECIES_RETALIATION_KEY = "deferred_species_retaliation"
 # Savage Attacker: offered on a weapon hit, before the damage is revealed, so
 # "use either roll" cannot become "look at the roll, then decide".
 SAVAGE_ATTACKER_DECISION = "savage_attacker"

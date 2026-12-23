@@ -2,7 +2,7 @@
 import { Crosshair, Maximize2, Minimize2, Shield, Square, Swords, X } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import { useAppLocale } from '@/lib/i18n'
-import type { RulesetCombatActor } from './types'
+import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 withDefaults(defineProps<{
   round: number

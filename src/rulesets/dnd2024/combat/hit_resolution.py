@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from copy import deepcopy
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resolver import ENEMY_REDUCED_TO_ZERO_HP
 from src.rulesets.dnd2024.features.resources import (
@@ -17,6 +18,7 @@ from .effect_items import (
     ORDER_HURL_THROUGH_HELL,
     ORDER_RIDER,
     EffectSource,
+    declared_condition_codes,
     duration_of,
     gate_of,
     normalize_effect_item,
@@ -39,6 +41,8 @@ from .action_adapter import (
 from .reaction_spells import attack_is_ranged
 from .primitives import (
     SAVAGE_ATTACKER_DECISION,
+    SPECIES_REACTION_HANDLED_KEY,
+    SPECIES_RETALIATION_KEY,
     CombatIntentError,
     actor_kind as _actor_kind,
     attack_damage_parts,
@@ -139,6 +143,10 @@ class CombatHitResolutionMixin:
             weapon: dict[str, Any], target_id: str,
             damage_event: dict[str, Any], intent: dict[str, Any],
         ) -> dict[str, Any] | None: ...
+        def _deferred_species_retaliation_events(
+            self, instance: Any, combat: dict[str, Any], defender: dict[str, Any],
+            total_damage: int, payload: Any, rng: Any,
+        ) -> list[dict[str, Any]]: ...
         @staticmethod
         def _last_hostile_defeated(
             combat: dict[str, Any], target: dict[str, Any], damage: int,
@@ -154,7 +162,7 @@ class CombatHitResolutionMixin:
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             actor_id: str, ability: str, dc: int, source_actor_id: str,
             events: list[dict[str, Any]], rng: Any, *, against_spell: bool = False,
-            forced_outcome: str = "",
+            forced_outcome: str = "", purpose: Any = "",
         ) -> dict[str, Any]: ...
         def _sneak_attack_dice(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -162,6 +170,18 @@ class CombatHitResolutionMixin:
         ) -> str | None: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
+        bundle: Any
+
+    def _species_resistance_source(
+        self, target: dict[str, Any], damage_type: str,
+    ) -> str:
+        """Static species resistance (S2) for ``damage_type``, or ``""``."""
+
+        if target.get("kind") not in {"player", "companion"}:
+            return ""
+        return SpeciesTraitResolver(self.bundle).resistance_source(
+            self._feature_character(target), damage_type,
+        )
 
     def _resist_damage(
         self, target: dict[str, Any], amount: int, damage_type: str,
@@ -200,11 +220,19 @@ class CombatHitResolutionMixin:
             return amount * 2, "statblock:vulnerable"
         if damage_type in (target.get("resist_damage_types") or ()):
             return max(0, amount // 2), "statblock:resist"
+        excepted = target.get("resist_all_except") or ()
+        if excepted and damage_type not in excepted:
+            return max(0, amount // 2), "statblock:resist"
         # 物品抗性与 statblock 三档同层（都是目标自身携带的静态事实），所以排在
         # 临时 condition 之前；数值上仍然只减半一次。
         worn_resistance = (worn.get("resistance") or {}).get(damage_type)
         if worn_resistance:
             return max(0, amount // 2), f"item_resistance:{worn_resistance}"
+        # S2：物种静态抗性（龙裔祖先、矮人毒素）与物品抗性同层，排在临时
+        # condition 之前；仍然只在这一个 return 里减半，多个来源不会叠两次。
+        species_resistance = self._species_resistance_source(target, damage_type)
+        if species_resistance:
+            return max(0, amount // 2), species_resistance
         for condition_id, meta in (target.get("conditions") or {}).items():
             types = set((self.catalog.conditions.get(condition_id) or {}).get(
                 "resist_damage_types"
@@ -931,6 +959,7 @@ class CombatHitResolutionMixin:
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], damage_event: dict[str, Any], damage: int, rng: Any,
         *, settle_attack_declarations: bool = False,
+        deferred_retaliation: Any = None,
     ) -> list[dict[str, Any]]:
         """Submit a final hit's damage and run its trailing consequences."""
 
@@ -969,8 +998,19 @@ class CombatHitResolutionMixin:
             events.extend(self._held_attack_hit_events(
                 instance, combat, attacker_id, target, damage_event, rng,
             ))
+        if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
+            for event in events:
+                if (
+                    event.get("type") == "resource.changed"
+                    and event.get("resource") == "hp"
+                    and str(event.get("target_id") or "") == str(target["actor_id"])
+                ):
+                    event[SPECIES_REACTION_HANDLED_KEY] = True
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, attacker_id, target, total_damage,
+        ))
+        events.extend(self._deferred_species_retaliation_events(
+            instance, combat, target, total_damage, deferred_retaliation, rng,
         ))
         if self._last_hostile_defeated(combat, target, total_damage):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
@@ -1117,6 +1157,14 @@ class CombatHitResolutionMixin:
             instance, combat, attacker_id, target, damage_event, rng,
             events=events,
         ))
+        if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
+            for event in events:
+                if (
+                    event.get("type") == "resource.changed"
+                    and event.get("resource") == "hp"
+                    and str(event.get("target_id") or "") == str(target["actor_id"])
+                ):
+                    event[SPECIES_REACTION_HANDLED_KEY] = True
         return events, extra_damage + rider_damage
 
     def _extra_damage_events(
@@ -1221,6 +1269,7 @@ class CombatHitResolutionMixin:
                     instance, combat, target, target_id,
                     str(save["ability"]), int(save.get("dc") or 0),
                     attacker_id, [*events, *applied], rng,
+                    purpose=declared_condition_codes([item]),
                 )
                 applied.append(check)
                 if check["success"]:

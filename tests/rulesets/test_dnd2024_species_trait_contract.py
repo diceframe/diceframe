@@ -5,10 +5,9 @@ SRD 5.2.1 species inventory (9 species / 33 trait rows / 29 unique ids), the
 bilingual trait label and description coverage, and the exact set of trait
 rows allowed to claim ``deterministic``.
 
-Each ``deterministic`` row must have a live mechanism today; the two rows that
-previously over-claimed (Dragonborn ``damage_resistance`` and Human
-``resourceful``) are pinned at ``guided`` until S2 and S2-HI give them a real
-executor.  Later slices extend ``IMPLEMENTED_DETERMINISTIC_TRAITS`` as they
+Each ``deterministic`` row must have a live mechanism today; Human
+``resourceful`` stays pinned at ``guided`` until S2-HI gives Heroic Inspiration
+its complete consume/reroll/transfer path.  Later slices extend ``IMPLEMENTED_DETERMINISTIC_TRAITS`` as they
 land; the inventory and text coverage change only with the SRD bundle.
 """
 
@@ -94,17 +93,42 @@ EXPECTED_UNIQUE_TRAIT_COUNT = 29
 #: marked ``deterministic`` must be in this set, and every set member must
 #: still be backed by the declaration field checked below.
 IMPLEMENTED_DETERMINISTIC_TRAITS: frozenset[tuple[str, str]] = frozenset({
+    ("dragonborn", "damage_resistance"),
     ("dragonborn", "darkvision_60"),
+    ("dragonborn", "draconic_flight"),
     ("dwarf", "darkvision_120"),
+    ("dwarf", "dwarven_resilience"),
     ("dwarf", "dwarven_toughness"),
     ("elf", "darkvision_60"),
+    ("elf", "fey_ancestry"),
     ("elf", "keen_senses"),
     ("gnome", "darkvision_60"),
+    ("gnome", "gnomish_cunning"),
+    ("goliath", "giant_ancestry"),
+    ("goliath", "large_form"),
+    ("halfling", "brave"),
     ("human", "skillful"),
     ("human", "versatile"),
+    ("orc", "adrenaline_rush"),
     ("orc", "darkvision_120"),
+    ("orc", "relentless_endurance"),
     ("tiefling", "darkvision_60"),
 })
+
+
+#: Traits whose live mechanism is a ``trait_rules`` declaration of this kind.
+TRAIT_RULE_MECHANISMS: dict[str, str] = {
+    "damage_resistance": "damage_resistance",
+    "dwarven_resilience": "damage_resistance",
+    "fey_ancestry": "save_advantage",
+    "gnomish_cunning": "save_advantage",
+    "brave": "save_advantage",
+    "adrenaline_rush": "dash",
+    "relentless_endurance": "drop_to_one_hp",
+    "draconic_flight": "grant_flight",
+    "large_form": "large_form",
+    "giant_ancestry": "teleport",
+}
 
 
 def _load_species() -> dict[str, dict[str, Any]]:
@@ -143,6 +167,18 @@ def _has_existing_mechanism(species: dict[str, Any], trait_id: str) -> bool:
             isinstance(choice, dict)
             and choice.get("count") == 1
             and choice.get("category") == "origin"
+        )
+    rule_kind = TRAIT_RULE_MECHANISMS.get(trait_id)
+    if rule_kind is not None:
+        rules = species.get("trait_rules")
+        return isinstance(rules, list) and any(
+            isinstance(rule, dict)
+            and rule.get("trait_id") == trait_id
+            and any(
+                isinstance(effect, dict) and effect.get("kind") == rule_kind
+                for effect in rule.get("effects") or []
+            )
+            for rule in rules
         )
     return False
 
@@ -199,21 +235,35 @@ def test_species_trait_texts_cover_every_trait_in_both_locales() -> None:
             fields = json.loads(path.read_text(encoding="utf-8"))["fields"]
             labels = fields["labels"]
             descriptions = fields["descriptions"]
-            assert set(labels) == set(descriptions) == trait_ids, (
-                locale, species_id,
-            )
+            rule_ids = {
+                str(rule.get("id") or "")
+                for rule in entity.get("trait_rules") or []
+                if isinstance(rule, dict)
+            }
+            assert set(descriptions) == trait_ids, (locale, species_id)
+            # Trait labels stay one-per-trait; option rules may add their own
+            # localized label keyed by the rule id.
+            assert trait_ids <= set(labels), (locale, species_id)
+            assert set(labels) - trait_ids <= rule_ids, (locale, species_id)
             for trait_id in sorted(trait_ids):
-                assert str(labels[trait_id]).strip(), (locale, species_id, trait_id)
                 assert str(descriptions[trait_id]).strip(), (
-                    locale, species_id, trait_id,
-                )
-                assert _has_cjk(labels[trait_id]) is want_cjk, (
                     locale, species_id, trait_id,
                 )
                 assert _has_cjk(descriptions[trait_id]) is want_cjk, (
                     locale, species_id, trait_id,
                 )
                 total += 1
+            for key in sorted(labels):
+                assert str(labels[key]).strip(), (locale, species_id, key)
+                assert _has_cjk(labels[key]) is want_cjk, (
+                    locale, species_id, key,
+                )
+            if species_id == "goliath":
+                option_rules = {
+                    rule_id for rule_id in rule_ids
+                    if rule_id.startswith("giant_ancestry_")
+                }
+                assert option_rules <= set(labels), (locale, species_id)
         assert total == EXPECTED_ROW_COUNT
 
 
@@ -228,19 +278,9 @@ def test_every_deterministic_trait_is_in_the_implemented_registry() -> None:
     assert deterministic == IMPLEMENTED_DETERMINISTIC_TRAITS
 
 
-@pytest.mark.parametrize(
-    ("species_id", "trait_id"),
-    [
-        ("dragonborn", "damage_resistance"),
-        ("human", "resourceful"),
-    ],
-)
-def test_previously_overclaimed_traits_stay_guided(
-    species_id: str,
-    trait_id: str,
-) -> None:
-    species = _load_species()[species_id]
-    row = next(row for row in species["traits"] if row["id"] == trait_id)
+def test_resourceful_stays_guided_until_heroic_inspiration_is_complete() -> None:
+    species = _load_species()["human"]
+    row = next(row for row in species["traits"] if row["id"] == "resourceful")
     assert row["automation_level"] == "guided"
 
 

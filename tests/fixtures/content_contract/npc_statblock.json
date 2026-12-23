@@ -1,0 +1,161 @@
+{
+  "kind": "npc_statblock",
+  "cases": [
+    {
+      "name": "minimal_valid",
+      "record": {
+        "statblock_id": "contract_envoy",
+        "name": "Contract Envoy",
+        "source_ref": "module:contract-pack",
+        "hp": 18,
+        "armor_class": 13,
+        "speed": 30,
+        "abilities": {
+          "str": 14,
+          "dex": 12,
+          "con": 13,
+          "int": 10,
+          "wis": 11,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "club",
+            "name": "Club",
+            "damage": "1d4+1",
+            "attack_bonus": 3
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "optional_fields",
+      "record": {
+        "statblock_id": "contract_envoy",
+        "name": "Contract Envoy",
+        "source_ref": "module:contract-pack",
+        "hp": 18,
+        "armor_class": 13,
+        "speed": 30,
+        "abilities": {
+          "str": 14,
+          "dex": 12,
+          "con": 13,
+          "int": 10,
+          "wis": 11,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "club",
+            "name": "Club",
+            "damage": "1d4+1",
+            "attack_bonus": 3
+          }
+        ],
+        "creature_type": "humanoid",
+        "description": "Synthetic envoy."
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "unknown_field",
+      "record": {
+        "statblock_id": "contract_envoy",
+        "name": "Contract Envoy",
+        "source_ref": "module:contract-pack",
+        "hp": 18,
+        "armor_class": 13,
+        "speed": 30,
+        "abilities": {
+          "str": 14,
+          "dex": 12,
+          "con": 13,
+          "int": 10,
+          "wis": 11,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "club",
+            "name": "Club",
+            "damage": "1d4+1",
+            "attack_bonus": 3
+          }
+        ],
+        "mystery": 1
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "invalid_id",
+      "record": {
+        "statblock_id": "Contract Envoy!",
+        "name": "Contract Envoy",
+        "source_ref": "module:contract-pack",
+        "hp": 18,
+        "armor_class": 13,
+        "speed": 30,
+        "abilities": {
+          "str": 14,
+          "dex": 12,
+          "con": 13,
+          "int": 10,
+          "wis": 11,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "club",
+            "name": "Club",
+            "damage": "1d4+1",
+            "attack_bonus": 3
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_id"
+      }
+    },
+    {
+      "name": "engine_contract_rejected",
+      "record": {
+        "statblock_id": "contract_envoy",
+        "name": "Contract Envoy",
+        "source_ref": "module:contract-pack",
+        "hp": 10001,
+        "armor_class": 13,
+        "speed": 30,
+        "abilities": {
+          "str": 14,
+          "dex": 12,
+          "con": 13,
+          "int": 10,
+          "wis": 11,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "club",
+            "name": "Club",
+            "damage": "1d4+1",
+            "attack_bonus": 3
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "engine_contract_rejected"
+      }
+    }
+  ]
+}

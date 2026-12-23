@@ -16,7 +16,7 @@ class EnglishBridgeClient:
         self.resolved_proposals: list[tuple[str, str, str, bool]] = []
         self.control_calls: list[tuple[str, str, str, str]] = []
 
-    async def bind_game(self, game_key: str, bind_token: str) -> dict:
+    async def bind_game(self, game_key: str, bind_token: str, *, group_id: str = "") -> dict:
         assert bind_token == "bind-ok"
         return {
             "ok": True,

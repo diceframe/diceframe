@@ -30,10 +30,13 @@ from .primitives import ABILITY_IDS, DAMAGE_TYPES, proficiency_bonus, ref_id
 __all__ = [
     "EFFECT_KINDS",
     "SENSE_CODES",
+    "SPECIES_RETALIATE_RANGE_FT",
+    "SPECIES_TELEPORT_RANGE_FT",
     "SPECIES_TRAIT_TRIGGERS",
     "SpeciesDeclarationError",
     "SpeciesTraitResolver",
     "sense_rows",
+    "species_hit_rider_effects",
     "validate_species_trait_rule_references",
     "validate_trait_rules",
 ]
@@ -92,7 +95,9 @@ TRAIT_RULE_FIELDS = frozenset({
 USES_FIELDS = frozenset({"resource_id", "maximum", "recovery"})
 WHEN_CHOICE_FIELDS = frozenset({"choice_id", "option_id"})
 
-SAVE_ADVANTAGE_CONDITIONS = frozenset({"charmed", "frightened", "poisoned"})
+SAVE_ADVANTAGE_CONDITIONS = frozenset({
+    "charmed", "frightened", "grappled", "poisoned",
+})
 CHECK_ADVANTAGE_PURPOSES = frozenset({"end_grapple"})
 USES_RECOVERIES = frozenset({"long_rest", "short_or_long_rest"})
 SPELL_GRANT_MODES = frozenset({"cantrip", "always_prepared"})
@@ -108,6 +113,10 @@ BREATH_WEAPON_SHAPES = frozenset({"cone_15", "line_30"})
 FLIGHT_END_REASONS = frozenset({"retire", "incapacitated"})
 RIDER_SPEED_UNTIL = "start_of_your_next_turn"
 PROFICIENCY_BONUS_TOKEN = "proficiency_bonus"
+#: 物种 ``teleport`` 效果的固定上限（尺）：附赠动作传送到 30 尺内未占格。
+SPECIES_TELEPORT_RANGE_FT = 30
+#: 物种反击伤害（Storm's Thunder）的固定射程（尺）：60 尺内伤害来源。
+SPECIES_RETALIATE_RANGE_FT = 60
 
 #: 每种效果自己的键集（不含 ``kind``）；未知键由验证器拒绝。
 EFFECT_FIELDS: dict[str, frozenset[str]] = {
@@ -137,8 +146,20 @@ EFFECT_FIELDS: dict[str, frozenset[str]] = {
 EFFECT_KINDS = frozenset(EFFECT_FIELDS)
 
 _HIT_RIDER_DAMAGE_FIELDS = frozenset({"dice", "type"})
+
+
+def species_hit_rider_effects(rule: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The ``hit_rider`` effect entries declared by one species trait rule."""
+
+    effects = rule.get("effects")
+    return [
+        effect for effect in (effects if isinstance(effects, list) else ())
+        if isinstance(effect, Mapping) and effect.get("kind") == "hit_rider"
+    ]
+
+
 _HIT_RIDER_CONDITION_FIELDS = frozenset({"code", "max_target_size"})
-_HIT_RIDER_SPEED_FIELDS = frozenset({"feet", "until"})
+_HIT_RIDER_SPEED_FIELDS = frozenset({"condition", "until"})
 
 
 class SpeciesDeclarationError(ValueError):
@@ -245,10 +266,12 @@ def _validate_hit_rider(
         )
         if set(penalty) != _HIT_RIDER_SPEED_FIELDS:
             raise _error(
-                species_id, f"{label}.speed_penalty requires feet and until",
+                species_id, f"{label}.speed_penalty requires condition and until",
             )
-        if not _is_positive_int(penalty.get("feet")):
-            raise _error(species_id, f"{label}.speed_penalty.feet must be positive")
+        if not isinstance(penalty.get("condition"), str) or not penalty["condition"]:
+            raise _error(
+                species_id, f"{label}.speed_penalty.condition must be a condition id",
+            )
         if penalty.get("until") != RIDER_SPEED_UNTIL:
             raise _error(
                 species_id,
@@ -387,9 +410,30 @@ def _validate_effect(
             seen_shapes.add(shape)
 
 
+def _when_choice_key(rule: Mapping[str, Any]) -> tuple[str, str]:
+    when = rule.get("when_choice")
+    if not isinstance(when, Mapping):
+        return "", ""
+    return str(when.get("choice_id") or ""), str(when.get("option_id") or "")
+
+
+def _mutually_exclusive_rules(
+    first: Mapping[str, Any], second: Mapping[str, Any],
+) -> bool:
+    first_choice, first_option = _when_choice_key(first)
+    second_choice, second_option = _when_choice_key(second)
+    return bool(
+        first_choice
+        and first_choice == second_choice
+        and first_option
+        and second_option
+        and first_option != second_option
+    )
+
+
 def _validate_uses(
     uses: Any, rule: Mapping[str, Any], label: str, species_id: str,
-    seen_resource_ids: set[str],
+    seen_resource_uses: dict[str, dict[str, Any]],
 ) -> None:
     if not isinstance(uses, Mapping):
         raise _error(species_id, f"{label}.uses must be an object")
@@ -397,10 +441,6 @@ def _validate_uses(
     resource_id = _require_snake(
         uses.get("resource_id"), f"{label}.uses.resource_id", species_id,
     )
-    if resource_id in seen_resource_ids:
-        raise _error(
-            species_id, f"{label}.uses duplicates resource_id {resource_id!r}",
-        )
     maximum = uses.get("maximum")
     if maximum != PROFICIENCY_BONUS_TOKEN and not (
         _is_int(maximum) and 1 <= maximum <= 20
@@ -412,6 +452,40 @@ def _validate_uses(
     recovery = uses.get("recovery")
     if not isinstance(recovery, str) or recovery not in USES_RECOVERIES:
         raise _error(species_id, f"{label}.uses.recovery is invalid")
+    # 同一个 resource_id 可以出现在多条规则上（例如巨人先祖的六个选项共用
+    # 一个熟练加值池）：它们必须声明完全相同的 maximum/recovery，否则同一池
+    # 会有两套上限，同步与恢复谁先谁后就成了未定义行为。定义不同的重名拒绝。
+    signature = (maximum, recovery)
+    record = seen_resource_uses.get(resource_id)
+    if record is not None:
+        if record["signature"] != signature:
+            raise _error(
+                species_id,
+                f"{label}.uses returns resource_id {resource_id!r} with a different definition",
+            )
+        for previous in record["rules"]:
+            exclusive = _mutually_exclusive_rules(previous, rule)
+            same_trait = previous.get("trait_id") == rule.get("trait_id")
+            if not (exclusive or same_trait):
+                raise _error(
+                    species_id,
+                    f"{label}.uses shares resource_id {resource_id!r} without "
+                    "being mutually exclusive or sharing a trait",
+                )
+            if (
+                not exclusive
+                and str(previous.get("trigger") or "") == "on_hit"
+                and str(rule.get("trigger") or "") == "on_hit"
+            ):
+                raise _error(
+                    species_id,
+                    f"{label}.uses shares resource_id {resource_id!r} with another "
+                    "simultaneous on-hit rule",
+                )
+        record["rules"].append(rule)
+    else:
+        record = {"signature": signature, "rules": [rule]}
+        seen_resource_uses[resource_id] = record
     if rule.get("trigger") == "passive":
         effects = rule.get("effects")
         kinds = {
@@ -423,7 +497,6 @@ def _validate_uses(
                 species_id,
                 f"{label}.uses is only allowed on active/triggered rules or spell grants",
             )
-    seen_resource_ids.add(resource_id)
 
 
 def validate_trait_rules(species: Mapping[str, Any]) -> None:
@@ -455,7 +528,7 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
         choice_options[choice_id] = options
 
     seen_rule_ids: set[str] = set()
-    seen_resource_ids: set[str] = set()
+    seen_resource_uses: dict[str, dict[str, Any]] = {}
     for index, rule in enumerate(raw_rules):
         label = f"trait_rules[{index}]"
         if not isinstance(rule, Mapping):
@@ -504,7 +577,7 @@ def validate_trait_rules(species: Mapping[str, Any]) -> None:
             _validate_effect(effect, f"{label}.effects[{effect_index}]", species_id)
 
         if "uses" in rule and rule["uses"] is not None:
-            _validate_uses(rule["uses"], rule, label, species_id, seen_resource_ids)
+            _validate_uses(rule["uses"], rule, label, species_id, seen_resource_uses)
 
 
 def _catalog_condition_ids(bundle: Any) -> set[str]:
@@ -564,6 +637,14 @@ def _validate_effect_references(
                 species_id,
                 f"{label}.condition names an unknown condition: {condition['code']!r}",
             )
+        penalty = effect.get("speed_penalty")
+        if isinstance(penalty, Mapping):
+            code = penalty.get("condition")
+            if isinstance(code, str) and code not in condition_ids:
+                raise _error(
+                    species_id,
+                    f"{label}.speed_penalty names an unknown condition: {code!r}",
+                )
     elif kind == "retaliate_damage":
         if effect["damage_type"] not in DAMAGE_TYPES:
             raise _error(
@@ -625,17 +706,25 @@ def validate_species_trait_rule_references(bundle: Any) -> None:
                 )
 
 
-def _purpose_condition(purpose: Any) -> str:
+def _purpose_conditions(purpose: Any) -> set[str]:
+    """Normalize a save purpose into the condition codes it is avoiding/ending."""
+
     if purpose is None:
-        return ""
+        return set()
     if isinstance(purpose, str):
-        return purpose
+        return {purpose} if purpose else set()
     if isinstance(purpose, Mapping):
         for key in ("condition", "against_condition", "code"):
             value = purpose.get(key)
             if isinstance(value, str) and value:
-                return value
-    return ""
+                return {value}
+        return set()
+    if isinstance(purpose, (list, tuple, set, frozenset)):
+        codes: set[str] = set()
+        for item in purpose:
+            codes.update(_purpose_conditions(item))
+        return codes
+    return set()
 
 
 class SpeciesTraitResolver:
@@ -682,7 +771,7 @@ class SpeciesTraitResolver:
         return species if isinstance(species, dict) else None
 
     @staticmethod
-    def _total_level(character: Mapping[str, Any] | None) -> int:
+    def total_level(character: Mapping[str, Any] | None) -> int:
         if not isinstance(character, Mapping):
             return 1
         build = character.get("build")
@@ -730,7 +819,7 @@ class SpeciesTraitResolver:
         rules = species.get("trait_rules")
         if not isinstance(rules, list) or not rules:
             return []
-        level = self._total_level(character)
+        level = self.total_level(character)
         answers = self._choice_answers(character)
         rows: list[dict[str, Any]] = []
         for raw in rules:
@@ -791,19 +880,44 @@ class SpeciesTraitResolver:
                 rows.append(self._effect_row(rule, effect))
         return rows
 
+    def resistance_source(
+        self, character: Mapping[str, Any] | None, damage_type: str,
+    ) -> str:
+        """The winning active ``damage_resistance`` declaration for ``damage_type``."""
+
+        rows = self.damage_resistances(character)
+        for row in rows:
+            if str(row.get("damage_type") or "") == damage_type:
+                return str(row.get("source_ref") or "")
+        return ""
+
+    def check_advantage_event_sources(
+        self, character: Mapping[str, Any] | None, ability: str, *,
+        purpose: str = "",
+    ) -> list[dict[str, str]]:
+        """``check_advantage`` rows shaped as check event ``advantage_sources``."""
+
+        return [
+            {"code": str(row.get("source_ref") or ""), "mode": "advantage"}
+            for row in self.check_advantage_sources(
+                character, ability, purpose=purpose,
+            )
+            if row.get("source_ref")
+        ]
+
     def save_advantage_sources(
         self, character: Mapping[str, Any] | None, ability: str, *,
         purpose: Any = "",
     ) -> list[dict[str, Any]]:
         """Advantage sources on a saving throw.
 
-        ``purpose`` names the condition the save is made to avoid or end; an
+        ``purpose`` names the condition(s) the save is made to avoid or end; an
         ``against_condition`` row only applies when it matches that purpose.
         """
 
         if ability not in ABILITY_IDS:
             return []
-        condition = _purpose_condition(purpose)
+        conditions = _purpose_conditions(purpose)
         rows: list[dict[str, Any]] = []
         for rule in self.active_rules(character):
             for effect in self._effects(rule, "save_advantage"):
@@ -811,7 +925,7 @@ class SpeciesTraitResolver:
                 if isinstance(abilities, list):
                     if ability not in abilities:
                         continue
-                elif condition != effect.get("against_condition"):
+                elif effect.get("against_condition") not in conditions:
                     continue
                 row = self._effect_row(rule, effect)
                 row["mode"] = "advantage"
@@ -821,25 +935,69 @@ class SpeciesTraitResolver:
     def check_advantage_sources(
         self, character: Mapping[str, Any] | None, ability: str, *,
         purpose: str = "", against_condition: str = "",
+        now_minutes: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Advantage sources on an ability check with a declared purpose."""
+        """Advantage sources on an ability check.
 
-        if ability not in ABILITY_IDS or not purpose:
+        Two sources live here: static ``check_advantage`` rows with a declared
+        purpose (escape checks), and an active long effect whose detail carries
+        ``check_advantage`` abilities (Large Form's Strength checks).  The long
+        effect is evaluated against the character's projected ``long_effects``;
+        combat passes the already-expired-filtered view, while other callers
+        may pass ``now_minutes`` to drop entries whose ``expires_at`` passed.
+        """
+
+        if ability not in ABILITY_IDS:
             return []
         rows: list[dict[str, Any]] = []
-        for rule in self.active_rules(character):
-            for effect in self._effects(rule, "check_advantage"):
-                abilities = effect.get("abilities")
-                if not isinstance(abilities, list) or ability not in abilities:
-                    continue
-                if effect.get("purpose") != purpose:
-                    continue
-                required = effect.get("against_condition")
-                if required is not None and required != against_condition:
-                    continue
-                row = self._effect_row(rule, effect)
-                row["mode"] = "advantage"
-                rows.append(row)
+        if purpose:
+            for rule in self.active_rules(character):
+                for effect in self._effects(rule, "check_advantage"):
+                    abilities = effect.get("abilities")
+                    if not isinstance(abilities, list) or ability not in abilities:
+                        continue
+                    if effect.get("purpose") != purpose:
+                        continue
+                    required = effect.get("against_condition")
+                    if required is not None and required != against_condition:
+                        continue
+                    row = self._effect_row(rule, effect)
+                    row["mode"] = "advantage"
+                    rows.append(row)
+        if isinstance(character, Mapping):
+            raw_effects = character.get("long_effects")
+            if isinstance(raw_effects, Mapping):
+                for effect_id, effect in raw_effects.items():
+                    if not isinstance(effect, Mapping):
+                        continue
+                    if now_minutes is not None:
+                        expires = effect.get("expires_at")
+                        if (
+                            _is_int(expires)
+                            and now_minutes >= expires
+                        ):
+                            continue
+                    detail = effect.get("detail")
+                    if not isinstance(detail, Mapping):
+                        continue
+                    abilities = detail.get("check_advantage")
+                    if not isinstance(abilities, list) or ability not in abilities:
+                        continue
+                    source_ref = str(
+                        detail.get("source_ref")
+                        or effect.get("feature_id")
+                        or ""
+                    )
+                    if not source_ref:
+                        continue
+                    rows.append({
+                        "kind": "check_advantage",
+                        "abilities": list(abilities),
+                        "rule_id": str(detail.get("rule_id") or ""),
+                        "source_ref": source_ref,
+                        "effect_id": str(effect_id),
+                        "mode": "advantage",
+                    })
         return rows
 
     def speed_modifiers(
@@ -850,6 +1008,36 @@ class SpeciesTraitResolver:
         rows: list[dict[str, Any]] = []
         for rule in self.active_rules(character):
             for effect in self._effects(rule, "speed_set"):
+                rows.append(self._effect_row(rule, effect))
+        return rows
+
+    def base_speed(
+        self, character: Mapping[str, Any] | None, base_speed: int,
+    ) -> int:
+        """Effective base Speed: the original value or any active ``speed_set``.
+
+        The maximum is taken *before* feature bonuses and armor penalties are
+        added by ``derive_speed``, so a higher species value is never added
+        twice.
+        """
+
+        best = int(base_speed)
+        for row in self.speed_modifiers(character):
+            feet = row.get("feet")
+            if _is_positive_int(feet) and feet > best:
+                best = feet
+        return best
+
+    def triggered_effect_rows(
+        self, character: Mapping[str, Any] | None, trigger: str, kind: str,
+    ) -> list[dict[str, Any]]:
+        """Effects of one kind on active rules with the given trigger."""
+
+        rows: list[dict[str, Any]] = []
+        for rule in self.active_rules(character):
+            if rule.get("trigger") != trigger:
+                continue
+            for effect in self._effects(rule, kind):
                 rows.append(self._effect_row(rule, effect))
         return rows
 
@@ -901,12 +1089,19 @@ class SpeciesTraitResolver:
     ) -> list[dict[str, Any]]:
         """Species resource pools declared by active rules, with resolved max."""
 
-        level = self._total_level(character)
+        level = self.total_level(character)
         rows: list[dict[str, Any]] = []
+        seen_resource_ids: set[str] = set()
         for rule in self.active_rules(character):
             uses = rule.get("uses")
             if not isinstance(uses, Mapping):
                 continue
+            resource_id = str(uses.get("resource_id") or "")
+            # 共享池只投影一次：同 resource_id 的多条规则（互斥选项）共享
+            # 同一份持久状态，先出现的活动规则提供稳定的来源与上限。
+            if resource_id in seen_resource_ids:
+                continue
+            seen_resource_ids.add(resource_id)
             declared = uses.get("maximum")
             maximum = (
                 proficiency_bonus(level)
@@ -914,7 +1109,7 @@ class SpeciesTraitResolver:
                 else (declared if _is_int(declared) else 0)
             )
             rows.append({
-                "resource_id": str(uses.get("resource_id") or ""),
+                "resource_id": resource_id,
                 "maximum": maximum,
                 "recovery": str(uses.get("recovery") or ""),
                 "rule_id": str(rule.get("rule_id") or ""),
@@ -922,6 +1117,51 @@ class SpeciesTraitResolver:
                 "source_ref": str(rule.get("source_ref") or ""),
             })
         return rows
+
+    def trait_labels(
+        self, character: Mapping[str, Any] | None,
+    ) -> dict[str, str]:
+        """Localized trait labels from the species entity overlay, when present."""
+
+        species = self._species(character)
+        if species is None:
+            return {}
+        raw = species.get("labels")
+        if not isinstance(raw, Mapping):
+            return {}
+        return {
+            str(key): str(value)
+            for key, value in raw.items()
+            if isinstance(key, str) and isinstance(value, str) and value
+        }
+
+    def active_rule_effect(
+        self, character: Mapping[str, Any] | None, rule_id: str, kind: str,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """The active rule named ``rule_id`` and its first effect of ``kind``."""
+
+        wanted = str(rule_id or "")
+        for rule in self.active_rules(character):
+            if str(rule.get("rule_id") or "") != wanted:
+                continue
+            effects = self._effects(rule, kind)
+            return rule, (deepcopy(dict(effects[0])) if effects else {})
+        return None, {}
+
+    def drop_to_one_resource(
+        self, character: Mapping[str, Any] | None,
+    ) -> str:
+        """Resource id of the active ``on_reduced_to_0`` rule that drops to 1 HP."""
+
+        for rule in self.active_rules(character):
+            if str(rule.get("trigger") or "") != "on_reduced_to_0":
+                continue
+            if not self._effects(rule, "drop_to_one_hp"):
+                continue
+            uses = rule.get("uses")
+            if isinstance(uses, Mapping) and uses.get("resource_id"):
+                return str(uses["resource_id"])
+        return ""
 
     def capabilities(
         self, character: Mapping[str, Any] | None,

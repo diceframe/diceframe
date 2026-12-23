@@ -73,7 +73,9 @@ jobs:
     # 在合入前改动。
     name: Backend tests (core ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 分片按收集顺序切，重量级 dnd2024 用例曾让 shard 实测 44 分钟以上；
+    # 45 分钟上限会在汇总前取消一次已经跑完的运行（沿袭 main 的 60 分钟上限）。
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +124,9 @@ jobs:
     # 保护单独要求；退场时只需移除该检查与本 job，core 门禁不受影响。
     name: Backend tests (dnd2024 ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 分片按收集顺序切，重量级 dnd2024 用例曾让 shard 实测 44 分钟以上；
+    # 45 分钟上限会在汇总前取消一次已经跑完的运行（沿袭 main 的 60 分钟上限）。
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

@@ -47,7 +47,7 @@ TEMPLATE_REQUIRED = frozenset({
     "condition_immunities", "armor_class", "hp", "speeds", "attacks",
     "actions", "traits",
 })
-TEMPLATE_OPTIONAL = frozenset({"skills", "forms"})
+TEMPLATE_OPTIONAL = frozenset({"skills", "forms", "ability_rules"})
 #: A template may declare 2-6 selectable forms; entries tag which form sees them.
 MIN_TEMPLATE_FORMS = 2
 MAX_TEMPLATE_FORMS = 6
@@ -528,6 +528,25 @@ def validate_template(entry: Any, label: str = "summon template") -> None:
     if traits is not None and (not isinstance(traits, list) or traits):
         # 未实现机制不写进数据：写了就是假承诺（任务书 §2.2）。
         raise CombatCatalogError(f"{label} traits must be an empty list")
+    if "ability_rules" in entry:
+        # Templates can carry the same passive ability_rules contract as
+        # stat blocks; validate them through the shared ability schema at load
+        # time using a lazy import to keep this module a catalog leaf.
+        from ..abilities.errors import AbilityRuleError
+        from ..abilities.schema import validate_ability_rules
+        from .effect_items import validate_effect_item
+        from .primitives import validate_statblock_text
+
+        try:
+            validate_ability_rules(
+                dict(entry),
+                validate_effect=validate_effect_item,
+                validate_text=validate_statblock_text,
+                damage_types=DAMAGE_TYPES,
+                label=label,
+            )
+        except AbilityRuleError as exc:
+            raise CombatCatalogError(str(exc)) from None
 
 
 def validate_template_catalog(bundle: Any) -> dict[str, dict[str, Any]]:

@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "mantle_of_spell_resistance"
+  },
+  "fields": {
+    "name": "Mantle of Spell Resistance",
+    "description": "Mantle of Spell Resistance: requires attunement; while wearing this cloak, you have Advantage on saving throws against spells."
+  }
+}

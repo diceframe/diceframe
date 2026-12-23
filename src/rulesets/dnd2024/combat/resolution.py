@@ -16,7 +16,7 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, feature_usage_count
 from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
-from .initiative import roll_initiative
+from .initiative import initiative_choices, roll_initiative
 from ..surprise import surprise_actor_ids, surprise_event, surprise_sources
 from .activation_effects import activation_effect_events
 from .item_cast import item_cast_events
@@ -26,6 +26,7 @@ from ..items.activation import (
     validate_activation_declaration,
 )
 from ..items.activation_spells import resolve_item_activation
+from ..items.worn import worn_advantage_sources
 from ..items.charges import (
     ChargesError,
     charge_waiver_roll,
@@ -53,12 +54,13 @@ from .action_adapter import (
 )
 from ..features.resources import long_effect_active, resource_state
 from ..character.derivation import proficiency_bonus
+from ..character.heroic_inspiration import grant_heroic_inspiration
 from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
     world_minutes,
-    INITIATIVE_CHOICES,
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
+    SPECIES_DAMAGE_REACTION_DECISION,
     CombatIntentError,
     actor_kind as _actor_kind,
     attack_damage_parts,
@@ -81,6 +83,7 @@ from .check_modes import (
     check_disadvantage_sources,
     condition_check_bonus_rolls,
     condition_flags,
+    d20_check_roll,
     effective_speed,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
@@ -96,10 +99,12 @@ from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effe
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
 from .enemy_forms import CombatEnemyFormMixin
+from .enemy_spellcasting import CombatEnemySpellcastingMixin
 from .form_exit import CombatFormExitMixin
 from .validation_move_grant import move_grant_cost_feet
 from .saving_throws import CombatSavingThrowsMixin
 from .hit_triggers import HIT_TRIGGER_DECISION
+from .spell_healing import POWER_WORD_HEAL_DECISION, power_word_heal_decision_events
 from .resolution_statblock import _proficiency_bonus_for_cr, _statblock_derived_checks
 # Indomitable Might is a passive declaration on the character, but the check
 # event has to name the feature that rewrote its total.  The id lives here so
@@ -117,7 +122,7 @@ def _equipment_modes(intent: dict[str, Any]) -> dict[str, str]:
 
 class CombatResolutionMixin(
     CombatAttackResolutionMixin, CombatAttackRidersMixin, CombatSavingThrowsMixin,
-    CombatEnemyFormMixin, CombatFormExitMixin,
+    CombatEnemyFormMixin, CombatFormExitMixin, CombatEnemySpellcastingMixin,
 ):
     """Turn validated intents and server RNG into immutable event batches.
 
@@ -128,6 +133,7 @@ class CombatResolutionMixin(
 
     if TYPE_CHECKING:
         def _declared_capability(self, actor: Any, capability_id: str) -> Any: ...
+        def _finish_species_damage_reaction(self, instance: Any, combat: dict[str, Any], decision: dict[str, Any], intent: dict[str, Any], rng: Any) -> list[dict[str, Any]]: ...
 
     def _activate_item_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
@@ -281,13 +287,14 @@ class CombatResolutionMixin(
             if "dead" in (canonical.get("conditions") or {}):
                 dead_actor_ids.add(actor_id)
             # 形态会跨战斗保留：带着狼形态进战斗，先攻就用狼的敏捷。
-            modifier = self._initiative_modifier(
-                canonical, self._initiative_view(instance, uid, canonical),
-            )
+            view = self._initiative_view(instance, uid, canonical)
+            modifier = self._initiative_modifier(canonical, view)
             initiatives.append({
                 "actor_id": actor_id, "modifier": modifier, "kind": "player",
                 **self._initiative_roll(
-                    canonical, modifier, rng, surprise_sources(actor_id, surprised),
+                    canonical, modifier, rng,
+                    surprise_sources(actor_id, surprised),
+                    worn=(view or {}).get("worn"),
                 ),
             })
             positions[actor_id] = int(intent.get("player_positions", {}).get(uid, 0) or 0)
@@ -338,6 +345,7 @@ class CombatResolutionMixin(
                 # S0-MM3d：特质是事实声明。未知 id 已在装载期拒绝，所以这里
                 # 原样落地即可——消费者各自来查，引擎不替它们改数值。
                 "traits": deepcopy(raw.get("traits") or []),
+                "ability_rules": deepcopy(raw.get("ability_rules") or []),
                 # S0-MM6：反应是规则字段，快照漏掉它 = Parry 永远不可达。
                 **({"reactions": deepcopy(raw["reactions"])} if raw.get("reactions") else {}),
                 "creature_type": str(raw.get("creature_type") or ""),
@@ -406,7 +414,7 @@ class CombatResolutionMixin(
         # 同一个 turn-start 辅助，不能因为批次里没有 turn.advanced 就跳过。
         opening = self._initiative_opening_events(
             instance, enemies, companions, [actor_id for actor_id in order if actor_id not in dead_actor_ids],
-            self._initiative_choices(intent), rng,
+            initiative_choices(intent), rng,
         )
         started = [{
             "type": "dnd2024.combat.started", "round": 1, "initiative": order,
@@ -434,6 +442,8 @@ class CombatResolutionMixin(
         grid_input = spatial.start_input(intent)
         if grid_input is not None:
             board, grid_positions = grid_input
+            from .species_effects import apply_party_size_footprints
+            grid_positions = apply_party_size_footprints(instance, board, grid_positions, intent)
             summon_presence.place_grid_summons(summons, board, grid_positions)
             missing = [actor for actor in order if actor not in grid_positions]
             if missing:
@@ -449,31 +459,6 @@ class CombatResolutionMixin(
                 },
             })
         return [*started, *refills, *opening, *self._turn_start_events(instance, None, first, rng)]
-
-    @staticmethod
-    def _initiative_choices(intent: dict[str, Any]) -> dict[str, dict[str, bool]]:
-        """The per-actor declarations made when Initiative was rolled.
-
-        A declaration only says *whether* to use an optional feature.  Every
-        amount, target and die comes from the server, so a client cannot
-        declare "regain 40 Focus" or a made-up slot; anything that is not a
-        known choice name is dropped here and rejected by validation first.
-        """
-
-        raw = intent.get("initiative_choices")
-        if not isinstance(raw, dict):
-            return {}
-        choices: dict[str, dict[str, bool]] = {}
-        for actor_id, entry in raw.items():
-            if not isinstance(entry, dict):
-                continue
-            chosen = {
-                key: value for key, value in entry.items()
-                if key in INITIATIVE_CHOICES and value is True
-            }
-            if chosen:
-                choices[str(actor_id)] = chosen
-        return choices
 
     def _initiative_opening_events(
         self, instance: Any, enemies: dict[str, dict[str, Any]],
@@ -650,16 +635,20 @@ class CombatResolutionMixin(
 
     def _initiative_roll(
         self, character: dict[str, Any], modifier: int, rng: Any,
-        extra_sources: list[dict[str, Any]] | None = None,
+        extra_sources: list[dict[str, Any]] | None = None, *,
+        worn: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """One Initiative roll, with every declared source recorded.
 
-        Advantage on Initiative is read from two places, and both are
-        declarations rather than code: a class feature's ``initiative_advantage``
-        flag, and a condition's ``initiative_advantage`` entry in the combat
-        catalog (the Invisible condition grants it).  ``extra_sources`` carries
-        the encounter's own sources (Surprise = Disadvantage); the merge,
-        cancellation and dice live in ``initiative.roll_initiative``.
+        Advantage on Initiative is read from three places, and all are
+        declarations rather than code: a class feature's
+        ``initiative_advantage`` flag, a condition's ``initiative_advantage``
+        entry in the combat catalog (the Invisible condition grants it), and a
+        worn item's ``advantage`` scope ``initiative``.  The caller passes the
+        shaped view's ``worn`` payload because a shape filters the equipment.
+        ``extra_sources`` carries the encounter's own sources (Surprise =
+        Disadvantage); the merge, cancellation and dice live in
+        ``initiative.roll_initiative``.
         """
 
         sources: list[dict[str, Any]] = [
@@ -673,6 +662,7 @@ class CombatResolutionMixin(
                 continue
             if entry.get("initiative_advantage") is True:
                 sources.append({"code": condition_id, "mode": "advantage"})
+        sources.extend(worn_advantage_sources(worn, "initiative"))
         sources.extend(dict(row) for row in (extra_sources or ()))
         return roll_initiative(modifier, sources, rng)
 
@@ -783,18 +773,19 @@ class CombatResolutionMixin(
     def _ability_only_escape_check(
         self, actor: dict[str, Any], actor_id: str, ability: str, dc: int,
         events: list[dict[str, Any]], rng: Any,
+        *, sources: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """The bare ability-modifier branch for escape rows that name no skill."""
 
         bonus = ability_modifier(int((actor.get("abilities") or {}).get(ability, 10)))
-        disadvantage = check_disadvantage_sources(
-            self.catalog.conditions, actor.get("conditions") or {},
-            surface="ability_check", ability=ability,
-        )
-        first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if disadvantage else None
-        rolls = [first] if second is None else [first, second]
-        natural = min(rolls) if disadvantage else first
+        declared = list(sources or ()) + [
+            {"code": condition_id, "mode": "disadvantage"}
+            for condition_id in check_disadvantage_sources(
+                self.catalog.conditions, actor.get("conditions") or {},
+                surface="ability_check", ability=ability,
+            )
+        ]
+        rolls, natural, mode = d20_check_roll(declared, rng)
         total = natural + bonus
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "escape", "actor_id": actor_id,
@@ -803,11 +794,9 @@ class CombatResolutionMixin(
             "success": total >= dc,
             "roll_id": self._roll_id(events, "escape", actor_id),
         }
-        if disadvantage:
-            check["advantage_mode"] = "disadvantage"
-            check["advantage_sources"] = [
-                {"code": cid, "mode": "disadvantage"} for cid in disadvantage
-            ]
+        if mode:
+            check["advantage_mode"] = mode
+            check["advantage_sources"] = declared
         return check
 
     def _stand_up_events(
@@ -1793,14 +1782,11 @@ class CombatResolutionMixin(
         character = self._feature_character(actor)
         if not self.features.has_feature(character, "heroic_warrior"):
             return []
-        current = character.get("heroic_inspiration")
-        if isinstance(current, dict) and current.get("granted") is True:
-            return []
-        return [{
-            "type": "dnd2024.heroic_inspiration.changed",
-            "actor_id": str(actor["actor_id"]), "granted": True,
-            "feature_id": "heroic_warrior",
-        }]
+        return grant_heroic_inspiration(
+            character,
+            source="heroic_warrior",
+            actor_id=str(actor["actor_id"]),
+        )
 
     def _turn_start_regen_events(
         self, actor: dict[str, Any],
@@ -1885,9 +1871,13 @@ class CombatResolutionMixin(
             return self._finish_damage_window(instance, combat, decision, intent, rng)
         if decision.get("kind") == SAVAGE_ATTACKER_DECISION:
             return self._finish_savage_attacker(instance, combat, decision, intent, rng)
+        if decision.get("kind") == POWER_WORD_HEAL_DECISION:
+            return power_word_heal_decision_events(self, instance, combat, decision, str(intent.get("option") or ""))
 
         if decision.get("kind") == RELENTLESS_RAGE_DECISION:
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)
+        if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
+            return self._finish_species_damage_reaction(instance, combat, decision, intent, rng)
         movement = decision["movement"]
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],
