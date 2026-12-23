@@ -16,7 +16,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC_V3 = ROOT / "static-v3"
-API_CONTRACT_VERSION = 1
+API_CONTRACT_VERSION = 2
 
 
 def build_bundle(version: str, output_path: Path) -> Path:
