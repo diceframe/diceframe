@@ -1933,7 +1933,11 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
         try:
             clean_profile = validate_persona_profile(raw_profile, max_chars=MAX_BIO_CHARS)
         except ValueError:
-            clean_profile = None
+            return {
+                "ok": False,
+                "error": t("webui.services.characters.invalid_persona_profile"),
+                "error_code": "invalid_persona_profile",
+            }
         if clean_profile:
             cs["profile"] = clean_profile
     if professional_character:

@@ -159,9 +159,9 @@ export function hydrateSeatFromCard(seat: PartyDraft, card: CharacterCard, activ
     ? JSON.parse(JSON.stringify(canonical)) as Record<string, unknown>
     : undefined
   const fields = personaProfileOf(card)
-  const hasGenericProfile = !hasCanonical && PERSONA_SLOTS.some(slot => Boolean(fields[slot.key]?.trim()))
-  seat.profile = hasGenericProfile
-    ? personaProfilePayload(fields, { includeBackstory: false })
+  const genericProfile = !hasCanonical ? personaProfilePayload(fields) : undefined
+  seat.profile = genericProfile && PERSONA_SLOTS.some(slot => Boolean(fields[slot.key]?.trim()))
+    ? genericProfile
     : undefined
 }
 

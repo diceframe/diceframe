@@ -182,6 +182,7 @@ describe('features/create/buildCreateGamePayload', () => {
       pronouns: '',
       appearance: '',
       personality: 'Quietly observant',
+      backstory: 'Old story',
       ideals: 'Truth first',
       bonds: '',
       flaws: '',
