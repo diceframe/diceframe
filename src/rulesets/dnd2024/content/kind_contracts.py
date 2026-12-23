@@ -6,7 +6,9 @@ remaining D&D catalog kinds are ``declared_only`` placeholders (no schema, no
 validator) so authors can tell "listed in the vocabulary" from "consumed by
 the engine".  ``base`` / ``overrides`` are the V1 variant author fields: they
 are part of the monster/npc top-level record keys (never part of
-``STATBLOCK_PROFILE_KEYS``) and those kinds allow a ``base`` variant.
+``STATBLOCK_PROFILE_KEYS``) and those kinds carry an explicit
+``VariantSchema`` describing the alternate minimal variant shape, so a schema
+description never claims variant records must be complete stat blocks.
 
 Importing this module registers the descriptors in the neutral default registry
 (``src.content_modules.kind_contracts``); it never changes validation or
@@ -19,6 +21,7 @@ from src.content_modules.kind_contracts import (
     DEFAULT_REGISTRY,
     KindContract,
     KindContractRegistry,
+    VariantSchema,
 )
 from src.rulesets.dnd2024.content.contracts import (
     ENCOUNTER_DIFFICULTIES,
@@ -34,6 +37,7 @@ from src.rulesets.dnd2024.content.contracts import (
 )
 from src.rulesets.dnd2024.statblock_schema import (
     CREATURE_TYPES,
+    STATBLOCK_OVERRIDE_KEYS,
     STATBLOCK_PROFILE_KEYS,
     VARIANT_AUTHOR_KEYS,
 )
@@ -60,6 +64,21 @@ _NPC_KEYS = tuple(
         | set(VARIANT_AUTHOR_KEYS)
     )
 )
+# Variant records are minimal: identity + optional name/description/source_ref
+# plus the author fields.  Mechanical fields only appear under ``overrides``.
+_MONSTER_VARIANT_KEYS = tuple(
+    sorted({
+        "profile_id", "name", "description", "source_ref",
+        *VARIANT_AUTHOR_KEYS,
+    })
+)
+_NPC_VARIANT_KEYS = tuple(
+    sorted({
+        "statblock_id", "name", "description", "source_ref",
+        *VARIANT_AUTHOR_KEYS,
+    })
+)
+_OVERRIDE_KEYS = tuple(sorted(STATBLOCK_OVERRIDE_KEYS))
 _CREATURE_TYPE_ENUM = tuple(sorted(CREATURE_TYPES))
 _ITEM_CATEGORY_ENUM = tuple(sorted(ITEM_CATEGORIES))
 _ENCOUNTER_DIFFICULTY_ENUM = tuple(sorted(ENCOUNTER_DIFFICULTIES))
@@ -73,6 +92,11 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
         required_keys=("profile_id", "name", "abilities"),
         enums=(("creature_type", _CREATURE_TYPE_ENUM),),
         base_allowed=True,
+        variant=VariantSchema(
+            allowed_keys=_MONSTER_VARIANT_KEYS,
+            required_keys=("profile_id", "base"),
+            override_keys=_OVERRIDE_KEYS,
+        ),
         validator=validate_monster_profile,
     ),
     KindContract(
@@ -83,6 +107,11 @@ _SUPPORTED_CONTRACTS: tuple[KindContract, ...] = (
         required_keys=("statblock_id", "name", "abilities"),
         enums=(("creature_type", _CREATURE_TYPE_ENUM),),
         base_allowed=True,
+        variant=VariantSchema(
+            allowed_keys=_NPC_VARIANT_KEYS,
+            required_keys=("statblock_id", "base"),
+            override_keys=_OVERRIDE_KEYS,
+        ),
         validator=validate_npc_statblock,
     ),
     KindContract(
