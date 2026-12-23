@@ -203,7 +203,10 @@ jobs:
     # 是否继续并入由维护者决定。
     name: Backend tests
     needs: [backend-static, backend, backend-dnd]
-    if: always()
+    # 不能用 always()：同一 PR 被新推送触发 concurrency 取消旧 run 时，always()
+    # 仍会调度本 job，而依赖里被取消的分片不是 success，于是旧 run 会多出一个
+    # 假的失败检查。!cancelled() 在分片真失败时照常汇总，只在整条 run 被取消时跳过。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -224,7 +227,9 @@ jobs:
     # 检查即可），不需要改动 core 的聚合逻辑。
     name: Backend tests (dnd2024)
     needs: backend-dnd
-    if: always()
+    # 同 backend-gate：!cancelled() 让分片失败照常汇总，但被新推送取消的旧 run
+    # 不会产出假的失败检查。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
