@@ -2,9 +2,11 @@
 
 - Status: Proposed
 - Date: 2026-11-08
-- Last revised: 2026-11-11
+- Last revised: 2026-12-23
 
 > 本次是本地提案修订，未表示上游已采纳或实现。2026-11-08 的初稿与公开 Issue #710 含有“先将 FU 并入 main”的路径；该路径不再是本地修订方案。公开 Issue 未随本次文件修改而更新。
+>
+> 2026-12-23 修订说明：§1（一个交付单位、多个能力贡献）与 §4（外部运行时事务边界）的落地口径已由 [ADR-0019](0019-content-mechanics-sandbox.md) 细化为内容机制沙箱与作者扩展 ABI（`mechanics` 贡献、信任三档、host ABI v1、声明式呈现边界）。本文件保持 `Proposed`；§5 高级隔离 UI 与商店/分发条款仍待后续切片验证。
 
 ## Context
 
