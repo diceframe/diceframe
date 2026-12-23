@@ -34,6 +34,22 @@ def effective_rules(record: Any) -> list[dict[str, Any]]:
     return [rule for rule in raw if isinstance(rule, dict)]
 
 
+def trigger_rules(record: Any, trigger: str) -> list[dict[str, Any]]:
+    """Effective rules declared for one trigger, in declaration order."""
+
+    return [rule for rule in effective_rules(record) if rule.get("trigger") == trigger]
+
+
+def has_declared_trait_rule(record: Any, trait_id: str) -> bool:
+    """Whether an explicit rule row carries this migrated ``trait_id``.
+
+    Consumers of the three legacy hardcoded traits use this to yield: an
+    explicit row replaces the old branch instead of stacking with it.
+    """
+
+    return any(rule.get("trait_id") == trait_id for rule in effective_rules(record))
+
+
 def rule_source_code(rule: dict[str, Any]) -> str:
     """Event/source code for one rule (``trait_id`` or ``trait:<rule_id>``)."""
 
@@ -89,6 +105,7 @@ def passive_facts(record: Any) -> dict[str, Any]:
     speeds: dict[str, int] = {}
     senses: dict[str, int] = {}
     armor_class = 0
+    opportunity_attacks: str | None = None
     for rule in effective_rules(record):
         if rule.get("trigger") != "passive" or rule.get("when") is not None:
             continue
@@ -98,6 +115,8 @@ def passive_facts(record: Any) -> dict[str, Any]:
             modifier = item.get("modifier")
             if not isinstance(modifier, dict):
                 continue
+            if modifier.get("opportunity_attacks") == "none":
+                opportunity_attacks = "none"
             _extend_unique(resist, modifier.get("resistance"))
             _extend_unique(resist_except, modifier.get("resistance_except"))
             _extend_unique(immunities, modifier.get("immune_conditions"))
@@ -113,6 +132,7 @@ def passive_facts(record: Any) -> dict[str, Any]:
         "speeds": speeds,
         "senses": senses,
         "armor_class_bonus": armor_class,
+        "opportunity_attacks": opportunity_attacks,
     }
 
 

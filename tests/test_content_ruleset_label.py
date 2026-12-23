@@ -134,7 +134,7 @@ def _market_index_entry(plugin_id: str, compatible_rulesets: object) -> dict:
 
 def _run_list_plugins(items: list, monkeypatch) -> dict:
     from src.plugin_host.marketplace import MarketplaceSource, PluginMarketplace
-    from src.plugin_host.mirrors import FetchResult
+    from src.net.mirrors import FetchResult
 
     class _Mirrors:
         async def fetch_raw(self, *_args, **_kwargs):

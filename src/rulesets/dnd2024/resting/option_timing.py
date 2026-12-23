@@ -25,6 +25,11 @@ def check_rest_option_timing(rest: str, options: dict[str, Any]) -> None:
         raise ValueError("land_terrain is only valid for a long rest")
     if "free_cast" in options and rest != "long":
         raise ValueError("free_cast is only valid for a long rest")
+    if "species_cantrips" in options:
+        if rest != "long":
+            raise ValueError("species cantrips are only replaced on a long rest")
+        if not isinstance(options["species_cantrips"], dict):
+            raise ValueError("species_cantrips must be an object keyed by rule id")
     if "recovery" in options and rest != "short":
         raise ValueError("recovery is only valid for a short rest")
     # Hunter 的两组选项在短休与长休都可以替换（SRD 原文 "Whenever you finish

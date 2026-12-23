@@ -413,9 +413,8 @@ Locale **MUST NOT**：
 任何新增或修改的代码 **MUST** 遵守以下四条反硬编码红线，禁止以“先写死以后再抽”作为合入理由：
 
 1. **前端面向用户文案（禁止内联双语硬编码）**：
-   - 前端新增或修改用户可见文案 **MUST** 写入 `frontend-v2/src/i18n/messages/{zh-CN,en,ja,de,ru}.ts` 并通过 `t(...)` 消费；已独立管理文案表的特性目录（如 `copy.ts` / `*Copy.ts`）应统一收敛到该特性文案表，**MUST NOT** 在组件模板或逻辑中新增内联 `zh ? '...' : '...'`、`isZh ? ...` 或裸中文/英文字面量。
-   - 凡修改 `en.ts` 与社区语言（`ja` / `de` / `ru`）对应词条，**MUST** 运行 `npm run locales:review -- --locale <loc> --keys <k1,k2>` 更新 `frontend-v2/src/i18n/source-review.json` 指纹，并通过 `npm run locales:check` 验证；否则社区语言词条会在运行时因指纹过期被 `policy.ts` 静默丢弃并回退英文。
-   - 新增或修改前端组件后 **MUST** 运行 `python scripts/audit_frontend_hardcoding.py`，存量 `zh ? ...` 棘轮只许减少、不许增长，新增文件必须为 0。
+   - 前端新增或修改用户可见文案 **MUST** 写入 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（五语键对齐）并通过 `t(...)` 消费，**MUST NOT** 在组件模板或逻辑中新增内联 `zh ? '...' : '...'`、`isZh ? ...` 或裸中文/英文字面量；`frontend-v2` 已废弃冻结（仅随包保留 `/legacy/` 静态快照，测试与 V2 专属审计已退役），不再新增功能或文案。
+   - 修改文案后 **MUST** 通过 `cd frontend-v3 && npm run check`（含 `locales:check` 与 `audit:ui` 的 `inline-i18n-ternary` 规则）。
 
 2. **后端面向用户文案（统一本地化目录）**：
    - `src/` 下面向用户的错误消息、诊断说明、状态文案 **MUST** 优先使用 `src/localization/messages.t(...)` 与 `src/localization/locales/**/*.yml`，**MUST NOT** 增加 `python scripts/audit_localization.py` 的 CJK 棘轮计数，也 **MUST NOT** 在同一路径里把硬编码英文错误混入已本地化的中文提示。
@@ -433,9 +432,20 @@ Locale **MUST NOT**：
 
 ```bash
 python scripts/audit_localization.py
-python scripts/audit_frontend_hardcoding.py
-cd frontend-v2 && npm run locales:check
+cd frontend-v3 && npm run locales:check
 ```
+
+---
+
+### 10.6 公网下载与镜像策略（src/net/）
+
+所有面向公网的非内容文本/文件下载（插件市场索引与插件归档、应用更新包、前端 UI Bundle、embedding 模型权重与远端目录、本地 TTS 权重与源清单、仓库 README 兜底等）**MUST** 走 `src/net/`：`src/net/mirrors.py::MirrorManager` 负责镜像轮换/校验/URL 安全策略，`src/net/downloads.py` 负责统一的超时策略常量与 builder（`small_fetch_timeout()`、`streaming_timeout()`、`model_weight_timeout()`、`tts_weight_timeout()` 等）。
+
+- 镜像列表由用户配置 `data/_marketplace/mirrors.json` 管理；不要在各 feature 模块里另建下载列表或镜像规则。
+- Feature 模块 **MUST NOT** 硬编码零散的下载 `aiohttp.ClientTimeout` 数值；需要调整超时时改 `src/net/downloads.py`，并在调用点消费对应 helper。小请求与流式大下载使用不同策略：流式下载不设总时限（`total=None`），用 `max_bytes` 与进度回调约束。
+- `src/net/` 保持中性基础设施定位：**MUST NOT** 依赖 `src.plugin_host` 或 `src.webui`，也不承载具体 feature 业务。
+- DiceFrame Hub 的 API / 信令 / 事件继续收口在 `src/hub_client.py`：它是独立通道（自己的超时、熔断、磁盘缓存与安装身份），**MUST NOT** 接入 `MirrorManager` 的镜像轮换，也不搬入 `src/net/`。
+- 公共内容（公告、法务等，`src/webui/services/content.py`）保持自己的短总预算、缓存与失败 TTL 策略，**MUST NOT** 直接套用放宽后的镜像下载超时。
 
 ---
 

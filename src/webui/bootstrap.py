@@ -19,6 +19,7 @@ from src.ai_providers import resolve_provider
 from src.adventures import sync_adventure_catalog
 from src.common_factory import TRPGSubsystems, close_model_clients
 from src.hub_client import HubClient
+from src.network_proxy import effective_proxy_url
 from src.plugin_host import PluginHost
 from src.template_catalog import sync_template_catalog
 from src.web_transport import ServerTransport
@@ -144,6 +145,10 @@ class WebUIBootstrap:
             hub_client=hub_client,
             ai_provider_resolver=lambda provider_id: resolve_provider(
                 state, provider_id
+            ),
+            proxy_url=lambda: effective_proxy_url(
+                bool(state.get("proxy_enabled")),
+                str(state.get("proxy_url") or ""),
             ),
         )
         self._migrate_portable_plugin_packages(plugin_host)

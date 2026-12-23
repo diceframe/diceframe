@@ -94,6 +94,7 @@ from src.rulesets.dnd2024.progression import (
 from src.rulesets.dnd2024.resting import Dnd2024RestEngine
 from src.rulesets.dnd2024.resting.option_timing import check_rest_option_timing
 from src.rulesets.dnd2024.spells import Dnd2024SpellSelection, SpellCatalogError
+from src.rulesets.dnd2024.spells.species_spells import carry_species_cantrips
 from src.rulesets.dnd2024 import adventure_validation  # noqa: F401  (MOD-01: 注册 adventure mechanics validator)
 
 
@@ -201,10 +202,11 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     # 每次长休必须记录的选择；prepared_spells 是一次准备替换（长休按职业策略、
     # 短休按特性预算如 Memorize Spell）；free_cast 是 Spell Mastery 在长休研究
     # 法术书时换掉的那一项；recovery 是短休的恢复预算；book_of_shadows 是
-    # Pact of the Tome 在短休或长休结束时重唤影之书的选择。
+    # Pact of the Tome 在短休或长休结束时重唤影之书的选择；
+    # species_cantrips 是 High Elf 长休时换一个物种戏法（S4）。
     rest_option_names = frozenset(
         {"attunement", "prepared_spells", "land_terrain", "free_cast", "recovery",
-         "hunter_options", "wild_shape_forms", "book_of_shadows"}
+         "hunter_options", "wild_shape_forms", "book_of_shadows", "species_cantrips"}
     )
     capabilities = _Dnd2024Capabilities(
         experience_profile="dnd2024",
@@ -930,6 +932,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
                 rebuilt = self._sync_class_resources(bundle, rebuilt)
             except SpellCatalogError as exc:
                 raise ValueError(f"professional character spell choices are invalid: {exc}") from exc
+            carry_species_cantrips(canonical, rebuilt, bundle)
             preserved_roll = preserve_ability_roll(canonical.get("ability_roll"))
             if preserved_roll is not None:
                 rebuilt["ability_roll"] = preserved_roll
@@ -975,6 +978,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         # 升级重放从建卡属性起步；重放后再贴回，ASI 仍按未加成属性校验。
         rebuilt = preserve_permanent_modifiers(bundle, canonical, rebuilt)
         rebuilt = self._sync_class_resources(bundle, rebuilt)
+        carry_species_cantrips(canonical, rebuilt, bundle)
         preserved_roll = preserve_ability_roll(canonical.get("ability_roll"))
         if preserved_roll is not None:
             rebuilt["ability_roll"] = preserved_roll
@@ -1074,6 +1078,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         hunter_options: dict[str, Any] | None = None,
         wild_shape_forms: dict[str, Any] | None = None,
         book_of_shadows: dict[str, Any] | None = None,
+        species_cantrips: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         del rule
         canonical = character.get("ruleset_character")
@@ -1092,6 +1097,8 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             raise ValueError("hunter_options must be an object keyed by feature id")
         if book_of_shadows is not None and not isinstance(book_of_shadows, dict):
             raise ValueError("book_of_shadows must be an object")
+        if species_cantrips is not None and not isinstance(species_cantrips, dict):
+            raise ValueError("species_cantrips must be an object keyed by rule id")
         engine = Dnd2024RestEngine(bundle)
         if rest == "short":
             if land_terrain is not None:
@@ -1100,6 +1107,8 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
                 raise ValueError("free_cast is only valid for a long rest")
             if wild_shape_forms is not None:
                 raise ValueError("wild shape forms are only replaced on a long rest")
+            if species_cantrips is not None:
+                raise ValueError("species cantrips are only replaced on a long rest")
             # 短休换准备与长休共用 `prepared_spells`：能不能换由特性预算决定
             # （Memorize Spell），所以不在这里按休息种类拒绝，交给引擎判断。
             change = (
@@ -1128,6 +1137,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
                 character, land_terrain=land_terrain, prepared_spells=change,
                 free_cast=free_cast, hunter_options=hunter_options,
                 wild_shape_forms=wild_shape_forms, book_of_shadows=book_of_shadows,
+                species_cantrips=species_cantrips,
             )
         else:
             raise ValueError("rest must be short or long")
@@ -1237,6 +1247,8 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             engine.validate_short_recovery(canonical, options["recovery"])
         if "book_of_shadows" in checked:
             engine.validate_book_of_shadows(canonical, options["book_of_shadows"])
+        if "species_cantrips" in checked:
+            engine.validate_species_cantrips(canonical, options["species_cantrips"])
 
     @staticmethod
     def validate_rest_context(instance: Any, actor_id: str, rest: str) -> None:

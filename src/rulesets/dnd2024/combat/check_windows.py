@@ -51,6 +51,7 @@ from .primitives import (
     actor_kind,
     canonical as _canonical,
     player_actor as _player_actor,
+    weapon_attack_is_ranged,
 )
 from .species_effects import carry_species_retaliation
 
@@ -1083,6 +1084,7 @@ class CombatCheckWindowsMixin:
         defender: dict[str, Any], damage_event: dict[str, Any],
         intent: dict[str, Any], *, exclude_bards: tuple[str, ...] = (),
         next_decision: dict[str, Any] | None = None,
+        attack_melee: bool | None = None,
     ) -> dict[str, Any] | None:
         """The Cutting Words damage-face window, or ``None``.
 
@@ -1121,6 +1123,7 @@ class CombatCheckWindowsMixin:
             "damage_event": deepcopy(damage_event),
             "damage_sides": die_sides,
             "resource_id": BARDIC_RESOURCE,
+            "attack_melee": bool(attack_melee),
             "next_decision": deepcopy(next_decision) if next_decision else None,
         }
 
@@ -1633,6 +1636,11 @@ class CombatCheckWindowsMixin:
                 "spent_reactions": spent_reactions,
                 # 窗口只改判命中与否，不改变握法与武器；巨武器下限已定。
                 "die_floor": int(settlement.get("die_floor") or 0),
+                # MONSTER-ABILITIES S1：窗口补中的命中仍按原武器分近战/远程，
+                # 供 on_hit / on_damaged 的 when 过滤；账本从当前状态重读。
+                "attack_melee": not weapon_attack_is_ranged(
+                    settlement_weapon, self._distance(combat, actor_id, target_id),
+                ),
             }
             if bool(settlement_weapon.get("unarmed")) and option in {"grapple", "shove"}:
                 # 窗口把未命中改判成命中时，徒手打击的选项必须跟着走。
@@ -1812,6 +1820,7 @@ class CombatCheckWindowsMixin:
             instance, combat, str(decision["attacker_id"]), target, damage_event,
             int(damage_event["amount"]), rng,
             deferred_retaliation=decision.get(SPECIES_RETALIATION_KEY),
+            attack_melee=decision.get("attack_melee"),
         ))
         return events
 
@@ -1900,6 +1909,7 @@ class CombatCheckWindowsMixin:
             instance, combat, str(decision["actor_id"]), target, damage_event,
             int(damage_event["amount"]), rng,
             deferred_retaliation=decision.get(SPECIES_RETALIATION_KEY),
+            attack_melee=decision.get("attack_melee"),
         ))
         return events
 

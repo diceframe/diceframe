@@ -1,10 +1,9 @@
 """Value shapes for the static ``modifier`` effect payload fields (D7-1).
 
 ``effect_items`` keeps the vocabulary (``MODIFIER_FIELDS``) and delegates value
-checking here so its own file stays below the size hotspot line.  Only the
-fields enabled for passive monster rules in S0 are validated here; ``roll`` /
-``opportunity_attacks`` value shapes land with the slice that enables them, and
-legacy keys stay accepted for existing data.
+checking here so its own file stays below the size hotspot line.  S0 validated
+the static passive facts; S1 adds the passive ``roll`` mode object and
+``opportunity_attacks``.  Legacy keys stay accepted for existing data.
 """
 
 from __future__ import annotations
@@ -49,6 +48,22 @@ def validate_modifier_values(value: dict[str, Any], label: str) -> None:
             raise CombatIntentError(
                 f"{label} effect item modifier.armor_class must be a non-zero "
                 "integer in -5..10"
+            )
+    if "roll" in value:
+        roll = value["roll"]
+        if (
+            not isinstance(roll, dict)
+            or set(roll) != {"mode"}
+            or roll.get("mode") not in {"advantage", "disadvantage"}
+        ):
+            raise CombatIntentError(
+                f"{label} effect item modifier.roll must be an object with "
+                "mode advantage or disadvantage"
+            )
+    if "opportunity_attacks" in value:
+        if value["opportunity_attacks"] != "none":
+            raise CombatIntentError(
+                f"{label} effect item modifier.opportunity_attacks must be 'none'"
             )
 
 

@@ -578,6 +578,7 @@ src/
 ├─ lorebook/            lore storage, keyword matching, Hybrid retrieval, derived embedding cache
 ├─ memory/              long-term memory storage, retrieval, delta
 ├─ migrations/          persisted-schema migration
+├─ net/                 public download / mirror rotation & shared timeout policy (MirrorManager)
 ├─ plugin_host/         plugin host, processes, descriptors, capabilities
 ├─ plugin_sdk/          plugin SDK
 ├─ rules/               Legacy / generic RuleSystem and bundle loader
@@ -5063,7 +5064,6 @@ src/plugin_host/
 ├─ content.py
 ├─ contracts.py
 ├─ marketplace.py
-├─ mirrors.py
 └─ ...
 ```
 
@@ -5074,6 +5074,7 @@ loading a runtime or publishing a plugin. `policy.py` still defines and infers p
 `PluginHost.package_files` remains the public entry point; `host.py` still owns installation,
 publication, recovery, and rollback.
 `install_journal.py` owns the install journals and their crash recovery; the publish lock and the install transaction stay in `host.py`.
+Public downloads and mirror rotation are not implemented inside the plugin host: `MirrorManager` and the shared timeout policy live in `src/net/` (see Engineering Rules §10.6), and the plugin host consumes them via `src.net.mirrors`.
 
 ---
 

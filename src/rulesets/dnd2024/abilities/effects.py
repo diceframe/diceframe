@@ -1,4 +1,4 @@
-"""Enabled trigger/effect table for monster ``ability_rules`` (S0 slice).
+"""Enabled trigger/effect table for monster ``ability_rules`` (S0 + S1 slice).
 
 This is the single table allowed to narrow ``combat.effect_items`` per trigger
 (D12); no other module may carry a second whitelist.  Later slices widen these
@@ -14,19 +14,46 @@ from .errors import AbilityRuleError
 from .resolver import PASSIVE_STATIC_MODIFIER_FIELDS
 
 #: Triggers wired into settlement in this slice.
-ENABLED_TRIGGERS = frozenset({"passive"})
+ENABLED_TRIGGERS = frozenset({"passive", "on_hit", "on_damaged"})
 
-#: ``(trigger, effect item key) -> allowed sub-fields`` in this slice.
-#: S0 enables only unconditional static ``modifier`` facts.
-ENABLED_EFFECT_FIELDS: dict[tuple[str, str], frozenset[str]] = {
-    ("passive", "modifier"): PASSIVE_STATIC_MODIFIER_FIELDS,
+#: ``modifier`` fields a passive rule may carry: static facts plus the two S1
+#: roll/threat modifiers.
+PASSIVE_MODIFIER_FIELDS = PASSIVE_STATIC_MODIFIER_FIELDS | frozenset({
+    "roll", "opportunity_attacks",
+})
+
+#: Payloads/dimensions allowed on the two S1 triggered rules.
+_TRIGGERED_EFFECT_FIELDS: dict[str, frozenset[str] | None] = {
+    "damage": frozenset({"dice", "type", "half_on_success"}),
+    "heal": frozenset({"dice"}),
+    "temp_hp": frozenset({"dice", "flat"}),
+    "condition": frozenset({"code", "escape_dc", "escape_checks"}),
+    # ``remove_condition`` is a list of condition codes, not an object.
+    "remove_condition": None,
+    "push": frozenset({"feet", "size_at_most"}),
+    "gate": frozenset({"save", "size_at_most", "creature_types"}),
+    "lifetime": frozenset({"duration", "rounds", "ends_on"}),
 }
 
-#: ``trigger -> allowed when keys`` in this slice.  An empty set means the
-#: trigger does not accept ``when`` yet (S1 wires passive roll / opportunity
-#: attacks and adds the key here).
+#: ``(trigger, effect item key) -> allowed sub-fields`` in this slice.
+#: ``None`` is the list form (``remove_condition``).
+ENABLED_EFFECT_FIELDS: dict[tuple[str, str], frozenset[str] | None] = {
+    ("passive", "modifier"): PASSIVE_MODIFIER_FIELDS,
+    **{
+        ("on_hit", key): fields
+        for key, fields in _TRIGGERED_EFFECT_FIELDS.items()
+    },
+    **{
+        ("on_damaged", key): fields
+        for key, fields in _TRIGGERED_EFFECT_FIELDS.items()
+    },
+}
+
+#: ``trigger -> allowed when keys`` in this slice.
 ENABLED_WHEN_FIELDS: dict[str, frozenset[str]] = {
-    "passive": frozenset(),
+    "passive": frozenset({"roll", "requires", "against"}),
+    "on_hit": frozenset({"attack_kind"}),
+    "on_damaged": frozenset({"damage_type_in", "melee_only", "source_within_ft"}),
 }
 
 
@@ -53,16 +80,26 @@ def validate_rule_enabled(rule: dict[str, Any], label: str) -> None:
     effects = rule.get("effects")
     if not isinstance(effects, list):
         return
+    conditional = trigger == "passive" and when is not None
     for index, item in enumerate(effects):
         if not isinstance(item, dict):
             continue
         item_label = f"{label}.effects[{index}]"
         for key, value in item.items():
-            allowed = ENABLED_EFFECT_FIELDS.get((trigger, key))
-            if allowed is None:
+            if (trigger, key) not in ENABLED_EFFECT_FIELDS:
                 raise AbilityRuleError(
                     f"{item_label}.{key} is not enabled for trigger {trigger}"
                 )
+            allowed = ENABLED_EFFECT_FIELDS[(trigger, key)]
+            if allowed is None:
+                if (
+                    not isinstance(value, list) or not value
+                    or any(not isinstance(entry, str) or not entry for entry in value)
+                ):
+                    raise AbilityRuleError(
+                        f"{item_label}.{key} must be a non-empty list of strings"
+                    )
+                continue
             if not isinstance(value, dict):
                 raise AbilityRuleError(f"{item_label}.{key} must be an object")
             extra = sorted(set(value) - allowed)
@@ -70,3 +107,86 @@ def validate_rule_enabled(rule: dict[str, Any], label: str) -> None:
                 raise AbilityRuleError(
                     f"{item_label}.{key} has field not enabled: {extra[0]}"
                 )
+        if trigger == "passive":
+            _validate_passive_item(item, item_label, conditional=conditional)
+        else:
+            _validate_triggered_item(item, item_label)
+
+
+def _validate_passive_item(
+    item: dict[str, Any], label: str, *, conditional: bool,
+) -> None:
+    """Cross-field closure for ``passive`` modifiers (S1)."""
+
+    modifier = item.get("modifier")
+    if not isinstance(modifier, dict):
+        return
+    if conditional:
+        # A conditional passive rule is a roll modifier only: static facts on
+        # it would be silently ignored by ``passive_facts``.
+        extra = sorted(set(modifier) - {"roll"})
+        if extra:
+            raise AbilityRuleError(
+                f"{label}.modifier.{extra[0]} is not allowed with when"
+            )
+        if not isinstance(modifier.get("roll"), dict):
+            raise AbilityRuleError(f"{label}.modifier.roll is required with when")
+        return
+    if "roll" in modifier:
+        raise AbilityRuleError(f"{label}.modifier.roll requires when.roll")
+    opportunity = modifier.get("opportunity_attacks")
+    if opportunity is not None and opportunity != "none":
+        raise AbilityRuleError(
+            f"{label}.modifier.opportunity_attacks must be 'none'"
+        )
+
+
+def _validate_triggered_item(item: dict[str, Any], label: str) -> None:
+    """Cross-field closure for ``on_hit`` / ``on_damaged`` effect items (S1)."""
+
+    gate = item.get("gate")
+    if isinstance(gate, dict):
+        if "save" in gate:
+            save = gate.get("save")
+            if not isinstance(save, dict):
+                raise AbilityRuleError(f"{label}.gate.save must be an object")
+            dc = save.get("dc")
+            if isinstance(dc, bool) or not isinstance(dc, int):
+                raise AbilityRuleError(
+                    f"{label}.gate.save.dc must be an integer in this slice"
+                )
+        if "size_at_most" in gate and not isinstance(gate.get("size_at_most"), str):
+            raise AbilityRuleError(f"{label}.gate.size_at_most must be a string")
+        if "creature_types" in gate:
+            _string_list(gate.get("creature_types"), f"{label}.gate.creature_types")
+    condition = item.get("condition")
+    if isinstance(condition, dict) and "escape_dc" in condition:
+        dc = condition.get("escape_dc")
+        if dc == "spell":
+            raise AbilityRuleError(
+                f"{label}.condition.escape_dc 'spell' is not available to "
+                "ability rules"
+            )
+        if isinstance(dc, bool) or not isinstance(dc, int) or not 1 <= dc <= 30:
+            raise AbilityRuleError(
+                f"{label}.condition.escape_dc must be an integer in 1..30"
+            )
+    push = item.get("push")
+    if isinstance(push, dict) and "size_at_most" in push and not isinstance(
+        push.get("size_at_most"), str,
+    ):
+        raise AbilityRuleError(f"{label}.push.size_at_most must be a string")
+    temp_hp = item.get("temp_hp")
+    if isinstance(temp_hp, dict) and "flat" in temp_hp:
+        flat = temp_hp.get("flat")
+        if isinstance(flat, bool) or not isinstance(flat, int) or flat < 0:
+            raise AbilityRuleError(
+                f"{label}.temp_hp.flat must be a non-negative integer"
+            )
+
+
+def _string_list(value: Any, label: str) -> None:
+    if not isinstance(value, list) or not value:
+        raise AbilityRuleError(f"{label} must be a non-empty list of strings")
+    if any(not isinstance(entry, str) or not entry for entry in value):
+        raise AbilityRuleError(f"{label} must be a non-empty list of strings")

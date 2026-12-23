@@ -11,7 +11,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from .mirrors import (
+from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
+from .policy import effective_plugin_permissions, plugin_risk_level, plugin_update_policy
+from .support import (
+    marketplace_ruleset_labels,
+    normalize_ruleset_label,
+    plugin_type_support,
+)
+from src.net.mirrors import (
     DEFAULT_MARKETPLACE_BRANCH,
     DEFAULT_MARKETPLACE_FILE,
     DEFAULT_MARKETPLACE_OWNER,
@@ -20,13 +27,6 @@ from .mirrors import (
     github_commit_archive_url,
     parse_github_repository,
     validate_public_http_url,
-)
-from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
-from .policy import effective_plugin_permissions, plugin_risk_level, plugin_update_policy
-from .support import (
-    marketplace_ruleset_labels,
-    normalize_ruleset_label,
-    plugin_type_support,
 )
 from src.version import needs_core_update
 from src.localization.messages import t
@@ -267,9 +267,8 @@ class PluginMarketplace:
                     plugin_version=str(item.get("version") or ""),
                 )
             archive_url = validate_public_http_url(str(item.get("archive_url") or ""))
-            fetched = await self.mirrors.fetch_github_url(
+            fetched = await self.mirrors.download_bytes(
                 archive_url,
-                binary=True,
                 max_bytes=MAX_PLUGIN_PACKAGE_BYTES,
             )
             if not fetched.ok or not isinstance(fetched.data, bytes):

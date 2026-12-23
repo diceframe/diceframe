@@ -544,6 +544,9 @@ def _settle_rule(
                 direction=_push_direction(combat, item, actor_id, caster),
                 concentrating=bool(target.get("concentration")),
             ))
+    events.extend(engine._ability_rule_damage_events(
+        instance, combat, events, rng, melee=False,
+    ))
     return events
 
 
