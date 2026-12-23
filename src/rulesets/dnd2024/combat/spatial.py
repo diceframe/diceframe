@@ -250,6 +250,49 @@ def footprint_for_size(size: str) -> dict[str, int]:
     return {"w": side, "h": side}
 
 
+def space_available(
+    combat: Mapping[str, Any], actor_id: str, candidate: Mapping[str, Any],
+) -> bool:
+    """Whether ``candidate`` fits the board without overlapping another token.
+
+    ``combat`` must already carry the frozen board and every token's current
+    position; ``actor_id`` is ignored as an occupant so growing in place is
+    checked against the board and the other tokens only.  Swarms share cells,
+    matching every other occupancy predicate in this module.
+    """
+
+    board = combat.get("board")
+    if not isinstance(board, Mapping) or not fits_board(board, candidate):
+        return False
+    sharing = swarm_actor_ids(combat)
+    if str(actor_id) in sharing:
+        return True
+    claimed: set[tuple[int, int]] = set()
+    for other_id, other in (combat.get("spatial_position") or {}).items():
+        if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
+            continue
+        if str(other_id) in sharing:
+            continue
+        claimed.update(occupied_cells(other))
+    return not (claimed & occupied_cells(candidate))
+
+
+def with_size_footprints(
+    positions: Mapping[str, Mapping[str, Any]],
+    sizes: Mapping[str, str],
+) -> dict[str, dict[str, Any]]:
+    """Return ``positions`` with footprints resized from an actor -> size map."""
+
+    updated: dict[str, dict[str, Any]] = {}
+    for actor_id, position in positions.items():
+        entry = dict(position)
+        size = sizes.get(str(actor_id))
+        if isinstance(size, str) and size:
+            entry["footprint"] = footprint_for_size(size)
+        updated[str(actor_id)] = entry
+    return updated
+
+
 def occupied_cells(position: Mapping[str, Any]) -> set[tuple[int, int]]:
     footprint = position.get("footprint") or {}
     width = int(footprint.get("w", 1) or 1)
@@ -350,7 +393,7 @@ def move_cost_ft(
     return distance_ft(board, position_of(combat, actor_id), target)
 
 
-def _intent_swarm_ids(payload: Mapping[str, Any]) -> frozenset[str]:
+def intent_swarm_ids(payload: Mapping[str, Any]) -> frozenset[str]:
     """swarm 档案 id，从 `combat.start` 的意图里取（此时 combat 还不存在）。"""
 
     found: set[str] = set()
@@ -520,7 +563,7 @@ def start_input(
         raise SpatialError("INVALID_BOARD", "spatial_positions requires board")
     board = normalize_board(payload.get("board"))
     positions = normalize_positions(
-        payload.get("spatial_positions"), board, share=_intent_swarm_ids(payload),
+        payload.get("spatial_positions"), board, share=intent_swarm_ids(payload),
     )
     return board, positions
 

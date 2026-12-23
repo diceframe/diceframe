@@ -9,7 +9,8 @@ from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.events import EventBatchError
 
 from .primitives import actor_kind as _actor_kind
-from .spatial import fits_board, footprint_for_size, is_grid
+from src.rulesets.dnd2024.features.resources import effective_character_size
+from .spatial import fits_board, footprint_for_size, is_grid, space_available
 from .reducer_common import (
     EventHandler,
     ReduceContext,
@@ -43,7 +44,7 @@ def _reduce_long_effect(
         if isinstance(detail, dict) and detail.get("size"):
             _sync_size_footprint(
                 snapshot, str(event["actor_id"]),
-                str((character.get("identity") or {}).get("size") or ""),
+                effective_character_size(character),
             )
         return
     payload = event.get("effect") or {}
@@ -112,7 +113,7 @@ def _sync_size_footprint(
     if not isinstance(position, dict):
         return
     updated = {**position, "footprint": footprint_for_size(size)}
-    if not fits_board(combat["board"], updated):
+    if not space_available(combat, actor_id, updated):
         raise EventBatchError("the new form does not fit on the board")
     positions[actor_id] = updated
 

@@ -9,18 +9,52 @@ or trait id: every fact comes from the active rule's ``effects`` entry.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterable
 
+from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.character.primitives import proficiency_bonus
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
+from src.rulesets.dnd2024.features.resources import effective_character_size
 
-from .primitives import world_minutes
+from .primitives import CombatIntentError, actor_kind, canonical as _canonical, world_minutes
 from .spatial import (
-    fits_board,
     footprint_for_size,
     is_grid,
-    occupied_cells,
-    swarm_actor_ids,
+    space_available,
 )
+
+
+def party_size_overrides(
+    instance: Any, actor_ids: Iterable[str], now_minutes: int,
+) -> dict[str, str]:
+    """Effective sizes for the player/companion actors among ``actor_ids``."""
+
+    players = getattr(instance, "players", {}) or {}
+    state = ruleset_runtime.read_state(instance)
+    party = state.get("party") if isinstance(state, dict) else None
+    companions = party.get("companions") if isinstance(party, dict) else None
+    companions = companions if isinstance(companions, dict) else {}
+    sizes: dict[str, str] = {}
+    for actor_id in actor_ids:
+        kind, raw_id = actor_kind(str(actor_id))
+        if kind == "player":
+            if raw_id not in players:
+                continue
+            try:
+                canonical = _canonical(instance.get_character_sheet(raw_id))
+            except CombatIntentError:
+                continue
+        elif kind == "companion":
+            companion = companions.get(raw_id)
+            if not isinstance(companion, dict) or not companion.get("active", True):
+                continue
+            canonical = companion.get("ruleset_character")
+            if not isinstance(canonical, dict):
+                continue
+        else:
+            continue
+        sizes[str(actor_id)] = effective_character_size(canonical, now_minutes)
+    return sizes
 
 
 class CombatSpeciesEffectsMixin:
@@ -49,7 +83,11 @@ class CombatSpeciesEffectsMixin:
         amount = effect.get("amount")
         if amount == "proficiency_bonus":
             bonus = actor.get("proficiency_bonus")
-            value = int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 2
+            if isinstance(bonus, int) and not isinstance(bonus, bool) and bonus > 0:
+                value = bonus
+            else:
+                character = self._feature_character(actor)
+                value = proficiency_bonus(SpeciesTraitResolver.total_level(character))
         elif isinstance(amount, int) and not isinstance(amount, bool):
             value = amount
         else:
@@ -156,19 +194,36 @@ class CombatSpeciesEffectsMixin:
         if not isinstance(position, dict):
             return ""
         candidate = {**position, "footprint": footprint_for_size("large")}
-        board = combat.get("board")
-        if not isinstance(board, dict) or not fits_board(board, candidate):
-            return "there is not enough room to become Large"
-        sharing = swarm_actor_ids(combat)
-        if actor_id in sharing:
-            return ""
-        claimed: set[tuple[int, int]] = set()
-        for other_id, other in positions.items():
-            if str(other_id) == actor_id or not isinstance(other, dict):
-                continue
-            if str(other_id) in sharing:
-                continue
-            claimed.update(occupied_cells(other))
-        if claimed & occupied_cells(candidate):
+        if not space_available(combat, actor_id, candidate):
             return "there is not enough room to become Large"
         return ""
+
+    def _sync_effective_footprints(
+        self, instance: Any, state: dict[str, Any],
+    ) -> None:
+        """Reconcile grid footprints with the actors' effective projected size.
+
+        Large Form's footprint used to change only when its long effect event
+        fired, while expiry is read lazily against the world clock.  This runs
+        on projection/read and before resolving/applying a batch so the token
+        never disagrees with the actor's projected size.
+        """
+
+        combat = state.get("combat")
+        if not isinstance(combat, dict) or not is_grid(combat):
+            return
+        positions = combat.get("spatial_position")
+        if not isinstance(positions, dict) or not positions:
+            return
+        sizes = party_size_overrides(
+            instance, list(positions), world_minutes(instance),
+        )
+        for actor_id, size in sizes.items():
+            position = positions.get(actor_id)
+            if not isinstance(position, dict):
+                continue
+            candidate = {**position, "footprint": footprint_for_size(size)}
+            if candidate == position:
+                continue
+            if space_available(combat, actor_id, candidate):
+                positions[actor_id] = candidate

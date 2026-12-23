@@ -102,6 +102,7 @@ def species_capability_projection(
             cost=CapabilityCost(slot="bonus_action", resources=resource_costs),
             requires_hostile_target=False,
             actions=tuple(CapabilityAction(kind=kind) for kind in kinds),
+            effect_source="species",
         )]
         if any(kind in _SPECIES_TIMED_EFFECT_KINDS for kind in kinds):
             capabilities.append(FeatureCapability(
@@ -134,25 +135,34 @@ def species_capability_projection(
         if not resource_id:
             continue
         entry = resources_state.get(resource_id)
-        entry = entry if isinstance(entry, Mapping) else {}
+        initialized = isinstance(entry, Mapping)
+        entry = entry if initialized else {}
         resolved_max = row.get("maximum")
         resolved_max = (
             int(resolved_max)
             if isinstance(resolved_max, int) and not isinstance(resolved_max, bool)
             else 0
         )
-        raw_max = entry.get("maximum", resolved_max)
-        raw_current = entry.get("current", raw_max)
-        maximum = (
-            int(raw_max)
-            if isinstance(raw_max, int) and not isinstance(raw_max, bool)
-            else resolved_max
-        )
-        current = (
-            int(raw_current)
-            if isinstance(raw_current, int) and not isinstance(raw_current, bool)
-            else maximum
-        )
+        if not initialized:
+            # Legacy characters predating the species pool: the declaration
+            # knows the maximum, but canonical state has no current count.  Fail
+            # closed at 0 so projection and the reducer agree ("not enough ...")
+            # instead of advertising uses the ledger cannot spend.
+            current = 0
+            maximum = resolved_max
+        else:
+            raw_max = entry.get("maximum", resolved_max)
+            raw_current = entry.get("current", raw_max)
+            maximum = (
+                int(raw_max)
+                if isinstance(raw_max, int) and not isinstance(raw_max, bool)
+                else resolved_max
+            )
+            current = (
+                int(raw_current)
+                if isinstance(raw_current, int) and not isinstance(raw_current, bool)
+                else maximum
+            )
         trait_id = str(row.get("trait_id") or "")
         name = trait_labels.get(trait_id) or _species_humanize(trait_id or resource_id)
         labels.setdefault(resource_id, name)

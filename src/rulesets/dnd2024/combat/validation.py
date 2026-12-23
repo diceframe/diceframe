@@ -837,6 +837,17 @@ class CombatValidationMixin(
             if spatial.has_start_input(intent):
                 try:
                     spatial.validate_start_input(intent)
+                    board, grid_positions = spatial.start_input(intent)
+                    from .species_effects import party_size_overrides
+
+                    sizes = party_size_overrides(
+                        instance, list(grid_positions), world_minutes(instance),
+                    )
+                    if sizes:
+                        spatial.normalize_positions(
+                            spatial.with_size_footprints(grid_positions, sizes), board,
+                            share=spatial.intent_swarm_ids(intent),
+                        )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
             return

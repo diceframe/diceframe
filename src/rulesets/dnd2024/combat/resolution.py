@@ -437,6 +437,19 @@ class CombatResolutionMixin(
         grid_input = spatial.start_input(intent)
         if grid_input is not None:
             board, grid_positions = grid_input
+            from .species_effects import party_size_overrides
+
+            sizes = party_size_overrides(
+                instance, list(grid_positions), world_minutes(instance),
+            )
+            if sizes:
+                try:
+                    grid_positions = spatial.normalize_positions(
+                        spatial.with_size_footprints(grid_positions, sizes), board,
+                        share=spatial.intent_swarm_ids(intent),
+                    )
+                except spatial.SpatialError as exc:
+                    raise CombatIntentError(str(exc)) from exc
             summon_presence.place_grid_summons(summons, board, grid_positions)
             missing = [actor for actor in order if actor not in grid_positions]
             if missing:

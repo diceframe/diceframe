@@ -146,7 +146,7 @@ def _declares_swarm(enemy: dict[str, Any]) -> bool:
 
 
 def apply_hp_change(
-    snapshot: dict[str, Any], event: dict[str, Any], bundle: Any = None,
+    snapshot: dict[str, Any], event: dict[str, Any], bundle: Any,
 ) -> None:
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
@@ -193,10 +193,24 @@ def apply_hp_change(
             overflow_death = maximum > 0 and max(0, -delta) - before >= maximum
             if (
                 not overflow_death
+                and drop_id
                 and isinstance(species_state, dict)
                 and int(species_state.get("current", 0) or 0) >= 1
             ):
-                species_state["current"] = int(species_state["current"]) - 1
+                # Route the spend through the same reducer event as every
+                # other resource cost, then record it on the batch/ledger so
+                # replay and audit see why the pool dropped.  Mutating the
+                # dict directly left no trace and could not be reconciled.
+                spend_event = {
+                    "type": "dnd2024.class_resource.spent",
+                    "actor_id": target_id,
+                    "resource_id": drop_id,
+                    "amount": 1,
+                }
+                from .reducer_resources import _reduce_class_resource_spent
+
+                _reduce_class_resource_spent(snapshot, spend_event, None)  # type: ignore[arg-type]
+                snapshot.setdefault("emitted_events", []).append(spend_event)
                 next_hp = 1
         resources["hp"] = next_hp
         conditions = character.setdefault("conditions", {})
