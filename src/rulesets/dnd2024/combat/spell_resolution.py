@@ -102,7 +102,9 @@ class CombatSpellResolutionMixin:
 
     if TYPE_CHECKING:
         # Supplied by the combat engine and its other mixins; no runtime state.
+        _ability_rule_context: Any
         _ability_rule_damage_events: Any
+        _ability_victory_events: Any
         def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]: ...
         def _blessed_healer_events(
             self, actor: dict[str, Any], actor_id: str, slot_level: int,
@@ -1532,8 +1534,9 @@ class CombatSpellResolutionMixin:
                         item, target_id=target_id, source_actor_id=origin.space_id,
                         source=spell_source, direction=direction,
                     ))
+        rule_ctx = self._ability_rule_context(None)
         events.extend(self._ability_rule_damage_events(
-            instance, combat, rule_damage_events, rng, melee=False,
+            instance, combat, rule_damage_events, rng, ctx=rule_ctx, melee=False,
         ))
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的
         # 一部分，自伤是"施法后立即"的代价，二者都不该被战斗结束顺序吞掉。
@@ -1553,13 +1556,8 @@ class CombatSpellResolutionMixin:
             events.extend(self._blessed_healer_events(
                 actor, actor_id, slot_level, spell,
             ))
-        living_enemy_ids = {
-            _enemy_actor(enemy_id)
-            for enemy_id, enemy in combat.get("enemies", {}).items()
-            if int(enemy.get("hp", 0) or 0) > 0
-        }
-        if living_enemy_ids and living_enemy_ids.issubset(defeated_targets):
-            events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        if any(int(e.get("hp", 0) or 0) > 0 for e in combat.get("enemies", {}).values()):
+            events.extend(self._ability_victory_events(instance, combat, rule_ctx))
         return events
 
     def _innate_sorcery_events(

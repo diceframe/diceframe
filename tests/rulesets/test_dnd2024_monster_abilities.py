@@ -82,7 +82,7 @@ def test_custom_passive_rule_with_static_modifier_passes() -> None:
     ({"ability_rules": [_passive([])]}, "effects must list 1 to 8"),
     ({"ability_rules": [_passive([{"modifier": {"armor_class": 1}}] * 9)]}, "effects must list 1 to 8"),
     ({"ability_rules": [{"id": "x", "name": "X", "text": "T", "trigger": "on_cast", "effects": [{"modifier": {"armor_class": 1}}]}]}, ".trigger is not supported"),
-    ({"ability_rules": [{"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}]}, ".trigger is not enabled in this slice"),
+    ({"ability_rules": [{"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}]}, "damage is not enabled for trigger on_reduced_to_0"),
     ({"ability_rules": [_passive([{"damage": {"dice": "1d6", "type": "fire"}}])]}, "damage is not enabled"),
     ({"ability_rules": [_passive([{"modifier": {"roll": {"mode": "advantage"}}}])]}, "modifier.roll requires when.roll"),
     ({"ability_rules": [_passive([{"modifier": {"armor_class": 1}}], targets="self")]}, ".targets is not allowed on passive rules"),
@@ -159,10 +159,6 @@ def test_s1_enabled_passive_when_shapes_pass() -> None:
     (_passive([{"modifier": {"roll": {"mode": "advantage"}}}]), "modifier.roll requires when.roll"),
     (_passive([{"modifier": {"opportunity_attacks": "disadvantage"}}]), "opportunity_attacks must be 'none'"),
     (_passive([{"modifier": {"opportunity_attacks": True}}]), "opportunity_attacks must be 'none'"),
-    # S2 triggers stay fail-closed: shape-valid rows are rejected by the table.
-    ({"id": "dying_curse", "name": "Dying Curse", "text": "Bursts at 0 HP.", "trigger": "on_reduced_to_0", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}, "trigger is not enabled in this slice: on_reduced_to_0"),
-    ({"id": "death_burst", "name": "Death Burst", "text": "Bursts at death.", "trigger": "on_death", "effects": [{"damage": {"dice": "1d6", "type": "fire"}}]}, "trigger is not enabled in this slice: on_death"),
-    ({"id": "turn_upkeep", "name": "Turn Upkeep", "text": "Regenerates.", "trigger": "on_turn_start", "effects": [{"heal": {"dice": "1d6"}}]}, "trigger is not enabled in this slice: on_turn_start"),
     ({"id": "revive_rule", "name": "Revive", "text": "Comes back.", "trigger": "revive", "effects": [{"heal": {"dice": "1d6"}}]}, "trigger is not supported"),
 ])
 def test_s1_schema_rejections(rule: dict, needle: str) -> None:
@@ -211,9 +207,9 @@ def test_s1_enabled_on_hit_and_on_damaged_shapes_pass() -> None:
     ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"end_concentration": {}}]}, "end_concentration is not enabled"),
     ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"form": {"creature_type": "beast"}}]}, "form is not enabled"),
     ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"condition": {"code": "poisoned", "escape_dc": "spell"}}]}, "escape_dc 'spell' is not available"),
-    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": "spell"}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer in this slice"),
-    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": True}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer in this slice"),
-    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": 12.5}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer in this slice"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": "spell"}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": True}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": {"ability": "con", "dc": 12.5}}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save.dc must be an integer"),
     ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"save": "con"}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.save must be an object"),
     ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"creature_types": []}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.creature_types must be a non-empty list of strings"),
     ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit", "effects": [{"gate": {"creature_types": ["goblinoid", ""]}, "damage": {"dice": "1d6", "type": "fire"}}]}, "gate.creature_types must be a non-empty list of strings"),
@@ -261,7 +257,7 @@ def test_rule_enabled_table_defensive_checks() -> None:
     _reject(
         {"trigger": "on_death", "when": {"anything": 1},
          "effects": [{"heal": {"dice": "1d4"}}]},
-        "trigger is not enabled in this slice: on_death",
+        "when is not enabled for trigger on_death",
     )
 
 
@@ -591,3 +587,184 @@ def test_modifier_condition_ids_allow_dynamic_module_conditions() -> None:
         validate_effect_item(
             {"modifier": {"immune_conditions": ["Bad Code"]}}, "test",
         )
+
+
+# ---------------------------------------------------------------------------
+# S2: on_reduced_to_0 / on_death / on_turn_start validation (closed shapes)
+# ---------------------------------------------------------------------------
+
+
+def test_s2_enabled_trigger_shapes_pass() -> None:
+    _check({"ability_rules": [
+        {
+            "id": "undying", "name": "Undying", "text": "Refuses to fall.",
+            "trigger": "on_reduced_to_0",
+            "when": {"damage_type_not": ["radiant"], "not_from_critical": True},
+            "effects": [{
+                "gate": {"save": {"ability": "con", "dc": 10}},
+                "revive": {},
+            }],
+        },
+        {
+            "id": "undying_dynamic", "name": "Undying Dynamic",
+            "text": "Harder the harder the blow.",
+            "trigger": "on_reduced_to_0",
+            "uses": {"recharge": {"from": 5, "to": 6}},
+            "effects": [{
+                "gate": {"save": {
+                    "ability": "con",
+                    "dc": {"base": 5, "plus_damage_taken": True},
+                }},
+                "revive": {},
+            }],
+        },
+        {
+            "id": "death_burst", "name": "Death Burst", "text": "Explodes.",
+            "trigger": "on_death", "targets": {"within_ft": 5},
+            "effects": [
+                {"gate": {"save": {"ability": "dex", "dc": 11}},
+                 "damage": {"dice": "2d6", "type": "fire", "half_on_success": True}},
+                {"heal": {"dice": "1d4"}},
+                {"temp_hp": {"flat": 3}},
+                {"condition": {"code": "poisoned"}},
+                {"remove_condition": ["prone"]},
+                {"push": {"feet": 10, "size_at_most": "large"}},
+                {"gate": {"size_at_most": "medium", "creature_types": ["goblinoid"]},
+                 "condition": {"code": "frightened"},
+                 "lifetime": {"rounds": 2, "ends_on": "turn_start"}},
+            ],
+        },
+        {
+            "id": "regen", "name": "Regeneration", "text": "Heals each turn.",
+            "trigger": "on_turn_start",
+            "effects": [
+                {"heal": {"dice": "1d6"}},
+                {"temp_hp": {"dice": "1d4"}},
+                {"condition": {"code": "poisoned"}},
+                {"remove_condition": ["prone"]},
+            ],
+        },
+    ]})
+
+
+@pytest.mark.parametrize(("rule", "needle"), [
+    # on_reduced_to_0: exactly one item, empty revive{}, gate only save.
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}}, {"revive": {}}]},
+     "must list exactly 1 entry"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"heal": {"dice": "1d4"}}]},
+     "heal is not enabled for trigger on_reduced_to_0"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {"hp": 1}}]},
+     "revive"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {"stabilized_only": True}}]},
+     "revive"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}, "damage": {"dice": "1d4", "type": "fire"}}]},
+     "damage is not enabled for trigger on_reduced_to_0"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}, "gate": {"size_at_most": "small"}}]},
+     "gate has field not enabled: size_at_most"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}, "gate": {"save": {"ability": "con", "dc": 11}}}],
+      "targets": {"within_ft": 5}},
+     "targets is invalid for on_reduced_to_0"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"gate": {"save": {"ability": "con", "dc": 11}}, "revive": {}}],
+      "when": {"damage_type_in": ["fire"]}},
+     "when has unknown field(s): damage_type_in"),
+    # Dynamic DC stays closed and only on on_reduced_to_0.
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_hit",
+      "effects": [{"gate": {"save": {
+          "ability": "con", "dc": {"base": 5, "plus_damage_taken": True}}},
+          "damage": {"dice": "1d4", "type": "fire"}}]},
+     "gate.save.dc must be an integer"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_death",
+      "effects": [{"gate": {"save": {
+          "ability": "con", "dc": {"base": 5, "plus_damage_taken": True}}},
+          "damage": {"dice": "1d4", "type": "fire"}}]},
+     "gate.save.dc must be an integer"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}, "gate": {"save": {
+          "ability": "con", "dc": {"base": 31, "plus_damage_taken": True}}}}]},
+     "dynamic object is invalid"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}, "gate": {"save": {
+          "ability": "con", "dc": {"base": 5, "plus_damage_taken": False}}}}]},
+     "dynamic object is invalid"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}, "gate": {"save": {
+          "ability": "con", "dc": {"base": 5}}}}]},
+     "dynamic object is invalid"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_reduced_to_0",
+      "effects": [{"revive": {}, "gate": {"save": {
+          "ability": "con", "dc": 0}}}]},
+     "must be in 1..30"),
+    # on_death payload subset mirrors S1 triggered effects; no gate dynamic DC.
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_death",
+      "effects": [{"modifier": {"armor_class": 1}}]},
+     "modifier is not enabled for trigger on_death"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_death",
+      "effects": [{"revive": {}}]},
+     "revive is not enabled for trigger on_death"),
+    # on_turn_start only allows heal/temp_hp/condition/remove_condition.
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_turn_start",
+      "effects": [{"damage": {"dice": "1d4", "type": "fire"}}]},
+     "damage is not enabled for trigger on_turn_start"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_turn_start",
+      "effects": [{"push": {"feet": 10}}]},
+     "push is not enabled for trigger on_turn_start"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_turn_start",
+      "effects": [{"heal": {"dice": "1d4"}, "gate": {"size_at_most": "small"}}]},
+     "gate is not enabled for trigger on_turn_start"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_turn_start",
+      "effects": [{"condition": {"code": "prone"},
+                   "lifetime": {"rounds": 2}}]},
+     "lifetime is not enabled for trigger on_turn_start"),
+    ({"id": "x", "name": "X", "text": "T", "trigger": "on_turn_start",
+      "effects": [{"heal": {"dice": "1d4"}}], "when": {"anything": 1}},
+     "when is not allowed for trigger on_turn_start"),
+])
+def test_s2_schema_rejections(rule: dict, needle: str) -> None:
+    _reject({"ability_rules": [rule]}, needle)
+
+
+def test_s2_enabled_table_defensive_reduced_to_0_checks() -> None:
+    def _reject(rule: dict, needle: str) -> None:
+        with pytest.raises(AbilityRuleError) as caught:
+            validate_rule_enabled(rule, "L")
+        assert needle in str(caught.value)
+
+    _reject(
+        {"trigger": "on_reduced_to_0", "effects": [
+            {"revive": {}, "gate": {"size_at_most": "small"}},
+        ]},
+        "gate has field not enabled: size_at_most",
+    )
+    _reject(
+        {"trigger": "on_reduced_to_0", "effects": [
+            {"revive": {}, "gate": {"save": {"ability": "con"}}},
+        ]},
+        "gate.save.dc is required",
+    )
+    _reject(
+        {"trigger": "on_reduced_to_0", "effects": [
+            {"revive": {"hp": 1}},
+        ]},
+        "revive",
+    )
+    _reject(
+        {"trigger": "on_reduced_to_0", "effects": [
+            {"gate": {"save": {"ability": "con", "dc": 10}}, "revive": {}},
+            {"revive": {}},
+        ]},
+        "must list exactly 1 entry",
+    )
+    _reject(
+        {"trigger": "on_reduced_to_0", "effects": [
+            {"revive": {}, "gate": {"save": {"ability": "con", "dc": 10}}},
+        ], "when": {"attack_kind": "melee"}},
+        "when has field not enabled: attack_kind",
+    )

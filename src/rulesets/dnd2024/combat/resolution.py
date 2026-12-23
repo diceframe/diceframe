@@ -1662,7 +1662,7 @@ class CombatResolutionMixin(
         """
 
         return [
-            *self._turn_start_actor_events(actor, rng),
+            *self._turn_start_actor_events(instance, combat, actor, rng),
             *self._turn_start_aura_damage_events(instance, combat, actor, rng),
             # 先"这个生物带着什么"（光环、持续效果），再"场上有什么"（区域）。
             *self._turn_start_persistent_events(instance, combat, actor, rng),
