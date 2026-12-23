@@ -126,8 +126,10 @@ describe('CombatAttackPane familiar attack', () => {
 
     expect(wrapper.find('[data-testid="familiar-attack-panel"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="familiar-attack-summary"]').text()).toContain('Imp')
-    expect(wrapper.get('[data-testid="familiar-attack-select"]').findAll('option').map(o => o.attributes('value')))
-      .toEqual(['sting-0'])
+    const options = wrapper.get('[data-testid="familiar-attack-select"]').findAll('option')
+    expect(options.map(o => o.attributes('value'))).toEqual(['sting-0'])
+    expect(options[0]!.text()).toContain('穿刺')
+    expect(options[0]!.text()).not.toContain('piercing')
 
     const btn = wrapper.get('[data-testid="familiar-attack-btn"]')
     expect(btn.attributes('disabled')).toBeUndefined()

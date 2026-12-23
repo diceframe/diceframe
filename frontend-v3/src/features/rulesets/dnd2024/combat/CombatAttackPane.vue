@@ -4,7 +4,7 @@ import { Sparkles, Swords } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
-import { cleaveIntent, lightExtraIntent } from './combatSupport'
+import { cleaveIntent, lightExtraIntent, localizeCombatTerm } from './combatSupport'
 import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatWeapon, RulesetFamiliarAttack } from './types'
 
 const props = defineProps<{
@@ -182,7 +182,7 @@ function formatDamageLabel(raw: unknown): string {
     const rec = raw as Record<string, unknown>
     const dice = String(rec.dice || rec.formula || rec.expr || rec.expression || rec.amount || '').trim()
     const dtype = String(rec.damage_type || rec.type || '').trim()
-    return [dice, dtype].filter(Boolean).join(' ')
+    return [dice, dtype ? localizeCombatTerm(dtype, t) : ''].filter(Boolean).join(' ')
   }
   return ''
 }
