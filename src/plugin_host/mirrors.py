@@ -328,13 +328,17 @@ class MirrorManager:
         return f"https://api.github.com{api_path}"
 
     def mirror_github_url(self, url: str, mirror: dict[str, Any]) -> str:
-        parsed = urlparse(validate_public_http_url(url))
+        # 目标 URL 已在 fetch_github_url 里按调用方要求校验；镜像前缀在加载配置时
+        # 已校验。这里若再做同步 DNS（resolve=True）会在事件循环里阻塞整个服务。
+        parsed = urlparse(validate_public_http_url(url, resolve=False))
         hostname = (parsed.hostname or "").lower()
         path_and_query = parsed.path + (f"?{parsed.query}" if parsed.query else "")
         if hostname == "raw.githubusercontent.com":
-            return validate_public_http_url(str(mirror.get("raw_prefix", ""))).rstrip("/") + path_and_query
+            prefix = validate_public_http_url(str(mirror.get("raw_prefix", "")), resolve=False).rstrip("/")
+            return prefix + path_and_query
         if hostname == "github.com":
-            return validate_public_http_url(str(mirror.get("clone_prefix", ""))).rstrip("/") + path_and_query
+            prefix = validate_public_http_url(str(mirror.get("clone_prefix", "")), resolve=False).rstrip("/")
+            return prefix + path_and_query
         return url
 
     def _load(self) -> list[dict[str, Any]]:
