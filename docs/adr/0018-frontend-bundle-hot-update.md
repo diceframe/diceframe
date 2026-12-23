@@ -13,7 +13,7 @@ DiceFrame serves its WebUI as static build artifacts hosted by the Python `aioht
    - The shipped `static-v3/` directory remains the read-only built-in fallback (`bundle_id = "builtin"`).
    - Hot-updatable frontend bundles live under `<host_data_dir>/ui_bundles/<bundle_id>/`, with an atomic pointer file `<host_data_dir>/ui_bundles/active.json` recording `active_id` and `previous_id`.
    - Static routes resolve the active root via `UiBundleManager.resolve_active_dir()` on each request. If the active bundle is missing or corrupted (`index.html` absent), serving fails safe back to built-in `static-v3/` without restarting Python.
-   - `active.json` records the app version that selected the bundle. On app startup, `reconcile_app_version()` switches a stale external bundle back to built-in when the app version changed (old bundle directories stay installed and can be re-activated manually); same-version restarts keep the user's active choice.
+   - `active.json` records the app version that selected the bundle. On app startup, `reconcile_app_version()` switches a stale external bundle back to built-in when the app version changed; clean old bundles are removed, while locally modified bundles and custom backups stay installed for manual switching. Same-version restarts keep the user's active choice. Clean inactive bundles beyond the active/previous rollback slots are pruned after install/activate/rollback.
 
 2. **Manifest & API Contract Gate**:
    - Every installable UI bundle `.zip` must contain `index.html` and `ui-manifest.json` declaring `id`, `version`, and `api_contract_version` (integer).

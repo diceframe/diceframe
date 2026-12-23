@@ -151,22 +151,69 @@ class UiBundleManager:
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self._active_pointer_path())
 
+    def _prune_old_bundles(self) -> list[str]:
+        """Keep active/previous/backups/modified bundles; remove stale clean copies."""
+        pointer = self._read_pointer()
+        keep = {"builtin", pointer["active_id"], pointer["previous_id"]}
+        if not self._bundles_root.is_dir():
+            return []
+        root = self._bundles_root.resolve()
+        removed: list[str] = []
+        for child in sorted(self._bundles_root.iterdir()):
+            if not child.is_dir() or child.name.startswith(".") or child.name in keep:
+                continue
+            if child.resolve().parent != root:
+                continue
+            if child.name.startswith("custom-backup-"):
+                continue
+            manifest = self._read_manifest(child, child.name)
+            if str(manifest.get("source") or "") == "backup":
+                continue
+            report = self.inspect_modifications(child)
+            if not report.tracked or report.dirty:
+                continue
+            try:
+                shutil.rmtree(child)
+            except OSError:
+                continue
+            removed.append(child.name)
+        return removed
+
     def reconcile_app_version(self) -> str:
-        """Drop a stale external UI bundle when the app itself was updated."""
+        """Reset a stale external UI bundle when the app itself was updated."""
         if not self._app_version or not self._active_pointer_path().is_file():
             return "unchanged"
         pointer = self._read_pointer()
         if str(pointer.get("app_version") or "") == self._app_version:
+            self._prune_old_bundles()
             return "unchanged"
         active_id = pointer["active_id"]
         if active_id != "builtin":
-            self._write_pointer("builtin", active_id)
+            keep_old = False
+            try:
+                old_dir = self._bundle_dir(active_id)
+                if old_dir.is_dir():
+                    manifest = self._read_manifest(old_dir, active_id)
+                    report = self.inspect_modifications(old_dir)
+                    is_backup = (
+                        active_id.startswith("custom-backup-")
+                        or str(manifest.get("source") or "") == "backup"
+                    )
+                    if report.tracked and not report.dirty and not is_backup:
+                        shutil.rmtree(old_dir)
+                    else:
+                        keep_old = True
+            except (UiBundleError, OSError):
+                keep_old = False
+            self._write_pointer("builtin", active_id if keep_old else "builtin")
+            self._prune_old_bundles()
             logger.info(
                 "App version changed (%s); switched active UI bundle %s back to builtin",
                 self._app_version, active_id,
             )
             return "reset_to_builtin"
         self._write_pointer("builtin", pointer["previous_id"])
+        self._prune_old_bundles()
         return "recorded"
 
     def _bundle_dir(self, bundle_id: str) -> Path:
@@ -430,6 +477,7 @@ class UiBundleManager:
             raise
 
         self._write_pointer(bundle_id, backup_id or current_active_id)
+        self._prune_old_bundles()
         return {
             **self.status(),
             "installed_id": bundle_id,
@@ -450,6 +498,7 @@ class UiBundleManager:
         if target_id != current_active_id:
             backup_id = self._backup_active_if_needed(current_active_id, self.resolve_active_dir(), on_conflict)
             self._write_pointer(target_id, backup_id or current_active_id)
+        self._prune_old_bundles()
         return {**self.status(), "backup_id": backup_id}
 
     def rollback(self) -> dict[str, Any]:
@@ -464,6 +513,7 @@ class UiBundleManager:
             except UiBundleError:
                 target = "builtin"
         self._write_pointer(target, current_active_id)
+        self._prune_old_bundles()
         return self.status()
 
 
