@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, Clock, Minus, Plus, Search, Trash2 } from 'lucide-vue-next'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import { useAppLocale } from '@/lib/i18n'
 
 interface TableClock {
@@ -129,6 +131,11 @@ function cycleClue(id: string) {
   saveState()
 }
 
+function setClueFilter(raw: string | number) {
+  const value = String(raw)
+  if (value === 'all' || value === 'open' || value === 'verified' || value === 'misleading') clueFilter.value = value
+}
+
 function removeClue(id: string) {
   if (props.readonly) return
   clues.value = clues.value.filter(c => c.id !== id)
@@ -158,22 +165,31 @@ function removeClue(id: string) {
       <div class="space-y-2">
         <strong class="text-[11px] text-[var(--text-secondary)]">{{ t('progressClocksTitle') }}</strong>
         <div v-if="!readonly" class="flex gap-1.5">
-          <input
+          <DfInput
             v-model="newClockTitle"
-            type="text"
             :placeholder="t('progressClockPlaceholder')"
-            class="h-7 flex-1 min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)] outline-none"
+            :aria-label="t('progressClockPlaceholder')"
+            class="h-7 flex-1 min-w-0 rounded-lg px-2 text-xs"
             @keydown.enter.prevent="addClock"
-          >
-          <select v-model.number="newClockSegments" class="h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 text-xs text-[var(--text-primary)]">
-            <option :value="4">4</option>
-            <option :value="6">6</option>
-            <option :value="8">8</option>
-          </select>
+          />
+          <div class="w-16 shrink-0">
+            <DfSelect
+              size="xs"
+              class="h-7 rounded-lg pl-1.5 text-xs"
+              :aria-label="t('progressClockSegments')"
+              :model-value="newClockSegments"
+              @update:model-value="newClockSegments = Number($event)"
+            >
+              <option :value="4">4</option>
+              <option :value="6">6</option>
+              <option :value="8">8</option>
+            </DfSelect>
+          </div>
           <button
             type="button"
             :disabled="!newClockTitle.trim()"
             class="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center disabled:opacity-40 cursor-pointer shrink-0"
+            :aria-label="t('addProgressClock')"
             @click="addClock"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -195,13 +211,13 @@ function removeClue(id: string) {
               />
             </div>
             <div v-if="!readonly" class="flex justify-end gap-1">
-              <button type="button" :disabled="clock.filled <= 0" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, -1)">
+              <button type="button" :disabled="clock.filled <= 0" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, -1)" :aria-label="t('decreaseProgressClock', { title: clock.title })">
                 <Minus class="h-3 w-3" />
               </button>
-              <button type="button" :disabled="clock.filled >= clock.segments" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, 1)">
+              <button type="button" :disabled="clock.filled >= clock.segments" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, 1)" :aria-label="t('increaseProgressClock', { title: clock.title })">
                 <Plus class="h-3 w-3" />
               </button>
-              <button type="button" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--danger)] cursor-pointer" @click="removeClock(clock.id)">
+              <button type="button" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--danger)] cursor-pointer" @click="removeClock(clock.id)" :aria-label="t('removeProgressClock')">
                 <Trash2 class="h-3 w-3" />
               </button>
             </div>
@@ -217,25 +233,34 @@ function removeClue(id: string) {
             <Search class="h-3 w-3 text-[var(--accent-strong)]" />
             <span>{{ t('clueBoardTitle') }}</span>
           </strong>
-          <select v-model="clueFilter" class="h-6 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 text-[10.5px] text-[var(--text-secondary)]">
-            <option value="all">{{ t('all') }}</option>
-            <option value="open">{{ t('clueStatusOpen') }}</option>
-            <option value="verified">{{ t('clueStatusVerified') }}</option>
-            <option value="misleading">{{ t('clueStatusMisleading') }}</option>
-          </select>
+          <div class="w-32 shrink-0">
+            <DfSelect
+              size="xs"
+              class="h-6 rounded-md pl-1.5 text-[10.5px]"
+              :aria-label="t('clueBoardTitle')"
+              :model-value="clueFilter"
+              @update:model-value="setClueFilter"
+            >
+              <option value="all">{{ t('all') }}</option>
+              <option value="open">{{ t('clueStatusOpen') }}</option>
+              <option value="verified">{{ t('clueStatusVerified') }}</option>
+              <option value="misleading">{{ t('clueStatusMisleading') }}</option>
+            </DfSelect>
+          </div>
         </div>
         <div v-if="!readonly" class="flex gap-1.5">
-          <input
+          <DfInput
             v-model="newClueText"
-            type="text"
             :placeholder="t('cluePlaceholder')"
-            class="h-7 flex-1 min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)] outline-none"
+            :aria-label="t('cluePlaceholder')"
+            class="h-7 flex-1 min-w-0 rounded-lg px-2 text-xs"
             @keydown.enter.prevent="addClue"
-          >
+          />
           <button
             type="button"
             :disabled="!newClueText.trim()"
             class="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center disabled:opacity-40 cursor-pointer shrink-0"
+            :aria-label="t('addClue')"
             @click="addClue"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -259,7 +284,7 @@ function removeClue(id: string) {
               >
                 {{ clue.status === 'open' ? t('clueStatusOpen') : clue.status === 'verified' ? t('clueStatusVerified') : t('clueStatusMisleading') }}
               </button>
-              <button v-if="!readonly" type="button" class="text-[var(--danger)] cursor-pointer" @click="removeClue(clue.id)">
+              <button v-if="!readonly" type="button" class="text-[var(--danger)] cursor-pointer" @click="removeClue(clue.id)" :aria-label="t('removeClue')">
                 <Trash2 class="h-3 w-3" />
               </button>
             </div>

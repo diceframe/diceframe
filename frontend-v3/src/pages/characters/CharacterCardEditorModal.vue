@@ -453,7 +453,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <div v-for="(sk, i) in customSkills" :key="stableRowKey(sk, 'skill')" class="flex items-center gap-2">
               <DfInput v-model="sk.name" :placeholder="t('cardSkillPlaceholder')" class="flex-1" />
               <input v-model.number="sk.value" type="number" class="h-9 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
-              <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="customSkills.splice(i, 1)"><Trash2 class="h-3.5 w-3.5" /></button>
+              <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="customSkills.splice(i, 1)" :aria-label="t('deleteSkill')"><Trash2 class="h-3.5 w-3.5" /></button>
             </div>
           </div>
           <div class="space-y-1 pt-2 border-t border-[var(--border-subtle)]">

@@ -1,0 +1,387 @@
+<script setup lang="ts">
+import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
+import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
+import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
+import PlayManualRollCard, { type ManualRollTimelineRecord } from './PlayManualRollCard.vue'
+import type { CheckResult, GameDetail, LogEntry, PlayerSeat } from '@/api/types'
+import {
+  entrySwipeCount,
+  entrySwipeIndex,
+  extractGmText,
+  formatEntryTimestamp,
+  normalizeChronicleActions,
+  resolveNpcGender,
+  resolveRevealRecord,
+} from './usePlayChronicleMotion'
+import { resolveChroniclePortrait } from './playChronicleHelpers'
+import { copyToClipboard } from '@/lib/browser'
+import { renderMarkdown } from '@/lib/markdown'
+import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+
+const props = withDefaults(defineProps<{
+  entry: LogEntry
+  round: number
+  isLast: boolean
+  compact?: boolean
+  gameKey?: string
+  game?: GameDetail | null
+  players?: PlayerSeat[]
+  npcs?: Array<Record<string, unknown>>
+  ruleId?: string
+  actorId?: string
+  isGm?: boolean
+  pushQuickConfirm?: boolean
+  readonly?: boolean
+  busy?: boolean
+  speakingKey?: string
+  diceRevealMode?: string
+  checkReveals?: Record<string, unknown>
+  manualRolls?: ManualRollTimelineRecord[]
+  roundImages?: Record<number, string[]>
+  gmTitle: string
+  guidedPresets: string[]
+  isFreshTyping: boolean
+  freshRevealRound: number | null
+  activeGmBody: (entry: LogEntry, round: number) => string
+  isCheckAnimated: (chk: CheckResult, round: number, idx: number) => boolean
+  flushFreshRound: () => void
+  openClickedImage: (event: MouseEvent) => boolean
+}>(), {
+  compact: false,
+  isGm: false,
+  pushQuickConfirm: true,
+  readonly: false,
+})
+
+const guidedRound = defineModel<number | null>('guidedRound', { required: true })
+const guidanceText = defineModel<string>('guidanceText', { required: true })
+const tempOffset = defineModel<number>('tempOffset', { required: true })
+const editingRound = defineModel<number | null>('editingRound', { required: true })
+const editingText = defineModel<string>('editingText', { required: true })
+
+const emit = defineEmits<{
+  speak: [key: string, text: string]
+  'reveal-check': [checkId: string]
+  'luck-decision': [check: CheckResult, spend: boolean]
+  refresh: []
+  reroll: [round: number, guidance?: string, tempOffset?: number]
+  continue: [round: number]
+  edit: [round: number, text: string]
+  pin: [content: string, round: number]
+  fact: [content: string, round: number]
+  'select-swipe': [round: number, swipeIndex: number]
+  'capture-selection': []
+  'open-image': [url: string]
+}>()
+
+const { t } = useAppLocale()
+const toast = useToastStore()
+
+const formatTimestamp = formatEntryTimestamp
+const gmTextOf = extractGmText
+const swipeCount = entrySwipeCount
+const swipeIndex = entrySwipeIndex
+
+function normalizedActions(entry: LogEntry) {
+  return normalizeChronicleActions(entry, props.players, t('player'))
+}
+
+function portraitOf(rawKey: string) {
+  return resolveChroniclePortrait(props.players, rawKey)
+}
+
+function npcGenderOf(speakerName?: string, speakerId?: string) {
+  return resolveNpcGender(props.npcs, speakerName, speakerId)
+}
+
+function revealRecordFor(chk: CheckResult) {
+  return resolveRevealRecord(props.checkReveals, chk)
+}
+
+function manualRollsForRound(round: number): ManualRollTimelineRecord[] {
+  return (props.manualRolls || []).filter(item => Number(item.round_number || 0) === round)
+}
+
+async function copyText(text: string) {
+  if (await copyToClipboard(text)) toast.success(t('copied'))
+}
+
+function submitGuidedReroll() {
+  emit('reroll', props.round, guidanceText.value.trim(), Number(tempOffset.value) || 0)
+  guidedRound.value = null
+  guidanceText.value = ''
+  tempOffset.value = 0
+}
+
+function startEdit(round: number, text: string) {
+  if (editingRound.value === round) {
+    editingRound.value = null
+    return
+  }
+  editingRound.value = round
+  editingText.value = text
+}
+
+function saveEdit(round: number) {
+  const next = editingText.value.trim()
+  if (!next) return
+  emit('edit', round, next)
+  editingRound.value = null
+}
+</script>
+
+<template>
+  <section
+    :data-round="round"
+    class="mx-auto w-full space-y-3.5"
+    :class="compact ? 'max-w-full' : 'max-w-[820px]'"
+  >
+    <!-- Round Divider with Optional Timestamp -->
+    <div class="flex items-center gap-3 text-[11px] font-mono text-[var(--text-muted)]">
+      <div class="h-px flex-1 bg-[var(--border-subtle)]/70" />
+      <span>
+        {{ t('roundLabel', { round }) }}
+        <template v-if="formatTimestamp(entry)"> · {{ formatTimestamp(entry) }}</template>
+      </span>
+      <div class="h-px flex-1 bg-[var(--border-subtle)]/70" />
+    </div>
+
+    <!-- Player Actions in This Round -->
+    <div v-for="(act, aIdx) in normalizedActions(entry)" :key="aIdx" class="df-chronicle-enter rounded-2xl border border-[var(--accent-border)]/45 bg-[var(--bg-surface-2)]/80 backdrop-blur-md px-4 py-3.5 shadow-sm flex items-start gap-3">
+      <PortraitImage :portrait="portraitOf(act.uid || act.speaker)" :rule-id="ruleId" :seed="act.uid || act.speaker" :name="act.speaker" :size="40" class="mt-0.5 ring-1 ring-[var(--accent-border)]/60" />
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
+          <strong class="text-[var(--accent-strong)] font-semibold truncate inline-flex items-center gap-1.5">
+            <span class="truncate">{{ act.speaker }}</span>
+            <HonorBadgePin v-if="act.uid && act.uid === actorId" :size="15" :instance-id="`act-${round}-${aIdx}`" />
+          </strong>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              class="h-6 w-6 rounded grid place-items-center transition-colors cursor-pointer"
+              :class="speakingKey === `act-${round}-${aIdx}` ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)]'"
+              :title="speakingKey === `act-${round}-${aIdx}` ? t('stopSpeaking') : t('speakPassage')"
+              @click="emit('speak', `act-${round}-${aIdx}`, act.text)"
+            >
+              <Square v-if="speakingKey === `act-${round}-${aIdx}`" class="h-2.5 w-2.5 fill-current" />
+              <Volume2 v-else class="h-3 w-3" />
+            </button>
+            <span class="font-mono">{{ formatTimestamp(entry) || t('roundLabel', { round }) }}</span>
+          </div>
+        </div>
+        <p class="text-[14px] text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">{{ act.text }}</p>
+      </div>
+    </div>
+
+    <!-- 3D Dice Engine CheckRevealCard List (P1-31) -->
+    <div v-if="entry.check_results?.length" class="space-y-2 df-chronicle-enter">
+      <CheckRevealCard
+        v-for="(chk, cIdx) in entry.check_results"
+        :key="chk.check_id || cIdx"
+        :check="chk"
+        :game-key="gameKey"
+        :run-id="game?.run_id"
+        :round-number="round"
+        :actor-id="actorId"
+        :is-gm="isGm"
+        :push-quick-confirm="pushQuickConfirm"
+        :scene="String(game?.scene || '')"
+        :readonly="readonly"
+        :animate="isCheckAnimated(chk, round, cIdx)"
+        :busy="busy"
+        :click-mode="diceRevealMode === 'click'"
+        :reveal="revealRecordFor(chk)"
+        :can-reveal="Boolean(chk.check_id && (!chk.actor_uid || chk.actor_uid === actorId || isGm))"
+        :can-decide-luck="Boolean(!chk.actor_uid || chk.actor_uid === actorId || isGm)"
+        @reveal="(c) => { if (c.check_id) emit('reveal-check', String(c.check_id)) }"
+        @luck="(c, spend) => emit('luck-decision', c, spend)"
+        @refresh="emit('refresh')"
+      />
+    </div>
+
+    <!-- Ornate GM Narrative Passage -->
+    <article
+      v-if="gmTextOf(entry) || entry.story?.segments?.length"
+      class="df-chronicle-enter group relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--glass-bg)] backdrop-blur-md px-5 md:px-6 py-4.5 transition-colors hover:border-[var(--accent-border)]/70 space-y-3 shadow-sm"
+    >
+      <span class="pointer-events-none absolute left-0 top-4 bottom-4 w-[2.5px] rounded-r-full bg-gradient-to-b from-transparent via-[var(--accent-strong)]/80 to-transparent" />
+
+      <header class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]/70">
+        <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+          <span class="df-medallion h-8 w-8 rounded-full grid place-items-center text-[11px] font-bold tracking-tight shrink-0">{{ gmTitle.slice(0, 2) }}</span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-[var(--accent-strong)]">{{ gmTitle }}</span>
+            <span class="text-[11.5px] text-[var(--text-muted)] font-mono whitespace-nowrap">
+              {{ t('roundLabel', { round }) }}
+              <template v-if="formatTimestamp(entry)"> · {{ formatTimestamp(entry) }}</template>
+            </span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-end gap-0.5 opacity-85 group-hover:opacity-100 transition-opacity">
+          <button
+            type="button"
+            class="h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer"
+            :class="speakingKey === `r-${round}` ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)]'"
+            :title="speakingKey === `r-${round}` ? t('stopSpeaking') : t('speakPassage')"
+            @click="emit('speak', `r-${round}`, gmTextOf(entry))"
+          >
+            <Square v-if="speakingKey === `r-${round}`" class="h-3 w-3 fill-current" />
+            <Volume2 v-else class="h-3.5 w-3.5" />
+          </button>
+          <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('copy')" @click="copyText(gmTextOf(entry))">
+            <Copy class="h-3.5 w-3.5" />
+          </button>
+          <template v-if="isGm">
+            <button type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('reroll')" @click="emit('reroll', round)">
+              <RotateCcw class="h-3.5 w-3.5" />
+            </button>
+            <button type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('guidedReroll')" @click="guidedRound = guidedRound === round ? null : round">
+              <Sparkles class="h-3.5 w-3.5" />
+            </button>
+            <button v-if="isLast" type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('continueStory')" @click="emit('continue', round)">
+              <FastForward class="h-3.5 w-3.5" />
+            </button>
+            <button type="button" :disabled="busy" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('editNarration')" @click="startEdit(round, gmTextOf(entry))">
+              <Pencil class="h-3.5 w-3.5" />
+            </button>
+          </template>
+          <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('pinToMemory')" @mousedown="emit('capture-selection')" @click="emit('pin', gmTextOf(entry), round)">
+            <Pin class="h-3.5 w-3.5" />
+          </button>
+          <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--info)] hover:bg-[var(--bg-hover)] cursor-pointer" :title="t('recordFact')" @mousedown="emit('capture-selection')" @click="emit('fact', gmTextOf(entry), round)">
+            <BookmarkPlus class="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+
+      <!-- Guided Reroll -->
+      <div v-if="isGm && guidedRound === round" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-3 space-y-2.5">
+        <div class="flex flex-wrap gap-1.5">
+          <button v-for="preset in guidedPresets" :key="preset" type="button" class="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-strong)] cursor-pointer" @click="guidanceText = guidanceText ? `${guidanceText}；${preset}` : preset">
+            {{ preset }}
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <DfInput
+            v-model="guidanceText"
+            :placeholder="t('guidedRerollPlaceholder')"
+            :aria-label="t('guidedReroll')"
+            class="flex-1 min-w-[180px] h-8 rounded-lg px-2.5 text-xs"
+            @keydown.enter.prevent="submitGuidedReroll"
+          />
+          <label class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
+            <span>ΔT {{ tempOffset.toFixed(1) }}</span>
+            <input v-model.number="tempOffset" type="range" min="0" max="0.5" step="0.1" class="w-16 accent-[var(--accent)]">
+          </label>
+          <button type="button" class="h-8 px-3 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-semibold cursor-pointer" @click="submitGuidedReroll">
+            {{ t('confirm') }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Inline Narration Editor -->
+      <div v-if="isGm && editingRound === round" class="space-y-2 rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-3">
+        <DfTextarea
+          v-model="editingText"
+          :rows="6"
+          :aria-label="t('editNarration')"
+          class="rounded-lg p-2.5 text-[13.5px] leading-relaxed"
+        />
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" class="h-7 px-2.5 rounded-md text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="editingRound = null">{{ t('cancel') }}</button>
+          <button type="button" class="h-7 px-3 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-semibold cursor-pointer" @click="saveEdit(round)">{{ t('saveAction') }}</button>
+        </div>
+      </div>
+
+      <!-- Dialogue StorySequence Mode -->
+      <div v-else-if="entry.story?.segments?.length" class="space-y-2.5">
+        <div
+          v-for="seg in entry.story.segments"
+          :key="seg.id"
+          :class="seg.kind === 'dialogue' ? 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-4 py-3 flex items-start gap-3' : 'df-prose'"
+        >
+          <PortraitImage
+            v-if="seg.kind === 'dialogue'"
+            :portrait="seg.portrait"
+            :rule-id="ruleId"
+            :seed="seg.speaker_id || seg.speaker_name"
+            :name="seg.speaker_name || gmTitle"
+            :gender="npcGenderOf(seg.speaker_name, seg.speaker_id)"
+            :context-text="gmTextOf(entry)"
+            fallback-mode="silhouette"
+            :size="36"
+            class="mt-0.5 shrink-0"
+          />
+          <div class="min-w-0 flex-1 space-y-1">
+            <div v-if="seg.kind === 'dialogue'" class="flex items-center justify-between gap-2">
+              <strong class="text-xs font-bold text-[var(--accent-strong)]">{{ seg.speaker_name || gmTitle }}</strong>
+              <button
+                type="button"
+                class="h-6 w-6 rounded grid place-items-center transition-colors cursor-pointer"
+                :class="speakingKey === `seg-${seg.id}` ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--accent-strong)] hover:bg-[var(--bg-hover)]'"
+                :title="speakingKey === `seg-${seg.id}` ? t('stopSpeaking') : t('speakPassage')"
+                @click="emit('speak', `seg-${seg.id}`, seg.text)"
+              >
+                <Square v-if="speakingKey === `seg-${seg.id}`" class="h-2.5 w-2.5 fill-current" />
+                <Volume2 v-else class="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div class="df-prose" v-html="renderMarkdown(seg.text)" @click="openClickedImage" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Prose Narrative Markdown Body (click to finish typewriter immediately if revealing) -->
+      <div v-else class="df-prose" @click="!openClickedImage($event) && isFreshTyping && freshRevealRound === round && flushFreshRound()">
+        <span v-html="renderMarkdown(activeGmBody(entry, round))" />
+        <span v-if="isFreshTyping && freshRevealRound === round" class="df-stream-caret" aria-hidden="true" />
+      </div>
+
+      <!-- Inline Round Generated Illustrations -->
+      <div v-if="roundImages?.[round]?.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+        <button v-for="(imgUrl, iIdx) in roundImages[round]" :key="iIdx" type="button" :aria-label="t('imagePreviewOpen')" class="group relative overflow-hidden rounded-xl border border-[var(--border-subtle)] cursor-zoom-in" @click="emit('open-image', imgUrl)">
+          <img :src="imgUrl" alt="" loading="lazy" class="w-full max-h-64 object-cover rounded-xl transition-transform duration-300 group-hover:scale-[1.02]">
+        </button>
+      </div>
+
+      <!-- State Changes Pills -->
+      <div v-if="entry.state_changes?.length" class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border-subtle)]/60">
+        <span v-for="(sc, scIdx) in entry.state_changes" :key="scIdx" class="px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[11.5px] text-[var(--text-secondary)]">
+          {{ sc }}
+        </span>
+      </div>
+
+      <!-- Swipe Multi-Branch Switcher -->
+      <div v-if="swipeCount(entry) > 1" class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]/60 text-xs">
+        <div class="inline-flex items-center gap-1.5">
+          <button type="button" :disabled="busy || swipeIndex(entry) <= 0" class="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] disabled:opacity-35 cursor-pointer" :aria-label="t('chronicleBranchPrevious')" @click="emit('select-swipe', round, swipeIndex(entry) - 1)">
+            <ChevronLeft class="h-3.5 w-3.5" />
+          </button>
+          <span class="px-2 font-mono text-[11.5px] text-[var(--text-muted)] tabular-nums">{{ swipeIndex(entry) + 1 }} / {{ swipeCount(entry) }}</span>
+          <button type="button" :disabled="busy || swipeIndex(entry) >= swipeCount(entry) - 1" class="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] disabled:opacity-35 cursor-pointer" :aria-label="t('chronicleBranchNext')" @click="emit('select-swipe', round, swipeIndex(entry) + 1)">
+            <ChevronRight class="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <button v-if="isGm && swipeCount(entry) < 5" type="button" :disabled="busy" class="text-[11.5px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="emit('reroll', round)">
+          {{ t('reroll') }}
+        </button>
+      </div>
+    </article>
+
+    <!-- Manual & Free Rolls Attached to This Round (Visible to Party & Teammates) -->
+    <div v-if="manualRollsForRound(round).length" class="space-y-2">
+      <PlayManualRollCard
+        v-for="roll in manualRollsForRound(round)"
+        :key="roll.id || `${round}-${roll.created_at}`"
+        :roll="roll"
+        :players="players"
+        :rule-id="ruleId"
+      />
+    </div>
+  </section>
+</template>

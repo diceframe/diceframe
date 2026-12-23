@@ -2,6 +2,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { Check, Lock } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import {
@@ -101,6 +105,17 @@ function respondSession(response: 'accept' | 'request_changes'): void {
   emit('submit', { type: 'session_zero.respond', response, comment: responseComment.value })
   responseComment.value = ''
 }
+
+// Mirrors Vue's v-model.number: numeric strings become numbers, empty/invalid input stays a string.
+function numberInput(raw: string | number): number {
+  if (typeof raw === 'number') return raw
+  const parsed = parseFloat(raw)
+  return (Number.isNaN(parsed) ? raw : parsed) as unknown as number
+}
+
+function setAgreementString(key: 'tone' | 'difficulty' | 'content_rating' | 'pvp_policy', raw: string | number): void {
+  agreement[key] = String(raw)
+}
 </script>
 
 <template>
@@ -143,57 +158,91 @@ function respondSession(response: 'accept' | 'request_changes'): void {
       <p class="text-[var(--text-secondary)] leading-relaxed">{{ t('campaignSessionIntro') }}</p>
 
       <div v-if="isGm" class="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="campaign-agreement-grid">
-        <label class="space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignToneLabel') }}</span>
-          <select v-model="agreement.tone" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]">
-            <option v-for="value in toneOptions" :key="value" :value="value">{{ campaignEnumLabel('tone', value, t) }}</option>
-          </select>
-          <small class="block text-[11px] text-[var(--text-muted)]">{{ t('campaignToneHint') }}</small>
-        </label>
-        <label class="space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignDifficultyLabel') }}</span>
-          <select v-model="agreement.difficulty" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]">
-            <option v-for="value in ['story', 'standard', 'challenging', 'lethal']" :key="value" :value="value">{{ campaignEnumLabel('difficulty', value, t) }}</option>
-          </select>
-          <small class="block text-[11px] text-[var(--text-muted)]">{{ t('campaignDifficultyHint') }}</small>
-        </label>
-        <label class="space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignRatingLabel') }}</span>
-          <select v-model="agreement.content_rating" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]">
-            <option v-for="value in ['family', 'teen', 'mature']" :key="value" :value="value">{{ campaignEnumLabel('rating', value, t) }}</option>
-          </select>
-          <small class="block text-[11px] text-[var(--text-muted)]">{{ t('campaignRatingHint') }}</small>
-        </label>
-        <label class="space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignMinutesLabel') }}</span>
-          <input
-            v-model.number="agreement.session_length_minutes"
-            type="number"
-            min="30"
-            max="480"
-            step="30"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-          >
-        </label>
-        <label class="space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignPvpLabel') }}</span>
-          <select v-model="agreement.pvp_policy" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]">
-            <option v-for="value in ['disabled', 'consent', 'enabled']" :key="value" :value="value">{{ campaignEnumLabel('pvp', value, t) }}</option>
-          </select>
-          <small class="block text-[11px] text-[var(--text-muted)]">{{ t('campaignPvpHint') }}</small>
-        </label>
-        <label class="sm:col-span-2 space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignLinesLabel') }}</span>
-          <textarea v-model="agreement.lines" rows="2" maxlength="2500" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs text-[var(--text-primary)]" />
-        </label>
-        <label class="sm:col-span-2 space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignVeilsLabel') }}</span>
-          <textarea v-model="agreement.veils" rows="2" maxlength="2500" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs text-[var(--text-primary)]" />
-        </label>
-        <label class="sm:col-span-2 space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('campaignTableRulesLabel') }}</span>
-          <textarea v-model="agreement.table_rules" rows="2" maxlength="2500" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs text-[var(--text-primary)]" />
-        </label>
+        <DfField for-id="campaign-agreement-tone" :label="t('campaignToneLabel')" :hint="t('campaignToneHint')" class="space-y-1">
+          <template #default="{ id, hintId }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg text-xs"
+              :aria-describedby="hintId"
+              :model-value="agreement.tone"
+              @update:model-value="setAgreementString('tone', $event)"
+            >
+              <option v-for="value in toneOptions" :key="value" :value="value">{{ campaignEnumLabel('tone', value, t) }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="campaign-agreement-difficulty" :label="t('campaignDifficultyLabel')" :hint="t('campaignDifficultyHint')" class="space-y-1">
+          <template #default="{ id, hintId }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg text-xs"
+              :aria-describedby="hintId"
+              :model-value="agreement.difficulty"
+              @update:model-value="setAgreementString('difficulty', $event)"
+            >
+              <option v-for="value in ['story', 'standard', 'challenging', 'lethal']" :key="value" :value="value">{{ campaignEnumLabel('difficulty', value, t) }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="campaign-agreement-rating" :label="t('campaignRatingLabel')" :hint="t('campaignRatingHint')" class="space-y-1">
+          <template #default="{ id, hintId }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg text-xs"
+              :aria-describedby="hintId"
+              :model-value="agreement.content_rating"
+              @update:model-value="setAgreementString('content_rating', $event)"
+            >
+              <option v-for="value in ['family', 'teen', 'mature']" :key="value" :value="value">{{ campaignEnumLabel('rating', value, t) }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="campaign-agreement-minutes" :label="t('campaignMinutesLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput
+              :id="id"
+              type="number"
+              min="30"
+              max="480"
+              step="30"
+              :model-value="agreement.session_length_minutes"
+              class="h-8 rounded-lg px-2 text-xs"
+              @update:model-value="agreement.session_length_minutes = numberInput($event)"
+            />
+          </template>
+        </DfField>
+        <DfField for-id="campaign-agreement-pvp" :label="t('campaignPvpLabel')" :hint="t('campaignPvpHint')" class="space-y-1">
+          <template #default="{ id, hintId }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg text-xs"
+              :aria-describedby="hintId"
+              :model-value="agreement.pvp_policy"
+              @update:model-value="setAgreementString('pvp_policy', $event)"
+            >
+              <option v-for="value in ['disabled', 'consent', 'enabled']" :key="value" :value="value">{{ campaignEnumLabel('pvp', value, t) }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="campaign-agreement-lines" :label="t('campaignLinesLabel')" class="sm:col-span-2 space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="agreement.lines" rows="2" maxlength="2500" class="rounded-lg p-2 text-xs" />
+          </template>
+        </DfField>
+        <DfField for-id="campaign-agreement-veils" :label="t('campaignVeilsLabel')" class="sm:col-span-2 space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="agreement.veils" rows="2" maxlength="2500" class="rounded-lg p-2 text-xs" />
+          </template>
+        </DfField>
+        <DfField for-id="campaign-agreement-table-rules" :label="t('campaignTableRulesLabel')" class="sm:col-span-2 space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="agreement.table_rules" rows="2" maxlength="2500" class="rounded-lg p-2 text-xs" />
+          </template>
+        </DfField>
         <div v-if="findAction('session_zero.propose')" class="sm:col-span-2">
           <DfButton size="xs" variant="primary" :disabled="busy || !agreement.tone" :loading="busy" @click="proposeSession">
             {{ t('campaignProposeAgreement') }}
@@ -216,14 +265,13 @@ function respondSession(response: 'accept' | 'request_changes'): void {
           </li>
         </ul>
         <div v-if="findAction('session_zero.respond')" class="flex flex-wrap items-center gap-2">
-          <input
+          <DfInput
             v-model="responseComment"
-            type="text"
             :aria-label="t('campaignResponseComment')"
             :placeholder="t('campaignResponseComment')"
             maxlength="500"
-            class="flex-1 min-w-[160px] h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
-          >
+            class="flex-1 min-w-[160px] w-auto h-8 rounded-lg px-2 text-xs"
+          />
           <DfButton size="xs" variant="primary" :disabled="busy" :loading="busy" @click="respondSession('accept')">
             <Check class="h-3.5 w-3.5" /><span>{{ t('campaignAcceptAgreement') }}</span>
           </DfButton>

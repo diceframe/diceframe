@@ -366,9 +366,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative min-h-screen w-full flex flex-col overflow-hidden bg-[#080b13]">
+  <div class="relative min-h-screen w-full flex flex-col overflow-hidden bg-[var(--join-stage-bg)]">
     <div class="pointer-events-none absolute inset-0 bg-cover bg-center scale-[1.03]" :style="{ backgroundImage: `url('${previews.login}')` }" />
-    <div class="pointer-events-none absolute inset-0" style="background: linear-gradient(180deg, rgba(8,11,19,0.58) 0%, rgba(8,11,19,0.92) 100%);" />
+    <div class="pointer-events-none absolute inset-0" style="background: var(--join-scrim);" />
 
     <header class="df-on-media relative z-10 h-14 px-5 border-b border-white/10 bg-black/45 backdrop-blur-md flex items-center justify-between gap-3">
       <div class="flex items-center gap-3 min-w-0">
@@ -377,7 +377,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="flex items-center gap-2">
         <select v-model="locale" class="h-8 rounded-lg border border-white/15 bg-black/45 px-2.5 py-0 leading-8 text-xs text-slate-200 outline-none">
-          <option v-for="opt in localeOptions" :key="opt.value" :value="opt.value" class="bg-[#0e131f] text-slate-100">{{ opt.short }}</option>
+          <option v-for="opt in localeOptions" :key="opt.value" :value="opt.value" class="bg-[var(--join-select-bg)] text-slate-100">{{ opt.short }}</option>
         </select>
         <DfButton v-if="!isExternalShareGuest" size="xs" variant="outline" class="bg-black/45 text-slate-200 border-white/15" @click="router.push('/overview')">
           <ArrowLeft class="h-3.5 w-3.5" /><span>{{ t('backToOverview') }}</span>

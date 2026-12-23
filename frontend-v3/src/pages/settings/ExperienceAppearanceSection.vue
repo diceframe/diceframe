@@ -50,7 +50,7 @@ onMounted(() => {
         <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">{{ t('appearanceMode') }}</h3>
         <div class="grid grid-cols-2 gap-3">
           <button type="button" class="p-3.5 rounded-xl border text-left space-y-2.5 cursor-pointer transition-colors" :class="mode === 'dark' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="setThemeMode('dark')">
-            <div class="h-12 rounded-lg bg-[#0b0f17] border border-white/10 p-2 flex gap-1.5 overflow-hidden">
+            <div class="h-12 rounded-lg bg-[var(--appearance-swatch-dark-bg)] border border-white/10 p-2 flex gap-1.5 overflow-hidden">
               <span class="w-4 rounded bg-white/10 h-full" />
               <span class="flex-1 flex flex-col gap-1">
                 <span class="h-2 w-2/3 rounded bg-amber-300/65" />
@@ -64,7 +64,7 @@ onMounted(() => {
             </div>
           </button>
           <button type="button" class="p-3.5 rounded-xl border text-left space-y-2.5 cursor-pointer transition-colors" :class="mode === 'light' ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)]'" @click="setThemeMode('light')">
-            <div class="h-12 rounded-lg bg-[#f5f2ea] border border-amber-900/15 p-2 flex gap-1.5 overflow-hidden">
+            <div class="h-12 rounded-lg bg-[var(--appearance-swatch-light-bg)] border border-amber-900/15 p-2 flex gap-1.5 overflow-hidden">
               <span class="w-4 rounded bg-amber-900/10 h-full" />
               <span class="flex-1 flex flex-col gap-1">
                 <span class="h-2 w-2/3 rounded bg-amber-700/70" />

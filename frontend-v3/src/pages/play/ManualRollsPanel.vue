@@ -3,7 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { Dices, Plus, RefreshCw, X } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { PlayerSeat } from '@/api/types'
@@ -88,6 +91,27 @@ const checkPassive = ref(false)
 
 function splitSources(text: string): string[] {
   return text.split(/[,，\n]/).map(item => item.trim()).filter(Boolean).slice(0, 8)
+}
+
+function setPurpose(value: string | number) {
+  purpose.value = value === 'check' || value === 'contest' ? value : 'free'
+}
+
+function setVisibility(value: string | number) {
+  visibility.value = value === 'private' ? 'private' : 'party'
+}
+
+function setComparison(value: string | number) {
+  comparison.value = value === 'at_least' || value === 'at_most' ? value : 'auto'
+}
+
+function setTarget(value: string | number) {
+  if (value === '') {
+    target.value = null
+    return
+  }
+  const num = Number(value)
+  target.value = Number.isFinite(num) ? num : null
 }
 
 const usesStructuredCheck = computed(() => (
@@ -232,76 +256,96 @@ watch(() => props.open, (isOpen) => {
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[var(--text-muted)]">{{ t('reason') }}</label>
-            <DfInput v-model="label" :placeholder="t('optional')" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[var(--text-muted)]">{{ t('diceFormula') }}</label>
-            <DfInput v-model="formula" placeholder="1d20+2" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[var(--text-muted)]">{{ t('manualRollPurpose') }}</label>
-            <select v-model="purpose" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
-              <option value="free">{{ t('freeRoll') }}</option>
-              <option value="check">{{ t('checkLabel') }}</option>
-              <option value="contest">{{ t('manualRollContest') }}</option>
-            </select>
-          </div>
-          <div class="space-y-1">
-            <label class="text-[var(--text-muted)]">{{ t('rollVisibilityParty') }}</label>
-            <select v-model="visibility" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
-              <option value="party">{{ t('rollVisibilityParty') }}</option>
-              <option value="private">{{ t('rollVisibilityPrivate') }}</option>
-            </select>
-          </div>
+          <DfField for-id="manual-roll-reason" class="space-y-1">
+            <template #default="{ id }">
+              <label :for="id" class="text-[var(--text-muted)]">{{ t('reason') }}</label>
+              <DfInput :id="id" v-model="label" :placeholder="t('optional')" />
+            </template>
+          </DfField>
+          <DfField for-id="manual-roll-formula" class="space-y-1">
+            <template #default="{ id }">
+              <label :for="id" class="text-[var(--text-muted)]">{{ t('diceFormula') }}</label>
+              <DfInput :id="id" v-model="formula" placeholder="1d20+2" />
+            </template>
+          </DfField>
+          <DfField for-id="manual-roll-purpose" class="space-y-1">
+            <template #default="{ id }">
+              <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollPurpose') }}</label>
+              <DfSelect :id="id" :model-value="purpose" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setPurpose">
+                <option value="free">{{ t('freeRoll') }}</option>
+                <option value="check">{{ t('checkLabel') }}</option>
+                <option value="contest">{{ t('manualRollContest') }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
+          <DfField for-id="manual-roll-visibility" class="space-y-1">
+            <template #default="{ id }">
+              <label :for="id" class="text-[var(--text-muted)]">{{ t('rollVisibilityParty') }}</label>
+              <DfSelect :id="id" :model-value="visibility" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setVisibility">
+                <option value="party">{{ t('rollVisibilityParty') }}</option>
+                <option value="private">{{ t('rollVisibilityPrivate') }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
         </div>
 
         <div v-if="purpose === 'check'" class="space-y-2.5">
           <div class="grid grid-cols-2 gap-2.5">
-            <div class="space-y-1">
-              <label class="text-[var(--text-muted)]">{{ t('manualRollDcTarget') }}</label>
-              <input v-model.number="target" type="number" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 font-mono text-xs text-[var(--text-primary)]">
-            </div>
-            <div class="space-y-1">
-              <label class="text-[var(--text-muted)]">{{ t('manualRollComparison') }}</label>
-              <select v-model="comparison" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
-                <option value="auto">{{ t('manualRollComparisonAuto') }}</option>
-                <option value="at_least">&gt;=</option>
-                <option value="at_most">&lt;=</option>
-              </select>
-            </div>
-            <div class="space-y-1">
-              <label class="text-[var(--text-muted)]">{{ t('manualRollAbilityLabel') }}</label>
-              <select v-model="checkAbility" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
-                <option value="">{{ t('manualRollUseFormulaOnly') }}</option>
-                <option v-for="ab in CHECK_ABILITY_IDS" :key="ab" :value="ab">
-                  {{ localizeAttrKey(ab, t) }}
-                </option>
-              </select>
-            </div>
-            <div class="space-y-1">
-              <label class="text-[var(--text-muted)]">{{ t('manualRollSkillLabel') }}</label>
-              <select v-model="checkSkill" class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)]">
-                <option value="">{{ t('none') }}</option>
-                <option v-for="sk in CHECK_SKILL_IDS" :key="sk" :value="sk">
-                  {{ localizedSkillLabel(sk) }}
-                </option>
-              </select>
-            </div>
+            <DfField for-id="manual-roll-dc-target" class="space-y-1">
+              <template #default="{ id }">
+                <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollDcTarget') }}</label>
+                <DfInput :id="id" type="number" :model-value="target ?? ''" class="h-9 bg-[var(--bg-surface-1)] px-2.5 font-mono text-xs" @update:model-value="setTarget" />
+              </template>
+            </DfField>
+            <DfField for-id="manual-roll-comparison" class="space-y-1">
+              <template #default="{ id }">
+                <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollComparison') }}</label>
+                <DfSelect :id="id" :model-value="comparison" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="setComparison">
+                  <option value="auto">{{ t('manualRollComparisonAuto') }}</option>
+                  <option value="at_least">&gt;=</option>
+                  <option value="at_most">&lt;=</option>
+                </DfSelect>
+              </template>
+            </DfField>
+            <DfField for-id="manual-roll-ability" class="space-y-1">
+              <template #default="{ id }">
+                <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollAbilityLabel') }}</label>
+                <DfSelect :id="id" :model-value="checkAbility" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="checkAbility = String($event)">
+                  <option value="">{{ t('manualRollUseFormulaOnly') }}</option>
+                  <option v-for="ab in CHECK_ABILITY_IDS" :key="ab" :value="ab">
+                    {{ localizeAttrKey(ab, t) }}
+                  </option>
+                </DfSelect>
+              </template>
+            </DfField>
+            <DfField for-id="manual-roll-skill" class="space-y-1">
+              <template #default="{ id }">
+                <label :for="id" class="text-[var(--text-muted)]">{{ t('manualRollSkillLabel') }}</label>
+                <DfSelect :id="id" :model-value="checkSkill" class="bg-[var(--bg-surface-1)] pl-2.5 text-xs" @update:model-value="checkSkill = String($event)">
+                  <option value="">{{ t('none') }}</option>
+                  <option v-for="sk in CHECK_SKILL_IDS" :key="sk" :value="sk">
+                    {{ localizedSkillLabel(sk) }}
+                  </option>
+                </DfSelect>
+              </template>
+            </DfField>
           </div>
 
           <div v-if="usesStructuredCheck" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/60 p-2.5">
-            <div class="space-y-1">
-              <label class="text-[11px] text-[var(--text-muted)]">{{ t('manualRollAdvantageSources') }}</label>
-              <DfInput v-model="checkAdvantage" :placeholder="t('manualRollSourcesPlaceholder')" />
-            </div>
-            <div class="space-y-1">
-              <label class="text-[11px] text-[var(--text-muted)]">{{ t('manualRollDisadvantageSources') }}</label>
-              <DfInput v-model="checkDisadvantage" :placeholder="t('manualRollSourcesPlaceholder')" />
-            </div>
+            <DfField for-id="manual-roll-advantage-sources" class="space-y-1">
+              <template #default="{ id }">
+                <label :for="id" class="text-[11px] text-[var(--text-muted)]">{{ t('manualRollAdvantageSources') }}</label>
+                <DfInput :id="id" v-model="checkAdvantage" :placeholder="t('manualRollSourcesPlaceholder')" />
+              </template>
+            </DfField>
+            <DfField for-id="manual-roll-disadvantage-sources" class="space-y-1">
+              <template #default="{ id }">
+                <label :for="id" class="text-[11px] text-[var(--text-muted)]">{{ t('manualRollDisadvantageSources') }}</label>
+                <DfInput :id="id" v-model="checkDisadvantage" :placeholder="t('manualRollSourcesPlaceholder')" />
+              </template>
+            </DfField>
             <label class="sm:col-span-2 inline-flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
-              <input v-model="checkPassive" type="checkbox" class="accent-[var(--accent)]" data-testid="manual-roll-passive">
+              <DfSwitch :model-value="checkPassive" :label="t('manualRollPassiveCheck')" data-testid="manual-roll-passive" @update:model-value="checkPassive = $event" />
               <span>{{ t('manualRollPassiveCheck') }}</span>
             </label>
           </div>
@@ -311,7 +355,7 @@ watch(() => props.open, (isOpen) => {
           <span class="text-[var(--text-muted)]">{{ t('party') }}</span>
           <div class="flex flex-wrap gap-2">
             <label v-for="p in players" :key="p.user_id" class="inline-flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)]">
-              <input type="checkbox" class="accent-[var(--accent)]" :checked="targetUids.includes(p.user_id)" @change="toggleTarget(p.user_id)">
+              <DfSwitch :model-value="targetUids.includes(p.user_id)" :label="p.character_name || p.user_id" @update:model-value="toggleTarget(p.user_id)" />
               <span>{{ p.character_name || p.user_id }}</span>
             </label>
           </div>
@@ -319,7 +363,7 @@ watch(() => props.open, (isOpen) => {
 
         <div class="flex items-center justify-between gap-2 pt-1">
           <label v-if="purpose === 'free'" class="inline-flex items-center gap-1.5 text-[var(--text-secondary)] cursor-pointer">
-            <input v-model="includeInAi" type="checkbox" class="accent-[var(--accent)]">
+            <DfSwitch :model-value="includeInAi" :label="t('rollIncludeInAi')" @update:model-value="includeInAi = $event" />
             <span>{{ t('rollIncludeInAi') }}</span>
           </label>
           <span v-else />
