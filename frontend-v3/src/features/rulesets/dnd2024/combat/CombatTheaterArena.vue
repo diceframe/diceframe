@@ -68,7 +68,7 @@ function struck(id: string): boolean {
     <!-- Opposing Sides Stage -->
     <div
       class="relative z-10 h-full flex flex-col justify-center gap-4 p-4 sm:p-6"
-      :class="fullscreen ? 'pt-24 pb-44 px-6 sm:px-10 max-w-6xl mx-auto' : ''"
+      :class="fullscreen ? 'pt-24 pb-6 px-6 sm:px-10 max-w-6xl mx-auto overflow-y-auto' : ''"
     >
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
         <!-- Allies Column -->
