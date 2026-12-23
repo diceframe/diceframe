@@ -201,6 +201,7 @@ onBeforeUnmount(() => {
           v-if="!collapsed"
           type="button"
           class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          :aria-label="t('collapseSidebar')"
           @click="toggleCollapse"
         >
           <PanelLeftClose class="h-4 w-4" />
@@ -282,6 +283,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          :aria-label="t('expandSidebar')"
           @click="toggleCollapse"
         >
           <PanelLeftOpen class="h-4 w-4" />

@@ -364,6 +364,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="h-8 w-8 rounded-lg border border-white/20 bg-black/50 text-slate-200 grid place-items-center cursor-pointer"
+            :aria-label="t('close')"
             @click="zoomOpen = false"
           >
             <X class="h-4 w-4" />

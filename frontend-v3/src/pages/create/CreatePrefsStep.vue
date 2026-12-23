@@ -239,7 +239,7 @@ function onPickMapBg(e: Event) {
         </DfButton>
         <span v-if="mapBackgroundFileName" class="inline-flex items-center gap-1.5 text-xs text-[var(--accent-strong)]">
           <span class="truncate max-w-[180px]">{{ mapBackgroundFileName }}</span>
-          <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')">
+          <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')" :aria-label="t('clearMapBackground')">
             <X class="h-3.5 w-3.5" />
           </button>
         </span>

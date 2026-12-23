@@ -255,7 +255,7 @@ function tabLabel(tb: 'overview' | 'flow' | 'encounters' | 'json'): string {
               <span class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-mono text-[10.5px]">#{{ idx + 1 }}</span>
               <DfInput v-model="act.title" :placeholder="t('worldName')" class="flex-1" />
               <DfInput v-model="act.goal" :placeholder="t('advActGoalPlaceholder')" class="flex-1" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="acts.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="acts.splice(idx, 1)" :aria-label="t('advRemoveAct')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
@@ -278,7 +278,7 @@ function tabLabel(tb: 'overview' | 'flow' | 'encounters' | 'json'): string {
             <div class="flex items-center gap-2">
               <DfInput v-model="enc.name" :placeholder="t('worldName')" class="flex-1" />
               <DfInput v-model="enc.difficulty" placeholder="standard / lethal" class="w-32" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="encounters.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="encounters.splice(idx, 1)" :aria-label="t('advRemoveEncounter')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>

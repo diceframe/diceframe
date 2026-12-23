@@ -252,7 +252,7 @@ async function save() {
               <DfInput v-model="attr.name" :placeholder="t('worldName')" />
               <DfInput v-model.number="attr.min" type="number" />
               <DfInput v-model.number="attr.max" type="number" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="attrs.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="attrs.splice(idx, 1)" :aria-label="t('ruleRemoveAttribute')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>
@@ -274,7 +274,7 @@ async function save() {
               <DfInput v-model="res.name" :placeholder="t('worldName')" />
               <DfInput v-model.number="res.max" type="number" placeholder="100" />
               <DfInput :model-value="res.initial ?? ''" type="number" :placeholder="t('optional')" @update:model-value="res.initial = String($event).trim() ? Number($event) : undefined" />
-              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="resources.splice(idx, 1)">
+              <button type="button" class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="resources.splice(idx, 1)" :aria-label="t('ruleRemoveResource')">
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
             </div>

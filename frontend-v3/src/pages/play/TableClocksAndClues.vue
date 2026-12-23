@@ -174,6 +174,7 @@ function removeClue(id: string) {
             type="button"
             :disabled="!newClockTitle.trim()"
             class="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center disabled:opacity-40 cursor-pointer shrink-0"
+            :aria-label="t('addProgressClock')"
             @click="addClock"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -195,13 +196,13 @@ function removeClue(id: string) {
               />
             </div>
             <div v-if="!readonly" class="flex justify-end gap-1">
-              <button type="button" :disabled="clock.filled <= 0" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, -1)">
+              <button type="button" :disabled="clock.filled <= 0" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, -1)" :aria-label="t('decreaseProgressClock', { title: clock.title })">
                 <Minus class="h-3 w-3" />
               </button>
-              <button type="button" :disabled="clock.filled >= clock.segments" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, 1)">
+              <button type="button" :disabled="clock.filled >= clock.segments" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer" @click="stepClock(clock.id, 1)" :aria-label="t('increaseProgressClock', { title: clock.title })">
                 <Plus class="h-3 w-3" />
               </button>
-              <button type="button" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--danger)] cursor-pointer" @click="removeClock(clock.id)">
+              <button type="button" class="h-6 w-6 rounded border border-[var(--border-subtle)] grid place-items-center text-[var(--danger)] cursor-pointer" @click="removeClock(clock.id)" :aria-label="t('removeProgressClock')">
                 <Trash2 class="h-3 w-3" />
               </button>
             </div>
@@ -236,6 +237,7 @@ function removeClue(id: string) {
             type="button"
             :disabled="!newClueText.trim()"
             class="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center disabled:opacity-40 cursor-pointer shrink-0"
+            :aria-label="t('addClue')"
             @click="addClue"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -259,7 +261,7 @@ function removeClue(id: string) {
               >
                 {{ clue.status === 'open' ? t('clueStatusOpen') : clue.status === 'verified' ? t('clueStatusVerified') : t('clueStatusMisleading') }}
               </button>
-              <button v-if="!readonly" type="button" class="text-[var(--danger)] cursor-pointer" @click="removeClue(clue.id)">
+              <button v-if="!readonly" type="button" class="text-[var(--danger)] cursor-pointer" @click="removeClue(clue.id)" :aria-label="t('removeClue')">
                 <Trash2 class="h-3 w-3" />
               </button>
             </div>

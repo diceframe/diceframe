@@ -60,8 +60,8 @@ const { t } = useAppLocale()
         <CheckSquare class="h-3.5 w-3.5" /><span>{{ t('batchSelect') }}</span>
       </DfButton>
       <div class="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-0.5">
-        <button type="button" class="h-7 w-7 rounded-md grid place-items-center cursor-pointer" :class="view === 'grid' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'" @click="view = 'grid'"><LayoutGrid class="h-3.5 w-3.5" /></button>
-        <button type="button" class="h-7 w-7 rounded-md grid place-items-center cursor-pointer" :class="view === 'list' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'" @click="view = 'list'"><List class="h-3.5 w-3.5" /></button>
+        <button type="button" class="h-7 w-7 rounded-md grid place-items-center cursor-pointer" :class="view === 'grid' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'" :aria-label="t('overviewViewGrid')" :aria-pressed="view === 'grid'" @click="view = 'grid'"><LayoutGrid class="h-3.5 w-3.5" /></button>
+        <button type="button" class="h-7 w-7 rounded-md grid place-items-center cursor-pointer" :class="view === 'list' ? 'bg-[var(--bg-surface-2)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)]'" :aria-label="t('overviewViewList')" :aria-pressed="view === 'list'" @click="view = 'list'"><List class="h-3.5 w-3.5" /></button>
       </div>
     </div>
   </div>

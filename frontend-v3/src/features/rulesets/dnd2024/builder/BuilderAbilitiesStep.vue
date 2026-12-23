@@ -246,6 +246,7 @@ function assignRolledPoolOrder() {
               type="button"
               class="h-7 w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
               :disabled="baseVal(key) <= 8"
+              :aria-label="t('builderPointBuyDecrease', { ability: localizeAttrKey(key, t) })"
               @click="stepPointBuy(key, -1)"
             >
               <Minus class="h-3 w-3" />
@@ -255,6 +256,7 @@ function assignRolledPoolOrder() {
               type="button"
               class="h-7 w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
               :disabled="baseVal(key) >= 15 || pointBuyRemaining < ((pointBuyCosts[baseVal(key) + 1] ?? 99) - (pointBuyCosts[baseVal(key)] ?? 0))"
+              :aria-label="t('builderPointBuyIncrease', { ability: localizeAttrKey(key, t) })"
               @click="stepPointBuy(key, 1)"
             >
               <Plus class="h-3 w-3" />

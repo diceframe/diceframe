@@ -324,6 +324,7 @@ function onPickSt(e: Event) {
               v-if="party.length > 1"
               type="button"
               class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+              :aria-label="t('createPartyRemoveSeat')"
               @click="emit('remove-seat', idx)"
             >
               <Trash2 class="h-3.5 w-3.5" />

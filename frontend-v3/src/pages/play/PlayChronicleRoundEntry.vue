@@ -346,11 +346,11 @@ function saveEdit(round: number) {
       <!-- Swipe Multi-Branch Switcher -->
       <div v-if="swipeCount(entry) > 1" class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]/60 text-xs">
         <div class="inline-flex items-center gap-1.5">
-          <button type="button" :disabled="busy || swipeIndex(entry) <= 0" class="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] disabled:opacity-35 cursor-pointer" @click="emit('select-swipe', round, swipeIndex(entry) - 1)">
+          <button type="button" :disabled="busy || swipeIndex(entry) <= 0" class="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] disabled:opacity-35 cursor-pointer" :aria-label="t('chronicleBranchPrevious')" @click="emit('select-swipe', round, swipeIndex(entry) - 1)">
             <ChevronLeft class="h-3.5 w-3.5" />
           </button>
           <span class="px-2 font-mono text-[11.5px] text-[var(--text-muted)] tabular-nums">{{ swipeIndex(entry) + 1 }} / {{ swipeCount(entry) }}</span>
-          <button type="button" :disabled="busy || swipeIndex(entry) >= swipeCount(entry) - 1" class="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] disabled:opacity-35 cursor-pointer" @click="emit('select-swipe', round, swipeIndex(entry) + 1)">
+          <button type="button" :disabled="busy || swipeIndex(entry) >= swipeCount(entry) - 1" class="h-7 w-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--accent-strong)] disabled:opacity-35 cursor-pointer" :aria-label="t('chronicleBranchNext')" @click="emit('select-swipe', round, swipeIndex(entry) + 1)">
             <ChevronRight class="h-3.5 w-3.5" />
           </button>
         </div>
