@@ -322,6 +322,14 @@ watch(gameKey, (nextKey, prevKey) => {
   if (nextKey !== prevKey) resetGameScopedState()
   void loadGame().then(() => { if (game.value) void connectStream() })
 })
+watch(locale, async (reqLocale) => {
+  if (!rulesList.value.length) return
+  try {
+    const res = await catalogApi.rules()
+    if (locale.value === reqLocale) rulesList.value = res.rules || []
+  } catch { /* keep current rules on transient failure */ }
+})
+
 onMounted(() => {
   setGestureTrackingActive(true)
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {

@@ -167,7 +167,9 @@ export function useCreateWizardDraft(state: CreateWizardState, hooks: CreateWiza
       mapBackgroundChoice: state.mapBackgroundChoice.value,
       party: state.party.value,
     }),
-    { deep: true },
+    // flush: 'post' keeps the draft snapshot after the rule-linkage watcher in
+    // useCreateCatalog (pre-flush) has applied its derived fields (e.g. soloMode).
+    { deep: true, flush: 'post' },
   )
 
   return {
