@@ -432,6 +432,9 @@ INTENT_TYPES = frozenset({
     # S0-MM3c：目标掷一次豁免，失败吃全额、成功吃（数据声明的）半伤。
     # 掷骰由服务端做，客户端只提交动作 id。
     "save_action",
+    # MC-S1：敌人用 stat block 上印刷的施法列表施放法术。与 cast_spell 分开，
+    # 所以不会走玩家法术位/超魔/已知法术规则，也不会误开反制窗口。
+    "spellcasting",
     # S0-MM9B：敌人的形态切换。它不是 Wild Shape——那条是角色级状态（已知形态表、
     # 持续等级/2 小时、写进角色卡），走 class_capability；敌人的形态只是这一场
     # 战斗里的样子（尺寸与速度覆盖），跟着 ``combat["enemies"]`` 生灭。

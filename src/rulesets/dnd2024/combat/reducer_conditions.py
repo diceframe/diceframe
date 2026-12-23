@@ -248,6 +248,16 @@ def _reduce_concentration_started(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind == "enemy":
+        combat = snapshot["ruleset_state"]["combat"]
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if not isinstance(enemy, dict):
+            raise EventBatchError("concentration needs an enemy actor")
+        enemy["concentration"] = {
+            "spell_ref": event["spell_ref"],
+            "target_ids": deepcopy(event["target_ids"]),
+        }
+        return
     if kind in {"player", "companion"}:
         instance: dict[str, Any] = {
             "spell_ref": event["spell_ref"],
@@ -301,7 +311,11 @@ def _reduce_concentration_ended(
         if str(zone.get("caster_id") or "") == owner and zone.get("concentration"):
             zones.pop(zone_id, None)
     kind, raw_id = _actor_kind(owner)
-    if kind in {"player", "companion"}:
+    if kind == "enemy":
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if isinstance(enemy, dict):
+            enemy["concentration"] = None
+    elif kind in {"player", "companion"}:
         concentration_holder(canonical_actor_character(snapshot, kind, raw_id))[
             "concentration"
         ] = None
