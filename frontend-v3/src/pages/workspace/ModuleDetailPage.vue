@@ -237,7 +237,7 @@ onMounted(load)
       class="df-on-media relative overflow-hidden rounded-2xl border border-white/15 min-h-[180px] p-6 flex items-end shadow-lg"
     >
       <img :src="coverUrl" :alt="detail.name" class="pointer-events-none absolute inset-0 w-full h-full object-cover">
-      <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e14]/92 via-[#0b0e14]/55 to-transparent" aria-hidden="true" />
+      <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--overlay-scrim-base)]/92 via-[var(--overlay-scrim-base)]/55 to-transparent" aria-hidden="true" />
       <div class="relative z-10 space-y-1 max-w-2xl">
         <h2 class="df-display text-xl font-bold text-white drop-shadow-sm">{{ detail.name }}</h2>
         <p v-if="detail.description" class="text-xs text-slate-100/90 leading-relaxed line-clamp-3">{{ detail.description }}</p>

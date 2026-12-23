@@ -8,6 +8,7 @@ import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import PluginConfigModal from './PluginConfigModal.vue'
 import PluginHubDetailModal from './PluginHubDetailModal.vue'
 import PluginInstalledRow from './PluginInstalledRow.vue'
@@ -56,7 +57,7 @@ const {
 
       <div class="relative w-full sm:w-64">
         <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-        <input v-model="search" type="search" :placeholder="t('pluginSearchPlaceholder')" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]" />
+        <DfInput v-model="search" type="search" :placeholder="t('pluginSearchPlaceholder')" :aria-label="t('search')" class="h-9 rounded-lg pl-8 pr-3 text-xs" />
       </div>
     </div>
 
@@ -124,7 +125,7 @@ const {
           <div class="flex items-center gap-2">
             <span class="text-[var(--text-secondary)]">{{ t('pluginTargetBook') }}:</span>
             <div class="w-52">
-              <DfSelect v-model="targetBookId" size="xs">
+              <DfSelect v-model="targetBookId" size="xs" :aria-label="t('pluginTargetBook')">
                 <option value="">{{ t('optional') }}</option>
                 <option v-for="b in lorebooks" :key="b.id" :value="b.id">{{ b.name }}</option>
               </DfSelect>
@@ -235,7 +236,7 @@ const {
         </p>
         <p class="font-mono text-[11px] text-[var(--text-muted)]">{{ uninstallTarget.id }}</p>
         <label class="flex items-start gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)]/60 p-2.5 cursor-pointer">
-          <input v-model="uninstallDeleteData" type="checkbox" class="mt-0.5 accent-[var(--danger)]" />
+          <DfSwitch v-model="uninstallDeleteData" :label="t('pluginUninstallDeleteData')" class="mt-0.5" />
           <span class="text-[var(--text-primary)] leading-relaxed">{{ t('pluginUninstallDeleteData') }}</span>
         </label>
       </div>
@@ -255,7 +256,7 @@ const {
       <div class="space-y-3 text-xs">
         <DfFilePicker v-model:file="localFile" accept=".dfplugin,.zip" />
         <label class="inline-flex items-center gap-2 cursor-pointer">
-          <input v-model="localOverwrite" type="checkbox" class="accent-[var(--accent)]" />
+          <DfSwitch v-model="localOverwrite" :label="t('pluginOverwriteExisting')" />
           <span>{{ t('pluginOverwriteExisting') }}</span>
         </label>
       </div>

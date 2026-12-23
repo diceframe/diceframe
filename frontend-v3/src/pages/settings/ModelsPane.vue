@@ -339,17 +339,17 @@ defineExpose({ isDirty, saving, save, discard })
             <option v-for="m in modelsFor(store.config.imagegen_provider_ref, 'image', store.config.imagegen_model)" :key="m" :value="m">{{ m }}</option>
           </DfSelect>
           <ImagePromptsSection />
-          <div v-if="store.config.imagegen_enabled" class="flex flex-wrap gap-4 pt-1 text-xs text-[var(--text-secondary)]">
-            <label class="inline-flex items-center gap-1.5 cursor-pointer">
-              <input v-model="store.config.imagegen_auto_scene" type="checkbox" class="accent-[var(--accent)]" />
+          <div v-if="store.config.imagegen_enabled" class="flex flex-wrap items-center gap-4 pt-1 text-xs text-[var(--text-secondary)]">
+            <label class="inline-flex items-center gap-1.5">
+              <DfSwitch :model-value="Boolean(store.config.imagegen_auto_scene)" :label="t('imageAutoScene')" @update:model-value="store.config.imagegen_auto_scene = $event" />
               <span>{{ t('imageAutoScene') }}</span>
             </label>
-            <label class="inline-flex items-center gap-1.5 cursor-pointer">
-              <input v-model="store.config.imagegen_manual_scene" type="checkbox" class="accent-[var(--accent)]" />
+            <label class="inline-flex items-center gap-1.5">
+              <DfSwitch :model-value="Boolean(store.config.imagegen_manual_scene)" :label="t('imageManualScene')" @update:model-value="store.config.imagegen_manual_scene = $event" />
               <span>{{ t('imageManualScene') }}</span>
             </label>
-            <label class="inline-flex items-center gap-1.5 cursor-pointer">
-              <input v-model="store.config.imagegen_auto_storyboard" type="checkbox" class="accent-[var(--accent)]" />
+            <label class="inline-flex items-center gap-1.5">
+              <DfSwitch :model-value="Boolean(store.config.imagegen_auto_storyboard)" :label="t('imageAutoStoryboard')" @update:model-value="store.config.imagegen_auto_storyboard = $event" />
               <span>{{ t('imageAutoStoryboard') }}</span>
             </label>
           </div>

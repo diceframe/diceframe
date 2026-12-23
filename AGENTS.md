@@ -24,7 +24,7 @@
 - 不要把翻译后的 display name 当作 canonical identity。
 - Locale 不得无意改变 mechanics。
 - **反硬编码与国际化红线（详见 [docs/ENGINEERING_RULES.md](docs/ENGINEERING_RULES.md) §10.5）**：
-  - 前端面向用户文案必须走 `vue-i18n`：`frontend-v2` 走 `frontend-v2/src/i18n/messages/*.ts`（改动 `en.ts` 与社区语言后跑 `npm run locales:review` / `npm run locales:check` 与 `python scripts/audit_frontend_hardcoding.py`）；`frontend-v3` 走独立五语词条 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（**禁止**重新引入 `@v2-i18n` 耦合，提 PR 前必须全绿通过 `cd frontend-v3 && npm run check`：`typecheck + lint + test + locales:check + audit:ui`）。**禁止**在任意前端 `.vue` / `.ts` 新增内联 `zh ? '...' : '...'` 双语三元或写死中英字符串。
+  - 前端面向用户文案必须走 `vue-i18n`：`frontend-v3` 走独立五语词条 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（**禁止**重新引入 `@v2-i18n` 耦合，提 PR 前必须全绿通过 `cd frontend-v3 && npm run check`：`typecheck + lint + test + locales:check + audit:ui`）。`frontend-v2` 已废弃冻结（仅随包保留 `/legacy/` 静态快照，测试已退役，不再改动或新增文案/测试）。**禁止**在任意前端 `.vue` / `.ts` 新增内联 `zh ? '...' : '...'` 双语三元或写死中英字符串。
   - `frontend-v3` Vue 3 工程红线：交互弹层/开关/浮层/标签复用基于 `reka-ui` 的 `DfModal` / `DfSwitch` / `DfPopover` / `DfTabs`；子组件双向绑定使用 `defineModel()`（禁改 props）；含 timer / EventSource / listener / Audio 副作用或跨页复用的逻辑抽入 `src/composables/` 并在 `onBeforeUnmount` 释放。
   - 后端面向用户的报错与提示优先走 `src/localization/messages.t(...)`（`src/localization/locales/**/*.yml`），不得增加 `python scripts/audit_localization.py` 棘轮计数，也不得在已本地化路径中硬编码英文兜底字符串。
   - 通用引擎、通用 WebUI 服务与通用前端组件不得硬编码具体规则名（如 `D&D`/`CoC`/`5E · 2024 · SRD`）、具体主持人称呼（`DM`/`KP`）或具体规则私有运行时字段（如 `ruleset_runtime["combat"]["enemies"]`），必须通过规则元数据（如 `gm_title`）、`module_hooks` 或服务端权威投影声明式消费。
