@@ -25,6 +25,7 @@ import { errorMessage, getCurrentGameKey } from '@/api/client'
 import type { GameSummary } from '@/api/types'
 import { useTacticalSceneState } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
+import { buildGameOptions } from '@/features/play/gameOptions'
 import { useToastStore } from '@/stores/useToastStore'
 import CreateSceneDialog from './CreateSceneDialog.vue'
 import TacticalImportModal from './TacticalImportModal.vue'
@@ -81,9 +82,7 @@ const importInitialMode = ref<'portable' | 'foundry'>('portable')
 
 const LAYERS = ['background', 'grid', 'tiles', 'drawings', 'walls', 'doors', 'lights', 'tokens', 'notes'] as const
 
-const gameOptions = computed(() =>
-  games.value.map(g => ({ value: g.game_key, label: `${g.world_name || g.game_key} (R${g.round_number || 1})` })),
-)
+const gameOptions = computed(() => buildGameOptions(games.value))
 
 const rawScene = computed(() => (activeScene.value || {}) as unknown as Record<string, unknown>)
 
