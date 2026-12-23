@@ -47,12 +47,12 @@
 > **由谁拦**：`npm run locales:check`（[scripts/audit_v3_locales.py](../scripts/audit_v3_locales.py)）校验五语 JSON 完整性、`zh-CN`/`en` 100% 键对齐、零 `@v2-i18n` 引用与全部静态 `t('...')` 键存在性；`audit:ui` `inline-i18n-ternary` 拦 `zh/isZh/isChinese ? '中文' : ...` 写法（反向三元与 `audit_frontend_hardcoding.py` 暂不覆盖 v3，见 §四 T-3）。「禁止硬编码规则名/主持人称呼」在 v3 侧为 **评审约定**。
 
 ### 6. 前端独立热更新与用户自改保护契约
-- 前端独立热更新遵循 [ADR-0018](adr/0018-frontend-bundle-hot-update.md)（后端实现位于 PR #1122）：使用 `python scripts/build_ui_bundle.py --version <semver>` 打包 `ui-manifest.json` + `sha256sums.json`。
+- 前端独立热更新遵循 [ADR-0018](adr/0018-frontend-bundle-hot-update.md)（后端实现位于 PR #1122）：UI 语义版本单一来源为 `frontend-v3/package.json`；主程序发布构建把同版本号写入内置 `static-v3/ui-manifest.json`；`python scripts/build_ui_bundle.py` 默认取该版本（显式 `--version` / `ui-v*` 标签必须与之一致）打包 `ui-manifest.json` + `sha256sums.json`。UI 版本与 `api_contract_version` 分开维护，远端检查只安装严格更新版本、不会降级。
 - 若新增接口破坏了旧前端兼容性，必须同步递增后端 `UI_API_CONTRACT_VERSION`（[src/webui/services/ui_bundles.py](../src/webui/services/ui_bundles.py)），禁止在未升级契约版本号的情况下静默破坏旧版 UI 包。
 
 > **由谁拦 / 已知缺口（引用本条前必须知道）**：
 > - 契约版本号目前在 `src/webui/services/ui_bundles.py`（`UI_API_CONTRACT_VERSION`）与 `scripts/build_ui_bundle.py`（`API_CONTRACT_VERSION`）两处维护，且安装校验仅检上界（`req_contract > host`），收敛单一来源与下界校验见 §四 T-4。
-> - `static-v3/` 已进 `.gitignore`，`Dockerfile` / `build_release.py` / `release.yml` 目前仍只构建 `static-v2/`；未装热更包且未本地构建 `static-v3/` 的环境访问 `/v3-preview/` 会返回 `404 static-v3 not built`；自改保护基线 `sha256sums.json` 目前仅对经 `install` 装入的热更包生效（见 §四 T-5）。
+> - `static-v3/` 已进 `.gitignore`；`Dockerfile` / `build_release.py` 会构建 `frontend-v3` 并写入内置 `ui-manifest.json`（版本同 `frontend-v3/package.json`）；自改保护基线 `sha256sums.json` 目前仅对经 `install` 装入的热更包生效（见 §四 T-5）。
 > - `vite.config.ts` 的 `publicDir` 暂共用 `frontend-v2/public`（约 41 MB），打包热更包时会一并打入，资产解耦见 §四 T-6。
 
 ---

@@ -14,9 +14,10 @@ import zipfile
 from pathlib import Path
 
 try:
-    from . import build_release
+    from . import build_release, build_ui_bundle
 except ImportError:
     import build_release
+    import build_ui_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -187,6 +188,7 @@ def build_package(
         if not (prebuilt_v3 / "index.html").is_file():
             raise RuntimeError("--skip-frontend requires a prebuilt static-v3/index.html")
         shutil.copytree(prebuilt_v3, app_dir / "static-v3", dirs_exist_ok=True)
+        build_ui_bundle.write_builtin_manifest(app_dir / "static-v3")
     shutil.rmtree(app_dir / "frontend-v2", ignore_errors=True)
     shutil.rmtree(app_dir / "frontend-v3", ignore_errors=True)
     _assert_lock_covers_requirements()
