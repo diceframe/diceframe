@@ -439,8 +439,8 @@ class CombatSavingThrowsMixin:
         return events
 
     def _ability_check_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-        actor: dict[str, Any], rng: Any,
+        self, combat: dict[str, Any], intent: dict[str, Any],
+        actor: dict[str, Any], rng: Any, instance: Any = None,
     ) -> list[dict[str, Any]]:
         """A bare ability check, at whatever cost the caller declared.
 
@@ -489,10 +489,11 @@ class CombatSavingThrowsMixin:
         if mode:
             event["advantage_mode"] = mode
             event["advantage_sources"] = declared
-        window = self._heroic_ability_check_offer(instance, actor, event)
-        if window is not None:
-            events.append({"type": "dnd2024.decision.pending", **window})
-            return events
+        if instance is not None:
+            window = self._heroic_ability_check_offer(instance, actor, event)
+            if window is not None:
+                events.append({"type": "dnd2024.decision.pending", **window})
+                return events
         events.append(event)
         return events
 
