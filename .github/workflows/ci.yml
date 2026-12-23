@@ -124,9 +124,9 @@ jobs:
     # 保护单独要求；退场时只需移除该检查与本 job，core 门禁不受影响。
     name: Backend tests (dnd2024 ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    # 分片按收集顺序切，重量级 dnd2024 用例曾让 shard 实测 44 分钟以上；
-    # 45 分钟上限会在汇总前取消一次已经跑完的运行（沿袭 main 的 60 分钟上限）。
-    timeout-minutes: 60
+    # dnd2024 分片在并发高峰实测会超过 60 分钟而撞限时（已多次在汇总前取消
+    # 已跑完的运行）；放宽到 90 分钟，避免内容 PR 被超时而非测试失败卡住。
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

@@ -17,7 +17,7 @@ from src.hub_client import (
     _validated_base_url,
 )
 from src.plugin_host.marketplace import PluginMarketplace
-from src.plugin_host.mirrors import FetchResult, validate_public_http_url
+from src.net.mirrors import FetchResult, validate_public_http_url
 from src.webui.routes.hub import (
     _ClientDisconnected,
     _await_hub_read,
@@ -525,7 +525,7 @@ async def test_plugin_detail_allows_a_slow_user_requested_read(tmp_path):
     runner, base_url = await _serve([("GET", "/v1/plugins/sample", slow_detail)])
     client = HubClient(tmp_path, base_url=base_url)
     try:
-        assert _PLUGIN_DETAIL_TIMEOUT.total == 60
+        assert _PLUGIN_DETAIL_TIMEOUT.total == 90
         assert await client.plugin_detail("sample") == {"id": "sample"}
     finally:
         await client.close()

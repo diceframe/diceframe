@@ -1,9 +1,8 @@
-"""Author CLI for D&D content pack contract conformance.
+"""Author CLI for D&D content pack contract schemas and conformance.
 
 Usage:
+    python scripts/content_contract.py describe-schema [kind] [--write]
     python scripts/content_contract.py conformance [--json] [kind ...]
-
-C2 provides the conformance subcommand; C1 will add ``describe-schema``.
 """
 
 from __future__ import annotations
@@ -19,16 +18,42 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.rulesets.dnd2024 import Dnd2024Runtime  # noqa: E402,F401 - triggers registration
+from src.content_modules.kind_contract_export import (  # noqa: E402
+    canonical_json,
+    contract_index,
+    export_documents,
+    kind_json_schema,
+)
+from src.content_modules.kind_contracts import (  # noqa: E402
+    kind_contract,
+)
 from src.rulesets.dnd2024.content.conformance import run_conformance  # noqa: E402
+from src.rulesets.dnd2024.content.diagnostics import DIAGNOSTICS  # noqa: E402
+from src.rulesets.dnd2024.content.kind_contracts import (  # noqa: E402
+    DND2024_OWNER_RUNTIME,
+)
 
 FIXTURES_DIR = ROOT / "tests" / "fixtures" / "content_contract"
+SCHEMA_DIR = ROOT / "docs" / "rulesets" / "dnd2024" / "content_pack" / "schema"
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="D&D content pack contract tooling (conformance).",
+        description="D&D content pack contract tooling (top-level shapes and conformance).",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    describe = commands.add_parser(
+        "describe-schema",
+        help="Print the top-level shape index or one kind's shape (or write the committed files).",
+    )
+    describe.add_argument(
+        "kind", nargs="?",
+        help="Optional kind to describe; omit to print the whole index.",
+    )
+    describe.add_argument(
+        "--write", action="store_true",
+        help="Regenerate every file under the committed schema directory.",
+    )
     conformance = commands.add_parser(
         "conformance", help="Run contract conformance fixtures.",
     )
@@ -42,16 +67,48 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
-    if args.command != "conformance":  # pragma: no cover - argparse enforces choices
-        return 2
+def _describe_schema(kind: str | None, *, write: bool) -> int:
+    if write:
+        try:
+            documents = export_documents(
+                DND2024_OWNER_RUNTIME, diagnostics=DIAGNOSTICS,
+            )
+        except ValueError as exc:
+            print(f"describe-schema error: {exc}", file=sys.stderr)
+            return 1
+        SCHEMA_DIR.mkdir(parents=True, exist_ok=True)
+        for filename, payload in documents.items():
+            (SCHEMA_DIR / filename).write_text(
+                canonical_json(payload), encoding="utf-8", newline="\n",
+            )
+        return 0
     try:
-        report = run_conformance(FIXTURES_DIR, args.kinds or None)
+        index = contract_index(DND2024_OWNER_RUNTIME, diagnostics=DIAGNOSTICS)
+    except ValueError as exc:
+        print(f"describe-schema error: {exc}", file=sys.stderr)
+        return 1
+    if kind is None:
+        sys.stdout.write(canonical_json(index))
+        return 0
+    try:
+        contract = kind_contract(kind, owner_runtime=DND2024_OWNER_RUNTIME)
+    except KeyError:
+        print(f"unknown kind: {kind}", file=sys.stderr)
+        return 1
+    if contract.support_level == "declared_only":
+        sys.stdout.write(canonical_json(index["kinds"][contract.kind]))
+        return 0
+    sys.stdout.write(canonical_json(kind_json_schema(contract)))
+    return 0
+
+
+def _conformance(kinds: list[str], *, as_json: bool) -> int:
+    try:
+        report = run_conformance(FIXTURES_DIR, kinds or None)
     except ValueError as exc:
         print(f"conformance error: {exc}", file=sys.stderr)
         return 1
-    if args.as_json:
+    if as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:
         status = "OK" if report["ok"] else "FAILED"
@@ -62,6 +119,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"expected {item['expected']}, actual {item['actual']}"
             )
     return 0 if report["ok"] else 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.command == "describe-schema":
+        return _describe_schema(args.kind, write=args.write)
+    if args.command == "conformance":
+        return _conformance(args.kinds, as_json=args.as_json)
+    return 2  # pragma: no cover - argparse enforces choices
 
 
 if __name__ == "__main__":

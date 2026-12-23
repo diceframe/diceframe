@@ -24,6 +24,8 @@ python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin 
 
 最后一条按安装时同一套规则解压并校验打好的包（大小、路径、顶层目录名与插件 ID 一致），报告的 `package` 字段给出 sha256、版本，以及包里有没有 LICENSE 和 README。加 `--extract-to 目录` 会在校验通过后把模组目录复制出来。
 
+10. 机器可读的**顶层形状**索引位于 `docs/rulesets/dnd2024/content_pack/schema/`（`index.json` 与 5 份 `<kind>.schema.json`），可用 `python scripts/content_contract.py describe-schema [kind]` 离线查看，改描述符后用 `describe-schema --write` 重新生成；`python scripts/content_contract.py conformance` 运行契约用例。它只约束顶层键、必填与枚举（`properties` 里的 `{}` 表示嵌套值不受该文件约束），不等同于完整记录校验——嵌套机制由运行时校验器与 conformance fixtures 判定；monster 与 npc_statblock 的 `base`/`overrides` 变体走单独的最小形状分支。当前 `supported` 仅 monster、npc_statblock、item、encounter_profile、event_table；`declared_only` 的 spell、class 等只是词表占位，尚未被引擎消费，与现有 lore-entry 路由是两套 authority。
+
 冒险仍使用 `content-pack` 分发，声明 `content_profile: "adventure-module"`、`content_delivery_mode: "catalog"` 和 `adventure_packages`。Catalog 模式拒绝 `entrypoint`，只登记供主动使用的数据，不启动程序或灌入所有游戏。缺省 delivery 字段的旧包保留既有行为；旧执行包仍按进程风险处理。深度验证器检查声明的冒险/目录与 runtime 要求，打包成功本身不代表游玩兼容。
 
 这条路径不需要修改 `PluginHost`。
@@ -52,12 +54,12 @@ python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin 
 ## E. Ruleset Runtime（外部规则运行时）
 
 1. 使用 `plugin_type: "ruleset-runtime"`；宿主要求 `ruleset.execute` 权限，进程通过 RuntimeProbe JSON-lines stdio 协议（`protocol_version: 1`）通信——不是插件 JSON-RPC 协议。
-2. manifest 必须声明 `ruleset_runtime` 块：`runtime_id`（全局唯一，不得与内置 runtime 重名）、`runtime_version`（正整数）、`capabilities`（`RulesetCapabilities` 的合法字段，未知键在构建 adapter 时 fail closed）、`timeout_seconds`（0–30）。
+2. manifest 必须声明 `ruleset_runtime` 块：`runtime_id`（全局唯一，不得与内置 runtime 重名）、`runtime_version`（正整数）、`contract_version`（可选正整数，缺省按基线版本 `1`；高于宿主支持的契约版本在安装与注册时 fail closed，当前宿主支持到 `1`）、`capabilities`（`RulesetCapabilities` 的合法字段，未知键在构建 adapter 时 fail closed）、`timeout_seconds`（0–30）。
 3. `entrypoint` 是 stdio 进程命令；宿主常规启停不拉起该进程——进程由组合根注册表（`PluginRulesetRuntimeSource`）持有：启用即注册并探活，探活失败不注册；停用/卸载即撤销注册并终止子进程。
 4. 包内规则模板用 `contributes.rules` 提供，模板 `runtime` 块绑定 `ruleset_runtime.runtime_id`；版本不足时 resolve 抛 `IncompatibleRulesetRuntimeError`。
 5. runtime 进程必须无状态：所有结算以宿主提供的 instance 状态为准，`apply_event_batch` 只追加 ledger、按 batch_id 判重。重启恢复依赖「宿主持久化状态 + 收据幂等」。
 6. `gameplay_view` 可以返回 `panels`：一组声明式节点，宿主在游戏主界面直接渲染。插件**不能携带前端组件**（`ruleset-runtime` 的 `contributes` 只有 `rules`），命刻、机会、冲突步骤这类专属信息只能通过它表达。节点只有 6 种控件：`group`（可带 `label` 与 `children`）、`text`、`value`、`progress`（`value`/`min`/`max`）、`list`（`value` 为数组）、`button`（`label` + `action` + `arguments`）。按钮的 `action` 会被提交为一次普通 intent（`type: action`，`arguments` 并入请求体），因此只需要 intent 词汇里已有的动作。宿主不解释节点语义，非法节点会被丢弃而不是报错。
-7. 测试参考 `tests/test_plugin_ruleset_runtimes.py`（真实 zip 安装 + 真实 stdio 子进程 + 重启恢复闭环）。
+7. 测试参考 `tests/test_plugin_ruleset_runtimes.py`（真实 zip 安装 + 真实 stdio 子进程 + 重启恢复闭环）。打包完成后可先用独立一致性套件自证契约行为：`python tools/ruleset_conformance/runner.py --manifest <你的 plugin.json>`（套件仅依赖标准库，不导入宿主代码；参考最小运行时见 `tools/ruleset_conformance/reference_pack/`，契约草案见 `docs/rulesets/CONTRACT_LEDGER.md`）。
 
 ## F. 真正新增 Plugin Type
 
