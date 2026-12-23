@@ -93,6 +93,56 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     inset 0 0 0 1px var(--frame-inner-ring);
 
+  /* Immersive stage, auth & overlay scrims (static values mirror component mode branches) */
+  --auth-stage-bg: #090b10;
+  --join-stage-bg: #080b13;
+  --join-select-bg: #0e131f;
+  --module-spotlight-bg: #0e1118;
+  --appearance-swatch-dark-bg: #0b0f17;
+  --appearance-swatch-light-bg: #f5f2ea;
+  --overlay-scrim-deep: #05070c;
+  --overlay-scrim-base: #0b0e14;
+  --auth-cta-on-dark-bg: #f2ece0;
+  --auth-cta-on-dark-fg: #12141a;
+  --auth-cta-on-light-bg: #181b24;
+  --auth-cta-on-light-fg: #f8f5ef;
+  --auth-cta-on-light-hover: #272c38;
+  --auth-hero-shadow-color: rgba(24, 20, 14, 0.42);
+  --auth-hero-scrim-stop-16: rgba(10, 12, 18, 0.16);
+  --auth-hero-scrim-stop-74: rgba(10, 12, 18, 0.74);
+  --auth-hero-scrim-light: linear-gradient(180deg, rgba(10, 12, 18, 0.10) 0%, transparent 28%, transparent 66%, rgba(10, 12, 18, 0.68) 100%);
+  --auth-door-text-active: #f8f4ec;
+  --auth-door-text-idle: #f2efe9;
+  --auth-door-text-shadow-color: rgba(0, 0, 0, 0.75);
+  --inset-highlight: rgba(255, 255, 255, 0.08);
+  --guide-scrim: rgba(3, 6, 12, 0.68);
+
+  /* Overview, shell & play scrims */
+  --overview-save-scrim-grid-dark: linear-gradient(180deg, rgba(8, 11, 19, 0.48) 0%, rgba(8, 11, 19, 0.72) 48%, rgba(8, 11, 19, 0.96) 100%);
+  --overview-save-scrim-grid-light: linear-gradient(180deg, rgba(252, 249, 243, 0.38) 0%, rgba(250, 246, 238, 0.82) 46%, rgba(248, 244, 235, 0.97) 100%);
+  --overview-save-scrim-list-dark: linear-gradient(90deg, rgba(8, 11, 19, 0.96) 0%, rgba(8, 11, 19, 0.82) 52%, rgba(8, 11, 19, 0.58) 100%);
+  --overview-save-scrim-list-light: linear-gradient(90deg, rgba(252, 249, 243, 0.97) 0%, rgba(250, 246, 238, 0.90) 56%, rgba(248, 244, 235, 0.68) 100%);
+  --overview-hero-scrim-dark: radial-gradient(circle at 78% 22%, var(--ambient-orb-1), transparent 52%), linear-gradient(102deg, rgba(7, 10, 18, 0.94) 0%, rgba(11, 16, 28, 0.74) 48%, rgba(7, 10, 18, 0.4) 100%), linear-gradient(180deg, rgba(7, 10, 18, 0.18) 0%, rgba(7, 10, 18, 0.88) 100%);
+  --overview-hero-scrim-light: linear-gradient(102deg, rgba(252, 249, 243, 0.95) 0%, rgba(250, 246, 238, 0.84) 50%, rgba(248, 244, 235, 0.42) 100%), linear-gradient(180deg, rgba(252, 249, 243, 0.28) 0%, rgba(248, 244, 235, 0.92) 100%);
+  --overview-portal-scrim: linear-gradient(180deg, rgba(10, 14, 24, 0.62) 0%, rgba(10, 14, 24, 0.92) 100%);
+  --app-backdrop-scrim-dark: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 62%), radial-gradient(ellipse 52% 42% at 14% 96%, var(--ambient-orb-2), transparent 60%), linear-gradient(180deg, rgba(7, 10, 18, 0.36) 0%, rgba(7, 10, 18, 0.72) 58%, rgba(7, 10, 18, 0.86) 100%);
+  --app-backdrop-scrim-light: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 60%), linear-gradient(180deg, rgba(244, 241, 234, 0.40) 0%, rgba(244, 241, 234, 0.68) 60%, rgba(244, 241, 234, 0.82) 100%);
+  --play-backdrop-scrim-dark: radial-gradient(ellipse 75% 45% at 50% 0%, var(--accent-glow), transparent 60%), linear-gradient(180deg, rgba(8, 11, 19, 0.40) 0%, rgba(8, 11, 19, 0.74) 52%, rgba(8, 11, 19, 0.88) 100%);
+  --play-backdrop-scrim-light: linear-gradient(180deg, rgba(243, 241, 235, 0.46) 0%, rgba(243, 241, 235, 0.78) 100%);
+  --play-header-scrim: linear-gradient(90deg, rgba(8, 11, 19, 0.92) 0%, rgba(8, 11, 19, 0.72) 55%, rgba(8, 11, 19, 0.92) 100%);
+  --join-scrim: linear-gradient(180deg, rgba(8, 11, 19, 0.58) 0%, rgba(8, 11, 19, 0.92) 100%);
+
+  /* Honors, create & content gallery */
+  --honors-gold-glow: rgba(248, 202, 122, 0.22);
+  --honors-hero-bg: radial-gradient(ellipse 85% 95% at 15% 25%, rgba(223, 160, 72, 0.24), transparent 62%), linear-gradient(135deg, #0d1424 0%, #141d31 52%, #0a101d 100%);
+  --honors-hero-shadow: 0 22px 48px -24px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --honors-hero-radial: radial-gradient(circle at 88% 18%, rgba(96, 145, 240, 0.16), transparent 46%);
+  --honors-hero-halo: radial-gradient(circle, rgba(248, 202, 122, 0.34), transparent 70%);
+  --honors-badge-hover-shadow: 0 16px 32px -16px rgba(223, 160, 72, 0.36);
+  --starter-card-scrim: linear-gradient(180deg, rgba(10, 14, 24, 0.45) 0%, rgba(10, 14, 24, 0.92) 100%);
+  --catalog-picker-scrim: linear-gradient(180deg, rgba(10, 14, 24, 0.55) 0%, rgba(10, 14, 24, 0.92) 100%);
+  --rules-gallery-scrim: linear-gradient(180deg, rgba(10, 14, 24, 0.58) 0%, rgba(10, 14, 24, 0.95) 100%);
+
   --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: "Noto Serif SC", "Songti SC", "STSong", "Georgia", serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;

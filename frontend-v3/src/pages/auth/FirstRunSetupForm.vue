@@ -128,8 +128,8 @@ async function onSubmit() {
       :disabled="busy || disabled"
       class="h-11 w-full rounded-[10px] text-sm font-semibold tracking-wide cursor-pointer transition-all disabled:opacity-50"
       :class="mode === 'dark'
-        ? 'bg-[#f2ece0] text-[#12141a] hover:bg-white'
-        : 'bg-[#181b24] text-[#f8f5ef] hover:bg-[#272c38]'"
+        ? 'bg-[var(--auth-cta-on-dark-bg)] text-[var(--auth-cta-on-dark-fg)] hover:bg-white'
+        : 'bg-[var(--auth-cta-on-light-bg)] text-[var(--auth-cta-on-light-fg)] hover:bg-[var(--auth-cta-on-light-hover)]'"
     >
       {{ busy ? t('validating') : t('firstRunSubmitAction') }}
     </button>

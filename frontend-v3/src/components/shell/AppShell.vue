@@ -181,8 +181,8 @@ onBeforeUnmount(() => {
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 62%), radial-gradient(ellipse 52% 42% at 14% 96%, var(--ambient-orb-2), transparent 60%), linear-gradient(180deg, rgba(7,10,18,0.36) 0%, rgba(7,10,18,0.72) 58%, rgba(7,10,18,0.86) 100%);'
-          : 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 60%), linear-gradient(180deg, rgba(244,241,234,0.40) 0%, rgba(244,241,234,0.68) 60%, rgba(244,241,234,0.82) 100%);'"
+          ? 'background: var(--app-backdrop-scrim-dark);'
+          : 'background: var(--app-backdrop-scrim-light);'"
       />
       <div v-if="mode === 'dark'" class="df-ambient-glow df-starlight-dust absolute inset-0" />
     </div>
@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
             :class="[
               collapsed ? 'justify-center px-0' : '',
               isActive(item.name)
-                ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold border border-[var(--accent-border)]/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold border border-[var(--accent-border)]/70 shadow-[inset_0_1px_0_var(--inset-highlight)]'
                 : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
             ]"
           >
