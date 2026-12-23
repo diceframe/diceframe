@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import { BookOpen, ChevronDown, Edit3 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
@@ -13,7 +14,7 @@ import { loreTypeLabel } from '@/lib/ruleDisplay'
 const editing = defineModel<Record<string, unknown> | null>('editing', { default: null })
 const showAdvanced = defineModel<boolean>('showAdvanced', { default: false })
 
-defineProps<{
+const props = defineProps<{
   canonicalTypes: readonly string[]
   selectedEntry: LoreEntry | null
   books: LorebookCard[]
@@ -30,6 +31,13 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+const moveTargetBookId = ref('')
+watch(() => props.selectedEntry?.id, () => { moveTargetBookId.value = '' })
+function onMoveEntry(target: string) {
+  moveTargetBookId.value = target
+  emit('move-entry', target)
+}
 
 function draftString(key: string): string {
   return String(editing.value?.[key] || '')
@@ -344,8 +352,8 @@ function setDraftField(key: string, value: unknown) {
             size="xs"
             class="h-7 rounded-lg pl-2"
             :aria-label="t('loreMoveEntry')"
-            :model-value="''"
-            @update:model-value="emit('move-entry', String($event))"
+            :model-value="moveTargetBookId"
+            @update:model-value="onMoveEntry(String($event))"
           >
             <option value="">—</option>
             <option v-for="b in books.filter(item => item.id !== selectedBookId)" :key="b.id" :value="b.id">{{ b.name }}</option>

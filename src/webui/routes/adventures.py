@@ -9,6 +9,7 @@ from aiohttp import web
 from src.webui.errors import error_payload
 from src.webui.services.adventures import MAX_ADVENTURE_PACKAGE_BYTES
 from src.webui.routes._common import content_disposition_attachment, require_content_owner
+from src.webui.request_language import VARY_ACCEPT_LANGUAGE, request_language
 
 logger = logging.getLogger("trpg")
 
@@ -30,9 +31,9 @@ async def api_adventures(request: web.Request) -> web.Response:
     result = _get_api(request).list_adventures(
         rule_id=request.query.get("rule_id", ""),
         world_id=request.query.get("world_id", ""),
-        language=request.query.get("language", ""),
+        language=request_language(request),
     )
-    return web.json_response(result)
+    return web.json_response(result, headers=dict(VARY_ACCEPT_LANGUAGE))
 
 
 def _status_for_error(exc: Exception) -> int:

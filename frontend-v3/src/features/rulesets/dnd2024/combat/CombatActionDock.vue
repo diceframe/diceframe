@@ -59,6 +59,14 @@ const emit = defineEmits<{
 const { t } = useAppLocale()
 const moveDistance = ref(15)
 
+function numberInput(raw: string | number): number {
+  if (typeof raw === 'number') return raw
+  // Keep non-numeric drafts ('' / '1.') instead of coercing to 0 so controlled
+  // DfInput fields do not rewrite themselves while the user is typing.
+  const parsed = parseFloat(raw)
+  return (Number.isNaN(parsed) ? raw : parsed) as unknown as number
+}
+
 const findAction = (type: string) => props.actions.find(r => r.type === type) || null
 const attackAction = computed(() => findAction('attack'))
 const familiarAttackAction = computed(() => findAction('familiar_attack'))
@@ -470,7 +478,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
           step="5"
           class="w-28 h-8 rounded-lg font-mono text-xs"
           :model-value="capDock.capabilityOrigin.value"
-          @update:model-value="capDock.capabilityOrigin.value = Number($event)"
+          @update:model-value="capDock.capabilityOrigin.value = numberInput($event)"
         />
       </DfField>
 

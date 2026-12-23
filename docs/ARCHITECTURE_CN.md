@@ -570,6 +570,7 @@ src/
 ├─ lorebook/            世界书存储、关键词匹配、Hybrid retrieval、embedding 派生缓存
 ├─ memory/              长期记忆存储、检索、delta
 ├─ migrations/          Persisted schema migration
+├─ net/                 公网下载 / 镜像轮换与统一超时策略（MirrorManager）
 ├─ plugin_host/         插件宿主、进程、descriptor、capability
 ├─ plugin_sdk/          插件 SDK
 ├─ rules/               Legacy / generic RuleSystem 与 bundle loader
@@ -4960,7 +4961,6 @@ src/plugin_host/
 ├─ content.py
 ├─ contracts.py
 ├─ marketplace.py
-├─ mirrors.py
 └─ ...
 ```
 
@@ -4969,6 +4969,7 @@ src/plugin_host/
 `package_io.py` 负责 ZIP 打包与解压、定位包根目录和原子写入 JSON；`PluginHost.package_files`
 仍是对外入口，安装事务及其发布、恢复和回滚仍由 `host.py` 负责。
 `install_journal.py` 负责安装日志的读写与崩溃恢复；发布锁与安装事务仍由 `host.py` 持有和编排。
+公网下载与镜像轮换不在插件宿主内实现：`MirrorManager` 与统一超时策略位于 `src/net/`（见工程规则 §10.6），插件宿主通过 `src.net.mirrors` 消费。
 
 ---
 

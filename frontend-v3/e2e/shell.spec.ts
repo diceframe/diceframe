@@ -13,6 +13,9 @@ test('login shell renders in the project locale', async ({ page }, testInfo) => 
     } catch { /* ignore */ }
   })
   await page.goto('/v3-preview/#/login')
+  // First launch gates the app on a UI-language choice before the login shell.
+  await expect(page.getByTestId('first-launch-language-confirm')).toBeVisible()
+  await page.getByTestId('first-launch-language-confirm').click()
   await expect(page.locator('h1')).toHaveText(WELCOME[locale] || '')
   await expect(page.locator('input[type="password"]')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.lang)).toBe(locale)

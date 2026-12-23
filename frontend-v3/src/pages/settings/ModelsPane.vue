@@ -340,18 +340,18 @@ defineExpose({ isDirty, saving, save, discard })
           </DfSelect>
           <ImagePromptsSection />
           <div v-if="store.config.imagegen_enabled" class="flex flex-wrap items-center gap-4 pt-1 text-xs text-[var(--text-secondary)]">
-            <div class="inline-flex items-center gap-1.5">
+            <label class="inline-flex items-center gap-1.5">
               <DfSwitch :model-value="Boolean(store.config.imagegen_auto_scene)" :label="t('imageAutoScene')" @update:model-value="store.config.imagegen_auto_scene = $event" />
               <span>{{ t('imageAutoScene') }}</span>
-            </div>
-            <div class="inline-flex items-center gap-1.5">
+            </label>
+            <label class="inline-flex items-center gap-1.5">
               <DfSwitch :model-value="Boolean(store.config.imagegen_manual_scene)" :label="t('imageManualScene')" @update:model-value="store.config.imagegen_manual_scene = $event" />
               <span>{{ t('imageManualScene') }}</span>
-            </div>
-            <div class="inline-flex items-center gap-1.5">
+            </label>
+            <label class="inline-flex items-center gap-1.5">
               <DfSwitch :model-value="Boolean(store.config.imagegen_auto_storyboard)" :label="t('imageAutoStoryboard')" @update:model-value="store.config.imagegen_auto_storyboard = $event" />
               <span>{{ t('imageAutoStoryboard') }}</span>
-            </div>
+            </label>
           </div>
         </div>
       </section>

@@ -63,6 +63,45 @@
           ]
         }
       ]
+    },
+    {
+      "id": "forest_gnome_minor_illusion",
+      "trait_id": "gnomish_lineage",
+      "when_choice": {
+        "choice_id": "gnomish_lineage",
+        "option_id": "forest_gnome"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:minor_illusion",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "forest_gnome_speak_with_animals",
+      "trait_id": "gnomish_lineage",
+      "when_choice": {
+        "choice_id": "gnomish_lineage",
+        "option_id": "forest_gnome"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:speak_with_animals",
+          "ability_from_choice": "lineage_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "forest_gnome_speak_with_animals",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
     }
   ]
 }
