@@ -36,6 +36,8 @@ describe('DfImageLightbox', () => {
 
     await wrapper.setProps({ src: '' })
     await nextTick()
+    await nextTick()
+    await new Promise(resolve => setTimeout(resolve, 10))
     expect(document.activeElement).toBe(trigger)
     wrapper.unmount()
   })

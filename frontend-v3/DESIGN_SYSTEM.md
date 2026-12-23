@@ -63,7 +63,7 @@
 
 ## 4. 公共组件（Df*）
 
-`src/components/ui/` 当前共 **20 个** `Df*` 组件。下列原语优先/按需复用，不得在页面手写重复样式。
+`src/components/ui/` 当前共 **21 个** `Df*` 组件。下列原语优先/按需复用，不得在页面手写重复样式。
 
 | 原语组件 | 职责 | 铁律 |
 | :--- | :--- | :--- |
@@ -95,7 +95,7 @@
 - 交互控件优先使用上表原语；存量原生 `<select>` / `<input>` / `<textarea>` / `<button>` 不强制一次性清理，但新增代码不应增加（当前实测债务见 §7）。
 - 图标按钮必须有可访问名称；可点击卡片用 `<button>` / `<RouterLink>`，不用裸 `<div @click>`；表单控件保留 focus 样式，禁止裸 `outline-none`。
 - 切换类控件用 `aria-pressed`（或 Reka 等价语义）；页签用 `role=tab` / `aria-selected`。
-- 弹窗/抽屉/浮层必须基于 Reka 封装（`DfModal` / `DfPopover` / 规划中的 `DfDrawer`）；禁止新增 `Teleport + fixed inset-0` 手写层。Esc 关闭、点击遮罩、焦点进入/恢复、`aria-modal`、滚动锁定由原语统一提供。
+- 弹窗/抽屉/浮层必须基于 Reka 封装（`DfModal` / `DfPopover` / `DfDrawer`）；禁止新增 `Teleport + fixed inset-0` 手写层。Esc 关闭、点击遮罩、焦点进入/恢复、`aria-modal`、滚动锁定由原语统一提供。
 - **双向绑定**：新组件统一 `defineModel()`（`DfInput` / `DfSelect` / `DfSwitch` / `DfTabs` / `DfSegmented` 已使用）；`DfModal` 保留 `open` + `close`/`update:open` 显式事件语义；`DfFilePicker` 登记为单向数据原语例外。
 - **`DfModal` 宽度**：承认 `width="max-w-*"` 为现有规范写法，常用档位为 `max-w-sm` / `max-w-md` / `max-w-lg` / `max-w-xl` / `max-w-2xl` / `max-w-3xl`；确需更大或定宽时用 `max-w-4xl` 或显式 CSS 长度（如 `680px`），不要随手新增任意数值。`size` 为可选简写（`sm`/`md`/`lg`/`xl`/`2xl`）；若要统一到 `size`，先补齐 `max-w-md` / `max-w-xl` / `max-w-3xl` 档位并另开迁移。
 - **`DfModal` / `DfToastHost` / `DfButton` 可访问语义**：`DfModal` 关闭按钮与隐藏标题/描述走 i18n（`t('close')` / `t('dialogTitle')` / `t('dialogContent')`）；`DfToastHost` 按语义设置 `role=alert|status` 与 `aria-live`；`DfButton` 加载态设置 `aria-busy`。
@@ -105,7 +105,6 @@
 
 | 组件 | 解决的问题 |
 | --- | --- |
-| `DfDrawer` / `DfSheet` | 统一移动抽屉/侧滑层：Reka Dialog 语义、Esc、焦点陷阱/恢复；替换 6 处手写固定层与 `PlayPage` 移动抽屉 |
 | `DfPill` | 统一胶囊标签（状态/计数徽标已由 `DfBadge` 提供） |
 | `DfViewToggle` | 替代手写网格/列表切换，补齐 `role=tab` / `aria-pressed` |
 
@@ -170,9 +169,9 @@
 
 以下数字用于避免凭印象评审；行数棘轮与计数债务基线已是机器门禁（见 §8），其余为评审约定。
 
-- 源码约 **885** 个 `.vue/.ts/.css` 文件 / **162,027** 行；Vitest **182** 个测试文件 / **898** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,948** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
-- `components/ui/` 共 **20** 个 `Df*` 组件（`DfCard` 已删除）；`useAsyncAction` 业务消费 **0**。
-- 自造固定浮层 **6** 处：`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 放大层（以上 5 处为 `Teleport + fixed inset-0` 手写层），以及 `ContextualGuide`（fixed 固定层）；均已补对话框语义、Esc 与焦点管理（`useOverlayA11y`），后续优先迁到 Reka/`DfModal`。另有 `PlayPage` 移动抽屉使用 `fixed inset-0 z-30` 但非 Teleport，已接入同一套焦点/对话框语义，单独列入迁移清单。
+- 源码约 **888** 个 `.vue/.ts/.css` 文件 / **162,376** 行；Vitest **184** 个测试文件 / **904** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,963** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
+- `components/ui/` 共 **21** 个 `Df*` 组件（`DfCard` 已删除）；`useAsyncAction` 业务消费 **0**。
+- 自造固定浮层 **1** 处：`ContextualGuide`（导览聚光遮罩需要把点击透传给高亮目标并使用自定义 fixed 坐标，保留手写层并已接 `useOverlayA11y`）。`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 已迁到 Reka Dialog / `DfDrawer`；`PlayPage` 移动抽屉也已接入同一套焦点/对话框语义。
 - 原生控件、硬编码颜色、任意数值 z-index、图标按钮缺可访问名称的实测数与非 town 口径见 §8「计数债务基线」；`features/town/**`、`i18n/**`、测试与 `components/ui/**` 不计入计数债务。
 
 ---
@@ -206,11 +205,11 @@
 
 | 指标键 | 规则 | 上限（=实测） |
 | --- | --- | ---: |
-| `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 36 |
-| `raw-input` | 同上，原生 `<input` | 91 |
-| `raw-textarea` | 同上，原生 `<textarea` | 33 |
+| `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 29 |
+| `raw-input` | 同上，原生 `<input` | 85 |
+| `raw-textarea` | 同上，原生 `<textarea` | 25 |
 | `raw-button` | 同上，原生 `<button` | 493 |
-| `hand-rolled-overlays` | 同时含 `<Teleport to="body">` 与 `class`/`:class` token 中 `fixed` + `inset-0`/`inset-y-0` 的 `.vue` 文件数 | 6 |
+| `hand-rolled-overlays` | 同时含 `<Teleport to="body">` 与 `class`/`:class` token 中 `fixed` + `inset-0`/`inset-y-0` 的 `.vue` 文件数 | 1 |
 | `arbitrary-z-index` | `.vue`/`.ts`/`.css` 中 `z-[<整数>]` 出现次数（`z-[var(--...)]` 不计） | 0 |
 | `hardcoded-colors` | `.vue` 的 `<template>` 与 `<style>` 中 `#rgb`/`#rrggbb`/`#rrggbbaa` 与 `rgb(`/`rgba(` 出现次数（`<script>` 不计） | 0 |
 | `icon-buttons-missing-label` | 模板中仅含图标（`<svg>` 或大写组件）、无可见文本或 `{{ }}` 插值，且标签缺少 `aria-label`/`:aria-label`/`aria-labelledby`/`title`/`:title` 的 `<button>` 数 | 0 |

@@ -49,6 +49,7 @@ const props = defineProps<{
   roomPassword: string
   isGalRule: boolean
   activeRuleId: string
+  activeRulesetRuntimeId?: string
   gameLanguage: string
   importEmbeddedLore: boolean
   aiProviders: AiProvider[]
@@ -219,10 +220,10 @@ function onPickSt(e: Event) {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('party') }} ({{ party.length }})</h3>
       <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+        <label class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
           <DfSwitch :model-value="importEmbeddedLore" :label="t('lorebook')" @update:model-value="emit('update:importEmbeddedLore', $event)" />
           <span>{{ t('lorebook') }}</span>
-        </div>
+        </label>
         <DfButton size="xs" variant="ghost" @click="router.push('/characters')">
           <Users class="h-3.5 w-3.5" /><span>{{ t('characterManagement') }}</span>
         </DfButton>
@@ -411,6 +412,7 @@ function onPickSt(e: Event) {
       :seat="editingSeat"
       :seat-index="editorState.seatIndex"
       :active-rule-id="activeRuleId"
+      :ruleset-id="activeRulesetRuntimeId"
       :game-language="gameLanguage"
       :rule-builder="ruleBuilder"
       :initial-tab="editorState.tab"

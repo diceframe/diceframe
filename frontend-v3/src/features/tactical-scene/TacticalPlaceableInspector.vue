@@ -39,8 +39,11 @@ const { t } = useAppLocale()
 const itemId = computed(() => String(props.item.canonical_id || ''))
 
 function toNumber(value: string | number): number {
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : 0
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  // Keep non-numeric drafts ('' / '1.') as-is: DfInput is controlled, so coercing
+  // them to 0 would rewrite the field and make decimal values untypable.
+  const parsed = parseFloat(value)
+  return (Number.isNaN(parsed) ? value : parsed) as unknown as number
 }
 
 // Token drafts

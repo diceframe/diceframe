@@ -88,6 +88,7 @@ const returningSeat = computed<PlayerSeat | null>(() =>
   returningUserId.value ? (party.value.find(p => p.user_id === returningUserId.value) || null) : null,
 )
 const ruleId = computed(() => String(game.value?.rule_id || ''))
+const rulesetRuntimeId = computed(() => String((game.value?.ruleset_runtime as { id?: string } | undefined)?.id || ''))
 const ruleDisplayName = computed(() => String(game.value?.rule_name || game.value?.rule_id || ''))
 const hasAuthoritativeBuilder = computed(() => Boolean(ruleId.value && ruleBuilder.value.supported && !ruleBuilder.value.genericChoices))
 const canJoin = computed(() =>
@@ -436,7 +437,7 @@ onBeforeUnmount(() => {
               <JoinBuilderLauncher
                 v-if="ruleBuilder.supported && !selectedCardId"
                 v-model:open="authBuilderOpen"
-                :rule-id="ruleId"
+                :rule-id="ruleId" :ruleset-id="rulesetRuntimeId"
                 :language="locale"
                 :has-authoritative-builder="hasAuthoritativeBuilder"
                 :has-built-char="Boolean(builtAuthoritativeChar)"
