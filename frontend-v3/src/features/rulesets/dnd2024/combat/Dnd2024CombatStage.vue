@@ -57,7 +57,8 @@ const emit = defineEmits<{
 
 const { t } = useAppLocale()
 const toast = useToastStore()
-const dockTab = ref<'attack' | 'spell' | 'move' | 'item' | 'feature'>('attack')
+const dockTab = ref<'attack' | 'spell' | 'move' | 'item' | 'feature' | 'enemy_spellcasting'>('attack')
+const enemyPlaceable = ref<PlaceableArea | null>(null)
 const selectedTargetId = ref('')
 const selectedSpellRef = ref('')
 const castOriginId = ref('')
@@ -132,6 +133,7 @@ const teleport = useTeleportCast({
 })
 
 const placeableArea = computed<PlaceableArea | null>(() => {
+  if (dockTab.value === 'enemy_spellcasting') return enemyPlaceable.value
   const spell = selectedSpell.value
   if (dockTab.value !== 'spell' || !spell || spell.mode !== 'area') return null
   const aim = spell.area_aim ?? 'point'
@@ -165,7 +167,10 @@ const grid = useGridCombat({
   t,
 })
 watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() })
-watch(dockTab, mode => { if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() } })
+watch(dockTab, mode => {
+  if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() }
+  if (mode !== 'enemy_spellcasting') enemyPlaceable.value = null
+})
 watch([() => Boolean(selectedSpell.value), () => grid.isGrid], () => teleport.reset())
 watch(castOriginId, () => { grid.clearPlacement(); teleport.clearCell() })
 
@@ -274,7 +279,6 @@ function rollTreasure(): void {
         @select="selectedTargetId = $event"
       />
     </div>
-
     <!-- Top Centered Floating Initiative Strip -->
     <div class="pointer-events-none absolute top-3 inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-5xl">
@@ -296,7 +300,6 @@ function rollTreasure(): void {
         />
       </div>
     </div>
-
     <!-- Floating Pending Decisions (only rendered when active) -->
     <div
       v-if="pendingDecisions.length"
@@ -314,7 +317,6 @@ function rollTreasure(): void {
         />
       </div>
     </div>
-
     <!-- Floating Left Target Context & On-Demand GM Tools -->
     <div class="pointer-events-none absolute left-4 top-[82px] z-20 w-[300px] max-w-[85vw] space-y-2">
       <div class="pointer-events-auto">
@@ -352,7 +354,6 @@ function rollTreasure(): void {
         </div>
       </div>
     </div>
-
     <!-- Bottom Centered Floating Game Action Dock -->
     <div class="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
       <div class="pointer-events-auto w-full max-w-4xl">
@@ -377,11 +378,11 @@ function rollTreasure(): void {
           @stage="emit('submit', $event)"
           @update:target-id="selectedTargetId = $event"
           @preview-affected="previewAffected = $event"
+          @enemy-placeable="enemyPlaceable = $event"
         />
       </div>
     </div>
   </div>
-
   <!-- SPLIT-SCREEN OR DRAWER GAME HUD -->
   <div v-else class="space-y-3" data-testid="dnd2024-combat-stage">
     <!-- Top Initiative Strip with Fullscreen Trigger -->
@@ -400,7 +401,6 @@ function rollTreasure(): void {
       @end-combat="confirmAndEndCombat"
       @close="emit('close')"
     />
-
     <!-- Pending Decision Banners -->
     <div v-if="pendingDecisions.length" class="space-y-2">
       <CombatDecisionBanner
@@ -413,7 +413,6 @@ function rollTreasure(): void {
         @decide="(opt, extra) => emit('decide', dec, opt, extra)"
       />
     </div>
-
     <!-- Main Visual Battlefield (2D Grid OR Atmospheric Theater Arena) -->
     <GridCombatBoard
       v-if="grid.isGrid && grid.board"
@@ -484,6 +483,7 @@ function rollTreasure(): void {
       @stage="emit('submit', $event)"
       @update:target-id="selectedTargetId = $event"
       @preview-affected="previewAffected = $event"
+      @enemy-placeable="enemyPlaceable = $event"
     />
 
     <!-- Compact Recent Combat Events -->

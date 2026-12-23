@@ -6456,5 +6456,16 @@
   "pushQuickAiBtn": "KI-Risiko vorschlagen",
   "pushQuickAiFailed": "Die KI hat keinen Risikovorschlag geliefert. Bitte manuell eingeben.",
   "updateReadyApplyTitle": "Update bereit zur Anwendung",
-  "updateReadyApplyBody": "Version v{version} wurde heruntergeladen und geprüft. Update jetzt anwenden?"
+  "updateReadyApplyBody": "Version v{version} wurde heruntergeladen und geprüft. Update jetzt anwenden?",
+  "combatEnemySpellcastingLabel": "Monster Spellcasting",
+  "combatEnemySpellcastingAtWill": "At Will",
+  "combatEnemySpellcastingPerDay": "{count}/Day",
+  "combatEnemySpellcastingRemaining": "{count} left",
+  "combatEnemySpellcastingHeader": "{name} · Spell Save DC {dc}",
+  "combatEnemySpellcastingAttackHeader": "{name} · Spell Attack +{bonus}",
+  "combatSpellBlockedUsageSpent": "Die Anwendungen dieses Zaubers sind in diesem Kampf verbraucht",
+  "combatSpellBlockedMissingSaveDc": "Dieses Monster nennt keinen Zauberrettungs-SG",
+  "combatSpellBlockedMissingAttackBonus": "Dieses Monster nennt keinen Zauberangriffsbonus",
+  "combatSpellBlockedInvalidSlotLevel": "Dieser Zaubereintrag hat keinen gültigen Zauberplatzgrad",
+  "combatSpellBlockedBonusActionSpent": "Benötigte Bonusaktion bereits verbraucht"
 }
