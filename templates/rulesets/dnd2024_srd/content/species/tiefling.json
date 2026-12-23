@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "tiefling",
   "size_options": [
     "small",
@@ -42,12 +42,261 @@
     {
       "id": "fiendish_legacy",
       "source_ref": "srd-5.2.1:p86:tiefling",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "otherworldly_presence",
       "source_ref": "srd-5.2.1:p86:tiefling",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "abyssal_damage_resistance",
+      "trait_id": "fiendish_legacy",
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "abyssal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "poison"
+        }
+      ]
+    },
+    {
+      "id": "abyssal_poison_spray",
+      "trait_id": "fiendish_legacy",
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "abyssal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:poison_spray",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "abyssal_ray_of_sickness",
+      "trait_id": "fiendish_legacy",
+      "minimum_level": 3,
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "abyssal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:ray_of_sickness",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "abyssal_ray_of_sickness",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "abyssal_hold_person",
+      "trait_id": "fiendish_legacy",
+      "minimum_level": 5,
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "abyssal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:hold_person",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "abyssal_hold_person",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "chthonic_damage_resistance",
+      "trait_id": "fiendish_legacy",
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "chthonic"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "necrotic"
+        }
+      ]
+    },
+    {
+      "id": "chthonic_chill_touch",
+      "trait_id": "fiendish_legacy",
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "chthonic"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:chill_touch",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "chthonic_false_life",
+      "trait_id": "fiendish_legacy",
+      "minimum_level": 3,
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "chthonic"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:false_life",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "chthonic_false_life",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "chthonic_ray_of_enfeeblement",
+      "trait_id": "fiendish_legacy",
+      "minimum_level": 5,
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "chthonic"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:ray_of_enfeeblement",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "chthonic_ray_of_enfeeblement",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "infernal_damage_resistance",
+      "trait_id": "fiendish_legacy",
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "infernal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "damage_resistance",
+          "damage_type": "fire"
+        }
+      ]
+    },
+    {
+      "id": "infernal_fire_bolt",
+      "trait_id": "fiendish_legacy",
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "infernal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:fire_bolt",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ]
+    },
+    {
+      "id": "infernal_hellish_rebuke",
+      "trait_id": "fiendish_legacy",
+      "minimum_level": 3,
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "infernal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:hellish_rebuke",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "infernal_hellish_rebuke",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "infernal_darkness",
+      "trait_id": "fiendish_legacy",
+      "minimum_level": 5,
+      "when_choice": {
+        "choice_id": "fiendish_legacy",
+        "option_id": "infernal"
+      },
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "always_prepared",
+          "spell_ref": "spell:darkness",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ],
+      "uses": {
+        "resource_id": "infernal_darkness",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "otherworldly_presence_thaumaturgy",
+      "trait_id": "otherworldly_presence",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "spell_grant",
+          "mode": "cantrip",
+          "spell_ref": "spell:thaumaturgy",
+          "ability_from_choice": "legacy_spellcasting_ability"
+        }
+      ]
     }
   ]
 }

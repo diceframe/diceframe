@@ -18,8 +18,8 @@
 | items | 50 | 33 | 0 | 17 |
 | languages | 10 | 10 | 0 | 0 |
 | skills | 18 | 18 | 0 | 0 |
-| species | 9 | 1 | 8 | 0 |
-| species traits | 33 | 20 | 13 | 0 |
+| species | 9 | 2 | 7 | 0 |
+| species traits | 33 | 23 | 10 | 0 |
 | tools | 32 | 32 | 0 | 0 |
 | quick character presets | 6 | 6 | 0 | 0 |
 | class progression rows | 240 | 240 | 0 | 0 |

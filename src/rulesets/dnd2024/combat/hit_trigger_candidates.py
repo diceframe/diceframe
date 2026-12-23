@@ -209,6 +209,13 @@ def _spend_class_resource(
                 0, int(row.get("current", 0) or 0) - int(amount),
             )
             return
+    # Species spell grants also spend ``class_resource.spent`` but settle
+    # against ``resources.species`` (S4), mirrored in ``species_resources``.
+    entry = state.species_resources.get(resource_id)
+    if isinstance(entry, dict):
+        entry["current"] = max(
+            0, int(entry.get("current", 0) or 0) - int(amount),
+        )
 
 
 def _species_active_rule(
