@@ -6490,5 +6490,11 @@
   "createBotBindAdapterStopped": "グループアダプターはインストール済みですが停止中です",
   "createBotBindAdapterMissing": "稼働中のグループアダプターが見つかりません。拡張センターで QQ / NapCat を設定できます",
   "createSuccessTitle": "対局を作成しました",
-  "createSuccessBindTitle": "この対局を QQ グループに連携"
+  "createSuccessBindTitle": "この対局を QQ グループに連携",
+  "dialogTitle": "ダイアログ",
+  "dialogContent": "ダイアログの内容",
+  "unsavedChangesTitle": "未保存の変更",
+  "unsavedChangesBody": "未保存の変更があります。破棄しますか？",
+  "navigationMenu": "ナビゲーション",
+  "imagePreview": "画像プレビュー"
 }

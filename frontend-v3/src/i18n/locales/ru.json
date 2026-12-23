@@ -6490,5 +6490,11 @@
   "createBotBindAdapterStopped": "Групповой адаптер установлен, но не запущен",
   "createBotBindAdapterMissing": "Запущенный групповой адаптер не найден; сначала настройте QQ / NapCat в Расширениях",
   "createSuccessTitle": "Игра создана",
-  "createSuccessBindTitle": "Привязать эту игру к группе QQ"
+  "createSuccessBindTitle": "Привязать эту игру к группе QQ",
+  "dialogTitle": "Диалог",
+  "dialogContent": "Содержимое диалога",
+  "unsavedChangesTitle": "Несохранённые изменения",
+  "unsavedChangesBody": "Есть несохранённые изменения. Отбросить их?",
+  "navigationMenu": "Навигация",
+  "imagePreview": "Просмотр изображения"
 }

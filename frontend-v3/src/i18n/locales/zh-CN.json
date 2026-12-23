@@ -6490,5 +6490,11 @@
   "createBotBindAdapterStopped": "群聊适配器已安装但未运行",
   "createBotBindAdapterMissing": "未检测到可用的群聊适配器，可先到扩展中心配置 QQ / NapCat",
   "createSuccessTitle": "对局已创建",
-  "createSuccessBindTitle": "绑定 QQ 群"
+  "createSuccessBindTitle": "绑定 QQ 群",
+  "dialogTitle": "对话框",
+  "dialogContent": "对话框内容",
+  "unsavedChangesTitle": "未保存的更改",
+  "unsavedChangesBody": "当前有未保存的更改，确定放弃吗？",
+  "navigationMenu": "导航菜单",
+  "imagePreview": "图片预览"
 }

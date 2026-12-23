@@ -11,6 +11,9 @@ import {
   DialogTitle,
   VisuallyHidden,
 } from 'reka-ui'
+import { useAppLocale } from '@/lib/i18n'
+
+const { t } = useAppLocale()
 
 const SIZE_CLASSES: Record<string, string> = {
   sm: 'max-w-sm',
@@ -86,14 +89,14 @@ const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width }
             v-if="dismissible"
             type="button"
             class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-            aria-label="Close"
+            :aria-label="t('close')"
           >
-            <X class="h-4 w-4" />
+            <X class="h-4 w-4" aria-hidden="true" />
           </DialogClose>
         </header>
         <VisuallyHidden v-else>
-          <DialogTitle>Dialog</DialogTitle>
-          <DialogDescription>Dialog content</DialogDescription>
+          <DialogTitle>{{ t('dialogTitle') }}</DialogTitle>
+          <DialogDescription>{{ t('dialogContent') }}</DialogDescription>
         </VisuallyHidden>
 
         <div class="p-5 overflow-y-auto flex-1 min-h-0">
