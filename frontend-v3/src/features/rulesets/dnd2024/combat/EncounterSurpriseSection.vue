@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { AlertTriangle } from 'lucide-vue-next'
+import DfInput from '@/components/ui/DfInput.vue'
 import { useAppLocale } from '@/lib/i18n'
 
 export interface SurpriseTargetOption {
@@ -59,15 +60,16 @@ function toggleActor(id: string) {
     </div>
 
     <div v-if="actorIds.length" class="space-y-1">
-      <label class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('combatSurpriseReason') }}</label>
-      <input
+      <label for="combat-surprise-reason" class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('combatSurpriseReason') }}</label>
+      <DfInput
+        id="combat-surprise-reason"
         v-model="reason"
         type="text"
         maxlength="200"
         :disabled="disabled"
         :placeholder="t('combatSurpriseReasonPlaceholder')"
-        class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-      >
+        class="h-8 rounded-lg px-2.5 text-xs"
+      />
     </div>
   </section>
 </template>

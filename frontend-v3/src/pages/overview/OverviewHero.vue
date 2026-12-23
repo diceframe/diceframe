@@ -57,8 +57,8 @@ function onAiStatusClick() {
     <div
       class="pointer-events-none absolute inset-0"
       :style="mode === 'dark'
-        ? 'background: radial-gradient(circle at 78% 22%, var(--ambient-orb-1), transparent 52%), linear-gradient(102deg, rgba(7,10,18,0.94) 0%, rgba(11,16,28,0.74) 48%, rgba(7,10,18,0.4) 100%), linear-gradient(180deg, rgba(7,10,18,0.18) 0%, rgba(7,10,18,0.88) 100%);'
-        : 'background: linear-gradient(102deg, rgba(252,249,243,0.95) 0%, rgba(250,246,238,0.84) 50%, rgba(248,244,235,0.42) 100%), linear-gradient(180deg, rgba(252,249,243,0.28) 0%, rgba(248,244,235,0.92) 100%);'"
+        ? 'background: var(--overview-hero-scrim-dark);'
+        : 'background: var(--overview-hero-scrim-light);'"
     />
     <div v-if="mode === 'dark'" class="pointer-events-none df-ambient-glow df-starlight-dust absolute inset-0" />
 

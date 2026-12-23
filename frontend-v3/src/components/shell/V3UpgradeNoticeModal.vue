@@ -83,8 +83,8 @@ watch(
           alt=""
           class="absolute inset-0 h-full w-full object-cover object-center"
         />
-        <div class="absolute inset-0 bg-gradient-to-t from-[#05070c] via-[#05070c]/55 to-[#05070c]/10" />
-        <div class="absolute inset-0 bg-gradient-to-r from-[#05070c]/75 via-[#05070c]/20 to-transparent" />
+        <div class="absolute inset-0 bg-gradient-to-t from-[var(--overlay-scrim-deep)] via-[var(--overlay-scrim-deep)]/55 to-[var(--overlay-scrim-deep)]/10" />
+        <div class="absolute inset-0 bg-gradient-to-r from-[var(--overlay-scrim-deep)]/75 via-[var(--overlay-scrim-deep)]/20 to-transparent" />
         <div class="relative z-10 flex w-full items-end gap-4 p-5 sm:p-6">
           <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-white/20 bg-white/10 text-[var(--accent-strong)] backdrop-blur-md">
             <Sparkles class="h-5 w-5" />

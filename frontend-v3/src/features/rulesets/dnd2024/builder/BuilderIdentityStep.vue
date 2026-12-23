@@ -105,7 +105,7 @@ const alignmentOptions = computed(() => {
           </span>
         </button>
 
-        <div class="flex-1 min-w-[200px] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="flex-1 min-w-[200px] grid grid-cols-1 gap-2.5" :class="showTargetLevel ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
           <label class="space-y-1">
             <span class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('characterName') }} *</span>
             <DfInput
@@ -125,28 +125,27 @@ const alignmentOptions = computed(() => {
               <option v-for="opt in alignmentOptions" :key="opt.value" :value="opt.value">{{ opt.code }} · {{ opt.label }}</option>
             </select>
           </label>
+
+          <label v-if="showTargetLevel" class="space-y-1">
+            <span class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('builderTargetLevelLabel') }}</span>
+            <select
+              :value="targetLevel"
+              class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+              @change="emit('update:targetLevel', Number(($event.target as HTMLSelectElement).value) || 1)"
+            >
+              <option v-for="lvl in levelOptions" :key="lvl" :value="lvl">Lv.{{ lvl }}</option>
+            </select>
+          </label>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-        <label v-if="showTargetLevel" class="space-y-1">
-          <span class="text-[11px] font-medium text-[var(--text-secondary)]">{{ t('builderTargetLevelLabel') }}</span>
-          <select
-            :value="targetLevel"
-            class="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-            @change="emit('update:targetLevel', Number(($event.target as HTMLSelectElement).value) || 1)"
-          >
-            <option v-for="lvl in levelOptions" :key="lvl" :value="lvl">Lv.{{ lvl }}</option>
-          </select>
-        </label>
-
-        <VoicePicker
-          :model-value="voiceProfile"
-          :language="language"
-          compact
-          @update:model-value="emit('update:voiceProfile', $event)"
-        />
-      </div>
+      <VoicePicker
+        :model-value="voiceProfile"
+        :language="language"
+        compact
+        class="w-full"
+        @update:model-value="emit('update:voiceProfile', $event)"
+      />
     </section>
 
     <!-- Class Picker -->
