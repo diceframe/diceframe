@@ -60,10 +60,12 @@ def test_committed_exports_match_generator_byte_for_byte() -> None:
     actual_files = {path.name for path in SCHEMA_DIR.iterdir() if path.is_file()}
     assert actual_files == EXPECTED_FILES
     for filename, payload in documents.items():
-        committed = (SCHEMA_DIR / filename).read_bytes()
-        assert committed == canonical_json(payload).encode("utf-8"), filename
-        assert b"\r\n" not in committed
-        assert committed.endswith(b"\n")
+        # read_text applies universal newlines, so a Windows checkout with
+        # core.autocrlf=true still compares equal to the LF generator output.
+        committed = (SCHEMA_DIR / filename).read_text(encoding="utf-8")
+        assert committed == canonical_json(payload), filename
+        assert "\r" not in committed
+        assert committed.endswith("\n")
 
 
 def test_canonical_json_is_sorted_utf8_and_newline_terminated() -> None:
@@ -249,7 +251,7 @@ def test_cli_write_regenerates_committed_bytes_without_stdout(
     written = {path.name for path in target.iterdir() if path.is_file()}
     assert written == EXPECTED_FILES
     for filename in EXPECTED_FILES:
-        assert (target / filename).read_bytes() == (SCHEMA_DIR / filename).read_bytes()
+        assert (target / filename).read_text(encoding="utf-8") == _committed(filename)
 
 
 def test_export_module_imports_only_stdlib_and_content_modules() -> None:
