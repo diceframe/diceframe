@@ -62,7 +62,7 @@ function handleSilentUiReload() {
     return
   }
   if (reloadTimer) return
-  toast.success(t('uiSilentUpdatingReload', { version }))
+  toast.info(t('uiSilentUpdatingReload', { version }))
   reloadTimer = setTimeout(() => {
     reloadTimer = null
     try { sessionStorage.setItem(RELOADED_BUNDLE_KEY, targetId) } catch { /* ignore */ }
@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
       <!-- UI Hot-Update Ready Banner -->
       <div
         v-if="updateStore.uiRemoteDownload.state === 'done'"
-        class="rounded-xl border border-[color-mix(in_srgb,var(--success)_45%,transparent)] bg-[var(--success-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-[var(--success)]"
+        class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
       >
         <span>{{ t('updateUiDoneReload') }}</span>
         <DfButton size="xs" variant="primary" @click="reloadNow">
