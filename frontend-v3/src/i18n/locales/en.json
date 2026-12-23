@@ -5242,6 +5242,7 @@
   "tacticalLevelUnsupportedRuleset": "Unsupported ruleset",
   "tacticalLightAngle": "Angle (°)",
   "tacticalLightBright": "Bright radius",
+  "tacticalLightColor": "Light color",
   "tacticalLightDim": "Dim radius",
   "tacticalLightInspector": "Light Inspector",
   "tacticalLightIntensity": "Intensity",

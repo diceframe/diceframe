@@ -3,6 +3,11 @@ import { computed, ref, watch } from 'vue'
 import { Image as ImageIcon, Sparkles } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { errorMessage } from '@/api/client'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import type { GameDetail, LogEntry, PlayerSeat } from '@/api/types'
@@ -161,25 +166,34 @@ watch(() => props.open, (isOpen) => { if (isOpen) void initModal() })
 <template>
   <DfModal :open="open" :title="t('generateRoundIllustration')" size="lg" @update:open="emit('update:open', $event)">
     <div class="space-y-4 max-h-[70vh] overflow-y-auto pr-1 text-xs">
-      <div class="space-y-1.5">
-        <label class="font-semibold text-[var(--text-secondary)]">{{ t('storyboardGallery') }}</label>
-        <textarea
-          v-model="prompt"
-          rows="5"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-        />
-      </div>
+      <DfField for-id="storyboard-prompt" class="space-y-1.5">
+        <template #default="{ id }">
+          <label :for="id" class="font-semibold text-[var(--text-secondary)]">{{ t('storyboardGallery') }}</label>
+          <DfTextarea
+            :id="id"
+            v-model="prompt"
+            :rows="5"
+            class="bg-[var(--bg-surface-2)] p-3 text-xs"
+          />
+        </template>
+      </DfField>
 
       <!-- Storyboard Controls -->
       <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <label class="inline-flex items-center gap-2 text-[var(--text-secondary)]">
-            <span>{{ t('storyboardPanelCount') }}</span>
-            <select v-model.number="panelCount" class="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)]">
+          <div class="inline-flex items-center gap-2 text-[var(--text-secondary)] [&>div]:w-auto">
+            <label for="storyboard-panel-count">{{ t('storyboardPanelCount') }}</label>
+            <DfSelect
+              id="storyboard-panel-count"
+              size="xs"
+              class="w-auto bg-[var(--bg-surface-1)] pl-2 pr-7"
+              :model-value="panelCount"
+              @update:model-value="panelCount = Number($event)"
+            >
               <option :value="0">{{ t('storyboardAutomatic') }}</option>
               <option v-for="n in 6" :key="n" :value="n">{{ n }}</option>
-            </select>
-          </label>
+            </DfSelect>
+          </div>
           <div class="flex items-center gap-1.5">
             <DfButton size="xs" variant="outline" :loading="analyzing" @click="analyze">
               <Sparkles class="h-3.5 w-3.5" />
@@ -206,27 +220,28 @@ watch(() => props.open, (isOpen) => { if (isOpen) void initModal() })
         <div v-if="hasDraft" class="space-y-2.5">
           <div v-for="(panel, idx) in panels" :key="stableRowKey(panel, 'panel')" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 space-y-2">
             <strong class="text-[var(--accent-strong)]">{{ t('storyboardPanelLabel', { index: idx + 1 }) }}</strong>
-            <input
+            <DfInput
               v-model="panel.location"
+              :aria-label="t('storyboardLocationPlaceholder')"
               :placeholder="t('storyboardLocationPlaceholder')"
-              class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
-            >
+              class="h-8 rounded-lg bg-[var(--bg-surface-2)] px-2.5 text-xs"
+            />
             <div v-if="players.length" class="flex flex-wrap gap-2">
               <label v-for="pl in players" :key="pl.user_id" class="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  class="accent-[var(--accent)]"
-                  :checked="panel.participants.includes(pl.user_id)"
-                  @change="toggleParticipant(panel, pl.user_id, ($event.target as HTMLInputElement).checked)"
-                >
+                <DfSwitch
+                  :model-value="panel.participants.includes(pl.user_id)"
+                  :label="pl.character_name || pl.user_id"
+                  @update:model-value="toggleParticipant(panel, pl.user_id, $event)"
+                />
                 <span>{{ pl.character_name || pl.user_id }}</span>
               </label>
             </div>
-            <textarea
+            <DfTextarea
               v-model="panel.description"
-              rows="2"
+              :rows="2"
+              :aria-label="t('description')"
               :placeholder="t('storyboardDescriptionPlaceholder')"
-              class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2 text-xs text-[var(--text-primary)] outline-none"
+              class="rounded-lg bg-[var(--bg-surface-2)] p-2 text-xs"
             />
           </div>
         </div>
@@ -235,11 +250,20 @@ watch(() => props.open, (isOpen) => { if (isOpen) void initModal() })
       <!-- Avatar References -->
       <div class="space-y-1.5">
         <label class="inline-flex items-center gap-2 cursor-pointer" :class="uploadAvatarCount === 0 ? 'opacity-50 cursor-not-allowed' : ''">
-          <input v-model="useAvatarReferences" type="checkbox" :disabled="uploadAvatarCount === 0" class="accent-[var(--accent)]">
+          <DfSwitch
+            :model-value="useAvatarReferences"
+            :disabled="uploadAvatarCount === 0"
+            :label="t('useAvatarReferences')"
+            @update:model-value="useAvatarReferences = $event"
+          />
           <span class="text-[var(--text-secondary)]">{{ t('useAvatarReferences') }} ({{ uploadAvatarCount }})</span>
         </label>
         <label v-if="useAvatarReferences && uploadAvatarCount > 0" class="flex items-center gap-2 pl-5 cursor-pointer">
-          <input v-model="combineAvatarReferences" type="checkbox" class="accent-[var(--accent)]">
+          <DfSwitch
+            :model-value="combineAvatarReferences"
+            :label="t('combineAvatarReferences')"
+            @update:model-value="combineAvatarReferences = $event"
+          />
           <span class="text-[var(--text-muted)]">{{ t('combineAvatarReferences') }}</span>
         </label>
       </div>

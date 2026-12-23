@@ -5242,6 +5242,7 @@
   "tacticalLevelUnsupportedRuleset": "Неподдерживаемая система правил",
   "tacticalLightAngle": "Угол (°)",
   "tacticalLightBright": "Яркий свет",
+  "tacticalLightColor": "Цвет света",
   "tacticalLightDim": "Тусклый свет",
   "tacticalLightInspector": "Свойства источника света",
   "tacticalLightIntensity": "Интенсивность",
