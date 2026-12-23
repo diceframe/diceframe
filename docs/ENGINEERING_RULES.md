@@ -437,6 +437,18 @@ cd frontend-v3 && npm run locales:check
 
 ---
 
+### 10.6 公网下载与镜像策略（src/net/）
+
+所有面向公网的非内容文本/文件下载（插件市场索引与插件归档、应用更新包、前端 UI Bundle、embedding 模型权重与远端目录、本地 TTS 权重与源清单、仓库 README 兜底等）**MUST** 走 `src/net/`：`src/net/mirrors.py::MirrorManager` 负责镜像轮换/校验/URL 安全策略，`src/net/downloads.py` 负责统一的超时策略常量与 builder（`small_fetch_timeout()`、`streaming_timeout()`、`model_weight_timeout()`、`tts_weight_timeout()` 等）。
+
+- 镜像列表由用户配置 `data/_marketplace/mirrors.json` 管理；不要在各 feature 模块里另建下载列表或镜像规则。
+- Feature 模块 **MUST NOT** 硬编码零散的下载 `aiohttp.ClientTimeout` 数值；需要调整超时时改 `src/net/downloads.py`，并在调用点消费对应 helper。小请求与流式大下载使用不同策略：流式下载不设总时限（`total=None`），用 `max_bytes` 与进度回调约束。
+- `src/net/` 保持中性基础设施定位：**MUST NOT** 依赖 `src.plugin_host` 或 `src.webui`，也不承载具体 feature 业务。
+- DiceFrame Hub 的 API / 信令 / 事件继续收口在 `src/hub_client.py`：它是独立通道（自己的超时、熔断、磁盘缓存与安装身份），**MUST NOT** 接入 `MirrorManager` 的镜像轮换，也不搬入 `src/net/`。
+- 公共内容（公告、法务等，`src/webui/services/content.py`）保持自己的短总预算、缓存与失败 TTL 策略，**MUST NOT** 直接套用放宽后的镜像下载超时。
+
+---
+
 ## 11. Server authority、Security 与 Privacy
 
 ### 11.1 服务端是最终 authority
