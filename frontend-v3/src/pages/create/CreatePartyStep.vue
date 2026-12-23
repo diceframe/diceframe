@@ -49,6 +49,7 @@ const props = defineProps<{
   roomPassword: string
   isGalRule: boolean
   activeRuleId: string
+  activeRulesetRuntimeId?: string
   gameLanguage: string
   importEmbeddedLore: boolean
   aiProviders: AiProvider[]
@@ -411,6 +412,7 @@ function onPickSt(e: Event) {
       :seat="editingSeat"
       :seat-index="editorState.seatIndex"
       :active-rule-id="activeRuleId"
+      :ruleset-id="activeRulesetRuntimeId"
       :game-language="gameLanguage"
       :rule-builder="ruleBuilder"
       :initial-tab="editorState.tab"

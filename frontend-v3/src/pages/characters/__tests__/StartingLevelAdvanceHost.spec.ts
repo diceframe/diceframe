@@ -35,6 +35,7 @@ vi.mock('@/stores/useToastStore', () => ({
 
 import StartingLevelAdvanceHost from '../StartingLevelAdvanceHost.vue'
 import CharacterCardEditorModal from '../CharacterCardEditorModal.vue'
+import { registerRulesetUi, resetRulesetUiRegistry } from '@/features/rulesets/uiRegistry'
 import { useAppLocale } from '@/lib/i18n'
 
 const HostStub = defineComponent({
@@ -93,6 +94,8 @@ describe('StartingLevelAdvanceHost', () => {
     createCard.mockReset()
     characterSchema.mockReset()
     discoverRuleBuilder.mockReset()
+    resetRulesetUiRegistry()
+    registerRulesetUi({ ids: ['dnd2024_srd', 'core:dnd2024'], authoritativeBuilder: BuilderStub })
     toastSuccess.mockReset()
     toastError.mockReset()
     useAppLocale().locale.value = 'zh-CN'
@@ -182,7 +185,6 @@ describe('CharacterCardEditorModal starting level', () => {
       global: {
         stubs: {
           DfModal: ModalStub,
-          AuthoritativeCharacterBuilder: BuilderStub,
           AdvancementWorkbenchHost: HostStub,
           PortraitPickerModal: true,
           CharacterItemsEditor: true,

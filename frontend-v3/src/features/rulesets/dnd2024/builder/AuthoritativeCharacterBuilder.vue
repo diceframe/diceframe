@@ -14,11 +14,11 @@ import {
   type PersonaSlotKey,
 } from '@/features/rulesets/workbench'
 import { useAppLocale } from '@/lib/i18n'
-import BuilderIdentityStep from './dnd2024/builder/BuilderIdentityStep.vue'
-import BuilderAbilitiesStep from './dnd2024/builder/BuilderAbilitiesStep.vue'
-import BuilderProficienciesStep from './dnd2024/builder/BuilderProficienciesStep.vue'
-import BuilderReviewAndPersonaStep from './dnd2024/builder/BuilderReviewAndPersonaStep.vue'
-import BuilderPreviewSidebar from './dnd2024/builder/BuilderPreviewSidebar.vue'
+import BuilderIdentityStep from './BuilderIdentityStep.vue'
+import BuilderAbilitiesStep from './BuilderAbilitiesStep.vue'
+import BuilderProficienciesStep from './BuilderProficienciesStep.vue'
+import BuilderReviewAndPersonaStep from './BuilderReviewAndPersonaStep.vue'
+import BuilderPreviewSidebar from './BuilderPreviewSidebar.vue'
 import {
   emptyBuilderChoices,
   parseBuilderChoicesResponse,
@@ -26,7 +26,7 @@ import {
   type BuilderMode,
   type BuilderQuickPreset,
   type BuilderStep,
-} from './dnd2024/builder/builderTypes'
+} from './builderTypes'
 
 const props = withDefaults(defineProps<{
   ruleId: string
