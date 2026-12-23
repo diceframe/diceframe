@@ -628,8 +628,13 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
     def _exploration_engine(
         self, locale: str = "", travel: Any = None, *, instance: Any = None,
     ) -> Dnd2024ExplorationEngine:
-        return Dnd2024ExplorationEngine(self.load_bundle(locale), locale=locale, bundle_validated=True, travel=travel,
-            content=journey_content(self, instance) if instance is not None else None)
+        bundle = self.load_bundle(locale)
+        return Dnd2024ExplorationEngine(
+            bundle, locale=locale, bundle_validated=True, travel=travel,
+            content=journey_content(self, instance) if instance is not None else None,
+            locale_loader=self.load_bundle,
+            supported_locales=tuple(bundle.manifest.supported_locales),
+        )
 
     def travel_options(
         self, instance: Any, travel: Any, *, transport: str = "foot", pace: str = "normal",

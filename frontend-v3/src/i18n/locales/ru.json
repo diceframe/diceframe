@@ -1269,6 +1269,7 @@
   "combatCunningTooMany": "Выберите не более {max} эффекта(ов).",
   "combatDash": "Dash",
   "combatDeathSave": "Death Save",
+  "combatDeactivateItemBtn": "Завершить эффект",
   "combatDecisionApplyCond": "Наложить",
   "combatDecisionCastReaction": "Сотворить {name} (+{bonus} КД)",
   "combatDecisionCheckWindow": "Окно проверки",

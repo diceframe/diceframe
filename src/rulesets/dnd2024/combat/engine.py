@@ -38,6 +38,7 @@ from src.rulesets.dnd2024.features.combat import spell_slot_count
 from src.rulesets.dnd2024.features.models import SpellSlotCost, TURN_START_TIMING
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.resources import resource_state
+from src.rulesets.dnd2024.items.worn import condition_set_ability
 from src.rulesets.dnd2024.options.values import empty_options_state
 from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
@@ -281,10 +282,10 @@ class Dnd2024CombatEngine(
                 expiry_events = [
                     {
                         "type": "condition.removed", "target_id": actor,
-                        "condition": code, "reason": "duration expired",
+                        "condition": code, "reason": reason,
                     }
                     for actor, codes in expired.items()
-                    for code in sorted(codes)
+                    for code, reason in sorted(codes.items())
                 ]
                 from src.engine.staged_transaction import fork_domain_state
 
@@ -754,10 +755,10 @@ class Dnd2024CombatEngine(
                 # conjure 在 canonical 根上领了 inst 号：live 计数器立刻追上，
                 # 否则战斗后新获得的真实物品可能复用同一个 id。
                 sync_item_instance_counter(existing, canonical)
-                if uid in dead_uids:
-                    # 死亡清空同调后 AC 必须立刻回落到未同调值，不能等下一次
-                    # 换装或休息才纠正。名字索引必须覆盖全部 locale，否则旧
-                    # 的非英文装备会在重算时丢失身份。
+                if uid in dead_uids or condition_set_ability((before_characters.get(uid) or {}).get("conditions")) != condition_set_ability(canonical.get("conditions")):
+                    # 死亡清空同调、或限时属性设定（力量药水）施加/到期后，AC
+                    # 等属性派生必须立刻重算，不能等下一次换装或休息才纠正。名字
+                    # 索引必须覆盖全部 locale，否则旧的非英文装备会在重算时丢失身份。
                     locale_bundles = (
                         [self.locale_loader(name) for name in self.supported_locales]
                         if self.locale_loader is not None and self.supported_locales
