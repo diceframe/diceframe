@@ -11,7 +11,6 @@
     "features/town/components/TownAiSetupModal.vue": 821,
     "features/town/components/TownHud.vue": 2750,
     "features/town/components/WorldForgeModal.vue": 1050,
-    "features/town/copy.ts": 3305,
     "features/town/engine/TownScene.ts": 1219,
     "features/town/hd2d/Hd2dCanvas.vue": 1499,
     "features/town/hd2d/buildingBuilder.ts": 659,
