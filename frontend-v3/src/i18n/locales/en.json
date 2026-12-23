@@ -6547,5 +6547,17 @@
   "chronicleBranchPrevious": "Previous branch",
   "chronicleBranchNext": "Next branch",
   "encounterEditorRemoveAttack": "Remove attack",
-  "createPartyRemoveSeat": "Remove seat"
+  "createPartyRemoveSeat": "Remove seat",
+  "combatEnemySpellcastingLabel": "Monster Spellcasting",
+  "combatEnemySpellcastingAtWill": "At Will",
+  "combatEnemySpellcastingRemaining": "{count} left",
+  "combatEnemySpellcastingHeader": "{name} · Spell Save DC {dc}",
+  "combatEnemySpellcastingAttackHeader": "{name} · Spell Attack {bonus}",
+  "combatSpellBlockedUsageSpent": "This spell's uses are spent for this combat",
+  "combatSpellBlockedMissingSaveDc": "This monster prints no spell save DC",
+  "combatSpellBlockedMissingAttackBonus": "This monster prints no spell attack bonus",
+  "combatSpellBlockedInvalidSlotLevel": "This spell entry has no valid slot level",
+  "combatSpellBlockedBonusActionSpent": "Required bonus action already spent",
+  "combatSpellPreviewUnavailable": "Affected-target preview is not available for this action.",
+  "combatSpellLevelTag": "(Lv.{level})"
 }

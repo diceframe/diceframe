@@ -279,6 +279,46 @@ export interface RulesetPendingDecision {
   [key: string]: unknown
 }
 
+export interface RulesetEnemySpellcastingSpell {
+  spell_ref: string
+  spell_id: string
+  name: string
+  level: number
+  slot_level: number
+  available: boolean
+  blocked_reason: string
+  usage: { per_day: number } | null
+  remaining: number | null
+  casting_time?: string
+  range?: number
+  mode?: string
+  target_side?: string
+  target_count?: number
+  repeat_targets?: boolean
+  target_scope?: string
+  shape?: string
+  origin_mode?: string
+  size_ft?: number
+  chosen_subject?: boolean
+  area_anchor?: string
+  area_aim?: 'point' | 'angle'
+  length_ft?: number
+  width_ft?: number
+  resist_choice?: string[]
+}
+
+export interface RulesetEnemySpellcastingAction {
+  type: 'spellcasting'
+  label?: string
+  actor_id?: string
+  action_id: string
+  cost?: string
+  save_dc?: number
+  attack_bonus?: number
+  targets?: RulesetCombatActor[]
+  spells: RulesetEnemySpellcastingSpell[]
+}
+
 export interface RulesetCombatAction {
   type: string
   actor_id?: string

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfField from '@/components/ui/DfField.vue'
@@ -208,6 +208,7 @@ const spellPreview = useSpellPreview({
 })
 
 watch(() => spellPreview.affected, ids => emit('preview-affected', [...ids]), { deep: true, immediate: true })
+onBeforeUnmount(() => emit('preview-affected', []))
 
 const nameOf = (id: string) => props.tokens.find(tok => tok.id === id)?.name || id
 const previewNames = computed(() => spellPreview.affected.map(nameOf))

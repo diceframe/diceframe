@@ -6547,5 +6547,17 @@
   "chronicleBranchPrevious": "Предыдущая ветка",
   "chronicleBranchNext": "Следующая ветка",
   "encounterEditorRemoveAttack": "Удалить атаку",
-  "createPartyRemoveSeat": "Удалить место"
+  "createPartyRemoveSeat": "Удалить место",
+  "combatEnemySpellcastingLabel": "Колдовство монстров",
+  "combatEnemySpellcastingAtWill": "По желанию",
+  "combatEnemySpellcastingRemaining": "Осталось: {count}",
+  "combatEnemySpellcastingHeader": "{name} · СЛ спасброска заклинаний {dc}",
+  "combatEnemySpellcastingAttackHeader": "{name} · Атака заклинанием {bonus}",
+  "combatSpellBlockedUsageSpent": "Заряды этого заклинания на этот бой исчерпаны",
+  "combatSpellBlockedMissingSaveDc": "У этого монстра не указана СЛ спасброска заклинаний",
+  "combatSpellBlockedMissingAttackBonus": "У этого монстра не указан бонус атаки заклинанием",
+  "combatSpellBlockedInvalidSlotLevel": "В записи этого заклинания неверный уровень ячейки",
+  "combatSpellBlockedBonusActionSpent": "Требуемое бонусное действие уже потрачено",
+  "combatSpellPreviewUnavailable": "Для этого действия предпросмотр затронутых целей недоступен.",
+  "combatSpellLevelTag": "(Уровень {level})"
 }

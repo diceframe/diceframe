@@ -62,6 +62,8 @@ from .targeting import (
 )
 from .area_settlement import anchored_on_target
 from .range_scope import attach_range_scopes
+from .enemy_spellcasting_view import enemy_spellcasting_rows
+from .enemy_spellcasting_ai import automatic_enemy_spellcasting
 from .teleport_projection import attach_teleport_rows
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
@@ -88,6 +90,7 @@ class CombatAvailabilityMixin:
 
     if TYPE_CHECKING:
         # Supplied by the combat engine and its other mixins; no runtime state.
+        def _light_extra_attack_rows(self, instance: Any, actor: dict[str, Any], combat: dict[str, Any], economy: dict[str, Any], version: int) -> list[dict[str, Any]]: ...
         def _ai_player_automatic_intent(self, instance: Any, combat: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]: ...
         def _capability_targets(self, capability: Any, instance: Any, combat: dict[str, Any], actor_id: str, *, include_self: bool = False) -> list[dict[str, Any]]: ...
         def _wild_shape_form_options(self, instance: Any, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
@@ -641,6 +644,10 @@ class CombatAvailabilityMixin:
                     if blocked:
                         entry["unavailable_choice_ids"] = blocked
                 actions.append(entry)
+        if actor["kind"] == "enemy":
+            actions.extend(enemy_spellcasting_rows(
+                self, instance, combat, actor, economy, version=version,
+            ))
         spells = self._available_spells(instance, actor, economy)
         # 当前标记与"能不能转移"由服务端给出：客户端不该自己从专注里推断
         # "这个目标归零了没有"。这条入口不能跟着 ``spells`` 一起消失：免费
@@ -944,74 +951,6 @@ class CombatAvailabilityMixin:
             spell_catalog=self.spells,
         )
 
-    def _light_extra_attack_rows(
-        self, instance: Any, actor: dict[str, Any], combat: dict[str, Any],
-        economy: dict[str, Any], version: int,
-    ) -> list[dict[str, Any]]:
-        """The Light property's extra attack, as its own player action.
-
-        Two rows at most, because the cost depends on the weapon picked in the
-        dock: weapons without Nick spend the Bonus Action, and a Nick weapon
-        spends nothing but is once per turn.  Merging them into one row would
-        make the tile lie about its cost for one of the two cases.
-        """
-
-        if actor["kind"] not in {"player", "companion"}:
-            return []
-        record = (combat.get("light_attacks") or {}).get(str(actor["actor_id"]))
-        if not isinstance(record, dict):
-            return []
-        if (
-            int(record.get("round", -1)) != int(combat.get("round", 0) or 0)
-            or int(record.get("turn_index", -1))
-            != int(combat.get("turn_index", 0) or 0)
-        ):
-            return []
-        light_refs = [
-            str(used) for used in record.get("weapon_refs") or []
-            if bool((resolve_weapon_profile(
-                self.bundle, self.catalog.weapons, str(used),
-                equipped_base_ref(actor, str(used)),
-            ) or {}).get("light"))
-        ]
-        if not light_refs:
-            return []
-        offhand = [
-            w for w in self._available_attacks(actor)
-            if w.get("light") and any(
-                weapon_identity(actor, self.bundle, ref)
-                != weapon_identity(actor, self.bundle, w.get("weapon_ref") or "")
-                for ref in light_refs)
-        ]
-        if not offhand:
-            return []
-        character = self._feature_character(actor)
-        free = [w for w in offhand if nick_active(self.features, character, w)]
-        paid = [w for w in offhand if w not in free]
-        targets = self._hostile_targets(instance, combat, str(actor["actor_id"]))
-        rows: list[dict[str, Any]] = []
-        for group, cost, available, reason in (
-            (paid, "bonus_action", int(economy.get("bonus_action", 0) or 0) > 0,
-             "Bonus Action is already spent"),
-            (free, "", not bool(record.get("nick_used")),
-             "Nick already gave its extra attack this turn"),
-        ):
-            if not group:
-                continue
-            rows.append({
-                "type": "light_attack",
-                "label": "Light extra attack",
-                "actor_id": str(actor["actor_id"]),
-                "expected_version": version,
-                "weapons": group,
-                "targets": targets,
-                "cost": cost,
-                "nick": cost == "",
-                "available": available,
-                "unavailable_reason": "" if available else reason,
-            })
-        return rows
-
     def _cleave_row(
         self, instance: Any, actor: dict[str, Any], combat: dict[str, Any],
         version: int,
@@ -1205,6 +1144,15 @@ class CombatAvailabilityMixin:
             or int(economy.get("attacks_remaining", 0) or 0) > 0
         )
         can_attack = bool(actor.get("can_attack", True))
+        if actor_kind == "enemy" and can_attack and targets:
+            spell_intent = automatic_enemy_spellcasting(
+                self, instance, combat, base, actor,
+                {"area_sides": area_sides, "safe_area_candidates": safe_area_candidates,
+                 "ranked_area_candidates": ranked_area_candidates,
+                 "placement_fields": placement_fields},
+            )
+            if spell_intent is not None:
+                return spell_intent
         if can_attack and can_act and targets:
             # 同一个落点判定，对敌人与盟友一视同仁：side 决定谁算"友军"，几何
             # 决定谁在圈里。敌人若带着区域法术，这里就是它第一次会用它们的地方。
