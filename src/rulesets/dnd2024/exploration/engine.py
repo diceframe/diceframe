@@ -179,6 +179,11 @@ class Dnd2024ExplorationEngine:
     #: Only the intent paths pass ``instance``; ``apply_batch`` deliberately does
     #: not, because it applies events ``resolve_intent`` already chose.
     content: JourneyContent | None = None
+    #: 全 locale 物品名称索引的加载入口：与战斗/field 引擎同一契约，由 runtime
+    #: 注入。探索批次在限时属性设定变化后会重算装备派生；没有它时旧存档里只写
+    #: 本地化显示名的装备会在重算时丢失身份。
+    locale_loader: Any | None = None
+    supported_locales: tuple[str, ...] = ()
     catalog: Dnd2024CombatCatalog = field(init=False)
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)
@@ -322,6 +327,18 @@ class Dnd2024ExplorationEngine:
             if rows:
                 expired[actor_id] = rows
         return expired
+
+    def _reconciler(self) -> Dnd2024CharacterStateReconciler:
+        """The character reconciler with every supported locale's name index."""
+
+        locale_bundles = (
+            [self.locale_loader(name) for name in self.supported_locales]
+            if self.locale_loader is not None and self.supported_locales
+            else []
+        )
+        return Dnd2024CharacterStateReconciler(
+            self.bundle, locale_bundles=locale_bundles,
+        )
 
     def _spell_refs(self, canonical: dict[str, Any]) -> list[str]:
         return spellcasting_projection(canonical, self.features)["spell_refs"]
@@ -1065,7 +1082,7 @@ class Dnd2024ExplorationEngine:
                 if before_ability_conditions.get(uid) != condition_set_ability(
                     canonical.get("conditions")
                 ):
-                    Dnd2024CharacterStateReconciler(self.bundle).reconcile(
+                    self._reconciler().reconcile(
                         sheet, frozenset({"equipment"}),
                     )
                 updated_sheets[uid] = sheet

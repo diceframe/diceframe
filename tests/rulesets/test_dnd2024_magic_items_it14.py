@@ -14,11 +14,13 @@ sheet-derived refresh hooks (exploration and combat).
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import dataclass
 
 import pytest
 
 from dnd2024_monk_common import SequenceRng, goblin, monk_instance
+from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
 from src.engine.world_events import advance_world_time
 from src.engine.world_state import clock_from_minutes, ensure_world_state
@@ -41,6 +43,8 @@ from test_dnd2024_worn_defense import _view
 
 HILL = "item:potion_of_giant_strength_hill"
 CLOUD = "item:potion_of_giant_strength_cloud"
+FROST = "item:potion_of_giant_strength_frost"
+STONE = "item:potion_of_giant_strength_stone"
 BELT_HILL = "item:belt_of_giant_strength_hill"
 BELT_STORM = "item:belt_of_giant_strength_storm"
 HEALING = "item:potion_of_healing"
@@ -636,3 +640,149 @@ def test_combat_batch_refreshes_sheet_derived_when_potion_expires(runtime) -> No
     assert removal["reason"] == "duration expired"
     assert engine.apply_batch(instance, result["event_batch"])["applied"] is True
     assert _canonical(instance)["derived"]["long_jump_ft"] == 17
+
+
+# --------------------------------------------------------------------------
+# 5. Same-tier refresh ordering, save/load round-trip, wild shape, locale rows
+# --------------------------------------------------------------------------
+
+def test_same_tier_potion_refreshes_the_shared_condition_and_expiry(runtime) -> None:
+    sheet = _sheet(runtime, inventory={FROST: 1, STONE: 1, HEALING: 2})
+    instance = _instance(runtime, sheet)
+    _at(instance, 30)
+    exploration = _exploration(runtime)
+    _applied(exploration, instance, _activate(exploration, instance, FROST))
+    first = _conditions(instance)["set_ability_str_23"]
+    assert first["expires_at_minute"] == 90
+    assert first["item_ref"] == FROST
+
+    # 同分值不同药水共用同一条件码：第二次饮用刷新到期时间与来源。
+    advance_world_time(instance, 10)
+    _applied(
+        exploration, instance,
+        _activate(exploration, instance, STONE, intent_id="drink-stone"),
+    )
+    refreshed = _conditions(instance)["set_ability_str_23"]
+    assert refreshed["expires_at_minute"] == 100
+    assert refreshed["item_ref"] == STONE
+    assert refreshed["set_ability"] == {"str": 23}
+
+    # 原第一次的到期分钟（90）已过，但刷新后仍有效。
+    advance_world_time(instance, 50)
+    _applied(
+        exploration, instance,
+        _activate(exploration, instance, HEALING, intent_id="at-old-expiry"),
+    )
+    assert "set_ability_str_23" in _conditions(instance)
+    assert _canonical(instance)["derived"]["long_jump_ft"] == 23
+
+    advance_world_time(instance, 10)
+    result = _activate(
+        exploration, instance, HEALING, intent_id="at-refreshed-expiry",
+    )
+    removal = next(
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "condition.removed"
+        and event.get("condition") == "set_ability_str_23"
+    )
+    assert removal["reason"] == "duration expired"
+    _applied(exploration, instance, result)
+    assert "set_ability_str_23" not in _conditions(instance)
+    assert _canonical(instance)["derived"]["long_jump_ft"] == 17
+
+
+def test_timed_set_ability_survives_save_and_load_round_trip(runtime) -> None:
+    sheet = _sheet(runtime, inventory={HILL: 1, HEALING: 1})
+    instance = _instance(runtime, sheet)
+    _at(instance, 30)
+    exploration = _exploration(runtime)
+    _applied(exploration, instance, _activate(exploration, instance, HILL))
+    assert _canonical(instance)["derived"]["long_jump_ft"] == 21
+
+    loaded = GameInstance.from_dict(json.loads(json.dumps(instance.to_dict())))
+    condition = _canonical(loaded)["conditions"]["set_ability_str_21"]
+    assert condition["set_ability"] == {"str": 21}
+    assert condition["expires_at_minute"] == 90
+    assert condition["item_ref"] == HILL
+    assert _canonical(loaded)["derived"]["long_jump_ft"] == 21
+
+    _at(loaded, 90)
+    exploration_loaded = _exploration(runtime)
+    result = _activate(
+        exploration_loaded, loaded, HEALING, intent_id="after-load-expiry",
+    )
+    removal = next(
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "condition.removed"
+        and event.get("condition") == "set_ability_str_21"
+    )
+    assert removal["reason"] == "duration expired"
+    _applied(exploration_loaded, loaded, result)
+    assert "set_ability_str_21" not in _conditions(loaded)
+    assert _canonical(loaded)["derived"]["long_jump_ft"] == 17
+
+
+def test_wild_shape_replaces_potion_strength_and_restores_it_on_revert(runtime) -> None:
+    sheet = _sheet(runtime, inventory={HILL: 1})
+    instance = _instance(runtime, sheet)
+    _at(instance, 30)
+    exploration = _exploration(runtime)
+    _applied(exploration, instance, _activate(exploration, instance, HILL))
+    assert _canonical(instance)["derived"]["long_jump_ft"] == 21
+
+    engine, instance = monk_instance(runtime, instance.get_character_sheet("gm"))
+    _start_combat(engine, instance)
+    canonical = _canonical(instance)
+    wolf_str = int(engine._statblock_by_ref("wolf")["abilities"]["str"])
+    assert wolf_str != 21
+
+    canonical["forms"] = {
+        "active": {
+            "effect_id": "wild_shape", "form_ref": "wolf",
+            "equipment_modes": {"*": "drop"},
+        },
+    }
+    shaped = _view(engine, instance)
+    assert shaped["abilities"]["str"] == wolf_str
+    # 形态覆盖不删除 canonical 上的限时条件；变回原形后药水力量仍在。
+    assert "set_ability_str_21" in _conditions(instance)
+
+    canonical.pop("forms")
+    reverted = _view(engine, instance)
+    assert reverted["abilities"]["str"] == 21
+
+
+def test_localized_legacy_equipment_survives_exploration_reconcile(runtime) -> None:
+    sheet = _sheet(runtime, inventory={HILL: 1})
+    sheet["equipment"].append({
+        "name": "链甲", "type": "armor", "slot": "body", "qty": 1,
+    })
+    instance = _instance(runtime, sheet)
+    canonical = _canonical(instance)
+    assert "item:chain_mail" not in (
+        (canonical.get("equipment") or {}).get("item_refs") or []
+    )
+    _at(instance, 30)
+
+    version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+    result = runtime.resolve_intent(instance, {
+        "intent_id": "it14-runtime-reconcile",
+        "type": "exploration.activate_item",
+        "expected_version": version,
+        "submitted_by": "gm",
+        "actor_id": "player:gm",
+        "target_id": "player:gm",
+        "item_ref": HILL,
+    }, _Rng([]))
+    assert result["ok"] is True, result
+    applied = runtime.apply_event_batch(instance, result["event_batch"])
+    assert applied["applied"] is True, applied
+
+    live = instance.get_character_sheet("gm")
+    row = next(item for item in live["equipment"] if item["name"] == "链甲")
+    assert row.get("item_ref") == "item:chain_mail"
+    refreshed = _canonical(instance)
+    assert "item:chain_mail" in (
+        (refreshed.get("equipment") or {}).get("item_refs") or []
+    )
+    assert refreshed["derived"]["long_jump_ft"] == 21
