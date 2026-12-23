@@ -191,23 +191,20 @@
 ### 行数棘轮（只降不增）
 
 - 任何**新** `.vue` / `.ts` / `.css` 文件不得超过 **500** 行（含新增的 `features/town/**` 文件）；`i18n/**` 词条目录豁免行数检查。
-- 非 town 存量超限文件由 `FILE_LINE_RATCHET` 锁定（19 条）；表中「上限」是棘轮天花板，「实测」是当前基线行数，二者不要混写。拆瘦后应下调或移除对应条目。
+- 非 town 存量超限文件由 `FILE_LINE_RATCHET` 锁定（16 条）；表中「上限」是棘轮天花板，「实测」是当前基线行数，二者不要混写。拆瘦后应下调或移除对应条目。
 
 | 非 town 文件 | 上限 | 实测 |
 | --- | ---: | ---: |
 | `api/types.ts` | 602 | 599 |
-| `features/assistant/DfAgentShell.vue` | 895 | 876 |
 | `features/play-panels/PlayDeepPanelsModal.vue` | 588 | 420 |
 | `features/rulesets/RulesetPlayDrawer.vue` | 764 | 353 |
 | `pages/characters/CharactersPage.vue` | 854 | 601 |
-| `pages/create/CreatePage.vue` | 785 | 785 |
 | `pages/overview/OverviewPage.vue` | 665 | 628 |
 | `pages/play/PlayChronicle.vue` | 624 | 620 |
 | `pages/play/PlayPage.vue` | 805 | 804 |
 | `pages/play/PlaySidebar.vue` | 727 | 625 |
 | `pages/play/PlayToolsModals.vue` | 574 | 502 |
 | `pages/play/TacticalBoardPanel.vue` | 917 | 907 |
-| `pages/plugins/PluginsPage.vue` | 658 | 640 |
 | `pages/settings/ExperiencePanes.vue` | 611 | 603 |
 | `pages/settings/InfraPanes.vue` | 730 | 607 |
 | `pages/settings/ModelsPane.vue` | 533 | 421 |
