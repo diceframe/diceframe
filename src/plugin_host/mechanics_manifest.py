@@ -9,6 +9,7 @@ executes guest code; execution (and the host-dependency gate) belongs to L3.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 from typing import Any, Mapping
@@ -32,10 +33,37 @@ FUEL_MAX = 10_000_000
 TIMEOUT_MIN = 10
 TIMEOUT_MAX = 250
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+# Characters that Windows rejects in path segments (also drive/ADS separators on
+# other platforms) and control characters, so path shape does not depend on
+# which OS happens to run validation.
+_BAD_SEGMENT_CHARS = frozenset('<>:"|?*')
 
 
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _entry_relative(raw_entry: Any) -> str:
+    """Normalise one relative ``.wasm`` entry path, or fail closed to ``""``."""
+
+    if not isinstance(raw_entry, str) or not raw_entry.strip():
+        return ""
+    normalized = raw_entry.strip().replace("\\", "/")
+    candidate = Path(normalized)
+    if (
+        candidate.is_absolute()
+        or bool(candidate.anchor)
+        or not normalized.lower().endswith(".wasm")
+    ):
+        return ""
+    for part in candidate.parts:
+        if part in ("..", "", ".", "/"):
+            return ""
+        if any(ch in _BAD_SEGMENT_CHARS or ord(ch) < 32 for ch in part):
+            return ""
+        if part != part.rstrip(" ."):
+            return ""
+    return normalized
 
 
 def _safe_entry(path: Path, root: Path) -> bool:
@@ -46,6 +74,21 @@ def _safe_entry(path: Path, root: Path) -> bool:
     except OSError:
         return False
     return resolved == root or root in resolved.parents
+
+
+def _exact_case_parts(root: Path, parts: tuple[str, ...]) -> bool:
+    """Require each segment to match the real on-disk name case-sensitively."""
+
+    current = root
+    for part in parts:
+        try:
+            names = {child.name for child in os.scandir(current)}
+        except OSError:
+            return False
+        if part not in names:
+            return False
+        current = current / part
+    return True
 
 
 def validate_mechanics_contribution(
@@ -60,21 +103,13 @@ def validate_mechanics_contribution(
         blockers.append(f"contribution_field_unknown:mechanics.{field}")
 
     raw_entry = entry.get("entry")
-    relative = ""
     if not isinstance(raw_entry, str) or not raw_entry.strip():
         blockers.append("mechanics_entry_missing")
+        relative = ""
     else:
-        normalized = raw_entry.strip().replace("\\", "/")
-        candidate = Path(normalized)
-        if (
-            candidate.is_absolute()
-            or bool(candidate.anchor)
-            or any(part in ("..", "") for part in candidate.parts)
-            or not normalized.lower().endswith(".wasm")
-        ):
+        relative = _entry_relative(raw_entry)
+        if not relative:
             blockers.append("mechanics_entry_invalid")
-        else:
-            relative = normalized
 
     raw_digest = entry.get("sha256")
     digest_text = raw_digest.strip() if isinstance(raw_digest, str) else ""
@@ -91,8 +126,9 @@ def validate_mechanics_contribution(
         or not hooks
         or not all(isinstance(item, str) for item in hooks)
         or len(set(hooks)) != len(hooks)
-        or not set(hooks) <= MECHANICS_HOOKS
     ):
+        blockers.append("mechanics_hooks_invalid")
+    elif not set(hooks) <= MECHANICS_HOOKS:
         blockers.append("mechanics_unknown_hook")
 
     capabilities = entry.get("capabilities")
@@ -106,8 +142,8 @@ def validate_mechanics_contribution(
 
     state_version = entry.get("state_schema_version")
     if (
-        not isinstance(state_version, int)
-        or isinstance(state_version, bool)
+        isinstance(state_version, bool)
+        or not isinstance(state_version, int)
         or state_version < 1
     ):
         blockers.append("mechanics_state_schema_version_invalid")
@@ -135,10 +171,18 @@ def validate_mechanics_contribution(
             blockers.append("mechanics_entry_invalid")
         elif not target.is_file():
             blockers.append("mechanics_entry_missing")
-        elif digest_ok:
-            actual = hashlib.sha256(target.read_bytes()).hexdigest()
-            if digest_text != f"sha256:{actual}":
-                blockers.append("mechanics_digest_mismatch")
+        elif not _exact_case_parts(root, Path(relative).parts):
+            blockers.append("mechanics_entry_invalid")
+        else:
+            try:
+                payload = target.read_bytes()
+            except OSError:
+                blockers.append("mechanics_entry_unreadable")
+            else:
+                if digest_ok:
+                    actual = hashlib.sha256(payload).hexdigest()
+                    if digest_text != f"sha256:{actual}":
+                        blockers.append("mechanics_digest_mismatch")
 
     return tuple(blockers)
 

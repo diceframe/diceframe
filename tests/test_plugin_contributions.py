@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from src.plugin_host.policy import (
     PERMISSION_MESSAGE_KEYS,
     contribution_permission_blockers,
     effective_plugin_permissions,
+    plugin_update_policy,
 )
 from src.plugin_host.support import PLUGIN_TYPE_SUPPORT, plugin_type_descriptor
 from src.webui.services.module_validation import validate_module_package
@@ -136,7 +138,7 @@ def test_legacy_content_pack_normalises_to_content_contribution() -> None:
     assert [item.to_dict() for item in result.contributions] == [{
         "id": "legacy-content",
         "kind": "content",
-        "source": "legacy",
+        "source": "implicit",
         "trust_tier": "static",
         "owner": "content_module",
     }]
@@ -181,21 +183,26 @@ def test_legacy_manifest_reports_no_new_blockers() -> None:
 def test_explicit_contributions_only_allowed_on_content_pack(plugin_type: str) -> None:
     result = validate_manifest_contributions({
         "plugin_type": plugin_type,
-        "contributions": [{"kind": "mechanics"}],
+        "declared_contributions": [{"kind": "mechanics"}],
     })
     assert f"contributions_plugin_type_unsupported:{plugin_type}" in result.blockers
 
 
-def test_missing_contributions_key_is_legacy_only() -> None:
+def test_missing_declared_contributions_key_is_implicit_only() -> None:
     result = validate_manifest_contributions(content_pack_manifest())
     assert result.blockers == ()
     assert [item.kind for item in result.contributions] == ["content"]
 
 
-@pytest.mark.parametrize("raw", ["mechanics", [], [1, 2], {}])
-def test_contributions_shape_must_be_non_empty_object_array(raw) -> None:
-    result = validate_manifest_contributions(content_pack_manifest(contributions=raw))
+@pytest.mark.parametrize("raw", ["mechanics", [1, 2], {}, "[]"])
+def test_declared_contributions_shape_must_be_object_array(raw) -> None:
+    result = validate_manifest_contributions(content_pack_manifest(declared_contributions=raw))
     assert result.blockers == ("contributions_invalid",)
+
+
+def test_empty_declared_contributions_is_reported_separately() -> None:
+    result = validate_manifest_contributions(content_pack_manifest(declared_contributions=[]))
+    assert result.blockers == ("contributions_empty",)
 
 
 @pytest.mark.parametrize("raw_kind, expected", [
@@ -206,14 +213,14 @@ def test_contributions_shape_must_be_non_empty_object_array(raw) -> None:
 ])
 def test_unknown_or_missing_kind_is_rejected(raw_kind, expected: str) -> None:
     result = validate_manifest_contributions(content_pack_manifest(
-        contributions=[{"kind": raw_kind, "contribution_id": "x"}],
+        declared_contributions=[{"kind": raw_kind, "contribution_id": "x"}],
     ))
     assert result.blockers == (expected,)
 
 
 def test_declared_only_views_kind_is_rejected() -> None:
     result = validate_manifest_contributions(content_pack_manifest(
-        contributions=[{"kind": "views", "contribution_id": "hero-view"}],
+        declared_contributions=[{"kind": "views", "contribution_id": "hero-view"}],
     ))
     assert result.blockers == ("contribution_kind_unsupported:views",)
 
@@ -221,7 +228,7 @@ def test_declared_only_views_kind_is_rejected() -> None:
 @pytest.mark.parametrize("kind", ["content", "adventures", "theme", "tool", "ruleset-runtime"])
 def test_legacy_kinds_are_not_allowed_as_explicit_contributions(kind: str) -> None:
     result = validate_manifest_contributions(content_pack_manifest(
-        contributions=[{"kind": kind, "contribution_id": "legacy-like"}],
+        declared_contributions=[{"kind": kind, "contribution_id": "legacy-like"}],
     ))
     assert result.blockers == (f"contribution_kind_incompatible:{kind}",)
 
@@ -235,7 +242,7 @@ def test_legacy_kinds_are_not_allowed_as_explicit_contributions(kind: str) -> No
 ])
 def test_contribution_id_must_match_pattern(contribution_id, expected: str) -> None:
     result = validate_manifest_contributions(content_pack_manifest(
-        contributions=[{"kind": "mechanics", "contribution_id": contribution_id}],
+        declared_contributions=[{"kind": "mechanics", "contribution_id": contribution_id}],
     ))
     assert expected in result.blockers
 
@@ -244,7 +251,7 @@ def test_duplicate_contribution_id_is_rejected() -> None:
     first = mechanics_entry()
     second = mechanics_entry()
     second["entry"] = "mechanics/other.wasm"
-    result = validate_manifest_contributions(content_pack_manifest(contributions=[first, second]))
+    result = validate_manifest_contributions(content_pack_manifest(declared_contributions=[first, second]))
     assert "contribution_id_duplicate:core-mechanics" in result.blockers
     explicit = [item for item in result.contributions if item.source == "explicit"]
     assert [item.id for item in explicit] == ["core-mechanics"]
@@ -258,7 +265,7 @@ def test_top_level_mechanics_key_is_not_an_explicit_contribution() -> None:
 
 
 def test_valid_mechanics_contribution_adds_sandbox_tier() -> None:
-    manifest = content_pack_manifest(contributions=[mechanics_entry()])
+    manifest = content_pack_manifest(declared_contributions=[mechanics_entry()])
     result = validate_manifest_contributions(manifest)
     assert result.blockers == ()
     assert result.trust_tier == "sandbox"
@@ -275,7 +282,7 @@ def test_valid_mechanics_contribution_adds_sandbox_tier() -> None:
 def test_mechanics_block_accepts_only_known_fields() -> None:
     entry = mechanics_entry()
     entry["surprise"] = True
-    result = validate_manifest_contributions(content_pack_manifest(contributions=[entry]))
+    result = validate_manifest_contributions(content_pack_manifest(declared_contributions=[entry]))
     assert "contribution_field_unknown:mechanics.surprise" in result.blockers
     assert set(mechanics_entry()) <= MECHANICS_CONTRIBUTION_FIELDS
 
@@ -296,7 +303,7 @@ def test_mechanics_permission_is_known_and_localised() -> None:
 
 
 def test_mechanics_permission_is_inferred_when_permissions_are_omitted() -> None:
-    manifest = content_pack_manifest(contributions=[mechanics_entry()])
+    manifest = content_pack_manifest(declared_contributions=[mechanics_entry()])
     assert "mechanics.execute" in effective_plugin_permissions(manifest)
     assert contribution_permission_blockers(manifest) == ()
 
@@ -304,7 +311,7 @@ def test_mechanics_permission_is_inferred_when_permissions_are_omitted() -> None
 def test_explicit_permissions_without_mechanics_execute_are_blocked() -> None:
     manifest = content_pack_manifest(
         permissions=["content.read", "content.import"],
-        contributions=[mechanics_entry()],
+        declared_contributions=[mechanics_entry()],
     )
     assert contribution_permission_blockers(manifest) == ("mechanics_permission_required",)
 
@@ -312,7 +319,7 @@ def test_explicit_permissions_without_mechanics_execute_are_blocked() -> None:
 def test_explicit_permissions_with_mechanics_execute_pass() -> None:
     manifest = content_pack_manifest(
         permissions=["content.read", "content.import", "mechanics.execute"],
-        contributions=[mechanics_entry()],
+        declared_contributions=[mechanics_entry()],
     )
     assert contribution_permission_blockers(manifest) == ()
 
@@ -327,7 +334,7 @@ def test_plain_content_pack_never_gains_execution_permission() -> None:
 
 
 def test_module_validation_report_carries_additive_contribution_fields(tmp_path: Path) -> None:
-    manifest = content_pack_manifest(contributions=[mechanics_entry(tmp_path)])
+    manifest = content_pack_manifest(declared_contributions=[mechanics_entry(tmp_path)])
     validation = validate_module_package(manifest, directory=tmp_path, require_content_pack=True)
     assert validation.ok is True
     assert validation.trust_tier == "sandbox"
@@ -341,7 +348,7 @@ def test_module_validation_report_carries_additive_contribution_fields(tmp_path:
 def test_module_validation_blocks_bad_mechanics_and_keeps_legacy_fields(tmp_path: Path) -> None:
     entry = mechanics_entry(tmp_path)
     entry["api_version"] = 2
-    manifest = content_pack_manifest(contributions=[entry])
+    manifest = content_pack_manifest(declared_contributions=[entry])
     validation = validate_module_package(manifest, directory=tmp_path, require_content_pack=True)
     assert validation.ok is False
     assert "mechanics_unsupported_api_version" in validation.blockers
@@ -352,7 +359,7 @@ def test_module_validation_blocks_bad_mechanics_and_keeps_legacy_fields(tmp_path
 
 def test_non_content_pack_with_contributions_is_blocked(tmp_path: Path) -> None:
     validation = validate_module_package(
-        {"plugin_type": "theme", "contributions": [{"kind": "mechanics"}]},
+        {"plugin_type": "theme", "declared_contributions": [{"kind": "mechanics"}]},
         directory=tmp_path,
     )
     assert "contributions_plugin_type_unsupported:theme" in validation.blockers
@@ -364,7 +371,7 @@ def test_cli_report_exposes_contributions_and_trust_tier(tmp_path: Path) -> None
     manifest = content_pack_manifest(id="example-pack", contributes={})
     plugin_dir = write_content_pack(tmp_path, manifest)
     entry = mechanics_entry(plugin_dir)
-    manifest["contributions"] = [entry]
+    manifest["declared_contributions"] = [entry]
     (plugin_dir / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
     report = validate_module(plugin_dir)
     assert report["ok"] is True
@@ -378,7 +385,7 @@ def test_host_detail_exposes_trust_tier_and_declared_contributions(tmp_path: Pat
     entry = mechanics_entry(plugins / "sandbox-pack")
     manifest_path = plugins / "sandbox-pack" / "plugin.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["contributions"] = [entry]
+    manifest["declared_contributions"] = [entry]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     host = PluginHost(plugins, tmp_path / "data")
     host.discover()
@@ -387,3 +394,90 @@ def test_host_detail_exposes_trust_tier_and_declared_contributions(tmp_path: Pat
     assert [item["kind"] for item in detail["declared_contributions"]] == ["mechanics"]
     assert "contributions" in detail and isinstance(detail["contributions"], list)
     assert "mechanics.execute" in detail["permissions"]
+
+
+# -------------------------------------------------------------- regressions
+
+
+def test_owner_values_are_singular_domain_nouns() -> None:
+    owners = {item.owner for item in CONTRIBUTION_TYPES.values()}
+    assert owners == {
+        "content_module", "adventure", "theme", "voice", "tool", "provider",
+        "bot", "channel", "ruleset_runtime", "mechanics", "view",
+    }
+    assert CONTRIBUTION_TYPES["views"].owner == "view"
+
+
+def test_reserved_legacy_prefix_contribution_id_is_rejected() -> None:
+    result = validate_manifest_contributions(content_pack_manifest(
+        declared_contributions=[mechanics_entry() | {"contribution_id": "legacy-content"}],
+    ))
+    assert result.blockers == ("contribution_id_reserved:legacy-content",)
+    explicit = [item for item in result.contributions if item.source == "explicit"]
+    assert explicit == []
+
+
+@pytest.mark.parametrize("legacy_key", ["contributions", "mechanics", "views", "contribution"])
+def test_near_miss_manifest_keys_emit_warning_only(legacy_key: str) -> None:
+    manifest = content_pack_manifest(**{legacy_key: mechanics_entry()})
+    result = validate_manifest_contributions(manifest)
+    assert result.blockers == ()
+    assert result.warnings == (f"manifest_key_typo_suspected:{legacy_key}",)
+    assert [item.source for item in result.contributions] == ["implicit"]
+
+
+def test_valid_declared_contributions_have_no_typo_warning() -> None:
+    manifest = content_pack_manifest(declared_contributions=[mechanics_entry()])
+    assert validate_manifest_contributions(manifest).warnings == ()
+
+
+def test_non_content_pack_explicit_mechanics_does_not_infer_permission() -> None:
+    manifest = {"plugin_type": "theme", "declared_contributions": [{"kind": "mechanics"}]}
+    assert "mechanics.execute" not in effective_plugin_permissions(manifest)
+    result = validate_manifest_contributions(manifest)
+    assert "contributions_plugin_type_unsupported:theme" in result.blockers
+    assert contribution_permission_blockers(manifest) == ()
+
+
+def test_invalid_mechanics_declaration_does_not_infer_permission() -> None:
+    entry = mechanics_entry()
+    entry["api_version"] = 2
+    manifest = content_pack_manifest(declared_contributions=[entry])
+    assert "mechanics.execute" not in effective_plugin_permissions(manifest)
+    assert contribution_permission_blockers(manifest) == ()
+    assert "mechanics_unsupported_api_version" in validate_manifest_contributions(manifest).blockers
+
+
+def test_update_policy_never_auto_updates_non_static_trust_tier() -> None:
+    sandbox = content_pack_manifest(declared_contributions=[mechanics_entry()])
+    assert plugin_update_policy(sandbox) == "notify"
+    malformed = mechanics_entry()
+    malformed["api_version"] = 2
+    assert plugin_update_policy(content_pack_manifest(declared_contributions=[malformed])) == "notify"
+    assert plugin_update_policy(content_pack_manifest()) == "automatic"
+
+
+def test_archive_report_carries_contributions_and_trust_tier(tmp_path: Path) -> None:
+    from scripts.validate_content_module import validate_package_archive
+
+    plugin_dir = tmp_path / "pkg" / "sandbox-pack"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "mechanics").mkdir()
+    (plugin_dir / "mechanics" / "core.wasm").write_bytes(WASM_BYTES)
+    manifest = {
+        "schema_version": 1,
+        "id": "sandbox-pack",
+        "plugin_type": "content-pack",
+        "declared_contributions": [mechanics_entry()],
+    }
+    (plugin_dir / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (plugin_dir / "config.schema.json").write_text('{"type": "object", "properties": {}}', encoding="utf-8")
+    archive = tmp_path / "sandbox-pack.dfplugin"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for path in sorted(plugin_dir.rglob("*")):
+            if path.is_file():
+                bundle.write(path, path.relative_to(plugin_dir.parent).as_posix())
+    report = validate_package_archive(archive)
+    assert report["ok"] is True, report["errors"]
+    assert report["trust_tier"] == "sandbox"
+    assert {item["kind"] for item in report["contributions"]} == {"content", "mechanics"}

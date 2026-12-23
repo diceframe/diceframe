@@ -368,6 +368,7 @@ def validate_module_package(
     permission_blockers = contribution_permission_blockers(manifest)
     contributions = tuple(item.to_dict() for item in contribution_validation.contributions)
     trust_tier = contribution_validation.trust_tier
+    warnings.extend(contribution_validation.warnings)
 
     is_module = plugin_type == MODULE_PLUGIN_TYPE
     if not is_module and not require_content_pack:

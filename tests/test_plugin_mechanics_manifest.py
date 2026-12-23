@@ -54,6 +54,11 @@ def test_entry_is_required(raw) -> None:
     "mechanics/../../core.wasm",
     "mechanics/core.txt",
     "core.wasm.bin",
+    "C:core.wasm",
+    "mechanics/x:y.wasm",
+    "mechanics./core.wasm",
+    "mechanics/core?.wasm",
+    "mechanics/<core>.wasm",
 ])
 def test_entry_path_must_be_relative_wasm_inside_pack(raw: str) -> None:
     blockers = validate_mechanics_contribution(make_entry(entry=raw))
@@ -90,9 +95,14 @@ def test_api_version_must_be_integer_one(value) -> None:
     assert "mechanics_unsupported_api_version" in validate_mechanics_contribution(make_entry(api_version=value))
 
 
-@pytest.mark.parametrize("hooks", [[], ["resolve", "resolve"], ["bogus"], "resolve", [1], None])
-def test_hooks_are_a_non_empty_closed_set(hooks) -> None:
-    assert "mechanics_unknown_hook" in validate_mechanics_contribution(make_entry(hooks=hooks))
+@pytest.mark.parametrize("hooks", [[], ["resolve", "resolve"], "resolve", [1], None])
+def test_hooks_shape_is_reported_separately(hooks) -> None:
+    blockers = validate_mechanics_contribution(make_entry(hooks=hooks))
+    assert "mechanics_hooks_invalid" in blockers
+
+
+def test_unknown_hook_name_is_reported() -> None:
+    assert "mechanics_unknown_hook" in validate_mechanics_contribution(make_entry(hooks=["bogus"]))
 
 
 @pytest.mark.parametrize("capabilities", [["net"], ["rng", "rng"], "rng", [1], None])
@@ -151,3 +161,26 @@ def test_limits_are_optional() -> None:
 def test_unknown_fields_are_rejected() -> None:
     blockers = validate_mechanics_contribution(make_entry(extra_field=1))
     assert blockers == ("contribution_field_unknown:mechanics.extra_field",)
+
+
+def test_entry_case_mismatch_is_reported(tmp_path: Path) -> None:
+    target = tmp_path / "Mechanics" / "core.wasm"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(WASM_BYTES)
+    blockers = validate_mechanics_contribution(make_entry(), directory=tmp_path)
+    assert blockers
+    assert set(blockers) & {"mechanics_entry_invalid", "mechanics_entry_missing"}
+
+
+def test_unreadable_entry_becomes_blocker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    directory = with_wasm(tmp_path)
+    original = Path.read_bytes
+
+    def deny(self: Path) -> bytes:
+        if self.name == "core.wasm":
+            raise PermissionError("locked")
+        return original(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+    blockers = validate_mechanics_contribution(make_entry(), directory=directory)
+    assert "mechanics_entry_unreadable" in blockers
