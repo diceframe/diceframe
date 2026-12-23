@@ -1,0 +1,14 @@
+# Check-plan validation diagnostics for src/commands/check_planner.py (logs and GM error details).
+"en":
+  not_object: "checks[%{index}] is not a valid check object"
+  player_unknown: "checks[%{index}] player does not exist or did not act this round"
+  player_not_submitted: "checks[%{index}] check %{number}: the player has not submitted an action this round (player)"
+  duplicate_player: "checks[%{index}] only one main check per player per round"
+  actor_unknown: "checks[%{index}] actor does not exist or is ambiguous"
+  actor_mismatch: "checks[%{index}] actor does not match the acting player"
+  skill_unknown: "checks[%{index}] skill is not on the character sheet"
+  attribute_or_skill_unknown: "checks[%{index}] attribute and skill are not in the current rule or character sheet"
+  attribute_unknown: "checks[%{index}] attribute is not in the current rule or character sheet"
+  target_invalid: "checks[%{index}] target is invalid"
+  opponent_unknown: "checks[%{index}] opponent does not exist"
+  assist_unknown: "checks[%{index}] assist contains an unknown player or companion"

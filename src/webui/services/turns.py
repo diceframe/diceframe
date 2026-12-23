@@ -714,13 +714,16 @@ async def _rollback_failed_round(
 def _check_model_result(instance: "GameInstance", exc: CheckPreparationError) -> TurnResult:
     """Translate the failure after the action queue has been restored."""
     if isinstance(exc, InvalidCheckPlan):
+        language = getattr(instance, "language", "") or None
+        details = [str(item)[:240] for item in getattr(exc, "details", ()) if str(item).strip()][:8]
+        message = t(f"{_NS}.invalid_check_plan", language)
+        if details:
+            message = f"{message} {t(f'{_NS}.invalid_check_plan_details', language, details='；'.join(details))}"
         return _result({
             "ok": False,
             "error_code": "ROUND_PROCESSING_FAILED",
-            "error": _round_message(instance, {
-                "zh-CN": "独立检定模型未返回有效检定方案，本轮已退回行动阶段，可以重试。",
-                "en": "The dedicated check model returned an invalid plan. The round was rolled back; try again.",
-            }),
+            "error": message,
+            "error_details": details,
             "advanced": False,
             "rolled_back": True,
             "phase": "error",

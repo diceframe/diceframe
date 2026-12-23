@@ -197,6 +197,26 @@ def test_normalize_check_specs_accepts_valid_entries_and_rejects_bad_player() ->
     assert errors == ["checks[1] player 不存在或本轮未行动"]
 
 
+def test_normalize_check_specs_reports_player_who_did_not_submit() -> None:
+    instance = make_instance()
+    instance.action_queue = [instance.action_queue[0]]
+    planned, errors = normalize_check_specs(instance, make_rule(), [
+        {"player": "白露", "attribute": "dex", "target": 12},
+    ])
+    assert planned == []
+    assert errors == ["checks[0] 第 1 项检定的玩家本轮未提交行动（player）"]
+
+
+def test_normalize_check_specs_does_not_echo_model_field_values() -> None:
+    instance = make_instance()
+    planned, errors = normalize_check_specs(instance, make_rule(), [
+        {"player": "p1", "attribute": "str", "target": 12, "opponent": "SECRET_PROMPT_TEXT"},
+    ])
+    assert planned == []
+    assert errors == ["checks[0] opponent 不存在"]
+    assert "SECRET_PROMPT_TEXT" not in " ".join(errors)
+
+
 def test_legacy_rules_keep_one_main_check_per_player():
     instance = make_instance()
     planned, errors = normalize_check_specs(instance, make_rule(), [
@@ -382,6 +402,34 @@ async def test_plan_round_checks_uses_single_batched_tool_call() -> None:
         "economy_offers": [],
         "unpriced_purchase_intents": [],
     }
+
+
+@pytest.mark.asyncio
+async def test_invalid_check_plan_keeps_diagnostics_in_metadata() -> None:
+    instance = make_instance()
+    instance.action_queue = [instance.action_queue[0]]
+
+    class BadClient:
+        async def call_tools(self, *_args, **_kwargs):
+            return SimpleNamespace(
+                tool_calls=[{
+                    "name": "dice_checks",
+                    "arguments": {"checks": [
+                        {"player": "白露", "attribute": "dex", "target": 12},
+                    ]},
+                }],
+                total_tokens=9,
+                provider_used="fake",
+                native_tools=True,
+            )
+
+    planned, metadata = await plan_round_checks(instance, make_rule(), BadClient())
+    assert planned == []
+    assert metadata["available"] is False
+    assert metadata["error_code"] == "unresolvable_check"
+    expected = "checks[0] 第 1 项检定的玩家本轮未提交行动（player）"
+    assert metadata["errors"] == [expected]
+    assert metadata["error_details"] == [expected]
 
 
 @pytest.mark.asyncio

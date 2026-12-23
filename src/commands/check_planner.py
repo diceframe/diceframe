@@ -63,6 +63,7 @@ from src.engine.world_legality import (
 from src.engine.world_state import project_visible_state
 from src.llm.parser import sanitize_narration
 from src.llm.tools import DICE_CHECKS_TOOL, DICE_CHECKS_TOOL_NAME, build_dice_checks_tool
+from src.localization.messages import t as _message_t
 from src.rules.rule_system import RuleSystem
 from src.tool_arguments import validate_arguments
 
@@ -275,6 +276,15 @@ def _label(
     })
 
 
+def _check_issue(instance: GameInstance, key: str, index: int) -> str:
+    return _message_t(
+        f"commands.check_planner.{key}",
+        getattr(instance, "language", "") or None,
+        index=index,
+        number=index + 1,
+    )
+
+
 def normalize_check_specs(
     instance: GameInstance,
     rule: RuleSystem | None,
@@ -292,23 +302,26 @@ def normalize_check_specs(
     dice_system = str(rule.dice_system if rule else "d20").lower()
     for index, raw in enumerate(raw_checks[:8]):
         if not isinstance(raw, dict):
-            errors.append(f"checks[{index}] 不是 object")
+            errors.append(_check_issue(instance, "not_object", index))
             continue
         uid = _match_player(instance, raw.get("player"))
-        if not uid or uid not in action_by_uid:
-            errors.append(f"checks[{index}] player 不存在或本轮未行动")
+        if not uid:
+            errors.append(_check_issue(instance, "player_unknown", index))
+            continue
+        if uid not in action_by_uid:
+            errors.append(_check_issue(instance, "player_not_submitted", index))
             continue
         if uid in seen_players:
-            errors.append(f"checks[{index}] 同一玩家每轮只允许一个主检定")
+            errors.append(_check_issue(instance, "duplicate_player", index))
             continue
         # 检定主体：默认行动玩家本人；模型显式委派 AI 队友时切换到队友角色卡。
         # 行动仍然挂回委派玩家（骰子由玩家掷，safety net 以 actor_uid 去重）。
         actor_kind_raw, actor_id = _match_actor(instance, raw.get("actor"))
         if raw.get("actor") and not actor_kind_raw:
-            errors.append(f"checks[{index}] actor 不存在或存在歧义")
+            errors.append(_check_issue(instance, "actor_unknown", index))
             continue
         if actor_kind_raw == "player" and actor_id != uid:
-            errors.append(f"checks[{index}] actor 与行动玩家不一致")
+            errors.append(_check_issue(instance, "actor_mismatch", index))
             continue
         is_companion = actor_kind_raw == "companion"
         actor_ref = f"{actor_kind_raw}:{actor_id}" if is_companion else f"player:{uid}"
@@ -382,13 +395,11 @@ def normalize_check_specs(
         if attribute and attribute not in sheet_attributes and not stat_key:
             attribute = ""
         if skill_input and not skill:
-            errors.append(f"checks[{index}] skill={skill_input!r} 不在角色卡中")
+            errors.append(_check_issue(instance, "skill_unknown", index))
             continue
         if dice_system == "d100":
             if not attribute and not skill:
-                errors.append(
-                    f"checks[{index}] attribute={attribute_input!r} 既不是当前属性也不是角色技能"
-                )
+                errors.append(_check_issue(instance, "attribute_or_skill_unknown", index))
                 continue
             if untrained_base is not None:
                 target = max(1, min(99, untrained_base))
@@ -398,12 +409,12 @@ def normalize_check_specs(
                 target = _d100_target(sheet, attribute, skill)
         else:
             if not attribute:
-                errors.append(f"checks[{index}] attribute={attribute_input!r} 不在当前规则或角色卡中")
+                errors.append(_check_issue(instance, "attribute_unknown", index))
                 continue
             try:
                 target = int(raw.get("target"))
             except (TypeError, ValueError):
-                errors.append(f"checks[{index}] target 无效")
+                errors.append(_check_issue(instance, "target_invalid", index))
                 continue
             # DC 硬上限由规则显式配置（默认 20），不从难度档位表反推：
             # 防止后期情境报出 25–30 的失控 DC 导致“只有自然 20 才成功”。
@@ -454,14 +465,14 @@ def normalize_check_specs(
         if kind == "attack" and not opponent_raw:
             opponent = find_action_opponent(instance, uid, action.get("text"))
         if opponent_raw and not opponent:
-            errors.append(f"checks[{index}] opponent 不存在")
+            errors.append(_check_issue(instance, "opponent_unknown", index))
             continue
         assistants: list[str] = []
         invalid_assistant = False
         for assistant in (raw.get("assist") or [])[:5]:
             assist_kind, assist_id = _match_actor(instance, assistant)
             if not assist_kind:
-                errors.append(f"checks[{index}] assist 包含不存在的玩家或队友")
+                errors.append(_check_issue(instance, "assist_unknown", index))
                 invalid_assistant = True
                 break
             # 玩家沿用 uid 兼容既有显示；队友用 companion:<id> 引用。
@@ -783,16 +794,19 @@ from src.commands.economy_planner import (
 
 def _unavailable_plan(
     instance: GameInstance, rule: RuleSystem | None, reason: str,
-    paid_tokens: int = 0,
+    paid_tokens: int = 0, *, errors: list[str] | None = None,
 ) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], dict[str, Any]]:
     recovered_offers: list[dict[str, Any]] = []
     recovered_unpriced: list[dict[str, Any]] = []
     _recover_purchase_intents_from_player_actions(
         instance, rule, recovered_offers, recovered_unpriced,
     )
+    details = list(errors) if errors else [reason]
     return [], {
         "available": False,
-        "errors": [reason],
+        "error_code": reason,
+        "errors": details,
+        "error_details": details,
         # P3：被拒方案也是已计费调用——如实上报，实例侧用量不漏记。
         "total_tokens": max(0, int(paid_tokens or 0)),
         "economy_offers": recovered_offers,
@@ -889,7 +903,7 @@ async def plan_round_checks(
     planned, errors = normalize_check_specs(instance, rule, raw_checks)
     if errors:
         return _unavailable_plan(instance, rule, "unresolvable_check",
-                                 _paid_tokens(response))
+                                 _paid_tokens(response), errors=errors)
     raw_economy_actions: list[Any] = []
     overreach_notes: list[dict[str, str]] = []
     world_requirements: list[dict[str, Any]] = []
