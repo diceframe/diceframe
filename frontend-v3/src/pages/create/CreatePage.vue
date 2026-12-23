@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { AlertTriangle, ArrowLeft, ArrowRight, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
@@ -50,7 +50,7 @@ const launch = useCreateLaunch(state, {
 
 const {
   step, launchMode, rules, worlds, loading, loadError, catalogueReady, hasSavedDraft, starterOpen,
-  showStarterSection, creating, craftingWorld, craftingRule, selectedRuleId, lorebookPolicy,
+  showStarterSection, creating, craftingWorld, craftingRule, selectedRuleId, selectedRule, lorebookPolicy,
   selectedLorebookIds, excludedDefaultLorebookIds, aiSeed, seedCode, creatingFromSeed, soloMode,
   openRoom, roomPassword, party, importEmbeddedLore, ruleBuilder, difficulty, narrativePerspective,
   storyMode, advancementMode, advancementAuthority, gmStyleFollowWorld, gmTone, gmVerbosity, gmPace,
@@ -61,6 +61,7 @@ const {
   displayedLorebooks, canAdvanceStep1, loreSummaryLabel, reviewSeat, activeRuleDisplayName,
   generatedWorldPreview, adventureWorldId, gameLanguage, cards,
 } = state
+const activeRulesetRuntimeId = computed(() => String(selectedRule.value?.ruleset_runtime?.id || ''))
 const {
   updateSeat, refreshCardsList, addSeat, removeSeat, cycleSeatControl, openReviewForSeat, applyCardToSeat,
   onReviewConvert, onReviewKeep, onReviewOpenBuilder, handleImportStCard,
@@ -137,6 +138,7 @@ onMounted(() => { restoreDraft(); void loadOptions() })
             ref="partyStepRef"
             :party="party" :cards="cards" :rule-builder="ruleBuilder" :solo-mode="soloMode" :open-room="openRoom"
             :room-password="roomPassword" :is-gal-rule="isGalRule" :active-rule-id="selectedRuleId"
+            :active-ruleset-runtime-id="activeRulesetRuntimeId"
             :game-language="gameLanguage" :import-embedded-lore="importEmbeddedLore"
             :ai-providers="settingsStore.config.ai_providers || []"
             @update:solo-mode="soloMode = $event" @update:open-room="openRoom = $event"

@@ -310,6 +310,13 @@ watch(() => route.query.pane, (p) => {
   if (p === 'current' || p === 'library' || p === 'vault') activeTab.value = p
 }, { immediate: true })
 
+watch(locale, async (reqLocale) => {
+  try {
+    const res = await catalogApi.rules()
+    if (locale.value === reqLocale) rules.value = res.rules || []
+  } catch { /* keep current rules on transient failure */ }
+})
+
 onMounted(() => {
   void loadAll()
   if (typeof window !== 'undefined') {

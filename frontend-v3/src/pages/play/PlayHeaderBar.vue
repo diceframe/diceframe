@@ -156,7 +156,7 @@ const playbookOpen = ref(false)
     :class="mode === 'dark' ? 'df-on-media' : 'bg-[var(--glass-bg)]'"
   >
     <div v-if="mode === 'dark'" class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35" :style="{ backgroundImage: `url('${sceneBackdropUrl}')` }" />
-    <div v-if="mode === 'dark'" class="pointer-events-none absolute inset-0" style="background: linear-gradient(90deg, rgba(8,11,19,0.92) 0%, rgba(8,11,19,0.72) 55%, rgba(8,11,19,0.92) 100%);" />
+    <div v-if="mode === 'dark'" class="pointer-events-none absolute inset-0" style="background: var(--play-header-scrim);" />
     <div class="relative z-10 flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
       <span class="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent-strong)] shrink-0">{{ t('currentScene') }}</span>
       <span class="text-xs truncate min-w-0 flex-1" :class="mode === 'dark' ? 'text-slate-200' : 'text-[var(--text-primary)]'">{{ game.scene || game.world_name }}</span>

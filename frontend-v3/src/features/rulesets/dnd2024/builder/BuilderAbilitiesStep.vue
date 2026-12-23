@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { Dices, Minus, Plus, Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import {
   ABILITY_KEYS,
   type AbilityKey,
@@ -231,14 +233,16 @@ function assignRolledPoolOrder() {
           </span>
 
           <!-- Standard Array Select (auto-swaps to prevent duplicates) -->
-          <select
+          <DfSelect
             v-if="abilityMethod === 'standard_array'"
-            :value="baseVal(key)"
-            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-center font-mono text-sm font-bold text-[var(--text-primary)]"
-            @change="onStandardSelect(key, Number(($event.target as HTMLSelectElement).value))"
+            size="xs"
+            class="h-8 px-2 text-center font-mono text-sm font-bold"
+            :aria-label="localizeAttrKey(key, t)"
+            :model-value="baseVal(key)"
+            @update:model-value="onStandardSelect(key, Number($event))"
           >
             <option v-for="v in standardValues" :key="v" :value="v">{{ v }}</option>
-          </select>
+          </DfSelect>
 
           <!-- Point Buy +/- Steppers -->
           <div v-else-if="abilityMethod === 'point_buy'" class="flex items-center gap-1">
@@ -246,6 +250,7 @@ function assignRolledPoolOrder() {
               type="button"
               class="h-7 w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
               :disabled="baseVal(key) <= 8"
+              :aria-label="t('builderPointBuyDecrease', { ability: localizeAttrKey(key, t) })"
               @click="stepPointBuy(key, -1)"
             >
               <Minus class="h-3 w-3" />
@@ -255,6 +260,7 @@ function assignRolledPoolOrder() {
               type="button"
               class="h-7 w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] grid place-items-center cursor-pointer disabled:opacity-35"
               :disabled="baseVal(key) >= 15 || pointBuyRemaining < ((pointBuyCosts[baseVal(key) + 1] ?? 99) - (pointBuyCosts[baseVal(key)] ?? 0))"
+              :aria-label="t('builderPointBuyIncrease', { ability: localizeAttrKey(key, t) })"
               @click="stepPointBuy(key, 1)"
             >
               <Plus class="h-3 w-3" />
@@ -262,22 +268,25 @@ function assignRolledPoolOrder() {
           </div>
 
           <!-- Rolled Pool Select or Manual Input -->
-          <select
+          <DfSelect
             v-else-if="rolledValues.length === 6"
-            :value="baseVal(key)"
-            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-center font-mono text-sm font-bold text-[var(--text-primary)]"
-            @change="onRolledSelect(key, Number(($event.target as HTMLSelectElement).value))"
+            size="xs"
+            class="h-8 px-2 text-center font-mono text-sm font-bold"
+            :aria-label="localizeAttrKey(key, t)"
+            :model-value="baseVal(key)"
+            @update:model-value="onRolledSelect(key, Number($event))"
           >
             <option v-for="(v, i) in rolledValues" :key="`${v}-${i}`" :value="v">{{ v }}</option>
-          </select>
-          <input
+          </DfSelect>
+          <DfInput
             v-else
             type="number"
             min="3"
             max="18"
-            :value="baseVal(key)"
-            class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-center font-mono text-sm font-bold text-[var(--text-primary)]"
-            @input="emit('set-base-ability', key, Number(($event.target as HTMLInputElement).value) || 10)"
+            :aria-label="localizeAttrKey(key, t)"
+            :model-value="baseVal(key)"
+            class="h-8 rounded-lg px-2 text-center font-mono text-sm font-bold"
+            @update:model-value="emit('set-base-ability', key, Number($event) || 10)"
           />
 
           <div class="text-[11px] font-mono">

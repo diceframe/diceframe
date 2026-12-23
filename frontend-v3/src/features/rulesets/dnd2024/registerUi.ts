@@ -15,6 +15,9 @@ export function registerDnd2024Ui(): void {
     // Async components keep the heavy combat bundle out of the app entry chunk.
     combatStage: defineAsyncComponent(() => import('./combat/Dnd2024CombatStage.vue')),
     decisionBanner: defineAsyncComponent(() => import('./combat/CombatDecisionBanner.vue')),
+    encounterPrep: defineAsyncComponent(() => import('./combat/EncounterPrepPanel.vue')),
+    fieldPanel: defineAsyncComponent(() => import('./field/Dnd2024FieldPanel.vue')),
+    authoritativeBuilder: defineAsyncComponent(() => import('./builder/AuthoritativeCharacterBuilder.vue')),
     defaultBattlemap: defaultBattlemapForRule,
   })
 }

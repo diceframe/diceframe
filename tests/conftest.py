@@ -4,3 +4,42 @@ from pathlib import Path
 # 将 plugins/trpg 目录加到 Python 路径
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent))
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS_ROOT = Path(__file__).resolve().parent
+
+
+def pytest_collection_modifyitems(items):
+    """Attach the ``ruleset_<owner>`` marker declared by tests/ownership.toml.
+
+    Ownership lives in one data file and is resolved once per test file; suites
+    are then selected with ``-m``.  A missing or malformed manifest fails
+    collection instead of silently running everything in the core suite.
+    """
+
+    import pytest
+
+    from scripts.test_ownership import (
+        DEFAULT_OWNER,
+        classify_test_path,
+        load_ownership,
+        marker_name,
+        relative_test_path,
+    )
+
+    manifest = load_ownership(ROOT)
+    files: dict[str, str | None] = {}
+    markers: dict[str, object] = {}
+    for item in items:
+        path = getattr(item, "path", None) or item.fspath
+        key = str(path)
+        if key not in files:
+            rel = relative_test_path(TESTS_ROOT, Path(path))
+            files[key] = None if rel is None else classify_test_path(rel, manifest)
+        owner = files[key]
+        if owner is None or owner == DEFAULT_OWNER:
+            continue
+        marker = markers.get(owner)
+        if marker is None:
+            marker = markers[owner] = getattr(pytest.mark, marker_name(owner))
+        item.add_marker(marker)

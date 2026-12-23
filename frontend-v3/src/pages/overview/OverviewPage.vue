@@ -220,7 +220,7 @@ onActivated(refreshOverview)
               @click="router.push(portal.to)"
             >
               <div class="pointer-events-none absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-105" :style="{ backgroundImage: `url('${portal.bg}')` }" />
-              <div class="pointer-events-none absolute inset-0" style="background: linear-gradient(180deg, rgba(10,14,24,0.62) 0%, rgba(10,14,24,0.92) 100%);" />
+              <div class="pointer-events-none absolute inset-0" style="background: var(--overview-portal-scrim);" />
               <div class="relative z-10 df-medallion h-11 w-11 rounded-xl grid place-items-center">
                 <component :is="portal.icon" class="h-5 w-5" />
               </div>

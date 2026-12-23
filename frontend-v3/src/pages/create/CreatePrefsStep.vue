@@ -4,6 +4,7 @@ import { ImagePlus, Map as MapIcon, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { BUILTIN_MAP_BACKGROUNDS, MAP_BACKGROUND_ACCEPT } from '@/api/mapBackgrounds'
 import { LOCALE_OPTIONS, useAppLocale } from '@/lib/i18n'
 import { usePageGuide } from '@/components/guide/useGuidedTour'
@@ -174,14 +175,15 @@ function onPickMapBg(e: Event) {
           </div>
         </div>
         <div class="space-y-1">
-          <label class="text-[11.5px] font-medium text-[var(--text-secondary)]">{{ t('gmStyleCustom') }}</label>
-          <textarea
-            :value="gmCustomInstructions"
-            rows="2"
+          <label for="create-gm-custom-instructions" class="text-[11.5px] font-medium text-[var(--text-secondary)]">{{ t('gmStyleCustom') }}</label>
+          <DfTextarea
+            id="create-gm-custom-instructions"
+            :model-value="gmCustomInstructions"
+            :rows="2"
             maxlength="2000"
             :placeholder="t('gmStyleCustomPlaceholder')"
-            class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-            @input="emit('update:gmCustomInstructions', ($event.target as HTMLTextAreaElement).value)"
+            class="rounded-lg p-2.5 text-xs"
+            @update:model-value="emit('update:gmCustomInstructions', String($event))"
           />
         </div>
       </template>
@@ -239,7 +241,7 @@ function onPickMapBg(e: Event) {
         </DfButton>
         <span v-if="mapBackgroundFileName" class="inline-flex items-center gap-1.5 text-xs text-[var(--accent-strong)]">
           <span class="truncate max-w-[180px]">{{ mapBackgroundFileName }}</span>
-          <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')">
+          <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="emit('clear-map-background')" :aria-label="t('clearMapBackground')">
             <X class="h-3.5 w-3.5" />
           </button>
         </span>

@@ -18,7 +18,16 @@ import {
   Shield,
   Users,
 } from 'lucide-vue-next'
-import { useOverlayA11y, usePeerEntryVisibility } from '@/composables'
+import {
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  VisuallyHidden,
+} from 'reka-ui'
+import { usePeerEntryVisibility } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useGamesStore } from '@/stores/useGamesStore'
 
@@ -33,15 +42,11 @@ const { peerEntryVisible, loaded: peerLoaded, refresh: refreshPeerEntry } = useP
 const query = ref('')
 const activeIdx = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
-const dialogEl = ref<HTMLElement | null>(null)
 const isOpen = computed(() => props.open)
-useOverlayA11y({
-  active: isOpen,
-  container: dialogEl,
-  onClose: () => emit('close'),
-  initialFocus: 'input',
-  trapFocus: true,
-})
+
+function onOpenChange(next: boolean) {
+  if (!next) emit('close')
+}
 
 interface PaletteEntry {
   id: string
@@ -137,20 +142,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center pt-[12vh] px-4 bg-black/32 dark:bg-black/52"
-      @mousedown.self="emit('close')"
-    >
-      <div
-        ref="dialogEl"
-        role="dialog"
+  <DialogRoot :open="isOpen" @update:open="onOpenChange">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/52" />
+      <DialogContent
+        class="fixed left-1/2 top-[12vh] z-[var(--z-modal)] -translate-x-1/2 w-[calc(100vw-2rem)] max-w-[560px] df-liquid-glass rounded-2xl overflow-hidden outline-none"
         aria-modal="true"
         :aria-label="t('appCmdPaletteTitle')"
-        tabindex="-1"
-        class="df-liquid-glass w-full max-w-[560px] rounded-2xl overflow-hidden outline-none"
       >
+        <VisuallyHidden>
+          <DialogTitle>{{ t('appCmdPaletteTitle') }}</DialogTitle>
+          <DialogDescription>{{ t('appCmdPalettePlaceholder') }}</DialogDescription>
+        </VisuallyHidden>
         <div class="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--border-subtle)]">
           <Search class="h-4 w-4 text-[var(--text-muted)] shrink-0" />
           <input
@@ -214,7 +217,7 @@ onBeforeUnmount(() => {
             {{ t('appCmdPaletteEmpty') }}
           </p>
         </div>
-      </div>
-    </div>
-  </Teleport>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>

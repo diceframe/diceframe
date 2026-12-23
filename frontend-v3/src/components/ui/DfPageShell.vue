@@ -60,7 +60,7 @@ const rootClass = computed(() => {
           </div>
         </div>
 
-        <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2.5 shrink-0 max-w-full">
           <slot name="actions" />
         </div>
       </div>

@@ -103,6 +103,7 @@ async function onSubmit() {
         <button
           type="button"
           class="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
           @click="showPassword = !showPassword"
         >
           <EyeOff v-if="showPassword" class="h-4 w-4" />
@@ -127,8 +128,8 @@ async function onSubmit() {
       :disabled="busy || disabled"
       class="h-11 w-full rounded-[10px] text-sm font-semibold tracking-wide cursor-pointer transition-all disabled:opacity-50"
       :class="mode === 'dark'
-        ? 'bg-[#f2ece0] text-[#12141a] hover:bg-white'
-        : 'bg-[#181b24] text-[#f8f5ef] hover:bg-[#272c38]'"
+        ? 'bg-[var(--auth-cta-on-dark-bg)] text-[var(--auth-cta-on-dark-fg)] hover:bg-white'
+        : 'bg-[var(--auth-cta-on-light-bg)] text-[var(--auth-cta-on-light-fg)] hover:bg-[var(--auth-cta-on-light-hover)]'"
     >
       {{ busy ? t('validating') : t('firstRunSubmitAction') }}
     </button>

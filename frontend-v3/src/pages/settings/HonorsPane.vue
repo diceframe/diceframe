@@ -342,7 +342,7 @@ onMounted(load)
           <div
             v-if="cardTilts[b.id]"
             class="pointer-events-none absolute inset-0"
-            :style="{ background: `radial-gradient(circle at ${cardTilts[b.id].lx}% ${cardTilts[b.id].ly}%, rgba(248,202,122,0.22), transparent 62%)` }"
+            :style="{ background: `radial-gradient(circle at ${cardTilts[b.id].lx}% ${cardTilts[b.id].ly}%, var(--honors-gold-glow), transparent 62%)` }"
           />
           <span
             v-if="active?.featured_badge_id === b.id"
@@ -458,13 +458,13 @@ onMounted(load)
 </template>
 
 <style scoped>
-.df-honors-hero { background: radial-gradient(ellipse 85% 95% at 15% 25%, rgba(223, 160, 72, 0.24), transparent 62%), linear-gradient(135deg, #0d1424 0%, #141d31 52%, #0a101d 100%); box-shadow: 0 22px 48px -24px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
-.df-hero-radial { position: absolute; inset: 0; background: radial-gradient(circle at 88% 18%, rgba(96, 145, 240, 0.16), transparent 46%); }
-.df-hero-halo { position: absolute; width: 118px; height: 118px; border-radius: 9999px; background: radial-gradient(circle, rgba(248, 202, 122, 0.34), transparent 70%); filter: blur(14px); }
+.df-honors-hero { background: var(--honors-hero-bg); box-shadow: var(--honors-hero-shadow); }
+.df-hero-radial { position: absolute; inset: 0; background: var(--honors-hero-radial); }
+.df-hero-halo { position: absolute; width: 118px; height: 118px; border-radius: 9999px; background: var(--honors-hero-halo); filter: blur(14px); }
 .df-hero-badge { position: relative; z-index: 10; transition: transform 0.18s ease-out; will-change: transform; }
 .df-hero-badge.is-idle-float { animation: df-hero-sway 6.4s ease-in-out infinite; }
 .df-badge-card { transition: transform 0.18s ease-out, border-color 0.2s ease, box-shadow 0.2s ease; will-change: transform; }
-.df-badge-card.is-owned:hover { box-shadow: 0 16px 32px -16px rgba(223, 160, 72, 0.36); }
+.df-badge-card.is-owned:hover { box-shadow: var(--honors-badge-hover-shadow); }
 @keyframes df-hero-sway {
   0%, 100% { transform: perspective(800px) rotateY(-10deg) translateY(0px); }
   50% { transform: perspective(800px) rotateY(10deg) translateY(-4px); }
