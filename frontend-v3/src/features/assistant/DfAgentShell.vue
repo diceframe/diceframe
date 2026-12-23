@@ -218,6 +218,7 @@ watch(open, (v) => {
           <button
             type="button"
             class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            :aria-label="t('close')"
             @click="open = false"
           >
             <X class="h-4 w-4" />
@@ -269,7 +270,7 @@ watch(open, (v) => {
           @click="activeThreadId = th.id"
         >
           <span class="max-w-[120px] truncate">{{ th.title }}</span>
-          <button type="button" class="h-5 w-5 rounded grid place-items-center hover:text-[var(--danger)] cursor-pointer" @click.stop="deleteThread(th.id)">
+          <button type="button" class="h-5 w-5 rounded grid place-items-center hover:text-[var(--danger)] cursor-pointer" @click.stop="deleteThread(th.id)" :aria-label="t('agentDeleteSession')">
             <Trash2 class="h-3 w-3" />
           </button>
         </div>

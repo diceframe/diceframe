@@ -140,7 +140,7 @@ async function launchStarter() {
         />
         <div
           class="pointer-events-none absolute inset-0"
-          style="background: linear-gradient(180deg, rgba(10,14,24,0.45) 0%, rgba(10,14,24,0.92) 100%);"
+          style="background: var(--starter-card-scrim);"
         />
         <div class="relative z-10 flex items-center justify-between gap-2">
           <span class="px-2 py-0.5 rounded-full bg-black/55 border border-white/15 text-[10px] font-semibold text-amber-200">

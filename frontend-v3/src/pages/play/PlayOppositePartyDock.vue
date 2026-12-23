@@ -21,7 +21,7 @@ const { t } = useAppLocale()
       <span class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5">
         <Users class="h-3.5 w-3.5" />{{ t('party') }} ({{ players.length }})
       </span>
-      <button type="button" class="h-6 w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="emit('close')">
+      <button type="button" class="h-6 w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="emit('close')" :aria-label="t('close')">
         <X class="h-3.5 w-3.5" />
       </button>
     </div>
