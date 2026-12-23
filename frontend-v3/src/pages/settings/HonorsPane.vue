@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, KeyRound, Lock, RefreshCw, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Lock, RefreshCw, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import BadgeInspectModal from '@/features/honors/BadgeInspectModal.vue'
+import HonorsCampaignCarousel from '@/features/honors/HonorsCampaignCarousel.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import {
@@ -17,7 +18,6 @@ import {
   type HonorsWallItem,
   type HonorsWallResponse,
 } from '@/features/honors/badgeArtwork'
-import { copyToClipboard } from '@/lib/browser'
 import { useHonorsDisplay } from '@/composables/useHonorsDisplay'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -47,7 +47,7 @@ const ownedSet = computed(() => new Set(active.value?.badges || []))
 const redeemUrl = computed(() => stateData.value?.redeem_url || 'https://diceframe.com/redeem')
 const campaigns = computed<HonorsPublicCampaign[]>(() => wallData.value?.campaigns || [])
 
-const catalog = computed<HonorsBadgeDefinition[]>(() => {
+const fullCatalog = computed<HonorsBadgeDefinition[]>(() => {
   const fromState = stateData.value?.catalog || []
   const fromWall = wallData.value?.catalog || []
   const merged = new Map<string, HonorsBadgeDefinition>()
@@ -58,11 +58,16 @@ const catalog = computed<HonorsBadgeDefinition[]>(() => {
     }
   }
   return [...merged.values()]
-    .filter(b => !b.hide_when_locked || ownedSet.value.has(b.id))
-    .sort((a, b) => Number(ownedSet.value.has(b.id)) - Number(ownedSet.value.has(a.id)))
 })
 
-const catalogById = computed(() => new Map(catalog.value.map(b => [b.id, b])))
+const catalog = computed<HonorsBadgeDefinition[]>(() =>
+  fullCatalog.value
+    .filter(b => !b.hide_when_locked || ownedSet.value.has(b.id))
+    .sort((a, b) => Number(ownedSet.value.has(b.id)) - Number(ownedSet.value.has(a.id))),
+)
+
+const wallCatalog = computed<HonorsBadgeDefinition[]>(() => fullCatalog.value)
+const catalogById = computed(() => new Map(fullCatalog.value.map(b => [b.id, b])))
 const featuredBadge = computed<HonorsBadgeDefinition | null>(() => {
   if (active.value?.featured_badge_id && catalogById.value.has(active.value.featured_badge_id)) {
     return catalogById.value.get(active.value.featured_badge_id)!
@@ -187,10 +192,6 @@ async function clearCredential() {
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
-async function copyCampaignCode(code: string) {
-  if (await copyToClipboard(code)) toast.success(t('copied'))
-}
-
 onMounted(load)
 </script>
 
@@ -285,22 +286,7 @@ onMounted(load)
             </DfButton>
           </div>
 
-          <!-- Public Campaigns -->
-          <div v-if="campaigns.length" class="space-y-1.5">
-            <div
-              v-for="camp in campaigns"
-              :key="camp.slug"
-              class="rounded-xl border border-[var(--accent-border)]/50 bg-black/30 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-            >
-              <div>
-                <strong class="text-[var(--accent-strong)]">{{ locale.startsWith('zh') ? camp.title_zh : camp.title_en }}</strong>
-                <p class="text-[11px] text-slate-300">{{ locale.startsWith('zh') ? camp.summary_zh : camp.summary_en }}</p>
-              </div>
-              <DfButton v-if="camp.code" size="xs" variant="outline" @click="copyCampaignCode(camp.code)">
-                <Copy class="h-3 w-3" /><span class="font-mono">{{ camp.code }}</span>
-              </DfButton>
-            </div>
-          </div>
+          <HonorsCampaignCarousel :campaigns="campaigns" />
         </div>
       </div>
     </section>
@@ -406,7 +392,7 @@ onMounted(load)
             @change="loadWall(1)"
           >
             <option value="">{{ t('all') }}</option>
-            <option v-for="b in catalog" :key="b.id" :value="b.id">{{ badgeTitle(b) }}</option>
+            <option v-for="b in wallCatalog" :key="b.id" :value="b.id">{{ badgeTitle(b) }}</option>
           </select>
           <DfInput v-model="wallSearch" :placeholder="t('search')" class="w-44" @keydown.enter.prevent="loadWall(1)" />
         </div>
