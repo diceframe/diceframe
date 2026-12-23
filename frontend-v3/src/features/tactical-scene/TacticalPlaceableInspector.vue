@@ -66,7 +66,10 @@ const tokenActorSummary = computed(() => {
   return `${String(refObj.kind || 'actor')}:${String(refObj.id || '')}`
 })
 
+let portraitSeq = 0
+
 async function syncPortrait() {
+  const seq = ++portraitSeq
   if (props.kind !== 'token') {
     portraitUrl.value = ''
     return
@@ -79,13 +82,17 @@ async function syncPortrait() {
   const assetId = String(tex.asset_id || '')
   const sourcePath = String(tex.source_path || '')
   if (assetId && props.gameKey) {
+    const key = props.gameKey
     try {
-      portraitUrl.value = await resolveAuthBlobUrl(
-        `/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(assetId)}`,
+      const url = await resolveAuthBlobUrl(
+        `/games/${encodeURIComponent(key)}/generated-images/${encodeURIComponent(assetId)}`,
       )
+      if (seq !== portraitSeq) return
+      portraitUrl.value = url
       return
     } catch { /* fallback to source_path */ }
   }
+  if (seq !== portraitSeq) return
   portraitUrl.value = sourcePath.startsWith('http') || sourcePath.startsWith('/') ? sourcePath : ''
 }
 

@@ -16,7 +16,7 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, feature_usage_count
 from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
-from .initiative import roll_initiative
+from .initiative import initiative_choices, roll_initiative
 from ..surprise import surprise_actor_ids, surprise_event, surprise_sources
 from .activation_effects import activation_effect_events
 from .item_cast import item_cast_events
@@ -58,7 +58,6 @@ from ..character.heroic_inspiration import grant_heroic_inspiration
 from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
     world_minutes,
-    INITIATIVE_CHOICES,
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
     SPECIES_DAMAGE_REACTION_DECISION,
@@ -414,7 +413,7 @@ class CombatResolutionMixin(
         # 同一个 turn-start 辅助，不能因为批次里没有 turn.advanced 就跳过。
         opening = self._initiative_opening_events(
             instance, enemies, companions, [actor_id for actor_id in order if actor_id not in dead_actor_ids],
-            self._initiative_choices(intent), rng,
+            initiative_choices(intent), rng,
         )
         started = [{
             "type": "dnd2024.combat.started", "round": 1, "initiative": order,
@@ -459,31 +458,6 @@ class CombatResolutionMixin(
                 },
             })
         return [*started, *refills, *opening, *self._turn_start_events(instance, None, first, rng)]
-
-    @staticmethod
-    def _initiative_choices(intent: dict[str, Any]) -> dict[str, dict[str, bool]]:
-        """The per-actor declarations made when Initiative was rolled.
-
-        A declaration only says *whether* to use an optional feature.  Every
-        amount, target and die comes from the server, so a client cannot
-        declare "regain 40 Focus" or a made-up slot; anything that is not a
-        known choice name is dropped here and rejected by validation first.
-        """
-
-        raw = intent.get("initiative_choices")
-        if not isinstance(raw, dict):
-            return {}
-        choices: dict[str, dict[str, bool]] = {}
-        for actor_id, entry in raw.items():
-            if not isinstance(entry, dict):
-                continue
-            chosen = {
-                key: value for key, value in entry.items()
-                if key in INITIATIVE_CHOICES and value is True
-            }
-            if chosen:
-                choices[str(actor_id)] = chosen
-        return choices
 
     def _initiative_opening_events(
         self, instance: Any, enemies: dict[str, dict[str, Any]],

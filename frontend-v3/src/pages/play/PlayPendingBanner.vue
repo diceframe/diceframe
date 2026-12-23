@@ -95,7 +95,7 @@ async function handlePushOp(
       ...(operation === 'offer' ? { consequence: draft } : {}),
       ...(operation === 'self' ? { reason: draft, consequence: risk } : {}),
     })
-    if (res?.ok === false) throw new Error(res.error || 'Push failed')
+    if (res?.ok === false) throw new Error(res.error || t('operationFailed'))
     pushDrafts[checkId] = ''
     pushRiskDrafts[checkId] = ''
     emit('refresh')

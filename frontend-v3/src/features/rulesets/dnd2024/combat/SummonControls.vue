@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeCombatTerm } from './combatSupport'
 import type { TeleportCast } from './useTeleportCast'
-import type { RulesetCombatSpell } from './types'
+import type { RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   spell: RulesetCombatSpell | null | undefined

@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { gamesApi } from '@/api/modules/games'
 import { lorebookApi } from '@/api/modules/lorebook'
@@ -10,6 +10,7 @@ import { useGamesStore } from '@/stores/useGamesStore'
 import { useToastStore } from '@/stores/useToastStore'
 import { isDraftDirty, isWorldReadOnly, serializeDraft } from '@/pages/lorebook/lorebookHelpers'
 import { useLorebookActions } from '@/pages/lorebook/useLorebookActions'
+import { useUnsavedGuard } from './useUnsavedGuard'
 
 export const LORE_CANONICAL_TYPES = ['world', 'npc', 'location', 'faction', 'item', 'event', 'rule', 'concept', 'custom'] as const
 
@@ -121,13 +122,21 @@ export function useLorebookWorkspace() {
   let booksSeq = 0
   let entriesSeq = 0
 
+  const unsavedGuard = useUnsavedGuard({
+    isDirty: entryDirty,
+    discard: () => {
+      editing.value = null
+      initialDraftSnapshot.value = ''
+    },
+    title: () => t('loreUnsavedTitle'),
+    content: () => t('loreUnsavedConfirm'),
+    discardText: () => t('confirm'),
+    cancelText: () => t('cancel'),
+    routeUpdate: (to, from) => to.query.world !== from.query.world,
+  })
+
   async function confirmDiscardUnsaved(): Promise<boolean> {
-    if (!entryDirty.value) return true
-    return toast.confirm({
-      title: t('loreUnsavedTitle'),
-      content: t('loreUnsavedConfirm'),
-      danger: true,
-    })
+    return unsavedGuard.confirmLeave({ reason: 'custom' })
   }
 
   async function loadCharacters() {
@@ -325,7 +334,7 @@ export function useLorebookWorkspace() {
       }
       editing.value = null
       initialDraftSnapshot.value = ''
-      toast.success(t('settingsSaved'))
+      toast.success(t('saved'))
       await loadEntries()
     } catch (err) {
       toast.error(errorMessage(err))
@@ -377,6 +386,7 @@ export function useLorebookWorkspace() {
       if (!ok) return
     }
     saving.value = true
+    const affected = selectedEntryIds.value.length
     try {
       for (const id of selectedEntryIds.value) {
         const entry = entries.value.find(e => e.id === id)
@@ -395,7 +405,14 @@ export function useLorebookWorkspace() {
         }
       }
       selectedEntryIds.value = []
-      toast.success(t('settingsSaved'))
+      const doneKey = action === 'delete'
+        ? 'loreBulkDeletedDone'
+        : action === 'enable'
+          ? 'loreBulkEnabledDone'
+          : action === 'disable'
+            ? 'loreBulkDisabledDone'
+            : 'loreBulkVisibilityDone'
+      toast.success(t(doneKey, { count: affected }))
       await loadEntries()
     } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
   }
@@ -416,19 +433,9 @@ export function useLorebookWorkspace() {
     } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
   }
 
-  function onBeforeUnload(event: BeforeUnloadEvent) {
-    if (!entryDirty.value) return
-    event.preventDefault()
-    event.returnValue = ''
-  }
-
   watch(contentLang, () => { selectedWorldId.value = ''; void loadWorldsAndBooks() })
   onMounted(() => {
-    window.addEventListener('beforeunload', onBeforeUnload)
     void loadWorldsAndBooks()
-  })
-  onBeforeUnmount(() => {
-    window.removeEventListener('beforeunload', onBeforeUnload)
   })
 
   return {

@@ -5,7 +5,7 @@ import type { GameplayResponse } from '@/api/modules/rulesetGameplay'
 import type { CharacterPortrait } from '@/api/types'
 import type { BattleToken } from '../battleView'
 import type { Floater } from '../feedback'
-import type { RulesetCombatActor } from '../types'
+import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 import { useCombatHud } from '../useCombatHud'
 
 const mockCharacters = vi.fn()

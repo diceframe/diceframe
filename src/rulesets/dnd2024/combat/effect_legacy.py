@@ -13,6 +13,24 @@ from typing import Any
 
 from .primitives import CombatIntentError
 
+#: `ends_on_damage` 的值域。`True` 是"任何伤害都结束"（Turn Undead、Hold
+#: Person、睡眠术）；`"caster_or_allies"` 是"只有施法者或其盟友造成的伤害才
+#: 结束"——2024 魅惑类法术的原文是 "until you or your allies damage it"，
+#: 别人（比如目标自己的同伙、或一场与施法者无关的意外）打的伤害不结束它。
+#: 判据的唯一落点是 `reducer_health.end_damage_conditions`：它把伤害事件上的
+#: `source_actor_id` 与条件实例上的施法者按阵营比较（`actor_side`）。
+CAST_OR_ALLIES = "caster_or_allies"
+ENDS_ON_DAMAGE_VALUES = frozenset({CAST_OR_ALLIES})
+
+
+def valid_ends_on_damage(value: Any) -> bool:
+    """`ends_on_damage` 的合法值：布尔（任何伤害 / 不结束）或点名的那一格。"""
+
+    return isinstance(value, bool) or (
+        isinstance(value, str) and value in ENDS_ON_DAMAGE_VALUES
+    )
+
+
 #: 旧 rider 的四种 kind。读的一方要一直认识它们。
 LEGACY_RIDER_KINDS = frozenset({"condition", "prone", "grapple", "push"})
 

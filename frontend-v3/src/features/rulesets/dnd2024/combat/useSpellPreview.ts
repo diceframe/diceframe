@@ -1,6 +1,6 @@
 import { getCurrentScope, onScopeDispose, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonRecord, SpellPreviewResponse } from '@/api/modules/rulesetGameplay'
-import { intentId } from './combatSupport'
+import { intentId } from '@/lib/intentId'
 
 export type { SpellPreviewResponse }
 
