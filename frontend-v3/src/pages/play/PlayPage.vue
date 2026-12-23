@@ -32,6 +32,7 @@ import { useThemeState } from '@/lib/theme'
 import { sampleGestureEntropy, setGestureTrackingActive } from '@/lib/gestureEntropy'
 import { useToastStore } from '@/stores/useToastStore'
 import {
+  applySectionOutcome,
   extractPendingAdventureChoice,
   extractPlayerSkills,
   isOptimisticActionSubmitted,
@@ -40,6 +41,7 @@ import {
   loadSceneBackdropUrl,
   logSnapshotFingerprint,
   resolveActiveSeatUid,
+  settleSection,
   type InlineAdventureChoice,
 } from './playAdventureHelpers'
 import { usePlayBackdrop } from './usePlayBackdrop'
@@ -160,7 +162,7 @@ const {
 
 const {
   liveNarration, liveStory, streamResetReason, disconnected: sseDisconnected,
-  accessClosed, clearLiveNarration, connectStream, reconnectNow,
+  accessClosed, clearLiveNarration, closeStream, connectStream, reconnectNow,
 } = useGameStream({
   gameKey,
   onRefresh: (scope) => { void loadGame(scope) },
@@ -204,9 +206,18 @@ watch(() => route.query.delegate, (val) => {
   delegate.value = val === '1' || val === 'true'
 })
 
+function resetGameScopedState() {
+  closeStream(); clearLiveNarration(); stopAudio()
+  game.value = null; players.value = []; activeUserId.value = ''; npcs.value = []; ruleAttrs.value = []
+  gameLog.value = []; checkReveals.value = {}; logDiceRevealMode.value = ''; privateMessages.value = []
+  sceneBackdropUrl.value = ''; roundImages.value = {}; optimisticAction.value = null; adventureChoice.value = null
+  loadError.value = ''; boardOpen.value = false; loading.value = true
+}
+
 async function loadGame(scope?: GameRefreshScope[]) {
   if (!gameKey.value) {
     game.value = null; players.value = []; npcs.value = []; ruleAttrs.value = []; gameLog.value = []; privateMessages.value = []
+    loading.value = false
     return
   }
   const full = !scope || scope.length === 0
@@ -224,21 +235,22 @@ async function loadGame(scope?: GameRefreshScope[]) {
     loadError.value = ''
   }
   try {
-    const [d, chars, lg, pl, rls, pctx] = await Promise.all([
+    const [d, charsOutcome, logOutcome, privateOutcome, rulesOutcome, contextOutcome] = await Promise.all([
       want('detail') ? gamesApi.detail(targetKey) : Promise.resolve(null),
-      want('players') ? gamesApi.characters(targetKey).catch(() => ({ players: [], npcs: [], rule_attrs: [] })) : Promise.resolve(null),
-      want('log') ? gamesApi.log(targetKey).catch(() => ({ log: [], check_reveals: {}, dice_reveal_mode: undefined })) : Promise.resolve(null),
-      want('private') ? gamesApi.privateLog(targetKey).catch(() => ({ messages: [], private_log: [], entries: [] })) : Promise.resolve(null),
-      full && !rulesList.value.length ? catalogApi.rules().catch(() => ({ rules: [] })) : Promise.resolve(null),
-      full ? gamesApi.playerContext(targetKey, viewerQuery.value).catch(() => ({ preview: false, delegate: false })) : Promise.resolve(null),
+      want('players') ? settleSection(gamesApi.characters(targetKey)) : Promise.resolve(null),
+      want('log') ? settleSection(gamesApi.log(targetKey)) : Promise.resolve(null),
+      want('private') ? settleSection(gamesApi.privateLog(targetKey)) : Promise.resolve(null),
+      full && !rulesList.value.length ? settleSection(catalogApi.rules()) : Promise.resolve(null),
+      full ? settleSection(gamesApi.playerContext(targetKey, viewerQuery.value)) : Promise.resolve(null),
     ])
     if (targetKey !== gameKey.value) return
     if (full && epoch !== loadEpoch) return
-    if (rls) rulesList.value = rls.rules || []
-    if (pctx) {
+    const sectionErrors: unknown[] = []
+    applySectionOutcome(rulesOutcome, (rls) => { rulesList.value = rls.rules || [] }, sectionErrors)
+    applySectionOutcome(contextOutcome, (pctx) => {
       isPreview.value = Boolean(pctx.preview)
       if (pctx.delegate) delegate.value = true
-    }
+    }, sectionErrors)
     if (d && dSeq === domainSeq.detail) {
       game.value = d
       if (isOptimisticActionSubmitted(d, optimisticAction.value)) optimisticAction.value = null
@@ -247,21 +259,14 @@ async function loadGame(scope?: GameRefreshScope[]) {
         if (targetKey === gameKey.value && backdropSeq === domainSeq.detail) sceneBackdropUrl.value = url
       })
     }
-    if (chars && pSeq === domainSeq.players) {
+    if (pSeq === domainSeq.players) applySectionOutcome(charsOutcome, (chars) => {
       players.value = chars.players || []
       npcs.value = chars.npcs || []
       if (Array.isArray(chars.rule_attrs)) ruleAttrs.value = chars.rule_attrs
-      const resolvedUid = resolveActiveSeatUid(players.value, [
-        String(route.query.user || ''),
-        getSavedPlayUserId(targetKey),
-        activeUserId.value,
-      ])
-      if (resolvedUid) {
-        activeUserId.value = resolvedUid
-        setSavedPlayUserId(targetKey, resolvedUid)
-      }
-    }
-    if (lg && lSeq === domainSeq.log) {
+      const resolvedUid = resolveActiveSeatUid(players.value, [String(route.query.user || ''), getSavedPlayUserId(targetKey), activeUserId.value])
+      if (resolvedUid) { activeUserId.value = resolvedUid; setSavedPlayUserId(targetKey, resolvedUid) }
+    }, sectionErrors)
+    if (lSeq === domainSeq.log) applySectionOutcome(logOutcome, (lg) => {
       const nextLog = lg.log || []
       const logChanged = logSnapshotFingerprint(nextLog) !== logSnapshotFingerprint(gameLog.value)
       gameLog.value = nextLog
@@ -272,34 +277,27 @@ async function loadGame(scope?: GameRefreshScope[]) {
         clearLiveNarration()
         if (logChanged) optimisticAction.value = null
       }
-    }
-    if (pl && prSeq === domainSeq.private) {
+    }, sectionErrors)
+    if (prSeq === domainSeq.private) applySectionOutcome(privateOutcome, (pl) => {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
+    }, sectionErrors)
+    if (full && sectionErrors.length) {
+      if (sectionErrors.some(isRoomPasswordError)) { roomPasswordMode.value = 'verify'; roomPasswordOpen.value = true }
+      else toast.error(errorMessage(sectionErrors[0]))
     }
-    if (want('gameplay')) {
-      void loadGameplay(targetKey)
-    }
+    if (want('gameplay')) void loadGameplay(targetKey)
     if (full) {
-      void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => {
-        if (grouped) roundImages.value = grouped
-      })
-      if (!route.query.user && !route.query.share && !activePeerGameClient()) {
-        void playDeepApi.claimGm(targetKey).catch(() => {})
-      }
+      void loadGroupedRoundImages(targetKey, () => epoch === loadEpoch).then((grouped) => { if (grouped) roundImages.value = grouped })
+      if (!route.query.user && !route.query.share && !activePeerGameClient()) void playDeepApi.claimGm(targetKey).catch(() => {})
       void playDeepApi.adventure(targetKey)
         .then((res) => { if (epoch === loadEpoch) adventureChoice.value = extractPendingAdventureChoice(res) })
-        .catch(() => { if (epoch === loadEpoch) adventureChoice.value = null })
+        .catch(() => { /* preserve the last known inline adventure choice */ })
     }
   } catch (err) {
-    if (epoch !== loadEpoch) return
-    if (isRoomPasswordError(err)) {
-      roomPasswordMode.value = 'verify'
-      roomPasswordOpen.value = true
-    }
-    if (full) {
-      loadError.value = errorMessage(err)
-      game.value = null
-    }
+    if (epoch !== loadEpoch || targetKey !== gameKey.value) return
+    if (isRoomPasswordError(err)) { roomPasswordMode.value = 'verify'; roomPasswordOpen.value = true }
+    if (full) { loadError.value = errorMessage(err); game.value = null }
+    else toast.error(errorMessage(err))
   } finally {
     if (full && epoch === loadEpoch) loading.value = false
   }
@@ -391,7 +389,10 @@ async function handleLuckDecision(check: CheckResult, spend: boolean) {
   await runGmAction(() => gamesApi.checkLuck(gameKey.value, String(check.check_id), spend))
 }
 
-watch(gameKey, () => { void loadGame().then(() => { if (game.value) void connectStream() }) })
+watch(gameKey, (nextKey, prevKey) => {
+  if (nextKey !== prevKey) resetGameScopedState()
+  void loadGame().then(() => { if (game.value) void connectStream() })
+})
 onMounted(() => {
   setGestureTrackingActive(true)
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {

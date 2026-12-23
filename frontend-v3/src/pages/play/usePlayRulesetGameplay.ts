@@ -9,7 +9,48 @@ import type {
   RulesetPendingDecision,
 } from '@/features/rulesets/dnd2024/combat/types'
 import type { RulesetGameplayScene } from '@/features/rulesets/SceneCard.vue'
+import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
+
+const GAMEPLAY_RESPONSE_META_KEYS = ['ok', 'game_key', 'rule_id', 'ruleset_runtime', 'version'] as const
+const GAMEPLAY_DERIVED_TOP_LEVEL_KEYS = [
+  'available_actions',
+  'panels',
+  'pending_decisions',
+  'combat',
+  'combat_transcript',
+  'recent_combat_events',
+  'campaign',
+  'encounter',
+  'result',
+] as const
+
+/**
+ * Build the next gameplay response from a fresh gameplay projection.
+ *
+ * Metadata from the previous response is kept, but top-level derived fields
+ * (available_actions, pending_decisions, combat, ...) are never inherited:
+ * keeping them would let stale decisions shadow and flash against the new
+ * gameplay payload. Fresh copies carried by the payload itself are mirrored.
+ */
+export function replaceGameplayPayload(
+  previous: GameplayResponse | null,
+  gp: JsonRecord | null,
+): GameplayResponse | null {
+  if (!gp) return null
+  const next: GameplayResponse = { gameplay: gp }
+  const nextRecord = next as JsonRecord
+  if (previous) {
+    const previousRecord = previous as JsonRecord
+    for (const key of GAMEPLAY_RESPONSE_META_KEYS) {
+      if (previousRecord[key] !== undefined) nextRecord[key] = previousRecord[key]
+    }
+  }
+  for (const key of GAMEPLAY_DERIVED_TOP_LEVEL_KEYS) {
+    if (gp[key] !== undefined) nextRecord[key] = gp[key]
+  }
+  return next
+}
 
 /** Extract normalized pending decisions from available_actions or gameplay payload. */
 export function extractPendingDecisions(res: GameplayResponse | null): RulesetPendingDecision[] {
@@ -40,6 +81,7 @@ export function usePlayRulesetGameplay(
   onRefresh: () => void | Promise<void>,
 ) {
   const toast = useToastStore()
+  const { t } = useAppLocale()
   const gameplayRes = ref<GameplayResponse | null>(null)
   const combatSplitActive = ref(false)
   const combatFullscreen = ref(false)
@@ -118,19 +160,13 @@ export function usePlayRulesetGameplay(
   }
 
   function applyGameplayPayload(gp: JsonRecord | null): void {
-    if (!gp) {
-      gameplayRes.value = null
-      return
-    }
-    gameplayRes.value = {
-      ...(gameplayRes.value || {}),
-      gameplay: gp,
-    }
+    gameplayRes.value = replaceGameplayPayload(gameplayRes.value, gp)
   }
 
   async function submitRulesetIntent(payload: JsonRecord): Promise<void> {
     const target = gameKey.value
     if (!target || rulesetBusy.value) return
+    const seq = ++epoch
     rulesetBusy.value = true
     try {
       const res = await rulesetGameplayApi.submitIntent(target, {
@@ -138,13 +174,15 @@ export function usePlayRulesetGameplay(
         expected_version: combatStateVersion.value,
         ...payload,
       })
+      if (target !== gameKey.value || seq !== epoch) return
       if (res?.ok === false) {
-        toast.error(String(res.error || 'Intent rejected'))
+        toast.error(String(res.error || t('requestFailed')))
         return
       }
       gameplayRes.value = res
       await onRefresh()
     } catch (err) {
+      if (target !== gameKey.value || seq !== epoch) return
       toast.error(errorMessage(err))
       await loadGameplay(target)
     } finally {
@@ -160,6 +198,7 @@ export function usePlayRulesetGameplay(
     const target = gameKey.value
     const decisionId = String(dec.decision_id || dec.id || '')
     if (!target || !decisionId || rulesetBusy.value) return
+    const seq = ++epoch
     rulesetBusy.value = true
     try {
       const res = await rulesetGameplayApi.resolveDecision(target, decisionId, {
@@ -170,9 +209,11 @@ export function usePlayRulesetGameplay(
         option,
         ...extra,
       })
+      if (target !== gameKey.value || seq !== epoch) return
       gameplayRes.value = res
       await onRefresh()
     } catch (err) {
+      if (target !== gameKey.value || seq !== epoch) return
       toast.error(errorMessage(err))
       await loadGameplay(target)
     } finally {
