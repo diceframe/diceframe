@@ -282,7 +282,7 @@ export function useContentPages(mode: () => ContentPageMode) {
     loaded.value = modeHasSeed(next) || (next === 'rules' ? rules.value.length > 0 : next === 'worlds' ? worlds.value.length > 0 : next === 'adventures' ? adventures.value.length > 0 : worlds.value.length > 0 || adventures.value.length > 0)
     void load()
   })
-  watch(locale, () => { if (mode() === 'rules') void load() })
+  watch(locale, () => { void load() })
   onMounted(load)
 
   return {

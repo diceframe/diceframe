@@ -126,7 +126,10 @@ let lastRequestLocale = ''
 
 function syncCacheLocale(): void {
   const current = String(i18n.global.locale.value || 'zh-CN')
-  if (lastRequestLocale && lastRequestLocale !== current) invalidateApiCache('/rules')
+  // Cached GET responses can embed localized content (/rules, /world-templates,
+  // /adventures, ...), so a UI-language switch invalidates the whole short-lived
+  // response cache instead of only one path.
+  if (lastRequestLocale && lastRequestLocale !== current) invalidateApiCache()
   lastRequestLocale = current
 }
 

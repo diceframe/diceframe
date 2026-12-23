@@ -7,7 +7,7 @@ import json
 from aiohttp import web
 
 from src.webui.routes._common import _get_api, _require_confirmed_request
-from src.webui.request_language import preferred_language
+from src.webui.request_language import VARY_ACCEPT_LANGUAGE, request_language
 from src.webui.ruleset_draft_validation import MAX_BUILDER_DRAFT_BYTES
 from src.localization.messages import t
 from src.webui.errors import declared_error_code
@@ -36,12 +36,10 @@ async def _builder_body(request: web.Request) -> dict | web.Response:
 
 async def api_rules(request: web.Request) -> web.Response:
     try:
-        language = request.query.get("language", "").strip() or preferred_language(
-            request.headers.get("Accept-Language")
-        )
+        language = request_language(request)
         return web.json_response(
             _get_api(request).list_rules(language),
-            headers={"Vary": "Accept-Language"},
+            headers=dict(VARY_ACCEPT_LANGUAGE),
         )
     except ValueError as exc:
         return web.json_response(
