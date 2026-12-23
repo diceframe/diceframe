@@ -740,6 +740,11 @@ def spell_attack_is_ranged(effect: Mapping[str, Any]) -> bool:
     """
 
     kind = str(effect.get("range_kind") or "")
+    if effect.get("construct_cost"):
+        # A construct strike is always a melee spell attack (Spiritual Weapon,
+        # Arcane Sword): the cast range is how far the construct may be placed,
+        # not the reach of the blow, so it must not read as a ranged attack.
+        return False
     if kind == "touch":
         return False
     if kind == "feet":

@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from df_import_fixture import mutated_plan, node_by_id, sample_plan
+from df_import_fixture import featured_plan, mutated_plan, node_by_id, sample_plan
 from tools.df_import.plan import (
     PlanError,
     blocker_issues,
@@ -74,6 +74,274 @@ def test_plan_check_reports_blockers(mutate, expected_code: str) -> None:
     mutate(plan)
     issues = check_plan(plan)
     assert expected_code in _codes(issues)
+    assert blocker_issues(issues)
+
+
+def test_plan_accepts_ability_rules_variants_and_overrides() -> None:
+    plan = featured_plan()
+    assert check_plan(plan) == []
+    normalized = normalize_plan(plan)
+    assert normalized["catalogs"]["monsters"][0]["ability_rules"][0]["id"] == "moss_hide"
+    assert normalized["catalogs"]["monsters"][2]["base"]["source"] == "core:srd"
+    assert normalized["catalogs"]["npcs"][0]["ability_rules"][0]["id"] == "swift_wings"
+    assert normalized["catalogs"]["encounters"][0]["enemies"][0]["overrides"] == {"hp": 9}
+
+
+def test_plan_accepts_local_bare_base_variant() -> None:
+    plan = sample_plan()
+    plan["catalogs"]["monsters"].append({
+        "profile_id": "big_rat",
+        "name": "Big Rat",
+        "base": "monster:sewer_rat",
+        "overrides": {"hp": 14, "armor_class": 13},
+        "source_pages": [2],
+    })
+    assert check_plan(plan) == []
+
+
+def test_plan_accepts_migrated_trait_rule_in_variant_overrides() -> None:
+    plan = featured_plan()
+    plan["catalogs"]["monsters"][2]["overrides"] = {
+        "traits": [{
+            "id": "pack_tactics",
+            "name": "Pack Tactics",
+            "text": "The scout has advantage when an ally is within 5 feet of the target.",
+        }],
+        "ability_rules": [{
+            "id": "pack_tactics",
+            "trait_id": "pack_tactics",
+            "trigger": "passive",
+            "when": {"roll": "attack", "requires": ["ally_within_5ft"]},
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }],
+    }
+    assert check_plan(plan) == []
+
+
+def _variant_chain_plan(length: int) -> dict:
+    plan = sample_plan()
+    plan["catalogs"]["monsters"] = [{
+        "profile_id": "chain_0",
+        "name": "Chain Zero",
+        "hp": 5,
+        "armor_class": 12,
+        "speed": 30,
+        "abilities": {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10},
+        "attacks": [{"id": "bite", "name": "Bite", "damage": "1d4", "attack_bonus": 2, "range": 5}],
+        "description": "Base of the variant chain.",
+        "creature_type": "beast",
+        "source_pages": [1],
+    }]
+    for index in range(1, length + 1):
+        plan["catalogs"]["monsters"].append({
+            "profile_id": f"chain_{index}",
+            "name": f"Chain {index}",
+            "base": f"monster:chain_{index - 1}",
+            "overrides": {"hp": 5 + index},
+            "source_pages": [1],
+        })
+    plan["catalogs"]["encounters"][0]["enemies"] = [{"ref": "monster:chain_0", "count": 1}]
+    plan["catalogs"]["encounters"][1]["enemies"] = [{"ref": "monster:chain_0", "count": 1}]
+    return plan
+
+
+def test_plan_check_variant_graph_depth_boundary() -> None:
+    assert check_plan(_variant_chain_plan(9)) == []
+    issues = check_plan(_variant_chain_plan(10))
+    assert "plan_field_invalid" in _codes(issues)
+    depth = [item for item in issues if "exceeds depth 8" in item["message"]]
+    assert [item["path"] for item in depth] == ["catalogs.monsters[10].base"]
+
+
+def test_plan_check_variant_graph_rejects_missing_self_and_cycle() -> None:
+    plan = sample_plan()
+    plan["catalogs"]["monsters"].append({
+        "profile_id": "orphan_variant", "name": "Orphan Variant",
+        "base": "monster:missing", "overrides": {"hp": 5}, "source_pages": [1],
+    })
+    issues = check_plan(plan)
+    assert "plan_reference_unresolved" in _codes(issues)
+
+    self_plan = sample_plan()
+    self_plan["catalogs"]["monsters"].append({
+        "profile_id": "self_variant", "name": "Self Variant",
+        "base": "monster:self_variant", "overrides": {"hp": 5}, "source_pages": [1],
+    })
+    issues = check_plan(self_plan)
+    assert any("self reference" in item["message"] for item in issues)
+
+    cycle_plan = sample_plan()
+    cycle_plan["catalogs"]["monsters"].extend([
+        {
+            "profile_id": "cycle_a", "name": "Cycle A",
+            "base": "monster:cycle_b", "overrides": {"hp": 5}, "source_pages": [1],
+        },
+        {
+            "profile_id": "cycle_b", "name": "Cycle B",
+            "base": "monster:cycle_a", "overrides": {"hp": 5}, "source_pages": [1],
+        },
+    ])
+    issues = check_plan(cycle_plan)
+    assert any("cycle" in item["message"] for item in issues)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "expected_code", "path_fragment"),
+    [
+        (
+            lambda plan: plan["catalogs"]["monsters"][0]["ability_rules"][0].update(
+                {"trigger": "on_cast"},
+            ),
+            "plan_field_invalid",
+            "catalogs.monsters[0].ability_rules",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][0].update({"ability_rules": None}),
+            "plan_field_invalid",
+            "catalogs.monsters[0].ability_rules",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][0]["ability_rules"][0].update(
+                {"trait_id": "pack_tactics"},
+            ),
+            "plan_field_invalid",
+            "catalogs.monsters[0].ability_rules",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][0]["ability_rules"][0].update(
+                {"effects": []},
+            ),
+            "plan_field_invalid",
+            "catalogs.monsters[0].ability_rules",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][0]["ability_rules"][0].update(
+                {"effects": [{"damage": {"dice": "1d6", "type": "fire"}}]},
+            ),
+            "plan_field_invalid",
+            "catalogs.monsters[0].ability_rules",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"].__setitem__(0, {
+                "profile_id": "sewer_rat", "name": "Sewer Rat", "overrides": {"hp": 9},
+            }),
+            "plan_field_invalid",
+            "catalogs.monsters[0].base",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2].update({
+                "base": "npc_statblock:innkeeper_vale",
+            }),
+            "plan_field_invalid",
+            "catalogs.monsters[2].base",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2].update({
+                "base": {"source": "module:other-module", "kind": "monster", "id": "x"},
+            }),
+            "plan_field_invalid",
+            "catalogs.monsters[2].base",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2].update({
+                "base": {"kind": "monster", "id": "goblin-warrior"},
+            }),
+            "plan_field_invalid",
+            "catalogs.monsters[2].base",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2].update({"base": 42}),
+            "plan_field_invalid",
+            "catalogs.monsters[2].base",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2].update({"hp": 9}),
+            "plan_unknown_field",
+            "catalogs.monsters[2].hp",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2]["overrides"].update({"bogus": 1}),
+            "plan_field_invalid",
+            "catalogs.monsters[2].overrides.bogus",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2]["overrides"].update({"name": "X"}),
+            "plan_field_invalid",
+            "catalogs.monsters[2].overrides.name",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2]["overrides"].update({"hp": None}),
+            "plan_field_invalid",
+            "catalogs.monsters[2].overrides.hp",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2]["overrides"].update(
+                {"base": "monster:x"},
+            ),
+            "plan_field_invalid",
+            "catalogs.monsters[2].overrides.base",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2].update({"overrides": []}),
+            "plan_field_invalid",
+            "catalogs.monsters[2].overrides",
+        ),
+        (
+            lambda plan: plan["catalogs"]["monsters"][2]["overrides"].update({
+                "ability_rules": [{
+                    "id": "bad", "name": "Bad", "text": "Bad rule.",
+                    "trigger": "on_cast",
+                    "effects": [{"damage": {"dice": "1d6", "type": "fire"}}],
+                }],
+            }),
+            "plan_field_invalid",
+            "catalogs.monsters[2].overrides.ability_rules",
+        ),
+        (
+            lambda plan: plan["catalogs"]["encounters"][0]["enemies"][0]["overrides"].update(
+                {"bogus": 1},
+            ),
+            "plan_field_invalid",
+            "catalogs.encounters[0].enemies[0].overrides.bogus",
+        ),
+        (
+            lambda plan: plan["catalogs"]["encounters"][0]["enemies"][0]["overrides"].update(
+                {"hp": None},
+            ),
+            "plan_field_invalid",
+            "catalogs.encounters[0].enemies[0].overrides.hp",
+        ),
+        (
+            lambda plan: plan["catalogs"]["encounters"][0]["enemies"][0]["overrides"].update({
+                "ability_rules": [{
+                    "id": "bad", "name": "Bad", "text": "Bad rule.",
+                    "trigger": "on_cast",
+                    "effects": [{"damage": {"dice": "1d6", "type": "fire"}}],
+                }],
+            }),
+            "plan_field_invalid",
+            "catalogs.encounters[0].enemies[0].overrides.ability_rules",
+        ),
+        (
+            lambda plan: plan["catalogs"]["npcs"].__setitem__(0, {
+                "statblock_id": "innkeeper_vale", "name": "Innkeeper Vale",
+                "base": {"source": "core:srd", "kind": "monster", "id": "goblin-warrior"},
+            }),
+            "plan_field_invalid",
+            "catalogs.npcs[0].base",
+        ),
+    ],
+)
+def test_plan_check_rejects_bad_ability_rules_variants_and_overrides(
+    mutate, expected_code: str, path_fragment: str,
+) -> None:
+    plan = featured_plan()
+    mutate(plan)
+    issues = check_plan(plan)
+    assert expected_code in _codes(issues)
+    assert any(path_fragment in item["path"] for item in issues), [
+        (item["code"], item["path"], item["message"]) for item in issues
+    ]
     assert blocker_issues(issues)
 
 

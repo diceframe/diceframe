@@ -46,6 +46,7 @@ from .effect_legacy import (
 from .modifier_values import validate_modifier_values
 from .healing_declarations import FULL_HEALING
 from .primitives import CombatIntentError
+from .construct_declarations import CONSTRUCT_FIELDS, construct_payload_from_effect, validate_construct_payload
 from .spatial import AREA_GEOMETRY_KEYS
 
 # ---------------------------------------------------------------------------
@@ -113,6 +114,7 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
     "teleport": TELEPORT_FIELDS,
     "form": FORM_FIELDS,
     "summon": SUMMON_FIELDS,
+    "construct": CONSTRUCT_FIELDS,
     "modifier": MODIFIER_FIELDS,
     "mark": MARK_FIELDS,
     "grant": GRANT_FIELDS,
@@ -361,14 +363,6 @@ ORDER_CUNNING = (
     "turns_remaining", "expires_after",
 )
 
-#: Monster ability-rule trigger emission (S1): the rule's source code rides in
-#: `source_feature`; lifetime rounds keep the generic `turns_remaining` key.
-ORDER_ABILITY_RULE = (
-    "type", "target_id", "condition", "duration", "source_actor_id",
-    "source_feature", "turns_remaining", "ends_on", "expires_after",
-    "escape_dc", "escape_checks",
-)
-
 #: 来源用 `source_feature` 而不是 `feature_id` 的那一族：Brutal Strike、
 #: Open Hand Technique、Reckless Attack 的历史顺序恰好相同，所以共用一张表。
 #: 共用不等于可以抹平——顺序真的不同时仍然各自声明。
@@ -534,6 +528,7 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         raise CombatIntentError(f"{label} effect item form needs a creature_type and a boolean ends_on_temp_hp")
     if key == "summon" and str(value.get("kind") or "") not in {"statblock", "template"}:
         raise CombatIntentError(f"{label} effect item summon needs a statblock or template kind")
+    if key == "construct": validate_construct_payload(value, label)
     if key == "zone":
         # 区域是"留下的一个事实"：几何（半径）与"是否魔法"都是这个事实的属性，
         # 不是施放程序的一部分——同样一个 20 尺球，是雾还是火墙，差别在效应里。
@@ -1133,6 +1128,8 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         items.append(_stamp({"form": {"creature_type": str(effect.get("form_creature_type") or ""), "ends_on_temp_hp": bool(effect.get("form_ends_on_temp_hp"))}}))
     if "summon_kind" in effect:  # S0-SUMMON S1：同一个按载荷键分派的规矩
         items.append(_stamp({"summon": {"kind": str(effect.get("summon_kind") or "")}}))
+    if (construct := construct_payload_from_effect(effect)) is not None:
+        items.append(_stamp({"construct": construct}))
     return casting, items
 
 

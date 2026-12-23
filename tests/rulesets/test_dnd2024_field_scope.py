@@ -66,6 +66,7 @@ EXPECTED_SPELL_MODES: dict[str, str] = {
     "reaction_defense": UNSUPPORTED,
     "form": UNSUPPORTED,
     "summon": UNSUPPORTED,
+    "construct": UNSUPPORTED,
 }
 
 #: Handlers that are neither field-safe nor hostile by themselves.
@@ -73,6 +74,7 @@ EXPECTED_UNSUPPORTED_CAPABILITY_KINDS = frozenset({
     "action_surge",
     "bind_pact_weapon",
     "conjure_pact_weapon",
+    "construct_maneuver",
     "dash",
     "disengage",
     "dodge",

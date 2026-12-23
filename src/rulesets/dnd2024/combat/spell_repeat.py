@@ -31,6 +31,13 @@ from ..features.models import (
     FeatureCapability,
 )
 from .primitives import CombatIntentError, slot_available
+from .spell_constructs import (
+    capability_views as construct_views,
+    construct_maneuver_events,
+    declared as declared_construct,
+    expiry_events as construct_expiry,
+    validate_construct_maneuver,
+)
 
 if TYPE_CHECKING:
     from ..features.resolver import Dnd2024ClassFeatureResolver
@@ -225,7 +232,31 @@ class CombatSpellRepeatMixin:
         )
         if feature_capability is not None:
             return feature_capability
+        construct_capability = declared_construct(
+            self.catalog.spell_effects, actor, capability_id_wanted,
+        )
+        if construct_capability is not None:
+            return construct_capability
         return declared(self.catalog.spell_effects, actor, capability_id_wanted)
+
+    def _construct_views(
+        self, actor: dict[str, Any], economy: dict[str, Any],
+        *, include_unavailable: bool = False,
+    ) -> tuple[CombatCapabilityView, ...]:
+        return construct_views(
+            self.catalog.spell_effects, self.spells, actor, economy,
+            include_unavailable=include_unavailable,
+        )
+
+    def _validate_construct_maneuver(
+        self, capability: FeatureCapability, context: Any,
+    ) -> None:
+        validate_construct_maneuver(self, capability, context)
+
+    def _construct_maneuver_events(
+        self, capability: FeatureCapability, context: Any, rng: Any,
+    ) -> list[dict[str, Any]]:
+        return construct_maneuver_events(self, capability, context, rng)
 
     def _spell_repeat_views(
         self, actor: dict[str, Any], economy: dict[str, Any],
@@ -295,3 +326,13 @@ class CombatSpellRepeatMixin:
         return self._spell_events(
             context.instance, context.combat, repeat_intent, rng, repeat=True,
         )
+
+
+# The engine imports its expiry hooks through this module so that adding a new
+# expiry source does not grow ``engine.py`` past the size ratchet.
+def construct_expiry_events(
+    engine: Any, instance: Any, combat: dict[str, Any], *, end_concentration: Any,
+) -> list[dict[str, Any]]:
+    return construct_expiry(
+        engine, instance, combat, end_concentration=end_concentration,
+    )

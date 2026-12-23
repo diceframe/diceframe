@@ -49,6 +49,7 @@ from .grid_view import tactical_view
 from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
 from .availability_helpers import CombatAvailabilityHelpersMixin
+from .availability_minor import CombatAvailabilityMinorMixin
 from .ability_rules import CombatAbilityRulesMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
@@ -80,7 +81,8 @@ from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
-from .spell_repeat import CombatSpellRepeatMixin
+from .spell_resolution_helpers import CombatSpellResolutionHelpersMixin
+from .spell_repeat import CombatSpellRepeatMixin, construct_expiry_events
 from .species_effects import CombatSpeciesEffectsMixin
 from .turn_start import CombatTurnStartMixin
 from .hit_resolution import CombatHitResolutionMixin
@@ -132,10 +134,10 @@ def _death_attunement_events(
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
     # environment rules alongside the sibling stage mixins.
-    CombatHeroicInspirationMixin, CombatAvailabilityHelpersMixin, CombatAvailabilityMixin, CombatConditionsMixin,
-    CombatEnvironmentMixin,
+    CombatHeroicInspirationMixin, CombatAvailabilityMinorMixin, CombatAvailabilityHelpersMixin, CombatAvailabilityMixin,
+    CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
-    CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
+    CombatSpellResolutionHelpersMixin, CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
     CombatHitResolutionMixin,
     CombatReducerMixin, CombatViewMixin, CombatTriggeredSpellsMixin,
     CombatHitTriggersMixin,
@@ -145,8 +147,7 @@ class Dnd2024CombatEngine(
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
-    CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin,
-    CombatAbilityRulesMixin,
+    CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin, CombatAbilityRulesMixin,
 ):
     bundle: LoadedRulesetBundle
     encounter_access: EncounterAccess = field(default_factory=EncounterAccess.blocked)
@@ -1365,6 +1366,7 @@ class Dnd2024CombatEngine(
                     "reason": reason,
                 })
                 events.extend(zone_expiry_ends_concentration(zone, reason, events))
+        events.extend(construct_expiry_events(self, instance, combat, end_concentration=zone_expiry_ends_concentration))
         return events
     def _self_restoration_choice(
         self, actor: dict[str, Any],

@@ -53,6 +53,10 @@ export interface CastPayloadInput {
   summonDistance?: number | string
   /** Grid summon destination cell. */
   summonCell?: GridCell | null
+  /** Theater construct placement distance from the caster. */
+  constructDistance?: number | string
+  /** Grid construct placement cell. */
+  constructCell?: GridCell | null
   spendLuck: boolean
   overchannel: boolean
   originActorId?: string
@@ -167,6 +171,21 @@ export function buildCastPayload(input: CastPayloadInput): JsonRecord | null {
       const range = Math.max(0, Number(spell.range_base ?? spell.range ?? 0) || 0)
       if (range > 0 && Math.abs(distance) > range) return null
       payload.summon_distance = distance
+    }
+  }
+  if (spell.mode === 'construct') {
+    // S0-SUMMON S3: a construct is placed like a summon, but the cast never
+    // sends summon fields; the optional strike target rides target_id above.
+    if (input.grid) {
+      if (!input.constructCell) return null
+      payload.target_cell = { x: input.constructCell.x, y: input.constructCell.y }
+    } else {
+      const raw = input.constructDistance
+      const distance = typeof raw === 'number' ? raw : Number(String(raw ?? '').trim())
+      if (!Number.isInteger(distance) || distance === 0) return null
+      const range = Math.max(0, Number(spell.range_base ?? spell.range ?? 0) || 0)
+      if (range > 0 && Math.abs(distance) > range) return null
+      payload.construct_distance = distance
     }
   }
   if (input.spendLuck) payload.spend_luck = true

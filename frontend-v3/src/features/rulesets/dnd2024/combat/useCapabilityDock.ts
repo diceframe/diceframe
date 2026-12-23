@@ -108,15 +108,21 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
       capabilityPayloadChoice.value = choices[0]!
     }
     const actorPosition = Number(options.currentActor.value?.position || 0)
+    // A construct row measures its reach from the construct's own place, not
+    // the caster's (`origin_anchor_ft`); absent means the actor's position.
+    const declaredAnchor = selectedCapability.value?.origin_anchor_ft
+    const anchor = typeof declaredAnchor === 'number' && Number.isFinite(declaredAnchor)
+      ? declaredAnchor
+      : actorPosition
     const limit = Number(selectedCapability.value?.origin_limit_ft || 0)
     if (!limit) {
-      capabilityOrigin.value = actorPosition
+      capabilityOrigin.value = anchor
       return
     }
-    const current = Number(capabilityOrigin.value || actorPosition)
+    const current = Number(capabilityOrigin.value || anchor)
     capabilityOrigin.value = Math.min(
-      actorPosition + limit,
-      Math.max(actorPosition - limit, current),
+      anchor + limit,
+      Math.max(anchor - limit, current),
     )
   }
 
@@ -131,8 +137,9 @@ export function useCapabilityDock(options: CapabilityDockOptions) {
     }
     if (capability.requires_target) {
       const targetId = capabilityTargetId.value
-      if (!targetId) return
-      payload.target_id = targetId
+      // A construct maneuver may strike, but moving without a target is legal.
+      if (!targetId && !capability.optional_target) return
+      if (targetId) payload.target_id = targetId
     }
     const declared = capability.payload
     if (declared) {

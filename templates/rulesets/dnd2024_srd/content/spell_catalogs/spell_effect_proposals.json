@@ -867,6 +867,7 @@
       },
       "modes": [
         "automatic_damage",
+        "construct",
         "triggered_damage"
       ]
     },
@@ -1009,6 +1010,7 @@
       },
       "modes": [
         "automatic_damage",
+        "construct",
         "triggered_damage"
       ]
     },

@@ -14,7 +14,10 @@ from ..character.item_targets import (
 from .action_adapter import validate_damage_formula
 from . import spatial
 from . import terrain as terrain_rules
-from .summoning import validate_summon_actor_intent, validate_summon_command
+from .summoning import (
+    SUMMON_UNCOMMANDED_INTENTS, summon_owner_can_command, summon_owner_view,
+    validate_summon_actor_intent, validate_summon_command,
+)
 from .chain_familiar import validate_familiar_attack
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, SELECTION_KEY,
@@ -524,6 +527,21 @@ class CombatValidationMixin(
             raise CombatIntentError("only the GM can submit enemy intents")
         if kind == "summon":
             validate_summon_command(instance, raw_id, submitted_by, gm_uid)
+            owner = summon_owner_view(instance, combat, raw_id, self._actor_view)
+            owner_flags = (
+                condition_flags(
+                    self.catalog.conditions,
+                    self._effective_conditions(instance, combat, owner),
+                )
+                if owner is not None else {}
+            )
+            if (
+                intent_type not in SUMMON_UNCOMMANDED_INTENTS
+                and not summon_owner_can_command(owner, owner_flags)
+            ):
+                raise CombatIntentError(
+                    "an incapacitated owner cannot command its summon"
+                )
         if intent_type == "land_aid":
             self._validate_land_feature(instance, intent, state)
         actor = self._actor_view(instance, combat, actor_id)

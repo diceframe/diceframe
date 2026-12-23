@@ -67,7 +67,8 @@ GAP_LEDGER = (
 #: （polymorph），93 → 94；S0-SUMMON S1 召唤原语（find_familiar / find_steed /
 #: summon_dragon），94 → 97；S0-SUMMON S2 模板多形态（giant_insect），97 → 98；
 #: S0-SP heal / Power Word Heal，98 → 100。
-BASELINE_EFFECTS = 100
+#: S0-SUMMON S3 造物（spiritual_weapon / arcane_sword / unseen_servant），100 → 103。
+BASELINE_EFFECTS = 103
 
 #: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
 #: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的

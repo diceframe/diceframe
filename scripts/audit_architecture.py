@@ -206,7 +206,10 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.features.validation",
         "src.rulesets.dnd2024.spells.font_of_magic",
     }),
-    # dnd2024: combat engine cluster (16 modules)
+    # dnd2024: combat engine cluster (17 modules)
+    # `availability_minor` joined when the wild-shape/companion/AI availability
+    # helpers were extracted out of `availability` for the size ratchet; it is
+    # the same SCC with one more node, not a new cycle.
     # `area_settlement` joined it in S0-GEO1: the settlement engine reads the
     # reducer-owned spatial facts and is called from spell resolution, so it is
     # inside the cluster rather than beside it. `settlement_declarations` and
@@ -228,6 +231,7 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.area_settlement",
         "src.rulesets.dnd2024.combat.attack_riders",
         "src.rulesets.dnd2024.combat.availability",
+        "src.rulesets.dnd2024.combat.availability_minor",
         "src.rulesets.dnd2024.combat.engine",
         "src.rulesets.dnd2024.combat.martial_actions",
         "src.rulesets.dnd2024.combat.pending_movement",

@@ -30,12 +30,19 @@ from ..abilities.resolver import (
 )
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .effect_items import (
-    ORDER_ABILITY_RULE,
     EffectSource,
     gate_of,
     render_effect,
 )
 from .primitives import CombatIntentError, enemy_actor, size_at_most
+
+#: Monster ability-rule trigger emission (S1): the rule's source code rides in
+#: `source_feature`; lifetime rounds keep the generic `turns_remaining` key.
+ORDER_ABILITY_RULE = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "source_feature", "turns_remaining", "ends_on", "expires_after",
+    "escape_dc", "escape_checks",
+)
 
 #: Rule-produced damage deeper than this is skipped silently (no roll, no event).
 RULE_CASCADE_LIMIT = 8

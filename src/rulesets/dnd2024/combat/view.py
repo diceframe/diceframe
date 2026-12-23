@@ -35,6 +35,7 @@ from .statblock_view import statblock_actor_view
 from .action_adapter import spell_target_limit
 from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
+from .spell_constructs import owned_constructs
 from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
 from .chain_familiar import chain_familiar_forms_for_spell
@@ -309,6 +310,9 @@ class CombatViewMixin(CombatFormViewMixin):
         # S0-GEO2：谁受影响由单位级区域判定给出，视图只把它点出来（前端高亮用）。
         # 不重新算几何，也不列"范围内的所有人"——那是 zone_contains，不是受影响。
         view["zones"] = affecting_zones(combat, actor_id)
+        # S0-SUMMON S3：场上的造物是战斗内状态（像区域一样活在本场战斗里），
+        # 投影到主人视图上供能力投影与面板显示位置。
+        view["constructs"] = owned_constructs(combat, str(view["actor_id"]))
         if character is not None:
             resolved_actor_id = str(view["actor_id"])
             view["ward_resistance_type"] = self._ward_resistance_type(

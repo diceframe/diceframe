@@ -1553,6 +1553,89 @@ def test_b5_a_companion_owned_summon_is_commanded_by_the_gm_only() -> None:
         assert error == "you can only command your own summon"
 
 
+def _apply_condition(engine, instance, actor_id: str, condition: str, *, remove: bool = False) -> None:
+    version = _version(instance)
+    if remove:
+        event = {
+            "type": "condition.removed", "target_id": actor_id,
+            "condition": condition, "reason": "test",
+        }
+    else:
+        event = {
+            "type": "condition.applied", "target_id": actor_id,
+            "condition": condition, "duration": "combat",
+        }
+    _inject(engine, instance, [event])
+
+
+def test_b6_an_incapacitated_owner_cannot_command_its_summon() -> None:
+    engine, instance = _wizard_combat()
+    _cast_ok(
+        engine, instance, spell="spell:summon_dragon", slot=5,
+        summon_creature_type="dragon", resist_type="fire", summon_distance=5,
+    )
+    _goto_turn(engine, instance, DRAGON)
+    _apply_condition(engine, instance, PLAYER, "incapacitated")
+    error = _resolve_error(
+        engine, instance,
+        _intent(instance, "attack", actor_id=DRAGON, target_id=ENEMY, attack_id="rend"),
+    )
+    assert error == "an incapacitated owner cannot command its summon"
+    # 失能不能下令 = 没有动作；移动（躲避）与结束回合仍属于这个回合本身。
+    _resolve_ok(
+        engine, instance,
+        _intent(instance, "move", actor_id=DRAGON, distance=5),
+    )
+    _end_turn(engine, instance, DRAGON)
+    assert _current_actor(instance) != DRAGON
+    _fresh_turn(engine, instance, DRAGON)
+    assert _resolve_error(
+        engine, instance, _intent(instance, "dodge", actor_id=DRAGON),
+    ) == "an incapacitated owner cannot command its summon"
+    _apply_condition(engine, instance, PLAYER, "incapacitated", remove=True)
+    _resolve_ok(engine, instance, _intent(instance, "dodge", actor_id=DRAGON))
+
+
+def test_b6_gm_submission_does_not_bypass_the_owner_gate() -> None:
+    engine, instance = _party_wizard_combat()
+    _goto_turn(engine, instance, ALLY)
+    _fresh_turn(engine, instance, ALLY, refill_slot=1)
+    _cast_ok(
+        engine, instance, actor=ALLY, spell="spell:find_familiar", slot=1,
+        form_ref="bat", summon_creature_type="fey", summon_distance=5, rolls=[9],
+    )
+    ally_summon = "summon:find_familiar:ally"
+    _end_turn(engine, instance, ALLY)
+    assert _current_actor(instance) == ally_summon
+    _apply_condition(engine, instance, ALLY, "stunned")
+    for submitter in ("ally", "gm"):
+        _fresh_turn(engine, instance, ally_summon)
+        error = _resolve_error(
+            engine, instance,
+            _intent(instance, "dodge", actor_id=ally_summon, submitted_by=submitter),
+        )
+        assert error == "an incapacitated owner cannot command its summon"
+    _fresh_turn(engine, instance, ally_summon)
+    _resolve_ok(engine, instance, _intent(instance, "end_turn", actor_id=ally_summon))
+
+
+def test_b6_automatic_summon_turn_ends_when_owner_is_incapacitated() -> None:
+    engine, instance = _wizard_combat()
+    _cast_ok(
+        engine, instance, spell="spell:summon_dragon", slot=5,
+        summon_creature_type="dragon", resist_type="fire", summon_distance=5,
+    )
+    _goto_turn(engine, instance, DRAGON)
+    before = engine.next_automatic_intent(instance)
+    assert before is not None and before["type"] != "end_turn"
+    _apply_condition(engine, instance, PLAYER, "incapacitated")
+    after = engine.next_automatic_intent(instance)
+    assert after is not None
+    assert after["actor_id"] == DRAGON
+    assert after["type"] == "end_turn"
+    _resolve_ok(engine, instance, after)
+
+
 # ============================================================================
 # C. find_familiar end to end
 # ============================================================================

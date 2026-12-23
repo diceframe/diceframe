@@ -26,6 +26,7 @@ from .reducer_common import (
     release_grapples_of,
 )
 from .reducer_conditions import CONDITION_HANDLERS
+from .reducer_constructs import CONSTRUCT_HANDLERS
 from .reducer_economy import ECONOMY_HANDLERS
 from .reducer_health import (
     HEALTH_HANDLERS,
@@ -117,6 +118,7 @@ EVENT_HANDLERS: dict[str, EventHandler] = _build_dispatch_table(
     SPATIAL_HANDLERS,
     HEALTH_HANDLERS,
     SUMMON_HANDLERS,
+    CONSTRUCT_HANDLERS,
 )
 
 __all__ = [

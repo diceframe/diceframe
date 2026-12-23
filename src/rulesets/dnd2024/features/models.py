@@ -1572,6 +1572,14 @@ class CombatCapabilityView:
     # repeat may target any creature, so it answers the first without the
     # second; the panel only sends a target id when a target is needed at all.
     requires_target: bool = False
+    # A row that needs a target but also works without one: a construct's
+    # maneuver strikes only when the player names somebody, while moving is
+    # still legal.  The panel must not block the button on an empty target.
+    optional_target: bool = False
+    # Position rows only: the reach around the anchor and where the anchor
+    # stands when it is not the actor itself (a construct sits on the field).
+    origin_limit_ft: int = 0
+    origin_anchor_ft: int | None = None
     kind_details: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -1583,6 +1591,7 @@ class CombatCapabilityView:
             "available": self.available,
             "blocked_reason": self.blocked_reason,
             "requires_target": self.requires_target or self.requires_hostile_target,
+            **({"optional_target": True} if self.optional_target else {}),
             "target_kind": self.target_kind,
             "range_ft": self.range_ft,
             "range_kind": self.range_kind,

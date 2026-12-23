@@ -133,7 +133,11 @@ export function useGridCombat(options: GridCombatOptions) {
   const canPlace = computed(() => Boolean(placeable.value))
 
   const rangeCells = computed<Set<string> | null>(() => {
-    if (options.teleport?.isTeleport || options.teleport?.isSummon) return options.teleport.rangeCells
+    if (
+      options.teleport?.isTeleport
+      || options.teleport?.isSummon
+      || options.teleport?.isConstruct
+    ) return options.teleport.rangeCells
     const scope = placeable.value?.range_scope
     if (!scope || scope.kind !== 'cells' || !Array.isArray(scope.cells)) return null
     if (!scope.cells.every(cell => typeof cell === 'string')) return null
@@ -141,7 +145,7 @@ export function useGridCombat(options: GridCombatOptions) {
   })
   const teleportCells = computed(() => {
     const placement = options.teleport
-    if (!placement?.isTeleport && !placement?.isSummon) return null
+    if (!placement?.isTeleport && !placement?.isSummon && !placement?.isConstruct) return null
     return placement.isTeleport
       ? { caster: placement.usableCell, companions: placement.usablePassengers }
       : { caster: placement.usableCell, companions: [] }

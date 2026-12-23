@@ -162,6 +162,8 @@
 
 `{"monsters": [], "encounters": [], "npcs": []}`。每条记录会被 build 自动加上 `source_ref: module:<plugin_id>`；Plan 中不要写 `source_ref`。
 
+怪物 / NPC 记录有两种形态：**完整记录**（自带 `name`/`hp`/`abilities`/`attacks` 等）与**目录变体**（`base` + 可选 `overrides`，只写差量）。记录一旦出现 `base` 或 `overrides` 就按变体形状校验，不能再混写 `hp`/`attacks` 等完整字段（混写按 `plan_unknown_field` 拒绝）。
+
 ### 6.1 怪物 `catalogs.monsters[]`（`kind: monster`）
 
 | 键 | 必填 | 规则 |
@@ -173,15 +175,30 @@
 | `speed` | 否 | 整数 0..200，默认 30 |
 | `abilities` | 是 | 必须恰好包含 `str` `dex` `con` `int` `wis` `cha` 六项，各整数 1..30 |
 | `attacks` | 是 | 1..20 条攻击 |
-| `description` | 否 | 字符串；特殊能力、条件免疫等未建模特性写这里并登记 degradation |
+| `description` | 否 | 字符串；能用 `ability_rules` 表达的特性按 `references/monster-abilities.md` 声明，表达不了的特殊能力写这里并登记 degradation |
 | `creature_type` | 否 | 必须是规范类型词：`aberration` `beast` `celestial` `construct` `dragon` `elemental` `fey` `fiend` `giant` `humanoid` `monstrosity` `ooze` `plant` `undead` |
+| `ability_rules` | 否 | 声明式怪物能力规则数组（0..20 行），行字段、启用触发器/效果矩阵与示例见 `references/monster-abilities.md`；`plan-check` 用引擎同一校验器校验，未启用 trigger/effect/字段一律 blocker。完整记录不写 `traits[]`，因此完整记录不要写带 `trait_id` 的行（变体/遭遇 `overrides` 可经 `traits` 整体替换，见 6.1.1） |
 | `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录，用于溯源 warning） |
 
-**攻击** `attacks[]`：`{id, name, damage, attack_bonus, range}`，均必填。`damage` 匹配 `^\d+d\d+(?:[+-]\d+)?$`（如 `1d6+3`、`2d8`）；`attack_bonus` 整数 -20..30；`range` 整数 5..600（近战 5/10，远程按尺）。多段攻击拆成多条；豁免类效果不写成攻击，降级进 `description`。
+**攻击** `attacks[]`：`{id, name, damage, attack_bonus, range}`，均必填。`damage` 匹配 `^\d+d\d+(?:[+-]\d+)?$`（如 `1d6+3`、`2d8`）；`attack_bonus` 整数 -20..30；`range` 整数 5..600（近战 5/10，远程按尺）。多段攻击拆成多条；豁免类效果不写成攻击且能用 `ability_rules` 表达的必须声明，其余降级进 `description`。
+
+### 6.1.1 目录变体（`base` + `overrides`）
+
+变体只写「我是谁 + 基于谁 + 改什么」，其余字段在目录装载时从 base 解析继承（build 原样写出 `base`/`overrides`，由内容目录解析并整卡校验）。变体键集合：
+
+| 键 | 必填 | 规则 |
+|---|---|---|
+| `profile_id` | 是 | 变体自己的目录 id（NPC 用 `statblock_id`），不继承 base 的 id |
+| `base` | 是 | ContentRef：裸字符串 `monster:<id>`（只归本模块来源，不回溯 core），或显式对象 `{"source": "module:<plugin_id>", "kind": "monster", "id": "<id>"}` / `{"source": "core:srd", "kind": "monster", "id": "<id>"}`（`source_kind`/`source_id` 拼法等价）。kind 必须与记录同型；禁止跨模组、跨 kind、缺 source、自引用、环、链深 >8；NPC 的 base 只能是本模块 `npc_statblock`（`core:srd` 仅 monster） |
+| `overrides` | 否 | 平铺覆写对象；键集合只能是 canonical stat block 机制键（由引擎 `STATBLOCK_OVERRIDE_KEYS` 派生：含 `hp`、`armor_class`、`attacks`、`ability_rules`、`immune_damage_types`、`condition_immunities`，也含 `traits`、`actions`、`reactions`、`senses`、`saving_throws`、`skills`、`cr`、`xp` 等）；禁止未知键、`null`、`name`/`description`/`source_ref`/id、运行时字段、嵌套 `base`/`overrides`；每个键整值替换（数组/对象整块替换，不做深合并；清空写 `[]` / `{}`）；除顶层键/`null`/`ability_rules` 外的嵌套形状由 `doctor` 整卡校验 |
+| `name` / `description` | 否 | 变体顶层可写：缺省继承已解析 base 的对应字段，提供则整值替换；**不允许放进 `overrides`** |
+| `source_pages` | 否 | 来源页码（仅 Plan 记录，不进目录） |
+
+变体解析后仍必须是完整合法 statblock（合并结果由 `validate_monster_profile` / `validate_npc_statblock` 整卡重验）；`overrides` 里的 `ability_rules` 是整块替换而不是与 base 合并。完整拒绝规则见 `plan-check` 的 `plan_field_invalid` 与 `doctor` 的 `catalog_contract_invalid`。
 
 ### 6.2 NPC `catalogs.npcs[]`（`kind: npc_statblock`）
 
-字段同怪物，主键名换成 `statblock_id`（同样要求 `name`、`hp`、`armor_class`、`speed`、`abilities`、`attacks`、`description`、`creature_type`、`source_pages`，键集合与怪物一致）。
+字段同怪物（含 `ability_rules` 与 `base`/`overrides` 变体，变体主键名用 `statblock_id`），同样要求 `name`、`hp`、`armor_class`、`speed`、`abilities`、`attacks`、`description`、`creature_type`、`source_pages`，键集合与怪物一致。
 
 ### 6.3 遭遇 `catalogs.encounters[]`（`kind: encounter_profile`）
 
@@ -190,9 +207,11 @@
 | `encounter_id` | 是 | 唯一 ASCII ID |
 | `name` | 是 | 非空 |
 | `difficulty` | 是 | `story` / `standard` / `challenging` / `lethal` |
-| `enemies` | 是 | 1..20 条 `{ref, count}`：`ref` 必须 `monster:<id>` 且 `<id>` 在本包 `catalogs.monsters` 中；`count` 整数 1..20 |
+| `enemies` | 是 | 1..20 条 `{ref, count, overrides?}`：`ref` 必须 `monster:<id>` 且 `<id>` 在本包 `catalogs.monsters` 中；`count` 整数 1..20；可选 `overrides` 为条目级平铺覆写（键集合与变体 `overrides` 相同，纯机制键，禁 `null`/身份/名称/base/overrides） |
 | `description` | 否 | 建议写简短战术说明（非剧透） |
 | `source_pages` | 否 | 来源页码 |
+
+条目 `overrides` 只影响该条目的 `count` 份实例（同 `ref` 多条条目各自保存解析结果，不互相覆盖），不写回目录、不影响其它条目/遭遇；合并结果失败时 doctor 报 `catalog_contract_invalid` 并指向 `encounter <id> enemies[i].overrides.<field>`。
 
 `type: encounter` 的节点用 `encounter_ref: encounter_profile:<encounter_id>` 指向它。`verification.smoke_encounters` 只列本表里的 `encounter_id`。
 

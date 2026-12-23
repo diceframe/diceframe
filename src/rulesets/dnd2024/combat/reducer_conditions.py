@@ -314,6 +314,16 @@ def _reduce_concentration_ended(
     for zone_id, zone in list(zones.items()):
         if str(zone.get("caster_id") or "") == owner and zone.get("concentration"):
             zones.pop(zone_id, None)
+    # 造物与专注区域同生共死：造物记录带 `concentration` 时也随专注结束消失。
+    constructs = combat.get("constructs") or {}
+    if isinstance(constructs, dict):
+        for construct_id, construct in list(constructs.items()):
+            if (
+                isinstance(construct, dict)
+                and str(construct.get("caster_id") or "") == owner
+                and construct.get("concentration")
+            ):
+                constructs.pop(construct_id, None)
     kind, raw_id = _actor_kind(owner)
     if kind == "enemy":
         enemy = (combat.get("enemies") or {}).get(raw_id)

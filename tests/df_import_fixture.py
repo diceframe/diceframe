@@ -226,6 +226,45 @@ def sample_plan() -> dict[str, Any]:
     }
 
 
+def featured_plan() -> dict[str, Any]:
+    """Sample plan with S4 authoring features: ability_rules, variant, override."""
+
+    plan = sample_plan()
+    plan["catalogs"]["monsters"][0]["ability_rules"] = [{
+        "id": "moss_hide",
+        "name": "Moss Hide",
+        "text": "Damp moss turns aside the first blow.",
+        "trigger": "passive",
+        "effects": [{"modifier": {"armor_class": 1}}],
+    }]
+    plan["catalogs"]["monsters"].append({
+        "profile_id": "goblin_scout",
+        "name": "Goblin Scout",
+        "base": {"source": "core:srd", "kind": "monster", "id": "goblin-warrior"},
+        "overrides": {
+            "hp": 9,
+            "ability_rules": [{
+                "id": "pack_call",
+                "name": "Pack Call",
+                "text": "The scout has advantage when an ally is within 5 feet of the target.",
+                "trigger": "passive",
+                "when": {"roll": "attack", "requires": ["ally_within_5ft"]},
+                "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+            }],
+        },
+        "source_pages": [1],
+    })
+    plan["catalogs"]["npcs"][0]["ability_rules"] = [{
+        "id": "swift_wings",
+        "name": "Swift Wings",
+        "text": "The innkeeper can fly briefly.",
+        "trigger": "passive",
+        "effects": [{"modifier": {"speed": {"fly": 20}}}],
+    }]
+    plan["catalogs"]["encounters"][0]["enemies"][0]["overrides"] = {"hp": 9}
+    return plan
+
+
 def mutated_plan(**changes: Any) -> dict[str, Any]:
     """Return a sample plan with top-level keys replaced (deep copied)."""
 

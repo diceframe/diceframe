@@ -27,12 +27,12 @@
 - **遭遇**：原文列出的战斗/危险 → `encounter` 节点 + `catalogs.encounters` + 每个敌人 `catalogs.monsters`。
 - **可选支线**：原文说「可去/可探索」的支线 → `optional: true` 的节点，或只挂在枢纽的并行分支，不作为必经路径。
 - **目标/里程碑**：章节主要目标（`objectives`）与阶段性节点（`milestones`）；只为**原文确实定义了进度**的项建，不要自己发明 gamification。
-- **数据卡**：怪物、NPC 属性块 → 逐项抄录进 `catalogs`；抄不到的字段 / 特殊能力 → 降级进 `description` 并登记 `degradations`。
+- **数据卡**：怪物、NPC 属性块 → 逐项抄录进 `catalogs`；特性先按 `references/monster-abilities.md` 的启用矩阵声明为 `ability_rules`（模组只改少量字段时可用 `base`+`overrides` 变体），矩阵外 / 抄不到的字段或特殊能力 → 降级进 `description` 并登记 `degradations`。
 - **GM 秘密**：真相、隐藏动机、幕后剧情、房间秘密 → `gm` 节点或 `world.book` 的 `gm` 条目；绝不放 `public` 节点描述。
 - **资料文本**：房间描述、背景、历史、遭遇战术 → `world.book` 条目（`gm` 默认）；长资料一律进 Book。
 - **地图/图片**：`media.assets` 记清单；能转写的信息写进节点描述/Book，登记 `decisions` 或 `degradations`。
 - **数值冲突/原文矛盾**：以原文为准并写 `decisions`（`kind: value_conflict`）。
-- **不可建模规则**：复杂环境危害、特殊条件、需要自定义脚本的能力等 → `text_only`：写进对应怪物/节点 description 并在 `degradations` 指明 `where: description`。
+- **不可建模规则**：复杂环境危害、特殊条件、需要自定义脚本的能力等 → `text_only`：写进对应怪物/节点 description 并在 `degradations` 指明 `where: description`（矩阵内可声明却只写文字不算达标）。
 
 ## 3. 节点拆法与图结构
 
@@ -90,7 +90,7 @@ gm_notes(reference, gm, optional)   # start_node_ids 之一，常驻 GM 参考
 - `hp`、`armor_class`、`speed`、六项 `abilities`、`attacks[]` 全部按原文数字抄；`attacks[].damage` 写成 `1d6+3` / `2d8` 形式（不要写 `1d6 + 3`、不要带空格；固定伤害改成 `NdM+K` 的合理表达要谨慎，抄不了就降级并在 description 写出原文）。
 - 攻击加值 `attack_bonus`（-20..30）、射程/触及 `range`（5..600，单位尺，近战通常 5/10，远程按原文尺数）。
 - 多攻击动作：每条攻击一条记录；原文的「多重攻击」次数在 description 里说明即可（运行时按 attacks 结算），或按需要重复条目——以不编造为原则。
-- 原文有、契约未建模的能力（特殊动作、传奇动作、条件免疫、施法、群体规则等）→ 写进 `description`（文字），并在 `degradations` 登记：`target: "catalog:monster:<id>"`、`where: "description"`、`what` 说明降级了什么。
+- 原文有、契约未建模或支持矩阵未启用的能力（充能/动作型吐息、多重攻击、传奇动作、传奇抗性、施法、环境光照、区域几何、战前缩放等）→ 写进 `description`（文字），并在 `degradations` 登记：`target: "catalog:monster:<id>"`、`where: "description"`、`what` 说明降级了什么、`why` 写清缺哪个 trigger/效果/GAP。
 - NPC 属性块放 `catalogs.npcs`，主键 `statblock_id`；非战斗 NPC 若无完整数据卡，不要凭空补数值——可只放 Book 条目 / `scene_ref` 文字，或按原文最低限度建立（需登记 decision）。
 - 遭遇难度 `difficulty` 只能按原文/挑战等级合理选 `story` / `standard` / `challenging` / `lethal`；原文未给时按威胁程度判断并在 `decisions` 记一条。
 - 引用 SRD 怪物只能作为抄写参考（`catalog-lookup --kind monster --name ...`），**不能**在遭遇里直接引用；必须在本包 `catalogs.monsters` 建对应记录。原文数值与 SRD 不一致时以原文为准并记 `value_conflict` decision。
