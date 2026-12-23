@@ -130,7 +130,7 @@ python -m pytest tests/test_audit_v3_design_system.py tests/test_static_cache_po
 | §一.5 五语独立词条与键校验 | `npm run locales:check` | 5 语 JSON 对齐 + 零 `@v2-i18n` + 4,788 处静态 `t()` 校验 | **CI 生效**（`frontend-v3` job） |
 | §一.5 反内联双语三元 | `audit:ui` `inline-i18n-ternary` | 匹配 `zh/isZh/isChinese ? '中文' : ...`（反向写法见 T-3） | 部分生效（CI） |
 | §一.6 契约版本 / 自改保护 | `tests/test_ui_bundles.py` | 契约号双写、只验上界、内置包无 `sha256sums.json` 基线（见 T-4 / T-5） | 部分生效（CI） |
-| 单元与组件测试 | `npm run test`（Vitest） | 171 个测试文件 / 837 个用例 | **CI 生效**（`frontend-v3` job） |
+| 单元与组件测试 | `npm run test`（Vitest） | 172 个测试文件 / 842 个用例 | **CI 生效**（`frontend-v3` job） |
 | 完整 `frontend-v3` Node CI | `.github/workflows/ci.yml` `frontend-v3` job | `npm ci --legacy-peer-deps` → `npm run check` → `npm run build` | **CI 生效** |
 
 ### 待办（按优先级；未完成前不得把对应项当作「CI 已保证」）

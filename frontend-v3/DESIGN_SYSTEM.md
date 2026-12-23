@@ -63,13 +63,14 @@
 
 ## 4. 公共组件（Df*）
 
-`src/components/ui/` 当前共 **19 个** `Df*` 组件。下列原语优先/按需复用，不得在页面手写重复样式。
+`src/components/ui/` 当前共 **20 个** `Df*` 组件。下列原语优先/按需复用，不得在页面手写重复样式。
 
 | 原语组件 | 职责 | 铁律 |
 | :--- | :--- | :--- |
 | `DfPageShell` | 全站非沉浸页面的统一外框与页头（眉标 + 衬线大标题 `28–32px` + 副标题 + 右侧操作区）；支持 `dense`（紧凑内边距/间距与更紧页头节奏，供 IDE/工作台）与 `fullBleed`（去掉 `max-width` 与水平内边距、保留垂直内边距，供全宽画布/地图类页面，通常配合 `hide-header` 或页面自管页头） | 除 `/login`、`/join`、`/play` 沉浸全屏页外，**所有标准顶层页面必须使用 `DfPageShell`**；`hide-header` 仅用于已登记的自定义 hero/工作台页面；紧凑/全宽需求走 `dense` / `fullBleed` 变体，禁止页面再用 `!py-*` / `!px-*` / `!space-y-*` 覆盖页壳 |
 | `DfButton` | 全站所有行动按钮（`primary` / `accent-soft` / `default` / `outline` / `ghost` / `danger`，`xs`/`sm`/`md`/`lg`/`icon`） | **同一排按钮必须全部使用 `DfButton` 且统一 `size`**，禁止手写 `<button class="h-10 ...">` 与 `DfButton` 混排；图标按钮必须有可访问名称 |
 | `DfInput` | 单行输入框（`h-10`, `14px`, `rounded-xl`） | 与 `DfButton size="md"` 等高；保留 focus 样式，禁止裸 `outline-none` |
+| `DfTextarea` | 多行文本框（与 `DfInput` 同风格、`rows` 控制初始高度） | 与 `DfInput` 保持同一视觉标尺；保留 focus 样式 |
 | `DfSelect` | 统一原生 `<select>` 外观与焦点样式（`xs`/`sm`/`md`，默认 `sm`） | 新增下拉优先使用；保留 focus 样式与 `aria-label` |
 | `DfSwitch` | 布尔开关（Reka `SwitchRoot`） | 统一尺寸与主题色；使用 `defineModel()` 双向绑定 |
 | `DfTabs` | 标签切换（Reka `TabsRoot`，`role=tab`） | 统一 `defineModel()` 双向绑定 |
@@ -169,7 +170,7 @@
 
 以下数字用于避免凭印象评审；行数棘轮与计数债务基线已是机器门禁（见 §8），其余为评审约定。
 
-- 源码约 **785** 个 `.vue/.ts/.css` 文件 / **156,355** 行；Vitest **171** 个测试文件 / **837** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,788** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
+- 源码约 **787** 个 `.vue/.ts/.css` 文件 / **156,962** 行；Vitest **172** 个测试文件 / **842** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,788** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
 - `components/ui/` 共 **19** 个 `Df*` 组件（`DfCard` 已删除）；`useAsyncAction` 业务消费 **0**。
 - 自造固定浮层 **6** 处：`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 放大层（以上 5 处为 `Teleport + fixed inset-0` 手写层），以及 `ContextualGuide`（fixed 固定层，已有 role/tabindex 但焦点未真正移入）；另有 `PlayPage` 移动抽屉使用 `fixed inset-0 z-30` 但非 Teleport，单独列入迁移清单。
 - 原生控件、硬编码颜色、任意数值 z-index、图标按钮缺可访问名称的实测数与非 town 口径见 §8「计数债务基线」；`features/town/**`、`i18n/**`、测试与 `components/ui/**` 不计入计数债务。
@@ -225,8 +226,8 @@
 | 指标键 | 规则 | 上限（=实测） |
 | --- | --- | ---: |
 | `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 110 |
-| `raw-input` | 同上，原生 `<input` | 209 |
-| `raw-textarea` | 同上，原生 `<textarea` | 74 |
+| `raw-input` | 同上，原生 `<input` | 197 |
+| `raw-textarea` | 同上，原生 `<textarea` | 67 |
 | `raw-button` | 同上，原生 `<button` | 496 |
 | `hand-rolled-overlays` | 同时含 `<Teleport to="body">` 与 `class`/`:class` token 中 `fixed` + `inset-0`/`inset-y-0` 的 `.vue` 文件数 | 6 |
 | `arbitrary-z-index` | `.vue`/`.ts`/`.css` 中 `z-[<整数>]` 出现次数（`z-[var(--...)]` 不计） | 0 |
