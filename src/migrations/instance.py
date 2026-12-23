@@ -24,6 +24,7 @@ from src.engine.player_control import CONTROL_KEY, normalize_control
 from src.engine.player_control import normalize_away_control_policy
 from src.engine.world_state import fresh_world_state
 from src.password_hashing import hash_password
+from src.ruleset_contract_version import RULESET_CONTRACT_VERSION
 
 
 logger = logging.getLogger("trpg")
@@ -1206,7 +1207,30 @@ def migrate_game_state_payload(data: Mapping[str, Any]) -> dict[str, Any]:
     payload["instance_schema_version"] = version
     from src.migrations.run_story import validate_slot_envelopes
     validate_slot_envelopes(payload)
+    _reject_unsupported_ruleset_contract(payload)
     return payload
+
+
+def _reject_unsupported_ruleset_contract(payload: Mapping[str, Any]) -> None:
+    """Fail closed when a save is bound under a newer ruleset contract.
+
+    Missing ``contract_version`` means the baseline version (legacy saves are
+    never rewritten here).  Unknown module slot schemas stay opaque: loading
+    must not require interpreting future module data.
+    """
+
+    modules = payload.get("modules")
+    slot = modules.get("ruleset_runtime") if isinstance(modules, dict) else None
+    if not isinstance(slot, dict) or slot.get("schema_version") != 1:
+        return
+    binding = slot.get("binding")
+    if not isinstance(binding, dict) or "contract_version" not in binding:
+        return
+    raw = binding.get("contract_version")
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError(f"unsupported ruleset contract version: {raw!r}")
+    if raw > RULESET_CONTRACT_VERSION:
+        raise ValueError(f"unsupported ruleset contract version: {raw}")
 
 
 def rebind_imported_game_state_payload(

@@ -8,6 +8,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 - [Engineering rules](ENGINEERING_RULES.md): ownership, authority, data, extensions and contract testing
 - [Accepted architecture decisions](adr/README.md): why durable boundaries were chosen
 - Content: [Adventure bundle](adventures/ADVENTURE_BUNDLE_EN.md), [lorebook adapter](LOREBOOK_ADAPTER_GUIDE.md), [content synchronization](content-sync/CONTRACT.md)
+- Ruleset runtime: [contract ledger (v0 draft)](rulesets/CONTRACT_LEDGER.md) · [remote event bridge](RULESET_REMOTE_EVENT_BRIDGE.md)
 - Plugin development: [English](plugins/EXTENDING_EN.md) · [简体中文](plugins/EXTENDING_CN.md)
 
 ## User guides
