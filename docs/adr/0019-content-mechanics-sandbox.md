@@ -40,7 +40,7 @@ v0.3 方向矫正（2026-12-23）：**内容如何建模、机制如何实现归
 ### 2. 执行器选型：WASM（wasmtime-py）作主候选，受管进程作降级备选
 
 - 作者机制以 **WASM core module** 交付，经 `wasmtime-py` 宿主执行；无 WASI，无文件/网络/环境变量/子进程/线程/时钟 import；实例只暴露白名单宿主函数。
-- `wasmtime-py` 是**可选依赖**（独立 `requirements-mechanics.txt`，锁定版本范围与平台轮子）；未安装时含 `mechanics` 贡献的包在校验/启用期显式拒绝（`mechanics_host_unavailable`），静态内容包零影响。不进入 `requirements.txt` 基础依赖，也不默认启用任何执行能力。
+- `wasmtime-py` 是**可选依赖**（独立 `requirements-mechanics.txt`，锁定版本范围与平台轮子）；未安装时含 `mechanics` 贡献的包仍可做结构校验，但**启用/执行**该贡献被显式拒绝（`mechanics_host_unavailable`），静态内容包零影响。不进入 `requirements.txt` 基础依赖，也不默认启用任何执行能力。
 - 作者语言不设限，优先 TypeScript/AssemblyScript（→WASM），Rust 次之；引擎只规定二进制与 ABI。
 - 若后续平台/供应链评审否决该二进制依赖，则降级为受管进程执行器，并在本 ADR 修订中如实下调承诺（无指令级预算、无内存隔离、超时靠杀进程；确定性仅靠无时钟 + RNG 回执 + 禁止外部状态约束）。
 
