@@ -26,7 +26,7 @@ useOverlayA11y({
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex justify-end">
+    <div v-if="open" class="fixed inset-0 z-[var(--z-modal)] flex justify-end">
       <div class="fixed inset-0 bg-black/45" @click="emit('close')" />
       <aside
         ref="dialogEl"

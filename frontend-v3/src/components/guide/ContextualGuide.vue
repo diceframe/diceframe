@@ -31,17 +31,17 @@ useOverlayA11y({
 
 <template>
   <Teleport to="body">
-    <div v-if="active && currentStep" class="fixed inset-0 z-[80]" data-testid="contextual-guide">
+    <div v-if="active && currentStep" class="fixed inset-0 z-[var(--z-guide)]" data-testid="contextual-guide">
       <div
         v-if="spotlightStyle"
-        class="pointer-events-none fixed z-[80] rounded-xl border-2 border-[var(--accent-strong)] shadow-[0_0_0_9999px_rgba(3,6,12,0.68)] transition-all duration-200"
+        class="pointer-events-none fixed z-[var(--z-guide)] rounded-xl border-2 border-[var(--accent-strong)] shadow-[0_0_0_9999px_rgba(3,6,12,0.68)] transition-all duration-200"
         :style="spotlightStyle"
       />
-      <div v-else class="fixed inset-0 z-[80] bg-[rgb(3_6_12_/_0.68)]" />
+      <div v-else class="fixed inset-0 z-[var(--z-guide)] bg-[rgb(3_6_12_/_0.68)]" />
 
       <section
         ref="cardEl"
-        class="fixed z-[81] rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-4 shadow-2xl space-y-3 text-xs outline-none"
+        class="fixed z-[var(--z-guide-card)] rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-4 shadow-2xl space-y-3 text-xs outline-none"
         :style="cardStyle"
         role="dialog"
         aria-modal="true"

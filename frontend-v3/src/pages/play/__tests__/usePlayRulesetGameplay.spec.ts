@@ -2,6 +2,7 @@ import { ref, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameplayResponse } from '@/api/modules/rulesetGameplay'
+import { useToastStore } from '@/stores/useToastStore'
 import {
   extractOpenScene,
   extractPendingDecisions,
@@ -189,6 +190,76 @@ describe('usePlayRulesetGameplay', () => {
     expect(state.gameplayRes.value).toBeNull()
     expect(state.hasAuthoritativeCombat.value).toBe(false)
     expect(state.pendingDecisions.value).toEqual([])
+  })
+
+  it('submits combat chat through the shared intent pipeline with the current state version', async () => {
+    const gameKey = ref('g-1')
+    const onRefresh = vi.fn()
+    mockAvailableActions.mockResolvedValue({
+      gameplay: { state_version: 7, combat: { status: 'active', actors: [] } },
+    })
+    const state = usePlayRulesetGameplay(gameKey, onRefresh)
+    await state.loadGameplay()
+    mockSubmitIntent.mockResolvedValue({
+      ok: true,
+      gameplay: { state_version: 8, combat: { status: 'active', actors: [] } },
+    })
+
+    const result = await state.submitCombatMessage('Raise shield')
+
+    expect(result).toEqual({ ok: true })
+    expect(mockSubmitIntent).toHaveBeenCalledWith('g-1', expect.objectContaining({
+      type: 'combat.message',
+      text: 'Raise shield',
+      expected_version: 7,
+      intent_id: expect.any(String),
+    }))
+    expect(state.combatStateVersion.value).toBe(8)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps failed combat chat unacknowledged, toasts the error, and reloads gameplay', async () => {
+    const gameKey = ref('g-1')
+    const onRefresh = vi.fn()
+    mockAvailableActions.mockResolvedValue({
+      gameplay: { state_version: 7, combat: { status: 'active', actors: [] } },
+    })
+    const state = usePlayRulesetGameplay(gameKey, onRefresh)
+    await state.loadGameplay()
+
+    mockSubmitIntent.mockResolvedValueOnce({ ok: false, error: 'invalid target', code: 'bad_intent' })
+    const failed = await state.submitCombatMessage('Attack the shadow')
+    expect(failed).toEqual({ ok: false, code: 'bad_intent', message: 'invalid target' })
+    expect(onRefresh).not.toHaveBeenCalled()
+    expect(state.combatStateVersion.value).toBe(7)
+
+    mockSubmitIntent.mockRejectedValueOnce(new Error('network down'))
+    const errored = await state.submitCombatMessage('Attack again')
+    expect(errored.ok).toBe(false)
+    expect(errored.message).toBe('network down')
+    expect(mockAvailableActions).toHaveBeenCalledTimes(2)
+    expect(onRefresh).not.toHaveBeenCalled()
+    const toast = useToastStore()
+    expect(toast.items.some(item => item.kind === 'error' && item.text === 'invalid target')).toBe(true)
+    expect(toast.items.some(item => item.kind === 'error' && item.text === 'network down')).toBe(true)
+  })
+
+  it('guards combat chat while another intent is busy', async () => {
+    const gameKey = ref('g-1')
+    mockAvailableActions.mockResolvedValue({
+      gameplay: { state_version: 7, combat: { status: 'active', actors: [] } },
+    })
+    const state = usePlayRulesetGameplay(gameKey, vi.fn())
+    await state.loadGameplay()
+    let resolveIntent!: (value: unknown) => void
+    mockSubmitIntent.mockImplementation(() => new Promise(resolve => { resolveIntent = resolve }))
+
+    const first = state.submitCombatMessage('First')
+    const second = await state.submitCombatMessage('Second')
+    expect(second.ok).toBe(false)
+    expect(mockSubmitIntent).toHaveBeenCalledTimes(1)
+    resolveIntent({ ok: true, gameplay: { state_version: 8, combat: { status: 'active', actors: [] } } })
+    expect(await first).toEqual({ ok: true })
   })
 
   it('ignores intent responses that arrive after the gameKey switched', async () => {

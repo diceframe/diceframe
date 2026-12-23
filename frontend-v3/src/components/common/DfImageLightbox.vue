@@ -27,7 +27,7 @@ useOverlayA11y({
       aria-modal="true"
       :aria-label="alt || t('imagePreview')"
       tabindex="-1"
-      class="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-6 outline-none"
+      class="fixed inset-0 z-[var(--z-modal)] bg-black/85 flex items-center justify-center p-6 outline-none"
       @click.self="emit('close')"
     >
       <button

@@ -43,43 +43,45 @@
 
 ## 3. z-index 层级表（按实际值登记）
 
-禁止新增任意 `z-[N]`；新增层级前先对照本表登记语义，不借规范一次性重构现有层级。`DfModal`、`DfPopover`、`DfToastHost`、`ContextualGuide` 的层级常量变更时须同步本表。
+各层级的实际值集中定义为 `src/styles/app.css` `:root` 中的 CSS 自定义属性（`--z-*`），组件使用 Tailwind v4 arbitrary value 引用，如 `z-[var(--z-modal)]`。禁止为新层级直接写 `z-[N]` / `z-N` 数字工具类；新增层级前先对照本表登记语义并补 token。`DfModal`、`DfPopover`、`DfToastHost`、`ContextualGuide` 的层级 token 变更时须同步本表。
 
-| 层级 | 当前实际值 | 现有用途 |
+| 层级 token | 当前实际值 | 现有用途 |
 | --- | --- | --- |
-| 导航/局部抽屉 | `30` | `PlayPage` 移动抽屉遮罩（非 Teleport，待迁移到规划的 `DfDrawer` 后归并） |
-| 网络/战斗 HUD | `40` | `AppShell` 网络忙碌条、`PlayPage` 移动抽屉面板、`Dnd2024CombatStage`、`DfAgentShell` 悬浮球 |
-| 模态/抽屉 | `50` | `DfModal`、`AppShell` 移动抽屉、`ThemePanelDrawer`、`CommandPalette`、`DfImageLightbox`、`DfAgentShell` 窗口 |
-| 次级全局提示 | `60` | `UpdateReadinessBanner`、`UpdateApplyConfirmModal` 倒计时条 |
-| 检视层 | `70` | `BadgeInspectModal` 放大层 |
-| Toast / 导览 | `80` | `DfToastHost`、`ContextualGuide` 遮罩（导览卡片 `81`） |
-| Popover / 菜单 | `90` | `DfPopover`（含 `DfMoreMenu` 菜单） |
+| `--z-drawer-mobile` | `30` | `PlayPage` 移动抽屉遮罩（非 Teleport，待迁移到规划的 `DfDrawer` 后归并；`PlayPage` 暂时保留字面量 `z-30`） |
+| `--z-overlay` | `40` | `AppShell` 网络忙碌条、`PlayPage` 移动抽屉面板（暂时保留字面量 `z-40`）、`Dnd2024CombatStage`、`DfAgentShell` 悬浮球 |
+| `--z-modal` | `50` | `DfModal`、`AppShell` 移动抽屉、`ThemePanelDrawer`、`CommandPalette`、`DfImageLightbox`、`DfAgentShell` 窗口 |
+| `--z-banner` | `60` | `UpdateReadinessBanner`、`UpdateApplyConfirmModal` 倒计时条 |
+| `--z-inspect` | `70` | `BadgeInspectModal` 放大层 |
+| `--z-guide` | `80` | `ContextualGuide` 遮罩与高亮框 |
+| `--z-guide-card` | `81` | `ContextualGuide` 导览卡片 |
+| `--z-toast` | `85` | `DfToastHost`（优先级高于导览遮罩 `80` 与导览卡片 `81`，Toast 不再被导览卡片盖住） |
+| `--z-popover` | `90` | `DfPopover`（含 `DfMoreMenu` 菜单） |
 
-已知现状问题：Toast 与导览遮罩同为 `80`，而导览卡片 `81` 会盖住 Toast。登记为后续单独调整项（为 Toast 或导览分配不同层级并补测试），不在无关改动中顺手修改。
+层级优先级约定：`--z-toast (85)` 高于 `--z-guide (80)` / `--z-guide-card (81)`，确保导览进行中触发的 Toast 始终可见；Popover `90` 位于最顶层。
 
 ---
 
 ## 4. 公共组件（Df*）
 
-`src/components/ui/` 当前共 **14 个** `Df*` 组件。除 `DfCard`（见下）外，下列原语优先/按需复用，不得在页面手写重复样式。
+`src/components/ui/` 当前共 **19 个** `Df*` 组件。下列原语优先/按需复用，不得在页面手写重复样式。
 
 | 原语组件 | 职责 | 铁律 |
 | :--- | :--- | :--- |
-| `DfPageShell` | 全站非沉浸页面的统一外框与页头（眉标 + 衬线大标题 `28–32px` + 副标题 + 右侧操作区） | 除 `/login`、`/join`、`/play` 沉浸全屏页外，**所有标准顶层页面必须使用 `DfPageShell`**；`hide-header` 仅用于已登记的自定义 hero/工作台页面 |
+| `DfPageShell` | 全站非沉浸页面的统一外框与页头（眉标 + 衬线大标题 `28–32px` + 副标题 + 右侧操作区）；支持 `dense`（紧凑内边距/间距与更紧页头节奏，供 IDE/工作台）与 `fullBleed`（去掉 `max-width` 与水平内边距、保留垂直内边距，供全宽画布/地图类页面，通常配合 `hide-header` 或页面自管页头） | 除 `/login`、`/join`、`/play` 沉浸全屏页外，**所有标准顶层页面必须使用 `DfPageShell`**；`hide-header` 仅用于已登记的自定义 hero/工作台页面；紧凑/全宽需求走 `dense` / `fullBleed` 变体，禁止页面再用 `!py-*` / `!px-*` / `!space-y-*` 覆盖页壳 |
 | `DfButton` | 全站所有行动按钮（`primary` / `accent-soft` / `default` / `outline` / `ghost` / `danger`，`xs`/`sm`/`md`/`lg`/`icon`） | **同一排按钮必须全部使用 `DfButton` 且统一 `size`**，禁止手写 `<button class="h-10 ...">` 与 `DfButton` 混排；图标按钮必须有可访问名称 |
 | `DfInput` | 单行输入框（`h-10`, `14px`, `rounded-xl`） | 与 `DfButton size="md"` 等高；保留 focus 样式，禁止裸 `outline-none` |
 | `DfSelect` | 统一原生 `<select>` 外观与焦点样式（`xs`/`sm`/`md`，默认 `sm`） | 新增下拉优先使用；保留 focus 样式与 `aria-label` |
 | `DfSwitch` | 布尔开关（Reka `SwitchRoot`） | 统一尺寸与主题色；规划迁移到 `defineModel()`（保持现有 `v-model` 兼容） |
 | `DfTabs` | 标签切换（Reka `TabsRoot`，`role=tab`） | 统一 `defineModel()` 双向绑定 |
 | `DfModal` | 全站弹窗容器（Reka Dialog：焦点陷阱/恢复、Esc、遮罩、滚动锁定） | 禁止自定义遮罩和散装弹窗头部/底部 |
-| `DfPopover` | 下拉浮层/菜单容器（Reka Popover，`z-[90]`） | 禁止手写 `window.addEventListener('click')` 关闭浮层 |
+| `DfPopover` | 下拉浮层/菜单容器（Reka Popover，`z-[var(--z-popover)]`） | 禁止手写 `window.addEventListener('click')` 关闭浮层 |
 | `DfFilePicker` | 文件选择（拖拽/点击） | `file` + `change` 是文件选择事件，登记为单向数据原语例外 |
 | `DfLoadingState` | 加载态展示 | 与 `DfEmptyState` / `DfAlert` 分工明确，不用散装骨架替代 |
 | `DfProgressBar` | 进度展示 | 用于安装/下载等长任务进度 |
 | `DfToastHost` | 全局 Toast 与确认弹窗宿主 | 破坏性确认走 `toast.confirm`（评审约定） |
 | `DfSectionLink` | 区块标题 + 跳转/编辑按钮 | 禁止在页面内手写不同字号/边框的跳转小按钮 |
 
-**`DfCard` 处理**：当前生产代码零使用（仅组件单测引用），旧版必用清单与实际矛盾。**不再列为必用原语，计划删除组件**；在删除前不得新增 `DfCard` 引用，若未来需要卡片容器再按实际需求重建。`features/town` 中 `exportNpcToDfCard` 等是角色卡 API 命名，与本组件无关。
+**`DfCard` 已删除**：该组件在生产代码中零使用（仅组件单测引用）且与页面实际卡片写法脱节，现已移除组件与测试覆盖；不得再引用 `DfCard`，若未来需要卡片容器再按实际需求重建。`features/town` 中 `exportNpcToDfCard` 等是角色卡 API 命名，与已删除的组件无关。
 
 **控件与可访问性底线**：
 
@@ -111,7 +113,7 @@
 
 - 标准页统一 `DfPageShell`；`hide-header` 仅用于确有自定义 hero/工作台的页面，并在此登记原因：`OverviewPage`（自定义总览 hero）、`SettingsPage`（分类导航 + 吸顶保存条）、`CreatorStudioPage`（IDE 工作台）。
 - 页头 `#actions` 建议可见 2–4 个，高频主动作放右侧 primary / accent-soft，其余统一收进 `DfMoreMenu`；破坏性操作放分隔线下方、danger 样式并走 `toast.confirm`（**评审约定**，不做机器门禁）。
-- `CreatorStudioPage` 目前用 `!py-4 !px-4 md:!px-6 !space-y-3` 覆盖页壳；需要紧凑模式时给 `DfPageShell` 增加 `dense` / `fullBleed` 变体，替代逐页 `!` 覆盖。
+- `CreatorStudioPage` 已改用 `<DfPageShell hide-header dense>`；紧凑/全宽需求统一走 `DfPageShell` 的 `dense` / `fullBleed` 变体，禁止逐页用 `!py-*` / `!px-*` / `!space-y-*` 覆盖页壳。`fullBleed` 仅面向全宽画布/地图类页面，不强制迁移常规页面。
 
 ### 5.2 数据态与异步状态
 
@@ -129,16 +131,15 @@
 ### 5.4 响应式与无障碍
 
 - 触控目标 ≥ 40–44px（桌面紧凑按 §1 标尺）；图标按钮必须有可访问名称；切换类 `aria-pressed`；页签 `role=tab` / `aria-selected`。
-- 抽屉/全屏 HUD 补 Esc 与焦点进入/恢复；`index.html` 补 `viewport-fit=cover`，安全区使用 `env(safe-area-inset-*)`；`prefers-reduced-motion` 统一处理。
+- 抽屉/全屏 HUD 补 Esc 与焦点进入/恢复；`index.html` 已设置 `viewport-fit=cover`，安全区使用 `env(safe-area-inset-*)`（`AppShell` 移动抽屉已预留上/下安全区）；`prefers-reduced-motion` 统一处理。
 - 明暗双主题必检：新增卡片、弹层与文字对比度必须在 Dark 与 Light（暖羊皮纸）双模式下可读且无发黑死影（**评审约定**）。
 
 ### 5.5 国际化与文案
 
 - 面向用户文案必须走 `vue-i18n` 五语词条 `src/i18n/locales/{zh-CN,en,ja,de,ru}.json`；禁止界面文案使用 `locale.startsWith('zh') ? ... : ...` 或内联中英三元。
 - **区分界面文案与内容语言解析**：
-  - 界面文案：必须走 `t()`；当前 `HonorsPane.vue` 的 `title_zh` / `title_en` 分支属于此列（待改为共享解析）。
-  - 内容字段解析：内容只提供中英时保留现有 `startsWith('zh')` 取值逻辑（如 `builderHelper`、`creatorTemplates`、`moduleAdders`、`ruleDisplay` 等），不按界面文案门禁误伤。
-  - 规划新增共享函数 `resolveLocalizedField(obj, locale)` 供 `{zh, en}` 内容字段统一使用，逐步替换 `title_zh` / `title_en` 分支。
+  - 界面文案：必须走 `t()`。
+  - 内容字段解析：已新增共享函数 `resolveLocalizedField(field, locale)`（`src/lib/localizedField.ts`）：`zh*` locale 优先取 `zh` 再回退 `en`，其它 locale 优先取 `en` 再回退 `zh`，空字符串（含纯空白）视为缺失。`HonorsCampaignCarousel.vue` 的 `title_zh` / `title_en` 分支已迁移到该函数；其余仅提供中英的内容字段（如 `builderHelper`、`creatorTemplates`、`moduleAdders`、`ruleDisplay` 等）逐步迁移，不按界面文案门禁误伤。
 - 内容语言与界面语言分离；`usePlayChronicleMotion` 等过滤逻辑改用服务端事件类型/结构化字段，不依赖中文/英文字符串比较。
 - 英文错误兜底改 `t()`；五语 QA 逐步补齐 `ja` / `de` / `ru` 与英文相同的非专有名词条目。
 
@@ -166,7 +167,7 @@
 以下数字用于避免凭印象评审、并为后续「只减不增」计数棘轮做准备；当前只有 §8 的行数棘轮与既有 6 条规则是机器门禁，其余为评审约定/待建基线。
 
 - 源码约 **676** 个 `.vue/.ts/.css` 文件 / **149,430** 行；Vitest **140** 个测试文件 / **700** 个用例；五语词条各 **6,460** 键，`locales:check` 校验 **4,754** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,627 / 1,740** 条。
-- `components/ui/` 共 **14** 个 `Df*` 组件；`DfCard` 生产引用 **0**（仅单测）；`useAsyncAction` 业务消费 **0**。
+- `components/ui/` 共 **19** 个 `Df*` 组件（`DfCard` 已删除）；`useAsyncAction` 业务消费 **0**。
 - 原生控件（`src/**/*.vue`，排除测试）：`<select>` **125**（town 14）、`<input>` **272**（town 61）、`<textarea>` **81**（town 7）、`<button>` **801**（town 283；非 town 518）。
 - `.vue` 中 hex 颜色字面量 **505**（town 342；非 town 163）。
 - 自造固定浮层 **6** 处：`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 放大层（以上 5 处为 `Teleport + fixed inset-0` 手写层），以及 `ContextualGuide`（fixed 固定层，已有 role/tabindex 但焦点未真正移入）；另有 `PlayPage` 移动抽屉使用 `fixed inset-0 z-30` 但非 Teleport，单独列入迁移清单。
@@ -212,9 +213,9 @@
 | `pages/settings/ModelsPane.vue` | 533 | 421 |
 | `pages/workspace/ContentPages.vue` | 694 | 524 |
 | `peer/game/bridge.ts` | 638 | 638 |
-| `styles/app.css` | 730 | 681 |
+| `styles/app.css` | 730 | 692 |
 
-- `features/town/**` 存量 > 500 行的 19 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `copy.ts`（3305）、`NewTownWizardModal.vue`（3177）、`TownHud.vue`（2750）、`store.ts`（2556）、`Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`TownLobbyView.vue`（1221）、`TownScene.ts`（1219）；完整 19 条见 JSON。基线条目当前值等于实测行数（即棘轮上限）。
+- `features/town/**` 存量 > 500 行的 18 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `NewTownWizardModal.vue`（3177）、`TownHud.vue`（2750）、`store.ts`（2556）、`Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`TownLobbyView.vue`（1221）、`TownScene.ts`（1219）、`WorldForgeModal.vue`（1050）；完整 18 条见 JSON。基线条目当前值等于实测行数（即棘轮上限；`copy.ts` 已拆分为 `copy/*`，原 3305 行条目已移除）。
 - `python scripts/audit_v3_design_system.py --update-baseline` 用于维护 town 基线：JSON 不存在时首次运行会记录当前 >500 行的 town 文件；已有基线后只做**只降不增**更新——文件变矮则下调上限，文件删除或回到 ≤ 500 行则移除条目，**不会上调**已增长文件的上限，也**不会**把新增的超大 town 文件纳入豁免（新 town 文件始终受 500 行限制）。
 
 ---

@@ -11,7 +11,7 @@ const { t } = useAppLocale()
 
 <template>
   <Teleport to="body">
-    <div class="fixed top-15 right-4 z-[80] flex flex-col gap-2 w-[min(360px,calc(100vw-32px))] pointer-events-none">
+    <div class="fixed top-15 right-4 z-[var(--z-toast)] flex flex-col gap-2 w-[min(360px,calc(100vw-32px))] pointer-events-none">
       <div
         v-for="item in toast.items"
         :key="item.id"

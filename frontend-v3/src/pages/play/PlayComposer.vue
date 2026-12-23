@@ -18,8 +18,6 @@ import {
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { TableSurfaceProjection } from '@/api/types'
-import { rulesetsApi } from '@/features/rulesets/api'
-import { errorMessage } from '@/api/client'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import {
   classifyRecoveryCode,
@@ -31,7 +29,6 @@ import PlayPreviewBanner from './PlayPreviewBanner.vue'
 import PlayComposerToolsMenu from './PlayComposerToolsMenu.vue'
 import { useAppLocale } from '@/lib/i18n'
 import { useVoiceInput } from '@/lib/voice'
-import { useToastStore } from '@/stores/useToastStore'
 
 export interface ActionSubmitResult {
   ok: boolean
@@ -60,6 +57,7 @@ const props = withDefaults(defineProps<{
   combatActive?: boolean
   combatStateVersion?: number
   submitHandler?: (text: string, selectedSkill?: string) => Promise<ActionSubmitResult>
+  combatSubmitHandler?: (text: string) => Promise<ActionSubmitResult>
 }>(), {
   isGm: false,
   isPreview: false,
@@ -82,7 +80,6 @@ const emit = defineEmits<{
 const FIRST_TURN_KEY = 'diceframe:onboarding:first-turn:v1'
 const { t } = useAppLocale()
 
-const toast = useToastStore()
 const draft = ref('')
 const selectedSkill = ref('')
 const showSuggestions = ref(true)
@@ -203,20 +200,17 @@ async function send() {
   const val = draft.value.trim()
   if (!val || inputDisabled.value) return
 
-  // P1-08: Combat mode submits authoritative `combat.message` intent
+  // P1-08: Combat mode submits authoritative `combat.message` through the shared gameplay pipeline
   if (props.combatActive) {
+    if (!props.combatSubmitHandler) return
     localBusy.value = true
+    clearRecovery()
     try {
-      await rulesetsApi.submitIntent(props.gameKey, {
-        intent_id: globalThis.crypto?.randomUUID?.() || `combat-msg-${Date.now()}`,
-        type: 'combat.message',
-        expected_version: props.combatStateVersion,
-        text: val,
-      })
-      clearDraftAndRecovery()
-      emit('refresh')
-    } catch (err) {
-      toast.error(errorMessage(err))
+      const result = await props.combatSubmitHandler(val)
+      if (result.ok) {
+        dismissFirstTurnTip()
+        clearDraftAndRecovery()
+      }
     } finally {
       localBusy.value = false
     }
