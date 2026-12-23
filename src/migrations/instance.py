@@ -862,6 +862,8 @@ def _migrate_v37_to_v38(payload: dict[str, Any]) -> dict[str, Any]:
             "max_players": 6,
             "player_access_open": True,
             "bot_bind_token": "",
+            "bot_bound_group_id": "",
+            "bot_bound_at": "",
             "room_password_hash": "",
             "room_tokens": [],
             "seat_credentials": {},

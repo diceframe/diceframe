@@ -24,7 +24,7 @@ import {
 import { useCapabilityDock } from './useCapabilityDock'
 import type { TeleportCast } from './useTeleportCast'
 import type { GridCombat } from './useGridCombat'
-import type { RulesetCombatAction, RulesetCombatActor } from './types'
+import type { RulesetCombatAction, RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey: string
@@ -58,6 +58,17 @@ const moveDistance = ref(15)
 
 const findAction = (type: string) => props.actions.find(r => r.type === type) || null
 const attackAction = computed(() => findAction('attack'))
+const familiarAttackAction = computed(() => findAction('familiar_attack'))
+const attackPaneTargets = computed<RulesetCombatActor[]>(() => (
+  attackAction.value?.targets?.length
+    ? attackAction.value.targets
+    : (familiarAttackAction.value?.targets || [])
+))
+const familiarPaneTargets = computed<RulesetCombatActor[]>(() => (
+  familiarAttackAction.value?.targets?.length
+    ? familiarAttackAction.value.targets
+    : (attackAction.value?.targets || [])
+))
 const spellAction = computed(() => findAction('cast_spell'))
 const moveAction = computed(() => findAction('move'))
 const itemAction = computed(() => findAction('activate_item'))
@@ -173,7 +184,7 @@ function simpleLabel(type: string): string {
 }
 
 const tabs = computed(() => [
-  { id: 'attack' as const, label: t('combatWeaponLabel'), icon: Swords, show: Boolean(attackAction.value || actionLightRows.value.length || cleaveAction.value) },
+  { id: 'attack' as const, label: t('combatWeaponLabel'), icon: Swords, show: Boolean(attackAction.value || familiarAttackAction.value || actionLightRows.value.length || cleaveAction.value) },
   { id: 'spell' as const, label: t('combatSpellLabel'), icon: Wand2, show: Boolean(spellAction.value) },
   { id: 'move' as const, label: t('combatMoveBtn'), icon: Footprints, show: Boolean(moveAction.value) },
   { id: 'item' as const, label: t('combatItemTab'), icon: Backpack, show: Boolean(itemList.value.length) },
@@ -320,10 +331,12 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
     <CombatAttackPane
       v-if="activeTabVisible && activeTab === 'attack'"
       :attack-action="attackAction"
+      :familiar-action="familiarAttackAction"
       :light-actions="actionLightRows"
       :cleave-action="cleaveAction"
       :target-id="targetId"
-      :targets="attackAction?.targets || []"
+      :targets="attackPaneTargets"
+      :familiar-targets="familiarPaneTargets"
       :distance-to-target="distanceToTarget"
       :busy="busy"
       @stage="emit('stage', $event)"

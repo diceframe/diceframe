@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "sentinel_shield"
+  },
+  "fields": {
+    "name": "哨兵盾牌",
+    "description": "哨兵盾牌：这面盾牌提供 +2 护甲等级加值。持握它时，你的先攻检定与感知（察觉）检定具有优势。"
+  }
+}

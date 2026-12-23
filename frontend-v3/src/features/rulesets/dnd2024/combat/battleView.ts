@@ -1,5 +1,5 @@
 import type { CharacterPortrait } from '@/api/types'
-import type { RulesetCombatActor } from './types'
+import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 export {
   areaOverlay,

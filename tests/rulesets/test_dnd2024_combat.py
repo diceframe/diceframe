@@ -1144,7 +1144,8 @@ def test_untrained_armor_imposes_attack_disadvantage_and_cancels_advantage() -> 
 
 def test_untrained_armor_imposes_disadvantage_on_strength_and_dexterity_saves() -> None:
     runtime = Dnd2024Runtime()
-    sheet = _armored_sheet(runtime, "curious_arcanist", ["Chain Mail"])
+    # Halfling Rogue has no Wisdom-save advantage, unlike the Gnome Wizard preset.
+    sheet = _armored_sheet(runtime, "lucky_scout", ["Chain Mail"])
     engine, instance = _instance_with_sheet(sheet)
     _start(engine, instance)
     combat = ruleset_runtime.state(instance)["combat"]

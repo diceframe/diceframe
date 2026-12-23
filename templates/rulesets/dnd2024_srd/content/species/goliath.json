@@ -27,17 +27,185 @@
     {
       "id": "giant_ancestry",
       "source_ref": "srd-5.2.1:p85-86:goliath",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "large_form",
       "source_ref": "srd-5.2.1:p85-86:goliath",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "powerful_build",
       "source_ref": "srd-5.2.1:p85-86:goliath",
       "automation_level": "guided"
+    }
+  ],
+  "trait_rules": [
+    {
+      "id": "powerful_build",
+      "trait_id": "powerful_build",
+      "trigger": "passive",
+      "effects": [
+        {
+          "kind": "save_advantage",
+          "against_condition": "grappled"
+        }
+      ]
+    },
+    {
+      "id": "large_form",
+      "trait_id": "large_form",
+      "minimum_level": 5,
+      "trigger": "bonus_action",
+      "effects": [
+        {
+          "kind": "large_form",
+          "minutes": 10,
+          "check_advantage": [
+            "str"
+          ],
+          "speed_bonus": 10
+        }
+      ],
+      "uses": {
+        "resource_id": "large_form",
+        "maximum": 1,
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "giant_ancestry_cloud",
+      "trait_id": "giant_ancestry",
+      "when_choice": {
+        "choice_id": "giant_ancestry",
+        "option_id": "cloud"
+      },
+      "trigger": "bonus_action",
+      "effects": [
+        {
+          "kind": "teleport"
+        }
+      ],
+      "uses": {
+        "resource_id": "giant_ancestry",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "giant_ancestry_fire",
+      "trait_id": "giant_ancestry",
+      "when_choice": {
+        "choice_id": "giant_ancestry",
+        "option_id": "fire"
+      },
+      "trigger": "on_hit",
+      "effects": [
+        {
+          "kind": "hit_rider",
+          "damage": {
+            "dice": "1d10",
+            "type": "fire"
+          }
+        }
+      ],
+      "uses": {
+        "resource_id": "giant_ancestry",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "giant_ancestry_frost",
+      "trait_id": "giant_ancestry",
+      "when_choice": {
+        "choice_id": "giant_ancestry",
+        "option_id": "frost"
+      },
+      "trigger": "on_hit",
+      "effects": [
+        {
+          "kind": "hit_rider",
+          "damage": {
+            "dice": "1d6",
+            "type": "cold"
+          },
+          "speed_penalty": {
+            "condition": "goliath_frost_chill",
+            "until": "start_of_your_next_turn"
+          }
+        }
+      ],
+      "uses": {
+        "resource_id": "giant_ancestry",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "giant_ancestry_hill",
+      "trait_id": "giant_ancestry",
+      "when_choice": {
+        "choice_id": "giant_ancestry",
+        "option_id": "hill"
+      },
+      "trigger": "on_hit",
+      "effects": [
+        {
+          "kind": "hit_rider",
+          "condition": {
+            "code": "prone",
+            "max_target_size": "large"
+          }
+        }
+      ],
+      "uses": {
+        "resource_id": "giant_ancestry",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "giant_ancestry_stone",
+      "trait_id": "giant_ancestry",
+      "when_choice": {
+        "choice_id": "giant_ancestry",
+        "option_id": "stone"
+      },
+      "trigger": "on_damaged_reaction",
+      "effects": [
+        {
+          "kind": "damage_reduction_reaction",
+          "dice": "1d12",
+          "ability": "con"
+        }
+      ],
+      "uses": {
+        "resource_id": "giant_ancestry",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
+    },
+    {
+      "id": "giant_ancestry_storm",
+      "trait_id": "giant_ancestry",
+      "when_choice": {
+        "choice_id": "giant_ancestry",
+        "option_id": "storm"
+      },
+      "trigger": "on_damaged_reaction",
+      "effects": [
+        {
+          "kind": "retaliate_damage",
+          "dice": "1d8",
+          "damage_type": "thunder"
+        }
+      ],
+      "uses": {
+        "resource_id": "giant_ancestry",
+        "maximum": "proficiency_bonus",
+        "recovery": "long_rest"
+      }
     }
   ]
 }

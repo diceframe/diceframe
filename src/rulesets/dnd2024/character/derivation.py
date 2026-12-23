@@ -29,6 +29,7 @@ from .primitives import (
     proficiency_bonus,
     ref_id as _ref_id,
 )
+from .species_rules import SpeciesTraitResolver
 
 
 def _item_key(ref: Any) -> str:
@@ -1003,8 +1004,13 @@ class CharacterDerivationMixin:
         armor_training = derive_armor_training_state(
             abilities, item_refs, armor_category_refs, self.bundle,
         )
+        # S2：有效基础速度 = 物种基础值与激活 `speed_set`（木精灵 35）的最大值；
+        # 最大值在进入唯一公式之前取好，特性加值与护甲惩罚再叠加。
+        species_base_speed = SpeciesTraitResolver(self.bundle).base_speed(
+            draft, int(species["speed"]),
+        )
         derived_speed = derive_speed(
-            int(species["speed"]),
+            species_base_speed,
             feature_bonus=features.speed_bonus(feature_proxy),
             armor_training=armor_training,
         )

@@ -170,6 +170,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
         "issues": [],
         "adventures": [],
         "catalogs": [],
+        "diagnostics": [],
     }
     errors = report["errors"]
 
@@ -214,6 +215,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
     if validation.blockers:
         report["ok"] = False
         errors.extend(_report_blockers(validation.blockers))
+    report["diagnostics"] = [dict(item) for item in validation.diagnostics]
     report["adventures"] = [dict(item) for item in validation.adventures]
     report["catalogs"] = [
         {"directory": item["directory"], "records": item["records"]}
@@ -253,7 +255,11 @@ def journey_issues_for_module(
     typo look like a working reference.
     """
 
-    from src.rulesets.dnd2024.content.catalog import DndContentCatalog, load_catalog_dir
+    from src.rulesets.dnd2024.content.catalog import (
+        DndContentCatalog,
+        core_catalog_sources,
+        load_catalog_dir,
+    )
     from src.rulesets.dnd2024.content.journey_authoring import journey_issues
 
     declared = manifest.get("ruleset_catalogs")
@@ -272,7 +278,9 @@ def journey_issues_for_module(
         maps.extend(sorted(plugin_dir.glob(str(pattern))))
     if not maps:
         return []
-    catalog = DndContentCatalog(sources) if sources else None
+    catalog = (
+        DndContentCatalog([*sources, *core_catalog_sources()]) if sources else None
+    )
     issues: list[dict[str, Any]] = []
     for path in maps:
         try:
@@ -340,6 +348,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
         "issues": [],
         "adventures": [],
         "catalogs": [],
+        "diagnostics": [],
     }
     if extract_to is not None and extract_to.exists():
         report["errors"].append(f"extract target already exists: {extract_to}")
@@ -367,7 +376,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
                 module_dir = Path(scratch) / plugin_id
                 shutil.copytree(directory, module_dir)
             result = validate_module(module_dir)
-            for key in ("ok", "errors", "warnings", "issues", "adventures", "catalogs"):
+            for key in ("ok", "errors", "warnings", "issues", "adventures", "catalogs", "diagnostics"):
                 report[key] = result[key]
             report["package"].update(_package_summary(module_dir, manifest))
             if result["ok"] and extract_to is not None:

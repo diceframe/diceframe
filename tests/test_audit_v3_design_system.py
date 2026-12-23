@@ -9,10 +9,11 @@ blind spots so that widening *or* narrowing an exemption has to show up in a dif
 
 Enforces:
 1. The real tree passes ``audit()`` with zero violations.
-2. ``FILE_LINE_RATCHET`` has no stale entry (a dead allowance silently keeps a
-   removed file's budget alive) and behaves shrink-only.
-3. The four machine-checked rules actually fire (imports, unscoped style, emoji,
-   page shell, size).
+2. ``FILE_LINE_RATCHET`` (non-town) and the town line baseline have no stale entry
+   (a dead allowance silently keeps a removed/shrunk file's budget alive) and behave
+   shrink-only; ``--update-baseline`` never raises a ceiling or enrolls a new town file.
+3. The machine-checked rules actually fire (imports, unscoped style, emoji,
+   page shell, size, town size).
 4. The documented gaps stay documented: exempt trees, the emoji code-point range,
    the ternary regex shape, and the directory-based page-shell scan. If one is
    closed, its guard fails and §四 of the spec must be updated in the same change.
@@ -20,6 +21,7 @@ Enforces:
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -46,6 +48,23 @@ def test_line_ratchet_entries_are_not_stale() -> None:
     assert not stale, f"FILE_LINE_RATCHET references missing files: {stale}"
 
 
+def test_town_line_ratchet_entries_are_not_stale() -> None:
+    """Town entries must point at existing oversized files with ceilings above the generic cap."""
+    assert audit_v3.TOWN_FILE_LINE_RATCHET, "town line baseline must not be empty"
+    stale: list[str] = []
+    for rel, limit in audit_v3.TOWN_FILE_LINE_RATCHET.items():
+        path = audit_v3.V3_SRC / rel
+        if not path.exists():
+            stale.append(rel)
+            continue
+        size = len(path.read_text(encoding="utf-8").splitlines())
+        if size <= audit_v3.MAX_NEW_FILE_LINES:
+            stale.append(f"{rel} (now {size} lines, no longer oversized)")
+        if limit <= audit_v3.MAX_NEW_FILE_LINES:
+            stale.append(f"{rel} (limit {limit} <= {audit_v3.MAX_NEW_FILE_LINES})")
+    assert not stale, f"town line baseline has stale entries: {stale}"
+
+
 def test_immersive_exemptions_match_real_files() -> None:
     """Exemptions are keyed by file name, so a renamed page silently frees a rule."""
     found = {p.name for p in audit_v3.V3_SRC.rglob("*.vue")}
@@ -63,6 +82,12 @@ def v3_src(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(audit_v3, "ROOT", tmp_path)
     monkeypatch.setattr(audit_v3, "V3_SRC", src)
     monkeypatch.setattr(audit_v3, "FILE_LINE_RATCHET", {})
+    monkeypatch.setattr(audit_v3, "TOWN_FILE_LINE_RATCHET", {})
+    monkeypatch.setattr(
+        audit_v3,
+        "BASELINE_PATH",
+        tmp_path / "scripts" / "v3_design_system_baseline.json",
+    )
     return src
 
 
@@ -99,6 +124,89 @@ def test_listed_file_passes_at_its_baseline_and_fails_once_lowered(
     assert audit_v3.audit() == []
     monkeypatch.setattr(audit_v3, "FILE_LINE_RATCHET", {"pages/settings/Legacy.vue": size - 1})
     assert "file-too-large" in _kinds(audit_v3.audit())
+
+
+def test_new_town_file_over_limit_fails(v3_src: Path) -> None:
+    _write(v3_src, "features/town/NewFeature.ts", lines=audit_v3.MAX_NEW_FILE_LINES + 1)
+    assert "file-too-large" in _kinds(audit_v3.audit())
+
+
+def test_new_town_file_at_generic_limit_passes(v3_src: Path) -> None:
+    _write(v3_src, "features/town/NewFeature.ts", lines=audit_v3.MAX_NEW_FILE_LINES)
+    assert audit_v3.audit() == []
+
+
+def test_listed_town_file_passes_at_baseline_and_fails_on_growth_or_lowered_ceiling(
+    v3_src: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rel = "features/town/LegacyTown.vue"
+    path = _write(v3_src, rel, lines=700)
+    size = len(path.read_text(encoding="utf-8").splitlines())
+    monkeypatch.setattr(audit_v3, "TOWN_FILE_LINE_RATCHET", {rel: size})
+    assert audit_v3.audit() == []
+
+    _write(v3_src, rel, lines=size + 1)
+    assert "file-too-large" in _kinds(audit_v3.audit())
+
+    _write(v3_src, rel, lines=size)
+    monkeypatch.setattr(audit_v3, "TOWN_FILE_LINE_RATCHET", {rel: size - 1})
+    assert "file-too-large" in _kinds(audit_v3.audit())
+
+
+def test_update_baseline_is_shrink_only_and_never_enrolls_new_files(
+    v3_src: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shrunk = "features/town/Shrunk.ts"
+    grown = "features/town/Grown.ts"
+    small = "features/town/Small.ts"
+    removed = "features/town/Removed.ts"
+    brand_new = "features/town/BrandNew.ts"
+
+    _write(v3_src, shrunk, lines=600)
+    _write(v3_src, grown, lines=700)
+    _write(v3_src, small, lines=audit_v3.MAX_NEW_FILE_LINES)
+    _write(v3_src, brand_new, lines=900)
+    monkeypatch.setattr(
+        audit_v3,
+        "TOWN_FILE_LINE_RATCHET",
+        {shrunk: 650, grown: 680, small: 600, removed: 800},
+    )
+
+    assert audit_v3.main(["--update-baseline"]) == 0
+
+    data = json.loads(audit_v3.BASELINE_PATH.read_text(encoding="utf-8"))
+    assert data["metric"] == "single-file-line-limit"
+    assert isinstance(data["note"], str) and data["note"]
+    # Shrunk ceiling lowered; grown ceiling kept (not raised); small/removed dropped; new not enrolled.
+    assert data["town_file_lines"] == {grown: 680, shrunk: 600}
+    assert audit_v3.TOWN_FILE_LINE_RATCHET == {grown: 680, shrunk: 600}
+
+    # Grown entry still fails at its old ceiling, and the brand-new town file fails at 500.
+    kinds = _kinds(audit_v3.audit())
+    assert kinds.count("file-too-large") == 2
+
+    # Idempotent on the updated baseline.
+    assert audit_v3.main(["--update-baseline"]) == 0
+    data2 = json.loads(audit_v3.BASELINE_PATH.read_text(encoding="utf-8"))
+    assert data2["town_file_lines"] == {grown: 680, shrunk: 600}
+
+
+def test_unknown_cli_argument_is_rejected(v3_src: Path) -> None:
+    assert audit_v3.main(["--bogus"]) == 2
+
+
+def test_update_baseline_bootstraps_missing_file_once(v3_src: Path) -> None:
+    _write(v3_src, "features/town/First.ts", lines=700)
+    _write(v3_src, "features/town/Small.ts", lines=audit_v3.MAX_NEW_FILE_LINES)
+    assert audit_v3.main(["--update-baseline"]) == 0
+    data = json.loads(audit_v3.BASELINE_PATH.read_text(encoding="utf-8"))
+    assert data["town_file_lines"] == {"features/town/First.ts": 700}
+
+    # Once the file exists, a brand-new oversized file is not enrolled.
+    _write(v3_src, "features/town/Second.ts", lines=900)
+    assert audit_v3.main(["--update-baseline"]) == 0
+    data2 = json.loads(audit_v3.BASELINE_PATH.read_text(encoding="utf-8"))
+    assert data2["town_file_lines"] == {"features/town/First.ts": 700}
 
 
 @pytest.mark.parametrize(
@@ -143,15 +251,15 @@ def test_emoji_in_policed_file_fails(v3_src: Path) -> None:
 # matching test red on purpose: update §四 / §一.3 of the spec in the same change.
 
 
-def test_gap_town_tree_is_exempt_from_size_and_emoji(v3_src: Path) -> None:
-    """``features/town/**`` carries ~48% of v3 source and is unchecked for both
-    file size and emoji (§一.3, T-2)."""
+def test_gap_town_tree_is_emoji_exempt_but_size_ratcheted(v3_src: Path) -> None:
+    """``features/town/**`` still skips the emoji check, but oversized town files now use
+    the shrink-only town baseline / 500-line cap (§一.3, T-2)."""
     _put(
         v3_src,
         "features/town/Huge.vue",
         "<script setup>const s = '\U0001F600'</script>\n" + "// pad\n" * 4000,
     )
-    assert audit_v3.audit() == []
+    assert _kinds(audit_v3.audit()) == ["file-too-large"]
 
 
 def test_gap_message_dictionary_is_exempt(v3_src: Path) -> None:
@@ -167,6 +275,73 @@ def test_repo_passes_v3_locales_audit() -> None:
     violations, checked = audit_v3_locales.audit()
     assert violations == [], "frontend-v3 locales audit failed:\n" + "\n".join(violations)
     assert checked > 0
+
+
+# ------------------------------------------------------------ ruleset boundary
+
+
+def test_dnd2024_import_in_generic_scope_fails(v3_src: Path) -> None:
+    _put(
+        v3_src,
+        "pages/play/Leak.ts",
+        "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n",
+    )
+    errors = audit_v3.audit()
+    assert _kinds(errors) == ["ruleset-boundary"]
+    assert "pages/play/Leak.ts" in errors[0]
+    assert "features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "features/tactical-scene/Leak.ts",
+        "components/Leak.vue",
+    ],
+)
+def test_dnd2024_import_blocked_in_other_generic_areas(v3_src: Path, rel: str) -> None:
+    body = "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'"
+    if rel.endswith(".vue"):
+        _put(v3_src, rel, f"<script setup lang=\"ts\">\n{body}\n</script>\n")
+    else:
+        _put(v3_src, rel, body + "\n")
+    assert "ruleset-boundary" in _kinds(audit_v3.audit())
+
+
+def test_dnd2024_import_allowed_in_ruleset_scope(v3_src: Path) -> None:
+    _put(
+        v3_src,
+        "features/rulesets/Other.vue",
+        "<script setup lang=\"ts\">\n"
+        "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n"
+        "</script>\n",
+    )
+    _put(
+        v3_src,
+        "features/rulesets/dnd2024/registerUi.ts",
+        "import Stage from './combat/Dnd2024CombatStage.vue'\n",
+    )
+    assert audit_v3.audit() == []
+
+
+def test_dnd2024_import_exempt_in_tests(v3_src: Path) -> None:
+    body = "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n"
+    _put(v3_src, "pages/play/__tests__/Leak.spec.ts", body)
+    _put(v3_src, "pages/play/Leak.spec.ts", body)
+    assert audit_v3.audit() == []
+
+
+def test_ruleset_boundary_allowlist_is_explicit(
+    v3_src: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _put(
+        v3_src,
+        "pages/play/Legacy.ts",
+        "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n",
+    )
+    assert "ruleset-boundary" in _kinds(audit_v3.audit())
+    monkeypatch.setattr(audit_v3, "RULESET_BOUNDARY_ALLOWLIST", {"pages/play/Legacy.ts"})
+    assert audit_v3.audit() == []
 
 
 def test_gap_emoji_outside_checked_range_passes(v3_src: Path) -> None:

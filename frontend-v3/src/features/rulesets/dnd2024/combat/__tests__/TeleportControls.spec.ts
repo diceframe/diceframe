@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import TeleportControls from '../TeleportControls.vue'
-import type { RulesetCombatActor, RulesetCombatSpell } from '../types'
+import type { RulesetCombatActor, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 import { useTeleportCast } from '../useTeleportCast'
 
 const ALLY = 'player:ally'

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.engine.game_context_projector import GameContextProjector
 from src.engine.game_state_contracts import CharacterSheetView, GameContextView
+from src.engine.persona_profile import persona_profile_excerpt
 
 if TYPE_CHECKING:
     from src.engine.game_instance import GameInstance
@@ -63,6 +64,9 @@ def project_legacy_character_sheet(character_sheet: dict[str, Any]) -> Character
         }
     if character_sheet.get("background"):
         sheet["background"] = character_sheet["background"]
+    narrative = persona_profile_excerpt(character_sheet)
+    if narrative:
+        sheet["narrative_profile"] = narrative
     if character_sheet.get("deceased"):
         sheet["deceased"] = True
     special_stats: dict[str, int] = {}

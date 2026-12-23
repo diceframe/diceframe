@@ -410,6 +410,8 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # 不是 item 的键，但归宿是 item 的位置。
         "half_on_miss": "damage",
         "healing": "heal", "add_spell_ability": "heal",
+        # S0-SP: Power Word Heal's prone reaction rider rides the heal item.
+        "prone_reaction_stand": "heal",
         "temp_hp": "temp_hp",
         "condition": "condition",
         # S0-MV S4：变形法术没有 `condition` 项，`condition_duration` 落进

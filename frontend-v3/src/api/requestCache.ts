@@ -12,6 +12,12 @@ const PEEK_ONLY_PATTERNS: RegExp[] = [
   /^\/games\/[^/?]+(?:\?|$)/,
 ]
 
+// Non-GET endpoints that are read-only infrastructure calls (e.g. SSE ticket
+// issuing) and must not invalidate cached GET responses.
+const READ_ONLY_MUTATION_PATTERNS: RegExp[] = [
+  /^\/games\/[^/?#]+\/sse-ticket(?:\?|$)/,
+]
+
 export const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>()
 export const getInFlight = new Map<string, Promise<unknown>>()
 const networkListeners = new Set<(count: number) => void>()
@@ -49,6 +55,15 @@ export function cacheTtlForPath(path: string): number {
   return 0
 }
 
+function cacheKeyPath(key: string): string {
+  const apiIndex = key.indexOf('/api/')
+  return apiIndex >= 0 ? key.slice(apiIndex) : key
+}
+
+function cacheKeyMatchesPrefix(key: string, prefix: string): boolean {
+  return cacheKeyPath(key).includes(prefix)
+}
+
 export function invalidateApiCache(prefix?: string): void {
   cacheEpoch += 1
   if (!prefix) {
@@ -57,11 +72,27 @@ export function invalidateApiCache(prefix?: string): void {
     return
   }
   for (const key of Array.from(getResponseCache.keys())) {
-    if (key.includes(prefix)) getResponseCache.delete(key)
+    if (cacheKeyMatchesPrefix(key, prefix)) getResponseCache.delete(key)
   }
   for (const key of Array.from(getInFlight.keys())) {
-    if (key.includes(prefix)) getInFlight.delete(key)
+    if (cacheKeyMatchesPrefix(key, prefix)) getInFlight.delete(key)
   }
+}
+
+/**
+ * Resolve which cached GET prefix a non-GET request should invalidate.
+ *
+ * Returns null for read-only infrastructure POSTs (no invalidation), a path
+ * prefix for resource-scoped invalidation, or 'all' when the request path has
+ * no resource segment and only a global clear is safe.
+ */
+export function mutationInvalidationScope(path: string): string | 'all' | null {
+  const cleanPath = path.split('?')[0] || ''
+  if (READ_ONLY_MUTATION_PATTERNS.some(re => re.test(path))) return null
+  const segment = cleanPath.split('/').filter(Boolean)[0] || ''
+  if (!segment) return 'all'
+  if (segment === 'lorebooks' || segment === 'lorebook') return '/lorebook'
+  return `/${segment}`
 }
 
 export function extractGameKeyFromPath(path: string): string {

@@ -10,6 +10,7 @@ from src.rulesets.dnd2024.combat.preset_enemies import resolve_preset_enemies
 from src.rulesets.dnd2024.content.catalog import (
     CatalogLoadError,
     DndContentCatalog,
+    core_catalog_sources,
     load_catalog_dir,
 )
 
@@ -38,6 +39,7 @@ def _check_catalogs(
     expected_any = any(catalogs.get(field) for field in ("monsters", "encounters", "npcs"))
     catalog: DndContentCatalog | None = None
     contract_ok = True
+    module_source = None
 
     if str(plugin_manifest.get("id") or "") != plugin_id:
         contract_ok = False
@@ -80,7 +82,13 @@ def _check_catalogs(
     elif catalog_dir.is_dir():
         try:
             source = load_catalog_dir(catalog_dir, source_label=f"module:{plugin_id}")
-            catalog = DndContentCatalog([source])
+            # Resolve variants against the same core:srd source the runtime
+            # injects so variants based on core monsters validate offline too.
+            catalog = DndContentCatalog([source, *core_catalog_sources()])
+            module_source = next(
+                (item for item in catalog.sources() if item.label == source.label),
+                None,
+            )
         except CatalogLoadError as exc:
             contract_ok = False
             _add(
@@ -94,27 +102,35 @@ def _check_catalogs(
                 fix="fix the catalog records in the plan and rebuild",
             )
 
-    if catalog is not None:
+    if module_source is not None:
         expected_source = f"module:{plugin_id}"
-        for source in catalog.sources():
-            for (kind, record_id), record in sorted(source.records.items()):
-                ref = str(record.get("source_ref") or "")
-                if ref != expected_source:
-                    contract_ok = False
-                    _add(
-                        issues,
-                        "catalog_contract_invalid",
-                        "blocker",
-                        f"{CATALOG_DIR} ({kind}:{record_id})",
-                        f"catalog record source_ref is {ref!r}",
-                        expected=expected_source,
-                        actual=ref,
-                        fix="rebuild with df-import build so source_ref matches the plugin id",
-                    )
+        for (kind, record_id), record in sorted(module_source.records.items()):
+            ref = str(record.get("source_ref") or "")
+            if ref != expected_source:
+                contract_ok = False
+                _add(
+                    issues,
+                    "catalog_contract_invalid",
+                    "blocker",
+                    f"{CATALOG_DIR} ({kind}:{record_id})",
+                    f"catalog record source_ref is {ref!r}",
+                    expected=expected_source,
+                    actual=ref,
+                    fix="rebuild with df-import build so source_ref matches the plugin id",
+                )
     checks["catalog_contract"] = contract_ok
 
-    encounter_records = catalog.records_for("encounter_profile") if catalog is not None else {}
-    monster_records = catalog.records_for("monster") if catalog is not None else {}
+    module_records = module_source.records if module_source is not None else {}
+    encounter_records = {
+        record_id: record
+        for (kind, record_id), record in module_records.items()
+        if kind == "encounter_profile"
+    }
+    monster_records = {
+        record_id: record
+        for (kind, record_id), record in module_records.items()
+        if kind == "monster"
+    }
 
     encounter_ok = True
     if catalog is not None:

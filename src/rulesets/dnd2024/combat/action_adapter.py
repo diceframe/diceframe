@@ -199,6 +199,35 @@ def maximize_dice_nodes(node: Mapping[str, Any]) -> dict[str, Any]:
     return walked
 
 
+def spell_caster_level(actor: Mapping[str, Any]) -> int:
+    """The level used by level-scaled spell rules (cantrip dice / target count).
+
+    Party actors carry ``build.level``.  A stat block has no build, so its CR
+    stands in as caster level; fractional and zero CRs clamp to 1.  One helper
+    keeps validation, projection and settlement from reading two different
+    numbers for the same monster.
+    """
+
+    build = actor.get("build")
+    if isinstance(build, Mapping):
+        level = build.get("level")
+        if isinstance(level, int) and not isinstance(level, bool) and level >= 1:
+            return level
+    raw = str(actor.get("cr") or "").strip()
+    if raw:
+        try:
+            if "/" in raw:
+                numerator, denominator = raw.split("/", 1)
+                value = int(numerator) / int(denominator)
+            else:
+                value = float(raw)
+        except (ValueError, ZeroDivisionError):
+            value = 0.0
+        if value >= 1:
+            return int(value)
+    return 1
+
+
 def spell_target_limit(
     effect: Mapping[str, Any], spell: Mapping[str, Any], slot_level: int, *,
     character_level: int = 1, twinned: bool = False,
@@ -252,7 +281,7 @@ def spell_dice_counts(
     count, sides, bonus = (int(value or 0) for value in match.groups())
     if spell_level == 0:
         if cantrip_damage_scaling:
-            level = int(actor.get("build", {}).get("level", 1) or 1)
+            level = spell_caster_level(actor)
             multiplier = (
                 4 if level >= 17 else 3 if level >= 11 else 2 if level >= 5 else 1
             )
@@ -415,6 +444,7 @@ __all__ = [
     "roll_damage_node",
     "roll_damage_node_with_trace",
     "spell_ability_modifier",
+    "spell_caster_level",
     "spell_formula_node",
     "spell_target_limit",
 ]
