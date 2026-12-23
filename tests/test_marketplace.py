@@ -5,11 +5,8 @@ from pathlib import Path
 import pytest
 
 from src.plugin_host.marketplace import PluginMarketplace, _normalize_market_item
-from src.plugin_host.mirrors import (
-    FetchResult,
-    MirrorManager,
-    _streaming_download_timeout,
-)
+from src.net.downloads import streaming_timeout
+from src.net.mirrors import FetchResult, MirrorManager
 
 
 class FakeMirrors:
@@ -37,7 +34,7 @@ class FakeMirrors:
     async def fetch_raw(self, *_args, **_kwargs):
         return FetchResult(ok=True, data=json.dumps(self.manifest), status=200)
 
-    async def fetch_github_url(self, url, *, binary=False, max_bytes=None):
+    async def download_bytes(self, url, *, mirror_id="", max_bytes=None, on_progress=None, resolve=True):
         self.max_bytes = max_bytes
         self.download_url = url
         return FetchResult(ok=True, data=self.payload, url=url, status=200)
@@ -317,6 +314,30 @@ def test_download_mirror_order_honors_configured_priority(tmp_path):
     ]
 
 
+def test_mirror_github_url_does_not_block_on_sync_dns(monkeypatch, tmp_path):
+    import socket
+
+    manager = MirrorManager(tmp_path / "mirrors.json")
+
+    def fail_resolve(*args, **kwargs):
+        raise AssertionError("mirror_github_url must not perform synchronous DNS resolution")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail_resolve)
+    url = manager.mirror_github_url(
+        "https://raw.githubusercontent.com/diceframe/diceframe-content/main/content/announcements/zh.md",
+        {
+            "id": "ghproxy-vip",
+            "raw_prefix": "https://ghproxy.vip/https://raw.githubusercontent.com",
+            "clone_prefix": "https://ghproxy.vip/https://github.com",
+        },
+    )
+
+    assert url == (
+        "https://ghproxy.vip/https://raw.githubusercontent.com"
+        "/diceframe/diceframe-content/main/content/announcements/zh.md"
+    )
+
+
 @pytest.mark.asyncio
 async def test_download_to_file_uses_priority_order_and_single_attempt_per_mirror(monkeypatch, tmp_path):
     manager = MirrorManager(tmp_path / "mirrors.json")
@@ -338,12 +359,12 @@ async def test_download_to_file_uses_priority_order_and_single_attempt_per_mirro
 
 
 def test_streaming_download_timeout_has_no_total_deadline():
-    timeout = _streaming_download_timeout(20)
+    timeout = streaming_timeout()
 
     assert timeout.total is None
-    assert timeout.connect == 20
-    assert timeout.sock_connect == 20
-    assert timeout.sock_read == 60
+    assert timeout.connect == 30
+    assert timeout.sock_connect == 30
+    assert timeout.sock_read == 90
 
 
 @pytest.mark.asyncio
@@ -376,7 +397,7 @@ async def test_text_fetch_enforces_max_bytes_for_chunked_responses(monkeypatch, 
         def get(self, _url):
             return FakeResponse()
 
-    monkeypatch.setattr("src.plugin_host.mirrors.aiohttp.ClientSession", FakeSession)
+    monkeypatch.setattr("src.net.mirrors.aiohttp.ClientSession", FakeSession)
     manager = MirrorManager(tmp_path / "mirrors.json", max_attempts=1)
 
     result = await manager._fetch(
@@ -443,7 +464,7 @@ async def test_streaming_download_rejects_truncated_response(monkeypatch, tmp_pa
         def get(self, _url):
             return FakeResponse()
 
-    monkeypatch.setattr("src.plugin_host.mirrors.aiohttp.ClientSession", FakeSession)
+    monkeypatch.setattr("src.net.mirrors.aiohttp.ClientSession", FakeSession)
     manager = MirrorManager(tmp_path / "mirrors.json", max_attempts=1)
     target = tmp_path / "update.zip"
 
@@ -493,7 +514,7 @@ async def test_streaming_download_uses_the_download_timeout(monkeypatch, tmp_pat
         def get(self, _url):
             return FakeResponse()
 
-    monkeypatch.setattr("src.plugin_host.mirrors.aiohttp.ClientSession", FakeSession)
+    monkeypatch.setattr("src.net.mirrors.aiohttp.ClientSession", FakeSession)
     manager = MirrorManager(tmp_path / "mirrors.json", timeout_sec=20, max_attempts=1)
     target = tmp_path / "update.zip"
 
@@ -508,4 +529,5 @@ async def test_streaming_download_uses_the_download_timeout(monkeypatch, tmp_pat
     assert result.ok is True
     assert target.read_bytes() == b"payload"
     assert captured["timeout"].total is None
-    assert captured["timeout"].sock_read == 60
+    assert captured["timeout"].sock_read == 90
+    assert captured["timeout"].connect == 30

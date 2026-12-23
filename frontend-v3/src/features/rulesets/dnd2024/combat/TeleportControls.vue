@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeCombatTerm } from './combatSupport'
 import type { TeleportCast } from './useTeleportCast'
-import type { RulesetCombatActor, RulesetCombatSpell } from './types'
+import type { RulesetCombatActor, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 /**
  * Teleport card controls (S0-MV S3-FE): destination, companions and the

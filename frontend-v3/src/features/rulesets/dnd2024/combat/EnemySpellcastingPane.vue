@@ -15,7 +15,7 @@ import type {
   RulesetCombatActor,
   RulesetEnemySpellcastingAction,
   RulesetEnemySpellcastingSpell,
-} from './types'
+} from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   action: RulesetCombatAction

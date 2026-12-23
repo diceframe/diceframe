@@ -1,4 +1,4 @@
-import type { AiProvider } from '@/api/types'
+import type { AiProvider, PluginInfo } from '@/api/types'
 
 export interface PluginPermissionDetail {
   id: string
@@ -62,6 +62,49 @@ export interface PluginConfigModalState {
   permissions: string[]
   permissionDetails: PluginPermissionDetail[]
   aiProviders: AiProvider[]
+}
+
+export interface PluginDetailLike {
+  config?: unknown
+  schema?: unknown
+  config_schema?: unknown
+  permission_details?: unknown
+  has_entrypoint?: unknown
+  docs?: unknown
+  permissions?: unknown
+}
+
+/** Normalize the plugin detail payload into the modal state consumed by PluginConfigModal. */
+export function buildPluginConfigModalState(
+  plugin: PluginInfo,
+  detail: PluginDetailLike,
+  initialTab: 'config' | 'docs',
+  aiProviders: AiProvider[],
+): PluginConfigModalState {
+  const cfg = (detail.config && typeof detail.config === 'object' ? detail.config : {}) as Record<string, unknown>
+  const rawSchema = (detail.schema && typeof detail.schema === 'object'
+    ? detail.schema
+    : (detail.config_schema && typeof detail.config_schema === 'object' ? detail.config_schema : null)) as Record<string, unknown> | null
+  const { editableValues, secretMeta } = extractSecretMeta(cfg, rawSchema)
+  const rawPermDetails = Array.isArray(detail.permission_details) ? detail.permission_details : []
+  const permissionDetails: PluginPermissionDetail[] = rawPermDetails
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map(item => ({ id: String(item.id || ''), description: String(item.description || item.id || '') }))
+    .filter(item => item.id)
+  return {
+    id: plugin.id,
+    name: plugin.name,
+    hasEntrypoint: Boolean(detail.has_entrypoint ?? plugin.has_entrypoint),
+    hasDocs: Boolean(detail.docs || (plugin as unknown as Record<string, unknown>).docs),
+    initialTab,
+    schema: rawSchema,
+    values: editableValues,
+    secretMeta,
+    rawJson: JSON.stringify(editableValues, null, 2),
+    permissions: Array.isArray(detail.permissions) ? detail.permissions.map(String) : (Array.isArray(plugin.permissions) ? plugin.permissions : []),
+    permissionDetails,
+    aiProviders,
+  }
 }
 
 function localizedOverlay(def: Record<string, unknown>, locale: string): Record<string, unknown> {

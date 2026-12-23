@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import GridFogLayer from '../GridFogLayer.vue'
-import type { RulesetGridBoard } from '../types'
+import type { RulesetGridBoard } from '@/features/rulesets/contracts/playContract'
 
 describe('GridFogLayer', () => {
   it('shrouds every cell the server did not mark visible', () => {

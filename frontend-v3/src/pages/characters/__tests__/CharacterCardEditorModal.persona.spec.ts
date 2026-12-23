@@ -9,6 +9,7 @@ const updateCard = vi.hoisted(() => vi.fn())
 const createCard = vi.hoisted(() => vi.fn())
 const toastSuccess = vi.hoisted(() => vi.fn())
 const toastError = vi.hoisted(() => vi.fn())
+const toastConfirm = vi.hoisted(() => vi.fn())
 
 vi.mock('@/api/endpoints', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/endpoints')>()
@@ -25,7 +26,7 @@ vi.mock('@/api/endpoints', async (importOriginal) => {
 })
 
 vi.mock('@/stores/useToastStore', () => ({
-  useToastStore: () => ({ success: toastSuccess, error: toastError, warning: vi.fn(), info: vi.fn() }),
+  useToastStore: () => ({ success: toastSuccess, error: toastError, warning: vi.fn(), info: vi.fn(), confirm: toastConfirm }),
 }))
 
 import CharacterCardEditorModal from '../CharacterCardEditorModal.vue'
@@ -106,6 +107,7 @@ describe('CharacterCardEditorModal persona profile', () => {
     createCard.mockReset()
     toastSuccess.mockReset()
     toastError.mockReset()
+    toastConfirm.mockReset()
     characterSchema.mockResolvedValue({ rule_attrs: [], rule_attrs_total: null, rule_meta: {} })
     useAppLocale().locale.value = 'zh-CN'
   })
@@ -163,19 +165,66 @@ describe('CharacterCardEditorModal persona profile', () => {
     wrapper.unmount()
   })
 
-  it('keeps the legacy background textarea and updateCard path for non-authoritative cards', async () => {
+  it('keeps the legacy background textarea and saves generic persona for non-authoritative cards', async () => {
     updateCard.mockResolvedValue({ ok: true })
-    const wrapper = mountModal(legacyCard)
+    const legacyCardWithProfile = {
+      ...legacyCard,
+      profile: { personality: 'Bold', ideals: 'Duty', backstory: 'Ignored legacy story' },
+    }
+    const wrapper = mountModal(legacyCardWithProfile)
     await flushPromises()
-    expect(wrapper.find('[data-testid="persona-profile-editor"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="persona-profile-editor"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="persona-profile-input-backstory"]').exists()).toBe(false)
+    expect((wrapper.find('[data-testid="persona-profile-input-personality"]').element as HTMLTextAreaElement).value).toBe('Bold')
     const background = wrapper.find('[data-testid="card-editor-background"]')
     expect(background.exists()).toBe(true)
     expect((background.element as HTMLTextAreaElement).value).toBe('Top-level legacy story')
 
+    await wrapper.find('[data-testid="persona-profile-input-personality"]').setValue('  Steady  ')
     await save(wrapper)
     expect(updateCard).toHaveBeenCalledTimes(1)
     expect(updateCard.mock.calls[0][0]).toBe('card-2')
+    expect(updateCard.mock.calls[0][1].profile).toEqual({
+      pronouns: '',
+      appearance: '',
+      personality: 'Steady',
+      ideals: 'Duty',
+      bonds: '',
+      flaws: '',
+    })
     expect(updateCardProfile).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('closes without prompting when the draft matches the loaded baseline', async () => {
+    const wrapper = mountModal(authoritativeCard)
+    await flushPromises()
+    const cancelButton = wrapper.findAll('button').find(b => b.text().trim() === useAppLocale().t('cancel'))
+    expect(cancelButton).toBeTruthy()
+    await cancelButton!.trigger('click')
+    await flushPromises()
+    expect(toastConfirm).not.toHaveBeenCalled()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('confirms before closing when the draft has unsaved edits', async () => {
+    toastConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const wrapper = mountModal(authoritativeCard)
+    await flushPromises()
+    await wrapper.find('[data-testid="persona-profile-input-personality"]').setValue('Changed')
+    const cancelButton = wrapper.findAll('button').find(b => b.text().trim() === useAppLocale().t('cancel'))
+    expect(cancelButton).toBeTruthy()
+
+    await cancelButton!.trigger('click')
+    await flushPromises()
+    expect(toastConfirm).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    await cancelButton!.trigger('click')
+    await flushPromises()
+    expect(toastConfirm).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
   })
 })

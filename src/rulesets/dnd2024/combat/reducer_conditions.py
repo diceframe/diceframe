@@ -9,6 +9,8 @@ from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.events import EventBatchError
 
 from .primitives import actor_kind as _actor_kind
+from src.rulesets.dnd2024.features.resources import effective_character_size
+from .footprints import space_available
 from .spatial import fits_board, footprint_for_size, is_grid
 from .reducer_common import (
     EventHandler,
@@ -36,9 +38,15 @@ def _reduce_long_effect(
         raise EventBatchError(f"{event_type} needs an effect id")
     effects = character.setdefault("long_effects", {})
     if event_type == "dnd2024.long_effect.ended":
-        effects.pop(effect_id, None)
+        removed = effects.pop(effect_id, None)
         if not effects:
             character.pop("long_effects", None)
+        detail = removed.get("detail") if isinstance(removed, dict) else None
+        if isinstance(detail, dict) and detail.get("size"):
+            _sync_size_footprint(
+                snapshot, str(event["actor_id"]),
+                effective_character_size(character),
+            )
         return
     payload = event.get("effect") or {}
     if not isinstance(payload, dict) or not payload:
@@ -88,6 +96,27 @@ def _reduce_long_effect(
             ):
                 return
     effects[effect_id] = dict(payload)
+    detail = payload.get("detail")
+    if isinstance(detail, dict) and detail.get("size"):
+        _sync_size_footprint(snapshot, str(event["actor_id"]), str(detail["size"]))
+
+
+def _sync_size_footprint(
+    snapshot: dict[str, Any], actor_id: str, size: str,
+) -> None:
+    """Keep a player's grid footprint in step with an active size effect."""
+
+    combat = snapshot["ruleset_state"]["combat"]
+    if not is_grid(combat):
+        return
+    positions = combat.get("spatial_position")
+    position = positions.get(actor_id) if isinstance(positions, dict) else None
+    if not isinstance(position, dict):
+        return
+    updated = {**position, "footprint": footprint_for_size(size)}
+    if not space_available(combat, actor_id, updated):
+        raise EventBatchError("the new form does not fit on the board")
+    positions[actor_id] = updated
 
 
 def _reduce_form_change(

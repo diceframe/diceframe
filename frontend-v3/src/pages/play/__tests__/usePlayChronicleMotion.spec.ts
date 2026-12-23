@@ -2,7 +2,12 @@ import { defineComponent, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { CheckResult, GameDetail, LogEntry, StorySequence } from '@/api/types'
-import { resolveActiveRoundChecks, usePlayChronicleMotion } from '../usePlayChronicleMotion'
+import {
+  isSystemStartAction,
+  normalizeChronicleActions,
+  resolveActiveRoundChecks,
+  usePlayChronicleMotion,
+} from '../usePlayChronicleMotion'
 
 function mountMotion(opts: Parameters<typeof usePlayChronicleMotion>[0]) {
   let api!: ReturnType<typeof usePlayChronicleMotion>
@@ -113,5 +118,40 @@ describe('usePlayChronicleMotion', () => {
     expect(api.freshRevealRound.value).toBe(3)
 
     wrapper.unmount()
+  })
+
+  it('filters the opening system action by structure instead of only zh/en labels', () => {
+    expect(isSystemStartAction({ round: 0 }, 'system', 'ゲーム開始')).toBe(true)
+    expect(isSystemStartAction({ round: 0 }, 'system', 'Spielbeginn')).toBe(true)
+    expect(isSystemStartAction({ round: 0 }, 'system', 'anything')).toBe(true)
+    expect(isSystemStartAction({ round: 2 }, 'system', 'Public announcement')).toBe(false)
+    expect(isSystemStartAction({ round: 1 }, 'system', 'Game Start')).toBe(true)
+    expect(isSystemStartAction({ round: 1 }, 'u1', 'Game Start')).toBe(false)
+
+    const openingEntry: LogEntry = {
+      round: 0,
+      actions: [{ user_id: 'system', text: 'ゲーム開始' }],
+    }
+    expect(normalizeChronicleActions(openingEntry, undefined, 'Player')).toEqual([])
+
+    const announcementEntry: LogEntry = {
+      round: 2,
+      actions: [
+        { user_id: 'system', text: 'Public announcement' },
+        { user_id: 'u1', character_name: 'Alice', text: 'Game Start' },
+      ],
+    }
+    expect(normalizeChronicleActions(announcementEntry, undefined, 'Player')).toEqual([
+      { uid: 'system', speaker: 'system', text: 'Public announcement' },
+      { uid: 'u1', speaker: 'Alice', text: 'Game Start' },
+    ])
+
+    const legacyEntry: LogEntry = {
+      round: 1,
+      player_actions: { system: '游戏开始', u1: 'Hello' },
+    }
+    expect(normalizeChronicleActions(legacyEntry, undefined, 'Player')).toEqual([
+      { uid: 'u1', speaker: 'u1', text: 'Hello' },
+    ])
   })
 })

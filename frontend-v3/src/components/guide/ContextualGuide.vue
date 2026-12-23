@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import { useOverlayA11y } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useGuidedTour } from './useGuidedTour'
 
@@ -17,26 +19,34 @@ const {
   prev,
   skip,
 } = useGuidedTour()
+
+const cardEl = ref<HTMLElement | null>(null)
+useOverlayA11y({
+  active,
+  container: cardEl,
+  onClose: skip,
+  trapFocus: true,
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div v-if="active && currentStep" class="fixed inset-0 z-[80]" data-testid="contextual-guide">
+    <div v-if="active && currentStep" class="fixed inset-0 z-[var(--z-guide)]" data-testid="contextual-guide">
       <div
         v-if="spotlightStyle"
-        class="pointer-events-none fixed z-[80] rounded-xl border-2 border-[var(--accent-strong)] shadow-[0_0_0_9999px_rgba(3,6,12,0.68)] transition-all duration-200"
+        class="pointer-events-none fixed z-[var(--z-guide)] rounded-xl border-2 border-[var(--accent-strong)] shadow-[0_0_0_9999px_var(--guide-scrim)] transition-all duration-200"
         :style="spotlightStyle"
       />
-      <div v-else class="fixed inset-0 z-[80] bg-[rgb(3_6_12_/_0.68)]" />
+      <div v-else class="fixed inset-0 z-[var(--z-guide)] bg-[var(--guide-scrim)]" />
 
       <section
-        class="fixed z-[81] rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-4 shadow-2xl space-y-3 text-xs"
+        ref="cardEl"
+        class="fixed z-[var(--z-guide-card)] rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface-1)] p-4 shadow-2xl space-y-3 text-xs outline-none"
         :style="cardStyle"
         role="dialog"
         aria-modal="true"
         :aria-label="t(currentStep.titleKey)"
         tabindex="-1"
-        @keydown.esc.stop="skip"
       >
         <div class="flex items-start justify-between gap-3">
           <div class="space-y-1 min-w-0">
@@ -49,7 +59,7 @@ const {
             :aria-label="t('guideSkip')"
             @click="skip"
           >
-            <X class="h-3.5 w-3.5" />
+            <X class="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
         <p class="text-[12px] leading-relaxed text-[var(--text-secondary)]">{{ t(currentStep.bodyKey) }}</p>

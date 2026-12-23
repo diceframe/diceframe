@@ -1,0 +1,19 @@
+{
+  "note": "Shrink-only baseline for frontend-v3 file line limits. town_file_lines holds legacy files under features/town/ that exceeded 500 lines when the ratchet was introduced; new town files stay capped at 500. Lower or drop entries (never raise); --update-baseline applies shrink-only updates.",
+  "metric": "single-file-line-limit",
+  "town_file_lines": {
+    "features/town/api.ts": 725,
+    "features/town/components/BookModal.vue": 1039,
+    "features/town/components/CharacterInspectorDrawer.vue": 991,
+    "features/town/components/GodDirectorModal.vue": 751,
+    "features/town/components/TownAiSetupModal.vue": 821,
+    "features/town/components/WorldForgeModal.vue": 1050,
+    "features/town/hd2d/Hd2dCanvas.vue": 1499,
+    "features/town/hd2d/buildingBuilder.ts": 659,
+    "features/town/hd2d/layoutEngine.ts": 778,
+    "features/town/hd2d/registry.ts": 1277,
+    "features/town/hd2d/terrainBuilder.ts": 792,
+    "features/town/town-ui.css": 741,
+    "features/town/types.ts": 1058
+  }
+}

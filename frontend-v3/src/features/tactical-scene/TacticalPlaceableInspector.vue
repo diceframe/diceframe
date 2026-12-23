@@ -2,6 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { DoorClosed, DoorOpen, Flame, Link2, Shield, Trash2, User } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import { useAppLocale } from '@/lib/i18n'
 import {
@@ -33,6 +37,14 @@ const emit = defineEmits<{
 const { t } = useAppLocale()
 
 const itemId = computed(() => String(props.item.canonical_id || ''))
+
+function toNumber(value: string | number): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  // Keep non-numeric drafts ('' / '1.') as-is: DfInput is controlled, so coercing
+  // them to 0 would rewrite the field and make decimal values untypable.
+  const parsed = parseFloat(value)
+  return (Number.isNaN(parsed) ? value : parsed) as unknown as number
+}
 
 // Token drafts
 const tokName = ref('')
@@ -66,7 +78,10 @@ const tokenActorSummary = computed(() => {
   return `${String(refObj.kind || 'actor')}:${String(refObj.id || '')}`
 })
 
+let portraitSeq = 0
+
 async function syncPortrait() {
+  const seq = ++portraitSeq
   if (props.kind !== 'token') {
     portraitUrl.value = ''
     return
@@ -79,13 +94,17 @@ async function syncPortrait() {
   const assetId = String(tex.asset_id || '')
   const sourcePath = String(tex.source_path || '')
   if (assetId && props.gameKey) {
+    const key = props.gameKey
     try {
-      portraitUrl.value = await resolveAuthBlobUrl(
-        `/games/${encodeURIComponent(props.gameKey)}/generated-images/${encodeURIComponent(assetId)}`,
+      const url = await resolveAuthBlobUrl(
+        `/games/${encodeURIComponent(key)}/generated-images/${encodeURIComponent(assetId)}`,
       )
+      if (seq !== portraitSeq) return
+      portraitUrl.value = url
       return
     } catch { /* fallback to source_path */ }
   }
+  if (seq !== portraitSeq) return
   portraitUrl.value = sourcePath.startsWith('http') || sourcePath.startsWith('/') ? sourcePath : ''
 }
 
@@ -190,7 +209,7 @@ function saveLight() {
           <span v-else class="text-sm font-bold text-[var(--accent-strong)]">{{ (tokName || 'TK').slice(0, 2).toUpperCase() }}</span>
         </div>
         <div class="min-w-0 flex-1 space-y-1">
-          <input v-model="tokName" type="text" class="h-7 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs" />
+          <DfInput v-model="tokName" :aria-label="t('name')" class="h-7 rounded-lg bg-[var(--bg-surface-2)] px-2 text-xs" />
           <div class="flex items-center justify-between gap-1 text-[10.5px] text-[var(--text-muted)]">
             <span class="truncate">{{ tokenActorSummary || t('tacticalActorUnbound') }}</span>
             <button type="button" class="inline-flex items-center gap-0.5 text-[var(--accent-strong)] hover:underline cursor-pointer shrink-0" @click="emit('bind-token', item)">
@@ -201,30 +220,46 @@ function saveLight() {
       </div>
 
       <div class="grid grid-cols-3 gap-2">
-        <label class="space-y-0.5"><span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalTokenWidth') }}</span><input v-model.number="tokWidth" type="number" step="0.5" min="0.5" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></label>
-        <label class="space-y-0.5"><span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalTokenHeight') }}</span><input v-model.number="tokHeight" type="number" step="0.5" min="0.5" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></label>
-        <label class="space-y-0.5">
-          <span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tokenDisposition') }}</span>
-          <select v-model.number="tokDisp" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-1 text-[11px]">
-            <option :value="1">{{ t('friendly') }}</option>
-            <option :value="0">{{ t('neutral') }}</option>
-            <option :value="-1">{{ t('hostile') }}</option>
-            <option :value="-2">{{ t('tacticalDispositionSecret') }}</option>
-          </select>
-        </label>
+        <DfField for-id="tactical-token-width" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalTokenWidth') }}</label>
+            <DfInput :id="id" type="number" step="0.5" min="0.5" :model-value="tokWidth" class="h-7 rounded bg-[var(--bg-surface-2)] px-2 font-mono text-xs" @update:model-value="tokWidth = toNumber($event)" />
+          </template>
+        </DfField>
+        <DfField for-id="tactical-token-height" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalTokenHeight') }}</label>
+            <DfInput :id="id" type="number" step="0.5" min="0.5" :model-value="tokHeight" class="h-7 rounded bg-[var(--bg-surface-2)] px-2 font-mono text-xs" @update:model-value="tokHeight = toNumber($event)" />
+          </template>
+        </DfField>
+        <DfField for-id="tactical-token-disposition" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tokenDisposition') }}</label>
+            <DfSelect :id="id" size="xs" class="h-7 rounded bg-[var(--bg-surface-2)] pl-1.5 pr-7 text-[11px]" :model-value="tokDisp" @update:model-value="tokDisp = toNumber($event)">
+              <option :value="1">{{ t('friendly') }}</option>
+              <option :value="0">{{ t('neutral') }}</option>
+              <option :value="-1">{{ t('hostile') }}</option>
+              <option :value="-2">{{ t('tacticalDispositionSecret') }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
       </div>
 
-      <div class="space-y-1">
-        <label class="flex justify-between text-[11px] text-[var(--text-muted)]"><span>{{ t('tacticalRotation') }}</span><span>{{ tokRot }}°</span></label>
-        <input v-model.number="tokRot" type="range" min="0" max="360" step="15" class="w-full accent-[var(--accent)]" />
-      </div>
-      <div class="space-y-1">
-        <label class="flex justify-between text-[11px] text-[var(--text-muted)]"><span>{{ t('tacticalOpacity') }}</span><span>{{ Math.round(tokAlpha * 100) }}%</span></label>
-        <input v-model.number="tokAlpha" type="range" min="0.2" max="1" step="0.1" class="w-full accent-[var(--accent)]" />
-      </div>
+      <DfField for-id="tactical-token-rotation" class="space-y-1">
+        <template #default="{ id }">
+          <label :for="id" class="flex justify-between text-[11px] text-[var(--text-muted)]"><span>{{ t('tacticalRotation') }}</span><span>{{ tokRot }}°</span></label>
+          <DfInput :id="id" type="range" min="0" max="360" step="15" :model-value="tokRot" class="h-auto w-full border-0 bg-transparent p-0 accent-[var(--accent)]" @update:model-value="tokRot = toNumber($event)" />
+        </template>
+      </DfField>
+      <DfField for-id="tactical-token-opacity" class="space-y-1">
+        <template #default="{ id }">
+          <label :for="id" class="flex justify-between text-[11px] text-[var(--text-muted)]"><span>{{ t('tacticalOpacity') }}</span><span>{{ Math.round(tokAlpha * 100) }}%</span></label>
+          <DfInput :id="id" type="range" min="0.2" max="1" step="0.1" :model-value="tokAlpha" class="h-auto w-full border-0 bg-transparent p-0 accent-[var(--accent)]" @update:model-value="tokAlpha = toNumber($event)" />
+        </template>
+      </DfField>
       <div class="flex items-center gap-3">
-        <label class="inline-flex items-center gap-1.5"><input v-model="tokLocked" type="checkbox" class="accent-[var(--accent)]" />{{ t('tacticalLocked') }}</label>
-        <label class="inline-flex items-center gap-1.5"><input v-model="tokHidden" type="checkbox" class="accent-[var(--accent)]" />{{ t('tacticalHidden') }}</label>
+        <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="tokLocked" :label="t('tacticalLocked')" @update:model-value="tokLocked = $event" /><span>{{ t('tacticalLocked') }}</span></label>
+        <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="tokHidden" :label="t('tacticalHidden')" @update:model-value="tokHidden = $event" /><span>{{ t('tacticalHidden') }}</span></label>
       </div>
       <div class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveToken">{{ t('saveAction') }}</DfButton>
@@ -235,22 +270,26 @@ function saveLight() {
     <!-- WALL / DOOR INSPECTOR -->
     <template v-else-if="kind === 'wall'">
       <div class="grid grid-cols-2 gap-2">
-        <label class="space-y-0.5">
-          <span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalWallDirection') }}</span>
-          <select v-model.number="wallDirection" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-1.5 text-[11px]">
-            <option :value="0">{{ t('tacticalDirectionBoth') }}</option>
-            <option :value="1">{{ t('tacticalDirectionLeft') }}</option>
-            <option :value="2">{{ t('tacticalDirectionRight') }}</option>
-          </select>
-        </label>
-        <label class="space-y-0.5">
-          <span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalDoorKind') }}</span>
-          <select v-model.number="wallDoor" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-1.5 text-[11px]">
-            <option :value="0">{{ t('tacticalDoorNone') }}</option>
-            <option :value="1">{{ t('tacticalDoorNormal') }}</option>
-            <option :value="2">{{ t('tacticalDoorSecret') }}</option>
-          </select>
-        </label>
+        <DfField for-id="tactical-wall-direction" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalWallDirection') }}</label>
+            <DfSelect :id="id" size="xs" class="h-7 rounded bg-[var(--bg-surface-2)] pl-1.5 pr-7 text-[11px]" :model-value="wallDirection" @update:model-value="wallDirection = toNumber($event)">
+              <option :value="0">{{ t('tacticalDirectionBoth') }}</option>
+              <option :value="1">{{ t('tacticalDirectionLeft') }}</option>
+              <option :value="2">{{ t('tacticalDirectionRight') }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="tactical-door-kind" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalDoorKind') }}</label>
+            <DfSelect :id="id" size="xs" class="h-7 rounded bg-[var(--bg-surface-2)] pl-1.5 pr-7 text-[11px]" :model-value="wallDoor" @update:model-value="wallDoor = toNumber($event)">
+              <option :value="0">{{ t('tacticalDoorNone') }}</option>
+              <option :value="1">{{ t('tacticalDoorNormal') }}</option>
+              <option :value="2">{{ t('tacticalDoorSecret') }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
       </div>
 
       <div v-if="wallDoor > 0" class="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-2.5">
@@ -262,16 +301,21 @@ function saveLight() {
             <span>{{ wallDoorState === 1 ? t('tacticalDoorCloseAction') : t('tacticalDoorOpenAction') }}</span>
           </DfButton>
         </div>
-        <select v-model.number="wallDoorState" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-[11px]">
-          <option :value="0">{{ t('tacticalDoorClosed') }}</option>
-          <option :value="1">{{ t('tacticalDoorOpen') }}</option>
-          <option :value="2">{{ t('tacticalDoorLocked') }}</option>
-        </select>
+        <DfField for-id="tactical-door-state" class="space-y-0">
+          <template #default="{ id }">
+            <label :for="id" class="sr-only">{{ t('tacticalDoorState') }}</label>
+            <DfSelect :id="id" size="xs" class="h-7 rounded bg-[var(--bg-surface-1)] pl-2 pr-7 text-[11px]" :model-value="wallDoorState" @update:model-value="wallDoorState = toNumber($event)">
+              <option :value="0">{{ t('tacticalDoorClosed') }}</option>
+              <option :value="1">{{ t('tacticalDoorOpen') }}</option>
+              <option :value="2">{{ t('tacticalDoorLocked') }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
       </div>
 
       <div class="flex flex-col gap-1.5">
-        <label class="inline-flex items-center gap-1.5"><input v-model="wallBlocksMove" type="checkbox" class="accent-[var(--accent)]" />{{ t('tacticalWallBlocksMove') }}</label>
-        <label class="inline-flex items-center gap-1.5"><input v-model="wallBlocksSight" type="checkbox" class="accent-[var(--accent)]" />{{ t('tacticalWallBlocksSight') }}</label>
+        <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="wallBlocksMove" :label="t('tacticalWallBlocksMove')" @update:model-value="wallBlocksMove = $event" /><span>{{ t('tacticalWallBlocksMove') }}</span></label>
+        <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="wallBlocksSight" :label="t('tacticalWallBlocksSight')" @update:model-value="wallBlocksSight = $event" /><span>{{ t('tacticalWallBlocksSight') }}</span></label>
       </div>
 
       <div class="flex gap-1.5 pt-1">
@@ -283,16 +327,36 @@ function saveLight() {
     <!-- LIGHT INSPECTOR -->
     <template v-else>
       <div class="grid grid-cols-2 gap-2">
-        <label class="space-y-0.5"><span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightDim') }}</span><input v-model.number="lightDim" type="number" min="0" step="5" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></label>
-        <label class="space-y-0.5"><span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightBright') }}</span><input v-model.number="lightBright" type="number" min="0" step="5" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></label>
-        <label class="space-y-0.5"><span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightIntensity') }}</span><input v-model.number="lightIntensity" type="number" min="0" max="1" step="0.1" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></label>
-        <label class="space-y-0.5"><span class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightAngle') }}</span><input v-model.number="lightAngle" type="number" min="0" max="360" step="15" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></label>
+        <DfField for-id="tactical-light-dim" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightDim') }}</label>
+            <DfInput :id="id" type="number" min="0" step="5" :model-value="lightDim" class="h-7 rounded bg-[var(--bg-surface-2)] px-2 font-mono text-xs" @update:model-value="lightDim = toNumber($event)" />
+          </template>
+        </DfField>
+        <DfField for-id="tactical-light-bright" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightBright') }}</label>
+            <DfInput :id="id" type="number" min="0" step="5" :model-value="lightBright" class="h-7 rounded bg-[var(--bg-surface-2)] px-2 font-mono text-xs" @update:model-value="lightBright = toNumber($event)" />
+          </template>
+        </DfField>
+        <DfField for-id="tactical-light-intensity" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightIntensity') }}</label>
+            <DfInput :id="id" type="number" min="0" max="1" step="0.1" :model-value="lightIntensity" class="h-7 rounded bg-[var(--bg-surface-2)] px-2 font-mono text-xs" @update:model-value="lightIntensity = toNumber($event)" />
+          </template>
+        </DfField>
+        <DfField for-id="tactical-light-angle" class="space-y-0.5">
+          <template #default="{ id }">
+            <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('tacticalLightAngle') }}</label>
+            <DfInput :id="id" type="number" min="0" max="360" step="15" :model-value="lightAngle" class="h-7 rounded bg-[var(--bg-surface-2)] px-2 font-mono text-xs" @update:model-value="lightAngle = toNumber($event)" />
+          </template>
+        </DfField>
       </div>
 
       <div class="space-y-1.5">
         <div class="flex items-center gap-2">
-          <input v-model="lightColor" type="color" class="h-7 w-9 rounded border border-[var(--border-subtle)] bg-transparent cursor-pointer" />
-          <input v-model="lightColor" type="text" class="h-7 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono text-[11px]" />
+          <DfInput type="color" :aria-label="t('tacticalLightColor')" :model-value="lightColor" class="h-7 w-9 rounded border border-[var(--border-subtle)] bg-transparent p-0 cursor-pointer" @update:model-value="lightColor = String($event)" />
+          <DfInput :aria-label="t('tacticalLightColor')" :model-value="lightColor" class="h-7 flex-1 w-auto rounded bg-[var(--bg-surface-2)] px-2 font-mono text-[11px]" @update:model-value="lightColor = String($event)" />
         </div>
         <div class="flex flex-wrap gap-1">
           <button
@@ -307,7 +371,7 @@ function saveLight() {
         </div>
       </div>
 
-      <label class="inline-flex items-center gap-1.5"><input v-model="lightHidden" type="checkbox" class="accent-[var(--accent)]" />{{ t('tacticalHidden') }}</label>
+      <label class="inline-flex items-center gap-1.5"><DfSwitch :model-value="lightHidden" :label="t('tacticalHidden')" @update:model-value="lightHidden = $event" /><span>{{ t('tacticalHidden') }}</span></label>
 
       <div class="flex gap-1.5 pt-1">
         <DfButton size="xs" variant="primary" class="flex-1" @click="saveLight">{{ t('saveAction') }}</DfButton>

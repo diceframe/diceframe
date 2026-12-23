@@ -1,7 +1,8 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
-import type { ItemSpellRow, RulesetActivatableItem, RulesetCombatAction } from './types'
+import type { ItemSpellRow, RulesetActivatableItem, RulesetCombatAction } from '@/features/rulesets/contracts/playContract'
 
 export type { ItemSpellRow }
+export { intentId } from '@/lib/intentId'
 
 export function itemTakesTarget(
   item: { target?: string } | null | undefined,
@@ -139,10 +140,6 @@ export function remainingAttacks(combat: JsonRecord | undefined): number {
   return Number(economy.attacks_remaining ?? 0)
 }
 
-export function intentId(): string {
-  return globalThis.crypto?.randomUUID?.() || `intent-${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
 const TERM_KEYS: Record<string, string> = {
   tutorial: 'rulesetTermTutorial',
   standard: 'rulesetTermStandard',
@@ -176,6 +173,9 @@ const TERM_KEYS: Record<string, string> = {
   dead: 'rulesetTermDead',
   shield: 'rulesetTermShield',
   hit_reaction_spell: 'rulesetTermHitReactionSpell',
+  celestial: 'combatCreatureTypeCelestial',
+  fey: 'combatCreatureTypeFey',
+  fiend: 'combatCreatureTypeFiend',
 }
 
 export function localizeCombatTerm(

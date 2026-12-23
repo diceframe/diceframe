@@ -167,7 +167,7 @@ const showSearch = computed(() => totalCount.value > 6 || query.value.length > 0
         @click="emit('select-rule', rule.rule_id)"
       >
         <div class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-50 transition-transform duration-500 group-hover:scale-105" :style="{ backgroundImage: `url('${resolveCoverUrl(null, rule.rule_id)}')` }" />
-        <div class="pointer-events-none absolute inset-0" style="background: linear-gradient(180deg, rgba(10,14,24,0.55) 0%, rgba(10,14,24,0.92) 100%);" />
+        <div class="pointer-events-none absolute inset-0" style="background: var(--catalog-picker-scrim);" />
         <div class="relative z-10 flex items-center justify-between gap-2">
           <strong class="df-display text-sm font-bold text-white">{{ resolveRuleTitle(rule as unknown as Record<string, unknown>, locale, rule.rule_id) }}</strong>
           <span v-if="selectedRuleId === rule.rule_id" class="h-5 w-5 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] grid place-items-center shrink-0">

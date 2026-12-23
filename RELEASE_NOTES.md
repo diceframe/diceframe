@@ -1,6 +1,6 @@
-# DiceFrame v5.0.1
+# DiceFrame v5.0.2
 
-5.0.1 是 5.0 的正式版，累计包含自上一个正式版 4.1.0 以来的全部改动：全新的 DiceFrame 界面、跑团与车卡体验、创作工坊、模组导入器，以及 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
+5.0.2 是 5.0 的正式版，累计包含自上一个正式版 4.1.0 以来的全部改动：全新的 DiceFrame 界面、跑团与车卡体验、创作工坊、模组导入器，以及 D&D 2024 的规则与内容。旧存档、角色卡、插件和内容包继续兼容，旧版界面也保留为临时回退入口。
 
 ## 中文
 
@@ -17,6 +17,11 @@
 - 游玩、创建、创作工坊与世界资料页面加入可重看的遮罩式导览，《30 秒玩法入门》入口保留并指向当前页面导览与 DF Agent；GAL 示例冒险限制到对应规则（#1252 / #1253）。
 - 设置中新增 DF Agent 悬浮球位置重置；登录页场景图支持预加载、交叉淡入与自动轮播（#1241 / #1249）。
 - 新增 Seedream 背景预设，登录页、主界面与场景背景可选用更多 1920×1080 背景（#1250）。
+
+- 支持点击游玩中的回合/剧情图片放大预览（#1289）；升级提示与页面帮助文案更简洁，并指向当前页面导览（#1287）。
+- 创建冒险向导可配置 AI 托管席位，并可直接完成 QQ / 机器人绑定；GM 工作台也可查看绑定状态与指令（#1291 / #1292 / #1296）。
+- 角色人设编辑升级为所有规则通用的七项人设面板，建卡、角色卡编辑与入桌回填保持一致（#1300）。
+- 前端界面资源包改为按版本管理：应用升级后旧界面包自动回退，只清理官方旧包，自定义修改与备份包会保留；内置界面也带有真实版本号（#1301）。
 
 ### 新手引导与首次启动
 - 第一次在本机启动时，可以直接在浏览器里设置访问密码，不用再翻控制台找随机码；控制台底部会显示可点击的访问地址，在桌面系统单独运行时还会自动打开默认浏览器（#1199 / #1214）。
@@ -39,6 +44,10 @@
 - 新增 AI 席位策略面板，可在 GM 工作台为角色配置模型、风格与表达方式（#1238）。
 - 修复邀请/入桌/换设备与高等级角色卡重建细节，1 级重建不再被高等级选择槽阻塞（#1255）。
 - 修复自定义场景背景、主题亮度、HP 复活、骰子节奏与 SAN/幸运标签显示（#1235）；修复更新就绪状态过期提示、GM 指令入口与裁决申诉恢复（#1234）；修复世界资料卡加载、内容包最新排序与地图/联机加载状态（#1239）。
+
+- 全屏战斗底部操作栏改为动态安全区：魔宠攻击、怪物施法等较高的面板打开时，角色卡与棋盘会自动让位，不再被遮挡（#1307）。
+- 修复独立检定模型方案无效时只记录 unresolvable_check 的问题：日志与房主错误详情会指出具体检定下标、字段和原因，并提示行动已保留、如何重试；重试时每条行动只结算一次（#1308 / #1311）。
+- 独立检定模型连接测试只使用聊天模型（#1288）。
 
 ### 创建角色、车卡与创作工坊
 - 「创建你的冒险者」D&D 2024 车卡器重做：构建、升级、休整和法术选择在同一流程完成，背景故事会正确保存到角色卡（#1205 / #1166 / #1212）。
@@ -70,12 +79,21 @@
 - 新增召唤模板形态与巨虫术，召唤施法在战斗面板同步支持（#1237）；补全 I0-C 可自动结算魔法物品（#1232）。
 - 背景属性加值与起源专长解耦，切换背景专长会清理旧选择（#1246）；修复棱彩法术多伤害类型提案与导入文本规范化（#1245）；资源标签补齐人性、义体占用、热度、内力本地化（#1247）。
 
+- 新增怪物施法：支持 statblock 的 Spellcasting 动作、敌人施法结算与专注、敌方回合自动施法；战斗面板新增「怪物施法」页签（#1302 / #1303 / #1304）。
+- 新增 Heal 与 Power Word Heal；后者可回满生命、移除多种状态，并由目标选择是否用自己的反应起身（#1305）。
+- Pact of the Chain 魔宠可在宿主放弃一次攻击时用自己的反应攻击，寻获魔宠支持选择魔宠形态与生物类型（#1285）。
+- 怪物被动能力规则（ability_rules）进入 statblock 与召唤物（#1297）。
+- 完成 D&D 2024 物种被动、主动与触发特性：包括 Goliath 巨人血脉六个选项、共享物种资源池、旧角色存档兼容与本地化名称（#1281 / #1282 / #1306）。
+- 内容目录支持 statblock 变体、遭遇覆写与 core:srd 来源；核心 SRD 怪物扩充到 181 条，并新增内容契约诊断与一致性样例（#1284 / #1294 / #1295）。
+
 #### 魔法物品与文案
 - 佩戴类魔法物品不用手动触发，穿上/戴上就会生效（#1121）；魔杖等物品可以消耗自身充能施放法术（#1149）；物品法术列表、充能边界、充能恢复与耗尽销毁按规则处理（#1157 / #1161）；通用附魔（护甲/武器 +1/+2/+3、抗性护甲等）可直接生效（#1175）；手册与宝典的永久属性提升会记录在角色卡上（#1185）；需要同调的物品会检查职业、施法者等要求，并在短休绑定或解绑时校验（#1207）。
 - 新增 32 件可自动结算的 SRD 魔法物品（#1168）和 97 件引导型 SRD 魔法物品（#1227，原贡献 #1219）；同时补齐了法术、职业特性、专长、子职、物种特性和物品的中英文说明（#1182 / #1193 / #1227）。
 - 战斗记录、战斗中的角色对话和 GM 旁白补齐（#1213）；战斗结束会生成收尾旁白并提示完成遭遇（#1180）；AI 托管的角色昏迷时不会再声明行动，战斗选择和探索施法更可靠（#1181 / #1183 / #1184）；战斗记录界面统一到新版（#1221）。
 - 主持人工具：场景事实、永久效果与仅 GM 可见的长期效果，场景检定建议（#1208 / #1209 / #1210）。
 - 修复：AI 生成遭遇战的挑战等级与默认 2D 网格、存档与角色卡 ZIP 往返、席位链接轮换、荣誉殿堂置顶、中文文件名下载、批量分享（#1203 / #1212）。
+
+- 新增 14 件可自动结算魔法物品：鹰之眼等感知优势装备、限时抗性与无敌药水、可主动结束的隐身戒指、六种巨人力量药水等（#1293 / #1298 / #1299）。
 
 ### 其他改进与修复
 - 更精致的人物卡片与角色卷宗、默认头像和统一的页面布局；设置页交互重做（#1192 / #1205 / #1226）。
@@ -87,7 +105,7 @@
 - README 主图与游玩示例 GIF 更新为 V3 实际界面（#1256 / #1270）。
 
 ### 升级说明
-- 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.1` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
+- 本版本是 5.0 正式版：Docker 镜像同步发布 `5.0.2` 与 `latest` 标签；Windows 安装版、便携版、源码包与 Docker 更新包照常提供。更新日志按累计方式发布，包含自 4.1.0 正式版以来的全部改动。
 - 升级前建议先停服并备份完整的 `data/` 文件夹；升级不会删除存档与配置。
 - 老用户升级后默认进入新版界面；如需临时回退，入口在「系统 → 设置 → 关于与维护」的界面版本区域（`/legacy/`）。
 - 旧版直接填写 AI 地址或密钥的配置不会自动转换，请在设置中添加服务商并分配用途。
@@ -95,7 +113,7 @@
 
 ## English
 
-5.0.1 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
+5.0.2 is the stable 5.0 release and cumulatively includes every change since the last stable release, 4.1.0: the brand-new DiceFrame interface, play and character-building upgrades, Creator Studio, the module importer, and D&D 2024 rules and content. Existing saves, character cards, plugins and content packs remain compatible, and the old interface stays available as a temporary fallback.
 
 ### Brand-new interface and interaction
 - The whole interface has been rebuilt: Overview, Play, Characters, Worlds & Lore, Content Library, Creator Studio, Extension Center, Plugins and Settings all have a new look, with light and dark themes, a command palette and a more consistent page layout (#1123 / #1192 / #1205 / #1215 / #1226).
@@ -110,6 +128,11 @@
 - Added reusable spotlight guided tours for Play, Create, Creator Studio and the world lorebook page; kept the 30-second guide entry and linked it to the current-page tour and DF Agent; restricted GAL sample adventures to their rule (#1252 / #1253).
 - Added a reset control for the DF Agent floating launcher in Settings; login scene art now preloads, crossfades and auto-rotates (#1241 / #1249).
 - Added Seedream background presets with more 1920×1080 choices for the login screen, main interface and scene backdrops (#1250).
+
+- Click round/story images in play to open a lightbox (#1289); simplified upgrade notice and page-help copy pointing to the current page tour (#1287).
+- Configure AI-hosted seats in the create-adventure wizard and bind QQ/bot directly; the GM workbench also exposes binding status and commands (#1291 / #1292 / #1296).
+- Universal seven-slot persona editor for all rulesets across creation, card editing and join backfill (#1300).
+- UI bundles are versioned from frontend-v3/package.json; app upgrades reset stale official bundles while preserving custom edits and backups, and the built-in UI carries a real version (#1301).
 
 ### Onboarding and first run
 - On the first launch of a new local install, you can set the access password directly in the browser instead of digging through console logs; the console prints a clickable address at the bottom, and standalone desktop runs open the default browser automatically (#1199 / #1214).
@@ -132,6 +155,10 @@
 - Added the AI seat policy panel for configuring model, style and expression mode from the GM workbench (#1238).
 - Fixed invite/join/device-switch details and level-1 rebuilds no longer get blocked by higher-level choice slots (#1255).
 - Fixed custom scene backdrops, theme brightness, HP revival, dice pacing and SAN/Luck labels (#1235); stale update-ready state, host command entry and ruling appeal restoration (#1234); world lore loading, newest content-pack sorting and map/peer loading state (#1239).
+
+- Fullscreen combat dock now reserves a measured safe area so tall panes (familiar attack, monster spellcasting) never cover the roster or grid (#1307).
+- Invalid dedicated check-model plans now expose safe per-check index/field/reason details in logs and the GM error response, explain that actions were kept and how to retry, and settle each action once on retry (#1308 / #1311).
+- Dedicated check-model provider tests use chat models only (#1288).
 
 ### Character building, creation and Creator Studio
 - Rebuilt the D&D 2024 "Create Your Adventurer" builder: building, leveling up, resting and spell selection all happen in one flow, and backstory is saved to the character sheet correctly (#1205 / #1166 / #1212).
@@ -163,12 +190,21 @@
 - Added summon template forms and Giant Insect with combat-panel support (#1237); completed I0-C automatically resolved magic items (#1232).
 - Decoupled background ability bonuses from origin feats and clear stale feat choices when switching background feats (#1246); fixed prismatic multi-damage proposals and normalized imported prose (#1245); localized Humanity, Cyberware Load, Heat and Qi resource labels (#1247).
 
+- Monster spellcasting: statblock Spellcasting actions, enemy casting settlement and concentration, deterministic auto-cast, and a Monster Spellcasting combat dock tab (#1302 / #1303 / #1304).
+- Added Heal and Power Word Heal; the latter restores full HP, removes listed conditions and offers the target an optional Reaction to stand up (#1305).
+- Pact of the Chain familiars can attack with their Reaction when their owner forgoes an attack, with form and creature-type selection for Find Familiar (#1285).
+- Monster passive ability_rules now flow into statblocks and summons (#1297).
+- Completed D&D 2024 species passive, active and triggered traits, including Goliath Giant Ancestry options, a shared species resource pool, legacy save reconciliation and localized option names (#1281 / #1282 / #1306).
+- Content catalogs support statblock variants, encounter overrides and core:srd sources; core SRD monsters expanded to 181 entries, with content contract diagnostics and conformance fixtures (#1284 / #1294 / #1295).
+
 #### Magic items and text
 - Worn magic items work automatically without being activated (#1121); wands and similar items spend their own charges to cast spells (#1149); item spell lists, charge limits, recharging and destruction on the last charge follow the rules (#1157 / #1161); generic enchantments (+1/+2/+3 armor and weapons, resistance armor and more) work directly (#1175); permanent ability increases from manuals and tomes are recorded on the sheet (#1185); attunement checks class and spellcaster requirements and is validated when binding or unbinding on a short rest (#1207).
 - Added 32 automatically resolved SRD magic items (#1168) and 97 guided SRD magic items (#1227, originally #1219), plus Chinese/English text for spells, class features, feats, subclasses, species traits and items (#1182 / #1193 / #1227).
 - Combat log, in-combat character dialogue and GM narration are in place (#1213); combat ends with a closing narration and an encounter-completion prompt (#1180); AI-run characters no longer declare actions while unconscious, and combat choices and exploration casting are more reliable (#1181 / #1183 / #1184); the combat log now lives only in the new interface (#1221).
 - GM tools: scene facts, permanent effects and GM-only long-term effects, plus scene check suggestions (#1208 / #1209 / #1210).
 - Fixes: AI-generated encounter challenge ratings and the default 2D grid, save and character-card ZIP round-trips, seat-link rotation, pinned honors, Chinese file-name downloads and batch sharing (#1203 / #1212).
+
+- Added 14 automatically resolved magic items: worn Perception advantage items, timed resistance and invulnerability potions, a deactivatable Ring of Invisibility, six giant strength potions and more (#1293 / #1298 / #1299).
 
 ### Other improvements and fixes
 - Nicer character cards and dossiers, default avatars and a consistent layout; rebuilt Settings interactions (#1192 / #1205 / #1226).
@@ -180,7 +216,7 @@
 - Updated README hero images and the play-round GIF to current V3 screenshots (#1256 / #1270).
 
 ### Upgrade notes
-- This is the stable 5.0 release: Docker images publish both the `5.0.1` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
+- This is the stable 5.0 release: Docker images publish both the `5.0.2` and `latest` tags; the Windows installer, portable package, source package and Docker update package are still published. Release notes are cumulative and include every change since the stable 4.1.0 release.
 - Before upgrading, stop the server and back up the full `data/` folder. Upgrading does not delete saves or settings.
 - After upgrading, existing users enter the new interface by default; to switch back temporarily, use the interface version area under System → Settings → About & Maintenance (`/legacy/`).
 - Legacy inline AI endpoint/key settings are not migrated automatically; add a provider and assign capabilities in Settings.
@@ -188,8 +224,8 @@
 
 ## Downloads
 
-- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.1-windows-setup.exe`
-- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.1-windows-portable.zip`
-- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.1-docker-update-linux-amd64.zip`
-- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.1-windows.zip`
+- **Windows 安装包 / installer**（按当前用户安装，不需要管理员权限） · `DiceFrame-v5.0.2-windows-setup.exe`
+- **Windows 便携版 / portable**（解压后运行 `DiceFrame.exe`，也可覆盖旧目录升级） · `DiceFrame-v5.0.2-windows-portable.zip`
+- **托管 Docker 更新包 / managed Docker update**（在 Docker 部署中执行版本内更新） · `DiceFrame-v5.0.2-docker-update-linux-amd64.zip`
+- **源码包 / source package**（从源码运行或自行构建） · `DiceFrame-v5.0.2-windows.zip`
 - **校验和 / checksums** · `SHA256SUMS`

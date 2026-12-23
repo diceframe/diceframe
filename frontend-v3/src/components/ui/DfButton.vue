@@ -36,8 +36,13 @@ const classes = computed(() => cn(
 </script>
 
 <template>
-  <button :type="type" :disabled="disabled || loading" :class="classes">
-    <Loader2 v-if="loading" class="h-4 w-4 animate-spin shrink-0" />
+  <button
+    :type="type"
+    :disabled="disabled || loading"
+    :aria-busy="loading ? 'true' : undefined"
+    :class="classes"
+  >
+    <Loader2 v-if="loading" class="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
     <slot />
   </button>
 </template>

@@ -245,6 +245,11 @@ def _to_character_card(character: dict, source: str = "") -> dict[str, Any]:
     rp_value = normalize_roleplay_profile(cs.get("roleplay_profile", character.get("roleplay_profile")))
     if rp_value:
         card["roleplay_profile"] = rp_value
+    from src.engine.persona_profile import normalize_persona_profile
+
+    profile_value = normalize_persona_profile(cs.get("profile", character.get("profile")))
+    if profile_value:
+        card["profile"] = profile_value
     # 插件导入的卡带来源标记（source_plugin / plugin_content_id），保存时必须透传；
     # 否则卸载清理按 source_plugin 过滤会匹配不到，插件卡成了无法清理的残留。
     for key in ("source_plugin", "plugin_content_id", "raw_sillytavern"):
@@ -412,6 +417,14 @@ def save_character_card(
         }
     voice_profile = str(character.get("voice_profile") or "").strip()
     card = _to_character_card(candidate, source=source)
+    # A table-save wrapper may carry the profile only inside character_sheet.
+    from src.engine.persona_profile import normalize_persona_profile
+
+    profile_value = normalize_persona_profile(
+        candidate.get("profile", character.get("profile")),
+    )
+    if profile_value:
+        card["profile"] = profile_value
     if owner_scope:
         card["owner_scope"] = owner_scope
     if voice_profile:
@@ -555,6 +568,21 @@ def update_character_card(
                 updated.pop("roleplay_profile", None)
             else:
                 updated["roleplay_profile"] = rp
+        if "profile" in patch:
+            from src.engine.persona_profile import merge_persona_profile
+
+            try:
+                profile = merge_persona_profile(updated.get("profile"), patch["profile"])
+            except ValueError as exc:
+                return {
+                    "ok": False,
+                    "error": translate("webui.services.character_cards.invalid_persona_profile", error=str(exc)),
+                    "error_code": "invalid_persona_profile",
+                }
+            if profile is None:
+                updated.pop("profile", None)
+            else:
+                updated["profile"] = profile
         if expected_owner_scope is not None:
             updated["owner_scope"] = expected_owner_scope
             if len(json.dumps(updated, ensure_ascii=False).encode("utf-8")) > 256 * 1024:

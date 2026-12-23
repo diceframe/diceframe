@@ -2,6 +2,8 @@
 import { computed, reactive, ref } from 'vue'
 import { AlertCircle, Check, Dices, Sparkles, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { GameDetail } from '@/api/types'
@@ -95,7 +97,7 @@ async function handlePushOp(
       ...(operation === 'offer' ? { consequence: draft } : {}),
       ...(operation === 'self' ? { reason: draft, consequence: risk } : {}),
     })
-    if (res?.ok === false) throw new Error(res.error || 'Push failed')
+    if (res?.ok === false) throw new Error(res.error || t('operationFailed'))
     pushDrafts[checkId] = ''
     pushRiskDrafts[checkId] = ''
     emit('refresh')
@@ -210,17 +212,18 @@ async function handleDecision(decisionId: string, choice: unknown) {
         <div v-if="['pending', 'requested', 'offered'].includes(String(pushObj(chk).status || 'pending'))" class="space-y-2">
           <template v-if="pushPerms(chk).canSelf">
             <p class="text-[11px] text-[var(--text-muted)]">{{ t('pushQuickHint') }}</p>
-            <input
+            <DfInput
               v-model="pushDrafts[pushKey(chk, idx)]"
-              type="text"
+              :aria-label="t('pushReasonLabel')"
               :placeholder="t('pushReasonLabel')"
-              class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 text-xs text-[var(--text-primary)]"
-            >
-            <textarea
+              class="h-8 rounded-lg px-3 text-xs"
+            />
+            <DfTextarea
               v-model="pushRiskDrafts[pushKey(chk, idx)]"
-              rows="2"
+              :rows="2"
+              :aria-label="t('pushRiskLabel')"
               :placeholder="t('pushRiskLabel')"
-              class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 text-xs text-[var(--text-primary)] resize-y"
+              class="rounded-lg px-3 py-1.5 text-xs resize-y"
             />
             <div class="flex flex-wrap items-center gap-1.5">
               <DfButton
@@ -252,13 +255,13 @@ async function handleDecision(decisionId: string, choice: unknown) {
             </div>
           </template>
           <template v-else>
-            <input
+            <DfInput
               v-if="pushPerms(chk).canDraft"
               v-model="pushDrafts[String(chk.check_id || chk.id || idx)]"
-              type="text"
+              :aria-label="pushObj(chk).status === 'pending' ? t('pushReasonLabel') : t('pushRiskLabel')"
               :placeholder="pushObj(chk).status === 'pending' ? t('pushReasonLabel') : t('pushRiskLabel')"
-              class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 text-xs text-[var(--text-primary)]"
-            >
+              class="h-8 rounded-lg px-3 text-xs"
+            />
             <div class="flex flex-wrap items-center gap-1.5">
               <DfButton
                 v-if="pushPerms(chk).canRequest"

@@ -4,6 +4,15 @@ import { Download, Lock, Maximize2, Pause, Play, RotateCw, Star, X } from 'lucid
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import {
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  VisuallyHidden,
+} from 'reka-ui'
+import {
   buildBadgeBackSvg,
   buildBadgeFrontSvg,
   buildBadgeMaskDataUrl,
@@ -205,11 +214,8 @@ async function downloadCard() {
   }
 }
 
-function onEsc(e: KeyboardEvent) {
-  if (e.key === 'Escape' && zoomOpen.value) {
-    e.stopPropagation()
-    zoomOpen.value = false
-  }
+function onZoomOpenChange(next: boolean) {
+  if (!next) zoomOpen.value = false
 }
 
 watch(() => props.open, (v) => {
@@ -220,13 +226,8 @@ watch(() => props.open, (v) => {
     resetLighting()
   }
 })
-watch(zoomOpen, (v) => {
-  if (v) window.addEventListener('keydown', onEsc)
-  else window.removeEventListener('keydown', onEsc)
-})
 onBeforeUnmount(() => {
   if (flipTimer) window.clearTimeout(flipTimer)
-  window.removeEventListener('keydown', onEsc)
 })
 </script>
 
@@ -344,60 +345,71 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Fullscreen Loupe Overlay -->
-    <Teleport to="body">
-      <div
-        v-if="zoomOpen && badge"
-        class="fixed inset-0 z-[70] bg-black/88 backdrop-blur-xl flex flex-col items-center justify-center p-6 select-none"
-        @mousedown.self="zoomOpen = false"
-      >
-        <div class="absolute top-4 right-4 flex items-center gap-2 z-20">
-          <button
-            v-for="s in ([1, 1.5, 2] as const)"
-            :key="s"
-            type="button"
-            class="h-8 px-3 rounded-lg border text-xs font-mono cursor-pointer"
-            :class="zoomScale === s ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-white/20 bg-black/50 text-slate-200'"
-            @click="setZoomScale(s)"
-          >
-            {{ s }}x
-          </button>
-          <button
-            type="button"
-            class="h-8 w-8 rounded-lg border border-white/20 bg-black/50 text-slate-200 grid place-items-center cursor-pointer"
-            @click="zoomOpen = false"
-          >
-            <X class="h-4 w-4" />
-          </button>
-        </div>
-        <div
-          class="w-[340px] h-[340px] sm:w-[400px] sm:h-[400px] flex items-center justify-center cursor-grab active:cursor-grabbing"
-          :style="{ perspective: '1200px', transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoomScale})` }"
-          @pointerdown="onZoomDown"
-          @pointermove="onZoomMove"
-          @pointerup="dragging = false"
-          @pointercancel="dragging = false"
-          @click="onZoomClick"
+    <DialogRoot :open="zoomOpen && Boolean(badge)" @update:open="onZoomOpenChange">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-[var(--z-inspect)] bg-black/88 backdrop-blur-xl" />
+        <DialogContent
+          class="fixed inset-0 z-[var(--z-inspect)] flex flex-col items-center justify-center p-6 select-none outline-none"
+          aria-modal="true"
+          :aria-label="title"
+          @mousedown.self="zoomOpen = false"
         >
-          <div
-            class="df-ornament df-ornament-lg"
-            :class="{ 'is-flipping': isFlipping, 'is-spinning': autoSpin, 'is-locked': !owned }"
-            :style="ornamentStyle"
-          >
-            <div class="df-face df-front">
-              <img v-if="badge.image_url" :src="badge.image_url" :alt="title" class="w-full h-full object-contain" draggable="false" />
-              <div v-else class="w-full h-full" v-html="frontSvg" />
-              <div class="df-sheen" :style="sheenStyle" />
-              <div class="df-specular" :style="specularStyle" />
+          <template v-if="badge">
+            <VisuallyHidden>
+              <DialogTitle>{{ title }}</DialogTitle>
+              <DialogDescription>{{ t('honorsZoomIn') }}</DialogDescription>
+            </VisuallyHidden>
+            <div class="absolute top-4 right-4 flex items-center gap-2 z-20">
+              <button
+                v-for="s in ([1, 1.5, 2] as const)"
+                :key="s"
+                type="button"
+                class="h-8 px-3 rounded-lg border text-xs font-mono cursor-pointer"
+                :class="zoomScale === s ? 'border-[var(--accent-strong)] bg-[var(--accent-soft)] text-[var(--accent-strong)]' : 'border-white/20 bg-black/50 text-slate-200'"
+                @click="setZoomScale(s)"
+              >
+                {{ s }}x
+              </button>
+              <button
+                type="button"
+                class="h-8 w-8 rounded-lg border border-white/20 bg-black/50 text-slate-200 grid place-items-center cursor-pointer"
+                :aria-label="t('close')"
+                @click="zoomOpen = false"
+              >
+                <X class="h-4 w-4" />
+              </button>
             </div>
-            <div class="df-face df-back">
-              <div class="w-full h-full" v-html="backSvg" />
-              <div class="df-sheen" :style="sheenStyle" />
-              <div class="df-specular" :style="specularStyle" />
+            <div
+              class="w-[340px] h-[340px] sm:w-[400px] sm:h-[400px] flex items-center justify-center cursor-grab active:cursor-grabbing"
+              :style="{ perspective: '1200px', transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoomScale})` }"
+              @pointerdown="onZoomDown"
+              @pointermove="onZoomMove"
+              @pointerup="dragging = false"
+              @pointercancel="dragging = false"
+              @click="onZoomClick"
+            >
+              <div
+                class="df-ornament df-ornament-lg"
+                :class="{ 'is-flipping': isFlipping, 'is-spinning': autoSpin, 'is-locked': !owned }"
+                :style="ornamentStyle"
+              >
+                <div class="df-face df-front">
+                  <img v-if="badge.image_url" :src="badge.image_url" :alt="title" class="w-full h-full object-contain" draggable="false" />
+                  <div v-else class="w-full h-full" v-html="frontSvg" />
+                  <div class="df-sheen" :style="sheenStyle" />
+                  <div class="df-specular" :style="specularStyle" />
+                </div>
+                <div class="df-face df-back">
+                  <div class="w-full h-full" v-html="backSvg" />
+                  <div class="df-sheen" :style="sheenStyle" />
+                  <div class="df-specular" :style="specularStyle" />
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+          </template>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
   </DfModal>
 </template>
 

@@ -4,7 +4,7 @@ import { Crosshair, RotateCcw, Target } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
 import type { GridPoint } from './battleView'
-import type { RulesetCombatActor } from './types'
+import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   canPlace: boolean

@@ -13,10 +13,13 @@ DiceFrame serves its WebUI as static build artifacts hosted by the Python `aioht
    - The shipped `static-v3/` directory remains the read-only built-in fallback (`bundle_id = "builtin"`).
    - Hot-updatable frontend bundles live under `<host_data_dir>/ui_bundles/<bundle_id>/`, with an atomic pointer file `<host_data_dir>/ui_bundles/active.json` recording `active_id` and `previous_id`.
    - Static routes resolve the active root via `UiBundleManager.resolve_active_dir()` on each request. If the active bundle is missing or corrupted (`index.html` absent), serving fails safe back to built-in `static-v3/` without restarting Python.
+   - `active.json` records the app version that selected the bundle. On app startup, `reconcile_app_version()` compares an active external bundle's manifest version with the built-in manifest version: older bundles switch back to built-in (clean old bundles are removed; locally modified bundles and custom backups stay installed for manual switching), while newer-or-equal external bundles are kept and never downgraded. Same-version restarts keep the user's active choice. Clean official inactive bundles beyond the active/previous rollback slots are pruned after install/activate/rollback; user-supplied bundles without the official manifest source are kept.
 
-2. **Manifest & API Contract Gate**:
+2. **Manifest, UI Version & API Contract Gate**:
+   - `frontend-v3/package.json` is the single semantic UI version source. App release builds stamp the same version into built-in `static-v3/ui-manifest.json` (`id = "builtin"`, `source = "builtin"`), and `scripts/build_ui_bundle.py` requires any explicit release version/tag to match it.
    - Every installable UI bundle `.zip` must contain `index.html` and `ui-manifest.json` declaring `id`, `version`, and `api_contract_version` (integer).
-   - Installation refuses any bundle whose `api_contract_version` exceeds the host backend's `UI_API_CONTRACT_VERSION`, preventing incompatible frontend-backend skew.
+   - UI release version and `api_contract_version` are separate: UI versions track page content; API contract gates frontend-backend compatibility. Installation refuses any bundle whose `api_contract_version` exceeds the host backend's `UI_API_CONTRACT_VERSION`.
+   - Remote UI checks compare the active bundle's manifest version (including built-in) against the published `ui-v*` version and only install a strictly newer version, never downgrading. Legacy built-ins without a manifest fall back to `3.0.0`.
    - All ZIP entries are validated against path traversal, absolute paths, and size limits (`<= 64 MiB`).
 
 3. **Silent Mandatory Auto-Update & Local-Edit Conflict Protection**:

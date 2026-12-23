@@ -97,6 +97,147 @@ async def test_invalid_dedicated_plan_rolls_back_without_advancing(web_api, call
 
 
 @pytest.mark.asyncio
+async def test_invalid_check_plan_returns_safe_details_and_preserves_actions(web_api, caplog) -> None:
+    api, _lorebook, registry, _llm, _worlds = web_api
+    created = await api.create_game(
+        "template_world", "Diagnostic check plan",
+        players=[{"character_name": "Hero", "attributes": {"str": 12}}],
+    )
+    key = created["game_key"]
+    instance = registry.get(api._parse_key(key))
+    uid = next(iter(instance.players))
+
+    class Planner:
+        async def call_tools(self, *_args, **_kwargs):
+            return SimpleNamespace(
+                tool_calls=[{
+                    "name": "dice_checks",
+                    "arguments": {"checks": [
+                        {"player": "MODEL_SECRET_VALUE", "attribute": "str", "target": 12},
+                    ]},
+                }],
+                total_tokens=1,
+                provider_used="test",
+            )
+
+    processor = api._handler._round_processor
+    processor.check_model_enabled = True
+    processor.check_llm_client = Planner()
+    with caplog.at_level("WARNING", logger="trpg"):
+        result = await api.submit_action(key, uid, "我仔细检查告示栏")
+
+    assert result["status"] == 502
+    payload = result["payload"]
+    assert payload["error_code"] == "ROUND_PROCESSING_FAILED"
+    assert payload["rolled_back"] is True
+    assert payload["advanced"] is False
+    expected = "checks[0] player 不存在或本轮未行动"
+    assert payload["error_details"] == [expected]
+    assert expected in payload["error"]
+    assert "已保留已提交的行动" in payload["error"]
+    assert "推进回合" in payload["error"]
+    assert "MODEL_SECRET_VALUE" not in payload["error"]
+    assert "MODEL_SECRET_VALUE" not in caplog.text
+    assert expected in caplog.text
+    assert instance.state == GameState.ACTIVE_ACTION
+    assert [item.get("text") for item in instance.action_queue] == ["我仔细检查告示栏"]
+
+
+@pytest.mark.asyncio
+async def test_retry_after_invalid_check_plan_settles_each_action_once(web_api) -> None:
+    from src.engine.modules import progression_state
+
+    api, _lorebook, registry, _llm, _worlds = web_api
+    created = await api.create_game(
+        "template_world", "Retry after invalid plan",
+        players=[{"character_name": "Hero", "attributes": {"str": 12}}],
+    )
+    key = created["game_key"]
+    instance = registry.get(api._parse_key(key))
+    uid = next(iter(instance.players))
+
+    class RetryPlanner:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def call_tools(self, *_args, **_kwargs):
+            self.calls += 1
+            checks = (
+                [{"player": "Nobody", "attribute": "str", "target": 12}]
+                if self.calls == 1
+                else [{"player": "Hero", "attribute": "str", "target": 12}]
+            )
+            return SimpleNamespace(
+                tool_calls=[{"name": "dice_checks", "arguments": {"checks": checks}}],
+                total_tokens=1,
+                provider_used="test",
+            )
+
+    processor = api._handler._round_processor
+    processor.check_model_enabled = True
+    planner = RetryPlanner()
+    processor.check_llm_client = planner
+
+    first = await api.submit_action(key, uid, "我仔细观察祭坛")
+    assert first["status"] == 502
+    assert instance.state == GameState.ACTIVE_ACTION
+    assert [item.get("text") for item in instance.action_queue] == ["我仔细观察祭坛"]
+
+    retried = await api.advance_turn(key, uid, force=True)
+    assert retried["status"] == 200
+    assert planner.calls == 2
+    assert progression_state.round_value(instance) == 2
+    assert all(
+        str(check.get("actor_uid") or "") == uid
+        for entry in instance.log
+        for check in (entry.get("check_results") or [])
+    )
+    assert sum(len(entry.get("check_results") or []) for entry in instance.log) == 1
+
+
+@pytest.mark.asyncio
+async def test_check_plan_diagnostic_surfaces_player_not_submitted(web_api, caplog) -> None:
+    api, _lorebook, registry, _llm, _worlds = web_api
+    created = await api.create_game(
+        "template_world", "Unsubmitted player diagnostic",
+        players=[
+            {"character_name": "Hero", "attributes": {"str": 12}},
+            {"character_name": "Sidekick", "attributes": {"dex": 12}},
+        ],
+    )
+    instance = registry.get(api._parse_key(created["game_key"]))
+    first_uid, second_uid = list(instance.players)
+    instance.action_queue = [{"user_id": first_uid, "text": "我观察四周"}]
+    instance.state = GameState.ACTIVE_JUDGMENT
+
+    class Planner:
+        async def call_tools(self, *_args, **_kwargs):
+            return SimpleNamespace(
+                tool_calls=[{
+                    "name": "dice_checks",
+                    "arguments": {"checks": [
+                        {"player": "Sidekick", "attribute": "dex", "target": 12},
+                    ]},
+                }],
+                total_tokens=1,
+                provider_used="test",
+            )
+
+    processor = api._handler._round_processor
+    processor.check_model_enabled = True
+    processor.check_llm_client = Planner()
+    from src.commands.round_processor import InvalidCheckPlan
+    with caplog.at_level("WARNING", logger="trpg"):
+        with pytest.raises(InvalidCheckPlan) as rejected:
+            await processor.prepare_round_checks_ai(instance)
+
+    expected = "checks[0] 第 1 项检定的玩家本轮未提交行动（player）"
+    assert rejected.value.details == (expected,)
+    assert expected in caplog.text
+    assert "Sidekick" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_missing_dedicated_client_returns_409_for_submit_and_force_advance(web_api) -> None:
     """The missing-client guard must use the same structured recovery path."""
     api, _lorebook, registry, _llm, _worlds = web_api

@@ -239,7 +239,7 @@ onBeforeUnmount(stopPreview)
           <button type="button" class="flex-1 h-7 px-2 text-left truncate cursor-pointer" :disabled="disabled" @click="selectVoice(voice.id)">
             {{ voice.name || voice.id }}
           </button>
-          <button type="button" class="h-7 w-7 grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer shrink-0" @click="previewVoice(voice.id)">
+          <button type="button" class="h-7 w-7 grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer shrink-0" :aria-label="previewingId === voice.id ? t('stopSpeaking') : t('previewAction')" @click="previewVoice(voice.id)">
             <Square v-if="previewingId === voice.id" class="h-3 w-3" />
             <Volume2 v-else class="h-3 w-3" />
           </button>

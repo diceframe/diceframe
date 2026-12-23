@@ -35,7 +35,7 @@ DELETE_REQUIRES_GM = "DELETE_REQUIRES_GM"
 PLAYER_PROFILE_FIELDS = frozenset({
     "character_name", "race", "background", "identity", "portrait",
     "standing_portrait", "standing_portrait_expressions", "voice_profile",
-    "roleplay_profile",
+    "roleplay_profile", "profile",
 })
 
 # Engine / GM owned.  ``class`` is included because classic rules key hit

@@ -3,6 +3,7 @@ import { ApiError, parseErrorData } from './apiError'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { getStoredPlayerPassport } from '@/utils/localCardVault'
 import {
+  applyMutationInvalidationScope,
   cacheTtlForPath,
   defaultGetTimeoutMs,
   extractFilename,
@@ -13,6 +14,7 @@ import {
   invalidateApiCache,
   isDelegateRequest,
   isPeekOnlyCachePath,
+  mutationInvalidationScope,
   setActiveGetDelta,
   subscribeActiveGets,
   type ApiRequestInit,
@@ -120,8 +122,19 @@ export function hasAccessToken(): boolean {
 }
 
 let ownerCheckCache: { status: 'allowed' | 'login-required' | 'unavailable'; at: number } | null = null
+let lastRequestLocale = ''
+
+function syncCacheLocale(): void {
+  const current = String(i18n.global.locale.value || 'zh-CN')
+  // Cached GET responses can embed localized content (/rules, /world-templates,
+  // /adventures, ...), so a UI-language switch invalidates the whole short-lived
+  // response cache instead of only one path.
+  if (lastRequestLocale && lastRequestLocale !== current) invalidateApiCache()
+  lastRequestLocale = current
+}
 
 export function peekApiCache<T = unknown>(path: string, allowStale = true): T | undefined {
+  syncCacheLocale()
   const hit = getResponseCache.get(buildApiUrl(path))
   if (!hit || (!allowStale && hit.expiresAt <= Date.now())) return undefined
   return hit.value as T
@@ -317,6 +330,7 @@ function withShareLocationQuery(url: string, path: string): string {
 }
 
 export async function api<T = unknown>(path: string, init: ApiRequestInit = {}): Promise<T> {
+  syncCacheLocale()
   const peerClient = activePeerGameClient()
   if (peerClient && peerClient.handlesGamePath(path)) {
     const peerResult = await peerClient.tryApi<T>(path, init)
@@ -330,7 +344,7 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
   const cacheKey = cacheTtl > 0 ? url : ''
 
   if (method !== 'GET') {
-    invalidateApiCache()
+    applyMutationInvalidationScope(mutationInvalidationScope(path))
   } else if (cacheKey) {
     const hit = getResponseCache.get(cacheKey)
     if (hit && hit.expiresAt > Date.now()) {
@@ -395,7 +409,11 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
   }
 
   if (!cacheKey) return runFetch()
-  const promise = runFetch().finally(() => { getInFlight.delete(cacheKey) })
+  const promise: Promise<T> = runFetch().finally(() => {
+    // Only clear the entry this promise owns; an invalidation may have already
+    // replaced it with a newer in-flight request for the same cache key.
+    if (getInFlight.get(cacheKey) === promise) getInFlight.delete(cacheKey)
+  })
   getInFlight.set(cacheKey, promise)
   return promise
 }

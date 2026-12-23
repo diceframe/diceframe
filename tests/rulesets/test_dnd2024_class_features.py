@@ -318,9 +318,9 @@ def test_a_kind_only_a_spell_may_grant_is_refused_on_a_sheet() -> None:
         Dnd2024ClassFeatureResolver(_mutated_bundle(runtime, rewrite))
 
 
-def _drop_actions(catalog: dict) -> None:
+def _unknown_action_kind(catalog: dict) -> None:
     _monk_feature(catalog, "martial_arts")["capabilities"][0]["actions"] = [
-        {"kind": "teleport"},
+        {"kind": "not_a_kind"},
     ]
 
 
@@ -393,7 +393,7 @@ def _timing_next_to_a_slot(catalog: dict) -> None:
 @pytest.mark.parametrize(
     "mutate",
     [
-        _drop_actions,
+        _unknown_action_kind,
         _bad_track,
         _bad_format,
         _orphan_option,

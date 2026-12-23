@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "boots_of_elvenkind",
+  "source_ref": "dmg-2024:treasure:boots-of-elvenkind",
+  "srd_scope": "srd-5.2.1:p213:magic-item:23",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": false,
+  "worn": [
+    { "mode": "advantage", "scope": "skill:stealth" }
+  ]
+}

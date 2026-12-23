@@ -212,8 +212,16 @@ def test_a_valid_declaration_passes_and_keeps_existing_fields(
             "max_target_size",
         ),
         (
-            _rule(effects=[{"kind": "hit_rider", "speed_penalty": {"feet": 10, "until": "later"}}]),
+            _rule(effects=[{"kind": "hit_rider", "speed_penalty": {"condition": "goliath_frost_chill", "until": "later"}}]),
             "until",
+        ),
+        (
+            _rule(effects=[{"kind": "hit_rider", "speed_penalty": {"condition": "", "until": "start_of_your_next_turn"}}]),
+            "condition must be a condition id",
+        ),
+        (
+            _rule(effects=[{"kind": "hit_rider", "speed_penalty": {"feet": 10, "until": "start_of_your_next_turn"}}]),
+            "unknown field",
         ),
         (
             _rule(effects=[{"kind": "damage_reduction_reaction", "dice": "1d6", "ability": "luck"}]),
@@ -294,7 +302,9 @@ def test_trait_rules_must_be_an_array_and_ids_are_unique() -> None:
         validate_trait_rules({"id": "x", "traits": [], "trait_rules": {}})
     with pytest.raises(SpeciesDeclarationError, match="duplicates trait rule id"):
         validate_trait_rules(_species_with_rules([_rule(), _rule()]))
-    with pytest.raises(SpeciesDeclarationError, match="duplicates resource_id"):
+    # 同一 resource_id 可被多条规则共享（巨人先祖六选项共用一个池），但
+    # 共享的定义必须一致；上限或恢复方式不同的重名拒绝加载。
+    with pytest.raises(SpeciesDeclarationError, match="different definition"):
         first = _rule(
             id="one",
             trigger="bonus_action",
@@ -303,9 +313,20 @@ def test_trait_rules_must_be_an_array_and_ids_are_unique() -> None:
         second = _rule(
             id="two",
             trigger="bonus_action",
-            uses={"resource_id": "shared", "maximum": 1, "recovery": "long_rest"},
+            uses={"resource_id": "shared", "maximum": 2, "recovery": "long_rest"},
         )
         validate_trait_rules(_species_with_rules([first, second]))
+    shared_first = _rule(
+        id="one",
+        trigger="bonus_action",
+        uses={"resource_id": "shared", "maximum": 1, "recovery": "long_rest"},
+    )
+    shared_second = _rule(
+        id="two",
+        trigger="bonus_action",
+        uses={"resource_id": "shared", "maximum": 1, "recovery": "long_rest"},
+    )
+    validate_trait_rules(_species_with_rules([shared_first, shared_second]))
 
 
 def test_uses_is_allowed_for_spell_grants_but_only_active_rules_otherwise() -> None:
@@ -322,6 +343,63 @@ def test_uses_is_allowed_for_spell_grants_but_only_active_rules_otherwise() -> N
         uses={"resource_id": "free_casts", "maximum": 1, "recovery": "long_rest"},
     )
     validate_trait_rules(_species_with_rules([spell_rule]))
+
+
+def test_shared_pool_requires_mutual_exclusion_or_the_same_trait() -> None:
+    def species_with_two_traits(rules: list[dict[str, Any]]) -> dict[str, Any]:
+        species = _species_with_rules(rules)
+        species["traits"].append({
+            "id": "trait_b",
+            "source_ref": "test:original",
+            "automation_level": "guided",
+        })
+        return species
+
+    shared = {"resource_id": "shared", "maximum": 1, "recovery": "long_rest"}
+    unrelated = [
+        _rule(id="one", trait_id="trait_a", trigger="bonus_action", uses=shared),
+        _rule(id="two", trait_id="trait_b", trigger="bonus_action", uses=shared),
+    ]
+    with pytest.raises(SpeciesDeclarationError, match="mutually exclusive"):
+        validate_trait_rules(species_with_two_traits(unrelated))
+
+    same_trait = [
+        _rule(id="one", trait_id="trait_a", trigger="bonus_action", uses=shared),
+        _rule(id="two", trait_id="trait_a", trigger="bonus_action", uses=shared),
+    ]
+    validate_trait_rules(_species_with_rules(same_trait))
+
+    exclusive = [
+        _rule(
+            id="alpha", trait_id="trait_a", trigger="on_hit",
+            when_choice={"choice_id": "lineage", "option_id": "alpha"},
+            uses=shared,
+        ),
+        _rule(
+            id="beta", trait_id="trait_a", trigger="on_hit",
+            when_choice={"choice_id": "lineage", "option_id": "beta"},
+            uses=shared,
+        ),
+    ]
+    validate_trait_rules(_species_with_rules(exclusive))
+
+
+def test_shared_pool_rejects_ambiguous_simultaneous_on_hit_rules() -> None:
+    shared = {"resource_id": "shared", "maximum": 1, "recovery": "long_rest"}
+    rules = [
+        _rule(
+            id="strike_a", trait_id="trait_a", trigger="on_hit",
+            effects=[{"kind": "hit_rider", "damage": {"dice": "1d4", "type": "cold"}}],
+            uses=shared,
+        ),
+        _rule(
+            id="strike_b", trait_id="trait_a", trigger="on_hit",
+            effects=[{"kind": "hit_rider", "damage": {"dice": "1d4", "type": "fire"}}],
+            uses=shared,
+        ),
+    ]
+    with pytest.raises(SpeciesDeclarationError, match="simultaneous on-hit"):
+        validate_trait_rules(_species_with_rules(rules))
 
 
 def test_every_registered_effect_kind_accepts_its_closed_shape() -> None:
@@ -349,7 +427,7 @@ def test_every_registered_effect_kind_accepts_its_closed_shape() -> None:
             "kind": "hit_rider",
             "damage": {"dice": "1d4", "type": "cold"},
             "condition": {"code": "poisoned", "max_target_size": "large"},
-            "speed_penalty": {"feet": 10, "until": "start_of_your_next_turn"},
+            "speed_penalty": {"condition": "goliath_frost_chill", "until": "start_of_your_next_turn"},
         }]),
         _rule(id="reduce", trigger="on_damaged_reaction", effects=[{
             "kind": "damage_reduction_reaction", "dice": "1d12", "ability": "con",
@@ -402,7 +480,7 @@ def test_catalog_backed_effects_pass_full_bundle_validation(
             "kind": "hit_rider",
             "damage": {"dice": "1d4", "type": "cold"},
             "condition": {"code": "poisoned"},
-            "speed_penalty": {"feet": 10, "until": "start_of_your_next_turn"},
+            "speed_penalty": {"condition": "goliath_frost_chill", "until": "start_of_your_next_turn"},
         }]),
         _rule(id="spell_cantrip", trait_id="elven_lineage", trigger="passive", effects=[{
             "kind": "spell_grant", "mode": "cantrip",
@@ -443,6 +521,16 @@ def test_catalog_backed_effects_pass_full_bundle_validation(
                 {"kind": "retaliate_damage", "dice": "1d8", "damage_type": "sound"},
             ]),
             "unknown damage type",
+        ),
+        (
+            _rule(id="bad_speed_condition", trait_id="keen_senses", trigger="on_hit", effects=[{
+                "kind": "hit_rider",
+                "speed_penalty": {
+                    "condition": "not_a_condition",
+                    "until": "start_of_your_next_turn",
+                },
+            }]),
+            "unknown condition",
         ),
         (
             _rule(id="unknown_spell", trait_id="elven_lineage", trigger="passive", effects=[{
@@ -560,7 +648,13 @@ def test_resolver_reads_draft_and_canonical_and_recomputes_level(
 def test_old_save_without_trait_rules_resolves_as_empty(
     bundle: LoadedRulesetBundle,
 ) -> None:
-    resolver = SpeciesTraitResolver(bundle)
+    # A pre-S1 bundle has no ``trait_rules`` key at all; reading it through the
+    # S1 resolver must yield empty projections instead of failing.
+    legacy = bundle.get("species", "elf")
+    assert legacy is not None
+    legacy = dict(legacy)
+    legacy.pop("trait_rules", None)
+    resolver = SpeciesTraitResolver(_with_species(bundle, legacy))
     character = _drow_character(level=5)
     assert resolver.active_rules(character) == []
     assert resolver.damage_resistances(character) == []

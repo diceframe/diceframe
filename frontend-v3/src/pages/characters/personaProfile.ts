@@ -34,11 +34,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Read the seven authored persona slots from canonical `ruleset_character.profile`. */
+/** Read the seven persona slots from canonical, card, or sheet profile data. */
 export function personaProfileOf(card: unknown): PersonaProfileFields {
   const record = isRecord(card) ? card : {}
   const canonical = isRecord(record.ruleset_character) ? record.ruleset_character : {}
-  const profile = isRecord(canonical.profile) ? canonical.profile : {}
+  const sheet = isRecord(record.character_sheet) ? record.character_sheet : {}
+  const profile = isRecord(canonical.profile)
+    ? canonical.profile
+    : isRecord(record.profile)
+      ? record.profile
+      : isRecord(sheet.profile)
+        ? sheet.profile
+        : {}
   const result = blankPersonaProfile()
   for (const slot of PERSONA_SLOTS) {
     const raw = profile[slot.key]
@@ -47,9 +54,40 @@ export function personaProfileOf(card: unknown): PersonaProfileFields {
   return result
 }
 
-/** PATCH `profile` payload: every slot is sent so clearing a field removes the stored key. */
-export function personaProfilePayload(profile: PersonaProfileFields): Record<string, string> {
+/** PATCH `profile` payload: every included slot is sent so cleared slots remove keys. */
+export function personaProfilePayload(
+  profile: PersonaProfileFields,
+  options: { includeBackstory?: boolean } = {},
+): Record<string, string> {
+  const includeBackstory = options.includeBackstory !== false
   const payload: Record<string, string> = {}
-  for (const slot of PERSONA_SLOTS) payload[slot.key] = (profile[slot.key] || '').trim()
+  for (const slot of PERSONA_SLOTS) {
+    if (!includeBackstory && slot.key === 'backstory') continue
+    payload[slot.key] = (profile[slot.key] || '').trim()
+  }
   return payload
+}
+
+/** Merge generic persona fields into a freshly finalized authoritative character. */
+export function mergePersonaProfileIntoFinalized(
+  finalized: Record<string, unknown>,
+  profile: PersonaProfileFields,
+): Record<string, unknown> {
+  const patch = personaProfilePayload(profile, { includeBackstory: false })
+  const canonical = isRecord(finalized.ruleset_character) ? finalized.ruleset_character : null
+  if (!canonical) {
+    return Object.values(patch).some(Boolean) ? { ...finalized, profile: patch } : finalized
+  }
+  const existing = isRecord(canonical.profile) ? canonical.profile : {}
+  const merged = {
+    ...existing,
+    ...Object.fromEntries(Object.entries(patch).filter(([, value]) => Boolean(value))),
+  }
+  return {
+    ...finalized,
+    ruleset_character: {
+      ...canonical,
+      ...(Object.keys(merged).length ? { profile: merged } : {}),
+    },
+  }
 }

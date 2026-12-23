@@ -21,12 +21,10 @@ import CampaignOverviewCard from './CampaignOverviewCard.vue'
 import { campaignShouldOpenCombat, type CampaignMapSummary } from './campaign/campaignSupport'
 import GameplayDeclarativeNode from './GameplayDeclarativeNode.vue'
 import RestAndAdvancementPanel from './RestAndAdvancementPanel.vue'
-import SceneCard, { type RulesetGameplayScene } from './SceneCard.vue'
-import Dnd2024CombatStage from './dnd2024/combat/Dnd2024CombatStage.vue'
-import EncounterPrepPanel from './dnd2024/combat/EncounterPrepPanel.vue'
-import { intentId } from './dnd2024/combat/combatSupport'
-import type { RulesetPendingDecision } from './dnd2024/combat/types'
-import Dnd2024FieldPanel from './dnd2024/field/Dnd2024FieldPanel.vue'
+import SceneCard from './SceneCard.vue'
+import { resolveRulesetUi } from './uiRegistry'
+import { intentId } from '@/lib/intentId'
+import type { RulesetGameplayScene, RulesetPendingDecision } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -80,11 +78,31 @@ const actionRows = computed<JsonRecord[]>(() => {
   return Array.isArray(raw) ? (raw as JsonRecord[]) : []
 })
 
+function gameplayPayload(): JsonRecord {
+  // Pass the fresh available_actions alongside the gameplay projection so the
+  // parent can replace its derived action list instead of keeping stale ones.
+  return { ...gameplay.value, available_actions: actionRows.value }
+}
+
 const combat = computed<JsonRecord | null>(() => {
   const c = gameplay.value.combat || gameplayRes.value?.combat
   return c && typeof c === 'object' ? (c as JsonRecord) : null
 })
 const combatActive = computed(() => String(combat.value?.status || '') === 'active')
+
+// Server-declared runtime identity from the gameplay projection (`ruleset_runtime.id`),
+// falling back to the game's rule id; generic shell resolves ruleset UI through the registry.
+const rulesetRuntimeId = computed(() => {
+  const runtime = gameplayRes.value?.ruleset_runtime as { id?: string } | undefined
+  return runtime?.id ? String(runtime.id) : ''
+})
+const rulesetUi = computed(() => resolveRulesetUi(rulesetRuntimeId.value, props.ruleId))
+const combatStage = computed(() => rulesetUi.value?.combatStage || null)
+const encounterPrep = computed(() => rulesetUi.value?.encounterPrep || null)
+const fieldPanel = computed(() => rulesetUi.value?.fieldPanel || null)
+function onFieldNavigate(target: 'campaign' | 'combat'): void {
+  activeTab.value = target
+}
 
 const openScene = computed<RulesetGameplayScene | null>(() => {
   const s = gameplay.value.scene
@@ -132,7 +150,7 @@ async function loadAll(): Promise<void> {
   lastActionNotice.value = ''
   try {
     gameplayRes.value = await rulesetGameplayApi.availableActions(props.gameKey)
-    emit('gameplay-updated', gameplay.value)
+    emit('gameplay-updated', gameplayPayload())
     fieldRefreshKey.value += 1
     void loadMap()
   } catch (err) {
@@ -157,12 +175,12 @@ async function submitEnvelope(payload: JsonRecord): Promise<void> {
       ...payload,
     })
     if (res?.ok === false) {
-      toast.error(String(res.error || 'Intent rejected'))
+      toast.error(String(res.error || t('requestFailed')))
       return
     }
     gameplayRes.value = res
     lastActionNotice.value = String(payload.type || '')
-    emit('gameplay-updated', gameplay.value)
+    emit('gameplay-updated', gameplayPayload())
     fieldRefreshKey.value += 1
     emit('refresh')
     if (
@@ -194,7 +212,7 @@ async function resolveCombatDecision(dec: RulesetPendingDecision, option: string
       ...extra,
     })
     gameplayRes.value = res
-    emit('gameplay-updated', gameplay.value)
+    emit('gameplay-updated', gameplayPayload())
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
@@ -264,8 +282,9 @@ watch(() => props.open, (isOpen) => {
 
       <!-- TAB 1: Authoritative 2D Grid Combat HUD / Encounter Prep -->
       <template v-if="activeTab === 'combat'">
-        <Dnd2024CombatStage
-          v-if="combatActive"
+        <component
+          :is="combatStage"
+          v-if="combatActive && combatStage"
           :game-key="gameKey"
           :rule-id="ruleId"
           :actor-id="activeUserId"
@@ -277,8 +296,9 @@ watch(() => props.open, (isOpen) => {
           @submit="submitEnvelope"
           @decide="resolveCombatDecision"
         />
-        <EncounterPrepPanel
-          v-else
+        <component
+          :is="encounterPrep"
+          v-else-if="encounterPrep"
           :game-key="gameKey"
           :actor-id="activeUserId"
           :is-gm="effectiveIsGm"
@@ -287,18 +307,25 @@ watch(() => props.open, (isOpen) => {
           @submit="submitEnvelope"
           @navigate="activeTab = 'campaign'"
         />
+        <div v-else class="py-10 text-center text-xs text-[var(--text-muted)]">
+          {{ t('noData') }}
+        </div>
       </template>
 
       <!-- TAB 2: Out-of-Combat Field Actions -->
-      <Dnd2024FieldPanel
-        v-else-if="activeTab === 'field'"
+      <component
+        :is="fieldPanel"
+        v-else-if="activeTab === 'field' && fieldPanel"
         :game-key="gameKey"
         :actor-id="activeUserId"
         :is-gm="effectiveIsGm"
         :refresh-key="fieldRefreshKey"
         @refresh="loadAll(); emit('refresh')"
-        @navigate="target => { activeTab = target }"
+        @navigate="onFieldNavigate"
       />
+      <div v-else-if="activeTab === 'field'" class="py-10 text-center text-xs text-[var(--text-muted)]">
+        {{ t('noData') }}
+      </div>
 
       <!-- TAB 3: Declarative Ruleset Panels -->
       <div v-else-if="activeTab === 'panels'" class="space-y-3">

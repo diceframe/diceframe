@@ -4,11 +4,14 @@ import { useRouter } from 'vue-router'
 import { ArrowLeft, CheckCircle2, FileJson, Sparkles, Upload } from 'lucide-vue-next'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey } from '@/api/client'
 import type { GameSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { buildGameOptions } from '@/features/play/gameOptions'
 import { useToastStore } from '@/stores/useToastStore'
 
 const router = useRouter()
@@ -28,9 +31,7 @@ watch([actorJsonText, choicesJsonText, gameKey], () => {
   parseError.value = ''
 })
 
-const gameOptions = computed(() =>
-  games.value.map(g => ({ value: g.game_key, label: `${g.world_name || g.game_key} (R${g.round_number || 1})` })),
-)
+const gameOptions = computed(() => buildGameOptions(games.value))
 
 async function loadGames() {
   try {
@@ -107,10 +108,11 @@ onMounted(() => void loadGames())
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-4">
-        <div class="space-y-1.5">
-          <label class="text-xs font-semibold text-[var(--text-primary)]">{{ t('dnd5eImportSelectGame') }}</label>
-          <DfSelect v-model="gameKey" :options="gameOptions" />
-        </div>
+        <DfField for-id="dnd5e-import-game" :label="t('dnd5eImportSelectGame')" class="space-y-1.5">
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="gameKey" :options="gameOptions" />
+          </template>
+        </DfField>
 
         <div class="flex items-center justify-between gap-2">
           <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
@@ -124,21 +126,24 @@ onMounted(() => void loadGames())
           </label>
         </div>
 
-        <textarea
+        <DfTextarea
           v-model="actorJsonText"
-          rows="10"
+          :rows="10"
+          :aria-label="t('dnd5eImportUploadJson')"
           placeholder="{ ... Foundry Actor JSON ... }"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs font-mono"
+          class="p-3 text-xs font-mono"
         />
 
-        <div class="space-y-1.5">
-          <label class="text-xs font-semibold text-[var(--text-muted)]">{{ t('dnd5eChoicesPlaceholder') }}</label>
-          <textarea
-            v-model="choicesJsonText"
-            rows="3"
-            class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-xs font-mono"
-          />
-        </div>
+        <DfField for-id="dnd5e-import-choices" :label="t('dnd5eChoicesPlaceholder')" class="space-y-1.5">
+          <template #default="{ id }">
+            <DfTextarea
+              :id="id"
+              v-model="choicesJsonText"
+              :rows="3"
+              class="p-2.5 text-xs font-mono"
+            />
+          </template>
+        </DfField>
 
         <p v-if="parseError" class="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">{{ parseError }}</p>
         <div class="flex flex-wrap gap-2">

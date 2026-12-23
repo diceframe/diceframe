@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import { BookOpen, ChevronDown, Edit3 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import type { LoreEntry, LorebookCard } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { loreTypeLabel } from '@/lib/ruleDisplay'
@@ -9,7 +14,7 @@ import { loreTypeLabel } from '@/lib/ruleDisplay'
 const editing = defineModel<Record<string, unknown> | null>('editing', { default: null })
 const showAdvanced = defineModel<boolean>('showAdvanced', { default: false })
 
-defineProps<{
+const props = defineProps<{
   canonicalTypes: readonly string[]
   selectedEntry: LoreEntry | null
   books: LorebookCard[]
@@ -26,6 +31,30 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+
+const moveTargetBookId = ref('')
+watch(() => props.selectedEntry?.id, () => { moveTargetBookId.value = '' })
+function onMoveEntry(target: string) {
+  moveTargetBookId.value = target
+  emit('move-entry', target)
+}
+
+function draftString(key: string): string {
+  return String(editing.value?.[key] || '')
+}
+
+function draftNumber(key: string): string | number {
+  const value = editing.value?.[key]
+  return typeof value === 'number' || typeof value === 'string' ? value : ''
+}
+
+function draftBoolean(key: string): boolean {
+  return Boolean(editing.value?.[key])
+}
+
+function setDraftField(key: string, value: unknown) {
+  if (editing.value) editing.value[key] = value
+}
 </script>
 
 <template>
@@ -48,68 +77,100 @@ const { t } = useAppLocale()
 
       <div class="space-y-3 text-xs">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[var(--text-secondary)]">{{ t('name') }}</label>
-            <DfInput
-              :model-value="String(editing.name || '')"
-              @update:model-value="editing.name = String($event ?? '')"
-            />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[var(--text-secondary)]">{{ t('loreFieldType') }}</label>
-            <select v-model="editing.type" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-              <option v-for="tp in canonicalTypes" :key="tp" :value="tp">{{ loreTypeLabel(tp, t) }}</option>
-            </select>
-          </div>
+          <DfField for-id="lore-entry-name" :label="t('name')" class="space-y-1">
+            <template #default="{ id }">
+              <DfInput
+                :id="id"
+                :model-value="draftString('name')"
+                @update:model-value="setDraftField('name', String($event ?? ''))"
+              />
+            </template>
+          </DfField>
+          <DfField for-id="lore-entry-type" :label="t('loreFieldType')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect
+                :id="id"
+                size="sm"
+                class="rounded-lg text-xs"
+                :model-value="draftString('type')"
+                @update:model-value="setDraftField('type', $event)"
+              >
+                <option v-for="tp in canonicalTypes" :key="tp" :value="tp">{{ loreTypeLabel(tp, t) }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[var(--text-secondary)]">{{ t('loreFieldTrigger') }}</label>
-            <select v-model="editing.trigger_mode" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-              <option value="keyword">{{ t('triggerKeyword') }}</option>
-              <option value="always">{{ t('triggerAlways') }}</option>
-              <option value="hybrid">{{ t('triggerHybrid') }}</option>
-              <option value="semantic">{{ t('triggerSemantic') }}</option>
-            </select>
-          </div>
-          <div class="space-y-1">
-            <label class="text-[var(--text-secondary)]">{{ t('loreFieldVisibility') }}</label>
-            <select v-model="editing.visibility" class="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-              <option value="public">{{ t('visibilityPublic') }}</option>
-              <option value="gm">{{ t('visibilityGm') }}</option>
-              <option value="characters">{{ t('visibilityCharacters') }}</option>
-            </select>
-          </div>
+          <DfField for-id="lore-entry-trigger" :label="t('loreFieldTrigger')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect
+                :id="id"
+                size="xs"
+                :model-value="draftString('trigger_mode')"
+                @update:model-value="setDraftField('trigger_mode', $event)"
+              >
+                <option value="keyword">{{ t('triggerKeyword') }}</option>
+                <option value="always">{{ t('triggerAlways') }}</option>
+                <option value="hybrid">{{ t('triggerHybrid') }}</option>
+                <option value="semantic">{{ t('triggerSemantic') }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
+          <DfField for-id="lore-entry-visibility" :label="t('loreFieldVisibility')" class="space-y-1">
+            <template #default="{ id }">
+              <DfSelect
+                :id="id"
+                size="xs"
+                :model-value="draftString('visibility')"
+                @update:model-value="setDraftField('visibility', $event)"
+              >
+                <option value="public">{{ t('visibilityPublic') }}</option>
+                <option value="gm">{{ t('visibilityGm') }}</option>
+                <option value="characters">{{ t('visibilityCharacters') }}</option>
+              </DfSelect>
+            </template>
+          </DfField>
         </div>
 
-        <div v-if="editing.visibility === 'characters'" class="space-y-1">
-          <label class="text-[var(--text-secondary)]">{{ t('visibilityCharacters') }}</label>
-          <DfInput
-            :model-value="String(editing.visible_to || '')"
-            :placeholder="t('loreVisibleToPlaceholder')"
-            @update:model-value="editing.visible_to = String($event ?? '')"
-          />
-        </div>
+        <DfField
+          v-if="editing.visibility === 'characters'"
+          for-id="lore-entry-visible-to"
+          :label="t('visibilityCharacters')"
+          class="space-y-1"
+        >
+          <template #default="{ id }">
+            <DfInput
+              :id="id"
+              :model-value="draftString('visible_to')"
+              :placeholder="t('loreVisibleToPlaceholder')"
+              @update:model-value="setDraftField('visible_to', String($event ?? ''))"
+            />
+          </template>
+        </DfField>
 
-        <div class="space-y-1">
-          <label class="text-[var(--text-secondary)]">{{ t('keywords') }}</label>
-          <DfInput
-            :model-value="String(editing.keywords || '')"
-            :placeholder="t('keywordsPlaceholder')"
-            @update:model-value="editing.keywords = String($event ?? '')"
-          />
-        </div>
+        <DfField for-id="lore-entry-keywords" :label="t('keywords')" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput
+              :id="id"
+              :model-value="draftString('keywords')"
+              :placeholder="t('keywordsPlaceholder')"
+              @update:model-value="setDraftField('keywords', String($event ?? ''))"
+            />
+          </template>
+        </DfField>
 
-        <div class="space-y-1">
-          <label class="text-[var(--text-secondary)]">{{ t('content') }}</label>
-          <textarea
-            :value="String(editing.content || '')"
-            rows="6"
-            class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[13px] text-[var(--text-primary)] outline-none"
-            @input="editing.content = ($event.target as HTMLTextAreaElement).value"
-          />
-        </div>
+        <DfField for-id="lore-entry-content" :label="t('content')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea
+              :id="id"
+              :model-value="draftString('content')"
+              :rows="6"
+              class="rounded-lg p-3 text-[13px]"
+              @update:model-value="setDraftField('content', String($event ?? ''))"
+            />
+          </template>
+        </DfField>
 
         <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 overflow-hidden">
           <button
@@ -122,22 +183,134 @@ const { t } = useAppLocale()
           </button>
           <div v-if="showAdvanced" class="p-3 border-t border-[var(--border-subtle)] space-y-2.5">
             <div class="grid grid-cols-3 gap-2">
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldOrder') }}</label><input v-model.number="editing.order" type="number" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono" /></div>
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldPriority') }}</label><input v-model.number="editing.priority" type="number" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono" /></div>
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldProbability') }}</label><input v-model.number="editing.probability" type="number" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono" /></div>
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldScanDepth') }}</label><input v-model.number="editing.scan_depth" type="number" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono" /></div>
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldSticky') }}</label><input v-model.number="editing.sticky" type="number" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono" /></div>
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldCooldown') }}</label><input v-model.number="editing.cooldown" type="number" class="h-7 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono" /></div>
+              <DfField for-id="lore-entry-order" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldOrder') }}</label>
+                  <DfInput
+                    :id="id"
+                    type="number"
+                    class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+                    :model-value="draftNumber('order')"
+                    @update:model-value="setDraftField('order', $event)"
+                  />
+                </template>
+              </DfField>
+              <DfField for-id="lore-entry-priority" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldPriority') }}</label>
+                  <DfInput
+                    :id="id"
+                    type="number"
+                    class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+                    :model-value="draftNumber('priority')"
+                    @update:model-value="setDraftField('priority', $event)"
+                  />
+                </template>
+              </DfField>
+              <DfField for-id="lore-entry-probability" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldProbability') }}</label>
+                  <DfInput
+                    :id="id"
+                    type="number"
+                    class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+                    :model-value="draftNumber('probability')"
+                    @update:model-value="setDraftField('probability', $event)"
+                  />
+                </template>
+              </DfField>
+              <DfField for-id="lore-entry-scan-depth" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldScanDepth') }}</label>
+                  <DfInput
+                    :id="id"
+                    type="number"
+                    class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+                    :model-value="draftNumber('scan_depth')"
+                    @update:model-value="setDraftField('scan_depth', $event)"
+                  />
+                </template>
+              </DfField>
+              <DfField for-id="lore-entry-sticky" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldSticky') }}</label>
+                  <DfInput
+                    :id="id"
+                    type="number"
+                    class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+                    :model-value="draftNumber('sticky')"
+                    @update:model-value="setDraftField('sticky', $event)"
+                  />
+                </template>
+              </DfField>
+              <DfField for-id="lore-entry-cooldown" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldCooldown') }}</label>
+                  <DfInput
+                    :id="id"
+                    type="number"
+                    class="h-7 rounded bg-[var(--bg-surface-1)] px-2 font-mono text-xs"
+                    :model-value="draftNumber('cooldown')"
+                    @update:model-value="setDraftField('cooldown', $event)"
+                  />
+                </template>
+              </DfField>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldSecondaryKeys') }}</label><DfInput :model-value="String(editing.secondary_keys || '')" @update:model-value="editing.secondary_keys = String($event ?? '')" /></div>
-              <div><label class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldConnectedTo') }}</label><DfInput :model-value="String(editing.connected_to || '')" @update:model-value="editing.connected_to = String($event ?? '')" /></div>
+              <DfField for-id="lore-entry-secondary-keys" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldSecondaryKeys') }}</label>
+                  <DfInput
+                    :id="id"
+                    :model-value="draftString('secondary_keys')"
+                    @update:model-value="setDraftField('secondary_keys', String($event ?? ''))"
+                  />
+                </template>
+              </DfField>
+              <DfField for-id="lore-entry-connected-to" class="space-y-1">
+                <template #default="{ id }">
+                  <label :for="id" class="text-[10.5px] text-[var(--text-muted)]">{{ t('loreFieldConnectedTo') }}</label>
+                  <DfInput
+                    :id="id"
+                    :model-value="draftString('connected_to')"
+                    @update:model-value="setDraftField('connected_to', String($event ?? ''))"
+                  />
+                </template>
+              </DfField>
             </div>
             <div class="flex flex-wrap gap-3 pt-1">
-              <label class="inline-flex items-center gap-1.5"><input v-model="editing.selective" type="checkbox" class="accent-[var(--accent)]" />{{ t('loreFlagSelective') }}</label>
-              <label class="inline-flex items-center gap-1.5"><input v-model="editing.use_regex" type="checkbox" class="accent-[var(--accent)]" />{{ t('loreFlagRegex') }}</label>
-              <label class="inline-flex items-center gap-1.5"><input v-model="editing.case_sensitive" type="checkbox" class="accent-[var(--accent)]" />{{ t('loreFlagCaseSensitive') }}</label>
-              <label class="inline-flex items-center gap-1.5"><input v-model="editing.unreliable" type="checkbox" class="accent-[var(--accent)]" />{{ t('loreFlagUnreliable') }}</label>
+              <label class="inline-flex items-center gap-1.5">
+                <DfSwitch
+                  :model-value="draftBoolean('selective')"
+                  :label="t('loreFlagSelective')"
+                  @update:model-value="setDraftField('selective', $event)"
+                />
+                <span>{{ t('loreFlagSelective') }}</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5">
+                <DfSwitch
+                  :model-value="draftBoolean('use_regex')"
+                  :label="t('loreFlagRegex')"
+                  @update:model-value="setDraftField('use_regex', $event)"
+                />
+                <span>{{ t('loreFlagRegex') }}</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5">
+                <DfSwitch
+                  :model-value="draftBoolean('case_sensitive')"
+                  :label="t('loreFlagCaseSensitive')"
+                  @update:model-value="setDraftField('case_sensitive', $event)"
+                />
+                <span>{{ t('loreFlagCaseSensitive') }}</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5">
+                <DfSwitch
+                  :model-value="draftBoolean('unreliable')"
+                  :label="t('loreFlagUnreliable')"
+                  @update:model-value="setDraftField('unreliable', $event)"
+                />
+                <span>{{ t('loreFlagUnreliable') }}</span>
+              </label>
             </div>
           </div>
         </div>
@@ -174,13 +347,18 @@ const { t } = useAppLocale()
 
       <div v-if="books.length > 1 && selectedEntry.id" class="pt-3 border-t border-[var(--border-subtle)] flex items-center gap-2 text-xs">
         <span class="text-[var(--text-muted)] shrink-0">{{ t('loreMoveEntry') }}:</span>
-        <select
-          class="h-7 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
-          @change="emit('move-entry', ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">—</option>
-          <option v-for="b in books.filter(item => item.id !== selectedBookId)" :key="b.id" :value="b.id">{{ b.name }}</option>
-        </select>
+        <div class="flex-1 min-w-0">
+          <DfSelect
+            size="xs"
+            class="h-7 rounded-lg pl-2"
+            :aria-label="t('loreMoveEntry')"
+            :model-value="moveTargetBookId"
+            @update:model-value="onMoveEntry(String($event))"
+          >
+            <option value="">—</option>
+            <option v-for="b in books.filter(item => item.id !== selectedBookId)" :key="b.id" :value="b.id">{{ b.name }}</option>
+          </DfSelect>
+        </div>
       </div>
     </template>
 

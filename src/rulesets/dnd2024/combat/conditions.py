@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from ..abilities.resolver import passive_facts
 from .check_modes import condition_flags
 from .primitives import (
     PERSISTENT_RAGE_DURATION,
@@ -59,7 +60,10 @@ class CombatConditionsMixin:
 
         immunities: dict[str, set[str]] = {}
         for enemy_id, enemy in (combat.get("enemies") or {}).items():
-            codes = enemy.get("condition_immunities") or ()
+            if not isinstance(enemy, dict):
+                continue
+            codes = list(enemy.get("condition_immunities") or ())
+            codes.extend(passive_facts(enemy)["condition_immunities"])
             if codes:
                 immunities[f"enemy:{enemy_id}"] = {str(code) for code in codes}
         if not immunities:
@@ -182,6 +186,19 @@ class CombatConditionsMixin:
                     "type": "condition.removed", "target_id": actor_id,
                     "condition": condition_id, "reason": "incapacitated",
                 })
+            # 长时效果也可以声明“失能即结束”（龙族飞翼）：与条件同一条
+            # 获得失能的清理路径，不按来源分支。companion 没有 long_effects
+            # reducer（只允许 player 持有），故只对 player 发移除。
+            if view.get("kind") == "player":
+                for effect_id, effect in (view.get("long_effects") or {}).items():
+                    detail = effect.get("detail") if isinstance(effect, dict) else None
+                    ends_on = detail.get("ends_on") if isinstance(detail, dict) else None
+                    if not isinstance(ends_on, list) or "incapacitated" not in ends_on:
+                        continue
+                    cleanup.append({
+                        "type": "dnd2024.long_effect.ended", "actor_id": actor_id,
+                        "effect_id": str(effect_id), "reason": "incapacitated",
+                    })
         return cleanup
 
     def _source_incapacitation_events(

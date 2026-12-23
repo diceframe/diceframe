@@ -13,10 +13,14 @@ import {
   X,
 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
+import PersonaProfileEditor from '@/pages/characters/PersonaProfileEditor.vue'
+import { personaProfileOf, personaProfilePayload, type PersonaProfileFields } from '@/pages/characters/personaProfile'
 import VoicePicker from '@/components/common/VoicePicker.vue'
 import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import { ApiError, errorMessage } from '@/api/client'
@@ -55,6 +59,7 @@ interface PlayerEditDraft {
   portrait: CharacterPortrait | null
   voice_profile: string
   roleplay_profile: RoleplayProfile | null
+  personaProfile: PersonaProfileFields
 }
 const editingPlayer = ref<PlayerEditDraft | null>(null)
 const pendingProposalUpdates = ref<Record<string, unknown> | null>(null)
@@ -94,6 +99,7 @@ function openEditPlayer(p: PlayerSeat) {
     portrait: (sheet.portrait || null) as CharacterPortrait | null,
     voice_profile: String(sheet.voice_profile || ''),
     roleplay_profile: (sheet.roleplay_profile || null) as RoleplayProfile | null,
+    personaProfile: personaProfileOf(sheet),
   }
   pendingProposalUpdates.value = null
   proposalReason.value = ''
@@ -118,6 +124,7 @@ async function savePlayerEdit() {
     portrait: draft.portrait,
     voice_profile: draft.voice_profile || '',
     roleplay_profile: draft.roleplay_profile,
+    profile: personaProfilePayload(draft.personaProfile, { includeBackstory: false }),
   }
   try {
     if (draft.isAuthoritative) {
@@ -125,7 +132,10 @@ async function savePlayerEdit() {
         character_name: draft.character_name.trim(),
         portrait: draft.portrait,
         roleplay_profile: draft.roleplay_profile,
-        ...(draft.background.trim() ? { profile: { backstory: draft.background } } : {}),
+        profile: {
+          ...personaProfilePayload(draft.personaProfile, { includeBackstory: false }),
+          ...(draft.background.trim() ? { backstory: draft.background } : {}),
+        },
       })
     } else {
       await gamesApi.updateCharacter(props.gameKey, draft.userId, updates)
@@ -244,13 +254,18 @@ async function onPortraitPicked(portrait: CharacterPortrait | null) {
   busyKey.value = `npc-portrait:${target.npcId}`
   try {
     await gamesApi.updateNpcPortrait(props.gameKey, target.npcId, portrait)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
     busyKey.value = ''
   }
+}
+
+function looseNumber(raw: string | number): number {
+  const parsed = parseFloat(String(raw))
+  return (Number.isNaN(parsed) ? raw : parsed) as number
 }
 
 async function saveNpcVoice() {
@@ -260,7 +275,7 @@ async function saveNpcVoice() {
   try {
     await gamesApi.updateNpcVoice(props.gameKey, target.npcId, target.voice || null)
     npcVoiceTarget.value = null
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
@@ -382,19 +397,37 @@ async function saveNpcVoice() {
             <div class="space-y-1"><label class="text-[var(--text-secondary)]">{{ t('classRole') }}</label><DfInput v-model="editingPlayer.className" /></div>
           </div>
           <div class="grid grid-cols-4 gap-2">
-            <div class="space-y-1"><label class="text-[var(--text-secondary)]">Lv</label><input v-model.number="editingPlayer.level" type="number" min="1" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></div>
-            <div class="space-y-1"><label class="text-[var(--text-secondary)]">HP</label><input v-model.number="editingPlayer.hp" type="number" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></div>
-            <div class="space-y-1"><label class="text-[var(--text-secondary)]">Max HP</label><input v-model.number="editingPlayer.max_hp" type="number" min="1" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></div>
-            <div class="space-y-1"><label class="text-[var(--text-secondary)]">{{ t('cardCurrencyLabel') }}</label><input v-model.number="editingPlayer.gold" type="number" class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 font-mono" /></div>
+            <DfField for-id="roster-player-level" label="Lv" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput :id="id" type="number" min="1" class="h-9 rounded-lg px-2 font-mono" :model-value="editingPlayer.level" @update:model-value="editingPlayer.level = looseNumber($event)" />
+              </template>
+            </DfField>
+            <DfField for-id="roster-player-hp" label="HP" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput :id="id" type="number" class="h-9 rounded-lg px-2 font-mono" :model-value="editingPlayer.hp" @update:model-value="editingPlayer.hp = looseNumber($event)" />
+              </template>
+            </DfField>
+            <DfField for-id="roster-player-max-hp" label="Max HP" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput :id="id" type="number" min="1" class="h-9 rounded-lg px-2 font-mono" :model-value="editingPlayer.max_hp" @update:model-value="editingPlayer.max_hp = looseNumber($event)" />
+              </template>
+            </DfField>
+            <DfField for-id="roster-player-gold" :label="t('cardCurrencyLabel')" class="space-y-1">
+              <template #default="{ id }">
+                <DfInput :id="id" type="number" class="h-9 rounded-lg px-2 font-mono" :model-value="editingPlayer.gold" @update:model-value="editingPlayer.gold = looseNumber($event)" />
+              </template>
+            </DfField>
           </div>
         </template>
 
-        <div class="space-y-1">
-          <label class="font-medium text-[var(--text-secondary)]">{{ t('background') }}</label>
-          <textarea v-model="editingPlayer.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-xs outline-none" />
-        </div>
+        <DfField for-id="roster-player-background" :label="t('background')" class="space-y-1">
+          <template #default="{ id }">
+            <DfTextarea :id="id" v-model="editingPlayer.background" :rows="3" class="rounded-lg p-2.5 text-xs" />
+          </template>
+        </DfField>
 
         <VoicePicker v-if="!editingPlayer.isAuthoritative" v-model="editingPlayer.voice_profile" compact />
+        <PersonaProfileEditor v-model="editingPlayer.personaProfile" hide-backstory />
         <RoleplayProfileEditor v-model="editingPlayer.roleplay_profile" compact />
 
         <!-- FIELD_REQUIRES_GM Proposal Fallback -->

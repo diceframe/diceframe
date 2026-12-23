@@ -1,7 +1,7 @@
 {
   "name": "diceframe-frontend-v3",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5179 --host 127.0.0.1",
@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@intlify/message-compiler": "11.5.0",
     "@playwright/test": "1.61.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.0.0",

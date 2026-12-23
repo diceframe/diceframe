@@ -13,6 +13,7 @@
    - [docs/adr/](docs/adr/)
 5. 涉及 `frontend-v3/` 多人协同开发、UI 规范或前端热更新包时：
    - [frontend-v3/README.md](frontend-v3/README.md)（快速上手、目录架构与一键门禁）
+   - [frontend-v3/DESIGN_SYSTEM.md](frontend-v3/DESIGN_SYSTEM.md)（修改 V3 界面前先读：控件尺寸、Df* 原语、弹层/z-index、特殊布局例外与行数基线）
    - [docs/FRONTEND_V3_COLLABORATION_SPEC.md](docs/FRONTEND_V3_COLLABORATION_SPEC.md)
    - [docs/adr/0018-frontend-bundle-hot-update.md](docs/adr/0018-frontend-bundle-hot-update.md)
 
@@ -23,7 +24,7 @@
 - 不要把翻译后的 display name 当作 canonical identity。
 - Locale 不得无意改变 mechanics。
 - **反硬编码与国际化红线（详见 [docs/ENGINEERING_RULES.md](docs/ENGINEERING_RULES.md) §10.5）**：
-  - 前端面向用户文案必须走 `vue-i18n`：`frontend-v2` 走 `frontend-v2/src/i18n/messages/*.ts`（改动 `en.ts` 与社区语言后跑 `npm run locales:review` / `npm run locales:check` 与 `python scripts/audit_frontend_hardcoding.py`）；`frontend-v3` 走独立五语词条 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（**禁止**重新引入 `@v2-i18n` 耦合，提 PR 前必须全绿通过 `cd frontend-v3 && npm run check`：`typecheck + lint + test + locales:check + audit:ui`）。**禁止**在任意前端 `.vue` / `.ts` 新增内联 `zh ? '...' : '...'` 双语三元或写死中英字符串。
+  - 前端面向用户文案必须走 `vue-i18n`：`frontend-v3` 走独立五语词条 `frontend-v3/src/i18n/locales/{zh-CN,en,ja,de,ru}.json`（**禁止**重新引入 `@v2-i18n` 耦合，提 PR 前必须全绿通过 `cd frontend-v3 && npm run check`：`typecheck + lint + test + locales:check + audit:ui`）。`frontend-v2` 已废弃冻结（仅随包保留 `/legacy/` 静态快照，测试已退役，不再改动或新增文案/测试）。**禁止**在任意前端 `.vue` / `.ts` 新增内联 `zh ? '...' : '...'` 双语三元或写死中英字符串。
   - `frontend-v3` Vue 3 工程红线：交互弹层/开关/浮层/标签复用基于 `reka-ui` 的 `DfModal` / `DfSwitch` / `DfPopover` / `DfTabs`；子组件双向绑定使用 `defineModel()`（禁改 props）；含 timer / EventSource / listener / Audio 副作用或跨页复用的逻辑抽入 `src/composables/` 并在 `onBeforeUnmount` 释放。
   - 后端面向用户的报错与提示优先走 `src/localization/messages.t(...)`（`src/localization/locales/**/*.yml`），不得增加 `python scripts/audit_localization.py` 棘轮计数，也不得在已本地化路径中硬编码英文兜底字符串。
   - 通用引擎、通用 WebUI 服务与通用前端组件不得硬编码具体规则名（如 `D&D`/`CoC`/`5E · 2024 · SRD`）、具体主持人称呼（`DM`/`KP`）或具体规则私有运行时字段（如 `ruleset_runtime["combat"]["enemies"]`），必须通过规则元数据（如 `gm_title`）、`module_hooks` 或服务端权威投影声明式消费。
@@ -32,6 +33,7 @@
 - **应用 AI 配置只支持新格式**：共享服务商目录 `ai_providers`、独立凭据 `ai_provider_key_<id>` 与能力级 `*_provider_ref`。禁止新增或恢复旧直填地址、密钥、API 格式及旧 AI 环境配置回退；旧字段更新必须明确拒绝，不自动迁移、不猜测创建服务商。
 - 缺失或失效的服务商引用应使对应能力保持未配置或停用，不能启用残留旧值；删除服务商时同步清理引用与凭据。TTS `browser`、`edge-tts` 和 ASR `disabled` 无需引用，本地服务商允许空密钥；需要远端地址的 TTS（含 `gpt-sovits`）与 ASR 必须解析有效引用。
 - 引用解析后传给服务的内部连接参数仍是合法运行时契约。此新配置规则不取消当前仍有效的存档、规则、插件和业务数据契约；移除其它兼容前须核实上游生产与投影路径，并覆盖拒绝或转换行为。
+- **公网下载与镜像策略（详见 [docs/ENGINEERING_RULES.md](docs/ENGINEERING_RULES.md) §10.6）**：所有面向公网的非内容文本/文件下载统一走 `src/net/`（`MirrorManager` + `src/net/downloads.py` 超时策略；镜像列表在 `data/_marketplace/mirrors.json`）；feature 模块不得硬编码零散下载超时。DiceFrame Hub API/信令/事件保留在 `src/hub_client.py`（独立通道，不参与镜像轮换）；公共内容（公告/法务等）保持 `src/webui/services/content.py` 自己的短预算策略。
 - specific ruleset 不应反向污染 generic engine。
 - migration correctness > migration completeness；无法证明安全时 fail closed。
 - 系统模板不得无条件覆盖用户数据。

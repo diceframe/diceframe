@@ -213,6 +213,7 @@ export function buildCardPayload(params: {
   portrait: unknown
   voice_profile: string
   roleplay_profile: unknown
+  profile?: Record<string, string>
   attrs: Array<{ key: string; value: number }>
   skills: Array<{ name: string; value: number }>
   equipment: EquipmentRow[]
@@ -248,6 +249,7 @@ export function buildCardPayload(params: {
     portrait: params.portrait,
     voice_profile: params.voice_profile || '',
     roleplay_profile: params.roleplay_profile,
+    ...(params.profile ? { profile: params.profile } : {}),
     ...(Object.keys(attributes).length ? { attributes } : {}),
     ...(skills.length ? { skills } : {}),
     ...(equipment.length ? { equipment } : {}),

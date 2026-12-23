@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Grid3x3, Map as MapIcon } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import MapGraphPanel from './MapGraphPanel.vue'
@@ -10,6 +11,7 @@ import { errorMessage, getCurrentGameKey, hasAccessToken, isPlayerShareLocation,
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import type { GameDetail, GameSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { buildGameOptions } from '@/features/play/gameOptions'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
@@ -21,6 +23,9 @@ const games = ref<GameSummary[]>([])
 const guestGame = ref<GameDetail | null>(null)
 const gameKey = ref(String(route.query.game || getCurrentGameKey() || ''))
 const converting = ref(false)
+const loading = ref(true)
+const loadError = ref('')
+let loadSeq = 0
 
 const isGuestView = computed(() =>
   Boolean(route.query.share || route.query.user) || (!hasAccessToken() && isPlayerShareLocation()),
@@ -45,31 +50,34 @@ const backToPlayQuery = computed(() => ({
   ...(route.query.delegate ? { delegate: String(route.query.delegate) } : {}),
 }))
 
-const gameOptions = computed(() =>
-  games.value.map(g => ({ value: g.game_key, label: `${g.world_name || g.game_key} (R${g.round_number || 1})` })),
-)
+const gameOptions = computed(() => buildGameOptions(games.value))
 
 async function loadGames() {
-  if (isGuestView.value) {
-    const requested = String(route.query.game || getCurrentGameKey() || '')
-    gameKey.value = requested
-    if (!requested) return
-    try {
-      guestGame.value = await gamesApi.detail(requested)
-    } catch (err) {
-      toast.error(errorMessage(err))
-    }
-    return
-  }
+  const seq = ++loadSeq
+  loading.value = true
+  loadError.value = ''
   try {
+    if (isGuestView.value) {
+      const requested = String(route.query.game || getCurrentGameKey() || '')
+      gameKey.value = requested
+      if (!requested) return
+      const detail = await gamesApi.detail(requested)
+      if (seq !== loadSeq) return
+      guestGame.value = detail
+      return
+    }
     const res = await gamesApi.list()
+    if (seq !== loadSeq) return
     games.value = res.games || []
     const requested = String(route.query.game || getCurrentGameKey() || '')
     gameKey.value = games.value.some(g => g.game_key === requested)
       ? requested
       : games.value[0]?.game_key || ''
   } catch (err) {
-    toast.error(errorMessage(err))
+    if (seq !== loadSeq) return
+    loadError.value = errorMessage(err)
+  } finally {
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -138,8 +146,20 @@ onMounted(() => { void loadGames() })
       </div>
     </template>
 
-    <div class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 sm:p-5">
-      <MapGraphPanel :game-key="gameKey" :is-gm="isGm" />
-    </div>
+    <DfLoadingState
+      :loading="loading"
+      :loaded="!loading && !loadError"
+      :error="loadError"
+      variant="list"
+      :count="3"
+      @retry="loadGames"
+    >
+      <div v-if="gameKey" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 sm:p-5">
+        <MapGraphPanel :game-key="gameKey" :is-gm="isGm" />
+      </div>
+      <div v-else class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-8 text-center text-xs text-[var(--text-muted)]">
+        {{ t('chooseSavePrompt') }}
+      </div>
+    </DfLoadingState>
   </DfPageShell>
 </template>

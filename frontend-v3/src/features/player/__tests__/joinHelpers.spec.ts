@@ -75,6 +75,7 @@ describe('features/player/joinHelpers backstory', () => {
     const legacy = card({
       background: 'Soldier',
       ruleset_character: undefined,
+      profile: { personality: 'Quietly observant', bonds: 'Her sister' },
     })
     const payload = buildJoinPlayerPayload(draft({ background: 'Old-style story', character_name: 'Bob' }), {
       selectedCardId: 'card-1',
@@ -84,6 +85,15 @@ describe('features/player/joinHelpers backstory', () => {
 
     expect(payload.background).toBe('Old-style story')
     expect('ruleset_character' in payload).toBe(false)
+    expect(payload.profile).toEqual({
+      pronouns: '',
+      appearance: '',
+      personality: 'Quietly observant',
+      backstory: '',
+      ideals: '',
+      bonds: 'Her sister',
+      flaws: '',
+    })
   })
 
   it('applies post-builder sheet edits to a built authoritative character copy', () => {

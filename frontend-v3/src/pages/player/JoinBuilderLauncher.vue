@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
-import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 
 const open = defineModel<boolean>('open', { required: true })
 
-defineProps<{
+const props = defineProps<{
   ruleId: string
   language: string
+  /** Server-declared ruleset runtime id (`ruleset_runtime.id`) from the game detail. */
+  rulesetId?: string
   hasAuthoritativeBuilder: boolean
   hasBuiltChar: boolean
   quickPresets: Array<{ id: string; name: string }>
@@ -26,6 +29,14 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppLocale()
+// Resolve the ruleset's own builder by server-declared runtime id / rule id.
+const authoritativeBuilder = computed(() =>
+  resolveRulesetUi(props.rulesetId, props.ruleId)?.authoritativeBuilder || null,
+)
+const builderAvailable = computed(() => Boolean(props.hasAuthoritativeBuilder && authoritativeBuilder.value))
+function onBuilderSubmit(character: Record<string, unknown>, options?: { targetLevel?: number }): void {
+  emit('submit', character, options)
+}
 </script>
 
 <template>
@@ -35,12 +46,12 @@ const { t } = useAppLocale()
         <Sparkles class="h-3.5 w-3.5" />
         <span>{{ hasBuiltChar ? t('createSeatAuthoritativeReady') : t('joinQuickBuildMode') }}</span>
       </span>
-      <DfButton v-if="hasAuthoritativeBuilder" size="xs" variant="accent-soft" data-testid="join-open-auth-builder" @click="open = true">
+      <DfButton v-if="builderAvailable" size="xs" variant="accent-soft" data-testid="join-open-auth-builder" @click="open = true">
         <Sparkles class="h-3.5 w-3.5" />
         <span>{{ hasBuiltChar ? t('createSeatRebuildWithRule') : t('createSeatRuleBuilder') }}</span>
       </DfButton>
     </div>
-    <p v-if="hasAuthoritativeBuilder && !hasBuiltChar" class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+    <p v-if="builderAvailable && !hasBuiltChar" class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
       {{ selectedPresetId ? t('partySeatPresetReady') : t('partySeatAuthMissingHint') }}
     </p>
     <div v-if="quickPresets.length && !hasBuiltChar" class="flex flex-wrap gap-1.5">
@@ -58,20 +69,21 @@ const { t } = useAppLocale()
   </div>
 
   <DfModal
-    :open="open && hasAuthoritativeBuilder"
+    :open="open && builderAvailable"
     :title="t('createSeatRuleBuilder')"
     width="max-w-5xl"
     @close="open = false"
   >
-    <AuthoritativeCharacterBuilder
-      v-if="open && ruleId"
+    <component
+      :is="authoritativeBuilder"
+      v-if="open && builderAvailable && ruleId"
       :key="`${ruleId}:${language}`"
       :rule-id="ruleId"
       :language="language"
       :initial-name="initialName"
       :initial-background="initialBackground"
       :initial-portrait="initialPortrait"
-      @submit="(character, options) => emit('submit', character, options)"
+      @submit="onBuilderSubmit"
       @cancel="open = false"
     />
   </DfModal>

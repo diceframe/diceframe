@@ -24,6 +24,8 @@ import {
   storeSeatToken,
 } from '../client'
 import { setStoredPlayerPassport } from '@/utils/localCardVault'
+import { i18n } from '@/lib/i18n'
+import { getInFlight } from '../requestCache'
 
 describe('api/client utilities & auth boundaries', () => {
   beforeEach(() => {
@@ -255,5 +257,199 @@ describe('api/client utilities & auth boundaries', () => {
     location.hash = '#/map?game=g1'
     const headers = authHeaders(undefined, false, 'GET', '/games/g1/map')
     expect(headers.get(SEAT_TOKEN_HEADER)).toBe('seat-only-tok')
+  })
+
+  it('does not clear business GET caches for infrastructure POSTs like sse-ticket', async () => {
+    invalidateApiCache()
+    const jsonResponse = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ game_key: 'g1', round_number: 1 }))
+      .mockResolvedValueOnce(jsonResponse({ rules: [{ rule_id: 'dnd5e' }] }))
+      .mockResolvedValueOnce(jsonResponse({ ticket: 'sse-ticket-1' }))
+
+    await api('/games/g1')
+    await api('/rules')
+    expect(peekApiCache<{ game_key: string }>('/games/g1')?.game_key).toBe('g1')
+    expect(peekApiCache<{ rules: unknown[] }>('/rules')?.rules).toHaveLength(1)
+
+    await api('/games/g1/sse-ticket', { method: 'POST' })
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
+    expect(peekApiCache<{ game_key: string }>('/games/g1')?.game_key).toBe('g1')
+    expect(peekApiCache<{ rules: unknown[] }>('/rules')?.rules).toHaveLength(1)
+  })
+
+  it('invalidates cached GETs by resource prefix instead of clearing every cache', async () => {
+    invalidateApiCache()
+    const jsonResponse = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ game_key: 'g1', round_number: 1 }))
+      .mockResolvedValueOnce(jsonResponse({ rules: [{ rule_id: 'dnd5e' }] }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await api('/games/g1')
+    await api('/rules')
+    expect(peekApiCache('/games/g1')).toBeDefined()
+    expect(peekApiCache('/rules')).toBeDefined()
+
+    await api('/games/g1/intents', { method: 'POST', body: '{}' })
+    expect(peekApiCache('/games/g1')).toBeUndefined()
+    expect(peekApiCache('/rules')).toBeDefined()
+  })
+
+  it('matches cache invalidation prefixes only at path segment boundaries', async () => {
+    invalidateApiCache()
+    const jsonResponse = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ game_key: 'g1' }))
+      .mockResolvedValueOnce(jsonResponse({ game_key: 'g10' }))
+
+    await api('/games/g1')
+    await api('/games/g10')
+    expect(peekApiCache('/games/g1')).toBeDefined()
+    expect(peekApiCache('/games/g10')).toBeDefined()
+
+    invalidateApiCache('/games/g1')
+    expect(peekApiCache('/games/g1')).toBeUndefined()
+    expect(peekApiCache('/games/g10')).toBeDefined()
+  })
+
+  it('invalidates all content caches for content import and review commits', async () => {
+    invalidateApiCache()
+    const jsonResponse = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ rules: [] }))
+      .mockResolvedValueOnce(jsonResponse({ books: [] }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ worlds: [] }))
+      .mockResolvedValueOnce(jsonResponse({ modules: [] }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await api('/rules')
+    await api('/lorebooks')
+    expect(peekApiCache('/rules')).toBeDefined()
+    expect(peekApiCache('/lorebooks')).toBeDefined()
+
+    await api('/content/import/commit', { method: 'POST', body: '{}' })
+    expect(peekApiCache('/rules')).toBeUndefined()
+    expect(peekApiCache('/lorebooks')).toBeUndefined()
+
+    await api('/worlds')
+    await api('/modules')
+    expect(peekApiCache('/worlds')).toBeDefined()
+    expect(peekApiCache('/modules')).toBeDefined()
+
+    await api('/content-review/commit', { method: 'POST', body: '{}' })
+    expect(peekApiCache('/worlds')).toBeUndefined()
+    expect(peekApiCache('/modules')).toBeUndefined()
+  })
+
+  it('does not invalidate caches for read-only content previews and reviews', async () => {
+    invalidateApiCache()
+    const jsonResponse = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ rules: [] }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await api('/rules')
+    expect(peekApiCache('/rules')).toBeDefined()
+
+    await api('/content-review/preview', { method: 'POST', body: '{}' })
+    await api('/content-review/review', { method: 'POST', body: '{}' })
+    await api('/content/import/preview', { method: 'POST', body: '{}' })
+    expect(peekApiCache('/rules')).toBeDefined()
+  })
+
+  it('invalidates scoped game and plugin content caches without cross-game collisions', async () => {
+    invalidateApiCache()
+    const jsonResponse = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ games: [] }))
+      .mockResolvedValueOnce(jsonResponse({ game_key: 'g1' }))
+      .mockResolvedValueOnce(jsonResponse({ game_key: 'g10' }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ plugins: [] }))
+      .mockResolvedValueOnce(jsonResponse({ rules: [] }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await api('/games')
+    await api('/games/g1')
+    await api('/games/g10')
+    await api('/games/g1/intents', { method: 'POST', body: '{}' })
+    expect(peekApiCache('/games')).toBeUndefined()
+    expect(peekApiCache('/games/g1')).toBeUndefined()
+    expect(peekApiCache('/games/g10')).toBeDefined()
+
+    await api('/plugins')
+    await api('/rules')
+    expect(peekApiCache('/plugins')).toBeDefined()
+    expect(peekApiCache('/rules')).toBeDefined()
+    await api('/plugins/content/import', { method: 'POST', body: '{}' })
+    expect(peekApiCache('/plugins')).toBeUndefined()
+    expect(peekApiCache('/rules')).toBeUndefined()
+  })
+
+  it('invalidates cached /rules responses when the UI locale changes', async () => {
+    invalidateApiCache()
+    const prevLocale = i18n.global.locale.value
+    try {
+      const jsonResponse = (body: unknown) =>
+        new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(jsonResponse({ rules: [{ rule_id: 'dnd5e', rule_name: 'D&D 5e 轻量规则' }] }))
+        .mockResolvedValueOnce(jsonResponse({ rules: [{ rule_id: 'dnd5e', rule_name: 'D&D 5e Lite' }] }))
+
+      i18n.global.locale.value = 'zh-CN'
+      expect((await api<{ rules: Array<{ rule_name: string }> }>('/rules')).rules[0]?.rule_name).toBe('D&D 5e 轻量规则')
+      expect(peekApiCache<{ rules: Array<{ rule_name: string }> }>('/rules')?.rules[0]?.rule_name).toBe('D&D 5e 轻量规则')
+
+      i18n.global.locale.value = 'en'
+      expect(peekApiCache('/rules')).toBeUndefined()
+      expect((await api<{ rules: Array<{ rule_name: string }> }>('/rules')).rules[0]?.rule_name).toBe('D&D 5e Lite')
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      i18n.global.locale.value = prevLocale
+      invalidateApiCache()
+    }
+  })
+
+  it('keeps a newer in-flight GET entry when an invalidated older request settles', async () => {
+    invalidateApiCache()
+    const jsonResponse = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    let resolveFirst!: (response: Response) => void
+    let resolveSecond!: (response: Response) => void
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve }))
+
+    const first = api<{ round_number: number }>('/games')
+    const cacheKey = buildApiUrl('/games')
+    const firstInFlight = getInFlight.get(cacheKey)
+    expect(firstInFlight).toBeDefined()
+
+    invalidateApiCache('/games')
+    expect(getInFlight.has(cacheKey)).toBe(false)
+
+    const second = api<{ round_number: number }>('/games')
+    const secondInFlight = getInFlight.get(cacheKey)
+    expect(secondInFlight).toBeDefined()
+    expect(secondInFlight).not.toBe(firstInFlight)
+
+    resolveFirst(jsonResponse({ round_number: 1 }))
+    await first
+    expect(getInFlight.get(cacheKey)).toBe(secondInFlight)
+
+    resolveSecond(jsonResponse({ round_number: 2 }))
+    await expect(second).resolves.toEqual({ round_number: 2 })
+    expect(getInFlight.has(cacheKey)).toBe(false)
+    expect(peekApiCache<{ round_number: number }>('/games')?.round_number).toBe(2)
   })
 })

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.plugin_host.mirrors import FetchResult
+from src.net.mirrors import FetchResult
 from src.docker_launcher.contracts import safe_extract_package
 from src.webui.services import updater
 

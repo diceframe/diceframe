@@ -8,26 +8,43 @@ const props = withDefaults(defineProps<{
   subtitle?: string
   narrow?: boolean
   hideHeader?: boolean
+  /** Compact padding and vertical rhythm for dense workbench pages. */
+  dense?: boolean
+  /** Drop max-width and horizontal padding for full-width canvas/map-like pages. */
+  fullBleed?: boolean
 }>(), {
   narrow: false,
   hideHeader: false,
+  dense: false,
+  fullBleed: false,
 })
 
 const { locale } = useAppLocale()
 // Decorative English eyebrows only enhance CJK typography; hide in Western locales to avoid duplication.
 const showEyebrow = computed(() => Boolean(props.eyebrow) && (locale.value === 'zh-CN' || locale.value === 'ja'))
+
+const rootClass = computed(() => {
+  if (props.fullBleed) {
+    return props.dense ? 'w-full py-4 space-y-3' : 'w-full py-7 space-y-6'
+  }
+  return [
+    'mx-auto w-full',
+    props.dense ? 'px-4 md:px-6 py-4 space-y-3' : 'px-6 md:px-10 py-7 space-y-6',
+    props.narrow ? 'max-w-[1200px]' : 'max-w-[1520px]',
+  ]
+})
 </script>
 
 <template>
-  <div
-    class="mx-auto w-full px-6 md:px-10 py-7 space-y-6"
-    :class="narrow ? 'max-w-[1200px]' : 'max-w-[1520px]'"
-  >
+  <div :class="rootClass">
     <header
       v-if="!hideHeader && (title || $slots.title || $slots.actions)"
-      class="space-y-4"
+      :class="[
+        fullBleed ? 'px-6 md:px-10' : null,
+        dense ? 'space-y-2.5' : 'space-y-4',
+      ]"
     >
-      <div class="flex flex-wrap items-end justify-between gap-4">
+      <div class="flex flex-wrap items-end justify-between" :class="dense ? 'gap-3' : 'gap-4'">
         <div class="flex items-start gap-3.5 min-w-0">
           <slot name="leading" />
           <div class="min-w-0">
@@ -43,7 +60,7 @@ const showEyebrow = computed(() => Boolean(props.eyebrow) && (locale.value === '
           </div>
         </div>
 
-        <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2.5 shrink-0 max-w-full">
           <slot name="actions" />
         </div>
       </div>

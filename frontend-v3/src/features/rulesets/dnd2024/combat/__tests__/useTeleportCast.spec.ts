@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { buildCastPayload } from '../spellPayload'
-import type { RulesetCombatSpell } from '../types'
+import type { RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 import { useTeleportCast } from '../useTeleportCast'
 
 const ALLY = 'player:ally'

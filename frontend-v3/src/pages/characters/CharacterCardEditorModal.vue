@@ -9,8 +9,8 @@ import CardAuthoritativeSummaryBar from './CardAuthoritativeSummaryBar.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
-import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
+import { resolveRulesetBuilderForRule } from '@/features/rulesets/uiRegistry'
 import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import {
@@ -33,7 +33,8 @@ import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 import StartingLevelAdvanceHost from './StartingLevelAdvanceHost.vue'
 import PersonaProfileEditor from './PersonaProfileEditor.vue'
-import { blankPersonaProfile, personaProfileOf, personaProfilePayload, type PersonaProfileFields } from './personaProfile'
+import { blankPersonaProfile, mergePersonaProfileIntoFinalized, personaProfileOf, personaProfilePayload, type PersonaProfileFields } from './personaProfile'
+import { useCardEditorDraftGuard } from './useCardEditorDraftGuard'
 const props = defineProps<{
   card: CharacterCard | null
   rules: RuleSummary[]
@@ -48,8 +49,7 @@ const draft = ref<CharacterCard | null>(null)
 const editStep = ref<1 | 2 | 3 | 4>(1)
 const useGenericBuilder = ref(false)
 const useAuthoritativeBuilder = ref(false)
-const saving = ref(false)
-const rollingAbilities = ref(false)
+const saving = ref(false); const rollingAbilities = ref(false)
 const rolledScores = ref<number[]>([])
 const customAttrs = ref<Array<{ key: string; value: number }>>([])
 const customSkills = ref<Array<{ name: string; value: number }>>([])
@@ -59,20 +59,20 @@ const inventoryRows = ref<InventoryRow[]>([])
 const editingPortrait = ref<CharacterPortrait | null>(null)
 const voiceProfile = ref('')
 const roleplayProfile = ref<RoleplayProfile | null>(null)
-const portraitPickerOpen = ref(false)
-const cardAdvOpen = ref(false)
+const portraitPickerOpen = ref(false); const cardAdvOpen = ref(false)
 const startLevelAdv = ref<InstanceType<typeof StartingLevelAdvanceHost> | null>(null)
 const personaProfile = ref<PersonaProfileFields>(blankPersonaProfile())
-
 const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 const selectedPresetId = ref('')
 const ruleAttrs = ref<RuleAttrSpec[]>([])
 const ruleAttrsTotal = ref<number | null>(null)
 const ruleMeta = ref<Record<string, unknown>>({})
+const editorSnapshot = () => JSON.stringify([draft.value?.rule_id, draft.value?.character_name, draft.value?.race, draft.value?.class, draft.value?.background, customAttrs.value, customSkills.value, customGold.value, equipmentRows.value, inventoryRows.value, editingPortrait.value, voiceProfile.value, roleplayProfile.value, personaProfile.value, selectedPresetId.value])
+const draftGuard = useCardEditorDraftGuard({ snapshot: editorSnapshot, active: computed(() => Boolean(draft.value)) })
+async function requestClose() { if (!saving.value && (await draftGuard.confirmClose())) emit('close') }
 function cardId(c: CharacterCard | null): string {
   return String(c?.card_id || c?.id || '')
 }
-
 const isEditingExisting = computed(() => Boolean(cardId(draft.value)))
 const editingIsAuthoritative = computed(() =>
   Boolean(draft.value && isEditingExisting.value && (draft.value as unknown as Record<string, unknown>).ruleset_character),
@@ -80,10 +80,10 @@ const editingIsAuthoritative = computed(() =>
 const canUseGenericBuilder = computed(() =>
   Boolean(!isEditingExisting.value && builderDiscovery.value.genericChoices && draft.value?.rule_id),
 )
+const authoritativeBuilder = computed(() => resolveRulesetBuilderForRule(String(draft.value?.rule_id || ''), props.rules))
 const canUseAuthoritativeBuilder = computed(() =>
-  Boolean(!isEditingExisting.value && builderDiscovery.value.supported && !builderDiscovery.value.genericChoices && draft.value?.rule_id),
+  Boolean(authoritativeBuilder.value && !isEditingExisting.value && builderDiscovery.value.supported && !builderDiscovery.value.genericChoices && draft.value?.rule_id),
 )
-
 const budgetStatus = computed(() =>
   validateCharacterSchemaBudget({
     attrs: customAttrs.value,
@@ -95,7 +95,6 @@ const budgetStatus = computed(() =>
     skillPointsBudget: Number(ruleMeta.value.skill_points || ruleMeta.value.skill_point_budget || 0) || null,
   }),
 )
-
 async function loadRuleSchemaAndBuilder(ruleId: string, isNew: boolean) {
   if (!ruleId) return
   try {
@@ -103,30 +102,31 @@ async function loadRuleSchemaAndBuilder(ruleId: string, isNew: boolean) {
     ruleAttrs.value = Array.isArray(schema.rule_attrs) ? schema.rule_attrs : []
     ruleAttrsTotal.value = schema.rule_attrs_total != null ? Number(schema.rule_attrs_total) : null
     ruleMeta.value = (schema.rule_meta && typeof schema.rule_meta === 'object' ? schema.rule_meta : {}) as Record<string, unknown>
+    const beforeSchemaDefaults = editorSnapshot()
     if (isNew && ruleAttrs.value.length && !customAttrs.value.length) {
       customAttrs.value = suggestAttributesFromSchema(ruleAttrs.value, ruleAttrsTotal.value)
     }
+    draftGuard.syncBaselineIfPristine(beforeSchemaDefaults)
   } catch {
     ruleAttrs.value = []
     ruleAttrsTotal.value = null
     ruleMeta.value = {}
   }
   if (isNew) {
+    const beforeBuilderDefaults = editorSnapshot()
     builderDiscovery.value = await discoverRuleBuilder(ruleId, locale.value)
-    if (builderDiscovery.value.quickPresets.length) {
-      selectedPresetId.value = builderDiscovery.value.quickPresets[0].id
-    } else {
-      selectedPresetId.value = ''
-    }
+    // Edits made while discovery was in flight must not be absorbed into the baseline.
+    const editedDuringDiscovery = editorSnapshot() !== beforeBuilderDefaults
+    selectedPresetId.value = builderDiscovery.value.quickPresets[0]?.id || ''
     useGenericBuilder.value = Boolean(builderDiscovery.value.genericChoices && !builderDiscovery.value.quickPresets.length)
     useAuthoritativeBuilder.value = Boolean(builderDiscovery.value.supported && !builderDiscovery.value.genericChoices)
+    if (!editedDuringDiscovery) draftGuard.syncBaselineIfPristine(beforeBuilderDefaults)
   } else {
     builderDiscovery.value = { supported: false, quickPresets: [], genericChoices: null }
     useGenericBuilder.value = false
     useAuthoritativeBuilder.value = false
   }
 }
-
 watch(
   () => props.card,
   (c) => {
@@ -149,12 +149,12 @@ watch(
     roleplayProfile.value = parsed.roleplay_profile as RoleplayProfile | null
     personaProfile.value = personaProfileOf(c)
     draft.value = { ...c }
+    draftGuard.captureBaseline()
     const rid = String(c.rule_id || props.rules[0]?.rule_id || '')
     if (rid) void loadRuleSchemaAndBuilder(rid, !existing)
   },
   { immediate: true },
 )
-
 watch(
   () => draft.value?.rule_id,
   (rid, prev) => {
@@ -164,7 +164,6 @@ watch(
     }
   },
 )
-
 async function rollAbilitiesForRule() {
   if (!draft.value) return
   const ruleId = draft.value.rule_id || props.rules[0]?.rule_id || ''
@@ -188,20 +187,17 @@ async function rollAbilitiesForRule() {
     }
   } catch (err) { toast.error(errorMessage(err)) } finally { rollingAbilities.value = false }
 }
-
 function onCardAdvApplied() {
   toast.success(t('applyLevelUp'))
   cardAdvOpen.value = false
   emit('saved')
   emit('close')
 }
-
 function notifyCardCreated() {
   toast.success(t('characterSaved'))
   emit('saved')
   emit('close')
 }
-
 async function handleGenericBuilderSubmit(character: Record<string, unknown>, options?: { targetLevel?: number }) {
   saving.value = true
   try {
@@ -209,7 +205,6 @@ async function handleGenericBuilderSubmit(character: Record<string, unknown>, op
     notifyCardCreated()
   } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
-
 async function saveCard() {
   if (!draft.value || !draft.value.character_name.trim()) return
   if (!editingIsAuthoritative.value && !budgetStatus.value.valid) {
@@ -228,12 +223,12 @@ async function saveCard() {
       portrait: editingPortrait.value,
       voice_profile: voiceProfile.value,
       roleplay_profile: roleplayProfile.value,
+      profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
       attrs: customAttrs.value,
       skills: customSkills.value,
       equipment: equipmentRows.value,
       inventory: inventoryRows.value,
     })
-
     if (id) {
       if (editingIsAuthoritative.value) {
         await charactersApi.updateCardProfile(id, {
@@ -258,8 +253,9 @@ async function saveCard() {
           language: locale.value,
         })
         if (finalized) {
+          const finalizedWithProfile = mergePersonaProfileIntoFinalized(finalized, personaProfile.value)
           createPayload = {
-            ...finalized,
+            ...finalizedWithProfile,
             rule_id: targetRuleId,
             character_name: draft.value.character_name.trim(),
             ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}),
@@ -270,6 +266,7 @@ async function saveCard() {
       }
       await charactersApi.createCard(createPayload)
     }
+    draftGuard.captureBaseline()
     toast.success(t('characterSaved'))
     emit('saved')
     emit('close')
@@ -290,7 +287,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
     :open="Boolean(draft)"
     :title="isEditingExisting ? t('editCharacterCard') : t('newCharacterCard')"
     :width="canUseAuthoritativeBuilder && useAuthoritativeBuilder ? 'max-w-5xl' : 'max-w-2xl'"
-    @close="emit('close')"
+    @close="requestClose"
   >
     <div v-if="draft" class="space-y-4">
       <!-- Rule selector & Generic Builder switch when creating -->
@@ -320,7 +317,8 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       </div>
 
       <!-- Authoritative Ruleset Character Builder (e.g. 5e 2024) -->
-      <AuthoritativeCharacterBuilder
+      <component
+        :is="authoritativeBuilder"
         v-if="canUseAuthoritativeBuilder && useAuthoritativeBuilder && draft.rule_id"
         :key="`${draft.rule_id}:${locale}`"
         :rule-id="draft.rule_id"
@@ -330,7 +328,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
         :initial-portrait="editingPortrait"
         show-target-level
         @submit="handleGenericBuilderSubmit"
-        @cancel="emit('close')"
+        @cancel="requestClose"
       />
 
       <!-- Ruleset-Driven Generic Character Builder -->
@@ -340,7 +338,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
         :rule-id="draft.rule_id"
         :language="locale"
         @submit="handleGenericBuilderSubmit"
-        @cancel="emit('close')"
+        @cancel="requestClose"
       />
 
       <template v-else>
@@ -388,11 +386,11 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('originIdentity') }}</label><DfInput v-model="draft.race" /></div>
             <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('classRole') }}</label><DfInput v-model="draft.class" /></div>
           </div>
-          <PersonaProfileEditor v-if="editingIsAuthoritative" v-model="personaProfile" />
-          <div v-else class="space-y-1">
+          <div v-if="!editingIsAuthoritative" class="space-y-1">
             <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('background') }}</label>
             <textarea data-testid="card-editor-background" v-model="draft.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[13px] text-[var(--text-primary)] outline-none" />
           </div>
+          <PersonaProfileEditor v-model="personaProfile" :hide-backstory="!editingIsAuthoritative" />
           <VoicePicker v-if="!editingIsAuthoritative" v-model="voiceProfile" :language="locale" compact />
           <RoleplayProfileEditor v-model="roleplayProfile" compact />
         </template>
@@ -453,7 +451,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <div v-for="(sk, i) in customSkills" :key="stableRowKey(sk, 'skill')" class="flex items-center gap-2">
               <DfInput v-model="sk.name" :placeholder="t('cardSkillPlaceholder')" class="flex-1" />
               <input v-model.number="sk.value" type="number" class="h-9 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono" />
-              <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="customSkills.splice(i, 1)"><Trash2 class="h-3.5 w-3.5" /></button>
+              <button type="button" class="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="customSkills.splice(i, 1)" :aria-label="t('deleteSkill')"><Trash2 class="h-3.5 w-3.5" /></button>
             </div>
           </div>
           <div class="space-y-1 pt-2 border-t border-[var(--border-subtle)]">
@@ -472,7 +470,7 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
     </div>
 
     <template v-if="!(canUseGenericBuilder && useGenericBuilder) && !(canUseAuthoritativeBuilder && useAuthoritativeBuilder)" #footer>
-      <DfButton variant="ghost" @click="emit('close')">{{ t('cancel') }}</DfButton>
+      <DfButton variant="ghost" @click="requestClose">{{ t('cancel') }}</DfButton>
       <DfButton variant="primary" :loading="saving" :disabled="!editingIsAuthoritative && !budgetStatus.valid" @click="saveCard">
         {{ t('saveAction') }}
       </DfButton>

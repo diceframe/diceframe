@@ -3,6 +3,8 @@ import { ref, watch } from 'vue'
 import { KeyRound } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -28,6 +30,15 @@ const prefs = ref<Record<string, unknown>>({})
 const contextTrace = ref<Record<string, unknown> | null>(null)
 const busy = ref(false)
 
+function prefString(key: string): string {
+  const value = prefs.value[key]
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+}
+
+function setPref(key: string, value: string | number) {
+  prefs.value = { ...prefs.value, [key]: value }
+}
+
 async function loadPrefs() {
   if (!props.gameKey) return
   try {
@@ -45,7 +56,7 @@ async function savePreferences() {
   busy.value = true
   try {
     await gamesApi.preferencesSave(props.gameKey, prefs.value)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('refresh')
     emit('update:open', false)
   } catch (err) {
@@ -62,28 +73,49 @@ watch(() => props.open, (isOpen) => { if (isOpen) void loadPrefs() })
   <DfModal :open="open" :title="t('tabSessionPrefs')" width="max-w-xl" @close="emit('update:open', false)">
     <div class="space-y-4">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('narrativePerspectiveLabel') }}</label>
-          <select v-model="prefs.narrative_perspective" class="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-xs text-[var(--text-primary)] outline-none">
-            <option value="auto">{{ t('perspectiveAuto') }}</option>
-            <option value="immersive">{{ t('perspectiveImmersive') }}</option>
-            <option value="third_person">{{ t('perspectiveThird') }}</option>
-          </select>
-        </div>
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('diceRevealMode') }}</label>
-          <select v-model="prefs.dice_reveal_mode" class="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-xs text-[var(--text-primary)] outline-none">
-            <option value="auto">{{ t('diceRevealAuto') }}</option>
-            <option value="click">{{ t('diceRevealClick') }}</option>
-          </select>
-        </div>
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('storyModeLabel') }}</label>
-          <select v-model="prefs.story_mode" class="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-xs text-[var(--text-primary)] outline-none">
-            <option value="prose">{{ t('storyModeProse') }}</option>
-            <option value="dialogue">{{ t('storyModeDialogue') }}</option>
-          </select>
-        </div>
+        <DfField for-id="play-pref-narrative-perspective" :label="t('narrativePerspectiveLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="md"
+              class="text-xs"
+              :model-value="prefString('narrative_perspective')"
+              @update:model-value="setPref('narrative_perspective', $event)"
+            >
+              <option value="auto">{{ t('perspectiveAuto') }}</option>
+              <option value="immersive">{{ t('perspectiveImmersive') }}</option>
+              <option value="third_person">{{ t('perspectiveThird') }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="play-pref-dice-reveal-mode" :label="t('diceRevealMode')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="md"
+              class="text-xs"
+              :model-value="prefString('dice_reveal_mode')"
+              @update:model-value="setPref('dice_reveal_mode', $event)"
+            >
+              <option value="auto">{{ t('diceRevealAuto') }}</option>
+              <option value="click">{{ t('diceRevealClick') }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="play-pref-story-mode" :label="t('storyModeLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="md"
+              class="text-xs"
+              :model-value="prefString('story_mode')"
+              @update:model-value="setPref('story_mode', $event)"
+            >
+              <option value="prose">{{ t('storyModeProse') }}</option>
+              <option value="dialogue">{{ t('storyModeDialogue') }}</option>
+            </DfSelect>
+          </template>
+        </DfField>
       </div>
 
       <!-- GM-only Room Password -->
@@ -93,7 +125,7 @@ watch(() => props.open, (isOpen) => { if (isOpen) void loadPrefs() })
             <span class="block text-xs font-semibold text-[var(--text-secondary)]">{{ t('pushQuickConfirm') }}</span>
             <p class="text-[11px] text-[var(--text-muted)]">{{ t('pushQuickConfirmHint') }}</p>
           </div>
-          <DfSwitch :model-value="prefs.push_quick_confirm !== false" @update:model-value="prefs.push_quick_confirm = $event" />
+          <DfSwitch :model-value="prefs.push_quick_confirm !== false" :label="t('pushQuickConfirm')" @update:model-value="prefs.push_quick_confirm = $event" />
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('roomPassword') }}</span>

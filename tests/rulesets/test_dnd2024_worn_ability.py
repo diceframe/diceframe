@@ -114,13 +114,14 @@ def _gauntlets(bundle, *, score: int = 19) -> dict:
 
 
 def _empty() -> dict[str, Any]:
-    """Eight keys, always — 消费点靠 ``.get()`` 读，不判存在。"""
+    """Nine keys, always — 消费点靠 ``.get()`` 读，不判存在。"""
 
     return {
         "attack_bonus": {}, "damage_bonus": {}, "save_bonus": 0,
         "resistance": {}, "immunity": {}, "condition_immunity": {},
         "set_ability": {},
         "spell_bonus": {"attack": 0, "dc": 0},
+        "advantage": {},
     }
 
 
@@ -606,5 +607,5 @@ def test_the_worn_payload_carries_all_keys(bundle) -> None:
     assert isinstance(effects, WornEffects)
     assert list(effects.as_payload()) == [
         "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-        "condition_immunity", "set_ability", "spell_bonus",
+        "condition_immunity", "set_ability", "spell_bonus", "advantage",
     ]

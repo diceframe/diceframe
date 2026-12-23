@@ -3,6 +3,8 @@ import { computed } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import { cn } from '@/lib/cn'
 
+defineOptions({ inheritAttrs: false })
+
 export interface DfSelectOption {
   value: string | number
   label: string
@@ -33,7 +35,7 @@ const selectClass = computed(() => cn(
 
 <template>
   <div class="relative inline-flex items-center w-full">
-    <select v-model="model" :disabled="disabled" :aria-label="ariaLabel" :class="selectClass">
+    <select v-bind="$attrs" v-model="model" :disabled="disabled" :aria-label="ariaLabel" :class="selectClass">
       <template v-if="options && options.length">
         <option
           v-for="opt in options"

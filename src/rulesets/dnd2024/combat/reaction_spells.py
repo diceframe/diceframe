@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-import re
 from typing import Any
 
 from src.engine.player_control import is_ai_controlled
@@ -27,6 +26,7 @@ from .effect_items import (
 from .check_modes import condition_check_bonus_rolls, condition_flags
 from .primitives import (
     CombatIntentError,
+    NDM_DICE_RE,
     actor_kind,
     enemy_actor,
     player_actor as _player_actor,
@@ -39,7 +39,7 @@ HIT_REACTION_DECISION = "hit_reaction_spell"
 COUNTER_SPELL_DECISION = "counter_spell"
 
 #: 拨挡的减伤公式与增量都要是纯 NdM / 正整数，缺一项就不提供这条反应。
-_DEFLECT_DICE_RE = re.compile(r"^([1-9]\d{0,2})d([1-9]\d{0,3})$")
+_DEFLECT_DICE_RE = NDM_DICE_RE
 
 #: 挂在伤害事件上的"后续还要结算的东西"。它们尚未掷定，所以"减到 0"
 #: 只在这一次伤害本身就是全部伤害时才成立。
@@ -156,7 +156,7 @@ class CombatReactionSpellsMixin:
 
     def _reaction_eligible(
         self, combat: dict[str, Any], actor: dict[str, Any], *,
-        opportunity: bool = False,
+        opportunity: bool = False, require_budget: bool = True,
     ) -> bool:
         """Whether ``actor`` may spend a reaction right now.
 
@@ -171,11 +171,17 @@ class CombatReactionSpellsMixin:
         one condition for both strengths made those two features stronger than
         the sentence they came from (S0-F15 §4.3.3), so the narrow block has
         its own code and only the opportunity-attack path reads it.
+
+        ``require_budget`` is ``False`` only where no turn economy exists:
+        out-of-combat Power Word Heal lets a prone target stand without a
+        combat reaction pool, while the remaining eligibility gates stay.
         """
 
         if int(actor.get("hp", 0) or 0) <= 0:
             return False
-        if int((combat.get("reactions") or {}).get(actor.get("actor_id"), 0) or 0) < 1:
+        if require_budget and int(
+            (combat.get("reactions") or {}).get(actor.get("actor_id"), 0) or 0
+        ) < 1:
             return False
         conditions = actor.get("conditions") or {}
         if "dead" in conditions or "reaction_blocked" in conditions:
@@ -351,6 +357,9 @@ class CombatReactionSpellsMixin:
             else:
                 choice["counterattack_range"] = int(value)
             choices.append(choice)
+        choices.extend(self._species_reaction_choices(
+            combat, character, defender, attacker, damage_event,
+        ))
         return choices
 
     @staticmethod
@@ -450,6 +459,16 @@ class CombatReactionSpellsMixin:
         features = self._reaction_feature_choices(
             combat, defender, attacker, damage_event, next_decision, ranged=ranged,
         )
+        if any(
+            row.get("source_kind") == "species"
+            and row.get("effect_kind") in {"damage_reduction", "retaliate_damage"}
+            for row in features
+        ):
+            from .species_effects import mark_species_reaction_handled
+
+            mark_species_reaction_handled(damage_event)
+            if isinstance(next_decision, dict):
+                mark_species_reaction_handled(next_decision)
         parry = self._enemy_reaction_choices(combat, defender, ranged=ranged)
         if not spells and not features and not parry:
             return None
@@ -481,6 +500,15 @@ class CombatReactionSpellsMixin:
                 preview_item["reduced_damage"] = int(damage_amount * mult_val)
             elif f.get("reduction_dice"):
                 preview_item["reduction_dice"] = str(f.get("reduction_dice"))
+            if f.get("retaliate_dice"):
+                preview_item["retaliate_dice"] = str(f.get("retaliate_dice"))
+                preview_item["retaliate_damage_type"] = str(
+                    f.get("retaliate_damage_type") or "",
+                )
+            if f.get("source_kind"):
+                preview_item["source_kind"] = str(f.get("source_kind"))
+            if f.get("resource_id"):
+                preview_item["resource_id"] = str(f.get("resource_id"))
             feature_previews.append(preview_item)
         return {
             "decision_id": f"hit-reaction:{source}:{defender['actor_id']}",
@@ -641,6 +669,10 @@ class CombatReactionSpellsMixin:
             if str(choice.get("effect_kind") or "") == "counterattack":
                 return self._counterattack_events(
                     instance, combat, decision, rng, events,
+                )
+            if str(choice.get("effect_kind") or "") == "retaliate_damage":
+                return self._retaliate_damage_events(
+                    instance, combat, decision, choice, events, rng,
                 )
             if str(choice.get("effect_kind") or "") == "damage_reduction":
                 return self._damage_reduction_events(
@@ -803,6 +835,13 @@ class CombatReactionSpellsMixin:
             "type": "dnd2024.reaction.spent", "actor_id": defender_id,
             "reason": "reaction_feature",
         })
+        resource_id = str(choice.get("resource_id") or "")
+        if resource_id:
+            events.append({
+                "type": "dnd2024.class_resource.spent", "actor_id": defender_id,
+                "resource_id": resource_id,
+                "amount": int(choice.get("resource_amount") or 1),
+            })
         defender = self._actor_view(instance, combat, defender_id)
         damage_event = deepcopy(decision["damage_event"])
         original = int(damage_event["amount"])
@@ -817,7 +856,7 @@ class CombatReactionSpellsMixin:
         level_bonus = int(choice.get("class_level") or 0) * int(
             choice.get("reduction_level_scale") or 0
         )
-        reduction = sum(rolls) + modifier + level_bonus
+        reduction = max(0, sum(rolls) + modifier + level_bonus)
         final = max(0, original - reduction)
         events.append({
             "type": "dnd2024.damage.reduced", "actor_id": defender_id,
@@ -1300,7 +1339,10 @@ class CombatReactionSpellsMixin:
                 **base, "option": "cast", "spell_ref": choice["spell_ref"],
                 "slot_level": choice["available_slot_levels"][0],
             }
-        features = decision.get("features") or []
+        features = [
+            row for row in (decision.get("features") or [])
+            if str(row.get("source_kind") or "") != "species"
+        ]
         if features and int((decision.get("damage_event") or {}).get("amount", 0) or 0) > 0:
             # 反击的期望收益高于减半（原始伤害全额落地、防守者可能存活），
             # 因此 AI 优先选择反击条目；存活守卫在结算内兜底，不会白花反应。

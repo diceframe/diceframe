@@ -4,10 +4,14 @@ import { useRouter } from 'vue-router'
 import { AlertTriangle, Edit3, Plus, ShieldCheck, Sparkles, Trash2, Upload, User, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
+import CreateAiSeatConfig from './CreateAiSeatConfig.vue'
 import CreateSeatEditorModal from './CreateSeatEditorModal.vue'
-import type { CharacterCard, CharacterPortrait } from '@/api/types'
+import type { AiProvider, CharacterCard, CharacterPortrait } from '@/api/types'
+import type { CreateAiSeatDraft } from '@/features/create/createAiSeat'
 import { canonicalHasCompatibleRule, syncSeatBackstory } from '@/features/create/createDraftStorage'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/features/create/roomPassword'
 import type { RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
@@ -27,9 +31,11 @@ export interface PartyDraft {
   attributes?: Record<string, number>
   skills?: Array<{ name: string; value: number | string; effect?: string }>
   ruleset_character?: Record<string, unknown>
+  profile?: Record<string, string>
   card_id?: string
   preset_id?: string
   control: 'human' | 'ai' | 'unclaimed'
+  ai_seat?: CreateAiSeatDraft
   /** Explicit user decision when a selected card lacks an authoritative blueprint for the active ruleset. */
   conversionDecision?: 'preset' | 'keep'
 }
@@ -43,8 +49,10 @@ const props = defineProps<{
   roomPassword: string
   isGalRule: boolean
   activeRuleId: string
+  activeRulesetRuntimeId?: string
   gameLanguage: string
   importEmbeddedLore: boolean
+  aiProviders: AiProvider[]
 }>()
 
 const emit = defineEmits<{
@@ -212,8 +220,8 @@ function onPickSt(e: Event) {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('party') }} ({{ party.length }})</h3>
       <div class="flex flex-wrap items-center gap-2">
-        <label class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
-          <input :checked="importEmbeddedLore" type="checkbox" class="accent-[var(--accent)]" @change="emit('update:importEmbeddedLore', ($event.target as HTMLInputElement).checked)" />
+        <label class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+          <DfSwitch :model-value="importEmbeddedLore" :label="t('lorebook')" @update:model-value="emit('update:importEmbeddedLore', $event)" />
           <span>{{ t('lorebook') }}</span>
         </label>
         <DfButton size="xs" variant="ghost" @click="router.push('/characters')">
@@ -304,21 +312,25 @@ function onPickSt(e: Event) {
             >
               {{ controlLabel(seat.control) }}
             </button>
-            <select
-              v-if="cards.length"
-              :value="seat.card_id || ''"
-              class="h-7 max-w-[180px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)]"
-              @change="emit('apply-card', idx, ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">{{ t('sharedCharacterLibrary') }}…</option>
-              <option v-for="c in cards" :key="String(c.card_id || c.id)" :value="String(c.card_id || c.id)">
-                {{ c.character_name }}{{ c.class ? ` · ${c.class}` : '' }}
-              </option>
-            </select>
+            <div v-if="cards.length" class="inline-flex max-w-[180px]">
+              <DfSelect
+                size="xs"
+                class="h-7 rounded-lg pl-2 text-xs"
+                :aria-label="t('sharedCharacterLibrary')"
+                :model-value="seat.card_id || ''"
+                @update:model-value="emit('apply-card', idx, String($event))"
+              >
+                <option value="">{{ t('sharedCharacterLibrary') }}…</option>
+                <option v-for="c in cards" :key="String(c.card_id || c.id)" :value="String(c.card_id || c.id)">
+                  {{ c.character_name }}{{ c.class ? ` · ${c.class}` : '' }}
+                </option>
+              </DfSelect>
+            </div>
             <button
               v-if="party.length > 1"
               type="button"
               class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+              :aria-label="t('createPartyRemoveSeat')"
               @click="emit('remove-seat', idx)"
             >
               <Trash2 class="h-3.5 w-3.5" />
@@ -378,12 +390,19 @@ function onPickSt(e: Event) {
           <DfInput v-model="seat.race" :placeholder="t('originIdentity')" />
           <DfInput v-model="seat.class" :placeholder="t('classRole')" />
         </div>
-        <textarea
-          :value="seat.background"
-          rows="2"
+        <DfTextarea
+          :model-value="seat.background"
+          :rows="2"
           :placeholder="t('background')"
-          class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-          @input="updateSeatBackstory(seat, ($event.target as HTMLTextAreaElement).value)"
+          :aria-label="t('background')"
+          class="rounded-lg p-2.5 text-xs"
+          @update:model-value="updateSeatBackstory(seat, String($event))"
+        />
+        <CreateAiSeatConfig
+          v-if="seat.control === 'ai'"
+          :providers="aiProviders"
+          :model-value="seat.ai_seat"
+          @update:model-value="emit('update-seat', idx, { ai_seat: $event })"
         />
       </article>
     </div>
@@ -393,6 +412,7 @@ function onPickSt(e: Event) {
       :seat="editingSeat"
       :seat-index="editorState.seatIndex"
       :active-rule-id="activeRuleId"
+      :ruleset-id="activeRulesetRuntimeId"
       :game-language="gameLanguage"
       :rule-builder="ruleBuilder"
       :initial-tab="editorState.tab"

@@ -5,6 +5,7 @@
   diceframe_card_not_npc: "DiceFrame 角色卡不支持导入为 NPC，请选择「导入为角色卡」"
   duplicate_cards_unsafe_recovery: "角色卡库存在重复卡片，无法安全恢复"
   file_data_missing: "未提供文件数据"
+  invalid_persona_profile: "角色人设格式无效或内容过长"
   library_read_failed: "角色卡库读取失败"
   lorebook_library_disabled: "世界书库未启用"
   npc_import_needs_world: "导入为 NPC 需要选择目标世界"

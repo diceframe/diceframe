@@ -40,6 +40,7 @@ from src.plugin_host.requirements import parse_ruleset_requirements
 from src.rulesets.module_catalogs import (
     ModuleCatalogError,
     load_declared_module_catalog,
+    validate_module_catalog_sources,
 )
 from src.localization.messages import t
 
@@ -84,6 +85,7 @@ class ModulePackageValidation:
     warnings: tuple[str, ...] = ()
     adventures: tuple[dict[str, Any], ...] = ()
     catalogs: tuple[dict[str, Any], ...] = ()
+    diagnostics: tuple[dict[str, Any], ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -104,6 +106,7 @@ class ModulePackageValidation:
             "blockers_count": len(self.blockers),
             "adventures": [dict(item) for item in self.adventures],
             "catalogs": [dict(item) for item in self.catalogs],
+            "diagnostics": [dict(item) for item in self.diagnostics],
         }
 
 
@@ -241,18 +244,20 @@ def _validate_declared_catalogs(
     manifest: Mapping[str, Any],
     directory: Path | None,
     runtime_id: str,
-) -> tuple[list[dict[str, Any]], list[str]]:
+) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
     """Really load every declared ruleset catalog through the owning runtime."""
 
     declared = manifest.get("ruleset_catalogs")
     if not declared or directory is None:
-        return [], []
+        return [], [], []
     root, directories, blockers = _resolve_declared_paths(
         directory, declared, "ruleset_catalogs",
     )
     if root is None:
-        return [], blockers
+        return [], blockers, []
     summaries: list[dict[str, Any]] = []
+    loaded: list[tuple[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
     for name in directories:
         try:
             source = load_declared_module_catalog(
@@ -264,7 +269,39 @@ def _validate_declared_catalogs(
             continue
         except Exception as exc:  # noqa: BLE001 - 坏 catalog 必须阻断安装
             blockers.append(f"ruleset_catalog_invalid:{name}:{exc}")
+            code = getattr(exc, "code", None)
+            if code:
+                diagnostics.append({
+                    "code": str(code),
+                    "directory": name,
+                    "message": str(exc),
+                })
             continue
+        loaded.append((name, source))
+    if not loaded:
+        return summaries, blockers, diagnostics
+    # Runtime merges every declared directory of a module under one label;
+    # validate the whole group together so cross-directory variant bases
+    # resolve exactly as they do at runtime.
+    try:
+        validate_module_catalog_sources(
+            runtime_id, [source for _, source in loaded],
+        )
+    except ModuleCatalogError:
+        blockers.append(f"ruleset_catalog_unsupported:{runtime_id or 'unknown'}")
+        return summaries, blockers, diagnostics
+    except Exception as exc:  # noqa: BLE001 - 坏 catalog 必须阻断安装
+        names = ",".join(name for name, _ in loaded)
+        blockers.append(f"ruleset_catalog_invalid:{names}:{exc}")
+        code = getattr(exc, "code", None)
+        if code:
+            diagnostics.append({
+                "code": str(code),
+                "directory": names,
+                "message": str(exc),
+            })
+        return summaries, blockers, diagnostics
+    for name, source in loaded:
         blockers.extend(
             _content_ref_blockers(
                 plugin_id, getattr(source, "records", {}) or {}, name,
@@ -275,7 +312,7 @@ def _validate_declared_catalogs(
             "label": str(getattr(source, "label", "") or ""),
             "records": len(getattr(source, "records", {}) or {}),
         })
-    return summaries, blockers
+    return summaries, blockers, diagnostics
 
 
 def _content_ref_blockers(
@@ -315,6 +352,7 @@ def validate_module_package(
     warnings: list[str] = []
     adventures: list[dict[str, Any]] = []
     catalogs: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
     plugin_type = str(manifest.get("plugin_type") or "")
 
     if require_content_pack and plugin_type != MODULE_PLUGIN_TYPE:
@@ -368,11 +406,12 @@ def validate_module_package(
     adventures.extend(adventure_summaries)
     blockers.extend(adventure_blockers)
 
-    catalog_summaries, catalog_blockers = _validate_declared_catalogs(
+    catalog_summaries, catalog_blockers, catalog_diagnostics = _validate_declared_catalogs(
         plugin_id, manifest, directory, effective_runtime_id,
     )
     catalogs.extend(catalog_summaries)
     blockers.extend(catalog_blockers)
+    diagnostics.extend(catalog_diagnostics)
 
     if profile == "adventure-module" and not manifest.get("adventure_packages"):
         warnings.append("adventure_module_without_adventures")
@@ -390,6 +429,7 @@ def validate_module_package(
         warnings=tuple(warnings),
         adventures=tuple(adventures),
         catalogs=tuple(catalogs),
+        diagnostics=tuple(diagnostics),
     )
 
 

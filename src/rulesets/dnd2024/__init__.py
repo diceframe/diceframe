@@ -8,11 +8,18 @@ from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 # "恰好先同步过一次 catalog"。
 from src.rulesets.dnd2024.content.catalog import (  # noqa: E402
     load_catalog_dir as _load_catalog_dir,
+    validate_catalog_source as _validate_catalog_source,
 )
 from src.rulesets.module_catalogs import (  # noqa: E402
     register_module_catalog_loader as _register_module_catalog_loader,
+    register_module_catalog_validator as _register_module_catalog_validator,
 )
 
 _register_module_catalog_loader("core:dnd2024", _load_catalog_dir)
+_register_module_catalog_validator("core:dnd2024", _validate_catalog_source)
+
+# C0：把本 runtime 的 kind 契约描述符注册到中立注册表（键 (owner_runtime,
+# kind)）；与上面的 catalog 注册同一模式——runtime 可用即表在。
+from src.rulesets.dnd2024.content import kind_contracts as _kind_contracts  # noqa: E402,F401
 
 __all__ = ["Dnd2024Runtime"]
