@@ -687,3 +687,108 @@ def test_module_variant_can_base_on_core_srd_in_catalog() -> None:
     assert resolved["attacks"]  # inherited from core SRD
     assert resolved["source_ref"] is None
     assert _resolved(catalog, "goblin-warrior", source="core:srd")["hp"] != 20
+
+
+# ---- runtime isolation of broken sources -----------------------------------
+
+
+def test_runtime_catalog_skips_broken_variant_source_and_keeps_healthy_ones() -> None:
+    from src.rulesets.dnd2024.content.provider import DndContentCatalogProvider
+
+    good_monster = validate_monster_profile(
+        _monster(profile_id="good_goblin", source_ref="module:good"),
+        owner_source="module:good",
+    )
+    a = validate_monster_profile(
+        _variant(profile_id="a", base="monster:b"), owner_source="module:broken",
+    )
+    b = validate_monster_profile(
+        _variant(profile_id="b", base="monster:a"), owner_source="module:broken",
+    )
+    provider = DndContentCatalogProvider(
+        module_sources=lambda _instance: [
+            ("module:broken", {"monster": {"a": a, "b": b}}),
+            ("module:good", {"monster": {"good_goblin": good_monster}}),
+        ],
+    )
+
+    catalog = provider.catalog_for(None)
+
+    labels = [source.label for source in catalog.sources()]
+    assert "module:good" in labels
+    assert "module:broken" not in labels
+    assert catalog.records_for("monster")["good_goblin"]["profile_id"] == "good_goblin"
+
+
+def test_runtime_catalog_skips_source_with_invalid_raw_record(caplog) -> None:
+    from src.rulesets.dnd2024.content.provider import DndContentCatalogProvider
+
+    good_monster = validate_monster_profile(
+        _monster(profile_id="good_goblin", source_ref="module:good"),
+        owner_source="module:good",
+    )
+    provider = DndContentCatalogProvider(
+        module_sources=lambda _instance: [
+            ("module:bad", {"monster": {"broken": {"profile_id": "broken"}}}),
+            ("module:good", {"monster": {"good_goblin": good_monster}}),
+        ],
+    )
+
+    with caplog.at_level("WARNING"):
+        catalog = provider.catalog_for(None)
+
+    assert "module:good" in [source.label for source in catalog.sources()]
+    assert "module:bad" not in [source.label for source in catalog.sources()]
+    assert any("module:bad" in record.message for record in caplog.records)
+
+
+def test_webui_module_catalog_isolates_invalid_source_multi_dir() -> None:
+    from src.rulesets.dnd2024.content.catalog import CatalogSource
+    from src.webui import content_sources
+
+    good_monster = validate_monster_profile(
+        _monster(profile_id="good_goblin", source_ref=MODULE),
+        owner_source=MODULE,
+    )
+    # Same module label, two directories, but a duplicate canonical ref: the
+    # runtime builder skips the offending source instead of crashing.
+    first = CatalogSource(
+        label=MODULE,
+        records={
+            ("monster", "good_goblin"): good_monster,
+        },
+    )
+    duplicate = CatalogSource(
+        label=MODULE,
+        records={
+            ("monster", "good_goblin"): copy.deepcopy(good_monster),
+            ("monster", "extra"): validate_monster_profile(
+                _monster(profile_id="extra"), owner_source=MODULE,
+            ),
+        },
+    )
+
+    catalog = content_sources.module_catalog([first, duplicate])
+
+    assert CORE_SRD_LABEL in [source.label for source in catalog.sources()]
+    assert catalog.records_for("monster")["good_goblin"]["profile_id"] == "good_goblin"
+
+
+# ---- core source cache isolation -------------------------------------------
+
+
+def test_core_content_sources_returns_isolated_copies() -> None:
+    first = core_content_sources()
+    first[0][1]["monster"]["goblin-warrior"]["hp"] = 9999
+    second = core_content_sources()
+    assert second[0][1]["monster"]["goblin-warrior"]["hp"] != 9999
+
+
+def test_core_catalog_source_reuses_validated_cache_without_aliasing() -> None:
+    from src.rulesets.dnd2024.content.catalog import core_catalog_sources
+
+    first = core_catalog_sources()
+    first[0].records[("monster", "goblin-warrior")]["hp"] = 9999
+    second = core_catalog_sources()
+    assert second[0].records[("monster", "goblin-warrior")]["hp"] != 9999
+    assert len(second[0].records) == 180

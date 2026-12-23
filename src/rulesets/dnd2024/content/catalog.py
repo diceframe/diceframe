@@ -20,7 +20,9 @@ adventure local catalog  （Adventure Bundle 自带内容）
 
 from __future__ import annotations
 
+import copy
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +40,8 @@ from src.rulesets.dnd2024.content.contracts import (
     validate_monster_profile,
     validate_npc_statblock,
 )
+
+logger = logging.getLogger(__name__)
 
 VARIANT_KINDS = ("monster", "npc_statblock")
 MAX_VARIANT_CHAIN_DEPTH = 8
@@ -153,27 +157,22 @@ def _is_variant_record(record: Any) -> bool:
     )
 
 
-def _nested_records(source: CatalogSource) -> dict[str, dict[str, Any]]:
-    nested: dict[str, dict[str, Any]] = {}
-    for (kind, record_id), record in source.records.items():
-        nested.setdefault(str(kind), {})[str(record_id)] = record
-    return nested
-
-
-def _resolve_catalog_sources(
+def _group_sources(
     sources: Sequence[CatalogSource],
-) -> list[CatalogSource]:
-    """Resolve every stat-block variant after sources are merged.
-
-    Resolution is deterministic DFS by ``base`` ref: an explicit source is
-    looked up only in that source; a bare ref only in the record's own source
-    (never chained back to core).  Self references, cycles, depth > 8, missing
-    targets/sources and merged-invalid records all fail closed.
-    """
-
+) -> dict[str, list[CatalogSource]]:
     by_label: dict[str, list[CatalogSource]] = {}
     for source in sources:
         by_label.setdefault(source.label, []).append(source)
+    return by_label
+
+
+def _resolve_one_source(
+    source: CatalogSource,
+    *,
+    by_label: Mapping[str, Sequence[CatalogSource]],
+) -> CatalogSource:
+    """Resolve every stat-block variant inside one catalog source."""
+
     available_labels = set(by_label)
 
     def lookup_raw(source_label: str, kind: str, record_id: str) -> dict[str, Any] | None:
@@ -240,18 +239,65 @@ def _resolve_catalog_sources(
         except CatalogContractError as exc:
             raise CatalogLoadError(str(exc), code=exc.code) from exc
 
-    resolved_sources: list[CatalogSource] = []
-    for source in sources:
-        records: dict[tuple[str, str], dict[str, Any]] = {}
-        for (kind, record_id), record in source.records.items():
-            if kind in VARIANT_KINDS and _is_variant_record(record):
-                records[(kind, record_id)] = resolve_variant(
-                    source.label, kind, record_id, stack=(), depth=0,
+    records: dict[tuple[str, str], dict[str, Any]] = {}
+    for (kind, record_id), record in source.records.items():
+        if kind in VARIANT_KINDS and _is_variant_record(record):
+            records[(kind, record_id)] = resolve_variant(
+                source.label, kind, record_id, stack=(), depth=0,
+            )
+        else:
+            records[(kind, record_id)] = record
+    return CatalogSource(label=source.label, records=records)
+
+
+def _resolve_catalog_sources(
+    sources: Sequence[CatalogSource],
+    *,
+    isolate_invalid: bool = False,
+) -> list[CatalogSource]:
+    """Resolve every stat-block variant after sources are merged.
+
+    Resolution is deterministic DFS by ``base`` ref: an explicit source is
+    looked up only in that source; a bare ref only in the record's own source
+    (never chained back to core).  Self references, cycles, depth > 8, missing
+    targets/sources and merged-invalid records all fail closed.
+
+    With ``isolate_invalid`` a source whose variants cannot be resolved is
+    skipped (logged) instead of rejecting the whole catalog; runtime callers
+    use this boundary while offline validation stays strict.
+    """
+
+    if not isolate_invalid:
+        by_label = _group_sources(sources)
+        return [
+            _resolve_one_source(source, by_label=by_label) for source in sources
+        ]
+
+    remaining = list(sources)
+    while remaining:
+        by_label = _group_sources(remaining)
+        failed: set[int] = set()
+        resolved: dict[int, CatalogSource] = {}
+        for index, source in enumerate(remaining):
+            try:
+                resolved[index] = _resolve_one_source(
+                    source, by_label=by_label,
                 )
-            else:
-                records[(kind, record_id)] = record
-        resolved_sources.append(CatalogSource(label=source.label, records=records))
-    return resolved_sources
+            except CatalogLoadError as exc:
+                failed.add(index)
+                logger.warning(
+                    "catalog source %r skipped at runtime: %s",
+                    source.label, exc,
+                )
+        if not failed:
+            return [resolved[index] for index in range(len(remaining))]
+        # Re-resolve all survivors: a surviving source may have based a variant
+        # on the source that was just dropped and now has to be dropped too.
+        remaining = [
+            source for index, source in enumerate(remaining)
+            if index not in failed
+        ]
+    return []
 
 
 def _validate_encounter_overrides(
@@ -284,39 +330,104 @@ def _validate_encounter_overrides(
                 raise CatalogLoadError(str(exc), code=exc.code) from exc
 
 
-def validate_catalog_source(source: CatalogSource) -> None:
-    """Offline validation of one declared module catalog (with core SRD injected).
+def _merged_validation_sources(
+    sources: Sequence[CatalogSource],
+) -> list[CatalogSource]:
+    """Merge every loaded directory sharing a label into one validation source.
 
-    Resolves variants against the same ``core:srd`` source the runtime uses and
-    rejects encounter entries whose overrides merge into an invalid stat block.
+    Runtime merges all declared directories of a module under one ``module:<id>``
+    label, so offline validation must resolve variants across those directories
+    the same way; a duplicate canonical ref inside one label fails closed.
     """
 
-    from src.rulesets.dnd2024.content.core_sources import core_content_sources
+    merged: dict[str, CatalogSource] = {}
+    for source in sources:
+        if not isinstance(source, CatalogSource):
+            raise CatalogLoadError(
+                "catalog validation requires loaded CatalogSource objects"
+            )
+        current = merged.get(source.label)
+        if current is None:
+            merged[source.label] = CatalogSource(
+                label=source.label, records=dict(source.records),
+            )
+            continue
+        for key, record in source.records.items():
+            if key in current.records:
+                raise CatalogLoadError(
+                    f"catalog duplicate ref in {source.label}: {key[0]}:{key[1]}"
+                )
+            current.records[key] = record
+    return list(merged.values())
 
-    catalog = catalog_from_sources([
-        (source.label, _nested_records(source)),
-        *core_content_sources(),
-    ])
-    _validate_encounter_overrides(catalog, source)
+
+def validate_catalog_source(
+    source: CatalogSource | Sequence[CatalogSource],
+) -> None:
+    """Offline validation of declared module catalog(s) (with core SRD injected).
+
+    Accepts one loaded source or all declared directories of the module; merged
+    labels resolve variants across directories exactly like the runtime chain
+    does.  Resolves variants against the same ``core:srd`` source the runtime
+    uses and rejects encounter entries whose overrides merge into an invalid
+    stat block.  Offline validation is a hard gate: any failure raises.
+    """
+
+    sources = [source] if isinstance(source, CatalogSource) else list(source)
+    if not sources:
+        raise CatalogLoadError("catalog validation requires at least one source")
+    merged = _merged_validation_sources(sources)
+    catalog = DndContentCatalog([*merged, *core_catalog_sources()])
+    for item in merged:
+        _validate_encounter_overrides(catalog, item)
+
+
+def _source_from_prevalidated(
+    label: str, records: Mapping[str, Mapping[str, Any]],
+) -> CatalogSource:
+    """Wrap already validated ``{kind: {id: record}}`` records as a source.
+
+    Used for the cached first-party core source: records were validated once at
+    load time and are deep-copied here so one catalog can never mutate another.
+    """
+
+    normalized: dict[tuple[str, str], dict[str, Any]] = {}
+    for kind, by_id in records.items():
+        if kind not in _VALIDATORS:
+            raise CatalogLoadError(f"catalog entry kind is invalid: {kind!r}")
+        for record_id, record in by_id.items():
+            key = (kind, str(record_id))
+            if key in normalized:
+                raise CatalogLoadError(
+                    f"catalog duplicate ref in {label}: {kind}:{record_id}"
+                )
+            normalized[key] = copy.deepcopy(record)
+    return CatalogSource(label=label, records=normalized)
 
 
 def core_catalog_sources() -> list[CatalogSource]:
     """The first-party ``core:srd`` source as loaded :class:`CatalogSource` objects."""
 
-    from src.rulesets.dnd2024.content.core_sources import core_content_sources
+    from src.rulesets.dnd2024.content.core_sources import core_source_records
 
-    loaded: list[CatalogSource] = []
-    for label, records in core_content_sources():
-        source = _source_from_mapping(label, records)
-        loaded.append(source)
-    return loaded
+    return [
+        _source_from_prevalidated(label, records)
+        for label, records in core_source_records()
+    ]
 
 
 class DndContentCatalog:
     """Aggregated, source-aware view over loaded catalog sources."""
 
-    def __init__(self, sources: Sequence[CatalogSource]) -> None:
-        self._sources: list[CatalogSource] = _resolve_catalog_sources(sources)
+    def __init__(
+        self,
+        sources: Sequence[CatalogSource],
+        *,
+        isolate_invalid: bool = False,
+    ) -> None:
+        self._sources: list[CatalogSource] = _resolve_catalog_sources(
+            sources, isolate_invalid=isolate_invalid,
+        )
         self._validate_cross_source_duplicates()
 
     @staticmethod
@@ -416,18 +527,28 @@ def _source_from_mapping(label: str, records: Mapping[str, Mapping[str, Any]]) -
     return CatalogSource(label=label, records=normalized)
 
 
+def _load_catalog_source_item(item: Any) -> tuple[str, CatalogSource]:
+    if isinstance(item, CatalogSource):
+        return item.label, item
+    label, records = item
+    return str(label), _source_from_mapping(str(label), records)
+
+
 def catalog_from_sources(
-    sources: Sequence[tuple[str, Mapping[str, Mapping[str, Any]]]],
+    sources: Sequence[Any],
 ) -> DndContentCatalog:
     """Build a catalog from ordered in-memory sources (first = adventure local).
 
-    同一 (label, kind, id) 出现两次 = 装载错误（母方案 §10），跨来源同名合法。
+    Entries are ``(label, records)`` tuples or already validated
+    :class:`CatalogSource` objects.  The same ``(label, kind, id)`` appearing
+    twice is a load error (母方案 §10); cross-source same names are legal.
+    This strict path is the offline hard gate.
     """
 
     seen: set[tuple[str, str, str]] = set()
     loaded: list[CatalogSource] = []
-    for label, records in sources:
-        source = _source_from_mapping(label, records)
+    for item in sources:
+        label, source = _load_catalog_source_item(item)
         for (kind, record_id) in source.records:
             identity = (label, kind, record_id)
             if identity in seen:
@@ -439,10 +560,52 @@ def catalog_from_sources(
     return DndContentCatalog(loaded)
 
 
+def catalog_from_runtime_sources(
+    sources: Sequence[Any],
+) -> DndContentCatalog:
+    """Build a runtime catalog while isolating broken sources (skip + log).
+
+    A single broken module or adventure source (invalid record, duplicate ref,
+    unresolvable variant) must not crash gameplay, preset listing or combat
+    start; the broken source is skipped and every healthy source stays usable.
+    Offline validation keeps using the strict hard gate above.
+    """
+
+    loaded: list[CatalogSource] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in sources or []:
+        try:
+            label, source = _load_catalog_source_item(item)
+        except Exception as exc:  # noqa: BLE001 - isolate one broken source
+            item_label = getattr(item, "label", None)
+            if item_label is None and isinstance(item, (tuple, list)) and item:
+                item_label = item[0]
+            logger.warning(
+                "catalog source %r skipped at runtime: %s", item_label, exc,
+            )
+            continue
+        identities = {
+            (label, kind, record_id)
+            for (kind, record_id) in source.records
+        }
+        duplicate = identities & seen
+        if duplicate:
+            sample = sorted(duplicate)[0]
+            logger.warning(
+                "catalog source %r skipped at runtime: duplicate ref %s:%s",
+                label, sample[1], sample[2],
+            )
+            continue
+        seen.update(identities)
+        loaded.append(source)
+    return DndContentCatalog(loaded, isolate_invalid=True)
+
+
 __all__ = [
     "CatalogLoadError",
     "CatalogSource",
     "DndContentCatalog",
+    "catalog_from_runtime_sources",
     "catalog_from_sources",
     "core_catalog_sources",
     "load_catalog_dir",

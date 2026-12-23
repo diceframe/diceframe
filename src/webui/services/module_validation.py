@@ -40,7 +40,7 @@ from src.plugin_host.requirements import parse_ruleset_requirements
 from src.rulesets.module_catalogs import (
     ModuleCatalogError,
     load_declared_module_catalog,
-    validate_module_catalog_source,
+    validate_module_catalog_sources,
 )
 from src.localization.messages import t
 
@@ -256,13 +256,13 @@ def _validate_declared_catalogs(
     if root is None:
         return [], blockers, []
     summaries: list[dict[str, Any]] = []
+    loaded: list[tuple[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
     for name in directories:
         try:
             source = load_declared_module_catalog(
                 runtime_id, root / name, source_label=f"module:{plugin_id}",
             )
-            validate_module_catalog_source(runtime_id, source)
         except ModuleCatalogError:
             # runtime 不支持声明式 catalog：不能猜契约，直接阻断。
             blockers.append(f"ruleset_catalog_unsupported:{runtime_id or 'unknown'}")
@@ -277,6 +277,31 @@ def _validate_declared_catalogs(
                     "message": str(exc),
                 })
             continue
+        loaded.append((name, source))
+    if not loaded:
+        return summaries, blockers, diagnostics
+    # Runtime merges every declared directory of a module under one label;
+    # validate the whole group together so cross-directory variant bases
+    # resolve exactly as they do at runtime.
+    try:
+        validate_module_catalog_sources(
+            runtime_id, [source for _, source in loaded],
+        )
+    except ModuleCatalogError:
+        blockers.append(f"ruleset_catalog_unsupported:{runtime_id or 'unknown'}")
+        return summaries, blockers, diagnostics
+    except Exception as exc:  # noqa: BLE001 - 坏 catalog 必须阻断安装
+        names = ",".join(name for name, _ in loaded)
+        blockers.append(f"ruleset_catalog_invalid:{names}:{exc}")
+        code = getattr(exc, "code", None)
+        if code:
+            diagnostics.append({
+                "code": str(code),
+                "directory": names,
+                "message": str(exc),
+            })
+        return summaries, blockers, diagnostics
+    for name, source in loaded:
         blockers.extend(
             _content_ref_blockers(
                 plugin_id, getattr(source, "records", {}) or {}, name,

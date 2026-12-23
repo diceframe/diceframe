@@ -362,17 +362,18 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             return f"adventure:{adventure.manifest.adventure_id}"
         return ""
 
-    def _core_content_sources(self) -> list[tuple[str, dict[str, dict[str, Any]]]]:
+    def _core_content_sources(self) -> list[Any]:
         """Core D&D content contributed by the ruleset bundle itself.
 
         把 bundle 自带的 180 条 SRD 怪物按 ``id → profile_id`` 映射成
         ``monster`` 记录，来源标签固定 ``core:srd``；只读内存构造，不改写
         ``srd_monsters.json``。链路位置在 owning module / 其它模组之后。
+        返回已校验的 CatalogSource，避免每次运行时目录构造重复校验 180 条记录。
         """
 
-        from src.rulesets.dnd2024.content.core_sources import core_content_sources
+        from src.rulesets.dnd2024.content.catalog import core_catalog_sources
 
-        return core_content_sources()
+        return list(core_catalog_sources())
 
     def adventure_rules_evaluator(self, instance: Any) -> Any:
         """FIX-04 §6.4：``rules.*`` gate 的 D&D adapter（证据不足 = 不放行）。

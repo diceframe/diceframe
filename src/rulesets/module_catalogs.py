@@ -23,7 +23,7 @@ ruleset runtime**（record kind / 字段 / mechanics 边界都是 runtime 自己
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +88,21 @@ def validate_module_catalog_source(runtime_id: str, source: Any) -> None:
         validator(source)
 
 
+def validate_module_catalog_sources(
+    runtime_id: str, sources: Sequence[Any],
+) -> None:
+    """Run catalog validation over every declared directory of one module.
+
+    The runtime merges directories that share a module label, so validation
+    receives the whole group at once and resolves cross-directory variants the
+    same way runtime does.  Runtimes that register no validator are a no-op.
+    """
+
+    validator = _VALIDATORS.get(str(runtime_id or "").strip())
+    if validator is not None:
+        validator(tuple(sources))
+
+
 def load_declared_module_catalog(
     runtime_id: str,
     directory: Path,
@@ -118,4 +133,5 @@ __all__ = [
     "register_module_catalog_loader",
     "register_module_catalog_validator",
     "validate_module_catalog_source",
+    "validate_module_catalog_sources",
 ]
