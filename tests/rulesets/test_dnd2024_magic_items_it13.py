@@ -19,13 +19,16 @@ from dataclasses import dataclass
 
 import pytest
 
-from dnd2024_monk_common import SequenceRng, goblin, monk_instance
+from dnd2024_monk_common import (
+    SequenceRng, goblin, grant_hide_footing, monk_instance,
+)
 from src.engine.modules import ruleset_runtime
 from src.engine.world_events import advance_world_time
 from src.engine.world_state import clock_from_minutes, ensure_world_state
 from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
 )
+from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
 from src.rulesets.dnd2024.exploration.engine import Dnd2024ExplorationEngine
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
@@ -38,6 +41,7 @@ from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 CLOAK = "item:cloak_of_invisibility"
 POTION_INVISIBLE = "item:potion_of_invisibility"
 POTION_INVULNERABLE = "item:potion_of_invulnerability"
+POTION_FIRE_RESIST = "item:potion_of_fire_resistance"
 RING = "item:ring_of_invisibility"
 HEALING = "item:potion_of_healing"
 GREATSWORD = "item:greatsword"
@@ -204,9 +208,10 @@ def _to_turn(engine, instance, actor_id: str) -> None:
             return
         assert current, ruleset_runtime.state(instance)["combat"]
         submitted = "gm" if current.startswith("enemy:") else current.split(":", 1)[1]
+        version = int(ruleset_runtime.state(instance)["version"])
         result = engine.resolve_intent(instance, {
-            "intent_id": f"yield-{attempt}", "type": "end_turn",
-            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "intent_id": f"yield-{version}-{attempt}", "type": "end_turn",
+            "expected_version": version,
             "submitted_by": submitted, "actor_id": current,
         }, _Rng([]))
         assert result["ok"] is True, result
@@ -248,6 +253,54 @@ def _inventory_instance(sheet: dict, ref: str) -> str:
     raise AssertionError(f"{ref} has no carried instance")
 
 
+def _combat_activate(
+    engine, instance, item_ref: str, *, intent_id: str = "it13-combat-activate",
+    target: str = "player:gm",
+) -> dict:
+    result = engine.resolve_intent(instance, {
+        "intent_id": intent_id, "type": "activate_item",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "target_id": target, "item_ref": item_ref,
+    }, _Rng([]))
+    assert result["ok"] is True, result
+    assert engine.apply_batch(instance, result["event_batch"])["applied"] is True
+    return result
+
+
+def _end_own_turn(engine, instance, actor_id: str, intent_id: str) -> dict:
+    _to_turn(engine, instance, actor_id)
+    submitted = "gm" if actor_id.startswith("enemy:") else actor_id.split(":", 1)[1]
+    result = engine.resolve_intent(instance, {
+        "intent_id": intent_id, "type": "end_turn",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": submitted, "actor_id": actor_id,
+    }, _Rng([]))
+    assert result["ok"] is True, result
+    assert engine.apply_batch(instance, result["event_batch"])["applied"] is True
+    return result
+
+
+def _dock_rows(engine_or_exploration, instance, actor_id: str = "gm") -> list[dict]:
+    action = next(
+        action for action in engine_or_exploration.available_intents(instance, actor_id)
+        if action["type"] in {"activate_item", "exploration.activate_item"}
+    )
+    return action["items"]
+
+
+def _hide(engine, instance, rolls: list[int], intent_id: str = "it13-hide") -> dict:
+    grant_hide_footing(engine, instance)
+    result = engine.resolve_intent(instance, {
+        "intent_id": intent_id, "type": "hide", "submitted_by": "gm",
+        "actor_id": "player:gm",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+    }, SequenceRng(list(rolls)))
+    assert result["ok"] is True, result
+    assert engine.apply_batch(instance, result["event_batch"])["applied"] is True
+    return result
+
+
 # --------------------------------------------------------------------------
 # 1. Packaged data and load boundary
 # --------------------------------------------------------------------------
@@ -287,6 +340,7 @@ def test_four_packaged_items_declare_the_it13_shapes(runtime) -> None:
             "item_type": "ring", "rarity": "legendary", "attuned": True,
             "effect": {"mode": "condition", "condition": "invisible", "while_worn": True},
             "charge_cost": None,
+            "deactivate": {"cost": "bonus_action"},
         },
     }
     scopes = {
@@ -318,6 +372,7 @@ def test_four_packaged_items_declare_the_it13_shapes(runtime) -> None:
         assert declaration is not None
         assert declaration["effect"] == facts["effect"]
         assert declaration["charge_cost"] == facts["charge_cost"]
+        assert declaration.get("deactivate") == facts.get("deactivate")
         assert bundle.get("item", item_id)["name"] == names[item_id][0]
         assert zh.get("item", item_id)["name"] == names[item_id][1]
 
@@ -426,6 +481,72 @@ def test_while_worn_is_refused_on_a_consumable() -> None:
     with pytest.raises(ItemActivationError) as caught:
         validate_activation_declaration(item, condition_ids=("invisible",))
     assert "only allowed on a worn item" in str(caught.value)
+
+
+def test_deactivate_declaration_is_accepted_and_normalised() -> None:
+    item = {
+        "kind": "item", "item_type": "ring",
+        "activation": {
+            "cost": "action", "target": "self",
+            "effect": {"mode": "condition", "condition": "invisible", "while_worn": True},
+            "deactivate": {"cost": "bonus_action"},
+        },
+    }
+    declaration = validate_activation_declaration(item, condition_ids=("invisible",))
+    assert declaration is not None
+    assert declaration["deactivate"] == {"cost": "bonus_action"}
+
+
+@pytest.mark.parametrize(
+    ("activation", "needle"),
+    [
+        (
+            {
+                "cost": "action", "target": "self",
+                "effect": {"mode": "resistance", "resistance": "all", "duration_minutes": 1},
+                "deactivate": {"cost": "bonus_action"},
+            },
+            "requires a condition effect",
+        ),
+        (
+            {
+                "cost": "action", "target": "ally",
+                "effect": {"mode": "condition", "condition": "invisible", "while_worn": True},
+                "deactivate": {"cost": "bonus_action"},
+            },
+            "requires target self",
+        ),
+        (
+            {
+                "cost": "action", "target": "self",
+                "effect": {"mode": "condition", "condition": "invisible", "while_worn": True},
+                "deactivate": {"cost": "reaction"},
+            },
+            "deactivate.cost",
+        ),
+        (
+            {
+                "cost": "action", "target": "self",
+                "effect": {"mode": "condition", "condition": "invisible", "while_worn": True},
+                "deactivate": {"cost": "bonus_action", "condition": "invisible"},
+            },
+            "unknown activation.deactivate field",
+        ),
+        (
+            {
+                "cost": "action", "target": "self",
+                "effect": {"mode": "condition", "condition": "invisible", "while_worn": True},
+                "deactivate": "bonus_action",
+            },
+            "activation.deactivate must be an object",
+        ),
+    ],
+)
+def test_malformed_deactivate_declarations_are_refused(activation: dict, needle: str) -> None:
+    item = {"kind": "item", "item_type": "ring", "activation": activation}
+    with pytest.raises(ItemActivationError) as caught:
+        validate_activation_declaration(item, condition_ids=("invisible",))
+    assert needle in str(caught.value)
 
 
 def test_resistance_all_is_accepted_but_typos_are_still_refused() -> None:
@@ -600,10 +721,13 @@ def test_invulnerability_stamps_all_damage_resistance_for_one_minute(runtime) ->
 
     applied = _event(result, "condition.applied")
     assert list(applied) == [
-        "type", "target_id", "condition", "duration_minutes",
-        "expires_at_minute", "resist_all_except", "source_actor_id", "item_ref",
+        "type", "target_id", "condition", "duration",
+        "turns_remaining", "duration_minutes", "expires_at_minute",
+        "resist_all_except", "source_actor_id", "item_ref",
     ]
     assert applied["condition"] == "resistance_all"
+    assert applied["duration"] == "one_minute"
+    assert applied["turns_remaining"] == 10
     assert applied["expires_at_minute"] == 31
     assert applied["resist_all_except"] == []
     _applied(exploration, instance, result)
@@ -916,3 +1040,316 @@ def test_combat_refuses_an_unworn_cloak_and_hides_it_from_the_dock(runtime) -> N
     }, _Rng([]))
     assert result["ok"] is False
     assert "must be worn" in result["error"]
+
+
+# --------------------------------------------------------------------------
+# 6. Combat round accounting for <= 1 minute item effects
+# --------------------------------------------------------------------------
+
+def test_invulnerability_expires_after_ten_holder_turns_in_combat(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", inventory={POTION_INVULNERABLE: 1},
+    )
+    engine, instance = monk_instance(runtime, sheet)
+    _at(instance, 30)
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+
+    result = _combat_activate(
+        engine, instance, POTION_INVULNERABLE, intent_id="drink-invuln",
+    )
+    applied = _event(result, "condition.applied")
+    assert applied["duration"] == "one_minute"
+    assert applied["turns_remaining"] == 10
+    assert applied["expires_at_minute"] == 31
+    assert _conditions(instance)["resistance_all"]["turns_remaining"] == 10
+
+    # World clock stays at minute 30; nine holder turn-ends leave one turn.
+    for index in range(9):
+        _end_own_turn(engine, instance, "player:gm", f"invuln-end-{index}")
+        assert "resistance_all" in _conditions(instance)
+        assert (
+            _conditions(instance)["resistance_all"]["turns_remaining"]
+            == 9 - index
+        )
+
+    _end_own_turn(engine, instance, "player:gm", "invuln-end-9")
+    assert "resistance_all" not in _conditions(instance)
+
+
+def test_hour_long_resistance_potion_is_not_turn_scoped_in_combat(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", inventory={POTION_FIRE_RESIST: 1},
+    )
+    engine, instance = monk_instance(runtime, sheet)
+    _at(instance, 30)
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+    result = _combat_activate(
+        engine, instance, POTION_FIRE_RESIST, intent_id="drink-fire-resist",
+    )
+    applied = _event(result, "condition.applied")
+    assert "turns_remaining" not in applied
+    assert "duration" not in applied
+    assert applied["expires_at_minute"] == 90
+    for index in range(10):
+        _end_own_turn(engine, instance, "player:gm", f"fire-end-{index}")
+    assert "resistance_fire" in _conditions(instance)
+
+
+# --------------------------------------------------------------------------
+# 7. Lost attunement ends while_worn conditions (exploration + combat)
+# --------------------------------------------------------------------------
+
+def test_losing_attunement_ends_ring_invisibility_in_exploration(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian",
+        equipment=(RING,), attuned=(RING,), inventory={HEALING: 1},
+    )
+    instance = _instance(runtime, sheet)
+    _at(instance, 30)
+    exploration = _exploration(runtime)
+    _applied(exploration, instance, _activate(exploration, instance, RING))
+    assert "invisible" in _conditions(instance)
+
+    canonical = _canonical(instance)
+    _worn_instance(canonical, RING)  # still equipped; only the binding is lost
+    cleared = clear_attunement_on_death(canonical)
+    assert cleared
+
+    result = _activate(
+        exploration, instance, HEALING, intent_id="after-attunement-loss",
+    )
+    removal = next(
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "condition.removed"
+    )
+    assert removal["condition"] == "invisible"
+    assert removal["reason"] == "item attunement lost"
+    _applied(exploration, instance, result)
+    assert "invisible" not in _conditions(instance)
+
+
+def test_losing_attunement_ends_cloak_invisibility_in_combat(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", equipment=(CLOAK,), attuned=(CLOAK,),
+    )
+    engine, instance = monk_instance(runtime, sheet)
+    _at(instance, 30)
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+    _combat_activate(engine, instance, CLOAK, intent_id="cloak-combat")
+    assert _conditions(instance)["invisible"]["while_worn"] is True
+
+    canonical = _canonical(instance)
+    _worn_instance(canonical, CLOAK)
+    assert clear_attunement_on_death(canonical)
+
+    result = _end_own_turn(engine, instance, "player:gm", "after-attune-loss")
+    removals = [
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "condition.removed"
+        and event.get("condition") == "invisible"
+    ]
+    assert removals and removals[0]["reason"] == "item attunement lost"
+    assert "invisible" not in _conditions(instance)
+
+
+# --------------------------------------------------------------------------
+# 8. Ring of Invisibility: declaration-driven Bonus Action end action
+# --------------------------------------------------------------------------
+
+def test_ring_deactivate_round_trip_in_exploration(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", equipment=(RING,), attuned=(RING,),
+    )
+    instance = _instance(runtime, sheet)
+    _at(instance, 30)
+    exploration = _exploration(runtime)
+    before = _dock_rows(exploration, instance)
+    assert before == [{
+        "item_ref": RING, "instance_id": before[0]["instance_id"],
+        "item_target": before[0]["item_target"],
+        "name": before[0]["name"], "cost": "action", "target": "self",
+    }]
+
+    _applied(exploration, instance, _activate(exploration, instance, RING))
+    assert "invisible" in _conditions(instance)
+    active = _dock_rows(exploration, instance)
+    assert active[0]["cost"] == "bonus_action"
+    assert active[0]["action"] == "deactivate"
+
+    result = _activate(exploration, instance, RING, intent_id="ring-visible")
+    assert _kinds(result) == ["condition.removed", "dnd2024.item.activated"]
+    removed = _event(result, "condition.removed")
+    assert removed["condition"] == "invisible"
+    assert removed["reason"] == "item deactivated"
+    activated = _event(result, "dnd2024.item.activated")
+    assert activated["cost"] == "bonus_action"
+    _applied(exploration, instance, result)
+    assert "invisible" not in _conditions(instance)
+    after = _dock_rows(exploration, instance)
+    assert after[0]["cost"] == "action"
+    assert "action" not in after[0]
+
+    # Reactivating after ending restores the Invisible condition.
+    _applied(
+        exploration, instance,
+        _activate(exploration, instance, RING, intent_id="ring-again"),
+    )
+    assert "invisible" in _conditions(instance)
+
+
+def test_ring_deactivate_round_trip_in_combat(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", equipment=(RING,), attuned=(RING,),
+    )
+    engine, instance = monk_instance(runtime, sheet)
+    _at(instance, 30)
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+    before = _dock_rows(engine, instance, "gm")
+    ring_row = next(row for row in before if row["item_ref"] == RING)
+    assert ring_row["cost"] == "action"
+    assert "action" not in ring_row
+
+    _combat_activate(engine, instance, RING, intent_id="ring-on")
+    assert "invisible" in _conditions(instance)
+    active = next(
+        row for row in _dock_rows(engine, instance, "gm") if row["item_ref"] == RING
+    )
+    assert active["cost"] == "bonus_action"
+    assert active["action"] == "deactivate"
+
+    result = _combat_activate(engine, instance, RING, intent_id="ring-off")
+    events = result["event_batch"]["events"]
+    spent = next(event for event in events if event["type"] == "dnd2024.action.spent")
+    assert spent["resource"] == "bonus_action"
+    removed = next(
+        event for event in events
+        if event["type"] == "condition.removed"
+        and event.get("condition") == "invisible"
+    )
+    assert removed["reason"] == "item deactivated"
+    activated = next(
+        event for event in events if event["type"] == "dnd2024.item.activated"
+    )
+    assert activated["cost"] == "bonus_action"
+    assert "invisible" not in _conditions(instance)
+    _end_own_turn(engine, instance, "player:gm", "turn-after-ring-off")
+    _to_turn(engine, instance, "player:gm")
+    after = next(
+        row for row in _dock_rows(engine, instance, "gm") if row["item_ref"] == RING
+    )
+    assert after["cost"] == "action"
+    assert "action" not in after
+
+
+def test_ring_deactivate_does_not_end_invisibility_from_another_source(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian",
+        equipment=(RING,), attuned=(RING,), inventory={POTION_INVISIBLE: 1},
+    )
+    instance = _instance(runtime, sheet)
+    _at(instance, 30)
+    exploration = _exploration(runtime)
+    _applied(
+        exploration, instance,
+        _activate(exploration, instance, POTION_INVISIBLE, intent_id="potion"),
+    )
+    assert _conditions(instance)["invisible"]["item_ref"] == POTION_INVISIBLE
+
+    engine, instance = monk_instance(runtime, instance.get_character_sheet("gm"))
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+    ring_row = next(
+        row for row in _dock_rows(engine, instance, "gm") if row["item_ref"] == RING
+    )
+    # Potion invisibility is not the ring's condition: the ring offers its normal
+    # Magic action, not the Bonus Action end action.
+    assert ring_row["cost"] == "action"
+    assert "action" not in ring_row
+
+
+# --------------------------------------------------------------------------
+# 9. Multi-source condition metadata precedence (potion / cloak / ring / hide)
+# --------------------------------------------------------------------------
+
+def test_ring_then_potion_keeps_ring_while_worn_meta(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian",
+        equipment=(RING,), attuned=(RING,), inventory={POTION_INVISIBLE: 1},
+    )
+    engine, instance = monk_instance(runtime, sheet)
+    _at(instance, 30)
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+    _combat_activate(engine, instance, RING, intent_id="ring-on")
+    _combat_activate(engine, instance, POTION_INVISIBLE, intent_id="potion-on")
+
+    meta = _conditions(instance)["invisible"]
+    assert meta.get("while_worn") is True
+    assert meta.get("item_ref") == RING
+    assert "expires_at_minute" not in meta
+    assert "ends_on" not in meta
+
+
+def test_cloak_then_potion_keeps_cloak_while_worn_meta(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian",
+        equipment=(CLOAK,), attuned=(CLOAK,),
+        inventory={POTION_INVISIBLE: 1},
+    )
+    instance = _instance(runtime, sheet)
+    _at(instance, 30)
+    exploration = _exploration(runtime)
+    _applied(
+        exploration, instance,
+        _activate(exploration, instance, CLOAK, intent_id="cloak-on"),
+    )
+    _applied(
+        exploration, instance,
+        _activate(exploration, instance, POTION_INVISIBLE, intent_id="potion-on"),
+    )
+    meta = _conditions(instance)["invisible"]
+    assert meta.get("while_worn") is True
+    assert meta.get("item_ref") == CLOAK
+    assert "ends_on" not in meta
+    assert "duration_minutes" in meta
+
+
+def test_potion_then_hide_keeps_the_potion_clock(runtime) -> None:
+    sheet = _sheet(
+        runtime, "lucky_scout", inventory={POTION_INVISIBLE: 1},
+    )
+    engine, instance = monk_instance(runtime, sheet)
+    _at(instance, 30)
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+    _combat_activate(engine, instance, POTION_INVISIBLE, intent_id="potion-on")
+    _hide(engine, instance, [18], intent_id="hide-after-potion")
+
+    meta = _conditions(instance)["invisible"]
+    assert meta.get("expires_at_minute") == 90
+    assert meta.get("ends_on") == ["attack_roll", "damage_dealt", "spell_cast"]
+    assert meta.get("duration") != "combat"
+
+
+def test_hide_then_potion_upgrades_to_the_potion_source(runtime) -> None:
+    sheet = _sheet(
+        runtime, "lucky_scout", inventory={POTION_INVISIBLE: 1},
+    )
+    engine, instance = monk_instance(runtime, sheet)
+    _at(instance, 30)
+    _start_combat(engine, instance)
+    _to_turn(engine, instance, "player:gm")
+    _hide(engine, instance, [18], intent_id="hide-first")
+    assert _conditions(instance)["invisible"].get("duration") == "combat"
+
+    _end_own_turn(engine, instance, "player:gm", "turn-after-hide")
+    _to_turn(engine, instance, "player:gm")
+    _combat_activate(engine, instance, POTION_INVISIBLE, intent_id="potion-upgrade")
+
+    meta = _conditions(instance)["invisible"]
+    assert meta.get("expires_at_minute") == 90
+    assert meta.get("ends_on") == ["attack_roll", "damage_dealt", "spell_cast"]

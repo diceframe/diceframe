@@ -16,6 +16,7 @@ from .primitives import (
     enemy_actor as _enemy_actor,
     player_actor as _player_actor,
 )
+from ..character.attunement import item_requires_attunement
 from ..character.item_targets import worn_item_refs
 
 if TYPE_CHECKING:
@@ -56,27 +57,39 @@ def world_clock_expired_codes(conditions: Any, now: int) -> set[str]:
 
 
 def worn_item_expired_codes(
-    conditions: Any, worn_refs: frozenset[str],
-) -> set[str]:
-    """Conditions an item granted that ended when the item was taken off.
+    conditions: Any, worn_refs: frozenset[str], *,
+    attuned_refs: frozenset[str] = frozenset(), bundle: Any = None,
+) -> dict[str, str]:
+    """Conditions that ended because their worn item is no longer worn/bound.
 
     ``while_worn`` conditions carry the source ``item_ref`` on their meta; a
     condition whose item is no longer in the equipped list has lost its
-    precondition.  A missing ``item_ref`` cannot be proven still worn, so it
-    expires too (fail closed) instead of lingering forever.
+    precondition.  A magic item that requires attunement also stops granting
+    its effect when attunement is lost -- death clears every binding without
+    touching the equipment list, so "still equipped" alone is not enough.
+    A missing ``item_ref`` cannot be proven still worn, so it expires too
+    (fail closed) instead of lingering forever.  The returned map carries the
+    reason per code so the removal event does not call a lost binding
+    "item no longer worn".
     """
 
     if not isinstance(conditions, dict):
-        return set()
-    return {
-        str(code)
-        for code, meta in conditions.items()
+        return {}
+    expired: dict[str, str] = {}
+    for code, meta in conditions.items():
+        if not isinstance(meta, dict) or meta.get("while_worn") is not True:
+            continue
+        base = str(meta.get("item_ref") or "").split("@", 1)[0]
+        if not base or base not in worn_refs:
+            expired[str(code)] = "item no longer worn"
+            continue
         if (
-            isinstance(meta, dict)
-            and meta.get("while_worn") is True
-            and str(meta.get("item_ref") or "") not in worn_refs
-        )
-    }
+            bundle is not None
+            and item_requires_attunement(bundle, base)
+            and base not in attuned_refs
+        ):
+            expired[str(code)] = "item attunement lost"
+    return expired
 
 
 class CombatConditionsMixin:
@@ -329,8 +342,15 @@ class CombatConditionsMixin:
                 for code in world_clock_expired_codes(conditions, now)
             }
             worn_refs = worn_item_refs(view.get("equipment_items"))
-            for code in worn_item_expired_codes(conditions, worn_refs):
-                rows.setdefault(code, "item no longer worn")
+            attuned_refs = frozenset(
+                str(ref).split("@", 1)[0]
+                for ref in (view.get("attuned_refs") or ())
+            )
+            for code, reason in worn_item_expired_codes(
+                conditions, worn_refs,
+                attuned_refs=attuned_refs, bundle=self.bundle,
+            ).items():
+                rows.setdefault(code, reason)
             if rows:
                 expired[identifier] = rows
         return expired

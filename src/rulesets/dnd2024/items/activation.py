@@ -20,7 +20,12 @@ ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
 ACTIVATION_TARGETS = frozenset({"self", "ally"})
 _ACTIVATION_KEYS = frozenset({
     "cost", "target", "effect", "charge_cost", "spells", "cast_fixed",
+    "deactivate",
 })
+#: ``activation.deactivate`` 的键闭集：只声明结束该物品所授状态要花哪个动作槽。
+#: 不写目标、不写条件码——目标永远是使用者自己，条件码就是同一份 ``effect``
+#: 已声明的那个，重复写一遍只会多出一个会漂的第二声明。
+_DEACTIVATE_KEYS = frozenset({"cost"})
 #: 物品自带的固定施法数值：键闭集，至少给一个轴。这些数来自物品数据而不是
 #: 角色卡，所以它只允许住在带 ``spells`` 的激活里，并由结算层替代施法者的
 #: 法术 DC / 法术攻击加值（见 ``combat/item_cast.py`` 的来源标记）。
@@ -81,6 +86,57 @@ def activation_requires_worn(declaration: Mapping[str, Any]) -> bool:
 
     effect = declaration.get("effect")
     return isinstance(effect, Mapping) and effect.get("while_worn") is True
+
+
+def activation_deactivate_declaration(
+    declaration: Mapping[str, Any] | None,
+) -> dict[str, str] | None:
+    """The normalised ``activation.deactivate`` block, or ``None``.
+
+    Only a validated declaration reaches here, but the run-time side still
+    fails closed: a malformed block is treated as "no deactivate action"
+    instead of spending an action that ends nothing.
+    """
+
+    if not isinstance(declaration, Mapping):
+        return None
+    raw = declaration.get("deactivate")
+    if not isinstance(raw, Mapping):
+        return None
+    cost = raw.get("cost")
+    if cost not in ACTIVATION_COSTS:
+        return None
+    return {"cost": str(cost)}
+
+
+def activation_condition_is_active(
+    conditions: Any, item_ref: Any, declaration: Mapping[str, Any] | None,
+) -> str:
+    """The condition code this item currently sustains on its wearer, or ``""``.
+
+    It must be the condition this item declared *and* the stored instance must
+    name this item as its source (``item_ref``): ending someone else's
+    Invisible (a Hide, a potion) with the ring's Bonus Action would be a free
+    disengage from an unrelated effect.  Instance suffixes are dropped because
+    the condition meta stores the base ref.
+    """
+
+    if not isinstance(declaration, Mapping) or not isinstance(conditions, Mapping):
+        return ""
+    effect = declaration.get("effect")
+    if not isinstance(effect, Mapping) or effect.get("mode") != "condition":
+        return ""
+    code = str(effect.get("condition") or "")
+    if not code:
+        return ""
+    meta = conditions.get(code)
+    if not isinstance(meta, Mapping):
+        return ""
+    source_ref = str(meta.get("item_ref") or "").split("@", 1)[0]
+    base_ref = str(item_ref or "").split("@", 1)[0]
+    if not source_ref or not base_ref or source_ref != base_ref:
+        return ""
+    return code
 
 
 def validate_worn_declaration(
@@ -721,6 +777,17 @@ def validate_activation_declaration(
         # 两个来源都会写事件（一条 resource.changed 或一条 spell.cast），读的一
         # 侧只能挑一个，另一个静默失效。
         raise ItemActivationError("activation declares effect and spells")
+    deactivate_raw = declaration.get("deactivate")
+    if deactivate_raw is not None and (
+        spells is not None
+        or not isinstance(effect, Mapping)
+        or effect.get("mode") != "condition"
+    ):
+        # 只能结束同一份 effect 声明的状态；法术清单与其它 mode 没有"这个物品
+        # 维持的状态"可结束。
+        raise ItemActivationError(
+            "activation.deactivate requires a condition effect"
+        )
     if spells is not None:
         return _normalise_spell_activation(
             declaration, cost, spells, spell_ids=spell_ids, spell_levels=spell_levels,
@@ -731,6 +798,24 @@ def validate_activation_declaration(
     target = declaration.get("target")
     if target not in ACTIVATION_TARGETS:
         raise ItemActivationError("activation.target must be self or ally")
+    if deactivate_raw is not None:
+        # 重新显形的是自己：目标轴不是自己能决定的就不是这条规则。
+        if target != "self":
+            raise ItemActivationError(
+                "activation.deactivate requires target self"
+            )
+        if not isinstance(deactivate_raw, Mapping):
+            raise ItemActivationError("activation.deactivate must be an object")
+        unknown = sorted(set(deactivate_raw) - _DEACTIVATE_KEYS)
+        if unknown:
+            raise ItemActivationError(
+                f"unknown activation.deactivate field: {unknown[0]}"
+            )
+        deactivate_cost = deactivate_raw.get("cost")
+        if deactivate_cost not in ACTIVATION_COSTS:
+            raise ItemActivationError(
+                "activation.deactivate.cost must be action or bonus_action"
+            )
     if not isinstance(effect, Mapping):
         raise ItemActivationError("activation.effect must be an object")
     unknown = sorted(set(effect) - _EFFECT_KEYS)
@@ -846,12 +931,15 @@ def validate_activation_declaration(
         or charge_cost < 1
     ):
         raise ItemActivationError("activation.charge_cost must be a positive integer")
-    return {
+    result: dict[str, Any] = {
         "cost": cost,
         "target": target,
         "effect": normalised,
         "charge_cost": charge_cost,
     }
+    if deactivate_raw is not None:
+        result["deactivate"] = {"cost": deactivate_raw["cost"]}
+    return result
 
 
 def normalise_cast_fixed(raw: Any) -> dict[str, int]:

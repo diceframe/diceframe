@@ -327,7 +327,7 @@ function submitCapability(): void {
           </select>
         </label>
         <DfButton size="xs" variant="primary" :disabled="!canSubmit" :loading="busy" @click="submitItem">
-          {{ t('combatActivateItemBtn') }}
+          {{ t(selectedItem?.action === 'deactivate' ? 'combatDeactivateItemBtn' : 'combatActivateItemBtn') }}
         </DfButton>
       </div>
 

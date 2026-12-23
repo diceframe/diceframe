@@ -23,6 +23,8 @@ from .item_cast import item_cast_events
 from ..forms import wild_shape_state
 from ..items.activation import (
     ItemActivationError,
+    activation_condition_is_active,
+    activation_deactivate_declaration,
     validate_activation_declaration,
 )
 from ..items.activation_spells import resolve_item_activation
@@ -153,6 +155,32 @@ class CombatResolutionMixin(
             raise CombatIntentError(str(exc)) from None
         if declaration is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("item cannot be activated")
+        deactivate = activation_deactivate_declaration(declaration)
+        active_condition = (
+            activation_condition_is_active(
+                actor.get("conditions"), item_ref, declaration,
+            )
+            if deactivate else ""
+        )
+        if deactivate and active_condition:
+            # 声明了附赠动作重新显形：花的是 deactivate 动作槽，扣的是这条由
+            # 本物品维持的状态；不扣充能、不消耗物品、不重新施加效果。
+            cost = str(deactivate["cost"])
+            return [
+                {
+                    "type": "dnd2024.action.spent", "actor_id": actor_id,
+                    "resource": cost, "amount": 1,
+                },
+                {
+                    "type": "condition.removed", "target_id": actor_id,
+                    "condition": active_condition, "reason": "item deactivated",
+                },
+                {
+                    "type": "dnd2024.item.activated", "actor_id": actor_id,
+                    "item_ref": item_ref, "instance_id": instance_id,
+                    "target_id": actor_id, "cost": cost,
+                },
+            ]
         target_id = str(intent.get("target_id") or actor_id)
         target = actor if target_id == actor_id else self._actor_view(
             instance, combat, target_id,

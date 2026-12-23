@@ -81,11 +81,17 @@ def build_item_row(
     declaration: Mapping[str, Any], maximum: int | None,
     current: int | None, count: int,
     spell_effects: Mapping[str, Any], spell_catalog: Mapping[str, Any],
+    deactivating: bool = False,
 ) -> dict[str, Any] | None:
-    """Project one carried item for the dock: spell list or single activation."""
+    """Project one carried item for the dock: spell list or single activation.
+
+    ``deactivating`` swaps the row to the declared end-effect action: it pays
+    the deactivation cost (not the activation cost) and never needs charges
+    -- ending an effect is not a second use of the item.
+    """
 
     spells = declaration.get("spells")
-    if isinstance(spells, list):
+    if isinstance(spells, list) and not deactivating:
         return build_item_spell_row(
             item=item, item_ref=item_ref, instance_id=instance_id,
             item_target=item_target, cost=cost,
@@ -94,15 +100,16 @@ def build_item_row(
             maximum=maximum, current=current, count=count,
             cast_fixed=declaration.get("cast_fixed"),
         )
-    charge_cost = declaration.get("charge_cost")
-    if maximum is not None:
-        if charge_cost is None or count > 1:
+    if not deactivating:
+        charge_cost = declaration.get("charge_cost")
+        if maximum is not None:
+            if charge_cost is None or count > 1:
+                return None
+            if current is None or current < int(charge_cost):
+                return None
+        elif charge_cost is not None:
             return None
-        if current is None or current < int(charge_cost):
-            return None
-    elif charge_cost is not None:
-        return None
-    return {
+    row: dict[str, Any] = {
         "item_ref": item_ref,
         "instance_id": instance_id,
         "item_target": item_target,
@@ -110,3 +117,6 @@ def build_item_row(
         "cost": cost,
         "target": declaration["target"],
     }
+    if deactivating:
+        row["action"] = "deactivate"
+    return row

@@ -21,6 +21,7 @@ from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
+    attuned_refs,
     canonical_item_ref,
 )
 from src.rulesets.dnd2024.character.item_targets import (
@@ -55,7 +56,12 @@ from src.rulesets.dnd2024.combat.ongoing_effects import (
     stamp_persistent_effect,
 )
 from src.rulesets.dnd2024.field.eligibility import field_action_eligible
-from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
+from src.rulesets.dnd2024.combat.primitives import (
+    CombatIntentError,
+    prefer_condition_meta,
+    roll,
+    world_minutes,
+)
 from src.rulesets.dnd2024.items.charges import (
     ChargesError,
     spend_charges,
@@ -305,8 +311,11 @@ class Dnd2024ExplorationEngine:
                 for code in world_clock_expired_codes(conditions, now)
             }
             worn_refs = worn_item_refs(canonical_equipment_items(canonical))
-            for code in worn_item_expired_codes(conditions, worn_refs):
-                rows.setdefault(code, "item no longer worn")
+            for code, reason in worn_item_expired_codes(
+                conditions, worn_refs,
+                attuned_refs=attuned_refs(canonical), bundle=self.bundle,
+            ).items():
+                rows.setdefault(code, reason)
             if rows:
                 expired[actor_id] = rows
         return expired
@@ -1246,10 +1255,12 @@ class Dnd2024ExplorationEngine:
             return
         if event_type == "condition.applied":
             conditions = self._conditions(snapshot, str(event["target_id"]))
-            conditions[str(event["condition"])] = {
+            code = str(event["condition"])
+            incoming = {
                 key: deepcopy(value) for key, value in event.items()
                 if key not in {"type", "target_id", "condition"}
             }
+            conditions[code] = prefer_condition_meta(conditions.get(code), incoming)
             return
         if event_type == "condition.removed":
             self._conditions(snapshot, str(event["target_id"])).pop(str(event["condition"]), None)

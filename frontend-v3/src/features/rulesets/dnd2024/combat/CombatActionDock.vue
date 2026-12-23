@@ -395,7 +395,7 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
 
       <DfButton size="xs" variant="primary" :disabled="!canStageItem || busy" :loading="busy" @click="stageItem">
         <Backpack class="h-3.5 w-3.5" />
-        <span>{{ t('combatActivateItemBtn') }}</span>
+        <span>{{ t(selectedItem?.action === 'deactivate' ? 'combatDeactivateItemBtn' : 'combatActivateItemBtn') }}</span>
       </DfButton>
     </div>
 

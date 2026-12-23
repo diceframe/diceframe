@@ -35,6 +35,8 @@ from src.rulesets.dnd2024.combat.activation_effects import activation_effect_eve
 from src.rulesets.dnd2024.combat.primitives import world_minutes
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
+    activation_condition_is_active,
+    activation_deactivate_declaration,
     activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
@@ -128,23 +130,35 @@ def available_activation_items(
             continue
         if item_requires_attunement(engine.bundle, item_ref) and instance_id not in attuned:
             continue
-        charge_cost = declaration.get("charge_cost")
-        if maximum is not None:
-            if charge_cost is None:
+        deactivate = activation_deactivate_declaration(declaration)
+        active_condition = (
+            activation_condition_is_active(
+                canonical.get("conditions"), item_ref, declaration,
+            )
+            if deactivate else ""
+        )
+        deactivating = bool(deactivate and active_condition)
+        if not deactivating:
+            charge_cost = declaration.get("charge_cost")
+            if maximum is not None:
+                if charge_cost is None:
+                    continue
+                current = charges_of(canonical, instance_id)
+                if current is None or current < int(charge_cost):
+                    continue
+            elif charge_cost is not None:
                 continue
-            current = charges_of(canonical, instance_id)
-            if current is None or current < int(charge_cost):
-                continue
-        elif charge_cost is not None:
-            continue
-        items.append({
+        row = {
             "item_ref": item_ref,
             "instance_id": instance_id,
             "item_target": target_for_instance(item_ref, instance_id),
             "name": str(item.get("name") or item_ref),
-            "cost": declaration["cost"],
+            "cost": str(deactivate["cost"]) if deactivating else declaration["cost"],
             "target": declaration["target"],
-        })
+        }
+        if deactivating:
+            row["action"] = "deactivate"
+        items.append(row)
     return items
 
 
@@ -219,6 +233,11 @@ def validate_item_activation(
         payload, canonical, instance_id, item_ref,
     ):
         raise ExplorationIntentError("item must be worn to activate")
+    deactivate = activation_deactivate_declaration(declaration)
+    if deactivate and activation_condition_is_active(
+        canonical.get("conditions"), item_ref, declaration,
+    ):
+        return
     charge_cost = declaration.get("charge_cost")
     if maximum is not None:
         if charge_cost is None:
@@ -256,6 +275,26 @@ def item_activation_events(
     except ItemTargetError as exc:  # pragma: no cover - validation guards this
         raise ExplorationIntentError(str(exc)) from None
     maximum = validate_charges_declaration(item)
+    deactivate = activation_deactivate_declaration(declaration)
+    active_condition = (
+        activation_condition_is_active(
+            canonical.get("conditions"), item_ref, declaration,
+        )
+        if deactivate else ""
+    )
+    if deactivate and active_condition:
+        cost = str(deactivate["cost"])
+        return [
+            {
+                "type": "condition.removed", "target_id": actor_id,
+                "condition": active_condition, "reason": "item deactivated",
+            },
+            {
+                "type": "dnd2024.item.activated", "actor_id": actor_id,
+                "item_ref": item_ref, "instance_id": instance_id,
+                "target_id": actor_id, "cost": cost,
+            },
+        ]
     events: list[dict[str, Any]] = []
     charge_cost = declaration.get("charge_cost")
     # 与战斗内同一判定：免收时本次实际扣 0，事件与销毁检查都读这个值。

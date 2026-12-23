@@ -15,6 +15,9 @@
       "mode": "condition",
       "condition": "invisible",
       "while_worn": true
+    },
+    "deactivate": {
+      "cost": "bonus_action"
     }
   }
 }

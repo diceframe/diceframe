@@ -34,6 +34,8 @@ from ..features.resources import (
 )
 from ..items.activation import (
     ItemActivationError,
+    activation_condition_is_active,
+    activation_deactivate_declaration,
     activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
@@ -1065,7 +1067,15 @@ class CombatValidationMixin(
             raise CombatIntentError(
                 "companion consumable activation requires an authoritative backpack"
             )
-        cost = declaration["cost"]
+        deactivate = activation_deactivate_declaration(declaration)
+        active_condition = (
+            activation_condition_is_active(
+                actor.get("conditions"), base_ref, declaration,
+            )
+            if deactivate else ""
+        )
+        deactivating = bool(deactivate and active_condition)
+        cost = str(deactivate["cost"]) if deactivating else declaration["cost"]
         if not slot_available(economy, cost):
             raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
         # Quickened 的双向互斥都靠这一条：本回合只要施放过 1 环+ 法术（含免费
@@ -1092,14 +1102,17 @@ class CombatValidationMixin(
             payload, canonical, instance_id, item_ref,
         ):
             raise CombatIntentError("item must be worn to activate")
-        try:
-            # 选了哪条法术、哪条能不能放、这条要几充能：与动作坞问同一个函数。
-            selected, charge_cost = resolve_item_activation(
-                declaration, intent, self.catalog.spell_effects,
-            )
-        except ItemActivationError as exc:
-            raise CombatIntentError(str(exc)) from None
-        self._validate_item_charges(maximum, charge_cost, canonical, instance_id)
+        if deactivating:
+            selected, charge_cost = None, None
+        else:
+            try:
+                # 选了哪条法术、哪条能不能放、这条要几充能：与动作坞问同一个函数。
+                selected, charge_cost = resolve_item_activation(
+                    declaration, intent, self.catalog.spell_effects,
+                )
+            except ItemActivationError as exc:
+                raise CombatIntentError(str(exc)) from None
+            self._validate_item_charges(maximum, charge_cost, canonical, instance_id)
         raw_target = intent.get("target_id")
         if raw_target is not None and not isinstance(raw_target, str):
             raise CombatIntentError("target_id must be a string")
