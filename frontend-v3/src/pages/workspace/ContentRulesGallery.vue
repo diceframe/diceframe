@@ -28,7 +28,7 @@ const { resolveCoverUrl } = useThemeState()
   <div v-if="props.rulesSubTab === 'rules'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
     <article v-for="r in props.filteredRules" :key="r.rule_id" class="df-on-media group relative rounded-2xl overflow-hidden border border-[var(--border-subtle)] hover:border-[var(--accent-border)] min-h-[188px] p-5 flex flex-col justify-between gap-3">
       <div class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-50 transition-transform duration-500 group-hover:scale-105" :style="{ backgroundImage: `url('${resolveCoverUrl(null, r.rule_id)}')` }" />
-      <div class="pointer-events-none absolute inset-0" style="background: linear-gradient(180deg, rgba(10,14,24,0.58) 0%, rgba(10,14,24,0.95) 100%);" />
+      <div class="pointer-events-none absolute inset-0" style="background: var(--rules-gallery-scrim);" />
       <div class="relative z-10 flex items-start justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <Shield class="h-4 w-4 text-[var(--accent-strong)] shrink-0" />

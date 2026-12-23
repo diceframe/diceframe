@@ -14,8 +14,8 @@ defineProps<{
     <div
       class="absolute inset-0"
       :style="mode === 'dark'
-        ? 'background: radial-gradient(ellipse 75% 45% at 50% 0%, var(--accent-glow), transparent 60%), linear-gradient(180deg, rgba(8,11,19,0.40) 0%, rgba(8,11,19,0.74) 52%, rgba(8,11,19,0.88) 100%);'
-        : 'background: linear-gradient(180deg, rgba(243,241,235,0.46) 0%, rgba(243,241,235,0.78) 100%);'"
+        ? 'background: var(--play-backdrop-scrim-dark);'
+        : 'background: var(--play-backdrop-scrim-light);'"
     />
   </div>
 </template>
