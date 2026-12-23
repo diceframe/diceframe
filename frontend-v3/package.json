@@ -2,10 +2,11 @@
   "name": "diceframe-frontend-v3",
   "private": true,
   "version": "3.2.0",
+  "ui_api_contract_version": 2,
   "type": "module",
   "scripts": {
     "dev": "vite --port 5179 --host 127.0.0.1",
-    "build": "vue-tsc --noEmit && vite build && python ../scripts/build_ui_bundle.py --stamp-builtin",
+    "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

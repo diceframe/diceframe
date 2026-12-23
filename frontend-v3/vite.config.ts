@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 
@@ -50,9 +50,35 @@ function serveSharedPublicAssets(): Plugin {
   }
 }
 
+/**
+ * Stamp the built-in UI bundle manifest so runtime compares the real
+ * frontend-v3 version (and API contract) even for local `npm run build` output.
+ */
+function stampBuiltinUiManifest(): Plugin {
+  return {
+    name: 'stamp-builtin-ui-manifest',
+    apply: 'build',
+    generateBundle() {
+      const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'))
+      const version = String(pkg.version || '').replace(/^v/i, '')
+      this.emitFile({
+        type: 'asset',
+        fileName: 'ui-manifest.json',
+        source: `${JSON.stringify({
+          id: 'builtin',
+          version,
+          api_contract_version: Number(pkg.ui_api_contract_version || 0),
+          source: 'builtin',
+        }, null, 2)}
+`,
+      })
+    },
+  }
+}
+
 export default defineConfig({
   base: './',
-  plugins: [serveSharedPublicAssets(), tailwindcss(), vue()],
+  plugins: [serveSharedPublicAssets(), stampBuiltinUiManifest(), tailwindcss(), vue()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
