@@ -45,6 +45,11 @@ _PUBLIC_DECISION_FIELDS = frozenset({
     # S0-HT1 统一命中触发窗口：候选行是玩家做决定所需的全部；已选列表
     # （picks）与续接参数（intent_id/attack）刻意不在公开白名单里。
     "triggers",
+    # S2-HI：英雄激励重掷窗口的公开面（整组骰面、可选索引、窗口身份与其
+    # 归属人）；续接结算 settlement 刻意不在白名单里。溢出转赠窗口只暴露
+    # 目标列表与来源。
+    "roll_id", "rolls", "selectable_indexes", "window_id",
+    "owner_id", "eligible_target_ids", "source",
 })
 #: 一行命中触发候选里，非 GM 可见的字段。``owner`` 与内部条件规格
 #: （``condition_spec``）是服务端账本事实，不出公开投影。

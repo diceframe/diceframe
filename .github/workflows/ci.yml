@@ -122,7 +122,7 @@ jobs:
     # 笼统的静态检查只在 backend-static 跑一次，不在这里重复。
     # 下方 backend-dnd-gate 以「Backend tests (dnd2024)」为独立检查名，供分支
     # 保护单独要求；退场时只需移除该检查与本 job，core 门禁不受影响。
-    name: Backend tests (dnd2024 ${{ matrix.shard }}/2)
+    name: Backend tests (dnd2024 ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     # dnd2024 分片在并发高峰实测会超过 60 分钟而撞限时（已多次在汇总前取消
     # 已跑完的运行）；放宽到 90 分钟，避免内容 PR 被超时而非测试失败卡住。
@@ -130,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     steps:
       - name: Checkout
@@ -151,13 +151,23 @@ jobs:
       - name: Install CJK font for bot card rendering
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
-      - name: Run backend tests - dnd2024 (shard ${{ matrix.shard }}/2)
+      - name: Run backend tests - dnd2024 (shard ${{ matrix.shard }}/3)
         # 与 core 套件共用同一组 marker：计数守恒由 PR-1 的护栏与验收保证。
         run: >-
           python -m pytest -q -n auto --dist loadfile
           -m ruleset_dnd2024
-          --splits 2 --group ${{ matrix.shard }}
+          --splits 3 --group ${{ matrix.shard }}
           --durations=15
+          --store-durations
+
+      - name: Upload test durations
+        if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: dnd-test-durations-${{ matrix.shard }}
+          path: .test_durations
+          retention-days: 7
+          if-no-files-found: ignore
 
   backend-coverage:
     # 只随 main 推送跑全量 + 覆盖率（core 与 dnd2024 两套都在内，不带 -m）：
@@ -203,7 +213,10 @@ jobs:
     # 是否继续并入由维护者决定。
     name: Backend tests
     needs: [backend-static, backend, backend-dnd]
-    if: always()
+    # 不能用 always()：同一 PR 被新推送触发 concurrency 取消旧 run 时，always()
+    # 仍会调度本 job，而依赖里被取消的分片不是 success，于是旧 run 会多出一个
+    # 假的失败检查。!cancelled() 在分片真失败时照常汇总，只在整条 run 被取消时跳过。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -224,7 +237,9 @@ jobs:
     # 检查即可），不需要改动 core 的聚合逻辑。
     name: Backend tests (dnd2024)
     needs: backend-dnd
-    if: always()
+    # 同 backend-gate：!cancelled() 让分片失败照常汇总，但被新推送取消的旧 run
+    # 不会产出假的失败检查。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

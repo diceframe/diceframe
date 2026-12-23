@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any
 from ..abilities import evaluator
 from ..abilities.resolver import (
     effective_rules,
-    has_declared_trait_rule,
     passive_facts,
     rule_source_code,
     trigger_rules,
@@ -35,7 +34,7 @@ from .effect_items import (
     gate_of,
     render_effect,
 )
-from .primitives import CombatIntentError, size_at_most, trait_ids
+from .primitives import CombatIntentError, enemy_actor, size_at_most
 
 #: Monster ability-rule trigger emission (S1): the rule's source code rides in
 #: `source_feature`; lifetime rounds keep the generic `turns_remaining` key.
@@ -78,6 +77,9 @@ class CombatAbilityRulesMixin:
         def _actor_view(
             self, instance: Any, combat: dict[str, Any], actor_id: str,
         ) -> dict[str, Any]: ...
+        def _all_targets(
+            self, instance: Any, combat: dict[str, Any],
+        ) -> list[dict[str, Any]]: ...
         def _ally_within(
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], feet: int,
@@ -109,20 +111,15 @@ class CombatAbilityRulesMixin:
 
     def _passive_attack_sources(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
-        target: dict[str, Any], *, legacy: bool,
+        target: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Attack-roll sources from legacy ``pack_tactics`` and passive rules.
+        """Attack-roll sources from passive ``when.roll == "attack"`` rules.
 
-        The legacy branch only runs when no explicit ``trait_id=pack_tactics``
-        row exists (an explicit row replaces it); passive rules append in
-        declaration order after it.
+        Effective rules include built-in default declarations for migrated
+        traits when the stat block lists the trait and has no explicit row
+        replacing it; explicit rules and defaults keep effective order.
         """
 
-        legacy_pack = bool(
-            legacy
-            and "pack_tactics" in trait_ids(actor.get("traits"))
-            and not has_declared_trait_rule(actor, "pack_tactics")
-        )
         rules = trigger_rules(actor, "passive")
         attack_rules = [
             rule for rule in rules
@@ -131,13 +128,9 @@ class CombatAbilityRulesMixin:
         ]
         ally = (
             bool(self._ally_within(instance, combat, actor, target, 5))
-            if legacy_pack or attack_rules else False
+            if attack_rules else False
         )
         sources: list[dict[str, Any]] = []
-        if legacy_pack and ally:
-            # Pack Tactics asks about the *target's* neighbours, not the
-            # attacker's: that ally is also the target's enemy.
-            sources.append({"code": "pack_tactics", "mode": "advantage"})
         context = {"roll": "attack", "requires": {"ally_within_5ft": ally}}
         for rule in attack_rules:
             mode = _modifier_roll_mode(rule)
@@ -147,17 +140,11 @@ class CombatAbilityRulesMixin:
         return sources
 
     def _passive_save_sources(
-        self, actor: dict[str, Any], *, against_spell: bool, legacy: bool,
+        self, actor: dict[str, Any], *, against_spell: bool,
     ) -> list[dict[str, Any]]:
-        """Saving-throw sources from legacy ``magic_resistance`` and passive rules."""
+        """Saving-throw sources from passive ``when.roll == "save"`` rules."""
 
         sources: list[dict[str, Any]] = []
-        if (
-            legacy and against_spell
-            and "magic_resistance" in trait_ids(actor.get("traits"))
-            and not has_declared_trait_rule(actor, "magic_resistance")
-        ):
-            sources.append({"code": "magic_resistance", "mode": "advantage"})
         context = {"roll": "save", "against_spell": bool(against_spell)}
         for rule in trigger_rules(actor, "passive"):
             when = rule.get("when")
@@ -172,60 +159,68 @@ class CombatAbilityRulesMixin:
     def _opportunity_attacks_waived(self, actor: dict[str, Any]) -> bool:
         """Whether moving out of reach provokes no opportunity attack.
 
-        ``opportunity_attacks: "none"`` from a passive rule wins; the legacy
-        ``flyby`` trait keeps its old effect only while no explicit
-        ``trait_id=flyby`` row exists.
+        ``opportunity_attacks: "none"`` from a passive rule (including a
+        migrated trait's default declaration) clears the threat table.
         """
 
-        if passive_facts(actor).get("opportunity_attacks") == "none":
-            return True
-        if has_declared_trait_rule(actor, "flyby"):
-            return False
-        return "flyby" in trait_ids(actor.get("traits"))
+        return passive_facts(actor).get("opportunity_attacks") == "none"
 
     # ------------------------------------------------------------------
     # Turn start: per_turn reset + recharge rolls (after action recharge)
     # ------------------------------------------------------------------
 
     def _turn_start_ability_rule_events(
-        self, actor: dict[str, Any], rng: Any,
+        self, instance: Any, combat: dict[str, Any] | None,
+        actor: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
-        """Reset ``per_turn`` rows and roll spent ``recharge`` rules at own turn start."""
+        """Reset ``per_turn`` rows, roll spent ``recharge`` rules, then S2
+        ``on_turn_start`` effects (only when a combat aggregate exists)."""
 
         actor_id = str(actor.get("actor_id") or "")
         raw_usage = actor.get("usage")
         ledger = raw_usage.get(_RULE_LEDGER_KEY) if isinstance(raw_usage, dict) else None
-        if not isinstance(ledger, dict):
-            return []
         events: list[dict[str, Any]] = []
-        for rule in effective_rules(actor):
-            uses = rule.get("uses")
-            if not isinstance(uses, dict) or not uses:
-                continue
-            rule_id = str(rule.get("id") or "")
-            row = ledger.get(rule_id)
-            if not isinstance(row, dict):
-                continue
-            code = rule_source_code(rule)
-            if "per_turn" in uses:
-                if row.get("used_turn") is not None:
-                    events.append({
-                        "type": "dnd2024.ability_rule.reset",
-                        "actor_id": actor_id, "rule_id": rule_id,
-                        "source_feature": code,
-                    })
-                continue
-            window = uses.get("recharge")
-            if not isinstance(window, dict) or row.get("ready") is not False:
-                continue
-            events.append({
-                "type": "dnd2024.ability_rule.recharge_rolled",
-                "actor_id": actor_id, "rule_id": rule_id,
-                "source_feature": code,
-                "roll": int(rng.randint(1, 6)),
-                "from": int(window.get("from", 6) or 6),
-                "to": int(window.get("to", 6) or 6),
-            })
+        rules = effective_rules(actor)
+        if isinstance(ledger, dict):
+            for rule in rules:
+                uses = rule.get("uses")
+                if not isinstance(uses, dict) or not uses:
+                    continue
+                rule_id = str(rule.get("id") or "")
+                row = ledger.get(rule_id)
+                if not isinstance(row, dict):
+                    continue
+                code = rule_source_code(rule)
+                if "per_turn" in uses:
+                    if row.get("used_turn") is not None:
+                        events.append({
+                            "type": "dnd2024.ability_rule.reset",
+                            "actor_id": actor_id, "rule_id": rule_id,
+                            "source_feature": code,
+                        })
+                    continue
+                window = uses.get("recharge")
+                if not isinstance(window, dict) or row.get("ready") is not False:
+                    continue
+                events.append({
+                    "type": "dnd2024.ability_rule.recharge_rolled",
+                    "actor_id": actor_id, "rule_id": rule_id,
+                    "source_feature": code,
+                    "roll": int(rng.randint(1, 6)),
+                    "from": int(window.get("from", 6) or 6),
+                    "to": int(window.get("to", 6) or 6),
+                })
+        if combat is None:
+            # 战斗开始的那一刻还没有 combat 聚合：首个角色的回合开始只跑
+            # 账本重置/充能，on_turn_start 效果与 aura/persistent 一样跳过。
+            return events
+        ctx = AbilityRuleContext()
+        for rule in trigger_rules(actor, "on_turn_start"):
+            settle, _produced = self._settle_ability_rule(
+                instance, combat, actor, actor_id, rule, [actor_id], rng, ctx,
+                own_turn=True,
+            )
+            events.extend(settle)
         return events
 
     # ------------------------------------------------------------------
@@ -313,6 +308,7 @@ class CombatAbilityRulesMixin:
         self, instance: Any, combat: dict[str, Any],
         events: list[dict[str, Any]], rng: Any, *,
         attacker_id: str, target_id: str, melee: bool | None,
+        ctx: AbilityRuleContext | None = None,
     ) -> list[dict[str, Any]]:
         """Trigger rules after a weapon hit settles outside the straight path.
 
@@ -323,27 +319,66 @@ class CombatAbilityRulesMixin:
         shared context keeps multi-part damage and rule cascades in order.
         """
 
-        ctx = AbilityRuleContext()
+        rule_ctx = self._ability_rule_context(ctx)
         out = self._ability_rule_damage_events(
-            instance, combat, events, rng, ctx=ctx, melee=melee,
+            instance, combat, events, rng, ctx=rule_ctx, melee=melee,
         )
         out.extend(self._ability_on_hit_events(
             instance, combat, attacker_id=attacker_id, target_id=target_id,
-            rng=rng, ctx=ctx, melee=melee,
+            rng=rng, ctx=rule_ctx, melee=melee,
         ))
         return out
+
+    def _ability_rule_damage_with_victory(
+        self, instance: Any, combat: dict[str, Any],
+        events: list[dict[str, Any]], rng: Any, *,
+        ctx: AbilityRuleContext | None = None, melee: bool = False,
+        target: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Rule chain for a damage path, then an optional victory event."""
+
+        rule_ctx = self._ability_rule_context(ctx)
+        out = self._ability_rule_damage_events(
+            instance, combat, events, rng, ctx=rule_ctx, melee=melee,
+        )
+        out.extend(
+            self._ability_victory_events(instance, combat, rule_ctx, target=target)
+        )
+        return out
+
+    def _ability_victory_events(
+        self, instance: Any, combat: dict[str, Any], ctx: AbilityRuleContext,
+        *, target: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Victory event when every enemy is predicted dead after the chain."""
+
+        if target is not None and str(target.get("kind") or "") != "enemy":
+            return []
+        enemies = combat.get("enemies") or {}
+        if not isinstance(enemies, dict) or not enemies:
+            return []
+        for enemy_id, enemy in enemies.items():
+            actor_id = enemy_actor(str(enemy_id))
+            hp = ctx.hp.get(actor_id)
+            if hp is None:
+                hp = int((enemy or {}).get("hp", 0) or 0) if isinstance(enemy, dict) else 0
+            if hp > 0:
+                return []
+        return [{"type": "dnd2024.combat.ended", "reason": "victory"}]
 
     def _ability_damage_events(
         self, instance: Any, combat: dict[str, Any], damage_event: dict[str, Any],
         *, rng: Any, ctx: AbilityRuleContext, depth: int, melee: bool | None,
         victim: dict[str, Any] | None = None, hp_before: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Account one HP damage event and fire the victim's ``on_damaged`` rules.
+        """Unified damage chain: on_reduced_to_0 -> on_death -> on_damaged.
 
-        Only an HP-loss event that leaves the monster alive after a real HP
-        loss triggers: the blow that brings it to 0 never does, and neither
-        does a fully absorbed/resisted event.  Rule-produced damage cascades
-        through the same helper at ``depth + 1`` until ``RULE_CASCADE_LIMIT``.
+        One HP damage event predicts HP before writeback: a lethal hit runs
+        the victim's ``on_reduced_to_0`` saves (success marks the event with
+        ``hp_floor`` and emits the standard revived event, leaving HP 1),
+        then -- only if still at 0 -- its ``on_death`` effects, then the
+        ``on_damaged`` effects while alive after a real HP loss.  Rule-produced
+        damage recurses at ``depth + 1`` up to ``RULE_CASCADE_LIMIT``.
         """
 
         if not isinstance(damage_event, dict):
@@ -366,8 +401,7 @@ class CombatAbilityRulesMixin:
             self._ability_record_damage(ctx, instance, combat, target_id, damage_event)
         hp_after = ctx.hp[target_id]
         amount = int(damage_event.get("amount", 0) or 0)
-        lost = hp_before - hp_after
-        if amount <= 0 or lost <= 0 or hp_after <= 0:
+        if amount <= 0:
             return []
         if depth >= RULE_CASCADE_LIMIT:
             return []
@@ -375,9 +409,25 @@ class CombatAbilityRulesMixin:
             victim = self._view_or_none(instance, combat, target_id)
         if victim is None:
             return []
+        out: list[dict[str, Any]] = []
+        if hp_before > 0 and hp_after <= 0:
+            reduced, revived = self._ability_reduced_to_0_events(
+                instance, combat, victim, target_id, damage_event, rng, ctx,
+            )
+            out.extend(reduced)
+            if revived:
+                hp_after = ctx.hp[target_id]
+        if hp_before > 0 and hp_after <= 0:
+            out.extend(self._ability_death_events(
+                instance, combat, victim, target_id, rng, ctx, depth,
+            ))
+            return out
+        lost = hp_before - hp_after
+        if lost <= 0 or hp_after <= 0:
+            return out
         rules = trigger_rules(victim, "on_damaged")
         if not rules:
-            return []
+            return out
         source_id = str(damage_event.get("source_actor_id") or "")
         source = (
             self._view_or_none(instance, combat, source_id) if source_id else None
@@ -396,7 +446,6 @@ class CombatAbilityRulesMixin:
                 if effective_source else None
             ),
         }
-        out: list[dict[str, Any]] = []
         for rule in rules:
             if not evaluator.match(rule, context):
                 continue
@@ -420,13 +469,160 @@ class CombatAbilityRulesMixin:
         return out
 
     # ------------------------------------------------------------------
+    # S2: on_reduced_to_0 / on_death / within_ft target resolution
+    # ------------------------------------------------------------------
+
+    def _ability_reduced_to_0_events(
+        self, instance: Any, combat: dict[str, Any], victim: dict[str, Any],
+        target_id: str, damage_event: dict[str, Any], rng: Any,
+        ctx: AbilityRuleContext,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Run the victim's ``on_reduced_to_0`` rules; first save to succeed wins."""
+
+        rules = trigger_rules(victim, "on_reduced_to_0")
+        if not rules:
+            return [], False
+        context = {
+            "damage_type": str(damage_event.get("damage_type") or ""),
+            "critical": bool(damage_event.get("critical")),
+        }
+        events: list[dict[str, Any]] = []
+        for rule in rules:
+            if not evaluator.match(rule, context):
+                continue
+            if not self._ability_rule_usable(
+                rule, victim, target_id, combat, ctx,
+            ):
+                continue
+            code = rule_source_code(rule)
+            uses = rule.get("uses")
+            if isinstance(uses, dict) and uses:
+                consumed = self._ability_rule_consume_event(
+                    combat, victim, target_id, rule, code, uses, ctx,
+                )
+                if consumed is None:
+                    continue
+                events.append(consumed)
+            item = (rule.get("effects") or [{}])[0]
+            gate = gate_of(item) if isinstance(item, dict) else {}
+            save = gate.get("save") if isinstance(gate, dict) else None
+            if isinstance(save, dict):
+                dc = self._ability_gate_dc(
+                    save, int(damage_event.get("amount", 0) or 0),
+                )
+                if dc is None:
+                    continue
+                check = self._saving_throw_check(
+                    instance, combat, victim, target_id,
+                    str(save.get("ability") or ""), dc, target_id, events, rng,
+                )
+                check["source_feature"] = code
+                events.append(check)
+                if not check.get("success"):
+                    continue
+            ctx.hp[target_id] = 1
+            damage_event["hp_floor"] = 1
+            events.append({
+                "type": "dnd2024.character.revived",
+                "actor_id": target_id, "hp": 1, "source_feature": code,
+            })
+            return events, True
+        return events, False
+
+    @staticmethod
+    def _ability_gate_dc(
+        save: dict[str, Any], damage_taken: int,
+    ) -> int | None:
+        """Static DC, or ``{base, plus_damage_taken}`` = base + event amount."""
+
+        dc = save.get("dc")
+        if isinstance(dc, int) and not isinstance(dc, bool):
+            return dc
+        if isinstance(dc, dict):
+            base = dc.get("base")
+            if (
+                set(dc) == {"base", "plus_damage_taken"}
+                and isinstance(base, int) and not isinstance(base, bool)
+                and dc.get("plus_damage_taken") is True
+            ):
+                return base + max(0, int(damage_taken))
+        return None
+
+    def _ability_death_events(
+        self, instance: Any, combat: dict[str, Any], victim: dict[str, Any],
+        target_id: str, rng: Any, ctx: AbilityRuleContext, depth: int,
+    ) -> list[dict[str, Any]]:
+        """Trigger the dead victim's ``on_death`` rules, cascading their damage."""
+
+        rules = trigger_rules(victim, "on_death")
+        if not rules:
+            return []
+        out: list[dict[str, Any]] = []
+        for rule in rules:
+            if not evaluator.match(rule, {}):
+                continue
+            targets = self._ability_death_targets(
+                instance, combat, target_id, rule, ctx,
+            )
+            if not targets:
+                continue
+            rule_events, produced = self._settle_ability_rule(
+                instance, combat, victim, target_id, rule, targets, rng, ctx,
+            )
+            out.extend(rule_events)
+            for event, hp_before in produced:
+                out.extend(self._ability_damage_events(
+                    instance, combat, event, rng=rng, ctx=ctx,
+                    depth=depth + 1, melee=False, hp_before=hp_before,
+                ))
+        return out
+
+    def _ability_death_targets(
+        self, instance: Any, combat: dict[str, Any], owner_id: str,
+        rule: dict[str, Any], ctx: AbilityRuleContext,
+    ) -> list[str]:
+        selected = rule.get("targets", "self")
+        if selected == "self":
+            return [owner_id]
+        feet = None
+        if isinstance(selected, dict) and set(selected) == {"within_ft"}:
+            feet = selected.get("within_ft")
+        if isinstance(feet, bool) or not isinstance(feet, int):
+            return []
+        nearby: list[str] = []
+        for row in self._all_targets(instance, combat):
+            candidate_id = str(row.get("actor_id") or "")
+            if not candidate_id or candidate_id == owner_id:
+                continue
+            view = self._view_or_none(instance, combat, candidate_id)
+            if view is None:
+                continue
+            conditions = view.get("conditions") or {}
+            if "dead" in conditions or "defeated" in conditions:
+                continue
+            predicted_hp = ctx.hp.get(
+                candidate_id, int(view.get("hp", 0) or 0),
+            )
+            if str(view.get("kind") or "") in {"enemy", "summon"} and predicted_hp <= 0:
+                continue
+            try:
+                distance = self._distance(combat, owner_id, candidate_id)
+            except (CombatIntentError, KeyError, TypeError, ValueError):
+                continue
+            if distance <= feet:
+                nearby.append(candidate_id)
+        return evaluator.target_ids(
+            rule, default="self", owner_id=owner_id, nearby_ids=nearby,
+        )
+
+    # ------------------------------------------------------------------
     # Rule + effect settlement
     # ------------------------------------------------------------------
 
     def _settle_ability_rule(
         self, instance: Any, combat: dict[str, Any], owner: dict[str, Any],
         owner_id: str, rule: dict[str, Any], targets: list[str], rng: Any,
-        ctx: AbilityRuleContext,
+        ctx: AbilityRuleContext, *, own_turn: bool = False,
     ) -> tuple[list[dict[str, Any]], list[tuple[dict[str, Any], int]]]:
         """Settle one triggered rule: uses, then items in order, targets ascending."""
 
@@ -462,6 +658,7 @@ class CombatAbilityRulesMixin:
         if isinstance(uses, dict) and uses:
             consumed = self._ability_rule_consume_event(
                 combat, owner, owner_id, rule, code, uses, ctx,
+                own_turn=own_turn,
             )
             if consumed is None:
                 return [], []
@@ -691,14 +888,14 @@ class CombatAbilityRulesMixin:
     def _ability_rule_consume_event(
         self, combat: dict[str, Any], owner: dict[str, Any], owner_id: str,
         rule: dict[str, Any], code: str, uses: dict[str, Any],
-        ctx: AbilityRuleContext,
+        ctx: AbilityRuleContext, *, own_turn: bool = False,
     ) -> dict[str, Any] | None:
         row = self._ability_rule_usage_row(owner, owner_id, rule, ctx)
         scope = "per_turn" if "per_turn" in uses else "recharge"
         turn_index = int(combat.get("turn_index", 0) or 0)
         if scope == "per_turn":
             economy = combat.get("economy") or {}
-            if str(economy.get("actor_id") or "") != owner_id:
+            if not own_turn and str(economy.get("actor_id") or "") != owner_id:
                 return None
             if row.get("used_turn") == turn_index:
                 return None

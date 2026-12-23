@@ -518,7 +518,14 @@ def apply_hp_change(
             absorbed = min(temp, -delta)
             enemy["temp_hp"] = temp - absorbed
             delta += absorbed
-        enemy["hp"] = max(0, min(int(enemy["max_hp"]), before_hp + delta))
+        next_hp = max(0, min(int(enemy["max_hp"]), before_hp + delta))
+        floor = event.get("hp_floor")
+        if (
+            isinstance(floor, int) and not isinstance(floor, bool)
+            and before_hp > 0 and next_hp < floor
+        ):
+            next_hp = floor
+        enemy["hp"] = next_hp
         end_damage_conditions(
             enemy.setdefault("conditions", {}), before_hp, int(enemy["hp"]), event,
         )
@@ -538,7 +545,14 @@ def apply_hp_change(
             absorbed = min(temp, -delta)
             record["temp_hp"] = temp - absorbed
             delta += absorbed
-        record["hp"] = max(0, min(int(record.get("max_hp", 0) or 0), before_hp + delta))
+        next_hp = max(0, min(int(record.get("max_hp", 0) or 0), before_hp + delta))
+        floor = event.get("hp_floor")
+        if (
+            isinstance(floor, int) and not isinstance(floor, bool)
+            and before_hp > 0 and next_hp < floor
+        ):
+            next_hp = floor
+        record["hp"] = next_hp
         end_damage_conditions(
             record.setdefault("conditions", {}), before_hp, int(record["hp"]), event,
         )
@@ -578,12 +592,28 @@ def _reduce_character_revived(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     kind, raw_id = _actor_kind(str(event["actor_id"]))
+    hp = max(1, int(event.get("hp", 1) or 1))
+    if kind == "enemy":
+        combat = snapshot["ruleset_state"].get("combat") or {}
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if not isinstance(enemy, dict):
+            raise EventBatchError("revived actor must be an existing player")
+        enemy["hp"] = hp
+        (enemy.get("conditions") or {}).pop("defeated", None)
+        return
+    if kind == "summon":
+        party = snapshot["ruleset_state"].get("party") or {}
+        record = (party.get("summons") or {}).get(raw_id)
+        if not isinstance(record, dict):
+            raise EventBatchError("revived actor must be an existing player")
+        record["hp"] = hp
+        (record.get("conditions") or {}).pop("defeated", None)
+        return
     if kind != "player" or raw_id not in snapshot["characters"]:
         raise EventBatchError("revived actor must be an existing player")
     character = snapshot["characters"][raw_id]
     resources = character.setdefault("resources", {})
     max_hp = int(resources.get("max_hp", 0) or 0)
-    hp = max(1, int(event.get("hp", 1) or 1))
     if max_hp > 0:
         hp = min(max_hp, hp)
     resources["hp"] = hp

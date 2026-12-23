@@ -26,6 +26,16 @@ from src.rulesets.dnd2024.spells.species_spells import (
 from .rituals import RestError
 
 
+
+def validate_species_cantrip_request(rest: str, request: Any) -> None:
+    """Reject a malformed or wrong-rest species cantrip replacement payload."""
+
+    if request is not None and not isinstance(request, dict):
+        raise ValueError("species_cantrips must be an object keyed by rule id")
+    if rest == "short" and request is not None:
+        raise ValueError("species cantrips are only replaced on a long rest")
+
+
 def plan_species_cantrips(
     character: Mapping[str, Any], bundle: LoadedRulesetBundle, request: Any,
 ) -> list[dict[str, Any]] | None:

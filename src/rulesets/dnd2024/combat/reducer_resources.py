@@ -56,7 +56,8 @@ _ITEM_EVENT_FIELDS = {
     }),
     "dnd2024.item.charge_roll": frozenset({
         "type", "actor_id", "item_ref", "instance_id", "declared", "roll",
-        "threshold", "waived",
+        "threshold", "waived", "roll_id", "rerolled_from", "rerolled_rolls",
+        "rerolled_die_index", "rerolled_window_id",
     }),
     "dnd2024.item.destroy_check": frozenset({
         "type", "actor_id", "item_ref", "instance_id", "roll", "threshold", "destroyed",
@@ -65,19 +66,61 @@ _ITEM_EVENT_FIELDS = {
 }
 
 
+_HEROIC_INSPIRATION_GRANT_FIELDS = frozenset({
+    "type", "actor_id", "granted", "feature_id", "from_actor_id",
+})
+_HEROIC_INSPIRATION_SPEND_FIELDS = frozenset({
+    "type", "actor_id", "source", "window_id",
+})
+
+
 def _reduce_heroic_inspiration_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
-    # Heroic Inspiration 是角色级布尔状态：持有则"再获得即丢失"，
-    # 因此重复授予写成幂等，不叠层也不报错。
+    # Heroic Inspiration 是角色级布尔状态：任何时刻至多一份。持有中收到重复
+    # 授予保持幂等：不叠层，也不覆盖原来的来源。未知字段 fail closed。
+    unknown = sorted(set(event) - _HEROIC_INSPIRATION_GRANT_FIELDS)
+    if unknown:
+        raise EventBatchError(f"unknown heroic inspiration field: {unknown[0]}")
     kind, raw_id = _actor_kind(str(event["actor_id"]))
     if kind != "player" or raw_id not in snapshot["characters"]:
         raise EventBatchError("only an existing player can hold Heroic Inspiration")
     if event.get("granted") is not True:
         raise EventBatchError("heroic inspiration events only grant")
+    current = snapshot["characters"][raw_id].get("heroic_inspiration")
+    if isinstance(current, dict) and current.get("granted") is True:
+        return
     snapshot["characters"][raw_id]["heroic_inspiration"] = {
         "granted": True, "source": str(event.get("feature_id") or ""),
     }
+
+
+def _reduce_heroic_inspiration_spent(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    # 消耗是权威核销：必须当前确实持有且该窗口未被核销过，未持有就核销
+    # 直接失败，绝不幂等吞掉；成功置为未持有，投影形状保持一致。
+    unknown = sorted(set(event) - _HEROIC_INSPIRATION_SPEND_FIELDS)
+    if unknown:
+        raise EventBatchError(f"unknown heroic inspiration field: {unknown[0]}")
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind != "player" or raw_id not in snapshot["characters"]:
+        raise EventBatchError("only an existing player can spend Heroic Inspiration")
+    character = snapshot["characters"][raw_id]
+    current = character.get("heroic_inspiration")
+    if not (isinstance(current, dict) and current.get("granted") is True):
+        raise EventBatchError("heroic inspiration is not held")
+    window_id = str(event.get("window_id") or "")
+    if not window_id:
+        raise EventBatchError("heroic inspiration spend needs a window id")
+    state = snapshot["ruleset_state"]
+    spent = state.setdefault("heroic_inspiration_spent_windows", [])
+    if not isinstance(spent, list):
+        raise EventBatchError("heroic inspiration window ledger is invalid")
+    if window_id in spent:
+        raise EventBatchError("heroic inspiration window is already spent")
+    spent.append(window_id)
+    character["heroic_inspiration"] = {"granted": False, "source": ""}
 
 
 def _reduce_item_event(
@@ -780,6 +823,7 @@ RESOURCE_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.pact_weapon.conjured": _reduce_pact_weapon_conjured,
     "dnd2024.pact_weapon.ended": _reduce_pact_weapon_ended,
     "dnd2024.heroic_inspiration.changed": _reduce_heroic_inspiration_changed,
+    "dnd2024.heroic_inspiration.spent": _reduce_heroic_inspiration_spent,
     **{event_type: _reduce_item_event for event_type in _ITEM_EVENT_FIELDS},
     "dnd2024.action.used": _reduce_enemy_action_used,
     "dnd2024.legendary_resistance.spent": _reduce_legendary_resistance_spent,

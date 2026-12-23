@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "cloak_of_invisibility",
+  "source_ref": "dmg-2024:treasure:cloak-of-invisibility",
+  "srd_scope": "srd-5.2.1:p215:magic-item:43",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "legendary",
+  "requires_attunement": true,
+  "charges": {
+    "max": 3
+  },
+  "recharge": {
+    "on": "dawn",
+    "amount": "1d3"
+  },
+  "activation": {
+    "cost": "action",
+    "target": "self",
+    "charge_cost": 1,
+    "effect": {
+      "mode": "condition",
+      "condition": "invisible",
+      "duration_minutes": 60,
+      "while_worn": true
+    }
+  }
+}
