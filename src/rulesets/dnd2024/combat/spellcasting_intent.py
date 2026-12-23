@@ -106,7 +106,7 @@ def spellcasting_numeric_blocker(
 def spellcasting_spell_blocker(
     *, action: Mapping[str, Any], entry: Mapping[str, Any],
     spell: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
-    is_current: bool = True, usage_available: bool = True,
+    usage_available: bool = True, cost_available: bool = True,
 ) -> str:
     """One projection reason code, matching validation's predicates."""
 
@@ -122,6 +122,9 @@ def spellcasting_spell_blocker(
     numeric = spellcasting_numeric_blocker(action, effect, shape)
     if numeric:
         return numeric
-    if not is_current:
-        return "not_your_turn"
+    if (
+        not cost_available
+        and str(action.get("cost") or "action") == "bonus_action"
+    ):
+        return "bonus_action_spent"
     return ""

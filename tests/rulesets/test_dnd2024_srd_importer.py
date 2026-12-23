@@ -1368,6 +1368,21 @@ def test_spellcasting_fails_closed_on_unknown_shapes_or_spells(desc: str) -> Non
     }) is None
 
 
+def test_spellcasting_rejects_a_shared_non_each_bucket_with_several_spells() -> None:
+    desc = _spellcasting_desc(
+        "The x casts one of the following spells, using Wisdom as the "
+        "spellcasting ability:",
+        "- **1/Day:** Command, Bless",
+    )
+    action = {"action_type": "ACTION", "name": "Spellcasting", "desc": desc}
+
+    assert IMP.parse_spellcasting_action(action) is None
+    # 读不懂的桶整条记缺口，而不是把共享池拆成每法术各 1 次。
+    assert IMP.unmapped({"name": "X", "size": "Medium", "actions": [action]}) == [
+        "Spellcasting",
+    ]
+
+
 def test_spellcasting_is_mapped_for_gaps_and_other_named_casts_stay_gaps() -> None:
     casting = {
         "action_type": "ACTION", "name": "Spellcasting",

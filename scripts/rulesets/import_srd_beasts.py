@@ -1084,7 +1084,7 @@ _SPELLCASTING_ABILITY_RE = re.compile(
 _SPELLCASTING_DC_RE = re.compile(r"spell save DC (?P<dc>\d+)")
 _SPELLCASTING_ATTACK_RE = re.compile(r"\+(?P<bonus>\d+) to hit with spell attacks")
 _SPELLCASTING_BUCKET_RE = re.compile(r"^-\s*\*\*(?P<label>[^*]+):\*\*\s*(?P<names>.*)$")
-_SPELLCASTING_PER_DAY_RE = re.compile(r"^(?P<count>\d+)/Day(?: Each)?$")
+_SPELLCASTING_PER_DAY_RE = re.compile(r"^(?P<count>\d+)/Day(?P<each> Each)?$")
 _SPELLCASTING_NO_COMPONENTS_RE = re.compile(r"requiring no spell components", re.IGNORECASE)
 
 _SPELL_IDS: set[str] | None = None
@@ -1155,6 +1155,7 @@ def parse_spellcasting_action(action: dict) -> dict | None:
             return None
         label = bucket.group("label").strip()
         per_day: int | None
+        each = False
         if label == "At Will":
             per_day = None
         else:
@@ -1162,6 +1163,7 @@ def parse_spellcasting_action(action: dict) -> dict | None:
             if count is None:
                 return None
             per_day = int(count.group("count"))
+            each = bool(count.group("each"))
         raw_names = bucket.group("names").strip()
         # An empty bucket is legal (oni prints "**At Will:**" with no spells).
         names = (
@@ -1169,6 +1171,11 @@ def parse_spellcasting_action(action: dict) -> dict | None:
             if raw_names else []
         )
         if any(not name for name in names):
+            return None
+        if per_day is not None and not each and len(names) > 1:
+            # "1/Day: Command, Bless" is one shared daily pool, not one use
+            # each.  The per-spell usage ledger would grant N uses instead of
+            # one pool, so an un-"Each" multi-spell bucket is a gap, not data.
             return None
         for name in names:
             spell_id = _spell_id_from_name(name)

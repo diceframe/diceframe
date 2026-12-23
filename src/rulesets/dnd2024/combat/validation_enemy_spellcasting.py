@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from .action_adapter import spell_caster_level
 from .primitives import CombatIntentError, designated_unaffected
 from .spell_origin import resolve_spell_origin
 from .spell_shapes import Resolution, Window, shape_of
@@ -89,5 +90,6 @@ class CombatEnemySpellcastingValidationMixin:
         self._validate_spell_targets(
             instance, combat, actor, intent, spell_ref=spell_ref, spell=dict(spell),
             effect=effective_effect, shape=shape, slot_level=int(slot_level),
-            target_ids=target_ids, origin=origin, character_level=1, plan=None,
+            target_ids=target_ids, origin=origin,
+            character_level=spell_caster_level(actor), plan=None,
         )
