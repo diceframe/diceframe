@@ -57,7 +57,7 @@ function spellcastingAction(
     targets: TARGETS,
     spells,
     ...overrides,
-  } as unknown as import('../types').RulesetCombatAction
+  } as unknown as import('@/features/rulesets/contracts/playContract').RulesetCombatAction
 }
 
 function holdMonster(overrides: Record<string, unknown> = {}) {
@@ -105,7 +105,7 @@ function fireball(overrides: Record<string, unknown> = {}) {
 }
 
 function mountPane(
-  action: import('../types').RulesetCombatAction,
+  action: import('@/features/rulesets/contracts/playContract').RulesetCombatAction,
   grid: GridCombat = stubGrid(),
   attrs: Record<string, unknown> = {},
 ) {

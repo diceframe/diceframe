@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import SpellPlacementPanel from './SpellPlacementPanel.vue'
@@ -228,9 +229,10 @@ function stageSpell(): void {
 
     <label class="block text-xs text-[var(--text-muted)] space-y-1">
       <span>{{ t('combatSpellLabel') }}</span>
-      <select
+      <DfSelect
         v-model="selectedSpellRef"
-        class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
+        size="xs"
+        class="rounded-lg"
         data-testid="enemy-spellcasting-select"
       >
         <option
@@ -241,7 +243,7 @@ function stageSpell(): void {
         >
           {{ s.name }} {{ t('combatSpellLevelTag', { level: s.level }) }} · {{ frequencyText(s) }}
         </option>
-      </select>
+      </DfSelect>
     </label>
 
     <div
@@ -296,15 +298,16 @@ function stageSpell(): void {
 
     <label v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
       <span>{{ t('combatSpellResistType') }}</span>
-      <select
+      <DfSelect
         v-model="selectedResistType"
-        class="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
+        size="xs"
+        class="rounded"
         data-testid="enemy-spellcasting-resist"
       >
         <option v-for="rt in selectedSpell.resist_choice" :key="rt" :value="rt">
           {{ localizeCombatTerm(rt, t) }}
         </option>
-      </select>
+      </DfSelect>
     </label>
 
     <DfButton
