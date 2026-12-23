@@ -202,7 +202,7 @@ async function installOrUpdate(item: ModuleMarketItem) {
   try {
     if (updating) {
       await installTasks.start(key, meta, () => modulesFeatureApi.update(item.id))
-      toast.success(t('settingsSaved'))
+      toast.success(t('saved'))
     } else {
       const res = await installTasks.start(key, meta, () => modulesFeatureApi.installMarket(item.id, false))
       if (res.enabled === false) {
@@ -230,7 +230,7 @@ async function updateAll() {
   )))
   const failed = results.filter(r => r.status === 'rejected').length
   if (failed) toast.warning(`${results.length - failed}/${results.length}`)
-  else toast.success(t('settingsSaved'))
+  else toast.success(t('saved'))
 }
 
 async function onPickPackage(file: File | null) {

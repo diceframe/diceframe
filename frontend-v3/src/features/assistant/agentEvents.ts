@@ -1,0 +1,91 @@
+import type { Ref } from 'vue'
+import type { AgentUiMessage } from './AgentMessageItem.vue'
+import {
+  dispatchAgentDomainRefresh,
+  isMutatingTool,
+  normalizeApproval,
+  safeAgentNavigation,
+} from './agentNavigation'
+import type { StoredThread } from './agentThreads'
+import type {
+  AgentApproval,
+  AgentAuthorization,
+  AgentDraftReview,
+  AgentTaskState,
+} from './api'
+
+export interface AgentEventContext {
+  thread: StoredThread
+  msg: AgentUiMessage
+  isActive: () => boolean
+  statusText: Ref<string>
+  authorization: Ref<AgentAuthorization | null>
+  taskState: Ref<AgentTaskState | null>
+  pendingApproval: Ref<AgentApproval | null>
+  activeDraftId: Ref<string>
+  activeDraftReview: Ref<AgentDraftReview | null>
+  persistThreads: () => void
+  openWorkspacePane: (tab?: 'task' | 'capabilities') => void
+}
+
+export function applyAgentEvent(
+  ctx: AgentEventContext,
+  event: string,
+  payload: Record<string, unknown>,
+): void {
+  const { thread, msg, isActive } = ctx
+  if (event === 'session' && typeof payload.session_id === 'string') {
+    thread.sessionId = payload.session_id
+    ctx.persistThreads()
+  } else if (event === 'status') {
+    if (isActive()) ctx.statusText.value = String(payload.message || payload.status || '')
+  } else if (event === 'authorization') {
+    if (isActive()) ctx.authorization.value = (payload.authorization as AgentAuthorization | null) ?? null
+  } else if (event === 'task') {
+    if (isActive()) ctx.taskState.value = (payload.task as AgentTaskState | null) ?? (payload as unknown as AgentTaskState)
+  } else if (event === 'approval') {
+    if (isActive()) {
+      ctx.pendingApproval.value = normalizeApproval(payload.approval ?? payload)
+      if (ctx.pendingApproval.value) ctx.openWorkspacePane('task')
+    }
+  } else if (event === 'draft') {
+    if (isActive()) {
+      ctx.activeDraftId.value = String(payload.draft_id || 'draft')
+      ctx.activeDraftReview.value = (payload.review as AgentDraftReview | undefined) || (payload as unknown as AgentDraftReview)
+      ctx.openWorkspacePane('task')
+    }
+  } else if (event === 'navigate') {
+    const nav = safeAgentNavigation(payload)
+    if (nav) msg.navigateTo = nav
+  } else if (event === 'tool_start') {
+    if (!msg.tools) msg.tools = []
+    msg.tools.push({
+      id: String(payload.call_id || `${Date.now()}_${msg.tools.length}`),
+      tool: String(payload.label || payload.tool || payload.name || 'tool'),
+      status: 'running',
+    })
+  } else if (event === 'tool_result') {
+    if (!msg.tools) msg.tools = []
+    const rawTool = String(payload.tool || payload.name || '')
+    const toolLabel = String(payload.label || rawTool || 'tool')
+    const existing = [...msg.tools].reverse().find(x => x.status === 'running' && (x.id === payload.call_id || x.tool === toolLabel))
+    const ok = payload.ok !== false && !payload.error
+    const summary = String(payload.summary || payload.error || '')
+    if (existing) {
+      existing.status = ok ? 'done' : 'error'
+      existing.summary = summary
+      existing.result = payload.result
+    } else {
+      msg.tools.push({
+        id: String(payload.call_id || `${Date.now()}_${msg.tools.length}`),
+        tool: toolLabel,
+        status: ok ? 'done' : 'error',
+        summary,
+        result: payload.result,
+      })
+    }
+    if (ok && isMutatingTool(rawTool, typeof payload.effect === 'string' ? payload.effect : undefined)) {
+      dispatchAgentDomainRefresh({ tool: rawTool || toolLabel })
+    }
+  }
+}

@@ -1,7 +1,8 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
-import type { ItemSpellRow, RulesetActivatableItem, RulesetCombatAction } from './types'
+import type { ItemSpellRow, RulesetActivatableItem, RulesetCombatAction } from '@/features/rulesets/contracts/playContract'
 
 export type { ItemSpellRow }
+export { intentId } from '@/lib/intentId'
 
 export function itemTakesTarget(
   item: { target?: string } | null | undefined,
@@ -137,10 +138,6 @@ export function lightRowsForTab(
 export function remainingAttacks(combat: JsonRecord | undefined): number {
   const economy = (combat?.economy ?? {}) as JsonRecord
   return Number(economy.attacks_remaining ?? 0)
-}
-
-export function intentId(): string {
-  return globalThis.crypto?.randomUUID?.() || `intent-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
 const TERM_KEYS: Record<string, string> = {

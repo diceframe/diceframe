@@ -317,6 +317,30 @@ def test_download_mirror_order_honors_configured_priority(tmp_path):
     ]
 
 
+def test_mirror_github_url_does_not_block_on_sync_dns(monkeypatch, tmp_path):
+    import socket
+
+    manager = MirrorManager(tmp_path / "mirrors.json")
+
+    def fail_resolve(*args, **kwargs):
+        raise AssertionError("mirror_github_url must not perform synchronous DNS resolution")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail_resolve)
+    url = manager.mirror_github_url(
+        "https://raw.githubusercontent.com/diceframe/diceframe-content/main/content/announcements/zh.md",
+        {
+            "id": "ghproxy-vip",
+            "raw_prefix": "https://ghproxy.vip/https://raw.githubusercontent.com",
+            "clone_prefix": "https://ghproxy.vip/https://github.com",
+        },
+    )
+
+    assert url == (
+        "https://ghproxy.vip/https://raw.githubusercontent.com"
+        "/diceframe/diceframe-content/main/content/announcements/zh.md"
+    )
+
+
 @pytest.mark.asyncio
 async def test_download_to_file_uses_priority_order_and_single_attempt_per_mirror(monkeypatch, tmp_path):
     manager = MirrorManager(tmp_path / "mirrors.json")

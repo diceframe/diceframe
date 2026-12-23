@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { gridCellKey } from './battleView'
 import { visibleCells } from './fogOfWar'
-import type { RulesetGridBoard } from './types'
+import type { RulesetGridBoard } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   board: RulesetGridBoard

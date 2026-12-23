@@ -72,7 +72,7 @@ from .spell_healing import (
     POWER_WORD_HEAL_DECISION,
     automatic_power_word_heal_intent,
 )
-from .visibility import public_pending_decisions
+from .visibility import gm_pending_decisions, public_pending_decisions
 
 logger = logging.getLogger(__name__)
 
@@ -421,25 +421,7 @@ class CombatAvailabilityMixin:
         if actor_id == gm_uid:
             # 反制/机会攻击等决策指派给 GM，可能出现在非自身回合（例如
             # 敌方回合触发反制窗口）。不能因“不是当前玩家”而对真实 GM 隐藏。
-            def _gm_species_pending(item: dict[str, Any]) -> bool:
-                if item.get("kind") != SPECIES_DAMAGE_REACTION_DECISION:
-                    return False
-                owner = str(item.get("actor_id") or "")
-                return owner.startswith("companion:") or (
-                    owner.startswith("player:")
-                    and is_ai_controlled(instance, owner.removeprefix("player:"))
-                )
-
-            gm_pending = [
-                item for item in combat.get("pending_decisions", [])
-                if (
-                    item.get("assigned_to") == actor_id
-                    and item.get("kind") not in {
-                        HIT_TRIGGER_DECISION, HIT_REACTION_DECISION,
-                    }
-                )
-                or _gm_species_pending(item)
-            ]
+            gm_pending = gm_pending_decisions(instance, combat, actor_id)
             if gm_pending:
                 return [*communication, {
                     "type": "decision.resolve", "label": "Resolve reaction",

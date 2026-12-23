@@ -134,7 +134,7 @@ async function confirmPlan(approved: boolean) {
     })
     if (!res.ok || res.result?.ok === false) throw new Error(res.result?.error || t('requestFailed'))
     if (approved) {
-      toast.success(t('settingsSaved'))
+      toast.success(t('saved'))
       emit('changed')
     }
     approval.value = null

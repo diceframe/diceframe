@@ -5,7 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { cleaveIntent, lightExtraIntent, localizeCombatTerm } from './combatSupport'
-import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatWeapon, RulesetFamiliarAttack } from './types'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatWeapon, RulesetFamiliarAttack } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   attackAction: RulesetCombatAction | null

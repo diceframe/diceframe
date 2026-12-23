@@ -1,7 +1,7 @@
 import { api, apiBlob } from '@/api/client'
-import { sampleGestureEntropy } from '@/lib/gestureEntropy'
+import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 
-export type JsonRecord = Record<string, unknown>
+export type { GameplayResponse, JsonRecord } from '@/api/modules/rulesetGameplay'
 
 export interface ProfileActor {
   uid: string
@@ -44,20 +44,6 @@ export interface ProfileView {
   history: ProfileHistoryEvent[]
 }
 
-export interface GameplayResponse {
-  ok?: boolean
-  error?: string
-  code?: string
-  gameplay?: JsonRecord
-  available_actions?: JsonRecord
-  panels?: JsonRecord[]
-  pending_decisions?: JsonRecord[]
-  combat?: JsonRecord
-  campaign?: JsonRecord
-  encounter?: JsonRecord
-  [key: string]: unknown
-}
-
 export const rulesetsApi = {
   // Game Profiles
   profileCatalog: () => api<{ profiles?: JsonRecord[] }>('/game-profiles'),
@@ -84,57 +70,26 @@ export const rulesetsApi = {
       { method: 'POST', body: JSON.stringify(args) },
     ),
 
-  // Authoritative Ruleset Intents & Decisions
-  availableActions: (gameKey: string) =>
-    api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/available-actions`),
-  submitIntent: (gameKey: string, intent: JsonRecord) => {
-    const gesture = intent.entropy === undefined ? sampleGestureEntropy() : null
-    const body = gesture
-      ? { ...intent, entropy: gesture.entropy, entropy_source: gesture.entropySource }
-      : intent
-    return api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/intents`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    })
-  },
-  previewIntent: (gameKey: string, intent: JsonRecord) =>
-    api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/intents`, {
-      method: 'POST',
-      body: JSON.stringify({ ...intent, preview: true }),
-    }),
+  // Authoritative Ruleset Intents & Decisions (delegated to canonical gameplay module)
+  availableActions: (gameKey: string) => rulesetGameplayApi.availableActions(gameKey),
+  submitIntent: (gameKey: string, intent: JsonRecord) => rulesetGameplayApi.submitIntent(gameKey, intent),
+  previewIntent: (gameKey: string, intent: JsonRecord) => rulesetGameplayApi.previewIntent(gameKey, intent),
   resolveDecision: (gameKey: string, decisionId: string, intent: JsonRecord) =>
-    api<GameplayResponse>(
-      `/games/${encodeURIComponent(gameKey)}/decisions/${encodeURIComponent(decisionId)}`,
-      { method: 'POST', body: JSON.stringify(intent) },
-    ),
-  planTemporaryEncounter: (gameKey: string) =>
-    api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/ruleset/temporary-encounter`, {
-      method: 'POST',
-      body: '{}',
-    }),
-  advanceCombatScheduler: (gameKey: string) =>
-    api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/combat/scheduler/advance`, {
-      method: 'POST',
-      body: '{}',
-    }),
+    rulesetGameplayApi.resolveDecision(gameKey, decisionId, intent),
+  planTemporaryEncounter: (gameKey: string) => rulesetGameplayApi.planTemporaryEncounter(gameKey),
+  advanceCombatScheduler: (gameKey: string) => rulesetGameplayApi.advanceCombatScheduler(gameKey),
 
   // Rest / Spells / Rituals / Advancement
-  restOptions: (gameKey: string, userId: string) =>
-    api<JsonRecord>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/rest/options`),
-  spellOptions: (gameKey: string, userId: string) =>
-    api<JsonRecord>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/spells`),
+  restOptions: (gameKey: string, userId: string) => rulesetGameplayApi.restOptions(gameKey, userId),
+  spellOptions: (gameKey: string, userId: string) => rulesetGameplayApi.spellOptions(gameKey, userId),
   submitRest: (gameKey: string, userId: string, body: JsonRecord) =>
     api<JsonRecord>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/rest`, {
       method: 'POST',
       body: JSON.stringify({ confirm_elapsed_time: true, ...body }),
     }),
   decideRest: (gameKey: string, approve: boolean, operationId: string) =>
-    api<JsonRecord>(`/games/${encodeURIComponent(gameKey)}/rest/decide`, {
-      method: 'POST',
-      body: JSON.stringify({ approve, operation_id: operationId }),
-    }),
-  ritualOptions: (gameKey: string, userId: string) =>
-    api<JsonRecord>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/ritual/options`),
+    rulesetGameplayApi.decideRest(gameKey, approve, operationId),
+  ritualOptions: (gameKey: string, userId: string) => rulesetGameplayApi.ritualOptions(gameKey, userId),
   performRitual: (gameKey: string, userId: string, body: JsonRecord) =>
     api<JsonRecord>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/ritual`, {
       method: 'POST',

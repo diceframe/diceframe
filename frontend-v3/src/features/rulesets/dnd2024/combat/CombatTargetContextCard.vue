@@ -8,7 +8,7 @@ import { useAppLocale } from '@/lib/i18n'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import ConditionAdjudicator, { type AdjudicableCondition } from './ConditionAdjudicator.vue'
 import { actorConditionKeys, localizeCombatTerm } from './combatSupport'
-import type { RulesetCombatActor, RulesetTreasureTable } from './types'
+import type { RulesetCombatActor, RulesetTreasureTable } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   target: RulesetCombatActor | null

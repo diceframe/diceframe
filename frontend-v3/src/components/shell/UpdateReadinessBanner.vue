@@ -34,7 +34,7 @@ onBeforeUnmount(() => {
     v-if="pending"
     role="status"
     aria-live="polite"
-    class="fixed left-1/2 -translate-x-1/2 bottom-20 z-60 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)]/95 backdrop-blur-md px-4 py-2.5 shadow-xl text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-2.5 pointer-events-none"
+    class="fixed left-1/2 -translate-x-1/2 bottom-20 z-[var(--z-banner)] max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)]/95 backdrop-blur-md px-4 py-2.5 shadow-xl text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-2.5 pointer-events-none"
   >
     <Loader2 class="h-4 w-4 animate-spin text-[var(--accent-strong)] shrink-0" />
     <span>{{ t('updateDataValidating') }}</span>
