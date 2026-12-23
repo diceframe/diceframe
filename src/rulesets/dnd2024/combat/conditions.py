@@ -113,6 +113,7 @@ class CombatConditionsMixin:
             self, instance: Any, combat: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
         def _wears_heavy_armor(self, snapshot: dict[str, Any], actor_id: str) -> bool: ...
+        bundle: Any
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
 
