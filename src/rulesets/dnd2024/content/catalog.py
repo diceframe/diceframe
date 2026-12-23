@@ -62,6 +62,10 @@ _RECORD_ID_FIELDS = {
 class CatalogLoadError(ValueError):
     """A catalog source is invalid: fail closed (whole source rejected)."""
 
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass(frozen=True)
 class CatalogSource:
@@ -110,7 +114,10 @@ def load_catalog_dir(path: Path, *, source_label: str) -> CatalogSource:
             try:
                 validated = _run_validator(kind, entry, owner_source=source_label)
             except CatalogContractError as exc:
-                raise CatalogLoadError(f"catalog record invalid ({json_path.name}): {exc}") from exc
+                raise CatalogLoadError(
+                    f"catalog record invalid ({json_path.name}): {exc}",
+                    code=exc.code,
+                ) from exc
             record_id = str(validated[_RECORD_ID_FIELDS[kind]])
             key = (kind, record_id)
             if key in records:
@@ -231,7 +238,7 @@ def _resolve_catalog_sources(
         try:
             return build_variant_statblock(base_resolved, raw, kind=kind)
         except CatalogContractError as exc:
-            raise CatalogLoadError(str(exc)) from exc
+            raise CatalogLoadError(str(exc), code=exc.code) from exc
 
     resolved_sources: list[CatalogSource] = []
     for source in sources:
@@ -274,7 +281,7 @@ def _validate_encounter_overrides(
             try:
                 apply_encounter_overrides(profile, entry.get("overrides"), location=location)
             except CatalogContractError as exc:
-                raise CatalogLoadError(str(exc)) from exc
+                raise CatalogLoadError(str(exc), code=exc.code) from exc
 
 
 def validate_catalog_source(source: CatalogSource) -> None:

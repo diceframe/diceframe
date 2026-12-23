@@ -25,6 +25,7 @@ follow_imports = "skip"
 check_untyped_defs = true
 files = [
     "scripts/architecture_fitness.py",
+    "scripts/content_contract.py",
     "scripts/preview_journey.py",
     "scripts/validate_content_module.py",
     "scripts/validate_tactical_maps.py",
@@ -157,7 +158,9 @@ files = [
     "src/rulesets/dnd2024/exploration/event_tables.py",
     "src/rulesets/dnd2024/exploration/journey_preview.py",
     "src/content_modules/kind_contracts.py",
+    "src/rulesets/dnd2024/content/conformance.py",
     "src/rulesets/dnd2024/content/core_sources.py",
+    "src/rulesets/dnd2024/content/diagnostics.py",
     "src/rulesets/dnd2024/content/journey_authoring.py",
     "src/rulesets/dnd2024/content/kind_contracts.py",
     "src/rulesets/dnd2024/exploration/travel_options.py",

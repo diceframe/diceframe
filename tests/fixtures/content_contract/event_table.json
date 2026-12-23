@@ -1,0 +1,396 @@
+{
+  "kind": "event_table",
+  "cases": [
+    {
+      "name": "minimal_valid",
+      "record": {
+        "event_id": "contract_road",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "legacy_id_bands",
+      "record": {
+        "event_id": "contract_old_road",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "record_not_object",
+      "record": [],
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "unknown_field",
+      "record": {
+        "event_id": "contract_road",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          }
+        ],
+        "mystery": 1
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "field_required",
+      "record": {
+        "event_id": "  ",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "invalid_id",
+      "record": {
+        "event_id": "Contract-Road",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_id"
+      }
+    },
+    {
+      "name": "invalid_source_ref",
+      "record": {
+        "event_id": "contract_road",
+        "name": "Contract Road",
+        "source_ref": "nonsense:x",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_source_ref"
+      }
+    },
+    {
+      "name": "invalid_event_table",
+      "record": {
+        "event_id": "contract_empty",
+        "environments": {}
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_event_table"
+      }
+    },
+    {
+      "name": "invalid_event_table_tiers",
+      "record": {
+        "event_id": "contract_road",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              5,
+              2
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_event_table_tiers"
+      }
+    },
+    {
+      "name": "invalid_event_table_tier_overlap",
+      "record": {
+        "event_id": "contract_road",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ],
+            "4-6": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          },
+          {
+            "id": "4-6",
+            "levels": [
+              4,
+              6
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_event_table_tier_overlap"
+      }
+    },
+    {
+      "name": "invalid_event_table_tier_unreachable",
+      "record": {
+        "event_id": "contract_road",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ],
+            "5-8": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_event_table_tier_unreachable"
+      }
+    },
+    {
+      "name": "invalid_event_table_tier_missing",
+      "record": {
+        "event_id": "contract_road",
+        "name": "Contract Road",
+        "source_ref": "module:contract-pack",
+        "environments": {
+          "road": {
+            "1-4": [
+              {
+                "roll": [
+                  1,
+                  100
+                ],
+                "id": "contract_quiet",
+                "premise": "The synthetic road is quiet."
+              }
+            ]
+          }
+        },
+        "tiers": [
+          {
+            "id": "1-4",
+            "levels": [
+              1,
+              4
+            ]
+          },
+          {
+            "id": "5-8",
+            "levels": [
+              5,
+              8
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_event_table_tier_missing"
+      }
+    }
+  ]
+}

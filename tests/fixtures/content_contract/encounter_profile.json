@@ -1,0 +1,273 @@
+{
+  "kind": "encounter_profile",
+  "cases": [
+    {
+      "name": "minimal_valid",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin"
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "optional_overrides",
+      "record": {
+        "encounter_id": "contract_patrol",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "challenging",
+        "enemies": [
+          {
+            "ref": {
+              "source": "module:contract-pack",
+              "kind": "monster",
+              "id": "contract_goblin"
+            },
+            "count": 2,
+            "overrides": {
+              "hp": 5
+            }
+          }
+        ],
+        "description": "Synthetic patrol."
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "unknown_field",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin"
+          }
+        ],
+        "terrain": "road"
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "field_required",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "  ",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin"
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "invalid_id",
+      "record": {
+        "encounter_id": "Contract Ambush!",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin"
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_id"
+      }
+    },
+    {
+      "name": "invalid_source_ref",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "nonsense:x",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": {
+              "source": "module:contract-pack",
+              "kind": "monster",
+              "id": "contract_goblin"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_source_ref"
+      }
+    },
+    {
+      "name": "invalid_encounter_difficulty",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "epic",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin"
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_encounter_difficulty"
+      }
+    },
+    {
+      "name": "invalid_encounter_enemies",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": []
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_encounter_enemies"
+      }
+    },
+    {
+      "name": "invalid_encounter_enemy_entry",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          1
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_encounter_enemy_entry"
+      }
+    },
+    {
+      "name": "invalid_encounter_enemy_ref",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "goblin-only"
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_encounter_enemy_ref"
+      }
+    },
+    {
+      "name": "invalid_encounter_enemy_count",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin",
+            "count": 0
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_encounter_enemy_count"
+      }
+    },
+    {
+      "name": "invalid_overrides",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin",
+            "overrides": [
+              "hp"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_overrides"
+      }
+    },
+    {
+      "name": "invalid_override_field",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin",
+            "overrides": {
+              "max_hp": 10
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_override_field"
+      }
+    },
+    {
+      "name": "invalid_override_value",
+      "record": {
+        "encounter_id": "contract_ambush",
+        "name": "Contract Ambush",
+        "source_ref": "module:contract-pack",
+        "difficulty": "standard",
+        "enemies": [
+          {
+            "ref": "monster:contract_goblin",
+            "overrides": {
+              "hp": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_override_value"
+      }
+    }
+  ]
+}
