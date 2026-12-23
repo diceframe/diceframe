@@ -74,10 +74,11 @@ function bumpHp(delta: number) {
 
 function parseNumeric(value: string | number, fallback = 0): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : fallback
-  const text = value.trim()
-  if (text === '') return fallback
-  const parsed = Number(text)
-  return Number.isFinite(parsed) ? parsed : fallback
+  // Keep non-numeric drafts ('' / '1.') instead of coercing to the fallback so
+  // controlled DfInput fields do not rewrite themselves while typing; payload
+  // normalization happens in applyAdjustment.
+  const parsed = parseFloat(value)
+  return (Number.isNaN(parsed) ? value : parsed) as unknown as number
 }
 
 function setHp(value: string | number) {
@@ -101,6 +102,14 @@ function setAbility(key: string, value: string | number) {
   abilitiesDirty.value = true
 }
 
+function normalizeAbility(raw: number): number {
+  // Empty drafts ('') fall back to 1 on save; a real 0 must be preserved.
+  const text = String(raw).trim()
+  if (text === '') return 1
+  const parsed = Number(text)
+  return Number.isFinite(parsed) ? Math.round(parsed) : 1
+}
+
 async function applyAdjustment(fullHeal = false) {
   if (busy.value) return
   busy.value = true
@@ -112,7 +121,9 @@ async function applyAdjustment(fullHeal = false) {
           hp: Math.max(0, Math.min(Math.max(1, Math.round(Number(maxHp.value) || 1)), Math.round(Number(hp.value) || 0))),
           temp_hp: Math.max(0, Math.round(Number(tempHp.value) || 0)),
           gold: Math.max(0, Math.round(Number(gold.value) || 0)),
-          ...(abilitiesDirty.value ? { abilities: { ...abilities.value } } : {}),
+          ...(abilitiesDirty.value
+            ? { abilities: Object.fromEntries(ABILITY_KEYS.map(key => [key, normalizeAbility(abilities.value[key])])) }
+            : {}),
         }
     const res = await gamesApi.gmAdjustCharacter(props.gameKey, props.player.user_id, payload)
     if (res?.ok === false) throw new Error(res.error || t('requestFailed'))

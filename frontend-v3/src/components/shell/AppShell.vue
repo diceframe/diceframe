@@ -41,6 +41,10 @@ const { visible: networkBusy } = useGlobalNetworkActivity(220)
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
+let mdQuery: MediaQueryList | null = null
+// DfDrawer is md:hidden; leaving it open across the breakpoint would keep the
+// page inert behind an invisible dialog, so close it when the viewport reaches md.
+const onMdChange = (ev: MediaQueryListEvent) => { if (ev.matches) mobileOpen.value = false }
 const paletteOpen = ref(false)
 const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
@@ -152,6 +156,10 @@ watch(locale, () => { void fetchAnnouncement(false) })
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    mdQuery = window.matchMedia('(min-width: 768px)')
+    mdQuery.addEventListener?.('change', onMdChange)
+  }
   if (!gamesStore.games.length) void gamesStore.load()
   void settingsStore.load().catch(() => null)
   void syncUiPreferences()
@@ -160,6 +168,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  mdQuery?.removeEventListener?.('change', onMdChange)
 })
 </script>
 

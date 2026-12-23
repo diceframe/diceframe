@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { ChevronDown, ChevronRight, Eye, Map, Pin, Plus, ReceiptText, Trash2 } from 'lucide-vue-next'
+import { BookMarked, ChevronDown, ChevronRight, Eye, Map, Pin, Plus, ReceiptText, ScrollText, Sparkles, Trash2 } from 'lucide-vue-next'
 import ListExpandToggle from '@/components/common/ListExpandToggle.vue'
 import CharacterDossierCard from './CharacterDossierCard.vue'
 import { readPaymentHistory } from '@/features/play-panels/paymentHistory'
