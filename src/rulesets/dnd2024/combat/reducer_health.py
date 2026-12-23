@@ -141,22 +141,38 @@ def open_relentless_rage(
 
 
 def apply_temp_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
-    """授予临时生命值：玩家/同伴走 keep-max，敌人 fail closed.
+    """授予临时生命值：同类目标走 keep-max，其它目标 fail closed.
 
     临时生命值既不是治疗也不是生命值本身：不碰 unconscious / stable /
     death_saves / hp，也不受 max_hp clamp。规则书的“保留原值或新值”简化为
-    保留较高者（确定性引擎下较低值永远是非理性选择）。
+    保留较高者（确定性引擎下较低值永远是非理性选择）。敌人与召唤物的
+    temp HP 分别存在各自的记录上，与玩家资源同一套 keep-max 口径。
     """
 
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
-    if kind not in {"player", "companion"}:
-        raise EventBatchError("temp HP target actor is invalid")
-    character = canonical_actor_character(snapshot, kind, raw_id)
-    resources = character["resources"]
-    resources["temp_hp"] = max(
-        int(resources.get("temp_hp", 0) or 0), int(event["amount"])
-    )
+    amount = int(event["amount"])
+    if kind in {"player", "companion"}:
+        character = canonical_actor_character(snapshot, kind, raw_id)
+        resources = character["resources"]
+        resources["temp_hp"] = max(
+            int(resources.get("temp_hp", 0) or 0), amount
+        )
+        return
+    if kind == "enemy":
+        enemy = snapshot["ruleset_state"]["combat"]["enemies"].get(raw_id)
+        if not isinstance(enemy, dict):
+            raise EventBatchError("temp HP target actor is invalid")
+        enemy["temp_hp"] = max(int(enemy.get("temp_hp", 0) or 0), amount)
+        return
+    if kind == "summon":
+        party = snapshot["ruleset_state"].get("party") or {}
+        record = (party.get("summons") or {}).get(raw_id)
+        if not isinstance(record, dict):
+            raise EventBatchError("temp HP target actor is invalid")
+        record["temp_hp"] = max(int(record.get("temp_hp", 0) or 0), amount)
+        return
+    raise EventBatchError("temp HP target actor is invalid")
 
 
 def _declares_swarm(enemy: dict[str, Any]) -> bool:
@@ -496,6 +512,12 @@ def apply_hp_change(
         if delta > 0 and _declares_swarm(enemy):
             delta = 0
             event["blocked_by"] = "cannot_regain_hp"
+        # 临时生命值先吸收伤害：吸收的部分不扣 hp，也不结束"受伤才结束"的状态。
+        temp = int(enemy.get("temp_hp", 0) or 0)
+        if delta < 0 and temp > 0 and not event.get("healing"):
+            absorbed = min(temp, -delta)
+            enemy["temp_hp"] = temp - absorbed
+            delta += absorbed
         enemy["hp"] = max(0, min(int(enemy["max_hp"]), before_hp + delta))
         end_damage_conditions(
             enemy.setdefault("conditions", {}), before_hp, int(enemy["hp"]), event,
@@ -511,6 +533,11 @@ def apply_hp_change(
         if not isinstance(record, dict):
             raise EventBatchError("HP target actor is invalid")
         before_hp = int(record.get("hp", 0) or 0)
+        temp = int(record.get("temp_hp", 0) or 0)
+        if delta < 0 and temp > 0 and not event.get("healing"):
+            absorbed = min(temp, -delta)
+            record["temp_hp"] = temp - absorbed
+            delta += absorbed
         record["hp"] = max(0, min(int(record.get("max_hp", 0) or 0), before_hp + delta))
         end_damage_conditions(
             record.setdefault("conditions", {}), before_hp, int(record["hp"]), event,

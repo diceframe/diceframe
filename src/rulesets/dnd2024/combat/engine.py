@@ -48,6 +48,7 @@ from .grid_view import tactical_view
 from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
 from .availability_minor import CombatAvailabilityMinorMixin
+from .ability_rules import CombatAbilityRulesMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
@@ -142,7 +143,7 @@ class Dnd2024CombatEngine(
     CombatMartialActionsMixin,
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
-    CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin,
+    CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin, CombatAbilityRulesMixin,
 ):
     bundle: LoadedRulesetBundle
     encounter_access: EncounterAccess = field(default_factory=EncounterAccess.blocked)

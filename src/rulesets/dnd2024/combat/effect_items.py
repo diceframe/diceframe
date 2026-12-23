@@ -75,7 +75,7 @@ SUMMON_FIELDS = frozenset({"kind"})
 MODIFIER_FIELDS = frozenset({
     "armor_class", "resistance", "resistance_choice", "resistance_except",
     "obscurement", "speed", "roll", "sense", "light", "attack_bonus",
-    "immune_conditions",
+    "immune_conditions", "opportunity_attacks",
 })
 MARK_FIELDS = frozenset({"damage", "type", "kind", "duration_hours", "hours_by_slot", "retarget_ft", "grants_skills"})
 GRANT_FIELDS = frozenset({"resource", "amount"})

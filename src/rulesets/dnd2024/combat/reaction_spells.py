@@ -655,6 +655,11 @@ class CombatReactionSpellsMixin:
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, str(decision["attacker_id"]), defender, total,
             ))
+            events.extend(self._ability_settled_hit_rule_events(
+                instance, combat, events, rng,
+                attacker_id=str(decision["attacker_id"]), target_id=defender_id,
+                melee=not bool(decision.get("attack_ranged")),
+            ))
             return events
         if intent["option"] == "redirect":
             events.extend(self._finish_redirect(
@@ -740,6 +745,11 @@ class CombatReactionSpellsMixin:
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, str(decision["attacker_id"]), defender, total,
             ))
+            events.extend(self._ability_settled_hit_rule_events(
+                instance, combat, events, rng,
+                attacker_id=str(decision["attacker_id"]), target_id=defender_id,
+                melee=not bool(decision.get("attack_ranged")),
+            ))
             return events
         if intent["option"] == "cast":
             defender = self._actor_view(instance, combat, defender_id)
@@ -816,6 +826,11 @@ class CombatReactionSpellsMixin:
         events.extend(self._concentration_events(instance, combat, defender, total, rng))
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, str(decision["attacker_id"]), defender, total,
+        ))
+        events.extend(self._ability_settled_hit_rule_events(
+            instance, combat, events, rng,
+            attacker_id=str(decision["attacker_id"]), target_id=defender_id,
+            melee=not bool(decision.get("attack_ranged")),
         ))
         return events
 
@@ -905,6 +920,11 @@ class CombatReactionSpellsMixin:
         events.extend(self._concentration_events(instance, combat, defender, total, rng))
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, attacker_id, defender, total,
+        ))
+        events.extend(self._ability_settled_hit_rule_events(
+            instance, combat, events, rng,
+            attacker_id=attacker_id, target_id=defender_id,
+            melee=not bool(decision.get("attack_ranged")),
         ))
         return events
 
@@ -1071,6 +1091,9 @@ class CombatReactionSpellsMixin:
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, defender_id, target, amount,
         ))
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     def _counterattack_events(
@@ -1108,6 +1131,11 @@ class CombatReactionSpellsMixin:
         events.extend(concentration_events)
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, attacker_id, defender, total,
+        ))
+        events.extend(self._ability_settled_hit_rule_events(
+            instance, combat, events, rng,
+            attacker_id=attacker_id, target_id=defender_id,
+            melee=not bool(decision.get("attack_ranged")),
         ))
         hp = int(defender.get("hp", 0) or 0)
         temp_hp = max(0, int(defender.get("temp_hp", 0) or 0))

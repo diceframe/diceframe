@@ -11,6 +11,11 @@ from __future__ import annotations
 from typing import Any, Mapping
 import re
 
+from src.ruleset_contract_version import (
+    BASELINE_RULESET_CONTRACT_VERSION,
+    reject_unsupported_contract_version,
+)
+
 
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -169,7 +174,13 @@ def dependency_rows(
 
 
 # ruleset_runtime 声明的合法字段与边界（T3：外部规则运行时插件）。
-_RULESET_RUNTIME_FIELDS = frozenset({"runtime_id", "runtime_version", "capabilities", "timeout_seconds"})
+_RULESET_RUNTIME_FIELDS = frozenset({
+    "runtime_id",
+    "runtime_version",
+    "contract_version",
+    "capabilities",
+    "timeout_seconds",
+})
 _MAX_RULESET_RUNTIME_ID = 160
 _MAX_RULESET_TIMEOUT_SECONDS = 30.0
 
@@ -211,9 +222,15 @@ def parse_ruleset_runtime_declaration(manifest: Mapping[str, Any]) -> dict[str, 
         raise ValueError(
             f"ruleset_runtime.timeout_seconds must be within (0, {_MAX_RULESET_TIMEOUT_SECONDS}]"
         )
+    declared_contract = declared.get("contract_version")
+    if declared_contract is None:
+        contract_version = BASELINE_RULESET_CONTRACT_VERSION
+    else:
+        contract_version = reject_unsupported_contract_version(declared_contract)
     return {
         "runtime_id": runtime_id,
         "runtime_version": int(version),
+        "contract_version": contract_version,
         "capabilities": dict(capabilities),
         "timeout_seconds": float(timeout),
     }

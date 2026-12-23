@@ -249,6 +249,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 **deepcopy(record.get("derived") or {}),
                 "hp": int(record.get("hp", 0) or 0),
                 "max_hp": int(record.get("max_hp", 0) or 0),
+                "temp_hp": int(record.get("temp_hp", 0) or 0),
                 "conditions": record.get("conditions") or {},
                 "usage": record.get("usage") or {},
             }

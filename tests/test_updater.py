@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.plugin_host.mirrors import FetchResult
+from src.net.mirrors import FetchResult
 from src.webui.services import updater
 
 ZIP_NAME = "DiceFrame-v1.6.0-windows.zip"

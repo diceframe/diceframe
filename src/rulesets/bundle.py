@@ -378,6 +378,17 @@ class RulesetBundleLoader:
 
     @staticmethod
     def _validate_references(entities: dict[str, dict[str, dict[str, Any]]]) -> None:
+        # Spells live inside spell_catalog entities rather than as standalone
+        # entities, so a ``spell:<id>`` reference resolves against the catalog
+        # rows instead of the entity map.
+        spell_ids: set[str] = set()
+        for catalog in entities.get("spell_catalog", {}).values():
+            rows = catalog.get("spells") if isinstance(catalog, dict) else None
+            if isinstance(rows, list):
+                spell_ids.update(
+                    str(row.get("id")) for row in rows
+                    if isinstance(row, dict) and row.get("id")
+                )
         for source_kind, by_id in entities.items():
             for source_id, entity in by_id.items():
                 for node in _walk(entity):
@@ -411,6 +422,8 @@ class RulesetBundleLoader:
                                 raise RulesetBundleError(
                                     f"invalid reference kind {value!r} for {key} in {source_kind}:{source_id}"
                                 )
+                            if target_kind == "spell" and target_id in spell_ids:
+                                continue
                             if target_id not in entities.get(target_kind, {}):
                                 raise RulesetBundleError(
                                     f"unresolved reference {value!r} in {source_kind}:{source_id}"
