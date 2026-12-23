@@ -262,6 +262,88 @@ describe('usePlayRulesetGameplay', () => {
     expect(await first).toEqual({ ok: true })
   })
 
+  it('applies an in-flight intent response even when a refresh load started concurrently', async () => {
+    const gameKey = ref('g-1')
+    const onRefresh = vi.fn()
+    mockAvailableActions
+      .mockResolvedValueOnce({ gameplay: { state_version: 7, combat: { status: 'active', actors: [] } } })
+      .mockResolvedValueOnce({ gameplay: { state_version: 7, combat: { status: 'active', actors: [] } } })
+    const state = usePlayRulesetGameplay(gameKey, onRefresh)
+    await state.loadGameplay()
+
+    let resolveIntent!: (value: unknown) => void
+    mockSubmitIntent.mockImplementation(() => new Promise(resolve => { resolveIntent = resolve }))
+    const pending = state.submitCombatMessage('Concurrent refresh test')
+    const refresh = state.loadGameplay()
+    await refresh
+
+    resolveIntent({
+      ok: true,
+      gameplay: { state_version: 8, combat: { status: 'active', actors: [] } },
+    })
+    expect(await pending).toEqual({ ok: true })
+    expect(state.combatStateVersion.value).toBe(8)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(state.rulesetBusy.value).toBe(false)
+  })
+
+  it('prevents a stale load from overwriting a newer mutation response', async () => {
+    const gameKey = ref('g-1')
+    mockAvailableActions.mockResolvedValueOnce({
+      gameplay: { state_version: 7, combat: { status: 'active', actors: [] } },
+    })
+    const state = usePlayRulesetGameplay(gameKey, vi.fn())
+    await state.loadGameplay()
+
+    let resolveStaleLoad!: (value: unknown) => void
+    mockAvailableActions.mockImplementationOnce(() => new Promise(resolve => { resolveStaleLoad = resolve }))
+    const staleLoad = state.loadGameplay()
+
+    mockSubmitIntent.mockResolvedValue({
+      ok: true,
+      gameplay: { state_version: 8, combat: { status: 'active', actors: [] } },
+    })
+    expect(await state.submitCombatMessage('Stale load test')).toEqual({ ok: true })
+    expect(state.combatStateVersion.value).toBe(8)
+
+    resolveStaleLoad({ gameplay: { state_version: 7, combat: { status: 'active', actors: [] } } })
+    await staleLoad
+    expect(state.combatStateVersion.value).toBe(8)
+  })
+
+  it('resets busy on game switch and keeps older finally handlers from clearing newer busy state', async () => {
+    const gameKey = ref('g-1')
+    let resolveOld!: (value: unknown) => void
+    let resolveFresh!: (value: unknown) => void
+    mockSubmitIntent
+      .mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveFresh = resolve }))
+
+    const state = usePlayRulesetGameplay(gameKey, vi.fn())
+    const old = state.submitCombatMessage('Old game message')
+    expect(state.rulesetBusy.value).toBe(true)
+
+    gameKey.value = 'g-2'
+    await nextTick()
+    expect(state.rulesetBusy.value).toBe(false)
+
+    const fresh = state.submitCombatMessage('Fresh game message')
+    expect(state.rulesetBusy.value).toBe(true)
+
+    resolveOld({
+      ok: true,
+      gameplay: { state_version: 9, combat: { status: 'active', pending_decisions: [{ decision_id: 'stale' }] } },
+    })
+    expect(await old).toEqual({ ok: false })
+    expect(state.gameplayRes.value).toBeNull()
+    expect(state.rulesetBusy.value).toBe(true)
+
+    resolveFresh({ ok: true, gameplay: { state_version: 2, combat: { status: 'active', actors: [] } } })
+    expect(await fresh).toEqual({ ok: true })
+    expect(state.combatStateVersion.value).toBe(2)
+    expect(state.rulesetBusy.value).toBe(false)
+  })
+
   it('ignores intent responses that arrive after the gameKey switched', async () => {
     const gameKey = ref('g-1')
     const onRefresh = vi.fn()
@@ -269,7 +351,7 @@ describe('usePlayRulesetGameplay', () => {
     mockSubmitIntent.mockImplementation(() => new Promise(resolve => { resolveIntent = resolve }))
 
     const state = usePlayRulesetGameplay(gameKey, onRefresh)
-    const pending = state.submitRulesetIntent({ type: 'combat.end' })
+    const pending = state.submitCombatMessage('Concurrent refresh test')
     gameKey.value = 'g-2'
     await nextTick()
 

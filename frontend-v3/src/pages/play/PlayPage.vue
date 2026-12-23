@@ -281,7 +281,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
     if (prSeq === domainSeq.private) applySectionOutcome(privateOutcome, (pl) => {
       privateMessages.value = pl.messages || pl.private_log || pl.entries || []
     }, sectionErrors)
-    if (full && sectionErrors.length) {
+    if (sectionErrors.length) {
       if (sectionErrors.some(isRoomPasswordError)) { roomPasswordMode.value = 'verify'; roomPasswordOpen.value = true }
       else toast.error(errorMessage(sectionErrors[0]))
     }
@@ -291,7 +291,7 @@ async function loadGame(scope?: GameRefreshScope[]) {
       if (!route.query.user && !route.query.share && !activePeerGameClient()) void playDeepApi.claimGm(targetKey).catch(() => {})
       void playDeepApi.adventure(targetKey)
         .then((res) => { if (epoch === loadEpoch) adventureChoice.value = extractPendingAdventureChoice(res) })
-        .catch(() => { /* preserve the last known inline adventure choice */ })
+        .catch(() => { if (epoch === loadEpoch) adventureChoice.value = null })
     }
   } catch (err) {
     if (epoch !== loadEpoch || targetKey !== gameKey.value) return
