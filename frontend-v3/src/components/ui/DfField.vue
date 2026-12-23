@@ -19,31 +19,47 @@ const props = withDefaults(defineProps<{
 
 const uid = useId()
 
-// Usage: pass the same `forId` to DfField and `id` to the slotted control.
-// Deterministic ids let the control set aria-describedby / aria-invalid itself:
-//   hintId  = `${forId}-hint`
-//   errorId = `${forId}-error`
-// Without `forId` a unique fallback id is generated (exposed via data attributes on the root).
-const hintId = computed(() => `${props.forId || uid}-hint`)
-const errorId = computed(() => `${props.forId || uid}-error`)
+// Preferred usage: destructure the default-slot props on the slotted control so the
+// label, hint/error ids and ARIA state stay wired to a real id even without `forId`:
+//   <DfField label="Email" required hint="..." error="...">
+//     <template #default="{ id, hintId, errorId, invalid, required }">
+//       <DfInput :id="id" :aria-describedby="invalid ? errorId : hintId"
+//         :aria-invalid="invalid || undefined" :aria-required="required || undefined" />
+//     </template>
+//   </DfField>
+// The label `for` always targets `forId || generated id`; `data-df-field-*` keeps the
+// ids discoverable for consumers that do not bind the slot props.
+const fieldId = computed(() => props.forId || uid)
+const hintId = computed(() => `${fieldId.value}-hint`)
+const errorId = computed(() => `${fieldId.value}-error`)
+const invalid = computed(() => Boolean(props.error))
 </script>
 
 <template>
   <div
     :class="cn('space-y-1.5', $props.class)"
+    :data-df-field-id="fieldId"
     :data-df-field-hint-id="hintId"
     :data-df-field-error-id="errorId"
+    :data-df-field-invalid="invalid ? 'true' : undefined"
+    :data-df-field-required="required ? 'true' : undefined"
   >
     <label
       v-if="label"
-      :for="forId || undefined"
+      :for="fieldId"
       class="flex items-center gap-1 text-[13px] font-medium text-[var(--text-secondary)]"
     >
       <span>{{ label }}</span>
       <span v-if="required" class="text-[var(--danger)]" aria-hidden="true">*</span>
     </label>
 
-    <slot />
+    <slot
+      :id="fieldId"
+      :hint-id="hintId"
+      :error-id="errorId"
+      :invalid="invalid"
+      :required="required"
+    />
 
     <p
       v-if="error"

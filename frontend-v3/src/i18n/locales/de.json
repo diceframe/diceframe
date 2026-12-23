@@ -2502,6 +2502,8 @@
   "honorsCampaignCopyCode": "Code kopieren",
   "honorsCampaignLiveBadge": "Community-Event aktiv",
   "honorsCampaignOngoing": "Dauerhaft",
+  "honorsCampaignPause": "Automatisches Wechseln pausieren",
+  "honorsCampaignPlay": "Automatisches Wechseln fortsetzen",
   "honorsCampaignStarGo": "★ Auf GitHub Star geben →",
   "honorsCampaignTipClaimable": "Claimable: {badges}",
   "honorsCampaignTipDismiss": "Dismiss this event",

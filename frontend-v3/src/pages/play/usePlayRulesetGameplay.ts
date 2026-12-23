@@ -92,7 +92,9 @@ export function usePlayRulesetGameplay(
   const combatSplitActive = ref(false)
   const combatFullscreen = ref(false)
   const rulesetBusy = ref(false)
-  let epoch = 0
+  let gameGeneration = 0
+  let loadSeq = 0
+  let mutationSeq = 0
 
   const rulesetGameplay = computed<JsonRecord | null>(() => {
     const res = gameplayRes.value
@@ -132,10 +134,11 @@ export function usePlayRulesetGameplay(
   })
 
   watch(gameKey, () => {
-    epoch += 1
+    gameGeneration += 1
     gameplayRes.value = null
     combatSplitActive.value = false
     combatFullscreen.value = false
+    rulesetBusy.value = false
   })
 
   function openCombatFullscreen(): void {
@@ -161,13 +164,14 @@ export function usePlayRulesetGameplay(
       gameplayRes.value = null
       return
     }
-    const seq = ++epoch
+    const gen = gameGeneration
+    const seq = ++loadSeq
     try {
       const res = await rulesetGameplayApi.availableActions(target)
-      if (seq !== epoch || gameKey.value !== target) return
+      if (gen !== gameGeneration || seq !== loadSeq || gameKey.value !== target) return
       gameplayRes.value = res
     } catch {
-      if (seq === epoch) gameplayRes.value = null
+      if (gen === gameGeneration && seq === loadSeq && gameKey.value === target) gameplayRes.value = null
     }
   }
 
@@ -178,7 +182,8 @@ export function usePlayRulesetGameplay(
   async function runIntent(payload: JsonRecord): Promise<RulesetSubmitResult> {
     const target = gameKey.value
     if (!target || rulesetBusy.value) return { ok: false, message: t('requestFailed') }
-    const seq = ++epoch
+    const gen = gameGeneration
+    const seq = ++mutationSeq
     rulesetBusy.value = true
     try {
       const res = await rulesetGameplayApi.submitIntent(target, {
@@ -186,23 +191,26 @@ export function usePlayRulesetGameplay(
         expected_version: combatStateVersion.value,
         ...payload,
       })
-      if (target !== gameKey.value || seq !== epoch) return { ok: false }
+      if (gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq) return { ok: false }
       if (res?.ok === false) {
         const message = String(res.error || t('requestFailed'))
         toast.error(message)
         return { ok: false, code: res.code, message }
       }
+      // Invalidate any load that started before this mutation response; it must not
+      // overwrite the authoritative mutation result when it resolves later.
+      loadSeq += 1
       gameplayRes.value = res
       await onRefresh()
       return { ok: true }
     } catch (err) {
-      if (target !== gameKey.value || seq !== epoch) return { ok: false }
+      if (gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq) return { ok: false }
       const message = errorMessage(err)
       toast.error(message)
       await loadGameplay(target)
       return { ok: false, message }
     } finally {
-      rulesetBusy.value = false
+      if (gen === gameGeneration && seq === mutationSeq) rulesetBusy.value = false
     }
   }
 
@@ -223,7 +231,8 @@ export function usePlayRulesetGameplay(
     const target = gameKey.value
     const decisionId = String(dec.decision_id || dec.id || '')
     if (!target || !decisionId || rulesetBusy.value) return
-    const seq = ++epoch
+    const gen = gameGeneration
+    const seq = ++mutationSeq
     rulesetBusy.value = true
     try {
       const res = await rulesetGameplayApi.resolveDecision(target, decisionId, {
@@ -234,15 +243,16 @@ export function usePlayRulesetGameplay(
         option,
         ...extra,
       })
-      if (target !== gameKey.value || seq !== epoch) return
+      if (gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq) return
+      loadSeq += 1
       gameplayRes.value = res
       await onRefresh()
     } catch (err) {
-      if (target !== gameKey.value || seq !== epoch) return
+      if (gen !== gameGeneration || target !== gameKey.value || seq !== mutationSeq) return
       toast.error(errorMessage(err))
       await loadGameplay(target)
     } finally {
-      rulesetBusy.value = false
+      if (gen === gameGeneration && seq === mutationSeq) rulesetBusy.value = false
     }
   }
 

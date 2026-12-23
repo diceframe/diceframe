@@ -63,19 +63,26 @@
 
 ## 4. 公共组件（Df*）
 
-`src/components/ui/` 当前共 **19 个** `Df*` 组件。下列原语优先/按需复用，不得在页面手写重复样式。
+`src/components/ui/` 当前共 **20 个** `Df*` 组件。下列原语优先/按需复用，不得在页面手写重复样式。
 
 | 原语组件 | 职责 | 铁律 |
 | :--- | :--- | :--- |
 | `DfPageShell` | 全站非沉浸页面的统一外框与页头（眉标 + 衬线大标题 `28–32px` + 副标题 + 右侧操作区）；支持 `dense`（紧凑内边距/间距与更紧页头节奏，供 IDE/工作台）与 `fullBleed`（去掉 `max-width` 与水平内边距、保留垂直内边距，供全宽画布/地图类页面，通常配合 `hide-header` 或页面自管页头） | 除 `/login`、`/join`、`/play` 沉浸全屏页外，**所有标准顶层页面必须使用 `DfPageShell`**；`hide-header` 仅用于已登记的自定义 hero/工作台页面；紧凑/全宽需求走 `dense` / `fullBleed` 变体，禁止页面再用 `!py-*` / `!px-*` / `!space-y-*` 覆盖页壳 |
 | `DfButton` | 全站所有行动按钮（`primary` / `accent-soft` / `default` / `outline` / `ghost` / `danger`，`xs`/`sm`/`md`/`lg`/`icon`） | **同一排按钮必须全部使用 `DfButton` 且统一 `size`**，禁止手写 `<button class="h-10 ...">` 与 `DfButton` 混排；图标按钮必须有可访问名称 |
 | `DfInput` | 单行输入框（`h-10`, `14px`, `rounded-xl`） | 与 `DfButton size="md"` 等高；保留 focus 样式，禁止裸 `outline-none` |
+| `DfTextarea` | 多行文本框（与 `DfInput` 同风格、`rows` 控制初始高度） | 与 `DfInput` 保持同一视觉标尺；保留 focus 样式 |
 | `DfSelect` | 统一原生 `<select>` 外观与焦点样式（`xs`/`sm`/`md`，默认 `sm`） | 新增下拉优先使用；保留 focus 样式与 `aria-label` |
-| `DfSwitch` | 布尔开关（Reka `SwitchRoot`） | 统一尺寸与主题色；规划迁移到 `defineModel()`（保持现有 `v-model` 兼容） |
+| `DfSwitch` | 布尔开关（Reka `SwitchRoot`） | 统一尺寸与主题色；使用 `defineModel()` 双向绑定 |
 | `DfTabs` | 标签切换（Reka `TabsRoot`，`role=tab`） | 统一 `defineModel()` 双向绑定 |
 | `DfModal` | 全站弹窗容器（Reka Dialog：焦点陷阱/恢复、Esc、遮罩、滚动锁定） | 禁止自定义遮罩和散装弹窗头部/底部 |
 | `DfPopover` | 下拉浮层/菜单容器（Reka Popover，`z-[var(--z-popover)]`） | 禁止手写 `window.addEventListener('click')` 关闭浮层 |
 | `DfFilePicker` | 文件选择（拖拽/点击） | `file` + `change` 是文件选择事件，登记为单向数据原语例外 |
+| `DfAlert` | 统一 info/success/warning/danger 提示条（`role=alert/status/note`） | 用变体表达语义，danger/warning 默认断言式 live 语义 |
+| `DfBadge` | 状态、计数徽标（`variant` / `size` / `dot`） | 不手写同款胶囊样式 |
+| `DfEmptyState` | 无数据/无结果空态（图标 + 标题 + 说明） | 与 `DfLoadingState` 分工明确，不用散装骨架替代 |
+| `DfField` | label + hint + error + required 表单字段包装 | 表单字段统一复用 |
+| `DfMoreMenu` | 基于 `DfPopover` 的「更多」菜单（文字或图标触发器、分隔线、禁用/危险项） | 页头/行内更多操作收进菜单，不复制浮层模板 |
+| `DfSegmented` | 分段切换（`defineModel()`、`aria-pressed`、`ariaLabel`） | 替代手写分段按钮 |
 | `DfLoadingState` | 加载态展示 | 与 `DfEmptyState` / `DfAlert` 分工明确，不用散装骨架替代 |
 | `DfProgressBar` | 进度展示 | 用于安装/下载等长任务进度 |
 | `DfToastHost` | 全局 Toast 与确认弹窗宿主 | 破坏性确认走 `toast.confirm`（评审约定） |
@@ -89,21 +96,18 @@
 - 图标按钮必须有可访问名称；可点击卡片用 `<button>` / `<RouterLink>`，不用裸 `<div @click>`；表单控件保留 focus 样式，禁止裸 `outline-none`。
 - 切换类控件用 `aria-pressed`（或 Reka 等价语义）；页签用 `role=tab` / `aria-selected`。
 - 弹窗/抽屉/浮层必须基于 Reka 封装（`DfModal` / `DfPopover` / 规划中的 `DfDrawer`）；禁止新增 `Teleport + fixed inset-0` 手写层。Esc 关闭、点击遮罩、焦点进入/恢复、`aria-modal`、滚动锁定由原语统一提供。
-- **双向绑定**：新组件统一 `defineModel()`（现有 `DfInput` / `DfSelect` / `DfTabs` 已使用）；`DfSwitch` 规划迁移到 `defineModel()`；`DfModal` 保留 `open` + `close`/`update:open` 显式事件语义；`DfFilePicker` 登记为单向数据原语例外。
+- **双向绑定**：新组件统一 `defineModel()`（`DfInput` / `DfSelect` / `DfSwitch` / `DfTabs` / `DfSegmented` 已使用）；`DfModal` 保留 `open` + `close`/`update:open` 显式事件语义；`DfFilePicker` 登记为单向数据原语例外。
 - **`DfModal` 宽度**：承认 `width="max-w-*"` 为现有规范写法，常用档位为 `max-w-sm` / `max-w-md` / `max-w-lg` / `max-w-xl` / `max-w-2xl` / `max-w-3xl`；确需更大或定宽时用 `max-w-4xl` 或显式 CSS 长度（如 `680px`），不要随手新增任意数值。`size` 为可选简写（`sm`/`md`/`lg`/`xl`/`2xl`）；若要统一到 `size`，先补齐 `max-w-md` / `max-w-xl` / `max-w-3xl` 档位并另开迁移。
-- **`DfModal` / Toast 内部文案（待修债务）**：`DfModal` 目前有硬编码 `aria-label="Close"` 与隐藏标题 `Dialog` / `Dialog content`；`DfToastHost` 尚缺 `role=status`/`aria-live`；`DfButton` 加载态尚缺 `aria-busy`。后续统一改为 i18n 与完整可访问语义。
-- **更多菜单**：页头/行内的「更多」操作统一收进基于 `DfPopover` 的 `DfMoreMenu`（支持文字或自定义图标触发器、图标、分隔线、禁用/危险项与尾部插槽）；页面只提供数据，不复制浮层模板。当前主线基线尚未包含 `DfMoreMenu` 组件，在其落地前使用 `DfPopover` 且不要另造第二套菜单模板；不为它追加专属机器红线。
+- **`DfModal` / `DfToastHost` / `DfButton` 可访问语义**：`DfModal` 关闭按钮与隐藏标题/描述走 i18n（`t('close')` / `t('dialogTitle')` / `t('dialogContent')`）；`DfToastHost` 按语义设置 `role=alert|status` 与 `aria-live`；`DfButton` 加载态设置 `aria-busy`。
+- **更多菜单**：页头/行内的「更多」操作统一收进基于 `DfPopover` 的 `DfMoreMenu`（支持文字或自定义图标触发器、图标、分隔线、禁用/危险项与尾部插槽）；页面只提供数据，不复制浮层模板。不为它追加专属机器红线。
 
 **规划新增的原语**（落地前先复用现有原语 + 复核实际需求）：
 
 | 组件 | 解决的问题 |
 | --- | --- |
 | `DfDrawer` / `DfSheet` | 统一移动抽屉/侧滑层：Reka Dialog 语义、Esc、焦点陷阱/恢复；替换 6 处手写固定层与 `PlayPage` 移动抽屉 |
-| `DfAlert` | 统一 danger/warning/info/success 提示与 `role=alert/status` |
-| `DfEmptyState` | 区分“无数据”和“搜索无结果” |
-| `DfField` | label + hint + error + required |
-| `DfBadge` / `DfPill` | 统一状态、计数、标签 |
-| `DfSegmented` / `DfViewToggle` | 替代手写分段按钮、网格/列表切换，补齐 `role=tab` / `aria-pressed` |
+| `DfPill` | 统一胶囊标签（状态/计数徽标已由 `DfBadge` 提供） |
+| `DfViewToggle` | 替代手写网格/列表切换，补齐 `role=tab` / `aria-pressed` |
 
 ---
 
@@ -162,16 +166,14 @@
 
 ---
 
-## 7. 现状登记（v5.0.2 基线实测）
+## 7. 现状登记（当前基线实测）
 
-以下数字用于避免凭印象评审、并为后续「只减不增」计数棘轮做准备；当前只有 §8 的行数棘轮与既有 6 条规则是机器门禁，其余为评审约定/待建基线。
+以下数字用于避免凭印象评审；行数棘轮与计数债务基线已是机器门禁（见 §8），其余为评审约定。
 
-- 源码约 **676** 个 `.vue/.ts/.css` 文件 / **149,430** 行；Vitest **140** 个测试文件 / **700** 个用例；五语词条各 **6,460** 键，`locales:check` 校验 **4,754** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,627 / 1,740** 条。
+- 源码约 **787** 个 `.vue/.ts/.css` 文件 / **156,962** 行；Vitest **172** 个测试文件 / **842** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,788** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
 - `components/ui/` 共 **19** 个 `Df*` 组件（`DfCard` 已删除）；`useAsyncAction` 业务消费 **0**。
-- 原生控件（`src/**/*.vue`，排除测试）：`<select>` **125**（town 14）、`<input>` **272**（town 61）、`<textarea>` **81**（town 7）、`<button>` **801**（town 283；非 town 518）。
-- `.vue` 中 hex 颜色字面量 **505**（town 342；非 town 163）。
 - 自造固定浮层 **6** 处：`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 放大层（以上 5 处为 `Teleport + fixed inset-0` 手写层），以及 `ContextualGuide`（fixed 固定层，已有 role/tabindex 但焦点未真正移入）；另有 `PlayPage` 移动抽屉使用 `fixed inset-0 z-30` 但非 Teleport，单独列入迁移清单。
-- 规划中的「只减不增」计数基线（分阶段单独提交，当前未作为失败门禁）：原生控件、自造固定浮层、任意 `z-[N]`、硬编码 hex/rgba、界面文案内联双语、图标按钮缺可访问名称。
+- 原生控件、硬编码颜色、任意数值 z-index、图标按钮缺可访问名称的实测数与非 town 口径见 §8「计数债务基线」；`features/town/**`、`i18n/**`、测试与 `components/ui/**` 不计入计数债务。
 
 ---
 
@@ -187,27 +189,26 @@
 - 标准页面跳过 `DfPageShell` 自造页头与外框（`missing-page-shell`，仅扫 `pages/` 下 `*Page(s).vue`）
 - 单文件行数超过上限（`file-too-large`）
 - 原始 Unicode Emoji（`forbidden-emoji`，覆盖 `U+1F300–U+1FAFF`；`features/town/**` 与 `i18n/**` 仍豁免 Emoji 检查）
+- 计数设计债务超过只降不增上限（`design-debt`，口径见 §8「计数债务基线」）
+- 基线文件（town 行数 / 计数债务）存在但不可读、不是合法 JSON 或字段类型不合法时，审计与 `--update-baseline` 均非零退出且不改写任何文件（fail-closed）
 
 ### 行数棘轮（只降不增）
 
 - 任何**新** `.vue` / `.ts` / `.css` 文件不得超过 **500** 行（含新增的 `features/town/**` 文件）；`i18n/**` 词条目录豁免行数检查。
-- 非 town 存量超限文件由 `FILE_LINE_RATCHET` 锁定（19 条）；表中「上限」是棘轮天花板，「实测」是当前基线行数，二者不要混写。拆瘦后应下调或移除对应条目。
+- 非 town 存量超限文件由 `FILE_LINE_RATCHET` 锁定（16 条）；表中「上限」是棘轮天花板，「实测」是当前基线行数，二者不要混写。拆瘦后应下调或移除对应条目。
 
 | 非 town 文件 | 上限 | 实测 |
 | --- | ---: | ---: |
 | `api/types.ts` | 602 | 599 |
-| `features/assistant/DfAgentShell.vue` | 895 | 876 |
 | `features/play-panels/PlayDeepPanelsModal.vue` | 588 | 420 |
-| `features/rulesets/RulesetPlayDrawer.vue` | 764 | 353 |
+| `features/rulesets/RulesetPlayDrawer.vue` | 764 | 359 |
 | `pages/characters/CharactersPage.vue` | 854 | 601 |
-| `pages/create/CreatePage.vue` | 785 | 785 |
-| `pages/overview/OverviewPage.vue` | 665 | 628 |
+| `pages/overview/OverviewPage.vue` | 665 | 609 |
 | `pages/play/PlayChronicle.vue` | 624 | 620 |
-| `pages/play/PlayPage.vue` | 805 | 804 |
-| `pages/play/PlaySidebar.vue` | 727 | 625 |
+| `pages/play/PlayPage.vue` | 805 | 805 |
+| `pages/play/PlaySidebar.vue` | 727 | 626 |
 | `pages/play/PlayToolsModals.vue` | 574 | 502 |
-| `pages/play/TacticalBoardPanel.vue` | 917 | 907 |
-| `pages/plugins/PluginsPage.vue` | 658 | 640 |
+| `pages/play/TacticalBoardPanel.vue` | 917 | 879 |
 | `pages/settings/ExperiencePanes.vue` | 611 | 603 |
 | `pages/settings/InfraPanes.vue` | 730 | 607 |
 | `pages/settings/ModelsPane.vue` | 533 | 421 |
@@ -215,8 +216,26 @@
 | `peer/game/bridge.ts` | 638 | 638 |
 | `styles/app.css` | 730 | 692 |
 
-- `features/town/**` 存量 > 500 行的 18 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `NewTownWizardModal.vue`（3177）、`TownHud.vue`（2750）、`store.ts`（2556）、`Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`TownLobbyView.vue`（1221）、`TownScene.ts`（1219）、`WorldForgeModal.vue`（1050）；完整 18 条见 JSON。基线条目当前值等于实测行数（即棘轮上限；`copy.ts` 已拆分为 `copy/*`，原 3305 行条目已移除）。
-- `python scripts/audit_v3_design_system.py --update-baseline` 用于维护 town 基线：JSON 不存在时首次运行会记录当前 >500 行的 town 文件；已有基线后只做**只降不增**更新——文件变矮则下调上限，文件删除或回到 ≤ 500 行则移除条目，**不会上调**已增长文件的上限，也**不会**把新增的超大 town 文件纳入豁免（新 town 文件始终受 500 行限制）。
+- `features/town/**` 存量 > 500 行的 **16** 个文件由 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定（只降不增）：当前最大热点为 `store.ts`（2556）、`Hd2dCanvas.vue`（1499）、`registry.ts`（1277）、`TownLobbyView.vue`（1221）、`TownScene.ts`（1219）、`types.ts`（1058）、`WorldForgeModal.vue`（1050）、`BookModal.vue`（1039）；完整 16 条见 JSON。`NewTownWizardModal.vue`（3177→145）与 `TownHud.vue`（2750→107）已拆分到 500 行以下，已从基线移除；`copy.ts` 已拆分为 `copy/*`。基线条目当前值等于实测行数（即棘轮上限）。
+- `python scripts/audit_v3_design_system.py --update-baseline` 同时维护 town 行数基线与 §8「计数债务基线」：JSON 不存在时首次运行会记录当前实测（town 记录 >500 行文件），已有基线后只做**只降不增**更新——变矮则下调上限，文件删除或回到 ≤ 500 行（计数归零/指标退役）则移除条目/键，**不会上调**已存在指标的上限，也**不会**把新增的超大 town 文件纳入豁免（新 town 文件始终受 500 行限制）。计数债务中新增的指标键按实测值首次登记。任一份基线文件已存在但解析失败或类型非法时直接报错退出，不写回文件。
+
+### 计数债务基线（只降不增）
+
+[scripts/v3_design_system_debt_baseline.json](../scripts/v3_design_system_debt_baseline.json) 的 `debt_counts` 记录非 town 界面存量债务上限；当前实测超过上限即失败（`design-debt`）。口径：只看 `frontend-v3/src`，排除 `features/town/**`、`i18n/**`、`__tests__/**` 与 `*.spec.*`、`components/ui/**`（Df* 原语本身合法包装原生控件）。
+
+| 指标键 | 规则 | 上限（=实测） |
+| --- | --- | ---: |
+| `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 110 |
+| `raw-input` | 同上，原生 `<input` | 197 |
+| `raw-textarea` | 同上，原生 `<textarea` | 67 |
+| `raw-button` | 同上，原生 `<button` | 496 |
+| `hand-rolled-overlays` | 同时含 `<Teleport to="body">` 与 `class`/`:class` token 中 `fixed` + `inset-0`/`inset-y-0` 的 `.vue` 文件数 | 6 |
+| `arbitrary-z-index` | `.vue`/`.ts`/`.css` 中 `z-[<整数>]` 出现次数（`z-[var(--...)]` 不计） | 0 |
+| `hardcoded-colors` | `.vue` 的 `<template>` 与 `<style>` 中 `#rgb`/`#rrggbb`/`#rrggbbaa` 与 `rgb(`/`rgba(` 出现次数（`<script>` 不计） | 98 |
+| `icon-buttons-missing-label` | 模板中仅含图标（`<svg>` 或大写组件）、无可见文本或 `{{ }}` 插值，且标签缺少 `aria-label`/`:aria-label`/`aria-labelledby`/`title`/`:title` 的 `<button>` 数 | 57 |
+
+- 硬编码颜色排除绘制类文件（`COLOR_EXCLUDED_*`）：`features/rulesets/dnd2024/combat/**`、`features/map/**`（Canvas/SVG 棋盘与地图）、`pages/play/TacticalBoardPanel.vue`、`features/assistant/AssistantOrbAvatar.vue`（装饰光球）、`components/common/DfQrCode.vue`（SVG 二维码）、`features/honors/BadgeInspectModal.vue`（SVG 勋章放大层）；token/主题定义在 `.css`/`.ts`（如 `styles/app.css`、`lib/theme.ts`），不在 `.vue` 扫描范围内。
+- 界面文案内联双语仍由硬规则 `inline-i18n-ternary`（`ZH_TERNARY_RE`）拦截，不单独计为债务指标；`startsWith('zh')`、`title_zh`/`title_en` 等当前出现于内容语言解析（`resolveLocalizedField`、`builderHelper`、`ruleDisplay` 等），属于内容字段解析而非界面文案，避免误判故不纳入计数。
 
 ---
 

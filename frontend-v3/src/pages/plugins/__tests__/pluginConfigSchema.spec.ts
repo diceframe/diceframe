@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildPluginConfigModalState,
   buildPluginConfigPayload,
   extractSecretMeta,
   groupSchemaFields,
@@ -87,5 +88,30 @@ describe('pluginConfigSchema', () => {
 
     const err = validatePluginConfigFields(fields, { port: 0 }, (k, p) => `${k}:${p?.field}:${p?.value}`)
     expect(err).toBe('validationAtLeast:端口:1')
+  })
+
+  it('builds modal state from plugin detail with schema fallback and permissions', () => {
+    const state = buildPluginConfigModalState(
+      { id: 'p1', name: 'Plugin One', has_entrypoint: true, permissions: ['net'], docs: true },
+      {
+        config: { token: { configured: true, masked: '***1' }, port: 3001 },
+        config_schema: napcatLikeSchema,
+        permissions: ['read'],
+        permission_details: [{ id: 'read', description: 'Read data' }, { id: '' }, 'skip'],
+      },
+      'docs',
+      [],
+    )
+    expect(state.id).toBe('p1')
+    expect(state.name).toBe('Plugin One')
+    expect(state.initialTab).toBe('docs')
+    expect(state.hasEntrypoint).toBe(true)
+    expect(state.hasDocs).toBe(true)
+    expect(state.schema).toBe(napcatLikeSchema)
+    expect(state.values.token).toBe('')
+    expect(state.secretMeta.token?.configured).toBe(true)
+    expect(state.permissions).toEqual(['read'])
+    expect(state.permissionDetails).toEqual([{ id: 'read', description: 'Read data' }])
+    expect(state.rawJson).toContain('"port": 3001')
   })
 })

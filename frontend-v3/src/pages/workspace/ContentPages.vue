@@ -196,13 +196,13 @@ async function saveWorld() {
       ).catch(() => {})
     }
     worldModalOpen.value = false
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load()
   } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
 
 async function cloneWorld(id: string) {
-  try { await lorebookApi.cloneWorld(id); toast.success(t('settingsSaved')); await load() } catch (err) { toast.error(errorMessage(err)) }
+  try { await lorebookApi.cloneWorld(id); toast.success(t('saved')); await load() } catch (err) { toast.error(errorMessage(err)) }
 }
 async function deleteWorld(id: string, name: string) {
   if (!(await toast.confirm({ title: t('delete'), content: name, danger: true }))) return
@@ -218,7 +218,7 @@ function openAdvModal(adv?: Record<string, unknown>) {
 async function copyAdv(id: string) {
   try {
     await catalogApi.copyAdventure(id)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load()
   } catch (err) { toast.error(errorMessage(err)) }
 }

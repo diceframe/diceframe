@@ -2502,6 +2502,8 @@
   "honorsCampaignCopyCode": "コードをコピー",
   "honorsCampaignLiveBadge": "全体イベント開催中",
   "honorsCampaignOngoing": "常時開催",
+  "honorsCampaignPause": "自動切り替えを一時停止",
+  "honorsCampaignPlay": "自動切り替えを再開",
   "honorsCampaignStarGo": "★ GitHub で Star してコード獲得 →",
   "honorsCampaignTipClaimable": "Claimable: {badges}",
   "honorsCampaignTipDismiss": "Dismiss this event",

@@ -166,6 +166,12 @@ export const rulesetGameplayApi = {
       body: '{}',
     }),
 
+  advanceCombatScheduler: (gameKey: string) =>
+    api<GameplayResponse>(`/games/${encodeURIComponent(gameKey)}/combat/scheduler/advance`, {
+      method: 'POST',
+      body: '{}',
+    }),
+
   prepareEncounterMap: (gameKey: string, options: { activate?: boolean } = {}) =>
     api<EncounterMapPrepareResponse>(`/games/${encodeURIComponent(gameKey)}/encounter-map/prepare`, {
       method: 'POST',
