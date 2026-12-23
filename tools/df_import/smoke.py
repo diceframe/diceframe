@@ -262,8 +262,19 @@ async def _run_smoke_async(
         step("load_adventure", graph_nodes == expected_nodes, nodes=graph_nodes, expected_nodes=expected_nodes)
 
         catalog = runtime.content_catalog(instance)
+        module_label = f"module:{plugin_id}"
+        module_records = {
+            (record_kind, record_id)
+            for source in catalog.sources()
+            if source.label == module_label
+            for (record_kind, record_id) in source.records
+        }
         catalog_summary = {
-            kind: sorted(catalog.records_for(kind))
+            kind: sorted(
+                record_id
+                for record_kind, record_id in module_records
+                if record_kind == kind
+            )
             for kind in ("monster", "npc_statblock", "encounter_profile")
         }
         expected_catalog = {
