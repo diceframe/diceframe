@@ -106,6 +106,8 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "summon_kind", "summon_form_pool", "summon_template", "summon_creature_types",
     "summon_initiative", "summon_can_attack", "summon_dismiss_on",
     "summon_replaces", "summon_shares_resist",
+    "construct_cost", "construct_move_ft", "construct_reach_ft",
+    "summon_remains_forms", "summon_counts", "summon_control", "summon_night_only",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，
