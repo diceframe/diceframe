@@ -17,10 +17,10 @@
   - 现状：`app.css` 已有 `@theme inline`，桥接 42 个 `:root` token 中的 21 个颜色变量与 3 个字体变量；其余 token 仍以 arbitrary value（`bg-[var(--bg-surface-2)]`）引用，补齐桥接见 §四 T-1。
 - **禁止**在业务文案与按钮中使用 Emoji（统一使用 `lucide-vue-next` 图标）。
 - **所有标准顶层页面**（除全屏沉浸路由 `LoginPage`、`JoinPage`、`PlayPage`）必须包裹在 `DfPageShell` 中，复用 `src/components/ui/Df*.vue` 原语（其中 `DfModal`、`DfSwitch`、`DfPopover`、`DfTabs` 基于 `reka-ui` 无障碍原语构建），不得自造私有弹窗、私有下拉全局 click 监听器或私有按钮高度；原语职责与例外见 [frontend-v3/DESIGN_SYSTEM.md](../frontend-v3/DESIGN_SYSTEM.md)。
-- **Vue 3 规范**：新组件双向绑定统一使用 `defineModel()`（`DfInput` / `DfSelect` / `DfTabs` 已使用；`DfSwitch` 迁移与 `DfModal` 显式 `open` + `close`/`update:open`、`DfFilePicker` 文件事件例外见设计系统文档），严禁直接修改 `props`（ESLint `vue/no-mutating-props` 为 error）；带 timer / EventSource / listener / Audio 副作用的逻辑必须抽入 `src/composables/` 并在 `onBeforeUnmount` 释放。
+- **Vue 3 规范**：新组件双向绑定统一使用 `defineModel()`（`DfInput` / `DfSelect` / `DfSwitch` / `DfTabs` / `DfSegmented` 已使用；`DfModal` 显式 `open` + `close`/`update:open`、`DfFilePicker` 文件事件例外见设计系统文档），严禁直接修改 `props`（ESLint `vue/no-mutating-props` 为 error）；带 timer / EventSource / listener / Audio 副作用的逻辑必须抽入 `src/composables/` 并在 `onBeforeUnmount` 释放。
 - **明暗双主题必检**：新增卡片、弹层与文字对比度必须在 Dark 与 Light（暖羊皮纸）双模式下可读且无发黑死影。
 
-> **由谁拦**：`audit:ui`（CI via `tests/test_audit_v3_design_system.py`）拦 `forbidden-import`、`unscoped-style`、`forbidden-emoji`、`missing-page-shell`；ESLint（`npm run lint`，CI `frontend-v3` job）拦 `vue/no-mutating-props` 等 Vue 3 / TS 规则。已知例外：Emoji 正则覆盖 `U+1F300–U+1FAFF`（漏 `✅ U+2705`、`⚠ U+26A0`、`✨ U+2728`）；`features/town/**` 与 `i18n/**` 仍豁免 Emoji 检查，`i18n/**` 豁免行数检查，`features/town/**` 中 >500 行的存量文件由只降不增基线锁定（新 town 文件仍受 500 行限制）；「双主题可读」与「优先 `DfButton` 而非裸 `<button>`」属 **评审约定**。
+> **由谁拦**：`audit:ui`（CI via `tests/test_audit_v3_design_system.py`）拦 `forbidden-import`、`unscoped-style`、`forbidden-emoji`、`missing-page-shell` 与 `design-debt`（非 town 存量原生控件、手写 Teleport 浮层、任意数值 z-index、硬编码颜色、图标按钮缺可访问名称的只降不增计数基线，口径与上限见 `DESIGN_SYSTEM.md` §8 与 `scripts/v3_design_system_debt_baseline.json`）；ESLint（`npm run lint`，CI `frontend-v3` job）拦 `vue/no-mutating-props` 等 Vue 3 / TS 规则。已知例外：Emoji 正则覆盖 `U+1F300–U+1FAFF`（漏 `✅ U+2705`、`⚠ U+26A0`、`✨ U+2728`）；`features/town/**` 与 `i18n/**` 仍豁免 Emoji 检查，`i18n/**` 豁免行数与计数债务检查，`features/town/**` 中 >500 行的存量文件由只降不增基线锁定（新 town 文件仍受 500 行限制），计数债务排除 `features/town/**`、`i18n/**`、测试与 `components/ui/**`；「双主题可读」与「优先 `DfButton` 而非裸 `<button>`」仍属 **评审约定**（原生控件存量由计数基线约束只降不增）。
 
 ### 2. 禁止 `<pre>` 原始 JSON 糊弄用户
 - 面向玩家的业务数据（战斗遭遇、休整选项、角色进阶、任务/战役状态、经济提案等）**必须渲染为结构化交互组件**。
@@ -30,8 +30,9 @@
 
 ### 3. 单文件体积红线（防屎山棘轮）
 - **任何新增业务 `.vue` / `.ts` / `.css` 文件不得超过 500 行**（超过即触发 `audit:ui` 失败）。
-- 非 town 存量超限文件（19 条）受 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py) 中的 `FILE_LINE_RATCHET` 锁定；`features/town/**` 中 >500 行的 19 个存量文件受 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定。两者都**只准缩小拆出，不准继续膨胀**；每拆瘦一个文件，顺手下调或移除棘轮条目（紧贴上限的文件须先减行再改）。
-- `python scripts/audit_v3_design_system.py --update-baseline` 用于维护 town 基线：JSON 不存在时首次运行记录当前 >500 行的 town 文件；已有基线后执行只降不增更新——变矮则下调上限、删除或回到 ≤500 行的文件移除条目；不会上调已增长文件的上限，也不会豁免新增的超大 town 文件。非 town `FILE_LINE_RATCHET` 仍手工维护。
+- 非 town 存量超限文件（16 条）受 [scripts/audit_v3_design_system.py](../scripts/audit_v3_design_system.py) 中的 `FILE_LINE_RATCHET` 锁定；`features/town/**` 中 >500 行的 16 个存量文件受 [scripts/v3_design_system_baseline.json](../scripts/v3_design_system_baseline.json) 的 `town_file_lines` 锁定。两者都**只准缩小拆出，不准继续膨胀**；每拆瘦一个文件，顺手下调或移除棘轮条目（紧贴上限的文件须先减行再改）。
+- 非 town 的计数设计债务（原生控件、手写 Teleport 浮层、任意数值 z-index、硬编码颜色、图标按钮缺可访问名称）由 [scripts/v3_design_system_debt_baseline.json](../scripts/v3_design_system_debt_baseline.json) 的 `debt_counts` 锁定，同样只降不增。
+- `python scripts/audit_v3_design_system.py --update-baseline` 同时维护 town 行数基线与计数债务基线：JSON 不存在时首次运行记录当前实测；已有基线后执行只降不增更新——变矮则下调上限、删除或回到 ≤500 行的文件移除条目；不会上调已存在指标的上限，也不会豁免新增的超大 town 文件；计数债务新增指标键按实测值首次登记。任一份基线文件已存在但不可读、非合法 JSON 或字段类型非法时，命令非零退出且不改写任何文件（fail-closed）。非 town `FILE_LINE_RATCHET` 仍手工维护。
 - 页面文件（`pages/*Page.vue`）只做编排与状态组合，复杂面板、表单和领域逻辑必须下沉到同目录、 `src/composables/` 或 `features/<domain>/` 子组件。
 
 > **由谁拦**：`audit:ui` `file-too-large`（已由 `tests/test_audit_v3_design_system.py` 接入 CI）。注意覆盖面：`i18n/**` 豁免行数检查，`features/town/**` 中存量 >500 行文件由 town 基线约束、新增 town 文件同样受 500 行限制；`features/town/**` 与 `i18n/**` 仍豁免 Emoji 检查。新增棘轮条目或扩大豁免目录属于放松门禁，必须在 PR 描述里单独说明理由（见 §四 T-2）。
@@ -122,21 +123,21 @@ python -m pytest tests/test_audit_v3_design_system.py tests/test_static_cache_po
 | §一.1 禁 Emoji | `audit:ui` `forbidden-emoji` | 排除 `features/town/**`、`i18n/**`；覆盖 U+1F300–U+1FAFF | 部分生效（CI） |
 | §一.1 统一 `DfPageShell` | `audit:ui` `missing-page-shell` | `pages/` 下 `*Page(s).vue`（含 pytest CI） | 部分生效（CI） |
 | §一.1 Vue 3 规则（`no-mutating-props` 等） | `npm run lint`（ESLint 10） | 全量 `src/**/*.{ts,vue}`（排除 `town/`、`i18n/locales/`） | **CI 生效**（`frontend-v3` job） |
-| §一.1 复用 `Df*` 原语、双主题可读 | — | — | **评审约定**（规范见 `DESIGN_SYSTEM.md`） |
+| §一.1 复用 `Df*` 原语、双主题可读 | `audit:ui` `design-debt`（仅计数债务） | 非 town、非 `components/ui/**`、非测试的存量原生控件/手写浮层/z-index/硬编码色/图标按钮计数只降不增；双主题可读与 Df* 选用仍为评审约定 | 部分生效（CI） |
 | §一.2 禁原始 JSON | — | — | **评审约定** |
-| §一.3 500 行红线 | `audit:ui` `file-too-large` | 新文件 ≤ 500 行（含新 town 文件）；19 个非 town 存量文件由 `FILE_LINE_RATCHET` 锁定 + 19 个 town 存量文件由 `scripts/v3_design_system_baseline.json` 锁定（排除 `i18n/` 行数与 town/i18n Emoji） | 部分生效（CI） |
+| §一.3 500 行红线 | `audit:ui` `file-too-large` | 新文件 ≤ 500 行（含新 town 文件）；16 个非 town 存量文件由 `FILE_LINE_RATCHET` 锁定 + 16 个 town 存量文件由 `scripts/v3_design_system_baseline.json` 锁定（排除 `i18n/` 行数与 town/i18n Emoji）；基线文件非法时 fail-closed | 部分生效（CI） |
 | §一.4 后端契约核实 | 人工核对 + pytest | route/service 由人读 | **评审约定** |
-| §一.5 五语独立词条与键校验 | `npm run locales:check` | 5 语 JSON 对齐 + 零 `@v2-i18n` + 4,754 处静态 `t()` 校验 | **CI 生效**（`frontend-v3` job） |
+| §一.5 五语独立词条与键校验 | `npm run locales:check` | 5 语 JSON 对齐 + 零 `@v2-i18n` + 4,788 处静态 `t()` 校验 | **CI 生效**（`frontend-v3` job） |
 | §一.5 反内联双语三元 | `audit:ui` `inline-i18n-ternary` | 匹配 `zh/isZh/isChinese ? '中文' : ...`（反向写法见 T-3） | 部分生效（CI） |
 | §一.6 契约版本 / 自改保护 | `tests/test_ui_bundles.py` | 契约号双写、只验上界、内置包无 `sha256sums.json` 基线（见 T-4 / T-5） | 部分生效（CI） |
-| 单元与组件测试 | `npm run test`（Vitest） | 140 个测试文件 / 700 个用例 | **CI 生效**（`frontend-v3` job） |
+| 单元与组件测试 | `npm run test`（Vitest） | 171 个测试文件 / 837 个用例 | **CI 生效**（`frontend-v3` job） |
 | 完整 `frontend-v3` Node CI | `.github/workflows/ci.yml` `frontend-v3` job | `npm ci --legacy-peer-deps` → `npm run check` → `npm run build` | **CI 生效** |
 
 ### 待办（按优先级；未完成前不得把对应项当作「CI 已保证」）
 
 - **T-1** `src/styles/app.css` 的 `@theme inline` 已桥接 21 个颜色变量与 3 个字体变量（共 42 个 `:root` token）；剩余工作：按需补齐未桥接 token，并逐步收敛 arbitrary value `-[var(--` 写法。
-- **T-2** `audit_v3_design_system.py` 已支持 `--update-baseline`（只降不增更新 town 行数基线）与 town >500 行存量基线；剩余工作：收紧 Emoji 正则范围、把豁免目录改为显式登记并补充 `features/**/*Page.vue` 壳规则。
-- **T-3** 增强 `inline-i18n-ternary` 正则覆盖反向分支，为 `useAppLocale().t()` 补充基于 `locales/zh-CN.json` 的键名类型提示；追踪 `ja`/`de`/`ru` 真实翻译率（当前与英文相同的值分别为 1,542 / 1,627 / 1,740，含专有名词）而非英文兜底。
+- **T-2** `audit_v3_design_system.py` 已支持 town 行数基线与计数债务基线（`scripts/v3_design_system_debt_baseline.json`）、`--update-baseline` 只降不增更新与基线文件 fail-closed 校验；剩余工作：收紧 Emoji 正则范围、把豁免目录改为显式登记并补充 `features/**/*Page.vue` 壳规则。
+- **T-3** 增强 `inline-i18n-ternary` 正则覆盖反向分支，为 `useAppLocale().t()` 补充基于 `locales/zh-CN.json` 的键名类型提示；追踪 `ja`/`de`/`ru` 真实翻译率（当前与英文相同的值分别为 1,542 / 1,629 / 1,740，含专有名词）而非英文兜底。
 - **T-4** 契约版本号收敛为单一来源（`build_ui_bundle.py` 直接 import 后端常量）+ 补 `UI_API_CONTRACT_MIN` 下界校验。
 - **T-5** 内置 `static-v3` 已由发布脚本写入 `ui-manifest.json` 并断言产物存在；剩余工作：为内置包生成 `sha256sums.json` 基线或明示内置包保护边界。
 - **T-8** `scripts/run_v3_e2e.py` + `frontend-v3/e2e/shell.spec.ts` 已提供 V3 Playwright 运行入口（`npm run test:e2e`），当前仅覆盖登录外壳与项目语言；剩余工作：补齐双主题与核心游玩主链路回归并接入 CI。
