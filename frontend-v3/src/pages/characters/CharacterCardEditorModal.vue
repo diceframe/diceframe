@@ -116,14 +116,12 @@ async function loadRuleSchemaAndBuilder(ruleId: string, isNew: boolean) {
   if (isNew) {
     const beforeBuilderDefaults = editorSnapshot()
     builderDiscovery.value = await discoverRuleBuilder(ruleId, locale.value)
-    if (builderDiscovery.value.quickPresets.length) {
-      selectedPresetId.value = builderDiscovery.value.quickPresets[0].id
-    } else {
-      selectedPresetId.value = ''
-    }
+    // Edits made while discovery was in flight must not be absorbed into the baseline.
+    const editedDuringDiscovery = editorSnapshot() !== beforeBuilderDefaults
+    selectedPresetId.value = builderDiscovery.value.quickPresets[0]?.id || ''
     useGenericBuilder.value = Boolean(builderDiscovery.value.genericChoices && !builderDiscovery.value.quickPresets.length)
     useAuthoritativeBuilder.value = Boolean(builderDiscovery.value.supported && !builderDiscovery.value.genericChoices)
-    draftGuard.syncBaselineIfPristine(beforeBuilderDefaults)
+    if (!editedDuringDiscovery) draftGuard.syncBaselineIfPristine(beforeBuilderDefaults)
   } else {
     builderDiscovery.value = { supported: false, quickPresets: [], genericChoices: null }
     useGenericBuilder.value = false
