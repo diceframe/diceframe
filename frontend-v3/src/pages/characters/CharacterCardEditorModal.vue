@@ -9,8 +9,8 @@ import CardAuthoritativeSummaryBar from './CardAuthoritativeSummaryBar.vue'
 import PortraitPickerModal from './PortraitPickerModal.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
-import AuthoritativeCharacterBuilder from '@/features/rulesets/AuthoritativeCharacterBuilder.vue'
 import GenericCharacterBuilder from '@/features/rulesets/GenericCharacterBuilder.vue'
+import { resolveRulesetBuilderForRule } from '@/features/rulesets/uiRegistry'
 import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import {
@@ -49,8 +49,7 @@ const draft = ref<CharacterCard | null>(null)
 const editStep = ref<1 | 2 | 3 | 4>(1)
 const useGenericBuilder = ref(false)
 const useAuthoritativeBuilder = ref(false)
-const saving = ref(false)
-const rollingAbilities = ref(false)
+const saving = ref(false); const rollingAbilities = ref(false)
 const rolledScores = ref<number[]>([])
 const customAttrs = ref<Array<{ key: string; value: number }>>([])
 const customSkills = ref<Array<{ name: string; value: number }>>([])
@@ -60,8 +59,7 @@ const inventoryRows = ref<InventoryRow[]>([])
 const editingPortrait = ref<CharacterPortrait | null>(null)
 const voiceProfile = ref('')
 const roleplayProfile = ref<RoleplayProfile | null>(null)
-const portraitPickerOpen = ref(false)
-const cardAdvOpen = ref(false)
+const portraitPickerOpen = ref(false); const cardAdvOpen = ref(false)
 const startLevelAdv = ref<InstanceType<typeof StartingLevelAdvanceHost> | null>(null)
 const personaProfile = ref<PersonaProfileFields>(blankPersonaProfile())
 const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
@@ -82,8 +80,9 @@ const editingIsAuthoritative = computed(() =>
 const canUseGenericBuilder = computed(() =>
   Boolean(!isEditingExisting.value && builderDiscovery.value.genericChoices && draft.value?.rule_id),
 )
+const authoritativeBuilder = computed(() => resolveRulesetBuilderForRule(String(draft.value?.rule_id || ''), props.rules))
 const canUseAuthoritativeBuilder = computed(() =>
-  Boolean(!isEditingExisting.value && builderDiscovery.value.supported && !builderDiscovery.value.genericChoices && draft.value?.rule_id),
+  Boolean(authoritativeBuilder.value && !isEditingExisting.value && builderDiscovery.value.supported && !builderDiscovery.value.genericChoices && draft.value?.rule_id),
 )
 const budgetStatus = computed(() =>
   validateCharacterSchemaBudget({
@@ -320,7 +319,8 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
       </div>
 
       <!-- Authoritative Ruleset Character Builder (e.g. 5e 2024) -->
-      <AuthoritativeCharacterBuilder
+      <component
+        :is="authoritativeBuilder"
         v-if="canUseAuthoritativeBuilder && useAuthoritativeBuilder && draft.rule_id"
         :key="`${draft.rule_id}:${locale}`"
         :rule-id="draft.rule_id"
