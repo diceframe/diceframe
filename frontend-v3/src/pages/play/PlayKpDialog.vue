@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import DfTabs, { type DfTabItem } from '@/components/ui/DfTabs.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { gamesApi, type KpNegotiationStance } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import { renderMarkdown } from '@/lib/markdown'
@@ -227,27 +230,35 @@ function resetNegotiation() {
         <p class="rounded-xl border border-[var(--accent-border)]/60 bg-[var(--accent-soft)]/35 p-3 text-[var(--text-secondary)] leading-relaxed">
           {{ t('kpQuestionBoundary', { gm: hostTitle }) }}
         </p>
-        <label class="block space-y-1.5">
-          <span class="font-semibold text-[var(--text-primary)]">{{ t('kpQuestionLabel') }}</span>
-          <textarea
-            v-model="question"
-            rows="4"
-            maxlength="1000"
-            :disabled="busy"
-            :placeholder="t('kpQuestionPlaceholder')"
-            class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)] resize-y"
-            @keydown="onPrimaryKey($event, submitAsk)"
-          />
-        </label>
-        <label class="flex items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 cursor-pointer">
-          <input v-model="shareWithParty" type="checkbox" :disabled="busy" class="mt-0.5 accent-[var(--accent)]" />
+        <DfField for-id="kp-question-input" :label="t('kpQuestionLabel')">
+          <template #default="{ id }">
+            <DfTextarea
+              :id="id"
+              v-model="question"
+              :rows="4"
+              maxlength="1000"
+              :disabled="busy"
+              :placeholder="t('kpQuestionPlaceholder')"
+              class="rounded-xl p-3 text-[13px] resize-y"
+              @keydown="onPrimaryKey($event, submitAsk)"
+            />
+          </template>
+        </DfField>
+        <div class="flex items-start justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3">
           <span class="space-y-0.5">
             <strong class="block text-[var(--text-primary)]">{{ t('kpQuestionShare') }}</strong>
             <small class="block text-[11px] text-[var(--text-muted)] leading-relaxed">
               {{ shareWithParty ? t('kpQuestionPartyBoundary', { gm: hostTitle }) : t('kpQuestionPrivateBoundary') }}
             </small>
           </span>
-        </label>
+          <DfSwitch
+            :model-value="shareWithParty"
+            :disabled="busy"
+            :label="t('kpQuestionShare')"
+            class="mt-0.5"
+            @update:model-value="shareWithParty = $event"
+          />
+        </div>
         <div v-if="answer" class="rounded-xl border-l-2 border-[var(--accent)] bg-[var(--accent-soft)]/30 p-3.5 space-y-1.5" aria-live="polite">
           <strong class="block text-[var(--text-primary)]">{{ t('kpQuestionAnswer', { gm: hostTitle }) }}</strong>
           <div class="df-prose text-[13px] leading-relaxed" v-html="renderMarkdown(answer)" />
@@ -336,21 +347,26 @@ function resetNegotiation() {
           </div>
         </div>
 
-        <label v-if="!negotiationClosed" class="block space-y-1.5">
-          <span class="flex items-center justify-between gap-2">
-            <span class="font-semibold text-[var(--text-primary)]">{{ t('kpNegotiateInputLabel', { gm: hostTitle }) }}</span>
-            <small class="text-[11px] text-[var(--text-muted)]">{{ t('kpNegotiateTurnCounter', { turn: turnNumber + 1, max: MAX_TURNS }) }}</small>
-          </span>
-          <textarea
-            v-model="pitchInput"
-            rows="3"
-            maxlength="1000"
-            :disabled="negotiating"
-            :placeholder="t('kpNegotiatePlaceholder')"
-            class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)] resize-y"
-            @keydown="onPrimaryKey($event, submitNegotiate)"
-          />
-        </label>
+        <DfField
+          v-if="!negotiationClosed"
+          for-id="kp-negotiate-input"
+          :label="t('kpNegotiateInputLabel', { gm: hostTitle })"
+          :hint="t('kpNegotiateTurnCounter', { turn: turnNumber + 1, max: MAX_TURNS })"
+        >
+          <template #default="{ id, hintId }">
+            <DfTextarea
+              :id="id"
+              v-model="pitchInput"
+              :rows="3"
+              maxlength="1000"
+              :disabled="negotiating"
+              :placeholder="t('kpNegotiatePlaceholder')"
+              :aria-describedby="hintId"
+              class="rounded-xl p-3 text-[13px] resize-y"
+              @keydown="onPrimaryKey($event, submitNegotiate)"
+            />
+          </template>
+        </DfField>
 
         <p v-if="negotiateError" class="text-[var(--danger)]" role="alert">{{ negotiateError }}</p>
       </template>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, FastForward, Pencil, Pin, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-vue-next'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import HonorBadgePin from '@/components/common/HonorBadgePin.vue'
 import CheckRevealCard from '@/features/play/dice/CheckRevealCard.vue'
@@ -265,7 +267,13 @@ function saveEdit(round: number) {
           </button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <input v-model="guidanceText" type="text" :placeholder="t('guidedRerollPlaceholder')" class="flex-1 min-w-[180px] h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs text-[var(--text-primary)] outline-none" @keydown.enter.prevent="submitGuidedReroll">
+          <DfInput
+            v-model="guidanceText"
+            :placeholder="t('guidedRerollPlaceholder')"
+            :aria-label="t('guidedReroll')"
+            class="flex-1 min-w-[180px] h-8 rounded-lg px-2.5 text-xs"
+            @keydown.enter.prevent="submitGuidedReroll"
+          />
           <label class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
             <span>ΔT {{ tempOffset.toFixed(1) }}</span>
             <input v-model.number="tempOffset" type="range" min="0" max="0.5" step="0.1" class="w-16 accent-[var(--accent)]">
@@ -278,7 +286,12 @@ function saveEdit(round: number) {
 
       <!-- Inline Narration Editor -->
       <div v-if="isGm && editingRound === round" class="space-y-2 rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-3">
-        <textarea v-model="editingText" rows="6" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-[13.5px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)] leading-relaxed" />
+        <DfTextarea
+          v-model="editingText"
+          :rows="6"
+          :aria-label="t('editNarration')"
+          class="rounded-lg p-2.5 text-[13.5px] leading-relaxed"
+        />
         <div class="flex items-center justify-end gap-2">
           <button type="button" class="h-7 px-2.5 rounded-md text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="editingRound = null">{{ t('cancel') }}</button>
           <button type="button" class="h-7 px-3 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-semibold cursor-pointer" @click="saveEdit(round)">{{ t('saveAction') }}</button>
