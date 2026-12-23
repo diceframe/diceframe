@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from src.localization.messages import t
+from src.net.mirrors import MirrorManager
 from src.version import needs_core_update
 
 from . import manifest_validation, package_io
@@ -49,7 +50,6 @@ from .contracts import (
 from .install_journal import PluginHostInstallJournalMixin
 from .installer import PluginInstaller
 from .marketplace import PluginMarketplace
-from .mirrors import MirrorManager
 from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from .policy import PERMISSION_DETAILS, PERMISSION_MESSAGE_KEYS, effective_plugin_permissions
@@ -131,6 +131,7 @@ class PluginHost(
         ai_provider_resolver: AIProviderResolver | None = None,
         package_validator: PackageValidator | None = None,
         content_module_guard: ContentModuleGuard | None = None,
+        proxy_url: str | Callable[[], str] = "",
     ) -> None:
         self.builtin_dir = builtin_dir
         self.plugins_dir = plugins_dir
@@ -144,7 +145,10 @@ class PluginHost(
         self._content_module_guard = content_module_guard
         self.plugins: dict[str, PluginRuntime] = {}
         self.logger = logging.getLogger("trpg.plugins")
-        self.mirrors = MirrorManager(self.data_dir / "_marketplace" / "mirrors.json")
+        self.mirrors = MirrorManager(
+            self.data_dir / "_marketplace" / "mirrors.json",
+            proxy_url=proxy_url,
+        )
         self.hub_client = hub_client
         self._ai_provider_resolver = ai_provider_resolver
         self.marketplace = PluginMarketplace(

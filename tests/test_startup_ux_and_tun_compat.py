@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from src.plugin_host import mirrors
+from src.net import mirrors
 from src.webui.startup_presentation import (
     format_ready_banner,
     maybe_open_webui_browser,
