@@ -1269,6 +1269,7 @@
   "combatCunningTooMany": "Maximal {max} Effekt(e) wählen.",
   "combatDash": "Dash",
   "combatDeathSave": "Death Save",
+  "combatDeactivateItemBtn": "Effekt beenden",
   "combatDecisionApplyCond": "Anwenden",
   "combatDecisionCastReaction": "{name} wirken (+{bonus} RK)",
   "combatDecisionCheckWindow": "Probenfenster",

@@ -1,4 +1,4 @@
-"""Mirror-aware HTTP helpers for plugin marketplace downloads."""
+"""Mirror-aware outbound HTTP helpers for public downloads."""
 
 from __future__ import annotations
 
@@ -15,6 +15,12 @@ from urllib.parse import urlparse
 
 import aiohttp
 from src.localization.messages import t
+from src.net.downloads import (
+    SMALL_FETCH_TIMEOUT_SEC,
+    read_response_bytes,
+    small_fetch_timeout,
+    streaming_timeout,
+)
 
 
 DEFAULT_MARKETPLACE_OWNER = "diceframe"
@@ -104,22 +110,33 @@ class FetchResult:
         }
 
 
-def _streaming_download_timeout(timeout_sec: int) -> aiohttp.ClientTimeout:
-    """Allow slow active downloads without imposing the request timeout as a total deadline."""
-    return aiohttp.ClientTimeout(
-        total=None,
-        connect=timeout_sec,
-        sock_connect=timeout_sec,
-        sock_read=max(timeout_sec, 60),
-    )
-
-
 class MirrorManager:
-    def __init__(self, config_path: Path, *, timeout_sec: int = 20, max_attempts: int = 2) -> None:
+    def __init__(
+        self,
+        config_path: Path,
+        *,
+        timeout_sec: int = SMALL_FETCH_TIMEOUT_SEC,
+        max_attempts: int = 2,
+        proxy_url: str | Callable[[], str] = "",
+    ) -> None:
         self.config_path = config_path
         self.timeout_sec = timeout_sec
         self.max_attempts = max_attempts
+        # Optional outbound proxy; a callable is resolved per request.
+        self.proxy_url = proxy_url
         self.mirrors = self._load()
+
+    def _proxy_kwargs(self) -> dict[str, Any]:
+        source = self.proxy_url
+        if callable(source):
+            source = source()
+        proxy = str(source or "").strip()
+        return {"proxy": proxy} if proxy else {}
+
+    @staticmethod
+    def _attempts_for_mirrors(mirrors: list[dict[str, Any]], max_attempts: int) -> int:
+        """Fail over to the next mirror immediately when several are available."""
+        return max_attempts if len(mirrors) == 1 else 1
 
     def list(self) -> list[dict[str, Any]]:
         return [dict(mirror) for mirror in sorted(self.mirrors, key=lambda item: int(item.get("priority", 999)))]
@@ -135,7 +152,7 @@ class MirrorManager:
     def add(self, data: dict[str, Any]) -> dict[str, Any]:
         mirror_id = _clean_id(data.get("id"))
         if any(mirror.get("id") == mirror_id for mirror in self.mirrors):
-            raise ValueError(t("plugin_host.mirrors.mirror_id_exists", mirror_id=mirror_id))
+            raise ValueError(t("net.mirrors.mirror_id_exists", mirror_id=mirror_id))
         mirror = self._normalize(data, default_priority=self._next_priority())
         self.mirrors.append(mirror)
         self._save()
@@ -151,7 +168,7 @@ class MirrorManager:
                 self.mirrors[index] = self._normalize(updated, default_priority=int(mirror.get("priority", 999)))
                 self._save()
                 return dict(self.mirrors[index])
-        raise KeyError(t("plugin_host.mirrors.mirror_missing", mirror_id=mirror_id))
+        raise KeyError(t("net.mirrors.mirror_missing", mirror_id=mirror_id))
 
     def delete(self, mirror_id: str) -> dict[str, Any]:
         for index, mirror in enumerate(self.mirrors):
@@ -159,7 +176,7 @@ class MirrorManager:
                 removed = self.mirrors.pop(index)
                 self._save()
                 return {"id": mirror_id, "deleted": True, "name": removed.get("name", mirror_id)}
-        raise KeyError(t("plugin_host.mirrors.mirror_missing", mirror_id=mirror_id))
+        raise KeyError(t("net.mirrors.mirror_missing", mirror_id=mirror_id))
 
     async def test(self, mirror_id: str = "") -> dict[str, Any]:
         if mirror_id:
@@ -168,7 +185,7 @@ class MirrorManager:
         else:
             mirrors = self.enabled()
         if not mirrors:
-            raise ValueError(t("plugin_host.mirrors.no_enabled_mirror"))
+            raise ValueError(t("net.mirrors.no_enabled_mirror"))
         results = []
         for index, mirror in enumerate(mirrors, 1):
             url = self.raw_url(
@@ -196,10 +213,18 @@ class MirrorManager:
         mirrors = [self._require(mirror_id)] if mirror_id else self.enabled()
         if not mirrors:
             return FetchResult(ok=False, error="没有启用的镜像源")
+        per_mirror_attempts = self._attempts_for_mirrors(mirrors, self.max_attempts)
         last = FetchResult(ok=False, error="未尝试")
         for index, mirror in enumerate(mirrors, 1):
             url = self.raw_url(owner, repo, branch, file_path, mirror)
-            last = await self._fetch(url, mirror, index, len(mirrors), binary=False)
+            last = await self._fetch(
+                url,
+                mirror,
+                index,
+                len(mirrors),
+                binary=False,
+                max_attempts=per_mirror_attempts,
+            )
             if last.ok:
                 return last
         return FetchResult(
@@ -207,7 +232,7 @@ class MirrorManager:
             error=f"所有镜像源均失败：{last.error}",
             mirror_index=len(mirrors),
             total_mirrors=len(mirrors),
-            attempts=sum(1 for _ in mirrors) * self.max_attempts,
+            attempts=len(mirrors) * per_mirror_attempts,
         )
 
     async def fetch_github_url(
@@ -229,7 +254,9 @@ class MirrorManager:
                 1,
                 binary=binary,
                 max_bytes=max_bytes,
+                max_attempts=self.max_attempts,
             )
+        per_mirror_attempts = self._attempts_for_mirrors(mirrors, self.max_attempts)
         last = FetchResult(ok=False, error="未尝试")
         for index, mirror in enumerate(mirrors, 1):
             mirrored_url = self.mirror_github_url(normalized_url, mirror)
@@ -240,10 +267,15 @@ class MirrorManager:
                 len(mirrors),
                 binary=binary,
                 max_bytes=max_bytes,
+                max_attempts=per_mirror_attempts,
             )
             if last.ok:
                 return last
-        return FetchResult(ok=False, error=f"所有镜像源均失败：{last.error}", attempts=len(mirrors) * self.max_attempts)
+        return FetchResult(
+            ok=False,
+            error=f"所有镜像源均失败：{last.error}",
+            attempts=len(mirrors) * per_mirror_attempts,
+        )
 
     async def fetch_github_api(self, api_path: str, *, mirror_id: str = "", official_first: bool = False) -> FetchResult:
         clean_path = "/" + api_path.strip("/")
@@ -251,14 +283,33 @@ class MirrorManager:
         if official_first and not mirror_id:
             mirrors = sorted(mirrors, key=lambda mirror: 0 if mirror.get("id") == "github" else 1)
         if not mirrors:
-            return await self._fetch(f"https://api.github.com{clean_path}", {"id": "direct", "name": "直接访问"}, 1, 1, binary=False)
+            return await self._fetch(
+                f"https://api.github.com{clean_path}",
+                {"id": "direct", "name": "直接访问"},
+                1,
+                1,
+                binary=False,
+                max_attempts=self.max_attempts,
+            )
+        per_mirror_attempts = self._attempts_for_mirrors(mirrors, self.max_attempts)
         last = FetchResult(ok=False, error="未尝试")
         for index, mirror in enumerate(mirrors, 1):
             url = self.github_api_url(clean_path, mirror)
-            last = await self._fetch(url, mirror, index, len(mirrors), binary=False)
+            last = await self._fetch(
+                url,
+                mirror,
+                index,
+                len(mirrors),
+                binary=False,
+                max_attempts=per_mirror_attempts,
+            )
             if last.ok:
                 return last
-        return FetchResult(ok=False, error=f"所有镜像源均失败：{last.error}", attempts=len(mirrors) * self.max_attempts)
+        return FetchResult(
+            ok=False,
+            error=f"所有镜像源均失败：{last.error}",
+            attempts=len(mirrors) * per_mirror_attempts,
+        )
 
     async def download_to_file(
         self,
@@ -292,7 +343,7 @@ class MirrorManager:
             )
         # With several mirrors, fail over to the next mirror immediately instead of
         # wasting another attempt (and restarting from zero) on the same slow source.
-        per_mirror_attempts = self.max_attempts if len(mirrors) == 1 else 1
+        per_mirror_attempts = self._attempts_for_mirrors(mirrors, self.max_attempts)
         last = FetchResult(ok=False, error="未尝试")
         for index, mirror in enumerate(mirrors, 1):
             mirrored_url = self.mirror_github_url(normalized_url, mirror)
@@ -311,6 +362,53 @@ class MirrorManager:
         return FetchResult(
             ok=False,
             error=f"所有镜像源均失败：{last.error}",
+            attempts=len(mirrors) * per_mirror_attempts,
+        )
+
+    async def download_bytes(
+        self,
+        url: str,
+        *,
+        mirror_id: str = "",
+        max_bytes: int | None = None,
+        on_progress: Callable[[int, int], Any] | None = None,
+        resolve: bool = True,
+    ) -> FetchResult:
+        """流式下载二进制内容到内存（经多镜像降级），使用流式超时策略。
+
+        适合插件归档等中等大小但不应受小请求总时限约束的下载。与
+        download_to_file 一致：多镜像时每个镜像只尝试一次，仅单一来源时使用
+        max_attempts 重试。
+        """
+        normalized_url = validate_public_http_url(url, resolve=resolve)
+        mirrors = [self._require(mirror_id)] if mirror_id else self.download_order()
+        if not mirrors:
+            return await self._download_bytes(
+                normalized_url,
+                {"id": "direct", "name": t("net.mirrors.direct_access")},
+                1,
+                1,
+                max_bytes=max_bytes,
+                on_progress=on_progress,
+            )
+        per_mirror_attempts = self._attempts_for_mirrors(mirrors, self.max_attempts)
+        last = FetchResult(ok=False, error=t("net.mirrors.not_attempted"))
+        for index, mirror in enumerate(mirrors, 1):
+            mirrored_url = self.mirror_github_url(normalized_url, mirror)
+            last = await self._download_bytes(
+                mirrored_url,
+                mirror,
+                index,
+                len(mirrors),
+                max_bytes=max_bytes,
+                on_progress=on_progress,
+                attempts=per_mirror_attempts,
+            )
+            if last.ok:
+                return last
+        return FetchResult(
+            ok=False,
+            error=t("net.mirrors.all_mirrors_failed", error=last.error),
             attempts=len(mirrors) * per_mirror_attempts,
         )
 
@@ -381,7 +479,7 @@ class MirrorManager:
         for mirror in self.mirrors:
             if mirror.get("id") == mirror_id:
                 return dict(mirror)
-        raise KeyError(t("plugin_host.mirrors.mirror_missing", mirror_id=mirror_id))
+        raise KeyError(t("net.mirrors.mirror_missing", mirror_id=mirror_id))
 
     async def _fetch(
         self,
@@ -398,12 +496,13 @@ class MirrorManager:
         attempts = max_attempts or self.max_attempts
         last_error = ""
         last_status = 0
-        timeout = aiohttp.ClientTimeout(total=self.timeout_sec)
+        timeout = small_fetch_timeout(self.timeout_sec)
+        proxy_kwargs = self._proxy_kwargs()
         headers = {"User-Agent": "DiceFrame plugin marketplace"}
         for attempt in range(1, attempts + 1):
             try:
                 async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-                    async with session.get(url) as response:
+                    async with session.get(url, **proxy_kwargs) as response:
                         last_status = response.status
                         if response.status >= 400:
                             text = await response.text()
@@ -417,7 +516,7 @@ class MirrorManager:
                             async for chunk in response.content.iter_chunked(64 * 1024):
                                 chunks.extend(chunk)
                                 if len(chunks) > max_bytes:
-                                    raise ValueError(t("plugin_host.mirrors.download_too_large", max_bytes=max_bytes))
+                                    raise ValueError(t("net.mirrors.download_too_large", max_bytes=max_bytes))
                             raw = bytes(chunks)
                             data: str | bytes = raw if binary else raw.decode("utf-8")
                         else:
@@ -466,14 +565,15 @@ class MirrorManager:
         attempts = max(1, int(attempts)) if attempts is not None else self.max_attempts
         last_error = ""
         last_status = 0
-        timeout = _streaming_download_timeout(self.timeout_sec)
+        timeout = streaming_timeout()
+        proxy_kwargs = self._proxy_kwargs()
         headers = {"User-Agent": "DiceFrame updater"}
         tmp_path = target_path.with_suffix(target_path.suffix + ".download")
         tmp_path.parent.mkdir(parents=True, exist_ok=True)
         for attempt in range(1, attempts + 1):
             try:
                 async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-                    async with session.get(url) as response:
+                    async with session.get(url, **proxy_kwargs) as response:
                         last_status = response.status
                         if response.status >= 400:
                             text = await response.text()
@@ -490,14 +590,14 @@ class MirrorManager:
                                 fh.write(chunk)
                                 downloaded += len(chunk)
                                 if max_bytes and downloaded > max_bytes:
-                                    raise ValueError(t("plugin_host.mirrors.download_too_large", max_bytes=max_bytes))
+                                    raise ValueError(t("net.mirrors.download_too_large", max_bytes=max_bytes))
                                 if on_progress:
                                     progress_result = on_progress(downloaded, total)
                                     if inspect.isawaitable(progress_result):
                                         await progress_result
                         if total and downloaded != total:
                             raise ValueError(t(
-                                "plugin_host.mirrors.download_incomplete",
+                                "net.mirrors.download_incomplete",
                                 expected=total,
                                 actual=downloaded,
                             ))
@@ -530,12 +630,76 @@ class MirrorManager:
             status=last_status,
         )
 
+    async def _download_bytes(
+        self,
+        url: str,
+        mirror: dict[str, Any],
+        mirror_index: int,
+        total_mirrors: int,
+        *,
+        max_bytes: int | None = None,
+        on_progress: Callable[[int, int], Any] | None = None,
+        attempts: int | None = None,
+    ) -> FetchResult:
+        """底层流式下载到内存：使用流式超时，受 max_bytes 限制。"""
+        started = time.perf_counter()
+        attempts = max(1, int(attempts)) if attempts is not None else self.max_attempts
+        last_error = ""
+        last_status = 0
+        timeout = streaming_timeout()
+        proxy_kwargs = self._proxy_kwargs()
+        headers = {"User-Agent": "DiceFrame downloader"}
+        for attempt in range(1, attempts + 1):
+            try:
+                async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+                    async with session.get(url, **proxy_kwargs) as response:
+                        last_status = response.status
+                        if response.status >= 400:
+                            text = await response.text()
+                            last_error = f"HTTP {response.status}: {text[:160]}"
+                            continue
+                        total = int(response.content_length or 0)
+                        if max_bytes and total and total > max_bytes:
+                            last_error = t("net.mirrors.download_too_large", max_bytes=max_bytes)
+                            continue
+                        payload = await read_response_bytes(
+                            response,
+                            max_bytes=max_bytes,
+                            on_progress=on_progress,
+                        )
+                        return FetchResult(
+                            ok=True,
+                            data=payload,
+                            url=url,
+                            mirror_id=str(mirror.get("id", "")),
+                            mirror_name=str(mirror.get("name", "")),
+                            mirror_index=mirror_index,
+                            total_mirrors=total_mirrors,
+                            attempts=attempt,
+                            elapsed_ms=int((time.perf_counter() - started) * 1000),
+                            status=response.status,
+                        )
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+                last_error = str(exc)
+        return FetchResult(
+            ok=False,
+            error=last_error or t("net.mirrors.download_failed"),
+            url=url,
+            mirror_id=str(mirror.get("id", "")),
+            mirror_name=str(mirror.get("name", "")),
+            mirror_index=mirror_index,
+            total_mirrors=total_mirrors,
+            attempts=attempts,
+            elapsed_ms=int((time.perf_counter() - started) * 1000),
+            status=last_status,
+        )
+
 
 def github_archive_url(repository_url: str, branch: str) -> str:
     owner, repo = parse_github_repository(repository_url)
     clean_branch = (branch or "main").strip().strip("/")
     if not clean_branch or ".." in clean_branch:
-        raise ValueError(t("plugin_host.mirrors.branch_invalid"))
+        raise ValueError(t("net.mirrors.branch_invalid"))
     return f"https://github.com/{owner}/{repo}/archive/refs/heads/{clean_branch}.zip"
 
 
@@ -543,21 +707,21 @@ def github_commit_archive_url(repository_url: str, commit_sha: str) -> str:
     owner, repo = parse_github_repository(repository_url)
     normalized_sha = str(commit_sha or "").strip().lower()
     if len(normalized_sha) != 40 or any(ch not in "0123456789abcdef" for ch in normalized_sha):
-        raise ValueError(t("plugin_host.mirrors.commit_sha_invalid"))
+        raise ValueError(t("net.mirrors.commit_sha_invalid"))
     return f"https://github.com/{owner}/{repo}/archive/{normalized_sha}.zip"
 
 
 def parse_github_repository(repository_url: str) -> tuple[str, str]:
     parsed = urlparse(validate_public_http_url(repository_url))
     if (parsed.hostname or "").lower() != "github.com":
-        raise ValueError(t("plugin_host.mirrors.github_only"))
+        raise ValueError(t("net.mirrors.github_only"))
     parts = [part for part in parsed.path.strip("/").split("/") if part]
     if len(parts) < 2:
-        raise ValueError(t("plugin_host.mirrors.repo_url_missing_owner_repo"))
+        raise ValueError(t("net.mirrors.repo_url_missing_owner_repo"))
     owner = parts[0]
     repo = parts[1][:-4] if parts[1].endswith(".git") else parts[1]
     if not owner or not repo:
-        raise ValueError(t("plugin_host.mirrors.repo_url_invalid"))
+        raise ValueError(t("net.mirrors.repo_url_invalid"))
     return owner, repo
 
 
@@ -596,35 +760,35 @@ def _is_allowed_tun_fake_ip(scheme: str, hostname: str, ip: ipaddress.IPv4Addres
 def validate_public_http_url(url: str, *, resolve: bool = True) -> str:
     normalized = str(url or "").strip()
     if not normalized:
-        raise ValueError(t("plugin_host.mirrors.url_empty"))
+        raise ValueError(t("net.mirrors.url_empty"))
     parsed = urlparse(normalized)
     if parsed.scheme.lower() not in {"http", "https"}:
-        raise ValueError(t("plugin_host.mirrors.url_scheme"))
+        raise ValueError(t("net.mirrors.url_scheme"))
     if not parsed.hostname or not parsed.netloc:
-        raise ValueError(t("plugin_host.mirrors.url_host_missing"))
+        raise ValueError(t("net.mirrors.url_host_missing"))
     if parsed.username or parsed.password:
-        raise ValueError(t("plugin_host.mirrors.url_credentials"))
+        raise ValueError(t("net.mirrors.url_credentials"))
     if parsed.fragment:
-        raise ValueError(t("plugin_host.mirrors.url_fragment"))
+        raise ValueError(t("net.mirrors.url_fragment"))
     hostname = parsed.hostname.lower()
     if hostname in {"localhost", "localhost.localdomain"}:
-        raise ValueError(t("plugin_host.mirrors.url_localhost"))
+        raise ValueError(t("net.mirrors.url_localhost"))
     if resolve:
         try:
             addresses = socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
         except socket.gaierror as exc:
-            raise ValueError(t("plugin_host.mirrors.url_host_unresolved", hostname=hostname)) from exc
+            raise ValueError(t("net.mirrors.url_host_unresolved", hostname=hostname)) from exc
         for item in addresses:
             ip = ipaddress.ip_address(item[4][0])
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
                 if _is_allowed_tun_fake_ip(parsed.scheme, hostname, ip):
                     continue
-                raise ValueError(t("plugin_host.mirrors.url_non_public", ip=ip))
+                raise ValueError(t("net.mirrors.url_non_public", ip=ip))
     return normalized
 
 
 def _clean_id(value: Any) -> str:
     mirror_id = str(value or "").strip().lower()
     if not mirror_id or not all(ch.isalnum() or ch in "-_" for ch in mirror_id):
-        raise ValueError(t("plugin_host.mirrors.mirror_id_charset"))
+        raise ValueError(t("net.mirrors.mirror_id_charset"))
     return mirror_id

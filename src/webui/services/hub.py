@@ -11,8 +11,8 @@ from typing import Any, Awaitable, Callable
 import aiohttp
 
 from src.hub_client import HubUnavailable
-from src.plugin_host.mirrors import parse_github_repository
 from src.localization.messages import t
+from src.net.mirrors import parse_github_repository
 
 logger = logging.getLogger("trpg")
 

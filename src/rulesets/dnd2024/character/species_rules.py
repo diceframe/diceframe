@@ -807,6 +807,15 @@ class SpeciesTraitResolver:
         answers = character.get("species_choice_answers")
         return answers if isinstance(answers, Mapping) else {}
 
+    @classmethod
+    def choice_answer(
+        cls, character: Mapping[str, Any] | None, choice_id: str,
+    ) -> str:
+        """One persisted ``species_choice_answers`` entry, or ``""`` when absent."""
+
+        value = cls._choice_answers(character).get(str(choice_id))
+        return value if isinstance(value, str) else ""
+
     # -- active rows -------------------------------------------------------
 
     def active_rules(self, character: Mapping[str, Any] | None) -> list[dict[str, Any]]:

@@ -88,6 +88,27 @@ MAX_SET_ABILITY = 30
 #: ruleset 子包），所以这里不需要像伤害类型那样再拷一份加一致性测试。
 WORN_ABILITIES = frozenset(ABILITY_IDS)
 
+
+def normalise_set_ability(ability: Any, score: Any, *, where: str) -> tuple[str, int]:
+    """Validate one ``(ability, score)`` pair; raise ``ValueError`` with a reason.
+
+    ``worn[].mode = "set_ability"`` (permanent while worn) and
+    ``activation.effect.mode = "set_ability"`` (timed while the condition
+    lasts) carry the same fact, so both callers share this boundary instead of
+    each spelling out the 1..30 range and the ability whitelist.
+    ``where`` only names the declaring field in the message.
+    """
+
+    if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+        raise ValueError(f"unknown ability: {ability!r}")
+    if (
+        isinstance(score, bool)
+        or not isinstance(score, int)
+        or not MIN_SET_ABILITY <= score <= MAX_SET_ABILITY
+    ):
+        raise ValueError(f"{where}.score must be an integer between 1 and 30")
+    return ability, score
+
 #: ``spell_bonus`` 的两根轴，顺序即 ``as_payload`` 里的键序。
 SPELL_BONUS_AXES = ("attack", "dc")
 #: 轴 → 角色卡上的派生键。两轴落在**不同**的 derived 键上，所以它们必须
@@ -301,13 +322,11 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                     if isinstance(code, str) and code:
                         condition_immunity.setdefault(code, ref)
             elif mode == "set_ability":
-                ability = row.get("ability")
-                score = row.get("score")
-                if not isinstance(ability, str) or ability not in WORN_ABILITIES:
-                    continue
-                if isinstance(score, bool) or not isinstance(score, int):
-                    continue
-                if not MIN_SET_ABILITY <= score <= MAX_SET_ABILITY:
+                try:
+                    ability, score = normalise_set_ability(
+                        row.get("ability"), row.get("score"), where="worn",
+                    )
+                except ValueError:
                     continue
                 # 取高，不取先到先得：RAW 是"变为 X，**原值更高则无效**"，
                 # 等价于 max()。两件同属性物品（护手 19 + 腰带 21）同时穿戴时
@@ -380,6 +399,37 @@ def worn_save_bonus(actor: Mapping[str, Any] | None) -> int:
     return int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
 
 
+def condition_set_ability(conditions: Any) -> dict[str, int]:
+    """Aggregate timed ``set_ability`` scores carried by active conditions.
+
+    An item activation such as a Potion of Giant Strength writes
+    ``set_ability: {ability: score}`` onto the condition meta; this reader
+    collapses every active condition into one ``ability -> highest score`` map.
+    The rule is the one ``worn_effects`` already applies to equipped items
+    (max wins, bad entries are skipped), so a belt and a potion cannot
+    disagree about which Strength a character actually has.
+    """
+
+    merged: dict[str, int] = {}
+    if not isinstance(conditions, Mapping):
+        return merged
+    for meta in conditions.values():
+        if not isinstance(meta, Mapping):
+            continue
+        declared = meta.get("set_ability")
+        if not isinstance(declared, Mapping):
+            continue
+        for ability, raw_score in declared.items():
+            try:
+                key, score = normalise_set_ability(
+                    ability, raw_score, where="set_ability",
+                )
+            except ValueError:
+                continue
+            merged[key] = max(merged.get(key, 0), score)
+    return merged
+
+
 def effective_abilities(
     abilities: Mapping[str, Any], set_ability: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
@@ -428,8 +478,13 @@ def apply_worn_projection(
     # 穿戴效果就无法判断自己到底生效没有。
     view["attuned_refs"] = sorted(attuned_refs(character))
     view["worn"] = worn_effects(view, bundle).as_payload()
+    # 静态穿戴（腰带）与限时条件（力量药水）都是"属性变为 N"，走同一个取高
+    # 函数：两次调用等价于 max 合并，谁先谁后不影响结果。
     view["abilities"] = effective_abilities(
-        view.get("abilities") or {}, view["worn"].get("set_ability") or {},
+        effective_abilities(
+            view.get("abilities") or {}, view["worn"].get("set_ability") or {},
+        ),
+        condition_set_ability(view.get("conditions")),
     )
     view.update(spell_numbers(character, view["worn"]))
     return view

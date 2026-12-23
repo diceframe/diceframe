@@ -294,6 +294,7 @@ class PluginRulesetRuntimeSource:
             transport,
             timeout_seconds=declaration["timeout_seconds"],
             ledger_path=ledger_path,
+            contract_version=declaration["contract_version"],
         )
 
     @staticmethod

@@ -1269,6 +1269,7 @@
   "combatCunningTooMany": "最大 {max} 個まで選択できます。",
   "combatDash": "Dash",
   "combatDeathSave": "Death Save",
+  "combatDeactivateItemBtn": "効果を終了",
   "combatDecisionApplyCond": "付与",
   "combatDecisionCastReaction": "{name} をリアクション発動（AC +{bonus}）",
   "combatDecisionCheckWindow": "判定ウィンドウ",

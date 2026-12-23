@@ -226,6 +226,37 @@ def owned_item_instances(
     return instances
 
 
+def worn_item_refs(items: Any) -> frozenset[str]:
+    """Base item refs currently worn, from canonical / view equipped rows."""
+
+    refs: set[str] = set()
+    for entry in items or ():
+        if not isinstance(entry, Mapping):
+            continue
+        for key in ("item_ref", "base_item_ref"):
+            ref = str(entry.get(key) or "").split("@", 1)[0]
+            if ref:
+                refs.add(ref)
+    return frozenset(refs)
+
+
+def owned_instance_is_worn(
+    payload: Any, canonical: Mapping[str, Any] | None,
+    instance_id: str, item_ref: str,
+) -> bool:
+    """Whether the addressed instance currently sits in the equipped list."""
+
+    for entry in owned_item_instances(payload, canonical):
+        if entry.get("container") not in {"equipment", "canonical"}:
+            continue
+        if instance_id:
+            if entry.get("instance_id") == instance_id:
+                return True
+        elif entry.get("item_ref") == item_ref:
+            return True
+    return False
+
+
 def canonical_equipment_items(canonical: Any) -> list[dict[str, Any]]:
     """The canonical equipped instance rows, with a legacy fallback.
 

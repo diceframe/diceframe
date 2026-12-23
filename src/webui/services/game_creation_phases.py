@@ -17,6 +17,7 @@ from src.engine.player_control import (
     set_control,
 )
 from src.rules.rule_system import RuleSystem
+from src.ruleset_contract_version import runtime_contract_version
 from src.rulesets.contracts import RulesetRuntime, VersionedStateRuntime
 from src.webui.services._common import _GAME_KEY_SEP
 from src.webui.game_lifecycle_context import (
@@ -43,10 +44,16 @@ def bind_ruleset_runtime(
     try:
         if not isinstance(runtime, VersionedStateRuntime):
             raise ValueError(t("webui.services.game_creation_phases.runtime_no_versioned_binding"))
-        binding = runtime.game_binding(rule, language)
+        binding = dict(runtime.game_binding(rule, language) or {})
         # The instance only validates the binding's shape, so prove it names
         # the runtime that was actually resolved for this rule.
         if str(binding.get("runtime_id") or "") != runtime.runtime_id:
+            raise ValueError(t("webui.services.game_creation_phases.runtime_binding_identity_mismatch"))
+        declared_contract = runtime_contract_version(runtime)
+        reported_contract = binding.get("contract_version")
+        if reported_contract is None:
+            binding["contract_version"] = declared_contract
+        elif reported_contract != declared_contract:
             raise ValueError(t("webui.services.game_creation_phases.runtime_binding_identity_mismatch"))
         if not instance.bind_ruleset_runtime(binding):
             raise ValueError(t("webui.services.game_creation_phases.runtime_binding_invalid"))

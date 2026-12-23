@@ -1269,6 +1269,7 @@
   "combatCunningTooMany": "单次攻击最多选择 {max} 项效果。",
   "combatDash": "疾走",
   "combatDeathSave": "死亡豁免",
+  "combatDeactivateItemBtn": "结束效果",
   "combatDecisionApplyCond": "附加状态",
   "combatDecisionCastReaction": "反应施放 {name}（+{bonus} AC）",
   "combatDecisionCheckWindow": "检定窗口",

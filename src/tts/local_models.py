@@ -26,6 +26,7 @@ from urllib.parse import quote, urlsplit
 import aiohttp
 
 from src.localization.messages import t as _t
+from src.net.downloads import tts_manifest_timeout, tts_weight_timeout
 from .runtime_install import (
     LocalTtsRuntimeError,
     LocalTtsRuntimeOwner,
@@ -600,7 +601,7 @@ class LocalKokoroModelManager:
     async def _fetch_source_manifest(self) -> dict[str, Any] | None:
         """Read the live source list from diceframe-models; failure is silent."""
 
-        timeout = aiohttp.ClientTimeout(total=15, connect=8)
+        timeout = tts_manifest_timeout()
         try:
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.get(
@@ -641,7 +642,7 @@ class LocalKokoroModelManager:
     ) -> tuple[dict[str, dict[str, Any]], list[str]]:
         """Download file by file, so one bad source never re-fetches the rest."""
 
-        timeout = aiohttp.ClientTimeout(total=600, connect=20)
+        timeout = tts_weight_timeout()
         recorded: dict[str, dict[str, Any]] = {}
         order = list(dict.fromkeys(str(item).rstrip("/") for item in sources if str(item).strip()))
         last_error: Exception | None = None

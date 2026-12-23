@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "reference-minimal-runtime",
+  "name": "Reference minimal ruleset runtime",
+  "version": "1",
+  "description": "Rights-clean minimal ruleset-runtime package used by the conformance runner",
+  "plugin_type": "ruleset-runtime",
+  "entrypoint": ["{python}", "runtime/server.py"],
+  "permissions": ["ruleset.execute"],
+  "ruleset_runtime": {
+    "runtime_id": "reference:minimal",
+    "runtime_version": 1,
+    "contract_version": 1,
+    "capabilities": {
+      "character_builder": "professional",
+      "authoritative_intents": true,
+      "versioned_state": true,
+      "sequential_checks": true,
+      "composite_action": true
+    },
+    "timeout_seconds": 10
+  },
+  "contributes": {"rules": ["rules/*.json"]},
+  "config_schema": "config.schema.json"
+}

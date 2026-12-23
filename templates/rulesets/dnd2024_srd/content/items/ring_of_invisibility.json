@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "ring_of_invisibility",
+  "source_ref": "dmg-2024:treasure:ring-of-invisibility",
+  "srd_scope": "srd-5.2.1:p238:magic-item:170",
+  "automation_level": "deterministic",
+  "item_type": "ring",
+  "rarity": "legendary",
+  "requires_attunement": true,
+  "activation": {
+    "cost": "action",
+    "target": "self",
+    "effect": {
+      "mode": "condition",
+      "condition": "invisible",
+      "while_worn": true
+    },
+    "deactivate": {
+      "cost": "bonus_action"
+    }
+  }
+}

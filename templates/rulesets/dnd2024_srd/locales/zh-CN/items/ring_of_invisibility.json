@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_invisibility"
+  },
+  "fields": {
+    "name": "隐形戒指",
+    "description": "隐形戒指：需同调；佩戴这枚戒指时，可以魔法动作使自身获得隐形状态，直到你脱下戒指或以附赠动作重新显形为止。"
+  }
+}
