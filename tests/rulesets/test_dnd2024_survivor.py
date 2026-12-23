@@ -163,7 +163,28 @@ def _death_save(engine, instance, actor_id: str = "player:gm", rolls=()) -> list
     resolved = engine.resolve_intent(instance, intent, SequenceRng(list(rolls)))
     assert resolved["ok"] is True, resolved
     assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
-    return resolved["event_batch"]["events"]
+    # A Champion's Heroic Warrior leaves a reroll window on the d20; these
+    # tests are not about who spends it, so decline it and keep the original
+    # die.  Other windows (Indomitable's) are still left for `_decline_window`.
+    events = resolved["event_batch"]["events"]
+    while (
+        events
+        and events[-1]["type"] == "dnd2024.decision.pending"
+        and events[-1].get("kind") == "heroic_inspiration_reroll"
+    ):
+        window = events[-1]
+        declined = engine.resolve_intent(instance, {
+            "intent_id": f"decline-hi:{window['decision_id']}",
+            "type": "decision.resolve",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": "gm",
+            "decision_id": window["decision_id"],
+            "option": "decline",
+        }, SequenceRng([]))
+        assert declined["ok"] is True, declined
+        assert engine.apply_batch(instance, declined["event_batch"])["applied"] is True
+        events = [*events, *declined["event_batch"]["events"]]
+    return events
 
 
 def _check(events: list[dict], kind: str = "death_save") -> dict:

@@ -1193,6 +1193,15 @@ def validate_multiattack_pool(
             )
 
 
+def batch_starts_combat(batch: Mapping[str, Any]) -> bool:
+    """Whether a batch is the combat.start transaction or a started-combat batch."""
+
+    return str(batch.get("intent_type") or "") == "combat.start" or any(
+        isinstance(event, dict) and event.get("type") == "dnd2024.combat.started"
+        for event in batch.get("events") or ()
+    )
+
+
 def action_available_in_form(action: dict[str, Any], form: Any) -> bool:
     """Whether an action's ``only_in_forms`` matches the actor's current form.
 

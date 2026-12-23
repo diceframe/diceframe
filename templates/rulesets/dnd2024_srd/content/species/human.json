@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "species",
   "creature_type": "humanoid",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "id": "human",
   "size_options": [
     "small",
@@ -41,7 +41,7 @@
     {
       "id": "resourceful",
       "source_ref": "srd-5.2.1:p86:human",
-      "automation_level": "guided"
+      "automation_level": "deterministic"
     },
     {
       "id": "skillful",

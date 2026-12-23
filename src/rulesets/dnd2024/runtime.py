@@ -54,7 +54,9 @@ from src.rulesets.dnd2024.field.facts import scene_facts_view
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
 from src.rulesets.dnd2024.combat import view as combat_view
-from src.rulesets.dnd2024.combat.primitives import current_turn_slot
+from src.rulesets.dnd2024.combat.primitives import (
+    batch_starts_combat, current_turn_slot,
+)
 from src.rulesets.dnd2024.combat.readiness import required_encounter_player_ids
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
 from src.rulesets.dnd2024.content.provider import (
@@ -95,6 +97,7 @@ from src.rulesets.dnd2024.resting import Dnd2024RestEngine
 from src.rulesets.dnd2024.resting.option_timing import check_rest_option_timing
 from src.rulesets.dnd2024.spells import Dnd2024SpellSelection, SpellCatalogError
 from src.rulesets.dnd2024.spells.species_spells import carry_species_cantrips
+from src.rulesets.dnd2024.resting.species_cantrips import validate_species_cantrip_request
 from src.rulesets.dnd2024 import adventure_validation  # noqa: F401  (MOD-01: 注册 adventure mechanics validator)
 
 
@@ -1097,8 +1100,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             raise ValueError("hunter_options must be an object keyed by feature id")
         if book_of_shadows is not None and not isinstance(book_of_shadows, dict):
             raise ValueError("book_of_shadows must be an object")
-        if species_cantrips is not None and not isinstance(species_cantrips, dict):
-            raise ValueError("species_cantrips must be an object keyed by rule id")
+        validate_species_cantrip_request(rest, species_cantrips)
         engine = Dnd2024RestEngine(bundle)
         if rest == "short":
             if land_terrain is not None:
@@ -1107,8 +1109,6 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
                 raise ValueError("free_cast is only valid for a long rest")
             if wild_shape_forms is not None:
                 raise ValueError("wild shape forms are only replaced on a long rest")
-            if species_cantrips is not None:
-                raise ValueError("species cantrips are only replaced on a long rest")
             # 短休换准备与长休共用 `prepared_spells`：能不能换由特性预算决定
             # （Memorize Spell），所以不在这里按休息种类拒绝，交给引擎判断。
             change = (
@@ -1143,6 +1143,16 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             raise ValueError("rest must be short or long")
         result["character"] = self._live_projection(character, result["character"], bundle)
         return result
+
+    def register_long_rest_heroic_inspiration_transfer(
+        self, instance: Any, user_id: str, character_before: dict[str, Any],
+        rest: str, operation_id: str,
+    ) -> dict[str, Any] | None:
+        from .resting.heroic_transfer import register_long_rest_transfer
+
+        return register_long_rest_transfer(
+            self, instance, user_id, character_before, rest, operation_id,
+        )
 
     # SRD 5.2.1 Resting 给的是下界（Short Rest 至少 1 小时、Long Rest 至少 8 小时）。
     # 这里只声明下界对应的分钟数：世界时钟推进由通用休息服务按这个值执行，
@@ -1483,7 +1493,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         module_hooks.preflight(instance, module_hooks.NARRATIVE_VIEW)
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)
-        if str(batch.get("intent_type") or "") == "combat.start":
+        if batch_starts_combat(batch):
             # The legacy armor repair is part of the combat.start transaction.
             # Stage it before resolving the combat batch so a stale or malformed
             # batch cannot leave character revisions/log entries behind.
@@ -1525,7 +1535,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
                         instance.set_scene(scene_name)
         else:
             result = self._combat_engine(instance, locale=locale).apply_batch(instance, batch)
-            if result.get("applied") and str(batch.get("intent_type") or "") == "combat.start":
+            if result.get("applied") and batch_starts_combat(batch):
                 ruleset_runtime.state(instance).pop("encounter_request", None)
         revisions: dict[str, int] = {}
         if result.get("applied"):
@@ -1622,7 +1632,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
         ledger = list(ruleset_runtime.read_event_ledger(instance) or [])
         start_index = 0
         for index in range(len(ledger) - 1, -1, -1):
-            if str((ledger[index] or {}).get("intent_type") or "") == "combat.start":
+            if batch_starts_combat(ledger[index] or {}):
                 start_index = index
                 break
         meaningful = {
@@ -1633,6 +1643,7 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             "condition.removed", "dnd2024.death_save.resolved",
             "dnd2024.character.revived", "attune_item", "unattune_item",
             "dnd2024.heroic_inspiration.changed",
+            "dnd2024.heroic_inspiration.spent",
             # 猎手印记的目标是公共事实：战报要说"这一发 1d6 打在谁身上"、
             # "标记转给了谁"，否则同一份 feed 里 Force 伤害凭空出现（S0-F18）。
             "dnd2024.concentration.started", "dnd2024.concentration.retargeted",
@@ -1649,6 +1660,9 @@ class Dnd2024Runtime(CharacterWorkbenchRuntimeMixin):
             "distance", "round", "turn_index", "previous_actor_id", "condition", "reason",
             "spell_ref", "resource", "roll", "successes", "failures", "stable", "dead", "hp",
             "item_ref", "instance_id", "granted", "feature_id",
+            "source", "window_id", "from_actor_id",
+            "rerolled_from", "rerolled_rolls", "rerolled_die_index",
+            "rerolled_window_id", "rerolled_natural", "rerolled_total",
             # 目标列表与标记对象：``spell.cast`` 只带 ``target_ids``（复数），
             # 转移只带 ``target_id``；两者都是"打的是谁"这一事实的写法。
             "target_ids", "mark_target_id", "mark_expires_hours",
