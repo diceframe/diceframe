@@ -5,7 +5,7 @@ import { buildCastPayload, castRangeScope, fallbackAnchorName } from '../spellPa
 import { useSpellPreview, type SpellPreviewResponse } from '../useSpellPreview'
 import { useGridCombat, type PlaceableArea } from '../useGridCombat'
 import { buildBattleTokens } from '../battleView'
-import type { RulesetCombatAction, RulesetCombatState } from '../types'
+import type { RulesetCombatAction, RulesetCombatState } from '@/features/rulesets/contracts/playContract'
 
 describe('spellAim & spellPayload', () => {
   it('computes direction degrees cleanly', () => {

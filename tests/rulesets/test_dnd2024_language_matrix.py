@@ -260,14 +260,20 @@ def test_chinese_and_english_overlays_share_key_sets() -> None:
     for path in sorted((BUNDLE_ROOT / "content" / "species").glob("*.json")):
         species = json.loads(path.read_text(encoding="utf-8"))
         trait_ids = {row["id"] for row in species["traits"]}
+        option_ids = {
+            row["id"] for row in species.get("trait_rules") or []
+        } - trait_ids
+        allowed_ids = trait_ids | option_ids
         zh_species = _read_json(
             BUNDLE_ROOT / "locales" / "zh-CN" / "species" / f"{species['id']}.json",
         )["fields"]
         en_species = _read_json(
             BUNDLE_ROOT / "locales" / "en" / "species" / f"{species['id']}.json",
         )["fields"]
-        assert set(zh_species["labels"]) == set(en_species["labels"]) == trait_ids
-        assert set(zh_species["descriptions"]) == set(en_species["descriptions"]) == trait_ids
+        assert set(zh_species["labels"]) == set(en_species["labels"])
+        assert trait_ids <= set(zh_species["labels"]) <= allowed_ids
+        assert set(zh_species["descriptions"]) == set(en_species["descriptions"])
+        assert trait_ids <= set(zh_species["descriptions"]) <= allowed_ids
         assert all(_has_cjk(text) for text in zh_species["descriptions"].values())
         assert all(not _has_cjk(text) for text in en_species["descriptions"].values())
 

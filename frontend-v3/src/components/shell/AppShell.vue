@@ -20,7 +20,7 @@ import StartupPrivacyModal from './StartupPrivacyModal.vue'
 import ThemePanelDrawer from './ThemePanelDrawer.vue'
 import UpdatePromptModal from './UpdatePromptModal.vue'
 import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
-import { useGlobalNetworkActivity, useStartupFlow, useUiPreferences } from '@/composables'
+import { useGlobalNetworkActivity, useOverlayA11y, useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { platformShortcut } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
@@ -40,11 +40,18 @@ const { visible: networkBusy } = useGlobalNetworkActivity(220)
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
+const mobileDrawerEl = ref<HTMLElement | null>(null)
 const paletteOpen = ref(false)
 const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
 const pairingModalOpen = ref(false)
 const playbookOpen = ref(false)
+useOverlayA11y({
+  active: mobileOpen,
+  container: mobileDrawerEl,
+  onClose: () => { mobileOpen.value = false },
+  trapFocus: true,
+})
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
@@ -174,8 +181,8 @@ onBeforeUnmount(() => {
       <div
         class="absolute inset-0"
         :style="mode === 'dark'
-          ? 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 62%), radial-gradient(ellipse 52% 42% at 14% 96%, var(--ambient-orb-2), transparent 60%), linear-gradient(180deg, rgba(7,10,18,0.36) 0%, rgba(7,10,18,0.72) 58%, rgba(7,10,18,0.86) 100%);'
-          : 'background: radial-gradient(ellipse 72% 48% at 62% -10%, var(--ambient-orb-1), transparent 60%), linear-gradient(180deg, rgba(244,241,234,0.40) 0%, rgba(244,241,234,0.68) 60%, rgba(244,241,234,0.82) 100%);'"
+          ? 'background: var(--app-backdrop-scrim-dark);'
+          : 'background: var(--app-backdrop-scrim-light);'"
       />
       <div v-if="mode === 'dark'" class="df-ambient-glow df-starlight-dust absolute inset-0" />
     </div>
@@ -194,6 +201,7 @@ onBeforeUnmount(() => {
           v-if="!collapsed"
           type="button"
           class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          :aria-label="t('collapseSidebar')"
           @click="toggleCollapse"
         >
           <PanelLeftClose class="h-4 w-4" />
@@ -226,7 +234,7 @@ onBeforeUnmount(() => {
             :class="[
               collapsed ? 'justify-center px-0' : '',
               isActive(item.name)
-                ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold border border-[var(--accent-border)]/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                ? 'bg-[var(--bg-active)] text-[var(--accent-strong)] font-semibold border border-[var(--accent-border)]/70 shadow-[inset_0_1px_0_var(--inset-highlight)]'
                 : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
             ]"
           >
@@ -275,6 +283,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="h-8 w-8 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          :aria-label="t('expandSidebar')"
           @click="toggleCollapse"
         >
           <PanelLeftOpen class="h-4 w-4" />
@@ -284,13 +293,20 @@ onBeforeUnmount(() => {
 
     <!-- Mobile Drawer (Full Quick Actions: Create, Town, Announcements, Pairing, Table Switcher) -->
     <Teleport to="body">
-      <div v-if="mobileOpen" class="fixed inset-0 z-50 md:hidden flex">
+      <div v-if="mobileOpen" class="fixed inset-0 z-[var(--z-modal)] md:hidden flex">
         <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="mobileOpen = false" />
-        <aside class="relative z-10 w-[280px] max-w-[85vw] bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] flex flex-col">
+        <aside
+          ref="mobileDrawerEl"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('navigationMenu')"
+          tabindex="-1"
+          class="relative z-10 w-[280px] max-w-[85vw] bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] flex flex-col outline-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        >
           <div class="h-[58px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
             <BrandLogo :size="28" />
-            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)]" @click="mobileOpen = false">
-              <X class="h-4 w-4" />
+            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileOpen = false">
+              <X class="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -354,7 +370,7 @@ onBeforeUnmount(() => {
 
     <!-- Main Column -->
     <div class="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden">
-      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-40 h-[2px] overflow-hidden bg-transparent">
+      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-[var(--z-overlay)] h-[2px] overflow-hidden bg-transparent">
         <div class="h-full w-full bg-gradient-to-r from-transparent via-[var(--accent-strong)] to-transparent animate-pulse" />
       </div>
       <header
@@ -365,6 +381,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="relative md:hidden h-9 w-9 shrink-0 rounded-xl grid place-items-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            :aria-label="t('navigationMenu')"
             @click="mobileOpen = true"
           >
             <Menu class="h-5 w-5" />

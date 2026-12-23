@@ -81,21 +81,46 @@ export function normalizeChronicleActions(
   if (Array.isArray(raw)) {
     return raw
       .map((item) => {
-        if (typeof item === 'string') return { uid: '', speaker: fallbackPlayerLabel, text: item }
+        if (typeof item === 'string') {
+          return { uid: '', speaker: fallbackPlayerLabel, text: item, noise: false }
+        }
         const obj = item as Record<string, unknown>
+        const rawUid = String(obj.user_id || obj.speaker || '')
         const uid = String(obj.user_id || obj.speaker || obj.character_name || '')
-        return { uid, speaker: resolveLabel(String(obj.character_name || obj.speaker || obj.user_id || fallbackPlayerLabel)), text: String(obj.text || obj.action || obj.content || '') }
+        const text = String(obj.text || obj.action || obj.content || '')
+        return {
+          uid,
+          speaker: resolveLabel(String(obj.character_name || obj.speaker || obj.user_id || fallbackPlayerLabel)),
+          text,
+          noise: isSystemStartAction(entry, rawUid, text),
+        }
       })
-      .filter(a => a.text.trim() && !isNoiseSystemAction(a.speaker, a.text))
+      .filter(a => a.text.trim() && !a.noise)
+      .map(({ uid, speaker, text }) => ({ uid, speaker, text }))
   }
   if (typeof raw === 'object') {
     return Object.entries(raw as Record<string, unknown>)
       .map(([k, v]) => {
-        if (typeof v === 'string') return { uid: k, speaker: resolveLabel(k), text: v }
+        if (typeof v === 'string') {
+          return {
+            uid: k,
+            speaker: resolveLabel(k),
+            text: v,
+            noise: isSystemStartAction(entry, k, v),
+          }
+        }
         const obj = (v || {}) as Record<string, unknown>
-        return { uid: String(obj.user_id || k), speaker: resolveLabel(String(obj.character_name || obj.speaker || k)), text: String(obj.text || obj.action || obj.content || '') }
+        const rawUid = String(obj.user_id || k)
+        const text = String(obj.text || obj.action || obj.content || '')
+        return {
+          uid: rawUid,
+          speaker: resolveLabel(String(obj.character_name || obj.speaker || k)),
+          text,
+          noise: isSystemStartAction(entry, rawUid, text),
+        }
       })
-      .filter(a => a.text.trim() && !isNoiseSystemAction(a.speaker, a.text))
+      .filter(a => a.text.trim() && !a.noise)
+      .map(({ uid, speaker, text }) => ({ uid, speaker, text }))
   }
   return []
 }
@@ -127,10 +152,27 @@ export function formatEntryTimestamp(entry: LogEntry): string {
   return Number.isNaN(dt.getTime()) ? '' : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+const LEGACY_START_LABELS = new Set(['游戏开始', 'game start', 'start', 'ゲーム開始', 'spielbeginn'])
+
+/**
+ * The server records the opening round with a system-authored action
+ * (`user_id: "system"`) on the round-0 entry whose text is the localized start
+ * label. Prefer that structure over matching Chinese/English strings; the
+ * label set only remains as a fallback for older saves without round 0.
+ */
+export function isSystemStartAction(
+  entry: Pick<LogEntry, 'round'>,
+  rawUserId: string,
+  text: string,
+): boolean {
+  const id = rawUserId.trim().toLowerCase()
+  if (id !== 'system' && id !== '__system__') return false
+  if (Number(entry.round) === 0) return true
+  return LEGACY_START_LABELS.has(text.trim().toLowerCase())
+}
+
 export function isNoiseSystemAction(speaker: string, text: string): boolean {
-  const sp = speaker.trim().toLowerCase()
-  const tx = text.trim()
-  return (sp === 'system' || sp === '__system__') && (tx === '游戏开始' || tx.toLowerCase() === 'game start' || tx === 'start')
+  return isSystemStartAction({}, speaker, text)
 }
 
 export function resolveNpcGender(

@@ -21,7 +21,9 @@ jobs:
     # tests」这个必需检查名不变，仓库合并门禁无需改动。
     name: Backend tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 分片按收集顺序切，shard 1 落在重量级 dnd2024 用例上，实测要 44 分钟以上；
+    # 45 分钟上限会在汇总前取消一次已经跑完的运行。
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

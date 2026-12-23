@@ -2,10 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import { Sparkles, Swords } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfSegmented from '@/components/ui/DfSegmented.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import { cleaveIntent, lightExtraIntent, localizeCombatTerm } from './combatSupport'
-import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatWeapon, RulesetFamiliarAttack } from './types'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatWeapon, RulesetFamiliarAttack } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   attackAction: RulesetCombatAction | null
@@ -33,6 +37,24 @@ const declareLuck = ref(false)
 const unarmedOption = ref<'damage' | 'grapple' | 'shove'>('damage')
 const shoveEffect = ref<'push' | 'prone'>('push')
 const cunningEffects = ref<string[]>([])
+
+const unarmedOptions = computed(() => [
+  { id: 'damage', label: t('combatUnarmedDamage') },
+  { id: 'grapple', label: t('combatUnarmedGrapple') },
+  { id: 'shove', label: t('combatUnarmedShove') },
+])
+const shoveOptions = computed(() => [
+  { id: 'push', label: t('combatUnarmedPush') },
+  { id: 'prone', label: t('combatUnarmedProne') },
+])
+
+function setUnarmedOption(value: string): void {
+  if (value === 'damage' || value === 'grapple' || value === 'shove') unarmedOption.value = value
+}
+
+function setShoveEffect(value: string): void {
+  if (value === 'push' || value === 'prone') shoveEffect.value = value
+}
 
 const weapons = computed<RulesetCombatWeapon[]>(() => props.attackAction?.weapons || [])
 const weaponPaneShown = computed(() => Boolean(props.attackAction && weapons.value.length))
@@ -197,30 +219,31 @@ function stageCleave(): void {
   <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-3">
     <div v-if="weaponPaneShown" class="space-y-2.5">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <label class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('combatWeaponLabel') }}</span>
-          <select
-            v-model="selectedWeaponId"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-          >
-            <option v-for="w in weapons" :key="String(w.weapon_ref || w.id)" :value="String(w.weapon_ref || w.id)">
-              {{ w.name }}{{ formatDamageLabel(w.damage) ? ` · ${formatDamageLabel(w.damage)}` : '' }}
-            </option>
-          </select>
-        </label>
-        <label class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('rulesetSelectTarget') }}</span>
-          <select
-            :value="targetId"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-            @change="emit('update:targetId', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">{{ t('combatNone') }}</option>
-            <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">
-              {{ tg.name }} (HP {{ tg.hp ?? '?' }}/{{ tg.max_hp ?? '?' }})
-            </option>
-          </select>
-        </label>
+        <DfField :label="t('combatWeaponLabel')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect :id="id" v-model="selectedWeaponId" size="xs" class="rounded-lg">
+              <option v-for="w in weapons" :key="String(w.weapon_ref || w.id)" :value="String(w.weapon_ref || w.id)">
+                {{ w.name }}{{ formatDamageLabel(w.damage) ? ` · ${formatDamageLabel(w.damage)}` : '' }}
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField :label="t('rulesetSelectTarget')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg"
+              :model-value="targetId"
+              @update:model-value="emit('update:targetId', String($event))"
+            >
+              <option value="">{{ t('combatNone') }}</option>
+              <option v-for="tg in targets" :key="tg.actor_id" :value="tg.actor_id">
+                {{ tg.name }} (HP {{ tg.hp ?? '?' }}/{{ tg.max_hp ?? '?' }})
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
       </div>
 
       <div v-if="rangeState && targetId" class="text-[11px] font-mono">
@@ -233,11 +256,14 @@ function stageCleave(): void {
       <!-- Versatile Two-Handed & Luck toggles -->
       <div class="flex flex-wrap gap-3 text-xs text-[var(--text-secondary)]">
         <label v-if="selectedWeapon?.damage_two_handed" class="inline-flex items-center gap-1.5 cursor-pointer">
-          <input v-model="declareTwoHanded" type="checkbox">
+          <DfSwitch
+            v-model="declareTwoHanded"
+            :label="`${t('combatTwoHanded')} (${formatDamageLabel(selectedWeapon.damage_two_handed)})`"
+          />
           <span>{{ t('combatTwoHanded') }} ({{ formatDamageLabel(selectedWeapon.damage_two_handed) }})</span>
         </label>
         <label v-if="attackAction?.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
-          <input v-model="declareLuck" type="checkbox">
+          <DfSwitch v-model="declareLuck" :label="t('combatSpendLuck')" />
           <span>{{ t('combatSpendLuck') }}</span>
         </label>
       </div>
@@ -249,17 +275,21 @@ function stageCleave(): void {
         data-testid="unarmed-options"
       >
         <div class="font-medium text-[var(--text-primary)]">{{ t('combatUnarmedOptionTitle') }}</div>
-        <div class="flex flex-wrap gap-3">
-          <label v-for="opt in (['damage', 'grapple', 'shove'] as const)" :key="opt" class="inline-flex items-center gap-1 cursor-pointer">
-            <input v-model="unarmedOption" type="radio" :value="opt">
-            <span>{{ opt === 'damage' ? t('combatUnarmedDamage') : opt === 'grapple' ? t('combatUnarmedGrapple') : t('combatUnarmedShove') }}</span>
-          </label>
-        </div>
+        <DfSegmented
+          :model-value="unarmedOption"
+          :options="unarmedOptions"
+          :aria-label="t('combatUnarmedOptionTitle')"
+          size="sm"
+          @update:model-value="setUnarmedOption"
+        />
         <div v-if="unarmedOption === 'shove'" class="flex flex-wrap gap-3 pt-1 border-t border-[var(--border-subtle)]">
-          <label v-for="eff in (['push', 'prone'] as const)" :key="eff" class="inline-flex items-center gap-1 cursor-pointer">
-            <input v-model="shoveEffect" type="radio" :value="eff">
-            <span>{{ eff === 'push' ? t('combatUnarmedPush') : t('combatUnarmedProne') }}</span>
-          </label>
+          <DfSegmented
+            :model-value="shoveEffect"
+            :options="shoveOptions"
+            :aria-label="t('combatUnarmedShove')"
+            size="sm"
+            @update:model-value="setShoveEffect"
+          />
         </div>
       </div>
 
@@ -285,12 +315,12 @@ function stageCleave(): void {
             class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] cursor-pointer"
             :data-cunning-effect="effect"
           >
-            <input
-              type="checkbox"
-              :checked="cunningEffects.includes(effect)"
+            <DfSwitch
+              :model-value="cunningEffects.includes(effect)"
               :disabled="cunningMenu.available === false"
-              @change="toggleCunning(effect)"
-            >
+              :label="cunningName(effect)"
+              @update:model-value="toggleCunning(effect)"
+            />
             <span>{{ cunningName(effect) }}</span>
             <small class="font-mono text-[10px] text-[var(--text-muted)]">-{{ cunningMenu.costs[effect] ?? 0 }}d6</small>
           </label>
@@ -320,32 +350,38 @@ function stageCleave(): void {
       </div>
       <p class="text-[11px] text-[var(--text-muted)]">{{ t('combatFamiliarAttackHint') }}</p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <label class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('combatFamiliarAttackSelect') }}</span>
-          <select
-            v-model="selectedFamiliarAttackId"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-            data-testid="familiar-attack-select"
-          >
-            <option v-for="a in familiarAttacks" :key="a.id" :value="a.id">
-              {{ a.name }}{{ formatDamageLabel(a.damage) ? ` · ${formatDamageLabel(a.damage)}` : '' }}
-            </option>
-          </select>
-        </label>
-        <label v-if="!weaponPaneShown" class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('rulesetSelectTarget') }}</span>
-          <select
-            :value="targetId"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-            data-testid="familiar-attack-target"
-            @change="emit('update:targetId', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">{{ t('combatNone') }}</option>
-            <option v-for="tg in familiarTargetList" :key="tg.actor_id" :value="tg.actor_id">
-              {{ tg.name }} (HP {{ tg.hp ?? '?' }}/{{ tg.max_hp ?? '?' }})
-            </option>
-          </select>
-        </label>
+        <DfField :label="t('combatFamiliarAttackSelect')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              v-model="selectedFamiliarAttackId"
+              size="xs"
+              class="rounded-lg"
+              data-testid="familiar-attack-select"
+            >
+              <option v-for="a in familiarAttacks" :key="a.id" :value="a.id">
+                {{ a.name }}{{ formatDamageLabel(a.damage) ? ` · ${formatDamageLabel(a.damage)}` : '' }}
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField v-if="!weaponPaneShown" :label="t('rulesetSelectTarget')" class="space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg"
+              data-testid="familiar-attack-target"
+              :model-value="targetId"
+              @update:model-value="emit('update:targetId', String($event))"
+            >
+              <option value="">{{ t('combatNone') }}</option>
+              <option v-for="tg in familiarTargetList" :key="tg.actor_id" :value="tg.actor_id">
+                {{ tg.name }} (HP {{ tg.hp ?? '?' }}/{{ tg.max_hp ?? '?' }})
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
       </div>
       <DfButton
         size="xs"

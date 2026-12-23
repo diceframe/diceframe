@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildMoveFootprints, visibleCells } from '../fogOfWar'
-import type { RulesetGridBoard } from '../types'
+import type { RulesetGridBoard } from '@/features/rulesets/contracts/playContract'
 
 describe('tactical combat fog of war & footprint pathing', () => {
   it('reads server visible_cells strings and coordinate pairs', () => {

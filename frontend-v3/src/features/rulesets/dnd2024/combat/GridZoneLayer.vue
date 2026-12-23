@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { RulesetGridZone } from './types'
+import type { RulesetGridZone } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   zones?: RulesetGridZone[] | null

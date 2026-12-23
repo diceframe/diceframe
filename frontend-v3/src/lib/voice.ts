@@ -1,5 +1,10 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { configApi } from '@/api/endpoints'
+import { i18n } from '@/lib/i18n'
+
+function voiceText(key: string): string {
+  return String(i18n.global.t(key))
+}
 
 export function readTtsRate(): number {
   try {
@@ -88,7 +93,7 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
           if (text) onTranscript(text)
         }
         rec.onerror = (e) => {
-          error.value = e.error || 'Voice error'
+          error.value = e.error || voiceText('asrRecordFailed')
         }
         rec.onend = () => {
           recording.value = false
@@ -104,15 +109,17 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
     }
 
     // Fallback: record audio Blob and transcribe via backend /api/asr/test
+    let stream: MediaStream | null = null
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       chunks = []
       recorder = new MediaRecorder(stream)
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.push(e.data)
       }
+      const activeStream = stream
       recorder.onstop = async () => {
-        stream.getTracks().forEach(tr => tr.stop())
+        activeStream.getTracks().forEach(tr => tr.stop())
         cleanupTimer()
         if (aborted || !chunks.length) return
         transcribing.value = true
@@ -124,7 +131,7 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
           if (res.text) onTranscript(res.text)
           else if (res.error) error.value = res.error
         } catch (err) {
-          if (!aborted) error.value = err instanceof Error ? err.message : 'ASR failed'
+          if (!aborted) error.value = err instanceof Error ? err.message : voiceText('asrFailed')
         } finally {
           transcribing.value = false
         }
@@ -133,7 +140,10 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
       recording.value = true
       timer = window.setInterval(() => { seconds.value += 1 }, 1000)
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Microphone unavailable'
+      stream?.getTracks().forEach(tr => tr.stop())
+      recorder = null
+      chunks = []
+      error.value = err instanceof Error ? err.message : voiceText('asrMicDenied')
     }
   }
 

@@ -30,7 +30,7 @@ withDefaults(defineProps<{
         :align="align"
         :side-offset="sideOffset"
         :class="cn(
-          'z-[90] rounded-xl border border-[var(--border-default)] bg-[var(--bg-popover,var(--bg-surface-1))] backdrop-blur-2xl p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.52)] outline-none',
+          'z-[var(--z-popover)] rounded-xl border border-[var(--border-default)] bg-[var(--bg-popover,var(--bg-surface-1))] backdrop-blur-2xl p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.52)] outline-none',
           width,
           contentClass,
         )"

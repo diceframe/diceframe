@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="zoomOpen && badge"
-        class="fixed inset-0 z-[70] bg-black/88 backdrop-blur-xl flex flex-col items-center justify-center p-6 select-none"
+        class="fixed inset-0 z-[var(--z-inspect)] bg-black/88 backdrop-blur-xl flex flex-col items-center justify-center p-6 select-none"
         @mousedown.self="zoomOpen = false"
       >
         <div class="absolute top-4 right-4 flex items-center gap-2 z-20">
@@ -364,6 +364,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="h-8 w-8 rounded-lg border border-white/20 bg-black/50 text-slate-200 grid place-items-center cursor-pointer"
+            :aria-label="t('close')"
             @click="zoomOpen = false"
           >
             <X class="h-4 w-4" />

@@ -2,6 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { Wand2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
 import CastOriginSelect from './CastOriginSelect.vue'
@@ -15,7 +18,7 @@ import { buildCastPayload, fallbackAnchorName } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
-import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from './types'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey: string
@@ -217,28 +220,41 @@ function stageSpell(): void {
   <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 space-y-3">
     <div v-if="spells.length" class="space-y-2.5">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <label class="sm:col-span-2 block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('combatSpellLabel') }}</span>
-          <select
-            v-model="selectedSpellRef"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs text-[var(--text-primary)]"
-          >
-            <option v-for="s in spells" :key="s.spell_ref" :value="s.spell_ref">
-              {{ s.name }} (Lv.{{ s.level ?? 0 }})
-            </option>
-          </select>
-        </label>
-        <label v-if="selectedSpell?.available_slot_levels.length" class="block text-xs text-[var(--text-muted)] space-y-1">
-          <span>{{ t('combatSpellSlotLabel') }}</span>
-          <select
-            v-model.number="selectedSlot"
-            class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs font-mono text-[var(--text-primary)]"
-          >
-            <option v-for="lvl in selectedSpell.available_slot_levels" :key="lvl" :value="lvl">
-              {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
-            </option>
-          </select>
-        </label>
+        <DfField for-id="combat-spell-ref" :label="t('combatSpellLabel')" class="sm:col-span-2 space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg"
+              :model-value="selectedSpellRef"
+              @update:model-value="selectedSpellRef = String($event)"
+            >
+              <option v-for="s in spells" :key="s.spell_ref" :value="s.spell_ref">
+                {{ s.name }} (Lv.{{ s.level ?? 0 }})
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField
+          v-if="selectedSpell?.available_slot_levels.length"
+          for-id="combat-spell-slot"
+          :label="t('combatSpellSlotLabel')"
+          class="space-y-1"
+        >
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg font-mono"
+              :model-value="selectedSlot"
+              @update:model-value="selectedSlot = Number($event)"
+            >
+              <option v-for="lvl in selectedSpell.available_slot_levels" :key="lvl" :value="lvl">
+                {{ lvl === 0 ? t('combatDecisionSlotFree') : `Lv.${lvl}` }}
+              </option>
+            </DfSelect>
+          </template>
+        </DfField>
       </div>
 
       <!-- Borrowed Cast Origin -->
@@ -293,20 +309,28 @@ function stageSpell(): void {
 
       <!-- Extra spell parameters: resist type, luck, overchannel -->
       <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
-        <label v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5">
+        <div v-if="selectedSpell?.resist_choice?.length" class="inline-flex items-center gap-1.5">
           <span>{{ t('combatSpellResistType') }}</span>
-          <select v-model="selectedResistType" class="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs">
-            <option v-for="rt in selectedSpell.resist_choice" :key="rt" :value="rt">
-              {{ localizeCombatTerm(rt, t) }}
-            </option>
-          </select>
-        </label>
+          <div class="w-32 shrink-0">
+            <DfSelect
+              size="xs"
+              class="h-7 rounded pl-2 text-xs"
+              :aria-label="t('combatSpellResistType')"
+              :model-value="selectedResistType"
+              @update:model-value="selectedResistType = String($event)"
+            >
+              <option v-for="rt in selectedSpell.resist_choice" :key="rt" :value="rt">
+                {{ localizeCombatTerm(rt, t) }}
+              </option>
+            </DfSelect>
+          </div>
+        </div>
         <label v-if="spellAction?.lucky_available" class="inline-flex items-center gap-1.5 cursor-pointer">
-          <input v-model="declareLuck" type="checkbox">
+          <DfSwitch v-model="declareLuck" :label="t('combatSpendLuck')" />
           <span>{{ t('combatSpendLuck') }}</span>
         </label>
         <label v-if="spellAction?.overchannel_available" class="inline-flex items-center gap-1.5 cursor-pointer">
-          <input v-model="declareMaximize" type="checkbox">
+          <DfSwitch v-model="declareMaximize" :label="t('combatSpellOverchannel')" />
           <span>{{ t('combatSpellOverchannel') }}</span>
         </label>
       </div>

@@ -631,11 +631,11 @@ def test_merged_invalid_variant_reports_variant_override_location() -> None:
 # ---- core SRD monster source -----------------------------------------------
 
 
-def test_core_srd_source_maps_180_entries_with_fixed_label() -> None:
+def test_core_srd_source_maps_181_entries_with_fixed_label() -> None:
     sources = core_content_sources()
     assert [label for label, _ in sources] == [CORE_SRD_LABEL]
     monsters = sources[0][1]["monster"]
-    assert len(monsters) == 180
+    assert len(monsters) == 181
     payload = json.loads(SRD_MONSTER_CATALOG_PATH.read_text(encoding="utf-8"))
     assert set(monsters) == {entry["id"] for entry in payload["entries"]}
     sample = monsters["goblin-warrior"]
@@ -791,4 +791,4 @@ def test_core_catalog_source_reuses_validated_cache_without_aliasing() -> None:
     first[0].records[("monster", "goblin-warrior")]["hp"] = 9999
     second = core_catalog_sources()
     assert second[0].records[("monster", "goblin-warrior")]["hp"] != 9999
-    assert len(second[0].records) == 180
+    assert len(second[0].records) == 181

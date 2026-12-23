@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, KeyRound, Lock, RefreshCw, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, KeyRound, Lock, RefreshCw, Sparkles, Star, Trash2, Trophy } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import BadgeInspectModal from '@/features/honors/BadgeInspectModal.vue'
+import HonorsCampaignCarousel from '@/features/honors/HonorsCampaignCarousel.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import {
@@ -17,7 +18,6 @@ import {
   type HonorsWallItem,
   type HonorsWallResponse,
 } from '@/features/honors/badgeArtwork'
-import { copyToClipboard } from '@/lib/browser'
 import { useHonorsDisplay } from '@/composables/useHonorsDisplay'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -47,7 +47,7 @@ const ownedSet = computed(() => new Set(active.value?.badges || []))
 const redeemUrl = computed(() => stateData.value?.redeem_url || 'https://diceframe.com/redeem')
 const campaigns = computed<HonorsPublicCampaign[]>(() => wallData.value?.campaigns || [])
 
-const catalog = computed<HonorsBadgeDefinition[]>(() => {
+const fullCatalog = computed<HonorsBadgeDefinition[]>(() => {
   const fromState = stateData.value?.catalog || []
   const fromWall = wallData.value?.catalog || []
   const merged = new Map<string, HonorsBadgeDefinition>()
@@ -58,11 +58,16 @@ const catalog = computed<HonorsBadgeDefinition[]>(() => {
     }
   }
   return [...merged.values()]
-    .filter(b => !b.hide_when_locked || ownedSet.value.has(b.id))
-    .sort((a, b) => Number(ownedSet.value.has(b.id)) - Number(ownedSet.value.has(a.id)))
 })
 
-const catalogById = computed(() => new Map(catalog.value.map(b => [b.id, b])))
+const catalog = computed<HonorsBadgeDefinition[]>(() =>
+  fullCatalog.value
+    .filter(b => !b.hide_when_locked || ownedSet.value.has(b.id))
+    .sort((a, b) => Number(ownedSet.value.has(b.id)) - Number(ownedSet.value.has(a.id))),
+)
+
+const wallCatalog = computed<HonorsBadgeDefinition[]>(() => fullCatalog.value)
+const catalogById = computed(() => new Map(fullCatalog.value.map(b => [b.id, b])))
 const featuredBadge = computed<HonorsBadgeDefinition | null>(() => {
   if (active.value?.featured_badge_id && catalogById.value.has(active.value.featured_badge_id)) {
     return catalogById.value.get(active.value.featured_badge_id)!
@@ -187,10 +192,6 @@ async function clearCredential() {
   } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
-async function copyCampaignCode(code: string) {
-  if (await copyToClipboard(code)) toast.success(t('copied'))
-}
-
 onMounted(load)
 </script>
 
@@ -285,22 +286,7 @@ onMounted(load)
             </DfButton>
           </div>
 
-          <!-- Public Campaigns -->
-          <div v-if="campaigns.length" class="space-y-1.5">
-            <div
-              v-for="camp in campaigns"
-              :key="camp.slug"
-              class="rounded-xl border border-[var(--accent-border)]/50 bg-black/30 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-            >
-              <div>
-                <strong class="text-[var(--accent-strong)]">{{ locale.startsWith('zh') ? camp.title_zh : camp.title_en }}</strong>
-                <p class="text-[11px] text-slate-300">{{ locale.startsWith('zh') ? camp.summary_zh : camp.summary_en }}</p>
-              </div>
-              <DfButton v-if="camp.code" size="xs" variant="outline" @click="copyCampaignCode(camp.code)">
-                <Copy class="h-3 w-3" /><span class="font-mono">{{ camp.code }}</span>
-              </DfButton>
-            </div>
-          </div>
+          <HonorsCampaignCarousel :campaigns="campaigns" />
         </div>
       </div>
     </section>
@@ -356,7 +342,7 @@ onMounted(load)
           <div
             v-if="cardTilts[b.id]"
             class="pointer-events-none absolute inset-0"
-            :style="{ background: `radial-gradient(circle at ${cardTilts[b.id].lx}% ${cardTilts[b.id].ly}%, rgba(248,202,122,0.22), transparent 62%)` }"
+            :style="{ background: `radial-gradient(circle at ${cardTilts[b.id].lx}% ${cardTilts[b.id].ly}%, var(--honors-gold-glow), transparent 62%)` }"
           />
           <span
             v-if="active?.featured_badge_id === b.id"
@@ -406,7 +392,7 @@ onMounted(load)
             @change="loadWall(1)"
           >
             <option value="">{{ t('all') }}</option>
-            <option v-for="b in catalog" :key="b.id" :value="b.id">{{ badgeTitle(b) }}</option>
+            <option v-for="b in wallCatalog" :key="b.id" :value="b.id">{{ badgeTitle(b) }}</option>
           </select>
           <DfInput v-model="wallSearch" :placeholder="t('search')" class="w-44" @keydown.enter.prevent="loadWall(1)" />
         </div>
@@ -472,13 +458,13 @@ onMounted(load)
 </template>
 
 <style scoped>
-.df-honors-hero { background: radial-gradient(ellipse 85% 95% at 15% 25%, rgba(223, 160, 72, 0.24), transparent 62%), linear-gradient(135deg, #0d1424 0%, #141d31 52%, #0a101d 100%); box-shadow: 0 22px 48px -24px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
-.df-hero-radial { position: absolute; inset: 0; background: radial-gradient(circle at 88% 18%, rgba(96, 145, 240, 0.16), transparent 46%); }
-.df-hero-halo { position: absolute; width: 118px; height: 118px; border-radius: 9999px; background: radial-gradient(circle, rgba(248, 202, 122, 0.34), transparent 70%); filter: blur(14px); }
+.df-honors-hero { background: var(--honors-hero-bg); box-shadow: var(--honors-hero-shadow); }
+.df-hero-radial { position: absolute; inset: 0; background: var(--honors-hero-radial); }
+.df-hero-halo { position: absolute; width: 118px; height: 118px; border-radius: 9999px; background: var(--honors-hero-halo); filter: blur(14px); }
 .df-hero-badge { position: relative; z-index: 10; transition: transform 0.18s ease-out; will-change: transform; }
 .df-hero-badge.is-idle-float { animation: df-hero-sway 6.4s ease-in-out infinite; }
 .df-badge-card { transition: transform 0.18s ease-out, border-color 0.2s ease, box-shadow 0.2s ease; will-change: transform; }
-.df-badge-card.is-owned:hover { box-shadow: 0 16px 32px -16px rgba(223, 160, 72, 0.36); }
+.df-badge-card.is-owned:hover { box-shadow: var(--honors-badge-hover-shadow); }
 @keyframes df-hero-sway {
   0%, 100% { transform: perspective(800px) rotateY(-10deg) translateY(0px); }
   50% { transform: perspective(800px) rotateY(10deg) translateY(-4px); }

@@ -2,30 +2,15 @@
 import { computed, ref } from 'vue'
 import { AlertTriangle, Compass, Dices, Footprints, RefreshCw, Swords, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import { errorMessage } from '@/api/client'
-import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
+import { rulesetGameplayApi } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
+import type { RulesetGameplayScene } from '@/features/rulesets/contracts/playContract'
 
-export interface RulesetGameplayScene {
-  id: string
-  occurrence_id: string
-  title?: string
-  premise: string
-  source?: string
-  at_ref: string
-  remaining_minutes: number
-  edge?: { walked_miles?: number }
-  warning?: { cues?: Array<{ count: number; name: string }> }
-  present: Array<{ creature_id: string; count: number; name: string }>
-  enemies?: JsonRecord[]
-  difficulty?: {
-    difficulty?: string
-    xp?: number
-    blocked?: boolean
-    reasons: string[]
-    unpriced?: string[]
-  }
-}
+export type { RulesetGameplayScene }
 
 const ABILITY_IDS = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const
 const SKILL_IDS = [
@@ -93,6 +78,11 @@ function tierLabel(value: string): string {
   if (key === 'high') return t('sceneCardTierHigh')
   if (key === 'beyond') return t('sceneCardTierBeyond')
   return key.replaceAll('_', ' ')
+}
+
+function looseNumber(raw: string | number): number {
+  const parsed = parseFloat(String(raw))
+  return (Number.isNaN(parsed) ? raw : parsed) as number
 }
 
 function toggleTarget(uid: string): void {
@@ -300,13 +290,13 @@ async function sendCheck(): Promise<void> {
         <span>{{ t('sceneCardResume') }}</span>
       </DfButton>
       <template v-if="canRevise">
-        <input
+        <DfInput
           v-model="revisionReason"
-          type="text"
           :placeholder="t('sceneCardRevisionReason')"
+          :aria-label="t('sceneCardRevisionReason')"
           data-testid="scene-card-reason"
-          class="flex-1 min-w-[140px] h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
-        >
+          class="flex-1 min-w-[140px] h-8 rounded-lg px-2 text-xs"
+        />
         <DfButton size="xs" variant="ghost" :disabled="busy" data-testid="scene-card-revoke" @click="reviseJourney('revoke')">
           <Trash2 class="h-3.5 w-3.5" />
           <span>{{ t('sceneCardRevoke') }}</span>
@@ -321,22 +311,40 @@ async function sendCheck(): Promise<void> {
     <!-- GM Check Request Form -->
     <form v-if="isGm && checkOpen" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 space-y-2.5 text-xs" data-testid="scene-card-check" @submit.prevent="sendCheck">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <label class="sm:col-span-2 space-y-1 text-[var(--text-muted)]">
-          <span>{{ t('sceneCardCheckKind') }}</span>
-          <select v-model="checkKind" data-testid="scene-card-check-kind" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)]">
-            <option value="">{{ t('sceneCardCheckChoose') }}</option>
-            <optgroup :label="t('sceneCardCheckAbilities')">
-              <option v-for="ab in ABILITY_IDS" :key="ab" :value="`ability:${ab}`">{{ ab.toUpperCase() }}</option>
-            </optgroup>
-            <optgroup :label="t('sceneCardCheckSkills')">
-              <option v-for="sk in SKILL_IDS" :key="sk" :value="`skill:${sk}`">{{ sk.replaceAll('_', ' ') }}</option>
-            </optgroup>
-          </select>
-        </label>
-        <label class="space-y-1 text-[var(--text-muted)]">
-          <span>DC</span>
-          <input v-model.number="checkDc" type="number" min="1" max="100" data-testid="scene-card-check-dc" class="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 font-mono text-xs">
-        </label>
+        <DfField for-id="scene-card-check-kind" :label="t('sceneCardCheckKind')" class="sm:col-span-2 space-y-1">
+          <template #default="{ id }">
+            <DfSelect
+              :id="id"
+              size="xs"
+              class="rounded-lg"
+              :model-value="checkKind"
+              data-testid="scene-card-check-kind"
+              @update:model-value="checkKind = String($event)"
+            >
+              <option value="">{{ t('sceneCardCheckChoose') }}</option>
+              <optgroup :label="t('sceneCardCheckAbilities')">
+                <option v-for="ab in ABILITY_IDS" :key="ab" :value="`ability:${ab}`">{{ ab.toUpperCase() }}</option>
+              </optgroup>
+              <optgroup :label="t('sceneCardCheckSkills')">
+                <option v-for="sk in SKILL_IDS" :key="sk" :value="`skill:${sk}`">{{ sk.replaceAll('_', ' ') }}</option>
+              </optgroup>
+            </DfSelect>
+          </template>
+        </DfField>
+        <DfField for-id="scene-card-check-dc" label="DC" class="space-y-1">
+          <template #default="{ id }">
+            <DfInput
+              :id="id"
+              type="number"
+              min="1"
+              max="100"
+              class="h-8 rounded-lg px-2 font-mono text-xs"
+              :model-value="checkDc"
+              data-testid="scene-card-check-dc"
+              @update:model-value="checkDc = looseNumber($event)"
+            />
+          </template>
+        </DfField>
       </div>
       <div v-if="players.length" class="flex flex-wrap gap-2">
         <label v-for="p in players" :key="p.user_id" class="inline-flex items-center gap-1 cursor-pointer">

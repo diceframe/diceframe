@@ -2,9 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { BookOpen, RefreshCw, Settings2, Shield } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfField from '@/components/ui/DfField.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import DfTextarea from '@/components/ui/DfTextarea.vue'
 import { pluginsApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { AiProvider } from '@/api/types'
@@ -165,7 +168,7 @@ async function save() {
       payload = buildPluginConfigPayload(effectiveFields.value, localValues.value)
     }
     await pluginsApi.updateConfig(props.config.id, payload)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
     emit('close')
   } catch (err) {
@@ -180,7 +183,7 @@ async function restartNow() {
   restarting.value = true
   try {
     await pluginsApi.restartPlugin(props.config.id)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
   } catch (err) {
     toast.error(errorMessage(err))
@@ -276,76 +279,107 @@ async function restartNow() {
                   v-if="f.type === 'boolean'"
                   class="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/55 px-3 py-2"
                 >
-                  <label class="font-medium text-[var(--text-primary)]">{{ f.label }}</label>
+                  <span class="font-medium text-[var(--text-primary)]">{{ f.label }}</span>
                   <DfSwitch
                     :model-value="Boolean(localValues[f.key])"
+                    :label="f.label"
                     @update:model-value="localValues[f.key] = $event"
                   />
                 </div>
 
                 <!-- AI Provider Selector -->
-                <template v-else-if="f.optionsSource === 'ai_providers'">
-                  <label class="block font-medium text-[var(--text-primary)]">{{ f.label }}</label>
-                  <select
-                    :value="String(localValues[f.key] ?? '')"
-                    class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-                    @change="onProviderChange(f.key, ($event.target as HTMLSelectElement).value)"
-                  >
-                    <option value="">{{ compatibleProviders(f).length ? t('pluginAiProviderSelect') : t('pluginAiProviderEmpty') }}</option>
-                    <option v-for="prov in compatibleProviders(f)" :key="prov.id" :value="prov.id">
-                      {{ prov.name || prov.id }} · {{ prov.base_url }}
-                    </option>
-                  </select>
-                </template>
+                <DfField
+                  v-else-if="f.optionsSource === 'ai_providers'"
+                  :for-id="`plugin-config-${f.key}`"
+                  :label="f.label"
+                  class="space-y-1"
+                >
+                  <template #default="{ id }">
+                    <DfSelect
+                      :id="id"
+                      size="sm"
+                      :model-value="String(localValues[f.key] ?? '')"
+                      @update:model-value="onProviderChange(f.key, String($event))"
+                    >
+                      <option value="">{{ compatibleProviders(f).length ? t('pluginAiProviderSelect') : t('pluginAiProviderEmpty') }}</option>
+                      <option v-for="prov in compatibleProviders(f)" :key="prov.id" :value="prov.id">
+                        {{ prov.name || prov.id }} · {{ prov.base_url }}
+                      </option>
+                    </DfSelect>
+                  </template>
+                </DfField>
 
                 <!-- Provider Model Selector -->
-                <template v-else-if="f.optionsSource === 'provider_models'">
-                  <label class="block font-medium text-[var(--text-primary)]">{{ f.label }}</label>
-                  <select
-                    :value="String(localValues[f.key] ?? '')"
-                    :disabled="!(providerForModel(f)?.models?.length)"
-                    class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)] disabled:opacity-50"
-                    @change="localValues[f.key] = ($event.target as HTMLSelectElement).value"
-                  >
-                    <option value="">{{ providerForModel(f) ? t('pluginProviderModelsEmpty') : t('pluginAiProviderSelectFirst') }}</option>
-                    <option v-for="m in (providerForModel(f)?.models || [])" :key="m" :value="m">{{ m }}</option>
-                  </select>
-                </template>
+                <DfField
+                  v-else-if="f.optionsSource === 'provider_models'"
+                  :for-id="`plugin-config-${f.key}`"
+                  :label="f.label"
+                  class="space-y-1"
+                >
+                  <template #default="{ id }">
+                    <DfSelect
+                      :id="id"
+                      size="sm"
+                      :model-value="String(localValues[f.key] ?? '')"
+                      :disabled="!(providerForModel(f)?.models?.length)"
+                      @update:model-value="localValues[f.key] = String($event)"
+                    >
+                      <option value="">{{ providerForModel(f) ? t('pluginProviderModelsEmpty') : t('pluginAiProviderSelectFirst') }}</option>
+                      <option v-for="m in (providerForModel(f)?.models || [])" :key="m" :value="m">{{ m }}</option>
+                    </DfSelect>
+                  </template>
+                </DfField>
 
                 <!-- Enum Select -->
-                <template v-else-if="f.options?.length">
-                  <label class="block font-medium text-[var(--text-primary)]">{{ f.label }}</label>
-                  <select
-                    :value="String(localValues[f.key] ?? f.defaultValue ?? '')"
-                    class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-                    @change="localValues[f.key] = ($event.target as HTMLSelectElement).value"
-                  >
-                    <option v-for="opt in f.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                  </select>
-                </template>
+                <DfField
+                  v-else-if="f.options?.length"
+                  :for-id="`plugin-config-${f.key}`"
+                  :label="f.label"
+                  class="space-y-1"
+                >
+                  <template #default="{ id }">
+                    <DfSelect
+                      :id="id"
+                      size="sm"
+                      :model-value="String(localValues[f.key] ?? f.defaultValue ?? '')"
+                      @update:model-value="localValues[f.key] = String($event)"
+                    >
+                      <option v-for="opt in f.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                    </DfSelect>
+                  </template>
+                </DfField>
 
                 <!-- String List Textarea -->
-                <template v-else-if="f.type === 'array' || f.control === 'string-list'">
-                  <label class="block font-medium text-[var(--text-primary)]">{{ f.label }}</label>
-                  <textarea
-                    rows="3"
-                    :value="formatStringList(localValues[f.key])"
-                    :placeholder="t('arrayInputPlaceholder')"
-                    class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
-                    @input="localValues[f.key] = parseStringList(($event.target as HTMLTextAreaElement).value)"
-                  />
-                </template>
+                <DfField
+                  v-else-if="f.type === 'array' || f.control === 'string-list'"
+                  :for-id="`plugin-config-${f.key}`"
+                  :label="f.label"
+                  class="space-y-1"
+                >
+                  <template #default="{ id }">
+                    <DfTextarea
+                      :id="id"
+                      rows="3"
+                      :model-value="formatStringList(localValues[f.key])"
+                      :placeholder="t('arrayInputPlaceholder')"
+                      class="rounded-lg py-2 font-mono text-xs"
+                      @update:model-value="localValues[f.key] = parseStringList(String($event ?? ''))"
+                    />
+                  </template>
+                </DfField>
 
                 <!-- Text / Number / Secret Input -->
-                <template v-else>
-                  <label class="block font-medium text-[var(--text-primary)]">{{ f.label }}</label>
-                  <DfInput
-                    :type="f.sensitive ? 'password' : (f.type === 'number' || f.type === 'integer' ? 'number' : 'text')"
-                    :placeholder="f.sensitive ? secretPlaceholder(f.key) : ''"
-                    :model-value="typeof localValues[f.key] === 'object' && localValues[f.key] !== null ? JSON.stringify(localValues[f.key]) : String(localValues[f.key] ?? '')"
-                    @update:model-value="localValues[f.key] = $event"
-                  />
-                </template>
+                <DfField v-else :for-id="`plugin-config-${f.key}`" :label="f.label" class="space-y-1">
+                  <template #default="{ id }">
+                    <DfInput
+                      :id="id"
+                      :type="f.sensitive ? 'password' : (f.type === 'number' || f.type === 'integer' ? 'number' : 'text')"
+                      :placeholder="f.sensitive ? secretPlaceholder(f.key) : ''"
+                      :model-value="typeof localValues[f.key] === 'object' && localValues[f.key] !== null ? JSON.stringify(localValues[f.key]) : String(localValues[f.key] ?? '')"
+                      @update:model-value="localValues[f.key] = $event"
+                    />
+                  </template>
+                </DfField>
 
                 <p v-if="f.description" class="text-[11px] text-[var(--text-muted)] leading-relaxed">
                   {{ f.description }}
@@ -355,11 +389,12 @@ async function restartNow() {
           </section>
         </div>
 
-        <textarea
+        <DfTextarea
           v-else
           v-model="rawJson"
           rows="12"
-          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none"
+          :aria-label="t('pluginJsonView')"
+          class="p-3 font-mono text-xs"
         />
 
         <p class="text-[11px] text-[var(--text-muted)] pt-1">

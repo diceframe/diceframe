@@ -69,7 +69,7 @@ async function savePortrait(speaker: SpeakerRecord, portrait: CharacterPortrait 
   savingId.value = speaker.id
   try {
     await playDeepApi.updateSpeakerPortrait(props.gameKey, speaker.id, { portrait })
-    toast.success(t('settingsSaved'))
+    toast.success(t('avatarSaved'))
     await loadSpeakers()
     emit('refresh')
   } catch (err) {
@@ -85,7 +85,7 @@ async function mergeSpeaker(item: SpeakerRecord) {
   savingId.value = item.id
   try {
     await playDeepApi.mergeStorySpeakers(props.gameKey, { source_id: item.id, target_id: targetId })
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     mergeTargets.value = {}
     await loadSpeakers()
     emit('refresh')

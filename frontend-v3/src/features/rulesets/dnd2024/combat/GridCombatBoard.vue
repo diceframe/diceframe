@@ -27,7 +27,7 @@ import {
 import { localizeCombatTerm } from './combatSupport'
 import type { Floater } from './feedback'
 import { useTokenPortraitUrls } from './useTokenPortraitUrls'
-import type { RulesetGridBoard, RulesetGridZone } from './types'
+import type { RulesetGridBoard, RulesetGridZone } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   gameKey?: string; ruleId?: string; fullscreen?: boolean; isGm?: boolean

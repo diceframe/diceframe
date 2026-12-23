@@ -36,10 +36,12 @@ from typing import Any
 
 from ..character.primitives import ABILITY_IDS, DAMAGE_TYPES
 from .effect_legacy import (
+    CAST_OR_ALLIES,
     LEGACY_ONLY_FIELDS,
     LEGACY_RIDER_KINDS,
     legacy_to_v2,
     looks_like_v2 as _looks_like_v2,
+    valid_ends_on_damage,
 )
 from .modifier_values import validate_modifier_values
 from .healing_declarations import FULL_HEALING
@@ -155,14 +157,6 @@ SAVE_FIELDS = frozenset({"ability", "dc"})
 SCOPE_VALUES = frozenset({"target", "self", "area", "multi"})
 FACE_VALUES = frozenset({"hit", "miss"})
 LIFETIME_TIERS = frozenset({"instant", "expiring", "maintained"})
-#: `ends_on_damage` 的值域。`True` 是"任何伤害都结束"（Turn Undead、Hold
-#: Person、睡眠术）；`"caster_or_allies"` 是"只有施法者或其盟友造成的伤害才
-#: 结束"——2024 魅惑类法术的原文是 "until you or your allies damage it"，
-#: 别人（比如目标自己的同伙、或一场与施法者无关的意外）打的伤害不结束它。
-#: 判据的唯一落点是 `reducer_health.end_damage_conditions`：它把伤害事件上的
-#: `source_actor_id` 与条件实例上的施法者按阵营比较（`actor_side`）。
-CAST_OR_ALLIES = "caster_or_allies"
-ENDS_ON_DAMAGE_VALUES = frozenset({CAST_OR_ALLIES})
 
 EFFECT_DIMENSIONS = frozenset({"scope", "gate", "lifetime", "upkeep", "face"})
 
@@ -550,14 +544,6 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         raise CombatIntentError(f"{label} effect item grant needs a resource")
     if key == "modifier":
         validate_modifier_values(value, label)
-
-
-def valid_ends_on_damage(value: Any) -> bool:
-    """`ends_on_damage` 的合法值：布尔（任何伤害 / 不结束）或点名的那一格。"""
-
-    return isinstance(value, bool) or (
-        isinstance(value, str) and value in ENDS_ON_DAMAGE_VALUES
-    )
 
 
 def _check_dimension(key: str, value: Any, label: str) -> None:
