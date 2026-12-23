@@ -731,6 +731,50 @@ def build_item_condition_event(
     return event
 
 
+def build_item_deactivation_events(
+    *,
+    actor: Mapping[str, Any],
+    item_ref: str,
+    instance_id: str,
+    declaration: Mapping[str, Any] | None,
+    actor_id: str,
+) -> list[dict[str, Any]] | None:
+    """Events for an item's declared ``deactivate`` action, else ``None``.
+
+    An item whose declaration offers a re-hide action (the Ring of Invisibility)
+    spends the ``deactivate`` cost slot and ends only the condition this very
+    item sustains on its holder; it spends no charge, consumes no copy and
+    applies no effect again.  When the declaration offers no deactivate action
+    or the holder is not under this item's condition, the caller continues with
+    the ordinary activation path.
+    """
+
+    deactivate = activation_deactivate_declaration(declaration)
+    if deactivate is None:
+        return None
+    active_condition = activation_condition_is_active(
+        actor.get("conditions"), item_ref, declaration,
+    )
+    if not active_condition:
+        return None
+    cost = str(deactivate["cost"])
+    return [
+        {
+            "type": "dnd2024.action.spent", "actor_id": actor_id,
+            "resource": cost, "amount": 1,
+        },
+        {
+            "type": "condition.removed", "target_id": actor_id,
+            "condition": active_condition, "reason": "item deactivated",
+        },
+        {
+            "type": "dnd2024.item.activated", "actor_id": actor_id,
+            "item_ref": item_ref, "instance_id": instance_id,
+            "target_id": actor_id, "cost": cost,
+        },
+    ]
+
+
 def validate_activation_declaration(
     item: Mapping[str, Any], *, spell_ids: Iterable[str] | None = None,
     spell_levels: Mapping[str, int] | None = None,

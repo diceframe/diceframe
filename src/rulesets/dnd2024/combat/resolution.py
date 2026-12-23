@@ -23,8 +23,7 @@ from .item_cast import item_cast_events
 from ..forms import wild_shape_state
 from ..items.activation import (
     ItemActivationError,
-    activation_condition_is_active,
-    activation_deactivate_declaration,
+    build_item_deactivation_events,
     validate_activation_declaration,
 )
 from ..items.activation_spells import resolve_item_activation
@@ -155,32 +154,12 @@ class CombatResolutionMixin(
             raise CombatIntentError(str(exc)) from None
         if declaration is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("item cannot be activated")
-        deactivate = activation_deactivate_declaration(declaration)
-        active_condition = (
-            activation_condition_is_active(
-                actor.get("conditions"), item_ref, declaration,
-            )
-            if deactivate else ""
+        deactivated = build_item_deactivation_events(
+            actor=actor, item_ref=item_ref, instance_id=instance_id,
+            declaration=declaration, actor_id=actor_id,
         )
-        if deactivate and active_condition:
-            # 声明了附赠动作重新显形：花的是 deactivate 动作槽，扣的是这条由
-            # 本物品维持的状态；不扣充能、不消耗物品、不重新施加效果。
-            cost = str(deactivate["cost"])
-            return [
-                {
-                    "type": "dnd2024.action.spent", "actor_id": actor_id,
-                    "resource": cost, "amount": 1,
-                },
-                {
-                    "type": "condition.removed", "target_id": actor_id,
-                    "condition": active_condition, "reason": "item deactivated",
-                },
-                {
-                    "type": "dnd2024.item.activated", "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "target_id": actor_id, "cost": cost,
-                },
-            ]
+        if deactivated is not None:
+            return deactivated
         target_id = str(intent.get("target_id") or actor_id)
         target = actor if target_id == actor_id else self._actor_view(
             instance, combat, target_id,
@@ -1611,7 +1590,7 @@ class CombatResolutionMixin(
         previous_index = int(combat["turn_index"])
         # 回合按 slot 推进：同一角色在首轮可以有两个 slot（Thief's Reflexes），
         # 它们共享 actor identity，但各自刷新经济、反应与 turn-start。
-        slots = self._combat_slots(combat)
+        slots = combat_turn_slots(combat)
         # 重复豁免 tick 发生在"目标自己回合结束"，排在推进回合之前。
         events = []
         if "dead" not in player_conditions.get(previous_actor, ()):
@@ -1682,18 +1661,6 @@ class CombatResolutionMixin(
                 ),
             ),
         ]
-
-    @staticmethod
-    def _combat_slots(combat: dict[str, Any]) -> list[dict[str, Any]]:
-        """Turn slots for this combat, defaulting to one slot per actor.
-
-        Old saves (and any combat started before this slice) carry no
-        ``turn_slots``; the shared primitive falls back to the deduplicated
-        Initiative list so their schedule stays byte-identical instead of
-        migrating state on read.
-        """
-
-        return combat_turn_slots(combat)
 
     def _turn_start_events(
         self, instance: Any, combat: dict[str, Any],
