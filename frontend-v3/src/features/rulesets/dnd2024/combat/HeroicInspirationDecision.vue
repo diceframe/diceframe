@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
-import type { RulesetCombatActor, RulesetPendingDecision } from './types'
+import type { RulesetCombatActor, RulesetPendingDecision } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   decision: RulesetPendingDecision
@@ -53,21 +53,19 @@ const transferTargets = computed<Array<{ uid: string; label: string }>>(() => {
   <template v-if="isHeroicReroll">
     <p class="text-xs text-[var(--text-secondary)]">{{ t('combatDecisionHeroicRerollPick') }}</p>
     <div class="flex flex-wrap gap-2" role="group" :aria-label="t('combatDecisionHeroicRerollPick')">
-      <button
+      <DfButton
         v-for="idx in heroicSelectable"
         :key="idx"
-        type="button"
-        class="rounded-lg border px-2.5 py-1.5 text-xs font-mono font-semibold cursor-pointer"
-        :class="selectedDieIndex === idx
-          ? 'border-[var(--accent-border)] bg-[var(--bg-surface-1)] text-[var(--accent-strong)]'
-          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/70 text-[var(--text-primary)]'"
+        size="xs"
+        :variant="selectedDieIndex === idx ? 'accent-soft' : 'outline'"
+        class="font-mono"
         :aria-pressed="selectedDieIndex === idx"
         :data-testid="`heroic-reroll-die-${idx}`"
         @click="selectedDieIndex = idx"
       >
         <span>{{ heroicRolls[idx] }}</span>
-        <span v-if="heroicSides[idx]" class="ml-1 text-[10px] text-[var(--text-muted)]">d{{ heroicSides[idx] }}</span>
-      </button>
+        <span v-if="heroicSides[idx]" class="text-[10px] opacity-70">d{{ heroicSides[idx] }}</span>
+      </DfButton>
     </div>
     <div class="flex flex-wrap gap-2">
       <DfButton
