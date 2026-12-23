@@ -59,7 +59,11 @@ from . import spell_overchannel
 from .teleport import cast_teleport_events
 from .polymorph import form_cast_events
 from .summoning import cast_summon_events
-from .spell_constructs import construct_cast_events
+from .spell_constructs import (
+    construct_cast_events,
+    construct_plan,
+    strike_geometry_combat,
+)
 from .area_settlement import cast_area_events, move_entry_events, zone_created_event
 from .obscurement import zone_speed_halved
 from .spell_origin import resolve_spell_origin
@@ -728,6 +732,7 @@ class CombatSpellResolutionMixin:
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
         *, repeat: bool = False, pay_cost: bool = True,
         cast_fixed: dict[str, Any] | None = None,
+        construct: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Settle one cast.  ``repeat`` is the second attack of a running spell:
         no slot, no earlier spell ended, no concentration instance started, and
@@ -739,6 +744,9 @@ class CombatSpellResolutionMixin:
         the cast itself must not spend a second action or a spell slot.  Only
         the cost block is skipped -- ``slot_level`` keeps its meaning (the item
         casts at the spell's own level), and every downstream rule still runs.
+
+        ``construct`` is the live construct record of a maneuver repeat: the
+        placement the strike is measured from (the copy is never re-placed).
         """
 
         actor_id = str(intent["actor_id"])
@@ -798,12 +806,23 @@ class CombatSpellResolutionMixin:
                 origin_actor_id=origin.origin_actor_id,
             ),
         ]
+        construct_record: dict[str, Any] | None = None
         if shape.construct_target and not repeat:
             # A construct cast places the object; the optional first strike is
             # the ordinary attack branch below (a repeat never re-places it).
+            construct_outcome = construct_plan(
+                self, combat, actor, effect, intent,
+                spell_ref=spell_ref, slot_level=slot_level, plan=metamagic_plan,
+                round_now=int(combat.get("round", 0) or 0),
+                minute_now=int(self._logical_minutes(instance)),
+            )
+            construct_record = dict(construct_outcome["record"])
             events.extend(construct_cast_events(
                 self, instance, combat, actor=actor, effect=effect,
-                payload=intent, spell_ref=spell_ref, slot_level=slot_level, plan=metamagic_plan))
+                payload=intent, spell_ref=spell_ref, slot_level=slot_level,
+                plan=metamagic_plan, outcome=construct_outcome))
+        elif shape.construct_target and construct is not None:
+            construct_record = dict(construct)
         if shape.zone is ZoneKind.SETTLED:
             events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
@@ -848,6 +867,15 @@ class CombatSpellResolutionMixin:
         hit_declarations = held_hit_declarations(intent)
         # 一次施放只归一一次：三个伤害分支与末尾的条件/推挤读同一份 item 列表。
         _, effect_items = normalize_spell_effect(effect)
+        # A construct's strike is measured from where the construct stands,
+        # not from the caster (validation checks its reach from the same spot).
+        strike_combat = combat
+        strike_space = origin.space
+        strike_space_id = origin.space_id
+        if construct_record is not None:
+            strike_combat = strike_geometry_combat(combat, actor_id, construct_record)
+            strike_space = None
+            strike_space_id = actor_id
         for ray_index, target_id in enumerate(target_ids):
             target = self._actor_view(instance, combat, target_id)
             mode = str(effect["mode"])
@@ -873,9 +901,9 @@ class CombatSpellResolutionMixin:
                 extra_sources = tuple(extras)
                 check_mode = attack_mode(
                     self, instance, visible_actor, visible_target, False,
-                    extra_sources=extra_sources, combat=combat,
+                    extra_sources=extra_sources, combat=strike_combat,
                     ranged=spell_attack_is_ranged(effect),
-                    space=origin.space, observer=origin.observer,
+                    space=strike_space, observer=origin.observer,
                 )
                 rolls = [int(rng.randint(1, 20))]
                 if check_mode["mode"]:
@@ -896,7 +924,7 @@ class CombatSpellResolutionMixin:
                 )
                 # 法术攻击同样对着被掩蔽的 AC：掩蔽是目标的位置事实，不是武器攻击的特例。
                 cover = self._cover_record(
-                    instance, combat, target, observer_id=origin.space_id,
+                    instance, strike_combat, target, observer_id=strike_space_id,
                 )
                 total = roll + bonus + check_bonus + sundering_bonus
                 target_ac = effective_armor_class(
@@ -922,7 +950,7 @@ class CombatSpellResolutionMixin:
                 if (
                     succeeded and not critical
                     and condition_flags(self.catalog.conditions, target["conditions"])["crit_on_hit_within_5"]
-                    and self._distance(combat, origin.space_id, target_id) <= 5
+                    and self._distance(strike_combat, strike_space_id, target_id) <= 5
                 ):
                     # 法术攻击也是攻击检定：5 尺内命中麻痹/昏迷目标自动重击。
                     critical = True

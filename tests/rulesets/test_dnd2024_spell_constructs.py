@@ -799,6 +799,72 @@ def test_b2_a_strike_out_of_reach_fails_before_the_slot_is_spent() -> None:
     assert slots["2"] == 3
 
 
+def _paralyzed_enemy_combat(*, enemy_position: int) -> tuple:
+    """A cleric with a longer-reach Spiritual Weapon and a paralyzed goblin.
+
+    The reach is widened only so a target can be in reach of the construct
+    while standing somewhere else entirely; the 5-foot auto-crit rule still
+    uses the plain distance to the striking space.
+    """
+
+    engine, instance = _instance(
+        _sheet("class:cleric", 5),
+        bundle=_bundle_with_effect(
+            "spiritual_weapon",
+            _mutate_effect("spiritual_weapon", construct_reach_ft=30),
+        ),
+    )
+    _start(
+        engine, instance,
+        enemies=[goblin(position=enemy_position, hp=100)],
+    )
+    _fresh_turn(engine, instance, PLAYER)
+    _combat(instance)["enemies"]["goblin-1"].setdefault("conditions", {})[
+        "paralyzed"
+    ] = {"source": "test"}
+    return engine, instance
+
+
+def test_b4_auto_crit_distance_is_measured_from_the_construct() -> None:
+    # 施法者在 5 尺，构造落在 20 尺，目标在 25 尺：紧贴构造，离施法者 20 尺。
+    engine, instance = _paralyzed_enemy_combat(enemy_position=25)
+    events = _cast_ok(
+        engine, instance, spell="spell:spiritual_weapon", slot=2,
+        targets=[ENEMY], rolls=[15, 2, 3], construct_distance=15,
+    )
+    check = _of_type(events, "check.resolved")[0]
+    assert check["success"] is True
+    assert check["critical"] is True
+    assert check["natural"] == 15
+
+    # 目标紧贴施法者（5 尺）却离构造 10 尺：不得自动重击。
+    engine, instance = _paralyzed_enemy_combat(enemy_position=10)
+    events = _cast_ok(
+        engine, instance, spell="spell:spiritual_weapon", slot=2,
+        targets=[ENEMY], rolls=[15, 2, 3], construct_distance=15,
+    )
+    check = _of_type(events, "check.resolved")[0]
+    assert check["success"] is True
+    assert check["critical"] is False
+
+
+def test_b4_a_maneuver_strike_auto_crits_from_the_construct_space() -> None:
+    engine, instance = _paralyzed_enemy_combat(enemy_position=25)
+    _cast_ok(
+        engine, instance, spell="spell:spiritual_weapon", slot=2,
+        construct_distance=15,
+    )
+    _fresh_turn(engine, instance, PLAYER)
+    events = _maneuver_ok(
+        engine, instance, "spell:spiritual_weapon",
+        target_id=ENEMY, rolls=[15, 2, 3],
+    )
+    check = _of_type(events, "check.resolved")[0]
+    assert check["success"] is True
+    assert check["critical"] is True
+    assert check["natural"] == 15
+
+
 @pytest.mark.parametrize(
     ("spatial", "board", "kwargs", "message"),
     [

@@ -307,20 +307,58 @@ def construct_cast_events(
     engine: Any, instance: Any, combat: Mapping[str, Any], *,
     actor: Mapping[str, Any], effect: Mapping[str, Any], payload: Mapping[str, Any],
     spell_ref: str, slot_level: int, plan: Any = None,
+    outcome: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """The event that puts the construct on the battlefield."""
+    """The event that puts the construct on the battlefield.
 
-    outcome = construct_plan(
-        engine, combat, actor, effect, payload,
-        spell_ref=spell_ref, slot_level=slot_level, plan=plan,
-        round_now=int(combat.get("round", 0) or 0),
-        minute_now=int(engine._logical_minutes(instance)),
-    )
+    ``outcome`` lets the caller hand in an already computed ``construct_plan``
+    answer so the placement validated, placed and struck from is the same one.
+    """
+
+    if outcome is None:
+        outcome = construct_plan(
+            engine, combat, actor, effect, payload,
+            spell_ref=spell_ref, slot_level=slot_level, plan=plan,
+            round_now=int(combat.get("round", 0) or 0),
+            minute_now=int(engine._logical_minutes(instance)),
+        )
     return [{
         "type": "dnd2024.construct.created",
         "construct_id": outcome["construct_id"],
         "record": outcome["record"],
     }]
+
+
+def strike_geometry_combat(
+    combat: Mapping[str, Any], caster_id: str, record: Mapping[str, Any],
+) -> dict[str, Any]:
+    """A combat snapshot whose caster token stands on the construct's space.
+
+    A construct's strike is measured from where the construct is, not from
+    the caster (Spiritual Weapon's blade attacks from its own space).  The
+    attack, cover and auto-crit helpers resolve positions by actor id, and a
+    construct is not an actor, so this copy keeps every id valid and moves
+    the caster's position onto the construct's for this one roll.  The real
+    state is never touched.
+    """
+
+    geometry = dict(combat)
+    if is_grid(combat):
+        cell = record.get("cell")
+        if not isinstance(cell, Mapping):
+            raise CombatIntentError("this construct has no cell on the board")
+        spatial = dict(combat.get("spatial_position") or {})
+        spatial[str(caster_id)] = {
+            "x": int(cell.get("x", 0) or 0),
+            "y": int(cell.get("y", 0) or 0),
+            "footprint": {"w": 1, "h": 1},
+        }
+        geometry["spatial_position"] = spatial
+    else:
+        positions = dict(combat.get("positions") or {})
+        positions[str(caster_id)] = int(record.get("position", 0) or 0)
+        geometry["positions"] = positions
+    return geometry
 
 
 # ---------------------------------------------------------------------------
@@ -538,7 +576,10 @@ def construct_maneuver_events(
             "slot_level": int(record.get("slot_level") or 0),
         }
         events.extend(
-            engine._spell_events(context.instance, context.combat, strike, rng, repeat=True)
+            engine._spell_events(
+                context.instance, context.combat, strike, rng, repeat=True,
+                construct={**record, **(placement or {})},
+            )
         )
     return events
 
@@ -600,6 +641,7 @@ __all__ = [
     "declared",
     "expiry_events",
     "owned_constructs",
+    "strike_geometry_combat",
     "validate_construct_cast",
     "validate_construct_maneuver",
 ]
