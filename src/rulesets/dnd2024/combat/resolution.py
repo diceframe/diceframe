@@ -23,6 +23,7 @@ from .item_cast import item_cast_events
 from ..forms import wild_shape_state
 from ..items.activation import (
     ItemActivationError,
+    build_item_deactivation_events,
     validate_activation_declaration,
 )
 from ..items.activation_spells import resolve_item_activation
@@ -75,7 +76,6 @@ from .primitives import (
     player_actor as _player_actor,
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     stand_up_declaration,
-    trait_ids,
     trait_params,
 )
 from .check_modes import (
@@ -95,6 +95,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from src.rulesets.dnd2024.features.kinds import KIND_HANDLERS, KindContext
 from src.rulesets.dnd2024.features.models import FeatureCapability, SpellSlotCost
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION
+from .heroic_windows import HEROIC_REROLL_DECISION, HEROIC_TRANSFER_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
@@ -158,6 +159,12 @@ class CombatResolutionMixin(
             raise CombatIntentError(str(exc)) from None
         if declaration is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("item cannot be activated")
+        deactivated = build_item_deactivation_events(
+            actor=actor, item_ref=item_ref, instance_id=instance_id,
+            declaration=declaration, actor_id=actor_id,
+        )
+        if deactivated is not None:
+            return deactivated
         target_id = str(intent.get("target_id") or actor_id)
         target = actor if target_id == actor_id else self._actor_view(
             instance, combat, target_id,
@@ -184,6 +191,28 @@ class CombatResolutionMixin(
             )
             if waiver is not None:
                 roll, threshold = waiver
+                window = self._heroic_reroll_offer(
+                    instance,
+                    owner_actor_id=actor_id,
+                    rolls=[roll],
+                    die_sides=[6],
+                    roll_id=f"item-charge:{item_ref}:{instance_id}",
+                    surface="item_charge",
+                    settlement={
+                        "surface": "item_charge",
+                        "item_ref": item_ref,
+                        "instance_id": instance_id,
+                        "declared": declared,
+                        "threshold": threshold,
+                        "target_id": target_id,
+                        "consumable": bool(item.get("consumable")),
+                        "declaration": deepcopy(declaration),
+                        "selected": deepcopy(selected),
+                    },
+                )
+                if window is not None:
+                    events.append({"type": "dnd2024.decision.pending", **window})
+                    return events
                 waived = roll >= threshold
                 if waived:
                     spent = 0
@@ -381,84 +410,29 @@ class CombatResolutionMixin(
                 "modifier": initiative_modifier, **initiative,
             })
             positions[actor_id] = int(raw.get("position", 30) or 30)
-        summons = self._active_summons(instance)
-        summon_presence.start_initiative(summons, rng, intent, initiatives, positions)
-        initiatives.sort(key=lambda row: (-int(row["total"]), row["kind"] != "player", row["actor_id"]))
-        order = [row["actor_id"] for row in initiatives]
-        slots = self._turn_slots(instance, initiatives, enemies, companions)
-        summon_presence.insert_linked_slots(slots, summons, initiatives)
-        # Preserve the slots for explicit revival during the encounter.
-        first_index = next(i for i, slot in enumerate(slots) if slot["actor_id"] not in dead_actor_ids)
-        first = self._actor_view_from_data(instance, enemies, slots[first_index]["actor_id"], companions)
-        # Superior Inspiration hooks the real Initiative roll, not a static
-        # character value: every bard that rolled here tops up to two uses.
-        refills: list[dict[str, Any]] = []
-        for uid in sorted(instance.players):
-            if _player_actor(uid) in dead_actor_ids:
-                continue
-            canonical = _canonical(instance.get_character_sheet(uid))
-            if not self.features.has_feature(canonical, "superior_inspiration"):
-                continue
-            target = self.features.feature_value(
-                canonical, "superior_inspiration", "initiative_refill", 0,
-            )
-            if isinstance(target, bool) or not isinstance(target, int) or target <= 0:
-                continue
-            refills.append({
-                "type": "dnd2024.class_resource.refilled",
-                "actor_id": _player_actor(uid),
-                "resource_id": "bardic_inspiration",
-                "target": target,
-            })
-        # 战斗开始的第一回合也是"自己的回合开始"：首行动者与后续回合共用
-        # 同一个 turn-start 辅助，不能因为批次里没有 turn.advanced 就跳过。
-        opening = self._initiative_opening_events(
-            instance, enemies, companions, [actor_id for actor_id in order if actor_id not in dead_actor_ids],
-            initiative_choices(intent), rng,
-        )
-        started = [{
-            "type": "dnd2024.combat.started", "round": 1, "initiative": order,
-            "turn_slots": slots, "turn_index": first_index,
-            "initiative_rolls": initiatives, "enemies": enemies, "positions": positions,
-            "economy": self._fresh_economy(first), "position_mode": "theater",
-            "reactions": {actor_id: 1 for actor_id in order},
+        started_fields = {
             "encounter_instance_id": str(intent.get("encounter_instance_id") or ""),
             "encounter_preset_id": str(intent.get("encounter_preset_id") or ""),
             "origin_step_id": str(intent.get("origin_step_id") or ""),
             "mode": str(intent.get("mode") or "sandbox"),
             "adventure_binding": deepcopy(intent.get("adventure_binding")),
-            # 骑乘只影响"骑枪是否需要双手"，因此它是遭遇级的最小声明：
-            # 开局声明一次，战斗结束随状态丢弃。中途上下坐骑属于骑乘系统，
-            # 不在本切片范围内。
             "mounted": {
                 _player_actor(str(uid)): True
-                for uid in (intent.get("mounted_player_ids") or [])
-                if str(uid)
+                for uid in (intent.get("mounted_player_ids") or []) if str(uid)
             },
-        }]
-        surprise = surprise_event(intent)
-        if surprise is not None:
-            started[0]["surprise"] = surprise
-        grid_input = spatial.start_input(intent)
-        if grid_input is not None:
-            board, grid_positions = grid_input
-            from .species_effects import apply_party_size_footprints
-            grid_positions = apply_party_size_footprints(instance, board, grid_positions, intent)
-            summon_presence.place_grid_summons(summons, board, grid_positions)
-            missing = [actor for actor in order if actor not in grid_positions]
-            if missing:
-                raise CombatIntentError(
-                    "GRID_START_MISSING_POSITION: no bound token position for "
-                    + ", ".join(sorted(missing))
-                )
-            started[0].update({
-                "position_mode": spatial.POSITION_MODE_GRID,
-                "board": board,
-                "spatial_position": {
-                    actor: grid_positions[actor] for actor in order
-                },
-            })
-        return [*started, *refills, *opening, *self._turn_start_events(instance, None, first, rng)]
+        }
+        context = {
+            "intent": deepcopy(intent),
+            "initiatives": initiatives,
+            "enemies": enemies, "positions": positions,
+            "dead_actor_ids": sorted(dead_actor_ids),
+            "companions": companions, "offered": [],
+            "started_fields": started_fields,
+        }
+        window = self._heroic_initiative_offer(instance, context)
+        if window is not None:
+            return [{"type": "dnd2024.decision.pending", **window}]
+        return self._heroic_start_combat_continue(instance, context, rng)
 
     def _initiative_opening_events(
         self, instance: Any, enemies: dict[str, dict[str, Any]],
@@ -890,10 +864,9 @@ class CombatResolutionMixin(
                 continue
             adjacent_hostiles.append(target)
         actor = self._actor_view(instance, combat, actor_id)
-        if "flyby" in trait_ids(actor.get("traits")):
-            # Flyby：这只生物飞离触及范围不引发借机攻击，因此威胁表直接清空。
-            # 规则原文的前提是"飞行中"，而本引擎没有飞行状态——这个特质只
-            # 挂在靠飞行移动的 stat block 上，登记为已知简化。
+        # 被动态的 `opportunity_attacks: "none"`（含迁移 trait 的默认声明，
+        # 见 `abilities/defaults.py`）清空威胁表。
+        if self._opportunity_attacks_waived(actor):
             adjacent_hostiles = []
         disengaged = bool(economy.get("disengaged")) or "disengaged" in actor["conditions"]
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
@@ -1146,6 +1119,9 @@ class CombatResolutionMixin(
                 "healing": True, "rolls": heal_dice, "source": "lands_aid",
                 **({"blocked_by": "cannot_regain_hp"} if blocked else {}),
             })
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     def _land_ward_type(self, character: dict[str, Any]) -> str:
@@ -1565,7 +1541,7 @@ class CombatResolutionMixin(
         previous_index = int(combat["turn_index"])
         # 回合按 slot 推进：同一角色在首轮可以有两个 slot（Thief's Reflexes），
         # 它们共享 actor identity，但各自刷新经济、反应与 turn-start。
-        slots = self._combat_slots(combat)
+        slots = combat_turn_slots(combat)
         # 重复豁免 tick 发生在"目标自己回合结束"，排在推进回合之前。
         events = []
         if "dead" not in player_conditions.get(previous_actor, ()):
@@ -1637,18 +1613,6 @@ class CombatResolutionMixin(
             ),
         ]
 
-    @staticmethod
-    def _combat_slots(combat: dict[str, Any]) -> list[dict[str, Any]]:
-        """Turn slots for this combat, defaulting to one slot per actor.
-
-        Old saves (and any combat started before this slice) carry no
-        ``turn_slots``; the shared primitive falls back to the deduplicated
-        Initiative list so their schedule stays byte-identical instead of
-        migrating state on read.
-        """
-
-        return combat_turn_slots(combat)
-
     def _turn_start_events(
         self, instance: Any, combat: dict[str, Any],
         actor: dict[str, Any], rng: Any,
@@ -1666,8 +1630,8 @@ class CombatResolutionMixin(
         """
 
         return [
-            *self._turn_start_actor_events(actor, rng),
-            *self._turn_start_aura_damage_events(instance, combat, actor),
+            *self._turn_start_actor_events(instance, combat, actor, rng),
+            *self._turn_start_aura_damage_events(instance, combat, actor, rng),
             # 先"这个生物带着什么"（光环、持续效果），再"场上有什么"（区域）。
             *self._turn_start_persistent_events(instance, combat, actor, rng),
             *zone_turn_start_events(
@@ -1678,6 +1642,7 @@ class CombatResolutionMixin(
 
     def _turn_start_aura_damage_events(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        rng: Any = None,
     ) -> list[dict[str, Any]]:
         """Holy Nimbus: an enemy that starts its turn inside takes radiant damage.
 
@@ -1730,6 +1695,9 @@ class CombatResolutionMixin(
                 event["resisted"] = True
                 event["resistance"] = resistance
             events.append(event)
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, melee=False,
+        ))
         return events
 
     @staticmethod
@@ -1852,6 +1820,26 @@ class CombatResolutionMixin(
             })
         return events
 
+    def _heroic_superior_inspiration_refills(
+        self, instance: Any, dead_actor_ids: set[str],
+    ) -> list[dict[str, Any]]:
+        refills: list[dict[str, Any]] = []
+        for uid in sorted(instance.players):
+            if _player_actor(uid) in dead_actor_ids:
+                continue
+            canonical = _canonical(instance.get_character_sheet(uid))
+            if not self.features.has_feature(canonical, "superior_inspiration"):
+                continue
+            target = self.features.feature_value(
+                canonical, "superior_inspiration", "initiative_refill", 0,
+            )
+            if isinstance(target, bool) or not isinstance(target, int) or target <= 0:
+                continue
+            refills.append({
+                "type": "dnd2024.class_resource.refilled", "actor_id": _player_actor(uid),
+                "resource_id": "bardic_inspiration", "target": target})
+        return refills
+
     def _decision_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
@@ -1873,6 +1861,10 @@ class CombatResolutionMixin(
             return self._finish_savage_attacker(instance, combat, decision, intent, rng)
         if decision.get("kind") == POWER_WORD_HEAL_DECISION:
             return power_word_heal_decision_events(self, instance, combat, decision, str(intent.get("option") or ""))
+        if decision.get("kind") == HEROIC_REROLL_DECISION:
+            return self._finish_heroic_reroll(instance, combat, decision, intent, rng)
+        if decision.get("kind") == HEROIC_TRANSFER_DECISION:
+            return self._finish_heroic_transfer(instance, combat, decision, intent)
 
         if decision.get("kind") == RELENTLESS_RAGE_DECISION:
             return self._finish_relentless_rage(instance, combat, decision, intent, rng)

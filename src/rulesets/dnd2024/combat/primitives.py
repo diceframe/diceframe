@@ -223,6 +223,85 @@ def stamp_expiry_tier(applied: dict[str, Any], duration_code: str) -> None:
     # 不另起 `duration_text` 保留原文：公共事件 feed 的字段白名单里没有它，
     # 写进去只会被静默丢弃（`runtime._recent_combat_events`）。
     applied["duration"] = mark
+def _meta_int(meta: Mapping[str, Any], key: str) -> int | None:
+    value = meta.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def condition_sustain_rank(meta: Mapping[str, Any]) -> tuple[int, int, int, int, int]:
+    """How hard one condition instance is to end, as a comparable tuple.
+
+    Used only when a second source applies the same condition code while it is
+    already active (the condition map is keyed by code).  Higher outlives
+    lower:
+
+    * ``while_worn`` (an equipped item sustains it) outranks any pure timer;
+      among worn sources the one with no clock outranks one that also expires;
+    * a world-clock expiry (``expires_at_minute``) outranks a combat turn
+      counter or ``duration: combat``; a later absolute minute wins, and for
+      the same clock fewer ``ends_on`` triggers is more durable;
+    * a turn counter outranks a bare ``duration: combat``; more remaining
+      turns wins;
+    * anything else (markers without a lifetime) ties and the newer call wins.
+    """
+
+    if not isinstance(meta, Mapping):
+        return (0, 0, 0, 0, 0)
+    while_worn = 1 if (
+        meta.get("while_worn") is True and str(meta.get("item_ref") or "")
+    ) else 0
+    expires = _meta_int(meta, "expires_at_minute")
+    turns = _meta_int(meta, "turns_remaining")
+    ends_on = meta.get("ends_on")
+    triggers = len(ends_on) if isinstance(ends_on, list) else 0
+    if while_worn:
+        return (
+            3,
+            0 if expires is not None else 1,
+            expires if expires is not None else 0,
+            turns if turns is not None else 0,
+            -triggers,
+        )
+    if expires is not None:
+        return (2, expires, turns if turns is not None else 0, -triggers, 0)
+    duration = str(meta.get("duration") or "")
+    if turns is not None or duration in TURNS_SCOPED_DURATIONS or duration == "combat":
+        return (
+            1,
+            turns if turns is not None else 0,
+            0 if duration == "combat" else 1,
+            -triggers,
+            0,
+        )
+    return (0, -triggers, 0, 0, 0)
+
+
+def prefer_condition_meta(
+    existing: Any, incoming: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    """Pick the meta a repeated ``condition.applied`` leaves on the code.
+
+    The state stores one entry per condition code, so a second source used to
+    overwrite the first one's ending facts: a successful Hide (or a potion)
+    could replace a worn ring's ``while_worn`` link, or a shorter source could
+    drop a longer source's clock/turn deadline.  Keep the more durable source
+    instead; an equal-or-stronger incoming source still replaces (that is what
+    makes re-drinking a potion refresh its expiry and makes the latest equal
+    source authoritative).  Concentration providers keep the old overwrite
+    behaviour because their lifecycle is owned by the concentration cascade.
+    """
+
+    if not isinstance(existing, Mapping):
+        return incoming
+    if existing.get("concentration_owner") or incoming.get("concentration_owner"):
+        return incoming
+    if condition_sustain_rank(incoming) >= condition_sustain_rank(existing):
+        return incoming
+    return existing
+
+
 # 只有世界时钟能结束的效果：它们不参与回合域到期，也不随战斗结束消失。
 WORLD_CLOCK_DURATIONS = frozenset({DIVINE_SENSE_DURATION, SACRED_WEAPON_DURATION})
 # GM 用裁定原语施加的状态没有"来源生物"，也不带额外的回合计数，所以只认
@@ -1112,6 +1191,15 @@ def validate_multiattack_pool(
             raise CombatIntentError(
                 f"{label} multiattack pool has an impossible at_least/at_most pair"
             )
+
+
+def batch_starts_combat(batch: Mapping[str, Any]) -> bool:
+    """Whether a batch is the combat.start transaction or a started-combat batch."""
+
+    return str(batch.get("intent_type") or "") == "combat.start" or any(
+        isinstance(event, dict) and event.get("type") == "dnd2024.combat.started"
+        for event in batch.get("events") or ()
+    )
 
 
 def action_available_in_form(action: dict[str, Any], form: Any) -> bool:

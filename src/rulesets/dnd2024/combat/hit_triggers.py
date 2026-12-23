@@ -63,6 +63,7 @@ from .primitives import (
     CombatIntentError,
     actor_kind,
     size_at_most,
+    weapon_attack_is_ranged,
 )
 from .species_effects import carry_species_retaliation
 from .spell_damage import damage_node_for
@@ -532,13 +533,6 @@ class CombatHitTriggersMixin:
         events.extend(self._held_attack_hit_events(
             instance, combat, actor_id, target, damage_event, rng,
         ))
-        events.extend(self._enemy_zero_hp_feature_events(
-            instance, combat, actor_id, target, total,
-        ))
-        events.extend(self._deferred_species_retaliation_events(
-            instance, combat, target, total,
-            decision.get(SPECIES_RETALIATION_KEY), rng,
-        ))
         if damage_event.get(SPECIES_REACTION_HANDLED_KEY):
             for event in events:
                 if (
@@ -547,8 +541,25 @@ class CombatHitTriggersMixin:
                     and str(event.get("target_id") or "") == target_id
                 ):
                     event[SPECIES_REACTION_HANDLED_KEY] = True
-        if self._last_hostile_defeated(combat, target, total):
-            events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        ctx = self._ability_rule_context(None)
+        weapon = (decision.get("attack") or {}).get("weapon") or {}
+        events.extend(self._ability_settled_hit_rule_events(
+            instance, combat, events, rng,
+            attacker_id=actor_id, target_id=target_id,
+            melee=not weapon_attack_is_ranged(
+                weapon, self._distance(combat, actor_id, target_id),
+            ),
+            ctx=ctx,
+        ))
+        if ctx.hp.get(target_id, int(target.get("hp", 0) or 0)) <= 0:
+            events.extend(self._enemy_zero_hp_feature_events(
+                instance, combat, actor_id, target, total,
+            ))
+        events.extend(self._deferred_species_retaliation_events(
+            instance, combat, target, total,
+            decision.get(SPECIES_RETALIATION_KEY), rng,
+        ))
+        events.extend(self._ability_victory_events(instance, combat, ctx, target=target))
         return events
 
     def _hit_trigger_feature_pick(

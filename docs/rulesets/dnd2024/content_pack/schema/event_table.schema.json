@@ -1,0 +1,23 @@
+{
+  "$id": "diceframe:content-pack:dnd2024:event_table:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "environments": {},
+    "event_id": {},
+    "name": {},
+    "source_ref": {},
+    "tiers": {}
+  },
+  "required": [
+    "environments",
+    "event_id"
+  ],
+  "title": "DiceFrame content-pack dnd2024 event_table top-level shape (not full record validation)",
+  "type": "object",
+  "x-diceframe-note": "Top-level shape only: fields mapped to {} accept any value here; nested mechanics are validated by the runtime validator, see conformance fixtures.",
+  "x-diceframe-owner-runtime": "core:dnd2024",
+  "x-diceframe-record-id-field": "event_id",
+  "x-diceframe-scope": "top-level-keys-only",
+  "x-diceframe-validator": "src.rulesets.dnd2024.content.contracts.validate_event_table"
+}

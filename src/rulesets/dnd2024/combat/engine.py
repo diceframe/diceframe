@@ -38,6 +38,7 @@ from src.rulesets.dnd2024.features.combat import spell_slot_count
 from src.rulesets.dnd2024.features.models import SpellSlotCost, TURN_START_TIMING
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.resources import resource_state
+from src.rulesets.dnd2024.items.worn import condition_set_ability
 from src.rulesets.dnd2024.options.values import empty_options_state
 from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
@@ -48,12 +49,14 @@ from .grid_view import tactical_view
 from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
 from .availability_helpers import CombatAvailabilityHelpersMixin
+from .ability_rules import CombatAbilityRulesMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
 from . import spatial
 from .chain_familiar import familiar_attack_events
 from .check_modes import cap_attack_budget, capped_attacks, condition_check_bonus_rolls, condition_flags, economy_base_speed, economy_speed_fields, effective_speed, extra_action_economy_fields
 from .check_windows import CombatCheckWindowsMixin
+from .heroic_windows import CombatHeroicInspirationMixin
 from .divine_actions import CombatDivineActionsMixin
 from .gaze_of_two_minds import CombatGazeOfTwoMindsMixin
 from .terrain import reachable_cells
@@ -129,7 +132,8 @@ def _death_attunement_events(
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
     # environment rules alongside the sibling stage mixins.
-    CombatAvailabilityHelpersMixin, CombatAvailabilityMixin, CombatConditionsMixin, CombatEnvironmentMixin,
+    CombatHeroicInspirationMixin, CombatAvailabilityHelpersMixin, CombatAvailabilityMixin, CombatConditionsMixin,
+    CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
     CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
     CombatHitResolutionMixin,
@@ -142,6 +146,7 @@ class Dnd2024CombatEngine(
     CombatSupportActionsMixin,
     CombatOngoingEffectsMixin,
     CombatDefensiveTacticsMixin, CombatSpeciesEffectsMixin,
+    CombatAbilityRulesMixin,
 ):
     bundle: LoadedRulesetBundle
     encounter_access: EncounterAccess = field(default_factory=EncounterAccess.blocked)
@@ -280,10 +285,10 @@ class Dnd2024CombatEngine(
                 expiry_events = [
                     {
                         "type": "condition.removed", "target_id": actor,
-                        "condition": code, "reason": "duration expired",
+                        "condition": code, "reason": reason,
                     }
                     for actor, codes in expired.items()
-                    for code in sorted(codes)
+                    for code, reason in sorted(codes.items())
                 ]
                 from src.engine.staged_transaction import fork_domain_state
 
@@ -477,7 +482,9 @@ class Dnd2024CombatEngine(
             events.extend(self._land_aid_events(instance, combat, intent, rng))
         elif intent_type == "ability_check":
             events.extend(self._ability_check_events(
-                combat, intent, self._actor_view(instance, combat, str(intent["actor_id"])), rng,
+                combat, intent,
+                self._actor_view(instance, combat, str(intent["actor_id"])), rng,
+                instance,
             ))
         elif intent_type == "end_turn":
             events.extend(self._end_turn_events(instance, combat, rng, intent))
@@ -753,10 +760,10 @@ class Dnd2024CombatEngine(
                 # conjure 在 canonical 根上领了 inst 号：live 计数器立刻追上，
                 # 否则战斗后新获得的真实物品可能复用同一个 id。
                 sync_item_instance_counter(existing, canonical)
-                if uid in dead_uids:
-                    # 死亡清空同调后 AC 必须立刻回落到未同调值，不能等下一次
-                    # 换装或休息才纠正。名字索引必须覆盖全部 locale，否则旧
-                    # 的非英文装备会在重算时丢失身份。
+                if uid in dead_uids or condition_set_ability((before_characters.get(uid) or {}).get("conditions")) != condition_set_ability(canonical.get("conditions")):
+                    # 死亡清空同调、或限时属性设定（力量药水）施加/到期后，AC
+                    # 等属性派生必须立刻重算，不能等下一次换装或休息才纠正。名字
+                    # 索引必须覆盖全部 locale，否则旧的非英文装备会在重算时丢失身份。
                     locale_bundles = (
                         [self.locale_loader(name) for name in self.supported_locales]
                         if self.locale_loader is not None and self.supported_locales
@@ -1227,66 +1234,6 @@ class Dnd2024CombatEngine(
                         "condition": condition_id,
                     })
                     break
-        return events
-
-    def _concentration_events(
-        self, instance: Any, combat: dict[str, Any],
-        target: dict[str, Any], damage: int, rng: Any,
-    ) -> list[dict[str, Any]]:
-        if not target.get("concentration") or damage <= 0:
-            return []
-        if self._relentless_hunter_holds(target):
-            # 破坏专注的豁免根本没发生：不掷骰、不留"豁免失败"的假记录。
-            # 也不能改发一条 message——``_concentration_with_dool`` 把首事件
-            # 不带 ``success`` 当成失败，会为一次不需要的豁免开窗口。
-            return []
-        dc = max(10, damage // 2)
-        modifier = int(target["saving_throws"].get("con", 0) or 0)
-        concentration = target.get("concentration")
-        extended = bool(
-            isinstance(concentration, dict) and concentration.get("extended")
-        )
-        # 两个来源都是"掷两颗取高"，但它们回答的是不同问题：Extended Spell
-        # 把持续时间拉长（F28），Eldritch Mind 只给维持专注的这一下优势。
-        # 合并成"要不要掷第二颗"是对的，合并成"谁给的"就不行，所以来源分开记。
-        advantage_sources: list[dict[str, str]] = []
-        if extended:
-            advantage_sources.append({"code": "extended_spell", "mode": "advantage"})
-        concentration_feature = invocation_effects.concentration_advantage(
-            self.features, self._feature_character(target),
-        )
-        if concentration_feature:
-            advantage_sources.append(
-                {"code": concentration_feature, "mode": "advantage"},
-            )
-        first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if advantage_sources else None
-        roll = max(first, second) if advantage_sources else first
-        # 专注维持是一次体质豁免，条件声明的豁免加值骰同样生效。
-        check_bonus_rolls = condition_check_bonus_rolls(
-            self.catalog.conditions, target.get("conditions") or {}, "saving_throw", rng,
-        )
-        # 光环在受伤结算的这一刻求值：Shield、Uncanny Dodge、Divine Smite
-        # 都先改完伤害再来这里，所以四个入口拿到的都是同一份位置与条件。
-        aura = self._saving_throw_aura_bonus(instance, combat, target)
-        check_bonus = sum(row["roll"] for row in check_bonus_rolls)
-        total = roll + modifier + check_bonus + int(aura["bonus"]) + (item_bonus := self._concentration_item_bonus(target))
-        success = total >= dc
-        events: list[dict[str, Any]] = [{
-            "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
-            "rolls": [value for value in (first, second) if value is not None],
-            "natural": roll, "modifier": modifier,
-            **({"advantage_sources": advantage_sources} if advantage_sources else {}),
-            "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
-            "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"], **({"item_bonus": item_bonus} if item_bonus else {}),
-            "total": total, "target": dc, "success": success,
-            "roll_id": f"concentration:{target['actor_id']}:1",
-        }]
-        if not success:
-            events.append({
-                "type": "dnd2024.concentration.ended", "actor_id": target["actor_id"],
-                "reason": "failed_concentration_save",
-            })
         return events
 
     def _relentless_hunter_holds(self, target: dict[str, Any]) -> bool:

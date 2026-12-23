@@ -121,6 +121,8 @@ class CombatAvailabilityMixin:
         def _class_resource_current(self, character: dict[str, Any], resource_id: str) -> int: ...
         @staticmethod
         def _current_actor(combat: dict[str, Any]) -> str: ...
+        @staticmethod
+        def _is_heroic_transfer_decision(item: Any) -> bool: ...
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
@@ -415,7 +417,10 @@ class CombatAvailabilityMixin:
         if actor_id == gm_uid:
             # 反制/机会攻击等决策指派给 GM，可能出现在非自身回合（例如
             # 敌方回合触发反制窗口）。不能因“不是当前玩家”而对真实 GM 隐藏。
-            gm_pending = gm_pending_decisions(instance, combat, actor_id)
+            gm_pending = [
+                item for item in gm_pending_decisions(instance, combat, actor_id)
+                if not self._is_heroic_transfer_decision(item)
+            ]
             if gm_pending:
                 return [*communication, {
                     "type": "decision.resolve", "label": "Resolve reaction",
@@ -435,7 +440,7 @@ class CombatAvailabilityMixin:
             return [*communication, *gm_end_combat]
         pending = [
             item for item in combat.get("pending_decisions", [])
-            if item.get("assigned_to") == actor_id
+            if item.get("assigned_to") == actor_id and not self._is_heroic_transfer_decision(item)
         ]
         if pending:
             # 命中触发窗口（hit_trigger）与其它待决窗口一样经 decision.resolve

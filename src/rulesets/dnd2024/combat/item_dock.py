@@ -24,6 +24,9 @@ from ..character.item_targets import (
 )
 from ..items.activation import (
     ItemActivationError,
+    activation_condition_is_active,
+    activation_deactivate_declaration,
+    activation_requires_worn,
     validate_activation_declaration,
     validate_consumable_declaration,
 )
@@ -71,7 +74,20 @@ def project_item_activation_rows(
             continue
         if declaration is None:
             continue
-        cost = declaration["cost"]
+        if (
+            activation_requires_worn(declaration)
+            and entry.get("container") not in {"equipment", "canonical"}
+        ):
+            continue
+        deactivate = activation_deactivate_declaration(declaration)
+        active_condition = (
+            activation_condition_is_active(
+                canonical.get("conditions"), item_ref, declaration,
+            )
+            if deactivate else ""
+        )
+        deactivating = bool(deactivate and active_condition)
+        cost = str(deactivate["cost"]) if deactivating else declaration["cost"]
         if not slot_available(economy, cost):
             continue
         if item_requires_attunement(bundle, item_ref) and not (
@@ -88,6 +104,7 @@ def project_item_activation_rows(
             ),
             count=count, spell_effects=spell_effects or {},
             spell_catalog=spell_catalog or {},
+            deactivating=deactivating,
         )
         if row is not None:
             items.append(row)

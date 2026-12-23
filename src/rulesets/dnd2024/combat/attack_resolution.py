@@ -17,10 +17,10 @@ from .effect_items import (
 from .primitives import (
     CombatIntentError,
     attack_damage_parts,
-    trait_ids,
     weapon_attack_is_ranged,
     two_handed_weapon_refs,
 )
+from .ability_rules import AbilityRuleContext
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
 from .flanking import flanking_bonus_rolls, flanking_source
 from src.rulesets.dnd2024.options import option_values
@@ -77,6 +77,7 @@ class CombatAttackResolutionMixin:
 
     if TYPE_CHECKING:
         _ally_within: Any
+        _passive_attack_sources: Any
         _defensive_tactics_sources: Any
         _feature_character: Any
         features: Any
@@ -101,6 +102,8 @@ class CombatAttackResolutionMixin:
         _effective_conditions: Any
         _failed_attack_window_offer: Any
         _hit_settlement_events: Any
+        _heroic_attack_offer: Any
+        _attack_post_roll_events: Any
         _punch_and_grab_marker: Any
         _unarmed_option_events: Any
         _miss_mastery_events: Any
@@ -233,13 +236,11 @@ class CombatAttackResolutionMixin:
                     character, "studied_attacks", "mode", "",
                 ) or "advantage"),
             })
-        if (
-            "pack_tactics" in trait_ids(actor.get("traits"))
-            and self._ally_within(instance, combat, actor, target, 5)
-        ):
-            # Pack Tactics 问的不是"攻击者身边有没有同伙"，而是"目标身边有没有
-            # 攻击者的同伙"——那只同伙也是目标的敌人。
-            extra.append({"code": "pack_tactics", "mode": "advantage"})
+        # 被动态 `when.roll == "attack"` 的 `modifier.roll` 来源（含迁移 trait
+        # 的默认声明，见 `abilities/defaults.py`）按有效规则序追加。
+        extra.extend(self._passive_attack_sources(
+            instance, combat, actor, target,
+        ))
         # 猎人 7 的防御战术：两个选项都是"这一掷"的事实，不是条件，来源在
         # 各自的模块里合成（`combat/defensive_tactics.py`）。
         extra.extend(
@@ -502,6 +503,9 @@ class CombatAttackResolutionMixin:
         action = self._declared_action(actor, intent)
         if action is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("multiattack profile is not available to the actor")
+        # 一次 Multiattack 的每一击/动作段共享同一份规则本地账本：前一段用掉
+        # 的 per_turn/recharge 规则，后一段在同一批内必须看得到（见 ability_rules）。
+        rule_ctx = AbilityRuleContext()
         parts = self._multiattack_parts(actor, action, intent)
         # 攻击上限只数攻击：动作型 part（S0-MM8f）不占攻击次数。
         total = sum(count for kind, _payload, count in parts if kind == "attack")
@@ -549,7 +553,7 @@ class CombatAttackResolutionMixin:
                     action_paid = True
                 part_events = self._multiattack_action_part_events(
                     instance, working_combat, payload, actor_id, target_id,
-                    int(count), rng, used_this_batch,
+                    int(count), rng, used_this_batch, rule_ctx,
                 )
                 self._stamp_check_roll_ids(part_events, roll_seq)
                 events.extend(part_events)
@@ -604,6 +608,7 @@ class CombatAttackResolutionMixin:
                     # Multiattack is its own action, not the Attack action.
                     from_attack_action=False,
                     multiattack=True,
+                    rule_ctx=rule_ctx,
                 )
                 if made == 0:
                     action_paid = True
@@ -660,7 +665,7 @@ class CombatAttackResolutionMixin:
     def _multiattack_action_part_events(
         self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
         actor_id: str, target_id: str, count: int, rng: Any,
-        used_this_batch: dict[str, int],
+        used_this_batch: dict[str, int], rule_ctx: Any = None,
     ) -> list[dict[str, Any]]:
         """One save action inside a Multiattack ("makes two Claws and uses X").
 
@@ -703,6 +708,7 @@ class CombatAttackResolutionMixin:
             })
             self._settle_save_action_for_target(
                 instance, combat, action, action_id, actor_id, target_id, produced, rng,
+                rule_ctx,
             )
             resolved = produced[start:]
             target_hp, target_temp_hp = _apply_damage_events(
@@ -880,6 +886,7 @@ class CombatAttackResolutionMixin:
         opportunity: bool = False,
         from_attack_action: bool | None = None,
         multiattack: bool = False,
+        rule_ctx: Any = None,
     ) -> list[dict[str, Any]]:
         if from_attack_action is None:
             # Only a real Attack action qualifies for Punch and Grab.  Internal
@@ -1068,11 +1075,11 @@ class CombatAttackResolutionMixin:
         )
         critical = natural >= crit_threshold
         hit = natural != 1 and (critical or total >= target_ac)
-        crit_on_hit = bool(
-            hit and not critical
-            and condition_flags(self.catalog.conditions, target["conditions"])["crit_on_hit_within_5"]
+        crit_on_hit_eligible = bool(
+            condition_flags(self.catalog.conditions, target["conditions"])["crit_on_hit_within_5"]
             and distance <= 5
         )
+        crit_on_hit = bool(hit and not critical and crit_on_hit_eligible)
         if crit_on_hit:
             # 麻痹/昏迷：5 尺内攻击者的"命中"直接变重击（失手不升级）。
             critical = True
@@ -1200,89 +1207,16 @@ class CombatAttackResolutionMixin:
             "from_attack_action": bool(from_attack_action),
             # 一次算好，直通与窗口结清两条路径都读同一份，避免第二个判定点。
             "die_floor": self._great_weapon_fighting_die_floor(actor, weapon, intent),
+            "crit_threshold": crit_threshold,
+            "crit_on_hit_eligible": crit_on_hit_eligible,
+            "granted_by": granted_by,
+            "horde_breaker": horde_breaker,
         }
-        if hit:
-            window = self._attack_check_window_offer(
-                instance, combat, actor, target, check_event, settlement,
-            )
-            if window is not None:
-                # The check has been rolled but nothing has landed: no damage
-                # die is rolled and no resolution event is emitted until the
-                # window owner decides.
-                events.append({"type": "dnd2024.decision.pending", **window})
-                return events
-        elif actor.get("side") == "party":
-            # A failed attack roll opens the holder-side windows: the
-            # attacker's own Bardic Inspiration die or Peerless Skill can
-            # still turn the miss around, and the hit-face windows re-derive
-            # from the settlement if the die flips it.
-            window = self._failed_attack_window_offer(
-                instance, combat, actor, check_event, settlement,
-            )
-            if window is not None:
-                events.append({"type": "dnd2024.decision.pending", **window})
-                return events
-        events.append(check_event)
-        if rage_sustain:
-            # 2024 狂暴：在你的回合对敌人进行一次攻击检定即延长一轮，
-            # 命中与否都算；借机攻击发生在别人的回合，不延长狂暴。
-            events.append({
-                "type": "dnd2024.condition.sustained", "target_id": actor_id,
-                "condition": "rage",
-            })
-        if hit:
-            option = unarmed_option(intent)
-            if bool(weapon.get("unarmed")) and option in {"grapple", "shove"}:
-                # 三个选项共用一次攻击检定；Grapple / Shove 不造成伤害，
-                # 命中只是让目标开始豁免。
-                if option == "grapple" and self._punch_and_grab_ready(
-                    combat, actor, from_attack_action,
-                ):
-                    # Grappler 的 Punch and Grab：同一次命中既造成伤害，也
-                    # 触发擒抱。伤害先落地，豁免后掷——不是两次命中。
-                    # 标记随伤害事件走：伤害/反应窗口会把它带进决策，提交钩子
-                    # 再按伤后 HP 决定是否掷豁免、施加擒抱。
-                    damage_events = self._hit_settlement_events(
-                        instance, combat, actor, target, weapon, check_event, intent, rng,
-                        ability=ability, modifier=modifier,
-                        damage_formula=damage_formula, damage_type=damage_type,
-                        crit_on_hit=crit_on_hit, granted_by=granted_by,
-                        horde_breaker=horde_breaker,
-                        die_floor=int(settlement["die_floor"]),
-                        punch_and_grab=self._punch_and_grab_marker(intent),
-                    )
-                    events.extend(damage_events)
-                    if any(
-                        event.get("type") in {
-                            "dnd2024.decision.pending", "dnd2024.combat.ended",
-                        }
-                        for event in damage_events
-                    ):
-                        # 挂起时伤害尚未落地，擒抱不能先决定；战斗已结束时没有
-                        # 可擒抱的目标。两种情况都由提交钩子（或它的缺席）收尾，
-                        # 这里不再消费攻击条件。
-                        return events
-                else:
-                    events.extend(self._unarmed_option_events(
-                        instance, combat, actor, target, weapon, check_event, intent, rng,
-                        option=option,
-                    ))
-            else:
-                events.extend(self._hit_settlement_events(
-                    instance, combat, actor, target, weapon, check_event, intent, rng,
-                    ability=ability, modifier=modifier,
-                    damage_formula=damage_formula, damage_type=damage_type,
-                    crit_on_hit=crit_on_hit, granted_by=granted_by,
-                    horde_breaker=horde_breaker,
-                    die_floor=int(settlement["die_floor"]),
-                ))
-        else:
-            events.extend(self._miss_mastery_events(
-                instance, combat, actor, target, weapon, modifier, damage_type, rng,
-            ))
-            # Studied Attacks：未命中才建立标记。**只在直通路径**建立——
-            # 开窗（诗人的激励骰可能把这次失手改判成命中）时不写标记，
-            # 宁可少一次机会，也不给一次并未失手的攻击留下优势。
-            events.extend(self._studied_mark_events(actor, target_id))
-        events.extend(self._consume_attack_conditions(actor_id, target_id, actor, target))
-        return events
+        hi_window = self._heroic_attack_offer(instance, actor, check_event, settlement)
+        if hi_window is not None:
+            events.append({"type": "dnd2024.decision.pending", **hi_window})
+            return events
+        return self._attack_post_roll_events(
+            instance, combat, actor, target, weapon, check_event, settlement,
+            events, rng, rule_ctx=rule_ctx,
+        )

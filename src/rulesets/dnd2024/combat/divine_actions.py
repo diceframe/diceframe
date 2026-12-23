@@ -56,6 +56,10 @@ class CombatDivineActionsMixin:
         _concentration_events: Callable[[Any, dict[str, Any], dict[str, Any], int, Any], list[dict[str, Any]]]
         _enemy_zero_hp_feature_events: Callable[[Any, dict[str, Any], str, dict[str, Any], int], list[dict[str, Any]]]
         _last_hostile_defeated: Callable[[dict[str, Any], dict[str, Any], int], bool]
+        _ability_rule_context: Callable[..., Any]
+        _ability_damage_events: Callable[..., list[dict[str, Any]]]
+        _ability_rule_damage_events: Callable[..., list[dict[str, Any]]]
+        _ability_victory_events: Callable[..., list[dict[str, Any]]]
 
     def _capability_range(
         self, actor: dict[str, Any], capability: Any,
@@ -449,7 +453,14 @@ class CombatDivineActionsMixin:
         events.extend(
             self._concentration_events(instance, combat, target, amount, rng)
         )
-        if target["kind"] == "enemy" and target["hp"] - amount <= 0:
+        ctx = self._ability_rule_context(None)
+        events.extend(self._ability_rule_damage_events(
+            instance, combat, events, rng, ctx=ctx, melee=False,
+        ))
+        if (
+            target["kind"] == "enemy"
+            and ctx.hp.get(target_id, int(target.get("hp", 0) or 0)) <= 0
+        ):
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, actor_id, target, amount,
             ))
@@ -576,6 +587,7 @@ class CombatDivineActionsMixin:
         )
         count = max(minimum, modifier)
         events: list[dict[str, Any]] = []
+        ctx = self._ability_rule_context(None)
         total, rolls = roll_damage_node(
             formula_node_from_dice_formula(f"{count}{die}"), rng,
         )
@@ -601,13 +613,18 @@ class CombatDivineActionsMixin:
             events.extend(
                 self._concentration_events(instance, combat, target, amount, rng)
             )
-            if target["kind"] == "enemy" and target["hp"] - amount <= 0:
+            events.extend(self._ability_damage_events(
+                instance, combat, damage_event, rng=rng, ctx=ctx, depth=0,
+                melee=False, victim=target,
+            ))
+            if (
+                target["kind"] == "enemy"
+                and ctx.hp.get(target_id, int(target.get("hp", 0) or 0)) <= 0
+            ):
                 events.extend(self._enemy_zero_hp_feature_events(
                     instance, combat, actor_id, target, amount,
                 ))
-                if self._last_hostile_defeated(combat, target, amount):
-                    # 灼烧亡灵是这次驱散的实际伤害来源：它同样可以结束战斗。
-                    events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
+        events.extend(self._ability_victory_events(instance, combat, ctx))
         return events
 
     def _abjure_foes_events(

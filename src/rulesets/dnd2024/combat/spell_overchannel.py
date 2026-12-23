@@ -78,4 +78,7 @@ def cost_events(
         "source_actor_id": actor_id,
     })
     events.extend(engine._concentration_events(instance, combat, actor, cost, rng))
+    events.extend(engine._ability_rule_damage_events(
+        instance, combat, events, rng, melee=False,
+    ))
     return events

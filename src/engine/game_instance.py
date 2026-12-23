@@ -486,15 +486,7 @@ class GameInstance:
 
     @staticmethod
     def _normalized_ruleset_binding(binding: dict[str, Any]) -> dict[str, Any] | None:
-        normalized = {
-            "id": str(binding.get("runtime_id") or ""),
-            "version": int(binding.get("runtime_version", 0) or 0),
-            "content_version": str(binding.get("content_version") or ""),
-            "state_schema_version": int(binding.get("state_schema_version", 0) or 0),
-        }
-        if not all(normalized.values()):
-            return None
-        return normalized
+        return ruleset_runtime.normalized_runtime_binding(binding)
 
     def ruleset_binding_matches(self, binding: dict[str, Any]) -> bool:
         """True when this game is already bound to exactly ``binding``.
@@ -503,9 +495,7 @@ class GameInstance:
         binding; they never establish it (only game creation does).
         """
 
-        normalized = self._normalized_ruleset_binding(binding)
-        current = ruleset_runtime.binding(self)
-        return bool(normalized and current and current == normalized)
+        return ruleset_runtime.bindings_satisfied(ruleset_runtime.binding(self), binding)
 
     def bind_ruleset_runtime(self, binding: dict[str, Any]) -> bool:
         """Bind versioned ruleset state once; reject mixed-runtime characters.
@@ -513,13 +503,13 @@ class GameInstance:
         Only the game creation phase (and test fixtures) establish a binding.
         """
 
-        normalized = self._normalized_ruleset_binding(binding)
+        normalized = ruleset_runtime.normalized_runtime_binding(binding)
         if normalized is None:
             return False
         ruleset_runtime.require_writable(self)
         current = ruleset_runtime.binding(self)
-        if current and current != normalized:
-            return False
+        if current:
+            return ruleset_runtime.bindings_satisfied(current, normalized)
         ruleset_runtime.bind(self, normalized)
         return True
 

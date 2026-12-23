@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "potion_of_invisibility"
+  },
+  "fields": {
+    "name": "隐形药水",
+    "description": "隐形药水：饮下后获得隐形状态，持续 1 小时；若你进行攻击检定、造成伤害或施放法术，效果提前结束。"
+  }
+}

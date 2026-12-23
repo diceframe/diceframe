@@ -56,7 +56,8 @@ _ITEM_EVENT_FIELDS = {
     }),
     "dnd2024.item.charge_roll": frozenset({
         "type", "actor_id", "item_ref", "instance_id", "declared", "roll",
-        "threshold", "waived",
+        "threshold", "waived", "roll_id", "rerolled_from", "rerolled_rolls",
+        "rerolled_die_index", "rerolled_window_id",
     }),
     "dnd2024.item.destroy_check": frozenset({
         "type", "actor_id", "item_ref", "instance_id", "roll", "threshold", "destroyed",
@@ -65,19 +66,61 @@ _ITEM_EVENT_FIELDS = {
 }
 
 
+_HEROIC_INSPIRATION_GRANT_FIELDS = frozenset({
+    "type", "actor_id", "granted", "feature_id", "from_actor_id",
+})
+_HEROIC_INSPIRATION_SPEND_FIELDS = frozenset({
+    "type", "actor_id", "source", "window_id",
+})
+
+
 def _reduce_heroic_inspiration_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
-    # Heroic Inspiration 是角色级布尔状态：持有则"再获得即丢失"，
-    # 因此重复授予写成幂等，不叠层也不报错。
+    # Heroic Inspiration 是角色级布尔状态：任何时刻至多一份。持有中收到重复
+    # 授予保持幂等：不叠层，也不覆盖原来的来源。未知字段 fail closed。
+    unknown = sorted(set(event) - _HEROIC_INSPIRATION_GRANT_FIELDS)
+    if unknown:
+        raise EventBatchError(f"unknown heroic inspiration field: {unknown[0]}")
     kind, raw_id = _actor_kind(str(event["actor_id"]))
     if kind != "player" or raw_id not in snapshot["characters"]:
         raise EventBatchError("only an existing player can hold Heroic Inspiration")
     if event.get("granted") is not True:
         raise EventBatchError("heroic inspiration events only grant")
+    current = snapshot["characters"][raw_id].get("heroic_inspiration")
+    if isinstance(current, dict) and current.get("granted") is True:
+        return
     snapshot["characters"][raw_id]["heroic_inspiration"] = {
         "granted": True, "source": str(event.get("feature_id") or ""),
     }
+
+
+def _reduce_heroic_inspiration_spent(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    # 消耗是权威核销：必须当前确实持有且该窗口未被核销过，未持有就核销
+    # 直接失败，绝不幂等吞掉；成功置为未持有，投影形状保持一致。
+    unknown = sorted(set(event) - _HEROIC_INSPIRATION_SPEND_FIELDS)
+    if unknown:
+        raise EventBatchError(f"unknown heroic inspiration field: {unknown[0]}")
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind != "player" or raw_id not in snapshot["characters"]:
+        raise EventBatchError("only an existing player can spend Heroic Inspiration")
+    character = snapshot["characters"][raw_id]
+    current = character.get("heroic_inspiration")
+    if not (isinstance(current, dict) and current.get("granted") is True):
+        raise EventBatchError("heroic inspiration is not held")
+    window_id = str(event.get("window_id") or "")
+    if not window_id:
+        raise EventBatchError("heroic inspiration spend needs a window id")
+    state = snapshot["ruleset_state"]
+    spent = state.setdefault("heroic_inspiration_spent_windows", [])
+    if not isinstance(spent, list):
+        raise EventBatchError("heroic inspiration window ledger is invalid")
+    if window_id in spent:
+        raise EventBatchError("heroic inspiration window is already spent")
+    spent.append(window_id)
+    character["heroic_inspiration"] = {"granted": False, "source": ""}
 
 
 def _reduce_item_event(
@@ -200,6 +243,60 @@ def _reduce_action_recharge_rolled(
         action_id, {"used": 0, "available": True},
     )
     row["available"] = int(event["from"]) <= roll <= int(event["to"])
+
+
+def _ability_rule_ledger_row(
+    snapshot: dict[str, Any], event: dict[str, Any],
+) -> dict[str, Any]:
+    """The ``usage["ability_rules"][rule_id]`` row of one stat-block actor."""
+
+    combat = snapshot["ruleset_state"]["combat"]
+    actor_id = str(event["actor_id"])
+    kind, raw_id = _actor_kind(actor_id)
+    if kind == "summon":
+        party = snapshot["ruleset_state"].get("party") or {}
+        holder = (party.get("summons") or {}).get(raw_id)
+    elif kind == "enemy":
+        holder = combat.get("enemies", {}).get(raw_id)
+    else:
+        holder = None
+    if not isinstance(holder, dict):
+        raise EventBatchError("ability rule ledger needs an enemy or summon actor")
+    rule_id = str(event["rule_id"])
+    usage = holder.setdefault("usage", {})
+    ledger = usage.setdefault("ability_rules", {})
+    if not isinstance(ledger, dict):
+        raise EventBatchError("ability rule ledger is invalid")
+    row = ledger.setdefault(rule_id, {"ready": True, "used_turn": None})
+    if not isinstance(row, dict):
+        raise EventBatchError("ability rule ledger row is invalid")
+    return row
+
+
+def _reduce_ability_rule_used(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    row = _ability_rule_ledger_row(snapshot, event)
+    scope = str(event.get("scope") or "")
+    if scope == "per_turn":
+        row["used_turn"] = int(event["turn_index"])
+    elif scope == "recharge":
+        row["ready"] = False
+    else:
+        raise EventBatchError("ability rule use has an unknown scope")
+
+
+def _reduce_ability_rule_reset(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    _ability_rule_ledger_row(snapshot, event)["used_turn"] = None
+
+
+def _reduce_ability_rule_recharge_rolled(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    row = _ability_rule_ledger_row(snapshot, event)
+    row["ready"] = int(event["from"]) <= int(event["roll"]) <= int(event["to"])
 
 
 def _reduce_feature_used(
@@ -726,10 +823,14 @@ RESOURCE_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.pact_weapon.conjured": _reduce_pact_weapon_conjured,
     "dnd2024.pact_weapon.ended": _reduce_pact_weapon_ended,
     "dnd2024.heroic_inspiration.changed": _reduce_heroic_inspiration_changed,
+    "dnd2024.heroic_inspiration.spent": _reduce_heroic_inspiration_spent,
     **{event_type: _reduce_item_event for event_type in _ITEM_EVENT_FIELDS},
     "dnd2024.action.used": _reduce_enemy_action_used,
     "dnd2024.legendary_resistance.spent": _reduce_legendary_resistance_spent,
     "dnd2024.action.recharge_rolled": _reduce_action_recharge_rolled,
+    "dnd2024.ability_rule.used": _reduce_ability_rule_used,
+    "dnd2024.ability_rule.reset": _reduce_ability_rule_reset,
+    "dnd2024.ability_rule.recharge_rolled": _reduce_ability_rule_recharge_rolled,
     "dnd2024.feature.used": _reduce_feature_used,
     "dnd2024.feature_usage.changed": _reduce_feature_usage_changed,
     "dnd2024.feature_usage.restored": _reduce_feature_usage_restored,

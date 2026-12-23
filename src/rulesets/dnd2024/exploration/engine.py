@@ -21,20 +21,26 @@ from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
+    attuned_refs,
     canonical_item_ref,
 )
 from src.rulesets.dnd2024.character.item_targets import (
     ItemTargetError,
     apply_live_item_events,
+    canonical_equipment_items,
     item_definition_id,
     owned_item_instances,
     remove_destroyed_from_canonical,
     resolve_owned_item_target,
     split_target,
     target_for_instance,
+    worn_item_refs,
 )
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.health_display import sync_health_display
+from src.rulesets.dnd2024.character.reconciliation import (
+    Dnd2024CharacterStateReconciler,
+)
 from src.rulesets.dnd2024.combat.action_adapter import (
     heal_ability_modifier_node,
     roll_damage_node,
@@ -43,21 +49,29 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
+from src.rulesets.dnd2024.combat.conditions import (
+    worn_item_expired_codes,
+    world_clock_expired_codes,
+)
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available, free_cast_offered, spell_slot_route
 from src.rulesets.dnd2024.combat.ongoing_effects import (
     drop_world_clock_conditions,
     stamp_persistent_effect,
-    world_clock_expired_codes,
 )
 from src.rulesets.dnd2024.field.eligibility import field_action_eligible
-from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
+from src.rulesets.dnd2024.combat.primitives import (
+    CombatIntentError,
+    prefer_condition_meta,
+    roll,
+    world_minutes,
+)
 from src.rulesets.dnd2024.items.charges import (
     ChargesError,
     spend_charges,
     validate_charges_declaration,
 )
 from src.rulesets.dnd2024.exploration.character_events import apply_character_state
-from src.rulesets.dnd2024.items.worn import spell_numbers_of
+from src.rulesets.dnd2024.items.worn import condition_set_ability, spell_numbers_of
 from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
@@ -165,6 +179,11 @@ class Dnd2024ExplorationEngine:
     #: Only the intent paths pass ``instance``; ``apply_batch`` deliberately does
     #: not, because it applies events ``resolve_intent`` already chose.
     content: JourneyContent | None = None
+    #: 全 locale 物品名称索引的加载入口：与战斗/field 引擎同一契约，由 runtime
+    #: 注入。探索批次在限时属性设定变化后会重算装备派生；没有它时旧存档里只写
+    #: 本地化显示名的装备会在重算时丢失身份。
+    locale_loader: Any | None = None
+    supported_locales: tuple[str, ...] = ()
     catalog: Dnd2024CombatCatalog = field(init=False)
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)
@@ -275,27 +294,51 @@ class Dnd2024ExplorationEngine:
             })
         return targets
 
-    def _expired_party_conditions(self, instance: Any) -> dict[str, set[str]]:
-        """World-clock states that have run out for the party, as of now.
+    def _expired_party_conditions(self, instance: Any) -> dict[str, dict[str, str]]:
+        """World-clock and no-longer-worn states that have run out for the party.
 
         脱战没有回合，只有世界时钟：``expires_at_minute`` 是绝对分钟，
         ``world_minutes`` 是唯一读法，判定本身在 ``world_clock_expired_codes``
-        （与战斗共用）。敌人不在枚举里——探索态没有敌人槽，进战斗后由战斗侧
-        自己的清扫负责。
+        （与战斗共用）。``while_worn`` 状态还要看物品是否仍在装备表里——摘下
+        斗篷/戒指即失去条件，判定在 ``worn_item_expired_codes``，同样与战斗
+        共用。敌人不在枚举里——探索态没有敌人槽，进战斗后由战斗侧自己的清扫
+        负责。每条码带自己的结束原因，事件里不把摘装备写成"时长到期"。
         """
 
         now = world_minutes(instance)
-        expired: dict[str, set[str]] = {}
+        expired: dict[str, dict[str, str]] = {}
         for target in self._party_targets(instance):
             actor_id = str(target["actor_id"])
             try:
                 canonical = self._canonical_of(instance, actor_id)
             except ExplorationIntentError:  # pragma: no cover - came from the party
                 continue
-            codes = world_clock_expired_codes(canonical.get("conditions"), now)
-            if codes:
-                expired[actor_id] = codes
+            conditions = canonical.get("conditions")
+            rows = {
+                code: "duration expired"
+                for code in world_clock_expired_codes(conditions, now)
+            }
+            worn_refs = worn_item_refs(canonical_equipment_items(canonical))
+            for code, reason in worn_item_expired_codes(
+                conditions, worn_refs,
+                attuned_refs=attuned_refs(canonical), bundle=self.bundle,
+            ).items():
+                rows.setdefault(code, reason)
+            if rows:
+                expired[actor_id] = rows
         return expired
+
+    def _reconciler(self) -> Dnd2024CharacterStateReconciler:
+        """The character reconciler with every supported locale's name index."""
+
+        locale_bundles = (
+            [self.locale_loader(name) for name in self.supported_locales]
+            if self.locale_loader is not None and self.supported_locales
+            else []
+        )
+        return Dnd2024CharacterStateReconciler(
+            self.bundle, locale_bundles=locale_bundles,
+        )
 
     def _spell_refs(self, canonical: dict[str, Any]) -> list[str]:
         return spellcasting_projection(canonical, self.features)["spell_refs"]
@@ -787,10 +830,10 @@ class Dnd2024ExplorationEngine:
             sweep = [
                 {
                     "type": "condition.removed", "target_id": actor_id,
-                    "condition": code, "reason": "duration expired",
+                    "condition": code, "reason": reason,
                 }
                 for actor_id, codes in sorted(expired.items())
-                for code in sorted(codes)
+                for code, reason in sorted(codes.items())
             ]
             working = fork_domain_state(instance)
             drop_world_clock_conditions(working, expired)
@@ -1014,6 +1057,12 @@ class Dnd2024ExplorationEngine:
                 for uid in instance.players
             },
         }
+        # 限时属性设定（力量药水）也经由属性间接影响派生：记录应用前的条件
+        # 属性覆盖，施用或到期后只在真的变了时重算一次角色派生。
+        before_ability_conditions = {
+            uid: condition_set_ability(canonical.get("conditions"))
+            for uid, canonical in snapshot["characters"].items()
+        }
         updated, ledger, duplicate = apply_event_batch(
             snapshot, ruleset_runtime.event_ledger(instance), batch, self._reduce_event,
         )
@@ -1030,6 +1079,12 @@ class Dnd2024ExplorationEngine:
                     sheet, batch.get("events") or [], f"player:{uid}",
                 )
                 sync_health_display(sheet, canonical)
+                if before_ability_conditions.get(uid) != condition_set_ability(
+                    canonical.get("conditions")
+                ):
+                    self._reconciler().reconcile(
+                        sheet, frozenset({"equipment"}),
+                    )
                 updated_sheets[uid] = sheet
             ruleset_runtime.replace_state(instance, ruleset_state)
             for uid, sheet in updated_sheets.items():
@@ -1232,10 +1287,12 @@ class Dnd2024ExplorationEngine:
             return
         if event_type == "condition.applied":
             conditions = self._conditions(snapshot, str(event["target_id"]))
-            conditions[str(event["condition"])] = {
+            code = str(event["condition"])
+            incoming = {
                 key: deepcopy(value) for key, value in event.items()
                 if key not in {"type", "target_id", "condition"}
             }
+            conditions[code] = prefer_condition_meta(conditions.get(code), incoming)
             return
         if event_type == "condition.removed":
             self._conditions(snapshot, str(event["target_id"])).pop(str(event["condition"]), None)

@@ -286,7 +286,10 @@ def _context(
         )
     if not adventure_command or runtime.capabilities.versioned_state:
         binding = dict(ruleset_runtime.read_binding(instance) or {})
-        if binding.get("id") != runtime.runtime_id:
+        if (
+            binding.get("id") != runtime.runtime_id
+            or not ruleset_runtime.binding_contract_compatible(binding, runtime)
+        ):
             return instance, rule, runtime, effective_requester, _error(
                 "RULESET_BINDING_MISMATCH", t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
             )
@@ -1237,7 +1240,12 @@ async def submit_intent(
         admission = _intent_write_error(current, requester_id, requester_is_gm)
         if admission:
             return admission
-        if ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id:
+        if (
+            ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id
+            or not ruleset_runtime.binding_contract_compatible(
+                ruleset_runtime.read_binding(current), runtime,
+            )
+        ):
             return _error(
                 "RULESET_BINDING_MISMATCH",
                 t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
@@ -1392,7 +1400,12 @@ async def resume_authoritative_combat(
         code = check_not_judging(current, GateRequest(actor_uid=seat_uid, source=SOURCE_INTENT))
         if code:
             return _error(code, t("webui.services.ruleset_gameplay.round_processing_retry_later"))
-        if ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id:
+        if (
+            ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id
+            or not ruleset_runtime.binding_contract_compatible(
+                ruleset_runtime.read_binding(current), runtime,
+            )
+        ):
             return _error(
                 "RULESET_BINDING_MISMATCH",
                 t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),

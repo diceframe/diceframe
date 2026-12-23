@@ -49,6 +49,10 @@ class CombatTurnStartMixin:
         def _turn_start_recharge_events(
             self, actor: dict[str, Any], rng: Any,
         ) -> list[dict[str, Any]]: ...
+        def _turn_start_ability_rule_events(
+            self, instance: Any, combat: dict[str, Any] | None,
+            actor: dict[str, Any], rng: Any,
+        ) -> list[dict[str, Any]]: ...
         def _persistent_tick_events(
             self, instance: Any, combat: dict[str, Any], actor_id: str, rng: Any,
             *, prior_events: Any = (), at: str = "holder_turn_end",
@@ -59,18 +63,22 @@ class CombatTurnStartMixin:
         ) -> list[dict[str, Any]]: ...
 
     def _turn_start_actor_events(
-        self, actor: dict[str, Any], rng: Any,
+        self, instance: Any, combat: dict[str, Any] | None,
+        actor: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
         """这个生物自己的三件回合开始事，按注册顺序。
 
         Survivor 的再生排第一、Heroic Warrior 排第二、充能在第三——它们
         各自的用例都锁着位置，合并调用不能改顺序，所以整段一起搬。
+        MONSTER-ABILITIES S1/S2：规则自己的 per_turn 重置、recharge 掷骰与
+        on_turn_start 效果排在既有动作充能之后（`ability_rules`）。
         """
 
         return [
             *self._turn_start_regen_events(actor),
             *self._turn_start_heroic_events(actor),
             *self._turn_start_recharge_events(actor, rng),
+            *self._turn_start_ability_rule_events(instance, combat, actor, rng),
         ]
 
     def _turn_start_persistent_events(

@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from .defaults import MIGRATED_TRAIT_IDS, default_rule
+
 #: Optional presentation hook: returns localized ``name`` / ``text`` for one
 #: rule row.  A missing or malformed answer falls back to the content text.
 RuleLocalizer = Callable[[dict[str, Any]], Mapping[str, Any] | None]
@@ -23,8 +25,8 @@ PASSIVE_STATIC_MODIFIER_FIELDS = frozenset({
 })
 
 
-def effective_rules(record: Any) -> list[dict[str, Any]]:
-    """The normalised rule rows carried by one stat block, in declaration order."""
+def declared_rules(record: Any) -> list[dict[str, Any]]:
+    """The explicit ``ability_rules`` rows carried by one stat block, in order."""
 
     if not isinstance(record, dict):
         return []
@@ -32,6 +34,55 @@ def effective_rules(record: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
     return [rule for rule in raw if isinstance(rule, dict)]
+
+
+def effective_rules(record: Any) -> list[dict[str, Any]]:
+    """Explicit rules plus built-in default declarations, in effective order.
+
+    Declared rows keep their declaration order.  For each migrated closed-set
+    trait present in ``traits[]`` without an explicit row carrying that
+    ``trait_id``, its default declaration is appended in fixed
+    :data:`MIGRATED_TRAIT_IDS` order.  Derived per call, never written back.
+    """
+
+    declared = declared_rules(record)
+    if not isinstance(record, dict):
+        return declared
+    traits = record.get("traits")
+    present_ids = {
+        str(row.get("id") or "")
+        for row in (traits if isinstance(traits, list) else [])
+        if isinstance(row, dict) and row.get("id")
+    }
+    if not present_ids:
+        return declared
+    explicit_traits = {
+        str(rule.get("trait_id") or "")
+        for rule in declared
+        if rule.get("trait_id")
+    }
+    out = list(declared)
+    for trait_id in MIGRATED_TRAIT_IDS:
+        if trait_id not in present_ids or trait_id in explicit_traits:
+            continue
+        rule = default_rule(trait_id)
+        if rule is not None:
+            out.append(rule)
+    return out
+
+
+def trigger_rules(record: Any, trigger: str) -> list[dict[str, Any]]:
+    """Effective rules for one trigger, in effective order."""
+
+    return [rule for rule in effective_rules(record) if rule.get("trigger") == trigger]
+
+
+def has_declared_trait_rule(record: Any, trait_id: str) -> bool:
+    """Whether an explicit rule row carries this migrated ``trait_id``."""
+
+    return any(
+        rule.get("trait_id") == trait_id for rule in declared_rules(record)
+    )
 
 
 def rule_source_code(rule: dict[str, Any]) -> str:
@@ -89,6 +140,7 @@ def passive_facts(record: Any) -> dict[str, Any]:
     speeds: dict[str, int] = {}
     senses: dict[str, int] = {}
     armor_class = 0
+    opportunity_attacks: str | None = None
     for rule in effective_rules(record):
         if rule.get("trigger") != "passive" or rule.get("when") is not None:
             continue
@@ -98,6 +150,8 @@ def passive_facts(record: Any) -> dict[str, Any]:
             modifier = item.get("modifier")
             if not isinstance(modifier, dict):
                 continue
+            if modifier.get("opportunity_attacks") == "none":
+                opportunity_attacks = "none"
             _extend_unique(resist, modifier.get("resistance"))
             _extend_unique(resist_except, modifier.get("resistance_except"))
             _extend_unique(immunities, modifier.get("immune_conditions"))
@@ -113,6 +167,7 @@ def passive_facts(record: Any) -> dict[str, Any]:
         "speeds": speeds,
         "senses": senses,
         "armor_class_bonus": armor_class,
+        "opportunity_attacks": opportunity_attacks,
     }
 
 

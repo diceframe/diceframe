@@ -12,6 +12,11 @@ from copy import deepcopy
 from typing import Any, Callable
 
 from src.engine.dice_identity import strip_entropy
+from src.ruleset_contract_version import (
+    BASELINE_RULESET_CONTRACT_VERSION,
+    parse_contract_version,
+    reject_unsupported_contract_version,
+)
 from src.rulesets.contracts import RulesetCapabilities
 from src.rulesets import remote_event_receipts
 from src.rulesets.runtime_probe import RuntimeProbeClient, RuntimeProbeError, RuntimeProbeLedger
@@ -72,11 +77,17 @@ class RemoteRulesetRuntimeAdapter:
         ledger_path: Any = None,
         request_id_factory: Callable[[], str] | None = None,
         adventure_resolver: Any = None,
+        contract_version: int = BASELINE_RULESET_CONTRACT_VERSION,
     ) -> None:
         if not runtime_id or isinstance(runtime_version, bool) or runtime_version < 1:
             raise ValueError("remote runtime identity is invalid")
+        try:
+            contract_version = reject_unsupported_contract_version(contract_version)
+        except ValueError as exc:
+            raise ValueError("remote runtime contract version is invalid") from exc
         self.runtime_id = runtime_id
         self.runtime_version = runtime_version
+        self.contract_version = contract_version
         self.capabilities = capabilities
         self._request_id_factory = request_id_factory or (lambda: secrets.token_urlsafe(18))
         self._adventure_resolver = adventure_resolver
@@ -215,6 +226,17 @@ class RemoteRulesetRuntimeAdapter:
         result = self._call("game_binding", {"rule": self._rule_dto(rule), "locale": locale})
         if not isinstance(result, dict):
             raise RuntimeProbeError("remote game_binding result must be an object")
+        reported = result.get("contract_version")
+        if reported is None:
+            return {**result, "contract_version": self.contract_version}
+        try:
+            reported_version = parse_contract_version(reported)
+        except ValueError as exc:
+            raise RuntimeProbeError("remote game_binding contract_version is invalid") from exc
+        if reported_version != self.contract_version:
+            raise RuntimeProbeError(
+                "remote game_binding contract_version does not match the declared contract"
+            )
         return result
 
     def describe_experience(self, rule: Any, locale: str) -> dict[str, Any]:
