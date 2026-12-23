@@ -101,6 +101,8 @@ class CombatAttackResolutionMixin:
         _effective_conditions: Any
         _failed_attack_window_offer: Any
         _hit_settlement_events: Any
+        _heroic_attack_offer: Any
+        _attack_post_roll_events: Any
         _punch_and_grab_marker: Any
         _unarmed_option_events: Any
         _miss_mastery_events: Any

@@ -78,6 +78,11 @@ class CombatSavingThrowsMixin:
         ) -> str:
             ...
         _ability_check_window_offer: Any
+        _heroic_ability_check_offer: Any
+        _heroic_apply_save_action_branch: Any
+        _heroic_death_save_offer: Any
+        _heroic_save_offer: Any
+        _relentless_hunter_holds: Any
         _cover_save_bonus: Any
         _saving_throw_aura_bonus: Any
         _consume_save_markers: Any
@@ -400,8 +405,13 @@ class CombatSavingThrowsMixin:
                 {"code": concentration_feature, "mode": "advantage"},
             )
         first = int(rng.randint(1, 20))
-        second = int(rng.randint(1, 20)) if advantage_sources else None
-        roll = max(first, second) if advantage_sources else first
+        second: int | None
+        if advantage_sources:
+            second = int(rng.randint(1, 20))
+            roll = max(first, second)
+        else:
+            second = None
+            roll = first
         check_bonus_rolls = condition_check_bonus_rolls(
             self.catalog.conditions, target.get("conditions") or {}, "saving_throw", rng,
         )

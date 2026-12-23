@@ -168,6 +168,18 @@ class CombatHitResolutionMixin:
             self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
             target: dict[str, Any], weapon: dict[str, Any], check_mode: dict[str, Any],
         ) -> str | None: ...
+        def _heroic_hit_damage_offer(
+            self, instance: Any, actor_id: str, check: dict[str, Any],
+            intent: dict[str, Any], damage_event: dict[str, Any],
+            tail_ctx: dict[str, Any], raw_damage: int,
+        ) -> dict[str, Any] | None: ...
+        def _heroic_node_dice_sides(self, node: Any) -> list[int]: ...
+        def _hit_settlement_tail(
+            self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+            target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
+            intent: dict[str, Any], rng: Any, damage_event: dict[str, Any],
+            damage: int, tail: dict[str, Any],
+        ) -> list[dict[str, Any]]: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
         bundle: Any
