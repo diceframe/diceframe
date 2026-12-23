@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from src.ruleset_contract_version import runtime_contract_version
 from src.rulesets.contracts import (
     RulesetBinding,
     RulesetRuntime,
@@ -82,6 +83,12 @@ class RulesetRuntimeRegistry:
             raise InvalidRulesetBindingError(
                 f"runtime {runtime_id} must declare a positive integer runtime_version"
             )
+        try:
+            runtime_contract_version(runtime)
+        except ValueError as exc:
+            raise InvalidRulesetBindingError(
+                f"runtime {runtime_id} declares an unsupported ruleset contract version"
+            ) from exc
         # Runtimes registered after startup (plugin enabled at runtime) still get
         # the application's resolver: the registry remembers it instead of
         # relying on construction order.

@@ -1,0 +1,13 @@
+{
+  "rule_id": "reference_minimal",
+  "rule_name": "Reference minimal rule",
+  "description": "Rights-clean sample rule bound to the reference minimal runtime",
+  "runtime": {"id": "reference:minimal", "minimum_version": 1},
+  "dice_system": "d20",
+  "combat_model": "hp_based",
+  "attributes": [
+    {"key": "mig", "name": "Might"},
+    {"key": "wlp", "name": "Will"}
+  ],
+  "attribute_points": 32
+}

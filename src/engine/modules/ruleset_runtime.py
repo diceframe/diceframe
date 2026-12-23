@@ -8,6 +8,11 @@ from typing import Any
 from src.engine.module_state import (
     ModuleStateError, ModuleStateSpec, get_module_state, read_module_state, register_module_state,
 )
+from src.ruleset_contract_version import (
+    is_supported_contract_version,
+    parse_contract_version,
+    runtime_contract_version,
+)
 
 MODULE_NAME = "ruleset_runtime"
 SCHEMA_VERSION = 1
@@ -66,6 +71,88 @@ def require_binding(instance: Any, runtime_id: str) -> None:
     """Reject writes whose runtime does not own the saved binding."""
     if not runtime_id or bound_runtime_id(instance) != runtime_id:
         raise RulesetBindingError()
+
+
+def binding_contract_compatible(binding: Any, runtime: Any) -> bool:
+    """Whether ``runtime`` may serve a save bound under ``binding`` (fail closed).
+
+    Missing ``contract_version`` in a legacy binding means the baseline
+    version.  A binding written under a newer contract than the runtime
+    implements, or newer than this host supports, is rejected instead of being
+    guessed or silently downgraded.
+    """
+
+    if not isinstance(binding, dict):
+        return False
+    try:
+        saved = parse_contract_version(binding.get("contract_version"))
+        served = runtime_contract_version(runtime)
+    except ValueError:
+        return False
+    return is_supported_contract_version(saved) and saved <= served
+
+
+def binding_identity(binding: Any) -> dict[str, Any] | None:
+    """Canonical comparison shape for runtime-shaped or stored bindings.
+
+    Missing ``contract_version`` means the baseline version, so legacy saves
+    and cards keep matching after the field was introduced.
+    """
+
+    if not isinstance(binding, dict):
+        return None
+    try:
+        contract_version = parse_contract_version(binding.get("contract_version"))
+    except ValueError:
+        return None
+    if not is_supported_contract_version(contract_version):
+        return None
+    raw_version = binding.get("version", binding.get("runtime_version", 0))
+    try:
+        runtime_version = int(raw_version or 0)
+        state_schema_version = int(binding.get("state_schema_version", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    normalized = {
+        "id": str(binding.get("id") or binding.get("runtime_id") or ""),
+        "version": runtime_version,
+        "content_version": str(binding.get("content_version") or ""),
+        "state_schema_version": state_schema_version,
+        "contract_version": contract_version,
+    }
+    return normalized if all(normalized.values()) else None
+
+
+def normalized_runtime_binding(binding: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize a runtime's ``game_binding`` result to the stored shape.
+
+    ``contract_version`` is persisted only when the caller supplied it, so
+    legacy callers keep their exact stored shape; comparisons treat a missing
+    field as the baseline version.
+    """
+
+    identity = binding_identity(binding)
+    if identity is None:
+        return None
+    normalized = {
+        "id": identity["id"],
+        "version": identity["version"],
+        "content_version": identity["content_version"],
+        "state_schema_version": identity["state_schema_version"],
+    }
+    if isinstance(binding, dict) and binding.get("contract_version") is not None:
+        normalized["contract_version"] = identity["contract_version"]
+    return normalized
+
+
+def bindings_satisfied(current: Any, candidate: Any) -> bool:
+    """Whether an existing stored binding already matches ``candidate``."""
+
+    existing_identity = binding_identity(current)
+    candidate_identity = binding_identity(candidate)
+    return bool(
+        existing_identity and candidate_identity and existing_identity == candidate_identity
+    )
 
 
 def read_slot(instance: Any) -> dict[str, Any]:
