@@ -264,7 +264,9 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # 护甲、战法师魔杖 +2/+3）
         # + I0-C 的 3 件 deterministic 物品（爆破头环 +5 命中、魅惑之眼 DC 13
         # 三档升环、束缚魔杖 DC 17 两法术；首批使用 activation.cast_fixed）
-        "item": 283,
+        # + IT-12 的 4 件 worn advantage 物品（精灵靴、鹰之眼、法术抗性披风、
+        # 哨兵盾牌；首批使用 worn.advantage）
+        "item": 287,
         "tool": 32,
         "quick_character_preset": 6,
     }

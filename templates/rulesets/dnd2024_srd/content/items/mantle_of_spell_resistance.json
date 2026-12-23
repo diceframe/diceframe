@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "mantle_of_spell_resistance",
+  "source_ref": "dmg-2024:treasure:mantle-of-spell-resistance",
+  "srd_scope": "srd-5.2.1:p229:magic-item:117",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "advantage", "scope": "spell_save" }
+  ]
+}

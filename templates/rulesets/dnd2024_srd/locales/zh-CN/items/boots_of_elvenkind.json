@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "boots_of_elvenkind"
+  },
+  "fields": {
+    "name": "精灵靴",
+    "description": "精灵靴：穿着这双靴子时，无论踩在何种表面上，你的脚步都不发出声响，且你的敏捷（隐匿）检定具有优势。"
+  }
+}
