@@ -88,22 +88,3 @@ class CombatAvailabilityMinorMixin:
                 "type": "death_save",
             }
         return self._allied_automatic_intent(instance, combat, base, validated=True)
-
-    def _companion_healing_options(self, actor: dict[str, Any]) -> list[tuple[str, int]]:
-        """companion 当前可用的确定性治疗法术（spell_ref, slot_level）。"""
-        options: list[tuple[str, int]] = []
-        for spell_ref in actor.get("spell_refs") or []:
-            spell = self.spells.get(spell_ref)
-            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
-            if spell is None or effect is None or str(effect.get("mode")) != "healing":
-                continue
-            level = int(spell.get("level") or 0)
-            if level == 0:
-                # 这条阶梯一直只拿法术位治疗。`spell_slot_for` 把戏法记作 0 环，
-                # 共用它之后不该顺带把治疗戏法也纳入自动施放。
-                continue
-            slot_level = spell_slot_for(actor, level)
-            if slot_level is not None:
-                options.append((str(spell_ref), slot_level))
-        return options
-
