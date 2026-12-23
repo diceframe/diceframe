@@ -1561,7 +1561,7 @@
   "compendiumFileTooLarge": "Файл слишком большой. Уменьшите размер и попробуйте снова.",
   "compendiumPackRef": "Ссылка на пакет контента (необязательно)",
   "compendiumPackRefInvalid": "Неверный формат ссылки на пакет контента.",
-  "compendiumPackRefPlaceholder": "напр. my-pack или my-pack@1.0.0",
+  "compendiumPackRefPlaceholder": "напр. my-pack или my-pack{'@'}1.0.0",
   "compendiumPlanTitle": "Предпросмотр плана импорта",
   "compendiumRePreview": "Проверить снова",
   "compendiumReceiptPartial": "Импортировано частично: часть записей пропущена или не удалось загрузить.",

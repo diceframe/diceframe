@@ -1561,7 +1561,7 @@
   "compendiumFileTooLarge": "File is too large. Please reduce the compendium size and try again.",
   "compendiumPackRef": "Content pack reference (optional)",
   "compendiumPackRefInvalid": "Invalid content pack reference format.",
-  "compendiumPackRefPlaceholder": "e.g. my-pack or my-pack@1.0.0",
+  "compendiumPackRefPlaceholder": "e.g. my-pack or my-pack{'@'}1.0.0",
   "compendiumPlanTitle": "Import plan preview",
   "compendiumRePreview": "Re-preview",
   "compendiumReceiptPartial": "Imported partially; some items were skipped or failed.",
