@@ -2749,6 +2749,7 @@
   "itemName": "Название",
   "itemSlotArmor": "Слот брони",
   "itemSlotHead": "Голова",
+  "itemSlotLabel": "Слот",
   "itemSlotMainHand": "Основная рука",
   "itemSlotNone": "Без слота",
   "itemSlotOffHand": "Вторая рука",
