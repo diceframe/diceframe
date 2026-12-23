@@ -14,7 +14,7 @@ import TeleportControls from './TeleportControls.vue'
 import { tokenAnchor, type BattleToken } from './battleView'
 import { formatCombatError, formatSpellBlockedReason, localizeCombatTerm } from './combatSupport'
 import { aimDegrees } from './spellAim'
-import { buildCastPayload, fallbackAnchorName } from './spellPayload'
+import { buildCastPayload, fallbackAnchorName, remainsCountLimit, remainsTargetKind } from './spellPayload'
 import type { GridCombat } from './useGridCombat'
 import { useSpellPreview } from './useSpellPreview'
 import { useTeleportCast, type TeleportCast } from './useTeleportCast'
@@ -64,8 +64,29 @@ const ownTeleport = useTeleportCast({
 })
 const tp = computed<TeleportCast>(() => props.teleport ?? ownTeleport)
 
+const isRemainsSpell = computed(() => (
+  selectedSpell.value?.mode === 'summon' && selectedSpell.value?.summon_kind === 'remains'
+))
+
+// S0-SUMMON S4: a remains cast names either defeated enemies (animate) or the
+// caster's own undead (reassert), never a mix of the two.
+const remainsKind = computed<'' | 'animate' | 'reassert'>(() => {
+  if (!isRemainsSpell.value) return ''
+  const ids = selectedTargets.value.filter(Boolean)
+  if (!ids.length) return ''
+  const all = props.spellAction?.targets || []
+  const kinds = new Set(ids.map(id => remainsTargetKind(all.find(item => item.actor_id === id))))
+  if (kinds.size !== 1) return ''
+  const [only] = [...kinds]
+  return only
+})
+
 const spellTargetLimit = computed(() => {
   const spell = selectedSpell.value
+  if (isRemainsSpell.value && spell) {
+    const limit = remainsCountLimit(spell, remainsKind.value || 'animate', selectedSlot.value)
+    return Math.max(1, limit)
+  }
   const base = Math.max(1, Number(spell?.target_count ?? 1))
   const upcast = Math.max(0, Number(spell?.upcast_target_count ?? 0))
   const slot = Number(selectedSlot.value)
@@ -87,6 +108,9 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
       && Number(actor.hp ?? 0) > 0
     ))
   }
+  if (isRemainsSpell.value) {
+    return all.filter(actor => remainsTargetKind(actor) !== '')
+  }
   if (spell.target_scope === 'self') {
     return all.filter(actor => actor.actor_id === props.currentActor?.actor_id)
   }
@@ -107,6 +131,7 @@ const spellNeedsTargets = computed(() => {
   if (spell.area_aim === 'angle') return false
   if (spell.mode === 'area' && props.grid.originPoint && !spell.chosen_subject) return false
   if (spell.mode === 'construct') return legalTargets.value.length > 0
+  if (isRemainsSpell.value) return legalTargets.value.length > 0
   if (spell.mode === 'teleport' || spell.target_scope === 'self') return false
   return legalTargets.value.length > 0
 })
@@ -158,21 +183,27 @@ const spellTargetsValid = computed(() => {
   if (spell.mode === 'teleport' && !tp.value.valid) return false
   if (spell.mode === 'summon') {
     const form = spell.summon_forms?.find(item => item.id === selectedSummonForm.value)
-    if (spell.summon_forms?.length && !form) return false
+    const reasserting = isRemainsSpell.value && remainsKind.value === 'reassert'
+    if (spell.summon_forms?.length && !form && !reasserting) return false
     const types = spell.summon_creature_types || []
-    if (!form?.creature_type && types.length > 1 && !types.includes(selectedSummonCreatureType.value)) return false
+    if (!reasserting && !form?.creature_type && types.length > 1 && !types.includes(selectedSummonCreatureType.value)) return false
   }
+  if (isRemainsSpell.value && !remainsKind.value) return false
   return true
 })
 
 const castPayload = computed<JsonRecord | null>(() => {
   const spell = selectedSpell.value
   if (!spell || !props.spellAction || !spellTargetsValid.value) return null
+  const picked = selectedTargets.value.filter(Boolean)
+  const casterId = String(props.spellAction.actor_id || '')
   return buildCastPayload({
-    actorId: String(props.spellAction.actor_id || ''),
+    actorId: casterId,
     spell,
     slotLevel: selectedSlot.value,
-    targets: selectedTargets.value.filter(Boolean),
+    // Remains spells keep the caster as the spell's target and name the
+    // corpses / servants in their own payload lists below.
+    targets: isRemainsSpell.value ? [casterId].filter(Boolean) : picked,
     origin: props.grid.originPoint,
     degrees: spellAimDegrees.value,
     resistType: selectedResistType.value,
@@ -186,6 +217,8 @@ const castPayload = computed<JsonRecord | null>(() => {
     summonCell: tp.value.usableCell,
     constructDistance: tp.value.distance,
     constructCell: tp.value.usableCell,
+    summonRemains: isRemainsSpell.value && remainsKind.value === 'animate' ? picked : [],
+    summonReassert: isRemainsSpell.value && remainsKind.value === 'reassert' ? picked : [],
     spendLuck: declareLuck.value,
     overchannel: declareMaximize.value,
     originActorId: castOriginId.value,

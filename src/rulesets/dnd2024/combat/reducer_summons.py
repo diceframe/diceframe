@@ -119,6 +119,14 @@ def _reduce_summon_created(
     if summon_id in summons and not event.get("replaces"):
         raise EventBatchError("a summon with this id already exists and is not replaced")
     summons[summon_id] = deepcopy(dict(record))
+    source = str(record.get("remains_actor_id") or "")
+    if source:
+        combat_state = snapshot["ruleset_state"].get("combat")
+        enemies = combat_state.get("enemies") if isinstance(combat_state, dict) else None
+        enemy = enemies.get(source.removeprefix("enemy:")) if isinstance(enemies, dict) else None
+        if not isinstance(enemy, dict):
+            raise EventBatchError("summon remains source enemy does not exist")
+        enemy["remains_used"] = True
     combat = snapshot["ruleset_state"].get("combat")
     if not isinstance(combat, dict) or str(combat.get("status") or "") != "active":
         return
@@ -188,6 +196,60 @@ def dismiss_owned(
         dismiss_summon(snapshot, combat, summon_id)
 
 
+def _stored_summons(snapshot: dict[str, Any]) -> Mapping[str, Any]:
+    state = snapshot.get("ruleset_state") or {}
+    party = state.get("party") if isinstance(state, Mapping) else None
+    summons = party.get("summons") if isinstance(party, Mapping) else None
+    return summons if isinstance(summons, Mapping) else {}
+
+
+def _reduce_summon_reasserted(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    summons = _stored_summons(snapshot)
+    deadline = event.get("control_expires_at_minute")
+    summon_ids = event.get("summon_ids")
+    if isinstance(deadline, bool) or not isinstance(deadline, int) or not isinstance(summon_ids, list):
+        raise EventBatchError("summon reassert event is invalid")
+    for summon_id in summon_ids:
+        record = summons.get(str(summon_id))
+        if not isinstance(record, dict):
+            raise EventBatchError("a reasserted summon does not exist")
+        record["control_expires_at_minute"] = int(deadline)
+
+
+def _reduce_summon_commanded(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    summons = _stored_summons(snapshot)
+    summon_ids = event.get("summon_ids")
+    if not isinstance(summon_ids, list) or not summon_ids:
+        raise EventBatchError("summon command names no summons")
+    for summon_id in summon_ids:
+        record = summons.get(str(summon_id))
+        if not isinstance(record, dict):
+            raise EventBatchError("a commanded summon does not exist")
+        record["commanded"] = True
+
+
+def _reduce_summon_dismissed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    summon_id = str(event.get("summon_id") or "")
+    if not summon_id:
+        raise EventBatchError("a dismissed summon does not exist")
+    if summon_id not in _stored_summons(snapshot):
+        # Two causes can name one servant in the same batch (its control
+        # deadline sweeping while the caster dies, or the servant drops to
+        # zero HP): the first dismissal already removed it, so a repeated
+        # dismissal is a no-op instead of failing the whole batch.
+        return
+    dismiss_summon(snapshot, snapshot["ruleset_state"].get("combat"), summon_id)
+
+
 SUMMON_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.summon.created": _reduce_summon_created,
+    "dnd2024.summon.reasserted": _reduce_summon_reasserted,
+    "dnd2024.summon.commanded": _reduce_summon_commanded,
+    "dnd2024.summon.dismissed": _reduce_summon_dismissed,
 }

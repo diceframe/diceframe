@@ -526,8 +526,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         raise CombatIntentError(f"{label} effect item teleport needs a distance")
     if key == "form" and (not str(value.get("creature_type") or "") or not isinstance(value.get("ends_on_temp_hp", False), bool)):
         raise CombatIntentError(f"{label} effect item form needs a creature_type and a boolean ends_on_temp_hp")
-    if key == "summon" and str(value.get("kind") or "") not in {"statblock", "template"}:
-        raise CombatIntentError(f"{label} effect item summon needs a statblock or template kind")
+    if key == "summon" and str(value.get("kind") or "") not in {"statblock", "template", "remains"}:
+        raise CombatIntentError(f"{label} effect item summon needs a statblock, template or remains kind")
     if key == "construct": validate_construct_payload(value, label)
     if key == "zone":
         # 区域是"留下的一个事实"：几何（半径）与"是否魔法"都是这个事实的属性，

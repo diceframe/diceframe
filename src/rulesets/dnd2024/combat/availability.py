@@ -18,7 +18,8 @@ from .pact_conjure import conjure_weapon_options
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
 from . import apex, spatial
-from .summoning import summon_may_act_automatically, summon_owner_actor_id
+from .summoning import summon_owner_actor_id, turn_intents_visible_to
+from .summon_command import forced_automatic_intent, locked_summon_rows
 from .capability_projection import project_capability_action
 from .item_dock import project_item_activation_rows
 from .terrain import diagonal_mode
@@ -140,7 +141,7 @@ class CombatAvailabilityMixin:
         ) -> FeatureCapability | None: ...
         def _spell_repeat_views(
             self, actor: dict[str, Any], economy: dict[str, Any],
-            *, include_unavailable: bool = False,
+            *, include_unavailable: bool = False, language: str = "",
         ) -> tuple[CombatCapabilityView, ...]: ...
         def _construct_views(self, actor: dict[str, Any], economy: dict[str, Any], *, include_unavailable: bool = False) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
@@ -185,7 +186,7 @@ class CombatAvailabilityMixin:
 
     def _available_class_capabilities(
         self, actor: dict[str, Any], economy: dict[str, Any],
-        *, include_unavailable: bool = False,
+        *, include_unavailable: bool = False, language: str = "",
     ) -> tuple[CombatCapabilityView, ...]:
         """Feature capabilities with the actor's live conditions applied.
 
@@ -202,6 +203,7 @@ class CombatAvailabilityMixin:
             # 所以与职业能力进同一张候选表，而不是另开一个面板。
             *self._spell_repeat_views(
                 actor, economy, include_unavailable=include_unavailable,
+                language=language,
             ),
             *self._construct_views(actor, economy, include_unavailable=include_unavailable),
         )
@@ -407,11 +409,7 @@ class CombatAvailabilityMixin:
         if current.startswith("enemy:") and not viewer_is_gm:
             return communication
         requested = _player_actor(actor_id)
-        if current.startswith("summon:"):
-            owner = summon_owner_actor_id(instance, current.removeprefix("summon:"))
-            if not (viewer_is_gm or (owner and requested == owner)):
-                return [*communication, *gm_end_combat]
-        elif requested != current and not (viewer_is_gm and current.startswith("enemy:")):
+        if not turn_intents_visible_to(instance, current, requested, viewer_is_gm):
             return [*communication, *gm_end_combat]
         pending = [
             item for item in combat.get("pending_decisions", [])
@@ -434,6 +432,8 @@ class CombatAvailabilityMixin:
             "type": "end_turn", "label": "End turn", "actor_id": current,
             "expected_version": version,
         }
+        if (locked := locked_summon_rows(self, instance, current, version)) is not None:
+            return [*communication, *locked, *gm_end_combat]
         if "dead" in actor["conditions"]:
             return [*communication, end_turn_entry, *gm_end_combat]
         if actor["hp"] <= 0 and actor["kind"] == "player":
@@ -692,7 +692,10 @@ class CombatAvailabilityMixin:
             self.catalog.conditions, actor.get("conditions") or {},
         )["incapacitated"]
         offered_capabilities = (
-            () if incapacitated else self._available_class_capabilities(actor, economy)
+            () if incapacitated else self._available_class_capabilities(
+                actor, economy,
+                language=str(getattr(instance, "language", "") or ""),
+            )
         )
         for capability in offered_capabilities:
             # 同一行能力投影也供 field 入口使用，避免两处各自解释 payload /
@@ -1123,8 +1126,8 @@ class CombatAvailabilityMixin:
             # 失能单位不能执行动作，但它的回合照常存在（回合结束的重复豁免
             # 也靠 end_turn 触发）；直接结束回合，否则校验拒绝会卡住整条自动化。
             return end_turn
-        if actor_kind == "summon" and not summon_may_act_automatically(instance, combat, actor_raw_id, self._actor_view, self.catalog):
-            return end_turn
+        if actor_kind == "summon" and (forced := forced_automatic_intent(self, instance, combat, actor_raw_id, base)) is not None:
+            return forced
         if actor_kind == "companion":
             # AI 队友第一阶段：确定性优先级（治疗濒危 → 攻击 → 移动 → Dodge →
             # End Turn），由 GM/server automation authority 提交，走同一权威链。

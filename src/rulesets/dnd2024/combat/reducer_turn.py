@@ -137,6 +137,10 @@ def _reduce_combat_started(
             spatial.apply_started(state["combat"], event)
         except spatial.SpatialError as exc:
             raise EventBatchError(str(exc)) from exc
+    summons = ((state.get("party") or {}).get("summons") or {}).values()
+    for record in summons:
+        if isinstance(record, dict) and record.get("command_cost"):
+            record["commanded"] = False
 
 
 def _reduce_combat_ended(
@@ -232,6 +236,12 @@ def _reduce_turn_advanced(
     # 换回合：整份 economy 被新的替换，``capabilities_used`` 里的
     # "本回合一次"标记随之消失，不需要单独的清理。
     combat.setdefault("reactions", {})[str(event["actor_id"])] = 1
+    previous = str(event.get("previous_actor_id") or "")
+    if previous.startswith("summon:"):
+        summons = ((snapshot["ruleset_state"].get("party") or {}).get("summons") or {})
+        record = summons.get(previous.removeprefix("summon:"))
+        if isinstance(record, dict) and record.get("command_cost"):
+            record["commanded"] = False
 
 
 def _reduce_reaction_spent(

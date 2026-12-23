@@ -479,6 +479,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "summon_initiative": "summon", "summon_can_attack": "summon",
         "summon_dismiss_on": "summon", "summon_replaces": "summon",
         "summon_shares_resist": "summon",
+        # S0-SUMMON S4: remains summons (animate_dead / create_undead).
+        "summon_remains_forms": "summon", "summon_counts": "summon",
+        "summon_control": "summon", "summon_night_only": "summon",
         # S0-SUMMON S3: the three construct keys are carried by the
         # `construct` payload (placement and strike are read by
         # `spell_constructs`).
