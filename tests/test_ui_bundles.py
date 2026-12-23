@@ -750,6 +750,50 @@ async def test_remote_update_does_not_downgrade_newer_builtin_manifest(tmp_path:
     assert result["update_available"] is False
 
 
+@pytest.mark.asyncio
+async def test_remote_update_does_not_redownload_bundle_already_installed_locally(tmp_path: Path) -> None:
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    # Legacy builtin without a manifest falls back to 3.0.0, while ui-3.1.0 is already on disk.
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin V3</title>", encoding="utf-8")
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    manager.install_zip(_make_bundle_zip("ui-3.1.0", "3.1.0", index_html="<title>UI 3.1.0</title>"))
+    manager.activate("builtin")
+    assert manager.status()["active_id"] == "builtin"
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.1.0",
+                "name": "UI v3.1.0",
+                "body": "",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.1.0",
+                "published_at": "2026-12-20T00:00:00Z",
+                "prerelease": False,
+                "assets": [{
+                    "name": "DiceFrame-ui-v3.1.0.zip",
+                    "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.1.0.zip",
+                    "size": 1,
+                }],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+    )
+    result = await remote.check_update(include_prerelease=False)
+    assert result["latest_version"] == "3.1.0"
+    assert result["update_available"] is False
+
+
 def test_app_upgrade_keeps_external_bundle_newer_than_builtin(tmp_path: Path) -> None:
     from scripts import build_ui_bundle
 

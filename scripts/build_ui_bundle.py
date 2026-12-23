@@ -108,8 +108,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build a hot-updatable DiceFrame UI bundle ZIP")
     parser.add_argument("--version", default="", help="Semantic UI bundle version; must match frontend-v3/package.json when given")
     parser.add_argument("--output", default="", help="Output ZIP path")
+    parser.add_argument("--stamp-builtin", action="store_true", help="Only stamp static-v3/ui-manifest.json from frontend-v3/package.json")
     args = parser.parse_args()
     version = resolve_ui_version(args.version)
+    if args.stamp_builtin:
+        manifest_path = write_builtin_manifest(STATIC_V3, version)
+        print(f"Built-in UI manifest stamped: {manifest_path}")
+        return 0
     out = Path(args.output) if args.output else ROOT / "dist" / f"DiceFrame-ui-v{version}.zip"
     created = build_bundle(version, out)
     print(f"UI bundle created: {created} ({created.stat().st_size} bytes)")
