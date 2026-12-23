@@ -37,6 +37,7 @@ const moreItems = computed<DfMoreMenuItem[]>(() => [
     label: t('refresh'),
     icon: RefreshCw,
     disabled: loading.value || busy.value,
+    busy: loading.value,
     onSelect: load,
   },
   {
@@ -44,6 +45,7 @@ const moreItems = computed<DfMoreMenuItem[]>(() => [
     label: t('rollback'),
     icon: RotateCcw,
     disabled: busy.value,
+    busy: busy.value,
     dividerBefore: true,
     onSelect: rollbackBundle,
   },
@@ -241,7 +243,7 @@ watch(() => route.query.focus, () => {
           <Upload class="h-3.5 w-3.5" />
           <span>{{ t('uiBundleUploadBtn') }}</span>
         </DfButton>
-        <DfMoreMenu :items="moreItems" width="w-48" />
+        <DfMoreMenu :items="moreItems" :busy="loading || busy" width="w-48" />
       </div>
     </div>
 

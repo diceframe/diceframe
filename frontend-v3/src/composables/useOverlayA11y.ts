@@ -9,6 +9,10 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+// Module-level stack of active overlays (bottom → top). When several overlays are open
+// (e.g. ContextualGuide over a modal/drawer), only the topmost one consumes Escape / Tab.
+const activeOverlayStack: symbol[] = []
+
 export interface OverlayA11yOptions {
   /** Whether the overlay is currently visible. */
   active: Readonly<Ref<boolean>>
@@ -41,14 +45,22 @@ function focusableWithin(root: HTMLElement): HTMLElement[] {
 export function useOverlayA11y(options: OverlayA11yOptions) {
   let previousFocus: HTMLElement | null = null
   let bound = false
+  let token: symbol | null = null
   const closeOnEsc = options.closeOnEsc !== false
   const trapFocus = options.trapFocus === true
 
+  function isTopmost(): boolean {
+    return token !== null && activeOverlayStack[activeOverlayStack.length - 1] === token
+  }
+
   function onKeydown(event: KeyboardEvent) {
     if (!options.active.value) return
+    if (event.isComposing || event.keyCode === 229) return
+    if (!isTopmost()) return
     if (event.key === 'Escape' && closeOnEsc && options.onClose) {
       event.preventDefault()
       event.stopPropagation()
+      event.stopImmediatePropagation()
       options.onClose()
       return
     }
@@ -78,7 +90,11 @@ export function useOverlayA11y(options: OverlayA11yOptions) {
 
   function activate() {
     if (typeof document === 'undefined') return
-    previousFocus = (document.activeElement as HTMLElement | null) || null
+    if (token === null) {
+      token = Symbol('overlay')
+      previousFocus = (document.activeElement as HTMLElement | null) || null
+    }
+    if (!activeOverlayStack.includes(token)) activeOverlayStack.push(token)
     if (!bound) {
       document.addEventListener('keydown', onKeydown, true)
       bound = true
@@ -97,8 +113,15 @@ export function useOverlayA11y(options: OverlayA11yOptions) {
       document.removeEventListener('keydown', onKeydown, true)
       bound = false
     }
+    if (token !== null) {
+      const idx = activeOverlayStack.indexOf(token)
+      if (idx !== -1) activeOverlayStack.splice(idx, 1)
+    }
+    const wasActive = token !== null || previousFocus !== null
+    if (!wasActive) return
     const restore = options.returnFocus ? options.returnFocus() : previousFocus
     previousFocus = null
+    token = null
     if (restore && typeof document !== 'undefined' && document.contains(restore)) {
       restore.focus?.()
     }
@@ -109,11 +132,10 @@ export function useOverlayA11y(options: OverlayA11yOptions) {
     else deactivate()
   }, { immediate: true })
 
+  // Unmounting while active behaves like deactivate: drop from the stack and restore focus.
   onBeforeUnmount(() => {
-    if (bound) {
-      document.removeEventListener('keydown', onKeydown, true)
-      bound = false
-    }
+    deactivate()
     previousFocus = null
+    token = null
   })
 }

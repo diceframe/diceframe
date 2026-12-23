@@ -32,6 +32,8 @@ export interface UnsavedGuardOptions {
   active?: Readonly<Ref<boolean>>
   /** Persistence callback. When provided, the prompt offers a Save action. */
   save?: () => Promise<boolean | void> | boolean | void
+  /** Optional availability gate for Save (e.g. a running action would fail silently). */
+  canSave?: () => boolean
   /** Called after the user confirms discarding pending edits. */
   discard?: () => void
   /** Temporarily suppress the guard (e.g. right after a successful create/launch). */
@@ -103,7 +105,8 @@ export function useUnsavedGuard(options: UnsavedGuardOptions): UseUnsavedGuardRe
   useBeforeUnloadGuard(computed(() => isGuardActive.value && options.beforeUnload !== false))
 
   function buildPrompt(overrides: UnsavedGuardConfirmOverrides = {}): UnsavedGuardPrompt {
-    const canSave = Boolean(options.save) && overrides.offerSave !== false
+    const saveAvailable = Boolean(options.save) && (options.canSave ? options.canSave() : true)
+    const canSave = saveAvailable && overrides.offerSave !== false
     const prompt: UnsavedGuardPrompt = {
       title: '',
       content: '',
@@ -175,6 +178,7 @@ export function useUnsavedGuard(options: UnsavedGuardOptions): UseUnsavedGuardRe
         discardChanges()
         return true
       }
+      if (!prompt.canSave) return false
       return saveChanges()
     }
     discardChanges()

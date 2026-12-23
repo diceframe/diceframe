@@ -104,7 +104,7 @@ async function toggleEnabled() {
   try {
     if (isDisabled.value) await modulesFeatureApi.enable(moduleId.value)
     else await modulesFeatureApi.disable(moduleId.value)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load()
   } catch (err) {
     toast.error(errorMessage(err))
@@ -117,7 +117,7 @@ async function updateMod() {
   busy.value = true
   try {
     await modulesFeatureApi.update(moduleId.value)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load()
   } catch (err) {
     toast.error(errorMessage(err))

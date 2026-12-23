@@ -117,6 +117,68 @@ describe('useUnsavedGuard', () => {
     wrapper.unmount()
   })
 
+  it('hides Save in the prompt when canSave returns false', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const dirty = ref(true)
+    const saving = ref(false)
+    const save = vi.fn(async () => true)
+    const discard = vi.fn()
+    let api!: UseUnsavedGuardReturn
+    const Harness = defineComponent({
+      setup() {
+        api = useUnsavedGuard({ isDirty: dirty, save, canSave: () => !saving.value, discard })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Harness, { global: { plugins: [pinia] } })
+    const toast = useToastStore()
+
+    saving.value = true
+    const pending = api.confirmLeave({ reason: 'custom', title: 'plugin.json' })
+    await flushPromises()
+    expect(toast.choiceReq).toBeNull()
+    expect(toast.confirmReq?.title).toBe('plugin.json')
+    expect(toast.confirmReq?.confirmText).toBe(i18n.global.t('leaveWithoutSaving'))
+    expect(toast.confirmReq?.cancelText).toBe(i18n.global.t('settingsKeepEditing'))
+    toast.settleConfirm(true)
+    expect(await pending).toBe(true)
+    expect(save).not.toHaveBeenCalled()
+    expect(discard).toHaveBeenCalledTimes(1)
+
+    saving.value = false
+    const offered = api.confirmLeave({ reason: 'custom', title: 'plugin.json' })
+    await flushPromises()
+    expect(toast.choiceReq?.confirmText).toBe(i18n.global.t('saveAction'))
+    toast.settleChoice('cancel')
+    expect(await offered).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('refuses a custom save choice while canSave is false', async () => {
+    const dirty = ref(true)
+    const save = vi.fn(async () => true)
+    const discard = vi.fn()
+    let api!: UseUnsavedGuardReturn
+    const Harness = defineComponent({
+      setup() {
+        api = useUnsavedGuard({
+          isDirty: dirty,
+          save,
+          discard,
+          canSave: () => false,
+          confirm: () => 'save',
+        })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Harness)
+    expect(await api.confirmLeave()).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+    expect(discard).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('lets clean or bypassed state leave without prompting', async () => {
     const dirty = ref(false)
     const bypass = ref(false)
