@@ -20,7 +20,9 @@ from .hit_triggers import HIT_TRIGGER_DECISION
 from .primitives import SPECIES_DAMAGE_REACTION_DECISION
 from .reaction_spells import HIT_REACTION_DECISION
 
-PUBLIC_ENEMY_FIELDS = ("id", "name", "hp", "max_hp", "armor_class", "speed", "conditions")
+PUBLIC_ENEMY_FIELDS = (
+    "id", "name", "hp", "max_hp", "temp_hp", "armor_class", "speed", "conditions",
+)
 PUBLIC_PRESET_FIELDS = ("id", "name", "description", "difficulty")
 _BATCH_LIST_KEYS = ("automatic_event_batches", "resolved_event_batches")
 

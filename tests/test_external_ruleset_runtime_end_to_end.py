@@ -418,6 +418,7 @@ async def test_fu_game_creation_binds_versioned_state(tmp_path):
             "version": 1,
             "content_version": "1.0.5",
             "state_schema_version": 1,
+            "contract_version": 1,
         }
     finally:
         source.close()

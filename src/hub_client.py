@@ -34,10 +34,10 @@ _FAILURE_THRESHOLD = 3
 _BREAKER_SECONDS = 60
 _EVENT_QUEUE_SIZE = 64
 _HEARTBEAT_INTERVAL = 6 * 60 * 60
-_READ_TIMEOUT = aiohttp.ClientTimeout(total=30, connect=10, sock_read=20)
-_INTERACTION_TIMEOUT = aiohttp.ClientTimeout(total=30, connect=10, sock_read=20)
+_READ_TIMEOUT = aiohttp.ClientTimeout(total=40, connect=15, sock_read=30)
+_INTERACTION_TIMEOUT = aiohttp.ClientTimeout(total=40, connect=15, sock_read=30)
 # 商店目录需要快速降级；用户主动打开的详情面板则允许慢链路有完整的加载时间。
-_PLUGIN_DETAIL_TIMEOUT = aiohttp.ClientTimeout(total=60, connect=5, sock_read=55)
+_PLUGIN_DETAIL_TIMEOUT = aiohttp.ClientTimeout(total=90, connect=10, sock_read=75)
 _RENDEZVOUS_CONNECT_RETRY_DELAY = 0.2
 
 

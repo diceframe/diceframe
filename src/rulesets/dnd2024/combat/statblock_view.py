@@ -104,6 +104,7 @@ def statblock_actor_view(
         "actor_id": actor_id, "kind": kind, "id": raw_id, "side": side,
         "hp": int(entry.get("hp", 0) or 0),
         "max_hp": int(entry.get("max_hp", 0) or 0),
+        "temp_hp": int(entry.get("temp_hp", 0) or 0),
         "armor_class": int(entry.get("armor_class", 10) or 10)
         + int(facts["armor_class_bonus"]),
         "speed": int(entry.get("speed", 30) or 30),

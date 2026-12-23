@@ -106,6 +106,8 @@ def test_a_character_without_rest_choices_gets_empty_fields(
         "hunter_options": [],
         # 书之魔契的影之书也只对持有该祈唤的魔契师下发；战士得到 null。
         "book_of_shadows": None,
+        # 可替换的血系戏法（目前只有高等精灵）同样只是空列表。
+        "species_cantrips": [],
     }
 
 

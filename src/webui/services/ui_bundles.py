@@ -21,6 +21,7 @@ import zipfile
 
 import aiohttp
 
+from src.net.downloads import small_fetch_timeout, ui_bundle_direct_timeout
 from src.version import DEFAULT_UPDATE_REPOSITORY, version_below
 
 logger = logging.getLogger("trpg")
@@ -768,7 +769,7 @@ class UiBundleRemoteUpdater:
             res = await mirrors.fetch_github_url(url, binary=False, max_bytes=8192, resolve=False)
             if res.ok and isinstance(res.data, str) and res.data.strip():
                 return res.data
-        timeout = aiohttp.ClientTimeout(total=20)
+        timeout = small_fetch_timeout()
         proxy = self._proxy_url()
         kwargs = {"proxy": proxy} if proxy else {}
         async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "DiceFrame UI updater"}) as session:
@@ -786,7 +787,7 @@ class UiBundleRemoteUpdater:
             self._state["total_bytes"] = int(total)
 
     async def _download_direct(self, url: str, target: Path) -> None:
-        timeout = aiohttp.ClientTimeout(total=180)
+        timeout = ui_bundle_direct_timeout()
         proxy = self._proxy_url()
         kwargs = {"proxy": proxy} if proxy else {}
         downloaded = 0
