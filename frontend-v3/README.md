@@ -47,7 +47,7 @@ frontend-v3/
     │   ├── endpoints.ts      # 兼容聚合导出入口（10 行 barrel）
     │   └── modules/          # 按业务域拆分 API（games / catalog / lorebook / characters / config / plugins / system / generation / assistant）
     ├── components/
-    │   ├── ui/               # 共享无障碍原语（DfButton / DfInput / DfSelect / DfSwitch / DfTabs / DfModal / DfPopover / DfFilePicker / DfLoadingState / DfProgressBar / DfToastHost / DfSectionLink / DfPageShell；DfCard 生产零使用、待删除。详见 DESIGN_SYSTEM.md）
+    │   ├── ui/               # 共享无障碍原语（DfButton / DfInput / DfSelect / DfSwitch / DfTabs / DfModal / DfPopover / DfFilePicker / DfLoadingState / DfProgressBar / DfToastHost / DfSectionLink / DfPageShell 等；详见 DESIGN_SYSTEM.md）
     │   ├── character/        # 唯一共享角色卡表单 CharacterSheetForm.vue
     │   └── shell/            # 应用外壳 AppShell / CommandPalette / ThemePanelDrawer / UpdatePromptModal / UpdateReadinessBanner 等
     ├── composables/          # 可复用逻辑与异步/表单/流式/战术棋盘状态（useAsyncAction / useFormValidation / useGameStream / useGameAudio / useSidebarResize / useTacticalSceneState / useOverviewWorkspace / useLorebookWorkspace）

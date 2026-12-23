@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="zoomOpen && badge"
-        class="fixed inset-0 z-[70] bg-black/88 backdrop-blur-xl flex flex-col items-center justify-center p-6 select-none"
+        class="fixed inset-0 z-[var(--z-inspect)] bg-black/88 backdrop-blur-xl flex flex-col items-center justify-center p-6 select-none"
         @mousedown.self="zoomOpen = false"
       >
         <div class="absolute top-4 right-4 flex items-center gap-2 z-20">

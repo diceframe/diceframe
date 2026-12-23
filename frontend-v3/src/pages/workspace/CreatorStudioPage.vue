@@ -336,7 +336,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown) }
 </script>
 
 <template>
-  <DfPageShell hide-header class="!py-4 !px-4 md:!px-6 !space-y-3">
+  <DfPageShell hide-header dense>
     <!-- Top Unified Studio Bar -->
     <CreatorStudioHeader
       :project-name="manifestMeta.name"

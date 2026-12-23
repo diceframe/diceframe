@@ -140,7 +140,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/32 dark:bg-black/52"
+      class="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center pt-[12vh] px-4 bg-black/32 dark:bg-black/52"
       @mousedown.self="emit('close')"
     >
       <div
