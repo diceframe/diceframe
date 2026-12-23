@@ -654,8 +654,7 @@ class CombatAvailabilityMixin:
                 actions.append(entry)
         if actor["kind"] == "enemy":
             actions.extend(enemy_spellcasting_rows(
-                self, instance, combat, actor, economy,
-                version=version, is_current=current == self._current_actor(combat),
+                self, instance, combat, actor, economy, version=version,
             ))
         spells = self._available_spells(instance, actor, economy)
         # 当前标记与"能不能转移"由服务端给出：客户端不该自己从专注里推断
@@ -1239,7 +1238,7 @@ class CombatAvailabilityMixin:
             or int(economy.get("attacks_remaining", 0) or 0) > 0
         )
         can_attack = bool(actor.get("can_attack", True))
-        if actor_kind == "enemy" and can_act and targets:
+        if actor_kind == "enemy" and can_attack and targets:
             spell_intent = automatic_enemy_spellcasting(
                 self, instance, combat, base, actor,
                 {"area_sides": area_sides, "safe_area_candidates": safe_area_candidates,

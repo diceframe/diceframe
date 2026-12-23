@@ -20,7 +20,7 @@ from .spell_origin import resolve_spell_origin
 from .obscurement import actor_light_tier
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
-from .action_adapter import spell_target_limit
+from .action_adapter import spell_caster_level, spell_target_limit
 from .spell_shapes import Resolution, Side, Window, ZoneKind, shape_of
 from ..spells.casting import free_cast_resource
 from .invocation_effects import cast_route_refusal
@@ -644,7 +644,7 @@ class CombatValidationSpellsMixin:
             instance, combat, actor, intent, spell_ref=spell_ref, spell=spell,
             effect=effect, shape=shape, slot_level=slot_level,
             target_ids=target_ids, origin=origin,
-            character_level=int((actor.get("build") or {}).get("level", 1) or 1),
+            character_level=spell_caster_level(actor),
             plan=plan,
         )
         maximise = intent.get("overchannel")
