@@ -18,6 +18,7 @@ from src.engine.player_control import get_control
 from src.engine.roleplay_profile import normalize_roleplay_profile
 from src.llm.client import LLMClient, ProviderConfig
 from src.llm.seat_policy import SeatGeneration
+from src.localization.messages import t
 from src.network_proxy import effective_proxy_url
 
 STYLE_PROMPTS = {
@@ -204,6 +205,43 @@ class AISeatRuntime:
                 "application": {"provider_ref": str(self._config_state().get("llm_provider_ref") or ""),
                                 "model": str(self._config_state().get("model") or "")},
                 "combat_policy": "model_choice_with_rules_fallback"}
+
+
+def apply_created_ai_seats(
+    instance: Any,
+    raw_players: list[Any],
+    created_players: list[dict[str, Any]],
+    runtime: Any | None,
+) -> dict[str, Any] | None:
+    """Apply validated per-seat AI policy before the first AI generation."""
+
+    for raw, created in zip(raw_players or [], created_players or []):
+        if not isinstance(raw, dict) or "ai_seat" not in raw:
+            continue
+        if str(raw.get("control") or "").strip() != "ai":
+            continue
+        settings = raw.get("ai_seat")
+        uid = str((created or {}).get("user_id") or "")
+        if not uid:
+            continue
+        try:
+            validate_settings(settings)
+            if runtime is None:
+                raise ValueError("ai seat runtime unavailable")
+            runtime.validate_selection(instance, settings, uid)
+            update_settings(
+                instance,
+                settings,
+                uid=uid,
+                expected_revision=settings_state(instance)["revision"],
+            )
+        except (TypeError, ValueError):
+            return {
+                "ok": False,
+                "error_code": "invalid_ai_seat_settings",
+                "error": t("webui.services.game_creation_phases.ai_seat_settings_invalid"),
+            }
+    return None
 
 
 def safe_reason(raw: Any) -> str:

@@ -155,8 +155,8 @@ def test_the_tome_declaration_is_complete_and_whitelisted() -> None:
     catalog = Dnd2024ClassFeatureCatalog.from_bundle(bundle)
     parent = catalog.features_by_key[(WARLOCK, POOL)]
     assert TOME in parent.choice.enabled_options
-    # S0-F42 added gaze_of_two_minds to the invocation pool: 23 → 24.
-    assert len(parent.choice.enabled_options) == 24
+    # S0-F42 added gaze_of_two_minds (23 → 24); S0-F35c added pact_of_the_chain (24 → 25).
+    assert len(parent.choice.enabled_options) == 25
     definition = catalog.features_by_key[(WARLOCK, TOME_ID)]
     assert definition.minimum_level == 1
     assert definition.option_of == POOL

@@ -316,6 +316,8 @@ const targetLine = computed(() => {
 
 <template>
   <div class="grid-board" :class="{ 'is-fullscreen': fullscreen }" data-testid="grid-board">
+    <!-- Full-bleed backdrop stays behind the dock; only the interactive viewport shrinks. -->
+    <div v-if="fullscreen" class="grid-fullbleed-backdrop" :style="effectiveBackdropUrl ? { backgroundImage: `url('${effectiveBackdropUrl}')` } : undefined" aria-hidden="true" />
     <div class="grid-board-frame" :class="{ 'is-fullscreen': fullscreen }" :style="frameStyle">
       <svg
         ref="svgEl"
@@ -467,8 +469,10 @@ const targetLine = computed(() => {
 <style scoped>
 .grid-board { position: relative; border-radius: 14px; border: 1px solid var(--border-subtle); overflow: hidden; background: radial-gradient(circle at 50% 35%, #162230, #0a1017 78%); }
 .grid-board.is-fullscreen { border-radius: 0; border: 0; width: 100%; height: 100%; }
-.grid-board-frame { position: relative; width: 100%; max-height: 62vh; overflow: hidden; }
-.grid-board-frame.is-fullscreen { max-height: none; height: 100%; }
+.grid-fullbleed-backdrop { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; pointer-events: none; }
+.grid-board-frame { position: relative; z-index: 1; width: 100%; max-height: 62vh; overflow: hidden; }
+/* --combat-dock-safe-bottom = occupied dock strip (dock height + gap), set on the fullscreen stage root. */
+.grid-board-frame.is-fullscreen { max-height: none; height: calc(100% - var(--combat-dock-safe-bottom, 0px)); }
 .grid-board-svg { display: block; width: 100%; height: 100%; user-select: none; touch-action: none; }
 .grid-board-svg.is-pannable { cursor: grab; }
 .grid-bg { fill: #101924; }
@@ -488,5 +492,5 @@ const targetLine = computed(() => {
 .grid-board-cam button { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .grid-board-cam button:hover { background: rgb(255 255 255 / 12%); }
 .grid-hover-card { position: absolute; left: 10px; bottom: 10px; max-width: 220px; padding: 8px 10px; border-radius: 10px; background: rgb(10 16 24 / 88%); border: 1px solid rgb(224 192 128 / 32%); color: #f0f5fa; backdrop-filter: blur(8px); pointer-events: none; display: grid; gap: 3px; }
-.grid-board.is-fullscreen .grid-hover-card { left: 16px; bottom: 142px; }
+.grid-board.is-fullscreen .grid-hover-card { left: 16px; bottom: 16px; }
 </style>

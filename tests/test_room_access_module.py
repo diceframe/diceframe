@@ -81,6 +81,8 @@ def test_missing_values_use_old_codec_defaults():
         "max_players": 6,
         "player_access_open": True,
         "bot_bind_token": "",
+        "bot_bound_group_id": "",
+        "bot_bound_at": "",
         "room_password_hash": "",
         "room_tokens": [],
         "seat_credentials": {},
@@ -177,7 +179,11 @@ def test_codec_roundtrip_preserves_all_room_settings():
     payload = instance.to_dict()
     assert all(key not in payload for key in VALUES)
     slot = _upgraded_slot(payload["modules"][module.MODULE_NAME])
-    assert slot == {"schema_version": 3, **SETTINGS, "seat_credentials": {}}
+    assert slot == {
+        "schema_version": 3, **SETTINGS,
+        "bot_bound_group_id": "", "bot_bound_at": "",
+        "seat_credentials": {},
+    }
     assert "plain-password" not in str(payload) and "room-token" not in str(payload)
     assert payload["gm_uid"] == "gm"
     restored = GameInstance.from_dict(payload)

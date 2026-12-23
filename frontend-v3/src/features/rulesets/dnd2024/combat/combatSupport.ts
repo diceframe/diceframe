@@ -176,6 +176,9 @@ const TERM_KEYS: Record<string, string> = {
   dead: 'rulesetTermDead',
   shield: 'rulesetTermShield',
   hit_reaction_spell: 'rulesetTermHitReactionSpell',
+  celestial: 'combatCreatureTypeCelestial',
+  fey: 'combatCreatureTypeFey',
+  fiend: 'combatCreatureTypeFiend',
 }
 
 export function localizeCombatTerm(

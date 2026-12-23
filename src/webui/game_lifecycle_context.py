@@ -78,6 +78,8 @@ class GameLifecycleDependencies:
     # None 表示组合根未接线（未启用插件宿主等），此时 module ref 按原样拒绝。
     materialize_module_book: Callable[[str, str, str], bool] | None = None
     get_game_defaults: Callable[[], dict[str, Any]] = lambda: {}
+    ai_seat_runtime: Any | None = None
+    apply_created_ai_seats: Callable[..., dict[str, Any] | None] | None = None
 
 
 class CreationPhase(str, Enum):

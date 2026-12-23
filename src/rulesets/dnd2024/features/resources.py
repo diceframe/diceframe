@@ -373,6 +373,48 @@ def fly_speed_from(character, now_minutes=0):
     return best
 
 
+def long_effect_size_override(
+    character: Any, now_minutes: int | None = None,
+) -> str:
+    """The size declared by a live long effect, or ``""`` when none is active.
+
+    ``now_minutes=None`` is for reducer replay, where the caller has already
+    decided which entries are still present; any ``int`` compares against the
+    effect's ``expires_at`` on the same world-clock predicate the view uses.
+    """
+
+    raw = (character or {}).get(LONG_EFFECTS_KEY)
+    if not isinstance(raw, Mapping):
+        return ""
+    size = ""
+    for effect in raw.values():
+        if not isinstance(effect, Mapping):
+            continue
+        if now_minutes is not None and _expired(effect, now_minutes):
+            continue
+        detail = effect.get("detail")
+        if not isinstance(detail, Mapping):
+            continue
+        declared = str(detail.get("size") or "")
+        if declared:
+            size = declared
+    return size
+
+
+def effective_character_size(
+    character: Any, now_minutes: int | None = None,
+) -> str:
+    """The creature's effective size: a live long effect override, else sheet."""
+
+    override = long_effect_size_override(character, now_minutes)
+    if override:
+        return override
+    identity = (character or {}).get("identity") if isinstance(character, Mapping) else None
+    if not isinstance(identity, Mapping):
+        return ""
+    return str(identity.get("size") or "")
+
+
 def _store_usage(character: dict[str, Any], records: list[dict[str, Any]]) -> None:
     features = character.get("features")
     if not isinstance(features, dict):

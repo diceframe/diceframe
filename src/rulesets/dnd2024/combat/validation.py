@@ -15,6 +15,7 @@ from .action_adapter import validate_damage_formula
 from . import spatial
 from . import terrain as terrain_rules
 from .summoning import validate_summon_actor_intent, validate_summon_command
+from .chain_familiar import validate_familiar_attack
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, SELECTION_KEY,
     STUNNING_STRIKE, declaration_value, selection_error, validate_cunning_strike,
@@ -105,9 +106,11 @@ from .check_windows import (
 from .readiness import required_encounter_player_ids
 from .hit_triggers import HIT_TRIGGER_DECISION, validate_hit_trigger
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
+from .spell_healing import POWER_WORD_HEAL_DECISION
 from .validation_attack import CombatValidationAttackMixin
 from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
+from .validation_enemy_spellcasting import CombatEnemySpellcastingValidationMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
@@ -128,6 +131,7 @@ _TURN_DECISION_ERRORS = {
     DAMAGE_WINDOW_DECISION: "resolve the pending check window first",
     RELENTLESS_RAGE_DECISION: "resolve the relentless rage decision first",
     SAVAGE_ATTACKER_DECISION: "resolve the savage attacker decision first",
+    POWER_WORD_HEAL_DECISION: "resolve the target's reaction decision first",
 }
 
 
@@ -144,6 +148,7 @@ class CombatValidationMixin(
     CombatValidationEncounterMixin,
     CombatValidationAttackMixin,
     CombatValidationSpellsMixin,
+    CombatEnemySpellcastingValidationMixin,
     CombatValidationFormsMixin,
     CombatValidationChoicesMixin,
     CombatValidationMovementMixin,
@@ -280,6 +285,10 @@ class CombatValidationMixin(
             if spatial.has_start_input(intent):
                 try:
                     spatial.validate_start_input(intent)
+                    board, grid_positions = spatial.start_input(intent)
+                    from .species_effects import apply_party_size_footprints
+
+                    apply_party_size_footprints(instance, board, grid_positions, intent)
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
             return
@@ -425,7 +434,20 @@ class CombatValidationMixin(
                     return
                 validate_hit_trigger(self, instance, combat, decision, intent)
                 return
-            elif submitted_by != str(decision.get("assigned_to") or gm_uid):
+            if decision.get("kind") == POWER_WORD_HEAL_DECISION:
+                kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
+                expected_owner = (
+                    gm_uid
+                    if kind in {"companion", "summon"}
+                    or (kind == "player" and is_ai_controlled(instance, raw_id))
+                    else str(decision.get("assigned_to") or gm_uid)
+                )
+                if submitted_by != expected_owner:
+                    raise CombatIntentError(
+                        "only the assigned actor can resolve this spell decision"
+                    )
+                return
+            if submitted_by != str(decision.get("assigned_to") or gm_uid):
                 raise CombatIntentError("only the assigned GM can resolve this reaction")
             # 借机攻击的最终资格由 resolution 的 _reaction_eligible 复查：
             # 开窗后威胁者失能 / 禁反应 / 反应耗尽时清除决策并继续移动。
@@ -481,8 +503,8 @@ class CombatValidationMixin(
         conditions = self._effective_conditions(instance, combat, actor)
         flags = condition_flags(self.catalog.conditions, conditions)
         if flags["incapacitated"] and intent_type in {
-            "attack", "multiattack", "save_action", "form.change", "escape",
-            "stand_up", "cast_spell", "activate_item", "class_capability",
+            "attack", "multiattack", "save_action", "spellcasting", "form.change", "escape",
+            "stand_up", "cast_spell", "activate_item", "class_capability", "familiar_attack",
             "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
         }:
             raise CombatIntentError("an incapacitated actor cannot take actions")
@@ -497,8 +519,8 @@ class CombatValidationMixin(
             intent, intent_type, actor, economy, conditions,
         )
         if intent_type in {
-            "attack", "multiattack", "save_action", "form.change", "dash", "dodge",
-            "disengage", "hide", "stabilize",
+            "attack", "multiattack", "save_action", "spellcasting", "form.change",
+            "dash", "dodge", "disengage", "hide", "stabilize",
         }:
             # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
             # 不允许跨类型错配把其他动作误判为附赠动作。
@@ -506,6 +528,8 @@ class CombatValidationMixin(
             expected_kind = (
                 "save_action"
                 if intent_type == "save_action"
+                else "spellcasting"
+                if intent_type == "spellcasting"
                 else "form_change"
                 if intent_type == "form.change"
                 else "convert_action"
@@ -568,6 +592,8 @@ class CombatValidationMixin(
                 )
                 if not gate["allowed"]:
                     raise CombatIntentError(str(gate["reason"]))
+        if intent_type == "familiar_attack":
+            validate_familiar_attack(self, instance, combat, intent, actor, economy)
         if intent_type == "move":
             grant = self._validate_move_grant(intent, actor, economy)
             # "jumps 30 feet by spending 10"：几何按真实距离，扣费按声明。
@@ -663,6 +689,8 @@ class CombatValidationMixin(
             self._validate_multiattack(instance, combat, intent, actor)
         if intent_type == "save_action":
             self._validate_save_action_intent(instance, combat, intent, actor)
+        if intent_type == "spellcasting":
+            self._validate_spellcasting_intent(instance, combat, intent, actor, economy)
         if intent_type == "form.change":
             self._validate_form_change_intent(combat, intent, actor)
 

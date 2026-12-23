@@ -99,7 +99,7 @@ async function confirmStagedBackupApply() {
   busy.value = true
   try {
     await updateStore.applyStagedUi('backup_and_replace')
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -114,7 +114,7 @@ async function uploadBundle(file: File, onConflict: 'prompt' | 'backup_and_repla
     form.append('on_conflict', onConflict)
     form.append('file', file)
     updateStore.uiStatus = await systemApi.uiBundleInstall(form)
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     if (err instanceof ApiError && err.code === 'LOCAL_MODIFICATIONS_DETECTED' && onConflict === 'prompt') {
       const proceed = await toast.confirm({ title: t('uiBundleConflictTitle'), content: t('uiBundleConflictBody') })
@@ -137,13 +137,13 @@ async function activateBundle(bundleId: string) {
   busy.value = true
   try {
     updateStore.uiStatus = await systemApi.uiBundleActivate(bundleId, 'prompt')
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     if (err instanceof ApiError && err.code === 'LOCAL_MODIFICATIONS_DETECTED') {
       const proceed = await toast.confirm({ title: t('uiBundleConflictTitle'), content: t('uiBundleConflictBody') })
       if (proceed) {
         updateStore.uiStatus = await systemApi.uiBundleActivate(bundleId, 'backup_and_replace')
-        toast.success(t('updateUiDoneReload'))
+        toast.info(t('updateUiDoneReload'))
       }
       return
     }
@@ -159,7 +159,7 @@ async function rollbackBundle() {
   busy.value = true
   try {
     updateStore.uiStatus = await systemApi.uiBundleRollback()
-    toast.success(t('updateUiDoneReload'))
+    toast.info(t('updateUiDoneReload'))
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
@@ -304,7 +304,7 @@ watch(() => route.query.focus, () => {
     <!-- Remote Hot-Update Activated Successfully -->
     <div
       v-else-if="remoteDl.state === 'done'"
-      class="rounded-xl border border-[color-mix(in_srgb,var(--success)_45%,transparent)] bg-[var(--success-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--success)]"
+      class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
     >
       <span>{{ t('updateUiDoneReload') }}</span>
       <DfButton size="xs" variant="primary" @click="reloadPage">
