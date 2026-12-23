@@ -698,7 +698,18 @@ class UiBundleRemoteUpdater:
         tag_name = str(release.get("tag_name") or "")
         latest_version = _strip_ui_tag_prefix(tag_name)
         zip_asset, sha_asset = _select_ui_zip_asset(release)
-        update_available = bool(zip_asset) and self._is_newer(latest_version, current_version)
+        # A build already installed locally (e.g. after switching back to builtin) must not be
+        # reported as a new update, otherwise auto-sync would download and re-activate it.
+        installed_bundle_id = next(
+            (
+                str(bundle.get("id") or "")
+                for bundle in status.get("bundles", [])
+                if str(bundle.get("id") or "") != "builtin"
+                and str(bundle.get("version") or "") == latest_version
+            ),
+            "",
+        )
+        update_available = bool(zip_asset) and not installed_bundle_id and self._is_newer(latest_version, current_version)
         res = {
             "ok": True,
             "current_version": current_version,
