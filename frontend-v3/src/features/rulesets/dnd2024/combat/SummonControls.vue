@@ -26,6 +26,14 @@ const showCreatureType = computed(() => (
   creatureTypes.value.length > 1 && !selectedForm.value?.creature_type
 ))
 const range = computed(() => Math.max(0, Number(props.spell?.range_base ?? props.spell?.range ?? 0) || 0))
+const isConstruct = computed(() => props.spell?.mode === 'construct')
+const cellLabel = computed(() => t(isConstruct.value ? 'combatConstructCell' : 'combatSummonCell'))
+const cellHint = computed(() => t(isConstruct.value ? 'combatConstructCellHint' : 'combatSummonCellHint'))
+const distanceLabel = computed(() => t(isConstruct.value ? 'combatConstructDistance' : 'combatSummonDistance'))
+const distanceHint = computed(() => t(
+  isConstruct.value ? 'combatConstructDistanceHint' : 'combatSummonDistanceHint',
+  { range: range.value },
+))
 const distance = computed({
   get: () => props.placement.distance,
   set: (value: number | string) => props.placement.setDistance(value),
@@ -43,7 +51,7 @@ function setDistanceInput(raw: string | number) {
 
 <template>
   <div
-    v-if="spell?.mode === 'summon'"
+    v-if="spell?.mode === 'summon' || spell?.mode === 'construct'"
     class="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/40 p-2.5 text-xs"
     data-testid="combat-summon-controls"
   >
@@ -79,7 +87,7 @@ function setDistanceInput(raw: string | number) {
 
     <template v-if="grid">
       <div class="flex flex-wrap items-center gap-2" data-testid="summon-cell-row">
-        <span class="font-semibold text-[var(--text-secondary)]">{{ t('combatSummonCell') }}</span>
+        <span class="font-semibold text-[var(--text-secondary)]">{{ cellLabel }}</span>
         <template v-if="placement.usableCell">
           <code class="font-mono text-[var(--accent-strong)]" data-testid="summon-cell">
             {{ placement.usableCell.x }}, {{ placement.usableCell.y }}
@@ -94,14 +102,14 @@ function setDistanceInput(raw: string | number) {
           </button>
         </template>
         <span v-else class="text-[var(--text-muted)]" data-testid="summon-cell-hint">
-          {{ t('combatSummonCellHint') }}
+          {{ cellHint }}
         </span>
       </div>
     </template>
 
     <template v-else>
       <label class="flex flex-wrap items-center gap-2" for="summon-distance-input">
-        <span class="text-[var(--text-secondary)]">{{ t('combatSummonDistance') }}</span>
+        <span class="text-[var(--text-secondary)]">{{ distanceLabel }}</span>
         <DfInput
           id="summon-distance-input"
           type="number"
@@ -113,7 +121,7 @@ function setDistanceInput(raw: string | number) {
         />
       </label>
       <p class="text-[var(--text-muted)]" data-testid="summon-distance-hint">
-        {{ t('combatSummonDistanceHint', { range }) }}
+        {{ distanceHint }}
       </p>
     </template>
   </div>

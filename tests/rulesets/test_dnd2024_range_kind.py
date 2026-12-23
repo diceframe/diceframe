@@ -81,8 +81,8 @@ def test_every_shipped_effect_declares_one_closed_range_kind() -> None:
     # 93 with S0-MV S3 dimension_door, 94 with S0-MV S4 polymorph,
     # 97 with S0-SUMMON S1 find_familiar / find_steed / summon_dragon,
     # 98 with S0-SUMMON S2 giant_insect, 100 with S0-SP heal /
-    # power_word_heal.
-    assert len(effects) == 100
+    # power_word_heal, 103 with S0-SUMMON S3 constructs.
+    assert len(effects) == 103
     assert {effect["range_kind"] for effect in effects.values()} <= SPELL_RANGE_KINDS
     touches = frozenset(
         name for name, effect in effects.items()

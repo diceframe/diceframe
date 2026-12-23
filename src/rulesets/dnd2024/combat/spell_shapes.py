@@ -137,6 +137,11 @@ class ModeShape:
     #: effect 键：不进 `keys`/`required`；消费者读它分派，不比较 mode 字符串。
     #: 只有 ``summon`` 为真。
     summon_target: bool = False
+    #: 这个 mode 在场上留一个非演员的造物（S0-SUMMON S3）。不是 effect 键：
+    #: 不进 `keys`/`required`；消费者读它分派，不比较 mode 字符串。只有
+    #: ``construct`` 为真。造物施放是自动的（放下去），但它带一次可选的
+    #: 攻击——那次攻击走 `Resolution.ATTACK` 那一支，由本格决定何时进入。
+    construct_target: bool = False
 
 
 #: 17 个 mode 各能携带的键。
@@ -322,6 +327,23 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "summon_kind", "summon_creature_types", "summon_initiative",
             "summon_dismiss_on", "summon_replaces",
         }),
+    ),
+    # 造物（S0-SUMMON S3）：在场上留一个非演员的造物（Spiritual Weapon 的
+    # 力场、Arcane Sword 的剑、Unseen Servant 的仆役）。`construct_*` 三键由
+    # `construct_declarations.validate_construct_declaration` 读；施放本身
+    # 自动落地，`strike`（`damage`）在施放时可选打一次、之后每次机动再打。
+    # 分派读 `construct_target`，不比较 mode 字符串。
+    "construct": ModeShape(
+        resolution=Resolution.AUTOMATIC,
+        side=Side.ALLY,
+        construct_target=True,
+        keys=frozenset({
+            "mode", "range", "range_kind", "target_scope",
+            "concentration", "duration_rounds",
+            "damage", "damage_type", "upcast_damage", "add_spell_ability",
+            "construct_cost", "construct_move_ft", "construct_reach_ft",
+        }),
+        required=frozenset({"construct_cost", "construct_move_ft"}),
     ),
     # 以下四个 mode 的参数全在施放上下文里（解除几环、复活多少血、传多远），
     # 目录里没有任何载荷键——所以它们的表就是射程与目标三项。

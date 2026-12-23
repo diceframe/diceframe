@@ -77,6 +77,16 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
   const all = props.spellAction?.targets || []
   const spell = selectedSpell.value
   if (!spell || !props.currentActor) return all
+  if (spell.mode === 'construct') {
+    // S0-SUMMON S3: the strike is optional and reaches from the construct's
+    // own space, so any living creature other than the caster can be named.
+    const casterId = props.currentActor.actor_id
+    return all.filter(actor => (
+      actor.actor_id !== casterId
+      && actor.is_dead !== true
+      && Number(actor.hp ?? 0) > 0
+    ))
+  }
   if (spell.target_scope === 'self') {
     return all.filter(actor => actor.actor_id === props.currentActor?.actor_id)
   }
@@ -96,6 +106,7 @@ const spellNeedsTargets = computed(() => {
   if (!spell) return false
   if (spell.area_aim === 'angle') return false
   if (spell.mode === 'area' && props.grid.originPoint && !spell.chosen_subject) return false
+  if (spell.mode === 'construct') return legalTargets.value.length > 0
   if (spell.mode === 'teleport' || spell.target_scope === 'self') return false
   return legalTargets.value.length > 0
 })
@@ -110,7 +121,7 @@ watch(selectedSpell, spell => {
   selectedSummonCreatureType.value = spell.summon_creature_types?.[0] || ''
   const firstLegal = legalTargets.value[0]?.actor_id || ''
   selectedTargetCount.value = 1
-  selectedTargets.value = [firstLegal]
+  selectedTargets.value = [spell.mode === 'construct' ? '' : firstLegal]
 }, { immediate: true })
 
 watch(() => selectedSpell.value?.spell_ref, () => {
@@ -140,7 +151,7 @@ const spellTargetsValid = computed(() => {
   const ids = selectedTargets.value.filter(Boolean)
   if (ids.length > spellTargetLimit.value) return false
   if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
-  if (spellNeedsTargets.value && !ids.length) return false
+  if (spellNeedsTargets.value && !ids.length && spell.mode !== 'construct') return false
   if (spell.area_aim === 'angle' && spell.chosen_subject) return false
   if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
@@ -173,6 +184,8 @@ const castPayload = computed<JsonRecord | null>(() => {
     summonCreatureType: selectedSummonCreatureType.value,
     summonDistance: tp.value.distance,
     summonCell: tp.value.usableCell,
+    constructDistance: tp.value.distance,
+    constructCell: tp.value.usableCell,
     spendLuck: declareLuck.value,
     overchannel: declareMaximize.value,
     originActorId: castOriginId.value,
@@ -299,7 +312,7 @@ function stageSpell(): void {
       />
 
       <SummonControls
-        v-if="selectedSpell?.mode === 'summon'"
+        v-if="selectedSpell?.mode === 'summon' || selectedSpell?.mode === 'construct'"
         v-model:form="selectedSummonForm"
         v-model:creature-type="selectedSummonCreatureType"
         :spell="selectedSpell"

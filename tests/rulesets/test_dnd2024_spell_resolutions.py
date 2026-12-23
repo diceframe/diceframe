@@ -45,7 +45,7 @@ LEGACY_SPLIT = {
     Resolution.AUTOMATIC: {
         "automatic_damage", "healing", "temp_hp", "buff", "debuff",
         "triggered_damage", "reaction_defense", "dispel", "revive",
-        "stabilize", "teleport", "summon",
+        "stabilize", "teleport", "summon", "construct",
     },
     Resolution.ZONE: {"area", "obscuring_zone"},
 }
@@ -53,6 +53,7 @@ LEGACY_SPLIT = {
 #: `validation_spells` 里那段内联集合，与 `view.BENEFICIAL_MODES` 是同一份。
 LEGACY_BENEFICIAL = {
     "healing", "buff", "stabilize", "temp_hp", "teleport", "revive", "summon",
+    "construct",
 }
 
 
@@ -183,6 +184,10 @@ def test_damage_only_lives_in_the_shapes_that_roll_it() -> None:
     }
     assert with_damage == {
         "spell_attack", "saving_throw", "automatic_damage", "triggered_damage",
+        # A construct cast is automatic (it places an object), yet its optional
+        # strike rolls damage on an attack roll: presence of `damage` is what
+        # says the shape rolls it.
+        "construct",
     }
 
 

@@ -58,9 +58,13 @@ def project_capability_action(
                 return None
             entry["payload"] = payload
         if declared.target_kind in {"position", "teleport"}:
-            entry["origin_limit_ft"] = declared.origin_limit_ft
+            # A construct row measures its reach from the construct's own place
+            # (`origin_anchor_ft`) and carries that reach on the row itself.
+            entry["origin_limit_ft"] = declared.origin_limit_ft or capability.origin_limit_ft
             if declared.origin_move_limit_ft:
                 entry["origin_move_limit_ft"] = declared.origin_move_limit_ft
+            if capability.origin_anchor_ft is not None:
+                entry["origin_anchor_ft"] = capability.origin_anchor_ft
         if declared.requires_active_form:
             entry["requires_active_form"] = True
     return entry

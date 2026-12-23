@@ -169,6 +169,61 @@ describe('spellAim & spellPayload', () => {
     expect(buildCastPayload({ ...base, spell: single, summonForm: 'bat', summonCreatureType: 'fiend' })).toBeNull()
   })
 
+  it('builds construct payloads with optional strike target and theater/grid placement', () => {
+    const spell = {
+      spell_ref: 'spell:spiritual_weapon',
+      mode: 'construct',
+      range: 60,
+      range_base: 60,
+    }
+    const base = {
+      actorId: 'player:cleric',
+      spell,
+      slotLevel: 2,
+      targets: [] as string[],
+      origin: null,
+      degrees: null,
+      resistType: '',
+      teleportDistance: 0,
+      spendLuck: false,
+      overchannel: false,
+    }
+    expect(buildCastPayload({ ...base, constructDistance: 0 })).toBeNull()
+    expect(buildCastPayload({ ...base, constructDistance: '' })).toBeNull()
+    expect(buildCastPayload({ ...base, constructDistance: 1.5 })).toBeNull()
+    expect(buildCastPayload({ ...base, constructDistance: 65 })).toBeNull()
+
+    const theater = buildCastPayload({ ...base, constructDistance: -20 })
+    expect(theater).toMatchObject({
+      type: 'cast_spell',
+      actor_id: 'player:cleric',
+      spell_ref: 'spell:spiritual_weapon',
+      slot_level: 2,
+      construct_distance: -20,
+    })
+    expect(theater?.summon_distance).toBeUndefined()
+    expect(theater?.target_id).toBeUndefined()
+
+    // The strike rides target_id next to the placement.
+    const strike = buildCastPayload({
+      ...base,
+      targets: ['enemy:g1'],
+      constructDistance: 20,
+    })
+    expect(strike).toMatchObject({ construct_distance: 20, target_id: 'enemy:g1' })
+
+    // Grid casts send the cell instead of the distance.
+    expect(buildCastPayload({ ...base, grid: true, constructCell: null })).toBeNull()
+    const grid = buildCastPayload({
+      ...base,
+      grid: true,
+      constructCell: { x: 2, y: 3 },
+      constructDistance: 30,
+    })
+    expect(grid).toMatchObject({ target_cell: { x: 2, y: 3 } })
+    expect(grid?.construct_distance).toBeUndefined()
+  })
+
   it('resolves borrowed origin range scopes and fallback anchor names', () => {
     const spell = {
       spell_ref: 'spell:fireball',

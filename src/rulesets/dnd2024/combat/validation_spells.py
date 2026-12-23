@@ -28,6 +28,7 @@ from . import apex, spatial
 from .teleport import has_teleport_passengers, validate_teleport_cast
 from .polymorph import carries_form_ref, validate_form_target
 from .summoning import has_summon_cast_input, validate_summon_cast
+from .spell_constructs import validate_construct_cast
 
 
 class CombatValidationSpellsMixin:
@@ -423,6 +424,15 @@ class CombatValidationSpellsMixin:
             twinned=bool(plan is not None and plan.has("twinned_spell")),
         )
         has_duplicates = len(set(target_ids)) != len(target_ids)
+        if shape.construct_target:
+            # A construct cast has no creature target count: it places the
+            # construct and may optionally strike with it once.  Its placement,
+            # cost and strike reach are checked together by the construct plan.
+            validate_construct_cast(
+                self, instance, combat, actor, effect, intent,
+                spell_ref=spell_ref, slot_level=slot_level, plan=plan,
+                target_ids=target_ids,
+            )
         # 几何字段只属于"由几何决定覆盖"的法术。别的模式收到它们会被**静默
         # 忽略**（遮蔽区那条路根本不把 intent 交给几何），而"接受了却没生效"
         # 正是这个仓库反复要消灭的形态——所以宁可拒绝，并说清还没接。
@@ -511,8 +521,9 @@ class CombatValidationSpellsMixin:
                 raise CombatIntentError(
                     "an area that turns needs direction_deg on a board"
                 )
-        elif not target_ids or len(target_ids) > required_count or (
-            has_duplicates and not effect.get("repeat_targets")
+        elif not shape.construct_target and (
+            not target_ids or len(target_ids) > required_count
+            or (has_duplicates and not effect.get("repeat_targets"))
         ):
             raise CombatIntentError(f"spell requires 1 to {required_count} unique targets")
         self._validate_repelling_blast(actor, intent, spell_ref, effect)
@@ -522,11 +533,14 @@ class CombatValidationSpellsMixin:
             else self._spell_effective_range(actor, spell, effect, plan)
         )
         for target_id in target_ids:
-            self._validate_spell_target_row(
-                instance, combat, actor, target_id, effect, shape,
-                maximum=maximum, space_id=origin.space_id,
-                observer=origin.observer, intent=intent,
-            )
+            # The construct's optional strike is judged against the construct's
+            # space, not the caster's, so it is not a regular spell target row.
+            if not shape.construct_target:
+                self._validate_spell_target_row(
+                    instance, combat, actor, target_id, effect, shape,
+                    maximum=maximum, space_id=origin.space_id,
+                    observer=origin.observer, intent=intent,
+                )
         self._validate_cantrip_temp_hp_target(instance, combat, intent, actor, spell, effect)
         damage_choices = effect.get("damage_type_choice")
         if damage_choices and intent.get("damage_type") not in damage_choices:
