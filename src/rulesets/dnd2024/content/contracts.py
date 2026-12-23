@@ -46,7 +46,23 @@ from src.rulesets.dnd2024.statblock_schema import (
 
 CATALOG_KINDS = ("monster", "npc_statblock", "item", "encounter_profile", "event_table")
 
-_ENCOUNTER_DIFFICULTIES = ("story", "standard", "challenging", "lethal")
+# Top-level author-key sets for the D&D content contracts.  They are the single
+# source for validation and for the neutral kind-contract descriptors
+# (``src.rulesets.dnd2024.content.kind_contracts``); add a key here, never in a
+# second field list.
+ITEM_RECORD_KEYS = frozenset({
+    "item_id", "name", "source_ref", "category", "description", "ruleset_item_ref",
+})
+ENCOUNTER_PROFILE_KEYS = frozenset({
+    "encounter_id", "name", "source_ref", "difficulty", "enemies", "description",
+})
+# V1: encounter entries may carry per-entry stat-block overrides.
+ENCOUNTER_ENEMY_ENTRY_KEYS = frozenset({"ref", "count", "overrides"})
+EVENT_TABLE_RECORD_KEYS = frozenset({
+    "event_id", "name", "source_ref", "environments", "tiers",
+})
+ENCOUNTER_DIFFICULTIES = ("story", "standard", "challenging", "lethal")
+_ENCOUNTER_DIFFICULTIES = ENCOUNTER_DIFFICULTIES
 
 
 class CatalogContractError(ValueError):
@@ -366,7 +382,7 @@ def validate_item_record(record: Any) -> dict[str, Any]:
 
     if not isinstance(record, dict):
         raise CatalogContractError("item record must be an object")
-    allowed = {"item_id", "name", "source_ref", "category", "description", "ruleset_item_ref"}
+    allowed = ITEM_RECORD_KEYS
     extra = sorted(set(record) - allowed)
     if extra:
         raise CatalogContractError(f"item record has unknown field: {extra[0]!r}")
@@ -410,7 +426,7 @@ def validate_encounter_profile(record: Any) -> dict[str, Any]:
 
     if not isinstance(record, dict):
         raise CatalogContractError("encounter profile must be an object")
-    allowed = {"encounter_id", "name", "source_ref", "difficulty", "enemies", "description"}
+    allowed = ENCOUNTER_PROFILE_KEYS
     extra = sorted(set(record) - allowed)
     if extra:
         raise CatalogContractError(f"encounter profile has unknown field: {extra[0]!r}")
@@ -430,7 +446,7 @@ def validate_encounter_profile(record: Any) -> dict[str, Any]:
     for index, enemy in enumerate(enemies):
         if not isinstance(enemy, dict):
             raise CatalogContractError("encounter enemy entry must be an object")
-        allowed_enemy = {"ref", "count", "overrides"}
+        allowed_enemy = ENCOUNTER_ENEMY_ENTRY_KEYS
         extra_enemy = sorted(set(enemy) - allowed_enemy)
         if extra_enemy:
             raise CatalogContractError(
@@ -480,7 +496,7 @@ def validate_event_table(record: Any) -> dict[str, Any]:
 
     if not isinstance(record, dict):
         raise CatalogContractError("event table must be an object")
-    allowed = {"event_id", "name", "source_ref", "environments", "tiers"}
+    allowed = EVENT_TABLE_RECORD_KEYS
     extra = sorted(set(record) - allowed)
     if extra:
         raise CatalogContractError(f"event table has unknown field: {extra[0]!r}")
@@ -545,7 +561,12 @@ def _validate_event_table_bands(event_id: str, table: EncounterTable) -> None:
 __all__ = [
     "ABILITY_SCORES",
     "CATALOG_KINDS",
+    "ENCOUNTER_DIFFICULTIES",
+    "ENCOUNTER_ENEMY_ENTRY_KEYS",
+    "ENCOUNTER_PROFILE_KEYS",
+    "EVENT_TABLE_RECORD_KEYS",
     "ITEM_CATEGORIES",
+    "ITEM_RECORD_KEYS",
     "STATBLOCK_OVERRIDE_KEYS",
     "CatalogContractError",
     "DAMAGE_DICE_RE",
