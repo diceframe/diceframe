@@ -205,7 +205,8 @@ def validate_worn_declaration(
             scope = row.get("scope")
             if not isinstance(scope, str) or not is_advantage_scope(scope):
                 raise ItemActivationError(
-                    "worn.scope must be initiative, spell_save or skill:<skill_id>"
+                    "worn.scope must be initiative, spell_save, skill:<skill_id> "
+                    "or skill:<skill_id>:<qualifier>"
                 )
             skill_id = advantage_skill_id(scope)
             if (

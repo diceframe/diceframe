@@ -4,7 +4,7 @@ Four B-bucket rows whose only gap was ``worn_advantage`` are landed with a new
 ``worn`` mode:
 
 * Boots of Elvenkind  -> Dexterity (Stealth) checks;
-* Eyes of the Eagle   -> Wisdom (Perception) checks;
+* Eyes of the Eagle   -> Wisdom (Perception) checks that rely on sight;
 * Mantle of Spell Resistance (attuned) -> saving throws against spells;
 * Sentinel Shield     -> Initiative and Wisdom (Perception) checks (AC +2).
 
@@ -57,7 +57,7 @@ IT12_ITEMS = {
     ),
     "eyes_of_the_eagle": (
         "Eyes of the Eagle", "鹰之眼", "uncommon", False, "wondrous",
-        221, 77, [{"mode": "advantage", "scope": "skill:perception"}],
+        221, 77, [{"mode": "advantage", "scope": "skill:perception:sight"}],
     ),
     "mantle_of_spell_resistance": (
         "Mantle of Spell Resistance", "法术抗性披风", "rare", True, "wondrous",
@@ -205,6 +205,10 @@ def test_advantage_mode_requires_scope_and_has_no_extra_keys() -> None:
         ([{"mode": "advantage", "scope": "skills:stealth"}], "worn.scope"),
         ([{"mode": "advantage", "scope": "skill:"}], "worn.scope"),
         ([{"mode": "advantage", "scope": "skill:Stealth"}], "worn.scope"),
+        ([{"mode": "advantage", "scope": "skill:perception:"}], "worn.scope"),
+        ([{"mode": "advantage", "scope": "skill:perception:smell"}], "worn.scope"),
+        ([{"mode": "advantage", "scope": "skill:perception:sight:extra"}],
+         "worn.scope"),
         ([{"mode": "advantage", "scope": "save:spell"}], "worn.scope"),
         ([{"mode": "advantage", "scope": "initiative", "value": 1}],
          "unknown worn field"),
@@ -224,12 +228,24 @@ def test_skill_scope_must_name_a_skill_in_the_pack_catalog(runtime, bundle) -> N
     with pytest.raises(ItemActivationError, match="unknown skill: 'dance'"):
         validate_item_declarations(bad)
 
+    qualified_bad = _patched_item(bundle, "eyes_of_the_eagle", lambda item: item.__setitem__(
+        "worn", [{"mode": "advantage", "scope": "skill:dance:sight"}],
+    ))
+    with pytest.raises(ItemActivationError, match="unknown skill: 'dance'"):
+        validate_item_declarations(qualified_bad)
+
     # 没有技能目录的替身包（skill_ids=None）不在这条轴上否决；
     # 形状合法即可通过，与条件白名单的 ``None`` 语义一致。
     validate_worn_declaration({
         "item_type": "wondrous",
         "worn": [{"mode": "advantage", "scope": "skill:dance"}],
     })
+    validate_worn_declaration({
+        "item_type": "wondrous",
+        "worn": [{"mode": "advantage", "scope": "skill:perception:sight"}],
+    })
+    # 带限定词的合法作用域在真实内容包里通过加载边界（鹰之眼）。
+    validate_item_declarations(bundle)
 
 
 def test_one_item_may_declare_two_distinct_scopes(runtime, bundle) -> None:
@@ -275,6 +291,18 @@ def test_attunement_and_runtime_malformed_rows_fail_closed(bundle) -> None:
     assert worn_advantage_sources(None, "initiative") == []
     assert worn_advantage_sources({"advantage": "bad"}, "initiative") == []
     assert worn_advantage_sources({"advantage": {"initiative": 3}}, "initiative") == []
+
+
+def test_sight_qualifier_is_preserved_as_its_own_scope(bundle) -> None:
+    effects = worn_effects({"equipment_refs": [EYES]}, bundle)
+    assert effects.advantage == {"skill:perception:sight": EYES}
+    # 限定轴不会被当成无条件轴写进别的键：一次普通感知检定读不到它。
+    assert worn_advantage_sources(
+        effects.as_payload(), "skill:perception",
+    ) == []
+    assert worn_advantage_sources(
+        effects.as_payload(), "skill:perception:sight",
+    ) == [{"code": EYES, "mode": "advantage"}]
 
 
 def test_same_scope_keeps_the_first_equipped_source(bundle) -> None:
@@ -326,12 +354,50 @@ def test_stealth_disadvantage_cancels_worn_advantage(runtime) -> None:
     assert check["natural"] == 7
 
 
-def test_perception_check_uses_eyes_then_only_that_skill(runtime) -> None:
+def test_eyes_advantage_only_on_perception_checks_that_rely_on_sight(runtime) -> None:
     sheet = _sheet(runtime, "lucky_scout", equipment=(EYES,))
     engine, instance = _combat(runtime, sheet, rolls=[20])
     combat = ruleset_runtime.state(instance)["combat"]
     view = _view(engine, instance)
 
+    # 未声明依赖视觉的感知检定（靠听觉/触觉）：一颗骰，不读鹰之眼。
+    _, blindfolded = engine._skill_check_events(
+        instance, combat, view, SequenceRng([4]), skill="perception", dc=15,
+        kind="perception", events=[],
+    )
+    assert blindfolded is not None
+    assert "advantage_mode" not in blindfolded
+    assert blindfolded["rolls"] == [4]
+    assert blindfolded["natural"] == 4
+
+    # 调用方声明本次检定依赖视觉：才吃限定轴，掷两颗取高。
+    _, sighted = engine._skill_check_events(
+        instance, combat, view, SequenceRng([4, 17]), skill="perception", dc=15,
+        kind="perception", events=[], rely_on_sight=True,
+    )
+    assert sighted is not None
+    assert sighted["advantage_mode"] == "advantage"
+    assert sighted["rolls"] == [4, 17]
+    assert sighted["natural"] == 17
+    assert {"code": EYES, "mode": "advantage"} in sighted["advantage_sources"]
+
+    # 同一个人做别的技能检定：作用域不匹配，即使声明依赖视觉也仍然一颗骰。
+    _, athletics = engine._skill_check_events(
+        instance, combat, view, SequenceRng([4]), skill="athletics", dc=15,
+        kind="athletics", events=[], rely_on_sight=True,
+    )
+    assert athletics is not None
+    assert "advantage_mode" not in athletics
+    assert athletics["rolls"] == [4]
+
+
+def test_sentinel_shield_perception_advantage_is_unconditional(runtime) -> None:
+    sheet = _sheet(runtime, "stalwart_guardian", equipment=(SHIELD,))
+    engine, instance = _combat(runtime, sheet, rolls=[20, 1])
+    combat = ruleset_runtime.state(instance)["combat"]
+    view = _view(engine, instance)
+
+    # 哨兵盾牌原文就是全部感知检定（无视觉限定），所以默认就生效。
     _, perception = engine._skill_check_events(
         instance, combat, view, SequenceRng([4, 17]), skill="perception", dc=15,
         kind="perception", events=[],
@@ -339,17 +405,7 @@ def test_perception_check_uses_eyes_then_only_that_skill(runtime) -> None:
     assert perception is not None
     assert perception["advantage_mode"] == "advantage"
     assert perception["rolls"] == [4, 17]
-    assert perception["natural"] == 17
-    assert {"code": EYES, "mode": "advantage"} in perception["advantage_sources"]
-
-    # 同一个人做别的技能检定：作用域不匹配，仍然一颗骰。
-    _, athletics = engine._skill_check_events(
-        instance, combat, view, SequenceRng([4]), skill="athletics", dc=15,
-        kind="athletics", events=[],
-    )
-    assert athletics is not None
-    assert "advantage_mode" not in athletics
-    assert athletics["rolls"] == [4]
+    assert {"code": SHIELD, "mode": "advantage"} in perception["advantage_sources"]
 
 
 # --------------------------------------------------------------------------
@@ -418,5 +474,111 @@ def test_unattuned_mantle_grants_no_spell_save_advantage(runtime) -> None:
     check = _spell_save(engine, instance, against_spell=True, rolls=[3])
 
     assert check.get("advantage_mode") is None
+    assert check["rolls"] == [3]
+    assert check["natural"] == 3
+
+
+# --------------------------------------------------------------------------
+# 6. Attunement and shape filtering of worn Advantage
+# --------------------------------------------------------------------------
+
+def test_shape_that_drops_equipment_clears_worn_advantage(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", equipment=(MANTLE,), attuned=(MANTLE,),
+    )
+    engine, instance = _combat(runtime, sheet, rolls=[20, 1])
+    assert _view(engine, instance)["worn"]["advantage"] == {"spell_save": MANTLE}
+
+    canonical = instance.get_character_sheet("gm")["ruleset_character"]
+    canonical["forms"] = {
+        "active": {
+            "effect_id": "wild_shape", "form_ref": "wolf",
+            "equipment_modes": {"*": "drop"},
+        },
+    }
+    shaped = _view(engine, instance)
+
+    assert shaped.get("form_ref") == "wolf"
+    assert shaped["equipment_refs"] == []
+    assert shaped["worn"]["advantage"] == {}
+    combat = ruleset_runtime.state(instance)["combat"]
+    check = engine._saving_throw_check(
+        instance, combat, shaped, "player:gm", "dex", 15,
+        "enemy:goblin-1", [], SequenceRng([3]), against_spell=True,
+    )
+    assert check.get("advantage_mode") is None
+    assert check["rolls"] == [3]
+
+
+def test_losing_attunement_clears_the_worn_advantage_projection(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", equipment=(MANTLE,), attuned=(MANTLE,),
+    )
+    engine, instance = _combat(runtime, sheet, rolls=[20, 1])
+    assert _view(engine, instance)["worn"]["advantage"] == {"spell_save": MANTLE}
+
+    canonical = instance.get_character_sheet("gm")["ruleset_character"]
+    canonical["attunement"] = {"refs": []}
+    view = _view(engine, instance)
+
+    assert view["worn"]["advantage"] == {}
+    combat = ruleset_runtime.state(instance)["combat"]
+    check = engine._saving_throw_check(
+        instance, combat, view, "player:gm", "dex", 15,
+        "enemy:goblin-1", [], SequenceRng([3]), against_spell=True,
+    )
+    assert check.get("advantage_mode") is None
+
+
+# --------------------------------------------------------------------------
+# 7. Repeated saves against a spell keep the worn Advantage
+# --------------------------------------------------------------------------
+
+def test_repeat_save_against_a_spell_keeps_mantle_advantage(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", equipment=(MANTLE,), attuned=(MANTLE,),
+    )
+    engine, instance = _combat(runtime, sheet, rolls=[20, 1])
+    canonical = instance.get_character_sheet("gm")["ruleset_character"]
+    canonical.setdefault("conditions", {})["blinded"] = {
+        "duration": "concentration",
+        "source_actor_id": "enemy:goblin-1",
+        "source_spell_ref": "spell:blindness_deafness",
+        "save_repeat": {"ability": "con", "dc": 15},
+    }
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    events = engine._save_repeat_events(
+        instance, combat, "player:gm", SequenceRng([3, 18]),
+    )
+
+    check = next(event for event in events if event["type"] == "check.resolved")
+    assert check["repeat_save"] is True
+    assert check["advantage_mode"] == "advantage"
+    assert check["rolls"] == [3, 18]
+    assert check["natural"] == 18
+    assert {"code": MANTLE, "mode": "advantage"} in check["advantage_sources"]
+
+
+def test_repeat_save_without_a_spell_source_stays_a_plain_roll(runtime) -> None:
+    sheet = _sheet(
+        runtime, "stalwart_guardian", equipment=(MANTLE,), attuned=(MANTLE,),
+    )
+    engine, instance = _combat(runtime, sheet, rolls=[20, 1])
+    canonical = instance.get_character_sheet("gm")["ruleset_character"]
+    canonical.setdefault("conditions", {})["poisoned"] = {
+        "duration": "combat",
+        "source_actor_id": "enemy:goblin-1",
+        "save_repeat": {"ability": "dex", "dc": 15},
+    }
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    events = engine._save_repeat_events(
+        instance, combat, "player:gm", SequenceRng([3]),
+    )
+
+    check = next(event for event in events if event["type"] == "check.resolved")
+    assert check["repeat_save"] is True
+    assert "advantage_mode" not in check
     assert check["rolls"] == [3]
     assert check["natural"] == 3
