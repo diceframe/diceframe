@@ -9,6 +9,7 @@ import { catalogApi, gamesApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey } from '@/api/client'
 import type { GameSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { buildGameOptions } from '@/features/play/gameOptions'
 import { useToastStore } from '@/stores/useToastStore'
 
 const router = useRouter()
@@ -28,9 +29,7 @@ watch([actorJsonText, choicesJsonText, gameKey], () => {
   parseError.value = ''
 })
 
-const gameOptions = computed(() =>
-  games.value.map(g => ({ value: g.game_key, label: `${g.world_name || g.game_key} (R${g.round_number || 1})` })),
-)
+const gameOptions = computed(() => buildGameOptions(games.value))
 
 async function loadGames() {
   try {

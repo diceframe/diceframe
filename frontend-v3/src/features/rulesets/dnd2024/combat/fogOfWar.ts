@@ -1,5 +1,5 @@
 import { gridCellKey, type GridCell } from './battleView'
-import type { RulesetGridBoard } from './types'
+import type { RulesetGridBoard } from '@/features/rulesets/contracts/playContract'
 
 /**
  * Reads the server-projected visible-cell set (`"x,y"` strings or `[x, y]`

@@ -11,6 +11,9 @@ import {
   DialogTitle,
   VisuallyHidden,
 } from 'reka-ui'
+import { useAppLocale } from '@/lib/i18n'
+
+const { t } = useAppLocale()
 
 const SIZE_CLASSES: Record<string, string> = {
   sm: 'max-w-sm',
@@ -61,9 +64,9 @@ const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width }
 <template>
   <DialogRoot :open="open" @update:open="onOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-black/32 dark:bg-black/54 backdrop-blur-[2px]" />
+      <DialogOverlay class="fixed inset-0 z-[var(--z-modal)] bg-black/32 dark:bg-black/54 backdrop-blur-[2px]" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] df-liquid-glass rounded-2xl overflow-hidden flex flex-col max-h-[88vh] outline-none"
+        class="fixed left-1/2 top-1/2 z-[var(--z-modal)] -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] df-liquid-glass rounded-2xl overflow-hidden flex flex-col max-h-[88vh] outline-none"
         :class="widthClass"
         :style="widthStyle"
         @escape-key-down="preventIfLocked"
@@ -86,14 +89,14 @@ const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width }
             v-if="dismissible"
             type="button"
             class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-            aria-label="Close"
+            :aria-label="t('close')"
           >
-            <X class="h-4 w-4" />
+            <X class="h-4 w-4" aria-hidden="true" />
           </DialogClose>
         </header>
         <VisuallyHidden v-else>
-          <DialogTitle>Dialog</DialogTitle>
-          <DialogDescription>Dialog content</DialogDescription>
+          <DialogTitle>{{ t('dialogTitle') }}</DialogTitle>
+          <DialogDescription>{{ t('dialogContent') }}</DialogDescription>
         </VisuallyHidden>
 
         <div class="p-5 overflow-y-auto flex-1 min-h-0">

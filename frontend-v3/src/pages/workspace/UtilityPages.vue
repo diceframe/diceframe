@@ -173,7 +173,7 @@ async function saveMemoryEdit() {
       confidence: Math.max(0, Math.min(1, Number(editingMem.value.confidence) || 0)),
     })
     editingMem.value = null
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await load()
   } catch (err) {
     if (isNotFound(err) && gameKey.value) {

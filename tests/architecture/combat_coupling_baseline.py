@@ -244,7 +244,7 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "equipment_modes"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "form_ref"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "heal_target"),
-    DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "initiative_choices"),
+    DependencyDebt("src/rulesets/dnd2024/combat/initiative.py", "intent_switch", "initiative_choices"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "intent_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "item_ref"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "mode"),

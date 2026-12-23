@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { computed, ref } from 'vue'
 import {
   Copy,
   Download,
@@ -10,6 +9,7 @@ import {
   History,
   Link2,
   Lock,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Search,
@@ -23,6 +23,8 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { LORE_CANONICAL_TYPES, useLorebookWorkspace } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
@@ -51,7 +53,7 @@ const {
   activeGameKey, games,
   visibleWorlds, currentWorld, currentWorldReadOnly, enabledBooksCount, typeCounts,
   currentBook, otherBooks, selectedEntry, filteredEntries, allFilteredSelected,
-  confirmDiscardUnsaved, loadWorldsAndBooks, selectEntry, selectWorldSafe, selectBookSafe,
+  loadWorldsAndBooks, selectEntry, selectWorldSafe, selectBookSafe,
   startNew, startEdit, cancelEdit, saveEntry, removeEntry, moveSelectedEntry,
   toggleEntrySelect, toggleSelectAllFiltered, runBatch, runBatchMove,
   openWorldModal, saveWorld, cloneCurrentWorld, deleteCurrentWorld,
@@ -60,8 +62,34 @@ const {
   runAiGenerateLore,
 } = useLorebookWorkspace()
 
-onBeforeRouteLeave(() => confirmDiscardUnsaved())
-onBeforeRouteUpdate((to, from) => (to.query.world !== from.query.world ? confirmDiscardUnsaved() : true))
+const loreMoreItems = computed<DfMoreMenuItem[]>(() => [
+  {
+    id: 'recovery',
+    label: t('loreRecoveryAction'),
+    icon: History,
+    onSelect: () => { recoveryOpen.value = true },
+  },
+  {
+    id: 'refresh',
+    label: t('refresh'),
+    icon: RefreshCw,
+    disabled: loading.value,
+    dividerBefore: true,
+    onSelect: loadWorldsAndBooks,
+  },
+])
+
+const bookMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'create', label: t('createLorebook'), icon: Plus, onSelect: () => { createBookOpen.value = true } },
+  { id: 'import', label: t('import'), icon: Upload, onSelect: () => { importBookInput.value?.click() } },
+  {
+    id: 'export',
+    label: t('export'),
+    icon: Download,
+    disabled: !selectedBookId.value,
+    onSelect: exportCurrentBook,
+  },
+])
 
 async function onWorldSelectChange(event: Event) {
   const select = event.target as HTMLSelectElement
@@ -85,33 +113,15 @@ async function onBookSelectChange(event: Event) {
           <Sparkles class="h-4 w-4" />
           <span>{{ t('loreAiGenerate') }}</span>
         </DfButton>
-        <DfButton size="sm" variant="outline" @click="recoveryOpen = true">
-          <History class="h-4 w-4" />
-          <span>{{ t('loreRecoveryAction') }}</span>
-        </DfButton>
-        <DfButton size="sm" variant="outline" @click="createBookOpen = true">
-          <Plus class="h-4 w-4" />
-          <span>{{ t('createLorebook') }}</span>
-        </DfButton>
-        <DfButton size="sm" variant="outline" @click="importBookInput?.click()">
-          <Upload class="h-4 w-4" />
-          <span>{{ t('import') }}</span>
-        </DfButton>
-        <DfButton size="sm" variant="outline" :disabled="!selectedBookId" @click="exportCurrentBook">
-          <Download class="h-4 w-4" />
-          <span>{{ t('export') }}</span>
-        </DfButton>
         <DfButton size="sm" variant="outline" :disabled="!selectedWorldId && !selectedBookId" @click="previewOpen = true">
           <FlaskConical class="h-4 w-4 text-[var(--accent-strong)]" />
           <span>{{ t('activationPreview') }}</span>
-        </DfButton>
-        <DfButton size="sm" :loading="loading" @click="loadWorldsAndBooks">
-          <RefreshCw class="h-4 w-4" />
         </DfButton>
         <DfButton size="sm" variant="primary" :disabled="!selectedBookId" @click="startNew">
           <Plus class="h-4 w-4" />
           <span>{{ t('addLoreEntry') }}</span>
         </DfButton>
+        <DfMoreMenu :items="loreMoreItems" size="sm" width="w-44" />
       </div>
     </template>
 
@@ -168,7 +178,14 @@ async function onBookSelectChange(event: Event) {
             <div class="flex items-center gap-1.5">
               <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBookSettings"><Settings2 class="h-3 w-3 inline" /></button>
               <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBindings"><Link2 class="h-3 w-3 inline" /></button>
-              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" @click="deleteCurrentBook"><Trash2 class="h-3 w-3 inline" /></button>
+              <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :title="t('delete')" @click="deleteCurrentBook"><Trash2 class="h-3 w-3 inline" /></button>
+              <DfMoreMenu :items="bookMoreItems" width="w-44">
+                <template #trigger>
+                  <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('moreActions')" :title="t('moreActions')">
+                    <MoreHorizontal class="h-3.5 w-3.5 inline" />
+                  </button>
+                </template>
+              </DfMoreMenu>
             </div>
           </div>
           <select :value="selectedBookId" class="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-[13px] text-[var(--text-primary)]" @change="onBookSelectChange">

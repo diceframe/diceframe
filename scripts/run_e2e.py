@@ -81,6 +81,10 @@ def main() -> int:
         env["TRPG_DATA_DIR"] = str(data_dir)
         env["DICEFRAME_E2E_DATA_DIR"] = str(data_dir)
         env["TRPG_WEB_PORT"] = str(PORT)
+        # 冒烟跑的是本地构建的 V2；若允许后台 UI 热更新，服务器启动 8 秒后会从 GitHub
+        # 拉到真实的 ui-v* 发布包并静默切换成 V3，后续用例全部落到 V3 上超时（整套被
+        # 20 分钟 job 上限取消）。E2E 必须与外部发布解耦。
+        env["TRPG_UI_AUTO_UPDATE"] = "0"
         # 整套 smoke 都从 127.0.0.1 写，单窗口峰值已到 62，超过生产默认的 60/IP/分钟，
         # 429 会落在当时正在跑的那条 spec 上（通常是把面板打成不渲染的 peer-connect）。
         # 这里只抬本轮测试服务器的预算，产品默认值不动，也不许用例自己重试 429。

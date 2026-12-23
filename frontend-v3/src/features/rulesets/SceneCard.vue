@@ -3,29 +3,11 @@ import { computed, ref } from 'vue'
 import { AlertTriangle, Compass, Dices, Footprints, RefreshCw, Swords, Trash2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { errorMessage } from '@/api/client'
-import { rulesetGameplayApi, type JsonRecord } from '@/api/modules/rulesetGameplay'
+import { rulesetGameplayApi } from '@/api/modules/rulesetGameplay'
 import { useAppLocale } from '@/lib/i18n'
+import type { RulesetGameplayScene } from '@/features/rulesets/contracts/playContract'
 
-export interface RulesetGameplayScene {
-  id: string
-  occurrence_id: string
-  title?: string
-  premise: string
-  source?: string
-  at_ref: string
-  remaining_minutes: number
-  edge?: { walked_miles?: number }
-  warning?: { cues?: Array<{ count: number; name: string }> }
-  present: Array<{ creature_id: string; count: number; name: string }>
-  enemies?: JsonRecord[]
-  difficulty?: {
-    difficulty?: string
-    xp?: number
-    blocked?: boolean
-    reasons: string[]
-    unpriced?: string[]
-  }
-}
+export type { RulesetGameplayScene }
 
 const ABILITY_IDS = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const
 const SKILL_IDS = [

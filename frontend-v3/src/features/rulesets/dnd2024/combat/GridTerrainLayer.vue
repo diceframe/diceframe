@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { RulesetGridBoard } from './types'
+import type { RulesetGridBoard } from '@/features/rulesets/contracts/playContract'
 
 const props = defineProps<{
   board: RulesetGridBoard

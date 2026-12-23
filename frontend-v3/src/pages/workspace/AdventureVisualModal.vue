@@ -192,7 +192,7 @@ async function save() {
       : (id.value && packageFiles.value ? buildUpdateFilesPayload() : buildPayload())
     if (id.value) await catalogApi.updateAdventure(id.value, payload)
     else await catalogApi.createAdventure(payload)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
     emit('close')
   } catch (err) {
