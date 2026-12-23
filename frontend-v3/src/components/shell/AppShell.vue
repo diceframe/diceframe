@@ -291,7 +291,7 @@ onBeforeUnmount(() => {
 
     <!-- Mobile Drawer (Full Quick Actions: Create, Town, Announcements, Pairing, Table Switcher) -->
     <Teleport to="body">
-      <div v-if="mobileOpen" class="fixed inset-0 z-50 md:hidden flex">
+      <div v-if="mobileOpen" class="fixed inset-0 z-[var(--z-modal)] md:hidden flex">
         <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="mobileOpen = false" />
         <aside
           ref="mobileDrawerEl"
@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
           aria-modal="true"
           :aria-label="t('navigationMenu')"
           tabindex="-1"
-          class="relative z-10 w-[280px] max-w-[85vw] bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] flex flex-col outline-none"
+          class="relative z-10 w-[280px] max-w-[85vw] bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] flex flex-col outline-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
         >
           <div class="h-[58px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
             <BrandLogo :size="28" />
@@ -368,7 +368,7 @@ onBeforeUnmount(() => {
 
     <!-- Main Column -->
     <div class="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden">
-      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-40 h-[2px] overflow-hidden bg-transparent">
+      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-[var(--z-overlay)] h-[2px] overflow-hidden bg-transparent">
         <div class="h-full w-full bg-gradient-to-r from-transparent via-[var(--accent-strong)] to-transparent animate-pulse" />
       </div>
       <header

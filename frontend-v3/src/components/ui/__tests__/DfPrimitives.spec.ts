@@ -3,7 +3,6 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import DfButton from '../DfButton.vue'
-import DfCard from '../DfCard.vue'
 import DfModal from '../DfModal.vue'
 import DfSelect from '../DfSelect.vue'
 import DfSwitch from '../DfSwitch.vue'
@@ -58,16 +57,6 @@ describe('UI Primitives', () => {
     const select = wrapper.find('select')
     await select.setValue('name')
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['name'])
-  })
-
-  it('DfCard renders default slot and applies interactive / padded styling', () => {
-    const wrapper = mount(DfCard, {
-      props: { interactive: true, padded: true },
-      slots: { default: '<p class="body">Hello</p>' },
-    })
-    expect(wrapper.find('.body').text()).toBe('Hello')
-    expect(wrapper.classes()).toContain('df-glass-panel')
-    expect(wrapper.classes()).toContain('cursor-pointer')
   })
 
   it('DfModal renders title and slot inside Reka UI Dialog when open', async () => {

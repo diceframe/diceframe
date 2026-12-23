@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { ChevronLeft, ChevronRight, Copy } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { copyToClipboard } from '@/lib/browser'
+import { resolveLocalizedField } from '@/lib/localizedField'
 import { useAppLocale } from '@/lib/i18n'
 import type { HonorsPublicCampaign } from './badgeArtwork'
 import { useToastStore } from '@/stores/useToastStore'
@@ -18,10 +19,10 @@ const { index, pausedByHover, pausedByFocus, go, goTo } = useHonorsCampaignCarou
 const current = computed<HonorsPublicCampaign | null>(() => props.campaigns[index.value] || props.campaigns[0] || null)
 
 function titleOf(campaign: HonorsPublicCampaign): string {
-  return locale.value.startsWith('zh') ? campaign.title_zh : campaign.title_en
+  return resolveLocalizedField({ zh: campaign.title_zh, en: campaign.title_en }, locale.value)
 }
 function summaryOf(campaign: HonorsPublicCampaign): string {
-  return locale.value.startsWith('zh') ? campaign.summary_zh : campaign.summary_en
+  return resolveLocalizedField({ zh: campaign.summary_zh, en: campaign.summary_en }, locale.value)
 }
 async function copyCode(code: string): Promise<void> {
   if (await copyToClipboard(code)) toast.success(t('copied'))
