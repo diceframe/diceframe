@@ -170,7 +170,7 @@
 
 以下数字用于避免凭印象评审；行数棘轮与计数债务基线已是机器门禁（见 §8），其余为评审约定。
 
-- 源码约 **885** 个 `.vue/.ts/.css` 文件 / **161,779** 行；Vitest **182** 个测试文件 / **898** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,913** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
+- 源码约 **885** 个 `.vue/.ts/.css` 文件 / **162,027** 行；Vitest **182** 个测试文件 / **898** 个用例；五语词条各 **6,469** 键，`locales:check` 校验 **4,948** 处静态 `t()` 引用；`ja` / `de` / `ru` 与英文相同的值分别为 **1,542 / 1,629 / 1,740** 条。
 - `components/ui/` 共 **20** 个 `Df*` 组件（`DfCard` 已删除）；`useAsyncAction` 业务消费 **0**。
 - 自造固定浮层 **6** 处：`CommandPalette`、`ThemePanelDrawer`、`AppShell` 移动抽屉、`DfImageLightbox`、`BadgeInspectModal` 放大层（以上 5 处为 `Teleport + fixed inset-0` 手写层），以及 `ContextualGuide`（fixed 固定层）；均已补对话框语义、Esc 与焦点管理（`useOverlayA11y`），后续优先迁到 Reka/`DfModal`。另有 `PlayPage` 移动抽屉使用 `fixed inset-0 z-30` 但非 Teleport，已接入同一套焦点/对话框语义，单独列入迁移清单。
 - 原生控件、硬编码颜色、任意数值 z-index、图标按钮缺可访问名称的实测数与非 town 口径见 §8「计数债务基线」；`features/town/**`、`i18n/**`、测试与 `components/ui/**` 不计入计数债务。
@@ -206,13 +206,13 @@
 
 | 指标键 | 规则 | 上限（=实测） |
 | --- | --- | ---: |
-| `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 69 |
-| `raw-input` | 同上，原生 `<input` | 118 |
-| `raw-textarea` | 同上，原生 `<textarea` | 41 |
+| `raw-select` | `.vue` 模板中小写原生 `<select` 开始标签数（去掉 `<script>`、`<style>`、HTML 注释；`<DfSelect>` 等组件不计） | 36 |
+| `raw-input` | 同上，原生 `<input` | 91 |
+| `raw-textarea` | 同上，原生 `<textarea` | 33 |
 | `raw-button` | 同上，原生 `<button` | 493 |
 | `hand-rolled-overlays` | 同时含 `<Teleport to="body">` 与 `class`/`:class` token 中 `fixed` + `inset-0`/`inset-y-0` 的 `.vue` 文件数 | 6 |
 | `arbitrary-z-index` | `.vue`/`.ts`/`.css` 中 `z-[<整数>]` 出现次数（`z-[var(--...)]` 不计） | 0 |
-| `hardcoded-colors` | `.vue` 的 `<template>` 与 `<style>` 中 `#rgb`/`#rrggbb`/`#rrggbbaa` 与 `rgb(`/`rgba(` 出现次数（`<script>` 不计） | 98 |
+| `hardcoded-colors` | `.vue` 的 `<template>` 与 `<style>` 中 `#rgb`/`#rrggbb`/`#rrggbbaa` 与 `rgb(`/`rgba(` 出现次数（`<script>` 不计） | 0 |
 | `icon-buttons-missing-label` | 模板中仅含图标（`<svg>` 或大写组件）、无可见文本或 `{{ }}` 插值，且标签缺少 `aria-label`/`:aria-label`/`aria-labelledby`/`title`/`:title` 的 `<button>` 数 | 0 |
 
 - 硬编码颜色排除绘制类文件（`COLOR_EXCLUDED_*`）：`features/rulesets/dnd2024/combat/**`、`features/map/**`（Canvas/SVG 棋盘与地图）、`pages/play/TacticalBoardPanel.vue`、`features/tactical-scene/TacticalBoardCanvas.vue`、`features/assistant/AssistantOrbAvatar.vue`（装饰光球）、`components/common/DfQrCode.vue`（SVG 二维码）、`features/honors/BadgeInspectModal.vue`（SVG 勋章放大层）；token/主题定义在 `.css`/`.ts`（如 `styles/app.css`、`lib/theme.ts`），不在 `.vue` 扫描范围内。

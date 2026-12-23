@@ -4,11 +4,11 @@
   "debt_counts": {
     "arbitrary-z-index": 0,
     "hand-rolled-overlays": 6,
-    "hardcoded-colors": 98,
+    "hardcoded-colors": 0,
     "icon-buttons-missing-label": 0,
     "raw-button": 493,
-    "raw-input": 118,
-    "raw-select": 69,
-    "raw-textarea": 41
+    "raw-input": 91,
+    "raw-select": 36,
+    "raw-textarea": 33
   }
 }
