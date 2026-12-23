@@ -17,7 +17,7 @@ import {
   itemTakesTarget,
   itemTargetsFor,
 } from '../combat/combatSupport'
-import type { RulesetCombatAction, RulesetCombatSpell } from '../combat/types'
+import type { RulesetCombatAction, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string

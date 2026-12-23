@@ -5,6 +5,7 @@ import { router } from './router'
 import { i18n } from './lib/i18n'
 import { initTheme } from './lib/theme'
 import { installRuntimeRecovery, installViewportHeightSync } from './utils/runtimeRecovery'
+import './features/rulesets/dnd2024/registerUi'
 import './styles/app.css'
 import './styles/markdown.css'
 

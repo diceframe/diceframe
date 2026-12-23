@@ -23,7 +23,7 @@ import type {
   RulesetCombatActor,
   RulesetCombatState,
   RulesetPendingDecision,
-} from './types'
+} from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   gameKey: string

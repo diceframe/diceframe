@@ -1,7 +1,7 @@
 import { computed, reactive, ref } from 'vue'
 import { gridCellKey, type GridCell } from './battleView'
 import { castRangeScope } from './spellPayload'
-import type { RulesetCombatSpell } from './types'
+import type { RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 /** One chosen teleport companion; a grid cast also needs its landing cell. */
 export interface TeleportPassenger {

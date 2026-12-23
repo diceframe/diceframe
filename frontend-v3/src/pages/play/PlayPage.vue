@@ -17,7 +17,7 @@ import TacticalBoardPanel from './TacticalBoardPanel.vue'
 import RulesetPlayDrawer from '@/features/rulesets/RulesetPlayDrawer.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
 import SceneCard from '@/features/rulesets/SceneCard.vue'
-import CombatDecisionBanner from '@/features/rulesets/dnd2024/combat/CombatDecisionBanner.vue'
+import { resolveRulesetUi } from '@/features/rulesets/uiRegistry'
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, type JsonRecord } from '@/features/rulesets/api'
 import { catalogApi, gamesApi } from '@/api/endpoints'
@@ -138,7 +138,7 @@ const adventureChoice = ref<InlineAdventureChoice | null>(null)
 const {
   gameplayRes, rulesetGameplay, combatSplitActive, combatFullscreen, openCombatFullscreen,
   toggleCombatFullscreen, closeCombatStage, rulesetBusy, hasAuthoritativeCombat,
-  combatActive, combatStateVersion, combatActors, pendingDecisions, openScene,
+  combatActive, combatStateVersion, rulesetRuntimeId, combatActors, pendingDecisions, openScene,
   encounterPending, loadGameplay, applyGameplayPayload, submitRulesetIntent, resolveCombatDecision,
 } = usePlayRulesetGameplay(gameKey, () => loadGame())
 const directorProposal = computed<JsonRecord | null>(() => {
@@ -191,6 +191,7 @@ watch(isGm, (gm) => {
 const gmTitle = computed(() => game.value?.gm_title || 'GM')
 const ruleDisplayName = computed(() => resolveRuleTitleById(game.value?.rule_id, rulesList.value, locale.value, game.value?.rule_name))
 const activePlayerSkills = computed(() => extractPlayerSkills(players.value, activeUserId.value))
+const decisionBanner = computed(() => resolveRulesetUi(rulesetRuntimeId.value, String(game.value?.rule_id || ''))?.decisionBanner || null)
 
 function selectPlayUser(uid: string) {
   activeUserId.value = uid
@@ -556,16 +557,14 @@ onBeforeUnmount(() => {
       <!-- Center Stage -->
       <div class="flex-1 min-w-0 min-h-0 flex flex-col">
         <!-- Sticky Pending Authoritative Combat Decisions (P0-19) -->
-        <div v-if="pendingDecisions.length && !combatSplitActive" class="shrink-0 px-3 md:px-5 pt-2 space-y-2 z-20">
+        <div v-if="decisionBanner && pendingDecisions.length && !combatSplitActive" class="shrink-0 px-3 md:px-5 pt-2 space-y-2 z-20">
           <div class="mx-auto w-full max-w-[840px] space-y-2">
-            <CombatDecisionBanner
-              v-for="(dec, idx) in pendingDecisions"
-              :key="String(dec.decision_id || dec.id || idx)"
+            <component :is="decisionBanner" v-for="(dec, idx) in pendingDecisions" :key="String(dec.decision_id || dec.id || idx)"
               :decision="dec"
               :actors="combatActors"
               :busy="rulesetBusy"
               sticky
-              @decide="(opt, extra) => resolveCombatDecision(dec, opt, extra)"
+              @decide="(opt: string, extra?: JsonRecord) => resolveCombatDecision(dec, opt, extra)"
             />
           </div>
         </div>
@@ -597,6 +596,7 @@ onBeforeUnmount(() => {
             v-if="combatSplitActive && combatActive"
             :game-key="gameKey"
             :rule-id="String(game?.rule_id || '')"
+            :ruleset-id="rulesetRuntimeId"
             :actor-id="activeUserId"
             :is-gm="isGm"
             :gameplay-res="gameplayRes"

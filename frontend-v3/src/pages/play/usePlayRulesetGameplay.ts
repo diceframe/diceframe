@@ -1,14 +1,14 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { errorMessage } from '@/api/client'
 import { rulesetGameplayApi, type GameplayResponse, type JsonRecord } from '@/api/modules/rulesetGameplay'
-import { intentId } from '@/features/rulesets/dnd2024/combat/combatSupport'
+import { intentId } from '@/lib/intentId'
 import type {
   RulesetCombatAction,
   RulesetCombatActor,
   RulesetCombatState,
+  RulesetGameplayScene,
   RulesetPendingDecision,
-} from '@/features/rulesets/dnd2024/combat/types'
-import type { RulesetGameplayScene } from '@/features/rulesets/SceneCard.vue'
+} from '@/features/rulesets/contracts/playContract'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -98,6 +98,12 @@ export function usePlayRulesetGameplay(
   const combat = computed<RulesetCombatState | null>(() => {
     const c = rulesetGameplay.value?.combat || gameplayRes.value?.combat
     return c && typeof c === 'object' ? (c as RulesetCombatState) : null
+  })
+
+  // Server-declared runtime identity from the gameplay projection (`ruleset_runtime.id`).
+  const rulesetRuntimeId = computed(() => {
+    const runtime = gameplayRes.value?.ruleset_runtime as { id?: string } | undefined
+    return runtime?.id ? String(runtime.id) : ''
   })
 
   const hasAuthoritativeCombat = computed(() => Boolean(combat.value))
@@ -233,6 +239,7 @@ export function usePlayRulesetGameplay(
     hasAuthoritativeCombat,
     combatActive,
     combatStateVersion,
+    rulesetRuntimeId,
     combatActors,
     pendingDecisions,
     openScene,

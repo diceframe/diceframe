@@ -277,6 +277,73 @@ def test_repo_passes_v3_locales_audit() -> None:
     assert checked > 0
 
 
+# ------------------------------------------------------------ ruleset boundary
+
+
+def test_dnd2024_import_in_generic_scope_fails(v3_src: Path) -> None:
+    _put(
+        v3_src,
+        "pages/play/Leak.ts",
+        "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n",
+    )
+    errors = audit_v3.audit()
+    assert _kinds(errors) == ["ruleset-boundary"]
+    assert "pages/play/Leak.ts" in errors[0]
+    assert "features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "features/tactical-scene/Leak.ts",
+        "components/Leak.vue",
+    ],
+)
+def test_dnd2024_import_blocked_in_other_generic_areas(v3_src: Path, rel: str) -> None:
+    body = "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'"
+    if rel.endswith(".vue"):
+        _put(v3_src, rel, f"<script setup lang=\"ts\">\n{body}\n</script>\n")
+    else:
+        _put(v3_src, rel, body + "\n")
+    assert "ruleset-boundary" in _kinds(audit_v3.audit())
+
+
+def test_dnd2024_import_allowed_in_ruleset_scope(v3_src: Path) -> None:
+    _put(
+        v3_src,
+        "features/rulesets/Other.vue",
+        "<script setup lang=\"ts\">\n"
+        "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n"
+        "</script>\n",
+    )
+    _put(
+        v3_src,
+        "features/rulesets/dnd2024/registerUi.ts",
+        "import Stage from './combat/Dnd2024CombatStage.vue'\n",
+    )
+    assert audit_v3.audit() == []
+
+
+def test_dnd2024_import_exempt_in_tests(v3_src: Path) -> None:
+    body = "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n"
+    _put(v3_src, "pages/play/__tests__/Leak.spec.ts", body)
+    _put(v3_src, "pages/play/Leak.spec.ts", body)
+    assert audit_v3.audit() == []
+
+
+def test_ruleset_boundary_allowlist_is_explicit(
+    v3_src: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _put(
+        v3_src,
+        "pages/play/Legacy.ts",
+        "import Stage from '@/features/rulesets/dnd2024/combat/Dnd2024CombatStage.vue'\n",
+    )
+    assert "ruleset-boundary" in _kinds(audit_v3.audit())
+    monkeypatch.setattr(audit_v3, "RULESET_BOUNDARY_ALLOWLIST", {"pages/play/Legacy.ts"})
+    assert audit_v3.audit() == []
+
+
 def test_gap_emoji_outside_checked_range_passes(v3_src: Path) -> None:
     """The regex spans U+1F300-U+1FAFF, so ✅ (U+2705) and ⚠ (U+26A0) slip through."""
     _write(v3_src, "pages/settings/Check.vue", lines=2, body="\nconst s = '\u2705 \u26a0'\n")

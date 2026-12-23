@@ -7,7 +7,7 @@ import { useAppLocale } from '@/lib/i18n'
 import { defaultBattlemapForRule } from './battlemapAssets'
 import { actorConditionKeys, localizeCombatTerm } from './combatSupport'
 import type { Floater } from './feedback'
-import type { RulesetCombatActor } from './types'
+import type { RulesetCombatActor } from '@/features/rulesets/contracts/playContract'
 
 const props = withDefaults(defineProps<{
   actors: RulesetCombatActor[]
