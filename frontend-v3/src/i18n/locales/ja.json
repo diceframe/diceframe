@@ -5538,7 +5538,6 @@
   "updateFromStore": "ストアから更新",
   "updateLatest": "最新版です",
   "updateLatestToast": "現在最新版です",
-  "updateMoreActions": "その他",
   "updateNoRelease": "リリース版なし",
   "updateReloadCountdown": "更新が完了しました。{seconds} 秒後にページを自動更新します。",
   "updateRestartNeeded": "ファイルを置き換えました。DiceFrame を手動で再起動すると有効になります。",

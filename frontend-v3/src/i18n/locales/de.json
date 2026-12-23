@@ -5538,7 +5538,6 @@
   "updateFromStore": "Vom Marktplatz aktualisieren",
   "updateLatest": "Aktuell",
   "updateLatestToast": "Du hast bereits die neueste Version",
-  "updateMoreActions": "Mehr",
   "updateNoRelease": "Kein Release",
   "updateReloadCountdown": "Update abgeschlossen. Diese Seite lädt in {seconds} Sekunden neu.",
   "updateRestartNeeded": "Dateien wurden ersetzt. Starte DiceFrame neu, um das Update abzuschließen.",

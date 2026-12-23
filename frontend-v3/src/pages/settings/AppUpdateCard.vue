@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Download, ExternalLink, MoreHorizontal, Power, RotateCcw } from 'lucide-vue-next'
+import { CheckCircle2, Download, ExternalLink, Power, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfPopover from '@/components/ui/DfPopover.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -27,7 +28,6 @@ const releaseNotesHtml = computed(() =>
 
 const cardEl = ref<HTMLElement | null>(null)
 const actionBusy = ref(false)
-const moreOpen = ref(false)
 let autoDownloadHandled = false
 
 const appState = computed(() => displayedAppUpdateState(updateStore.appStatus, {
@@ -47,6 +47,32 @@ const releasePageUrl = computed(() => String(
   || updateStore.appCheck?.source_url
   || '',
 ))
+
+const moreItems = computed<DfMoreMenuItem[]>(() => {
+  const items: DfMoreMenuItem[] = []
+  if (releasePageUrl.value) {
+    items.push({ id: 'release', label: t('openReleasePage'), icon: ExternalLink, onSelect: openReleasePage })
+  }
+  if (updateStore.appStatus?.rollback?.available !== false) {
+    items.push({
+      id: 'rollback',
+      label: t('rollbackAction'),
+      icon: RotateCcw,
+      disabled: actionBusy.value,
+      onSelect: () => applyAction('rollback'),
+    })
+  }
+  items.push({
+    id: 'restart',
+    label: t('restartProgram'),
+    icon: Power,
+    danger: true,
+    dividerBefore: true,
+    disabled: actionBusy.value,
+    onSelect: restartApp,
+  })
+  return items
+})
 
 async function checkUpdates() {
   try {
@@ -123,11 +149,6 @@ async function restartApp() {
   }
 }
 
-function runMoreAction(action: () => void | Promise<void>): void {
-  moreOpen.value = false
-  void action()
-}
-
 async function handleFocusAutoDownload() {
   if (String(route.query.focus || '') !== 'update' || autoDownloadHandled) return
   autoDownloadHandled = true
@@ -193,41 +214,7 @@ watch(() => route.query.focus, () => {
         >
           <CheckCircle2 class="h-3.5 w-3.5" /><span>{{ t('apply') }}</span>
         </DfButton>
-        <DfPopover v-model:open="moreOpen" align="end" width="w-52">
-          <template #trigger>
-            <DfButton size="xs" variant="outline" :aria-label="t('updateMoreActions')">
-              <MoreHorizontal class="h-3.5 w-3.5" /><span>{{ t('updateMoreActions') }}</span>
-            </DfButton>
-          </template>
-          <div class="space-y-0.5">
-            <button
-              v-if="releasePageUrl"
-              type="button"
-              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-              @click="runMoreAction(openReleasePage)"
-            >
-              <ExternalLink class="h-3.5 w-3.5" /><span>{{ t('openReleasePage') }}</span>
-            </button>
-            <button
-              v-if="updateStore.appStatus?.rollback?.available !== false"
-              type="button"
-              :disabled="actionBusy"
-              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
-              @click="runMoreAction(() => applyAction('rollback'))"
-            >
-              <RotateCcw class="h-3.5 w-3.5" /><span>{{ t('rollbackAction') }}</span>
-            </button>
-            <div class="my-1 border-t border-[var(--border-subtle)]" />
-            <button
-              type="button"
-              :disabled="actionBusy"
-              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
-              @click="runMoreAction(restartApp)"
-            >
-              <Power class="h-3.5 w-3.5" /><span>{{ t('restartProgram') }}</span>
-            </button>
-          </div>
-        </DfPopover>
+        <DfMoreMenu :items="moreItems" width="w-52" />
       </div>
     </div>
 

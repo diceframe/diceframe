@@ -5538,7 +5538,6 @@
   "updateFromStore": "Обновить из маркета",
   "updateLatest": "Актуальная версия",
   "updateLatestToast": "У вас уже последняя версия",
-  "updateMoreActions": "Ещё",
   "updateNoRelease": "Нет релизов",
   "updateReloadCountdown": "Обновление завершено. Страница перезагрузится через {seconds} с.",
   "updateRestartNeeded": "Файлы заменены. Перезапустите DiceFrame, чтобы завершить обновление.",

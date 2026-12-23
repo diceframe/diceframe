@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import {
   Copy,
@@ -24,7 +24,8 @@ import DfInput from '@/components/ui/DfInput.vue'
 import DfLoadingState from '@/components/ui/DfLoadingState.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
-import DfPopover from '@/components/ui/DfPopover.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { LORE_CANONICAL_TYPES, useLorebookWorkspace } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
@@ -40,8 +41,6 @@ const CANONICAL_TYPES = LORE_CANONICAL_TYPES
 const { t } = useAppLocale()
 useLorebookPageGuide()
 const importBookInput = ref<HTMLInputElement | null>(null)
-const loreMoreOpen = ref(false)
-const bookMoreOpen = ref(false)
 
 const {
   worlds, books, entries, characters, contentLang, selectedWorldId, selectedBookId, selectedEntryId,
@@ -64,6 +63,35 @@ const {
   runAiGenerateLore,
 } = useLorebookWorkspace()
 
+const loreMoreItems = computed<DfMoreMenuItem[]>(() => [
+  {
+    id: 'recovery',
+    label: t('loreRecoveryAction'),
+    icon: History,
+    onSelect: () => { recoveryOpen.value = true },
+  },
+  {
+    id: 'refresh',
+    label: t('refresh'),
+    icon: RefreshCw,
+    disabled: loading.value,
+    dividerBefore: true,
+    onSelect: loadWorldsAndBooks,
+  },
+])
+
+const bookMoreItems = computed<DfMoreMenuItem[]>(() => [
+  { id: 'create', label: t('createLorebook'), icon: Plus, onSelect: () => { createBookOpen.value = true } },
+  { id: 'import', label: t('import'), icon: Upload, onSelect: () => { importBookInput.value?.click() } },
+  {
+    id: 'export',
+    label: t('export'),
+    icon: Download,
+    disabled: !selectedBookId.value,
+    onSelect: exportCurrentBook,
+  },
+])
+
 onBeforeRouteLeave(() => confirmDiscardUnsaved())
 onBeforeRouteUpdate((to, from) => (to.query.world !== from.query.world ? confirmDiscardUnsaved() : true))
 
@@ -77,16 +105,6 @@ async function onBookSelectChange(event: Event) {
   const select = event.target as HTMLSelectElement
   await selectBookSafe(select.value)
   select.value = selectedBookId.value
-}
-
-function runLoreMore(action: () => void | Promise<void>): void {
-  loreMoreOpen.value = false
-  void action()
-}
-
-function runBookMore(action: () => void | Promise<void>): void {
-  bookMoreOpen.value = false
-  void action()
 }
 </script>
 
@@ -107,32 +125,7 @@ function runBookMore(action: () => void | Promise<void>): void {
           <Plus class="h-4 w-4" />
           <span>{{ t('addLoreEntry') }}</span>
         </DfButton>
-        <DfPopover v-model:open="loreMoreOpen" align="end" width="w-44">
-          <template #trigger>
-            <DfButton size="sm" variant="outline" :aria-label="t('moreActions')">
-              <MoreHorizontal class="h-4 w-4" />
-              <span>{{ t('moreActions') }}</span>
-            </DfButton>
-          </template>
-          <div class="space-y-0.5">
-            <button
-              type="button"
-              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-              @click="runLoreMore(() => { recoveryOpen = true })"
-            >
-              <History class="h-3.5 w-3.5" /><span>{{ t('loreRecoveryAction') }}</span>
-            </button>
-            <div class="my-1 border-t border-[var(--border-subtle)]" />
-            <button
-              type="button"
-              :disabled="loading"
-              class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
-              @click="runLoreMore(loadWorldsAndBooks)"
-            >
-              <RefreshCw class="h-3.5 w-3.5" /><span>{{ t('refresh') }}</span>
-            </button>
-          </div>
-        </DfPopover>
+        <DfMoreMenu :items="loreMoreItems" size="sm" width="w-44" />
       </div>
     </template>
 
@@ -190,37 +183,13 @@ function runBookMore(action: () => void | Promise<void>): void {
               <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBookSettings"><Settings2 class="h-3 w-3 inline" /></button>
               <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer" @click="openBindings"><Link2 class="h-3 w-3 inline" /></button>
               <button type="button" :disabled="!selectedBookId" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer" :title="t('delete')" @click="deleteCurrentBook"><Trash2 class="h-3 w-3 inline" /></button>
-              <DfPopover v-model:open="bookMoreOpen" align="end" width="w-44">
+              <DfMoreMenu :items="bookMoreItems" width="w-44">
                 <template #trigger>
                   <button type="button" class="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" :aria-label="t('moreActions')" :title="t('moreActions')">
                     <MoreHorizontal class="h-3.5 w-3.5 inline" />
                   </button>
                 </template>
-                <div class="space-y-0.5">
-                  <button
-                    type="button"
-                    class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-                    @click="runBookMore(() => { createBookOpen = true })"
-                  >
-                    <Plus class="h-3.5 w-3.5" /><span>{{ t('createLorebook') }}</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-                    @click="runBookMore(() => { importBookInput?.click() })"
-                  >
-                    <Upload class="h-3.5 w-3.5" /><span>{{ t('import') }}</span>
-                  </button>
-                  <button
-                    type="button"
-                    :disabled="!selectedBookId"
-                    class="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
-                    @click="runBookMore(exportCurrentBook)"
-                  >
-                    <Download class="h-3.5 w-3.5" /><span>{{ t('export') }}</span>
-                  </button>
-                </div>
-              </DfPopover>
+              </DfMoreMenu>
             </div>
           </div>
           <select :value="selectedBookId" class="h-[34px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 text-[13px] text-[var(--text-primary)]" @change="onBookSelectChange">
