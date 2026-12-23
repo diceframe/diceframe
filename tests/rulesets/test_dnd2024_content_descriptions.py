@@ -91,6 +91,22 @@ def _has_cjk(text: str) -> bool:
     return bool(CJK_RE.search(text))
 
 
+def _species_option_label_ids(entity: dict[str, Any]) -> set[str]:
+    """Trait-rule ids that name a chosen option (e.g. ``giant_ancestry_cloud``).
+
+    Goliath's Giant Ancestry options carry their own localized labels in the
+    species overlay; they are not entries in ``traits`` and never get a row
+    from ``species_trait_rows``.
+    """
+
+    trait_ids = {str(row["id"]) for row in entity.get("traits") or []}
+    return {
+        str(row["id"])
+        for row in entity.get("trait_rules") or []
+        if str(row["id"]) not in trait_ids
+    }
+
+
 def _synthetic_bundle(bundle: Any, mutate) -> Any:
     entities = {
         kind: {
@@ -370,8 +386,9 @@ def test_species_trait_texts_cover_every_trait_and_feed_builder(
         shared: dict[str, set[tuple[str, str]]] = {}
         for species_id, entity in species_payloads.items():
             trait_ids = [row["id"] for row in entity["traits"]]
+            allowed_ids = set(trait_ids) | _species_option_label_ids(entity)
             merged = bundle.get("species", species_id)
-            assert set(merged["labels"]) == set(trait_ids)
+            assert set(trait_ids) <= set(merged["labels"]) <= allowed_ids
             assert set(merged["descriptions"]) == set(trait_ids)
             rows = species_trait_rows(bundle, f"species:{species_id}")
             assert [row["id"] for row in rows] == trait_ids
@@ -557,14 +574,15 @@ def test_content_coverage_guard_is_data_driven() -> None:
     for path in (BUNDLE_ROOT / "content" / "species").glob("*.json"):
         entity = json.loads(path.read_text(encoding="utf-8"))
         trait_ids = {row["id"] for row in entity["traits"]}
+        allowed_ids = trait_ids | _species_option_label_ids(entity)
         trait_count += len(entity["traits"])
         for locale in ("zh-CN", "en"):
             fields = json.loads(
                 (BUNDLE_ROOT / "locales" / locale / "species" / f"{entity['id']}.json")
                 .read_text(encoding="utf-8"),
             )["fields"]
-            assert set(fields["labels"]) == trait_ids
-            assert set(fields["descriptions"]) == trait_ids
+            assert trait_ids <= set(fields["labels"]) <= allowed_ids
+            assert trait_ids <= set(fields["descriptions"]) <= allowed_ids
             assert all(str(value).strip() for value in fields["labels"].values())
             assert all(str(value).strip() for value in fields["descriptions"].values())
     assert trait_count == 33

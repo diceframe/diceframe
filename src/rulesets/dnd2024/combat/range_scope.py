@@ -203,6 +203,7 @@ def _turned_area_cells(
 
 def _teleport_cells(
     combat: Mapping[str, Any], actor_id: str, base_ft: int, *, space_id: str = "",
+    allow_occupied: bool = True,
 ) -> list[str]:
     """Every board cell the teleport may land on, by the validation predicate.
 
@@ -224,7 +225,7 @@ def _teleport_cells(
                 teleport_target_cell(
                     combat, actor_id, {"target_cell": {"x": x, "y": y}},
                     range_ft=base_ft, start_actor_id=space_id or None,
-                    allow_occupied=True,
+                    allow_occupied=allow_occupied,
                 )
             except SpatialError:
                 continue
@@ -376,6 +377,17 @@ def action_range_scope(
             return _line_result(
                 combat, actor, actor_id, action, from_actor_position=True,
             )
+        if target_kind == "teleport":
+            reach = int(action.get("origin_limit_ft") or action.get("range_ft") or 0)
+            if is_grid(combat):
+                cells = _teleport_cells(
+                    combat, actor_id, reach, allow_occupied=False,
+                )
+                return _cell_result(cells, reach)
+            return _line_result(
+                combat, actor, actor_id, {"origin_limit_ft": reach},
+                from_actor_position=True,
+            )
         if target_kind in {"creature", "bloodied_creature", "undead", "hostile"} or bool(
             action.get("requires_target")
         ):
@@ -435,7 +447,7 @@ def attach_range_scopes(
         elif kind == "class_capability":
             if (
                 int(entry.get("range_ft") or 0) > 0
-                or str(entry.get("target_kind") or "") == "position"
+                or str(entry.get("target_kind") or "") in {"position", "teleport"}
             ):
                 entry["range_scope"] = action_range_scope(combat, actor, entry)
         elif kind == "land_aid":

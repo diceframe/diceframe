@@ -1,0 +1,704 @@
+{
+  "kind": "monster",
+  "cases": [
+    {
+      "name": "minimal_valid",
+      "record": {
+        "profile_id": "contract_goblin",
+        "name": "Contract Goblin",
+        "source_ref": "module:contract-pack",
+        "hp": 7,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 10,
+          "int": 10,
+          "wis": 8,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "full_statblock",
+      "record": {
+        "profile_id": "contract_clockwork_sentinel",
+        "name": "Contract Clockwork Sentinel",
+        "source_ref": "module:contract-pack",
+        "creature_type": "construct",
+        "subtype": "clockwork",
+        "size": "medium",
+        "cr": "2",
+        "xp": 450,
+        "proficiency_bonus": 2,
+        "hit_dice": "4d8+4",
+        "passive_perception": 10,
+        "hp": 22,
+        "armor_class": 14,
+        "speeds": {
+          "walk": 30,
+          "fly": 60,
+          "hover": true
+        },
+        "abilities": {
+          "str": 15,
+          "dex": 12,
+          "con": 13,
+          "int": 5,
+          "wis": 10,
+          "cha": 6
+        },
+        "saving_throws": {
+          "dex": 3
+        },
+        "skills": {
+          "stealth": 4
+        },
+        "senses": {
+          "darkvision": 60
+        },
+        "languages": [
+          "language:common"
+        ],
+        "resist_damage_types": [
+          "fire"
+        ],
+        "immune_damage_types": [
+          "poison"
+        ],
+        "vulnerable_damage_types": [
+          "lightning"
+        ],
+        "condition_immunities": [
+          "poisoned"
+        ],
+        "attacks": [
+          {
+            "id": "slam-0",
+            "name": "Slam",
+            "attack_bonus": 5,
+            "range": 5,
+            "long_range": 5,
+            "damage": [
+              {
+                "dice": "1d8+3",
+                "type": "bludgeoning"
+              },
+              {
+                "dice": "1d4",
+                "type": "fire"
+              }
+            ],
+            "riders": [
+              {
+                "kind": "prone",
+                "max_target_size": "large",
+                "duration": "until_stand"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "multiattack-0",
+            "name": "Multiattack",
+            "kind": "multiattack",
+            "repeat": {
+              "attack_id": "slam-0",
+              "count": 2
+            }
+          },
+          {
+            "id": "steam-0",
+            "name": "Steam Breath",
+            "kind": "save_action",
+            "ability": "con",
+            "dc": 12,
+            "on_fail": [
+              {
+                "damage": [
+                  {
+                    "dice": "2d6",
+                    "type": "fire"
+                  }
+                ]
+              }
+            ],
+            "on_success": [
+              {
+                "damage": [
+                  {
+                    "dice": "1d6",
+                    "type": "fire"
+                  }
+                ]
+              }
+            ],
+            "area": {
+              "shape": "cone",
+              "size_ft": 15
+            },
+            "usage_limits": {
+              "recharge": {
+                "from": 5,
+                "to": 6
+              }
+            }
+          }
+        ],
+        "traits": [
+          {
+            "id": "pack_tactics",
+            "name": "Pack Tactics",
+            "text": "Ally nearby."
+          }
+        ],
+        "reactions": [
+          {
+            "id": "parry",
+            "kind": "ac_bonus",
+            "bonus": 2
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "variant_raw_shape",
+      "record": {
+        "profile_id": "contract_goblin_chief",
+        "name": "Contract Goblin Chief",
+        "base": "monster:contract_goblin",
+        "overrides": {
+          "hp": 12
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "record_not_object",
+      "record": [],
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "unknown_field",
+      "record": {
+        "profile_id": "contract_goblin",
+        "name": "Contract Goblin",
+        "source_ref": "module:contract-pack",
+        "hp": 7,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 10,
+          "int": 10,
+          "wis": 8,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ],
+        "mystery": 1
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "field_required",
+      "record": {
+        "profile_id": "contract_goblin",
+        "name": "   ",
+        "source_ref": "module:contract-pack",
+        "hp": 7,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 10,
+          "int": 10,
+          "wis": 8,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "field_too_long",
+      "record": {
+        "profile_id": "contract_goblin",
+        "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "source_ref": "module:contract-pack",
+        "hp": 7,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 10,
+          "int": 10,
+          "wis": 8,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_too_long"
+      }
+    },
+    {
+      "name": "invalid_id",
+      "record": {
+        "profile_id": "Contract Goblin!",
+        "name": "Contract Goblin",
+        "source_ref": "module:contract-pack",
+        "hp": 7,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 10,
+          "int": 10,
+          "wis": 8,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_id"
+      }
+    },
+    {
+      "name": "invalid_source_ref",
+      "record": {
+        "profile_id": "contract_goblin",
+        "name": "Contract Goblin",
+        "source_ref": "nonsense:x",
+        "hp": 7,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 10,
+          "int": 10,
+          "wis": 8,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_source_ref"
+      }
+    },
+    {
+      "name": "invalid_abilities",
+      "record": {
+        "profile_id": "contract_goblin",
+        "name": "Contract Goblin",
+        "source_ref": "module:contract-pack",
+        "hp": 7,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 10
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_abilities"
+      }
+    },
+    {
+      "name": "engine_contract_rejected",
+      "record": {
+        "profile_id": "contract_goblin",
+        "name": "Contract Goblin",
+        "source_ref": "module:contract-pack",
+        "hp": 10001,
+        "armor_class": 15,
+        "speed": 30,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 10,
+          "int": 10,
+          "wis": 8,
+          "cha": 8
+        },
+        "attacks": [
+          {
+            "id": "scimitar",
+            "name": "Scimitar",
+            "damage": "1d6+2",
+            "attack_bonus": 4
+          }
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "engine_contract_rejected"
+      }
+    },
+    {
+      "name": "invalid_variant_base",
+      "record": {
+        "profile_id": "contract_orphan",
+        "overrides": {
+          "hp": 1
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_variant_base"
+      }
+    },
+    {
+      "name": "invalid_overrides",
+      "record": {
+        "profile_id": "contract_goblin_chief",
+        "base": "monster:contract_goblin",
+        "overrides": [
+          "hp"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_overrides"
+      }
+    },
+    {
+      "name": "invalid_override_field",
+      "record": {
+        "profile_id": "contract_goblin_chief",
+        "base": "monster:contract_goblin",
+        "overrides": {
+          "max_hp": 12
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_override_field"
+      }
+    },
+    {
+      "name": "invalid_override_value",
+      "record": {
+        "profile_id": "contract_goblin_chief",
+        "base": "monster:contract_goblin",
+        "overrides": {
+          "hp": null
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_override_value"
+      }
+    },
+    {
+      "name": "variant_own_source_context",
+      "record": {
+        "profile_id": "contract_goblin_scout",
+        "base": {
+          "source": "module:contract-pack",
+          "kind": "monster",
+          "id": "contract_goblin"
+        }
+      },
+      "context": {
+        "mode": "record",
+        "owner_source": "module:contract-pack"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "variant_minimal_catalog_resolution",
+      "record": {
+        "profile_id": "contract_goblin_clone",
+        "base": "monster:contract_goblin"
+      },
+      "context": {
+        "mode": "catalog",
+        "owner_source": "module:contract-pack",
+        "records": {
+          "monster": [
+            {
+              "profile_id": "contract_goblin",
+              "name": "Contract Goblin",
+              "source_ref": "module:contract-pack",
+              "hp": 7,
+              "armor_class": 15,
+              "speed": 30,
+              "abilities": {
+                "str": 8,
+                "dex": 14,
+                "con": 10,
+                "int": 10,
+                "wis": 8,
+                "cha": 8
+              },
+              "attacks": [
+                {
+                  "id": "scimitar",
+                  "name": "Scimitar",
+                  "damage": "1d6+2",
+                  "attack_bonus": 4
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "variant_cycle",
+      "record": {
+        "profile_id": "contract_cycle_a",
+        "base": "monster:contract_cycle_b"
+      },
+      "context": {
+        "mode": "catalog",
+        "owner_source": "module:contract-pack",
+        "records": {
+          "monster": [
+            {
+              "profile_id": "contract_cycle_b",
+              "base": "monster:contract_cycle_a"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "variant_cycle"
+      }
+    },
+    {
+      "name": "variant_self_reference",
+      "record": {
+        "profile_id": "contract_self",
+        "base": "monster:contract_self"
+      },
+      "context": {
+        "mode": "catalog",
+        "owner_source": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "variant_self_reference"
+      }
+    },
+    {
+      "name": "variant_depth_exceeded",
+      "record": {
+        "profile_id": "contract_v10",
+        "base": "monster:contract_v9"
+      },
+      "context": {
+        "mode": "catalog",
+        "owner_source": "module:contract-pack",
+        "records": {
+          "monster": [
+            {
+              "profile_id": "contract_goblin",
+              "name": "Contract Goblin",
+              "source_ref": "module:contract-pack",
+              "hp": 7,
+              "armor_class": 15,
+              "speed": 30,
+              "abilities": {
+                "str": 8,
+                "dex": 14,
+                "con": 10,
+                "int": 10,
+                "wis": 8,
+                "cha": 8
+              },
+              "attacks": [
+                {
+                  "id": "scimitar",
+                  "name": "Scimitar",
+                  "damage": "1d6+2",
+                  "attack_bonus": 4
+                }
+              ]
+            },
+            {
+              "profile_id": "contract_v1",
+              "base": "monster:contract_goblin"
+            },
+            {
+              "profile_id": "contract_v2",
+              "base": "monster:contract_v1"
+            },
+            {
+              "profile_id": "contract_v3",
+              "base": "monster:contract_v2"
+            },
+            {
+              "profile_id": "contract_v4",
+              "base": "monster:contract_v3"
+            },
+            {
+              "profile_id": "contract_v5",
+              "base": "monster:contract_v4"
+            },
+            {
+              "profile_id": "contract_v6",
+              "base": "monster:contract_v5"
+            },
+            {
+              "profile_id": "contract_v7",
+              "base": "monster:contract_v6"
+            },
+            {
+              "profile_id": "contract_v8",
+              "base": "monster:contract_v7"
+            },
+            {
+              "profile_id": "contract_v9",
+              "base": "monster:contract_v8"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "variant_chain_too_deep"
+      }
+    },
+    {
+      "name": "variant_unresolved_base",
+      "record": {
+        "profile_id": "contract_goblin_missing",
+        "base": "monster:does_not_exist"
+      },
+      "context": {
+        "mode": "catalog",
+        "owner_source": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "variant_base_unresolved"
+      }
+    },
+    {
+      "name": "variant_missing_core_source",
+      "record": {
+        "profile_id": "contract_core_goblin",
+        "base": {
+          "source": "core:srd",
+          "kind": "monster",
+          "id": "goblin-warrior"
+        }
+      },
+      "context": {
+        "mode": "catalog",
+        "owner_source": "module:contract-pack"
+      },
+      "expect": {
+        "ok": false,
+        "code": "variant_base_source_missing"
+      }
+    },
+    {
+      "name": "variant_core_base_with_core",
+      "record": {
+        "profile_id": "contract_core_goblin",
+        "base": {
+          "source": "core:srd",
+          "kind": "monster",
+          "id": "goblin-warrior"
+        },
+        "overrides": {
+          "hp": 20
+        }
+      },
+      "context": {
+        "mode": "catalog",
+        "owner_source": "module:contract-pack",
+        "include_core": true
+      },
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

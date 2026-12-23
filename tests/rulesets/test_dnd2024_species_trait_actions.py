@@ -160,7 +160,15 @@ def test_species_resources_start_full_and_mirror_in_actor_view(orc_sheet) -> Non
     # Species whose active traits start at level 5 have no pool before then.
     red = _sheet("dragonborn", {"draconic_ancestry": "red"})
     assert red["ruleset_character"]["resources"].get("species") is None
-    assert _sheet("goliath")["ruleset_character"]["resources"].get("species") is None
+    # Goliath's Giant Ancestry pool exists from level 1: six options share it.
+    goliath = _sheet("goliath")["ruleset_character"]["resources"]["species"]
+    assert goliath == {
+        "giant_ancestry": {
+            "current": 2,
+            "maximum": 2,
+            "source_ref": "species:goliath:giant_ancestry_cloud",
+        },
+    }
 
 
 def test_species_level_gated_capabilities_appear_only_from_level_five() -> None:

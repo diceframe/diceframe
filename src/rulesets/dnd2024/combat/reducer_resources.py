@@ -17,6 +17,7 @@ from src.rulesets.dnd2024.character.pact_weapon import (
     record_conjured_pact_weapon,
     record_pact_weapon_bond,
 )
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.dnd2024.features.models import ClassFeatureError
 from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
@@ -341,7 +342,8 @@ def _reduce_class_resource_restored(
 
 
 def _reduce_class_resource_spent(
-    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext | None,
+    *, bundle: Any = None,
 ) -> None:
     # 职业资源永远写在既有的 canonical resources.class 结构里，
     # 不新增第二套资源表，也不允许扣成负数。
@@ -351,6 +353,34 @@ def _reduce_class_resource_spent(
     character = canonical_actor_character(snapshot, kind, raw_id)
     resource_id = str(event.get("resource_id") or "")
     species_state = (character.get("resources") or {}).get("species")
+    resolved_bundle = bundle if bundle is not None else getattr(_ctx, "bundle", None)
+    species_rows = (
+        SpeciesTraitResolver(resolved_bundle).resources(character)
+        if resolved_bundle is not None else []
+    )
+    declared_species = {
+        str(row.get("resource_id") or "")
+        for row in species_rows
+    }
+    if resource_id in declared_species:
+        # 物种池必须已经由创建/升级/休息或协调初始化：缺失时 fail closed，
+        # 绝不落到自由施放/职业资源分支去猜另一套账本。
+        entry = (
+            species_state.get(resource_id)
+            if isinstance(species_state, dict) else None
+        )
+        if not isinstance(entry, dict):
+            raise EventBatchError(
+                f"species resource is not initialized: {resource_id}"
+            )
+        amount = int(event.get("amount", 1) or 1)
+        if amount < 1:
+            raise EventBatchError("spent amount must be positive")
+        current = int(entry.get("current", 0) or 0)
+        if current < amount:
+            raise EventBatchError(f"not enough species resource: {resource_id}")
+        entry["current"] = current - amount
+        return
     if isinstance(species_state, dict) and resource_id in species_state:
         entry = species_state.get(resource_id)
         if not isinstance(entry, dict):

@@ -33,7 +33,7 @@ import { stableRowKey } from '@/lib/stableKey'
 import { useToastStore } from '@/stores/useToastStore'
 import StartingLevelAdvanceHost from './StartingLevelAdvanceHost.vue'
 import PersonaProfileEditor from './PersonaProfileEditor.vue'
-import { blankPersonaProfile, personaProfileOf, personaProfilePayload, type PersonaProfileFields } from './personaProfile'
+import { blankPersonaProfile, mergePersonaProfileIntoFinalized, personaProfileOf, personaProfilePayload, type PersonaProfileFields } from './personaProfile'
 const props = defineProps<{
   card: CharacterCard | null
   rules: RuleSummary[]
@@ -63,7 +63,6 @@ const portraitPickerOpen = ref(false)
 const cardAdvOpen = ref(false)
 const startLevelAdv = ref<InstanceType<typeof StartingLevelAdvanceHost> | null>(null)
 const personaProfile = ref<PersonaProfileFields>(blankPersonaProfile())
-
 const builderDiscovery = ref<RuleBuilderDiscovery>({ supported: false, quickPresets: [], genericChoices: null })
 const selectedPresetId = ref('')
 const ruleAttrs = ref<RuleAttrSpec[]>([])
@@ -209,7 +208,6 @@ async function handleGenericBuilderSubmit(character: Record<string, unknown>, op
     notifyCardCreated()
   } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
-
 async function saveCard() {
   if (!draft.value || !draft.value.character_name.trim()) return
   if (!editingIsAuthoritative.value && !budgetStatus.value.valid) {
@@ -228,6 +226,7 @@ async function saveCard() {
       portrait: editingPortrait.value,
       voice_profile: voiceProfile.value,
       roleplay_profile: roleplayProfile.value,
+      profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
       attrs: customAttrs.value,
       skills: customSkills.value,
       equipment: equipmentRows.value,
@@ -258,8 +257,9 @@ async function saveCard() {
           language: locale.value,
         })
         if (finalized) {
+          const finalizedWithProfile = mergePersonaProfileIntoFinalized(finalized, personaProfile.value)
           createPayload = {
-            ...finalized,
+            ...finalizedWithProfile,
             rule_id: targetRuleId,
             character_name: draft.value.character_name.trim(),
             ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}),
@@ -388,11 +388,11 @@ function attrSpecFor(key: string): RuleAttrSpec | undefined {
             <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('originIdentity') }}</label><DfInput v-model="draft.race" /></div>
             <div class="space-y-1"><label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('classRole') }}</label><DfInput v-model="draft.class" /></div>
           </div>
-          <PersonaProfileEditor v-if="editingIsAuthoritative" v-model="personaProfile" />
-          <div v-else class="space-y-1">
+          <div v-if="!editingIsAuthoritative" class="space-y-1">
             <label class="text-xs font-medium text-[var(--text-secondary)]">{{ t('background') }}</label>
             <textarea data-testid="card-editor-background" v-model="draft.background" rows="3" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 text-[13px] text-[var(--text-primary)] outline-none" />
           </div>
+          <PersonaProfileEditor v-model="personaProfile" :hide-backstory="!editingIsAuthoritative" />
           <VoicePicker v-if="!editingIsAuthoritative" v-model="voiceProfile" :language="locale" compact />
           <RoleplayProfileEditor v-model="roleplayProfile" compact />
         </template>

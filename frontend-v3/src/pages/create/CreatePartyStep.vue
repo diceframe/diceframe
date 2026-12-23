@@ -29,6 +29,7 @@ export interface PartyDraft {
   attributes?: Record<string, number>
   skills?: Array<{ name: string; value: number | string; effect?: string }>
   ruleset_character?: Record<string, unknown>
+  profile?: Record<string, string>
   card_id?: string
   preset_id?: string
   control: 'human' | 'ai' | 'unclaimed'

@@ -5,6 +5,8 @@ import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import RoleplayProfileEditor, { type RoleplayProfile } from '@/components/common/RoleplayProfileEditor.vue'
+import PersonaProfileEditor from '@/pages/characters/PersonaProfileEditor.vue'
+import { blankPersonaProfile, personaProfileOf, personaProfilePayload, type PersonaProfileFields } from '@/pages/characters/personaProfile'
 import VoicePicker from '@/components/common/VoicePicker.vue'
 import AdvancementWorkbenchHost from '@/features/rulesets/workbench/components/AdvancementWorkbenchHost.vue'
 import GmAuthoritativeAdjustPanel from './GmAuthoritativeAdjustPanel.vue'
@@ -44,6 +46,7 @@ const saving = ref(false)
 const advModalOpen = ref(false)
 const voiceProfile = ref('')
 const roleplayProfile = ref<RoleplayProfile | null>(null)
+const personaProfile = ref<PersonaProfileFields>(blankPersonaProfile())
 const proposals = ref<Array<Record<string, unknown>>>([])
 
 const isAuthoritative = computed(() =>
@@ -77,6 +80,7 @@ function syncFromPlayer() {
   }
   voiceProfile.value = String(sheet.voice_profile || '')
   roleplayProfile.value = (sheet.roleplay_profile || null) as RoleplayProfile | null
+  personaProfile.value = personaProfileOf(sheet)
   advModalOpen.value = false
 }
 
@@ -99,6 +103,7 @@ async function saveSheet() {
         character_name: draft.value.character_name.trim(),
         portrait: draft.value.portrait,
         roleplay_profile: roleplayProfile.value,
+        profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
       })
     } else {
       await gamesApi.updateCharacter(props.gameKey, props.player.user_id, {
@@ -112,6 +117,7 @@ async function saveSheet() {
         portrait: draft.value.portrait,
         voice_profile: voiceProfile.value || null,
         roleplay_profile: roleplayProfile.value,
+        profile: personaProfilePayload(personaProfile.value, { includeBackstory: false }),
         attributes: Object.keys(draft.value.attributes).length ? draft.value.attributes : undefined,
         skills: draft.value.skills
           .filter(s => s.name.trim())
@@ -174,6 +180,7 @@ watch(() => props.open, (v) => {
       <!-- Voice & Roleplay Profile (P1-13) -->
       <div class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
         <VoicePicker v-if="!isAuthoritative" v-model="voiceProfile" :language="locale" compact />
+        <PersonaProfileEditor v-model="personaProfile" hide-backstory />
         <RoleplayProfileEditor v-model="roleplayProfile" compact />
       </div>
 

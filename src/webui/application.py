@@ -12,6 +12,7 @@ from typing import Any
 from aiohttp import web
 
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
+from src.version import __version__
 from src.web_transport import ServerTransport
 from src.webui.abuse_guard import (
     ABUSE_GUARD_KEY,
@@ -167,7 +168,9 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
     ui_bundle_manager = UiBundleManager(
         Path(host_data),
         Path(dependencies.static_v2_dir).parent / "static-v3",
+        app_version=__version__,
     )
+    ui_bundle_manager.reconcile_app_version()
     application[UI_BUNDLE_MANAGER_KEY] = ui_bundle_manager
     application[UI_BUNDLE_REMOTE_KEY] = UiBundleRemoteUpdater(
         ui_bundle_manager,

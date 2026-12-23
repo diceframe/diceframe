@@ -1,7 +1,7 @@
 {
   "name": "diceframe-frontend-v3",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5179 --host 127.0.0.1",

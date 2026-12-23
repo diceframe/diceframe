@@ -155,6 +155,7 @@ def derive_form_statblock(
         "attacks": attacks,
         "actions": deepcopy(entry.get("actions") or []),
         "traits": deepcopy(entry.get("traits") or []),
+        "ability_rules": deepcopy(entry.get("ability_rules") or []),
         "counterspell_dc": int(entry.get("counterspell_dc", 0) or 0),
     }
 

@@ -12,6 +12,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.rulesets.bundle import LoadedRulesetBundle
+from src.rulesets.dnd2024.character.species_resources import (
+    sync_species_resources,
+)
 from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 
 
@@ -28,37 +31,7 @@ class SpeciesResourcesMixin:
         self, character: dict[str, Any], level: int,
     ) -> None:
         del level
-        rows = SpeciesTraitResolver(self.bundle).resources(character)
-        resources = character.setdefault("resources", {})
-        if not rows:
-            resources.pop("species", None)
-            return
-        previous_state = resources.get("species")
-        previous_state = previous_state if isinstance(previous_state, dict) else {}
-        state: dict[str, Any] = {}
-        for row in rows:
-            resource_id = str(row.get("resource_id") or "")
-            if not resource_id:
-                continue
-            maximum = int(row.get("maximum", 0) or 0)
-            previous = previous_state.get(resource_id)
-            previous = previous if isinstance(previous, dict) else None
-            if previous is None:
-                current = maximum
-            else:
-                previous_max = int(previous.get("maximum", 0) or 0)
-                previous_current = int(previous.get("current", previous_max) or 0)
-                # preserve_spent: 升级只把上限增长的部分补成可用次数，已花掉的
-                # 次数不会被扩容悄悄还回来。
-                current = min(
-                    maximum, max(0, previous_current + max(0, maximum - previous_max)),
-                )
-            state[resource_id] = {
-                "current": current,
-                "maximum": maximum,
-                "source_ref": str(row.get("source_ref") or ""),
-            }
-        resources["species"] = state
+        sync_species_resources(self.bundle, character)
 
     def _recover_species_resources(
         self, character: dict[str, Any], rest: str, events: list[dict[str, Any]],

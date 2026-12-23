@@ -264,6 +264,7 @@
     "stoneskinned": {"kind": "effect", "source_ref": "spell:stoneskin", "resist_damage_types": ["bludgeoning", "piercing", "slashing"]},
     "poison_resistant": {"kind": "effect", "source_ref": "spell:protection_from_poison", "resist_damage_types": ["poison"]},
     "slowed_10": {"kind": "effect", "source_ref": "mastery:slow", "speed_modifier": -10},
+    "goliath_frost_chill": {"kind": "effect", "source_ref": "species:goliath:giant_ancestry_frost", "speed_modifier": -10},
     "staggered": {"kind": "effect", "source_ref": "feature:stunning_strike", "speed_halved": true},
     "staggered_opening": {"kind": "effect", "source_ref": "feature:stunning_strike", "attack_modes": [{"side": "target", "mode": "advantage", "consume_on": "attack_resolved"}]},
     "reckless": {"kind": "effect", "source_ref": "feature:reckless_attack", "attack_modes": [{"side": "target", "mode": "advantage"}]},

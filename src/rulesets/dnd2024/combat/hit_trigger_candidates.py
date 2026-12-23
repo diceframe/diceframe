@@ -20,6 +20,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from src.rulesets.dnd2024.character.species_rules import (
+    SpeciesTraitResolver,
+    species_hit_rider_effects,
+)
 from src.rulesets.dnd2024.features.capability_costs import (
     ChosenSpellSlotCost,
     ResourceCost,
@@ -31,12 +35,13 @@ from src.rulesets.dnd2024.features.hit_trigger_contract import (
 )
 from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_cost_events
 from .invocation_effects import spell_slot_route
-from .primitives import attack_kind_matches, rider_attack_kind, slot_available
+from .primitives import attack_kind_matches, rider_attack_kind, size_at_most, slot_available
 from .spell_shapes import Window, shape_of
 
 HIT_DIE_ORDER = ("d6", "d8", "d10", "d12", "d20")
 FEATURE_TRIGGER_PREFIX = "feature:"
 SPELL_TRIGGER_PREFIX = "spell:"
+SPECIES_TRIGGER_PREFIX = "species:"
 
 
 def hit_dice_pool(actor: Mapping[str, Any]) -> dict[str, int]:
@@ -93,6 +98,7 @@ class EffectiveState:
     free_cast_slots: list[dict[str, Any]]
     spell_grants: list[dict[str, Any]]
     hit_dice: dict[str, int]
+    species_resources: dict[str, Any] = field(default_factory=dict)
     picked: set[str] = field(default_factory=set)
 
     def actor_view(self, base: Mapping[str, Any]) -> dict[str, Any]:
@@ -101,6 +107,7 @@ class EffectiveState:
             "slots": self.slots,
             "font_slots": self.font_slots,
             "class_resources": self.class_resources,
+            "species_resources": self.species_resources,
             "free_cast_slots": self.free_cast_slots,
             "spell_grants": self.spell_grants,
         }
@@ -138,6 +145,11 @@ def effective_state(
             if isinstance(row, Mapping)
         ],
         hit_dice=actor_hit_dice_pool(engine, instance, actor),
+        species_resources={
+            str(resource_id): deepcopy(dict(entry))
+            for resource_id, entry in (actor.get("species_resources") or {}).items()
+            if isinstance(entry, Mapping)
+        },
     )
     for pick in picks or []:
         if not isinstance(pick, Mapping):
@@ -148,6 +160,8 @@ def effective_state(
             _apply_feature_pick(engine, state, pick, trigger_id, actor)
         elif trigger_id.startswith(SPELL_TRIGGER_PREFIX):
             _apply_spell_pick(engine, state, pick, trigger_id, actor)
+        elif trigger_id.startswith(SPECIES_TRIGGER_PREFIX):
+            _apply_species_pick(engine, state, trigger_id, actor)
     return state
 
 
@@ -195,6 +209,35 @@ def _spend_class_resource(
                 0, int(row.get("current", 0) or 0) - int(amount),
             )
             return
+
+
+def _species_active_rule(
+    engine: Any, actor: Mapping[str, Any], trigger_id: str,
+) -> dict[str, Any] | None:
+    """The active species rule whose ``source_ref`` names this trigger row."""
+
+    character = engine._feature_character(actor)
+    for rule in SpeciesTraitResolver(engine.bundle).active_rules(character):
+        if str(rule.get("source_ref") or "") == trigger_id:
+            return rule
+    return None
+
+
+def _apply_species_pick(
+    engine: Any, state: EffectiveState, trigger_id: str,
+    actor: Mapping[str, Any],
+) -> None:
+    rule = _species_active_rule(engine, actor, trigger_id)
+    if rule is None:
+        return
+    uses = rule.get("uses")
+    if not isinstance(uses, Mapping):
+        return
+    resource_id = str(uses.get("resource_id") or "")
+    entry = state.species_resources.get(resource_id)
+    if not resource_id or not isinstance(entry, dict):
+        return
+    entry["current"] = max(0, int(entry.get("current", 0) or 0) - 1)
 
 
 def _apply_spell_pick(
@@ -269,7 +312,119 @@ def candidate_rows(
     rows = _feature_rows(
         engine, combat, actor, character, state, weapon, distance=distance,
     )
+    rows.extend(_species_rows(
+        engine, instance, combat, character, state, target_id=target_id,
+    ))
     rows.extend(_spell_rows(engine, combat, actor, state, weapon, target_id))
+    return rows
+
+
+def _species_rows(
+    engine: Any, instance: Any, combat: Mapping[str, Any],
+    character: Mapping[str, Any],
+    state: EffectiveState, *, target_id: str,
+) -> list[dict[str, Any]]:
+    """Species ``on_hit`` riders offered by the active ``hit_rider`` rules.
+
+    Each row carries its shared species pool cost, so it is never "free": the
+    AI's auto-pick leaves it alone and the player decides whether to spend a
+    use.  The rule's effect payload (damage, condition, speed penalty) is
+    settled by the species pick handler, not through the optional-condition
+    or heal switches of feature contracts.
+    """
+
+    resolver = SpeciesTraitResolver(engine.bundle)
+    labels = resolver.trait_labels(character)
+    size_limit_checked = False
+    target_size = ""
+    rows: list[dict[str, Any]] = []
+    for rule in resolver.active_rules(character):
+        if str(rule.get("trigger") or "") != "on_hit":
+            continue
+        trigger_id = str(rule.get("source_ref") or "")
+        if not trigger_id or trigger_id in state.picked:
+            continue
+        effects = species_hit_rider_effects(rule)
+        if not effects:
+            continue
+        damage = next(
+            (effect["damage"] for effect in effects
+             if isinstance(effect.get("damage"), Mapping)),
+            None,
+        )
+        condition = next(
+            (effect["condition"] for effect in effects
+             if isinstance(effect.get("condition"), Mapping)),
+            None,
+        )
+        speed_penalty = next(
+            (effect["speed_penalty"] for effect in effects
+             if isinstance(effect.get("speed_penalty"), Mapping)),
+            None,
+        )
+        if damage is None and condition is None and speed_penalty is None:
+            continue
+        uses = rule.get("uses")
+        resource_id = (
+            str(uses.get("resource_id") or "") if isinstance(uses, Mapping) else ""
+        )
+        if resource_id:
+            pool = state.species_resources.get(resource_id)
+            if not isinstance(pool, Mapping) or int(pool.get("current", 0) or 0) < 1:
+                continue
+        size_at_most_limit = ""
+        if condition is not None:
+            size_at_most_limit = str(condition.get("max_target_size") or "")
+            if size_at_most_limit:
+                if not size_limit_checked:
+                    target = (
+                        engine._actor_view(instance, combat, target_id)
+                        if target_id else {}
+                    )
+                    target_size = str(target.get("size") or "")
+                    size_limit_checked = True
+                if not size_at_most(target_size, size_at_most_limit):
+                    continue
+        rule_id = str(rule.get("rule_id") or "")
+        trait_id = str(rule.get("trait_id") or "")
+        row: dict[str, Any] = {
+            "trigger_id": trigger_id,
+            "source": "species",
+            "feature_id": trigger_id,
+            "rule_id": rule_id,
+            # Option rules (Giant Ancestry gifts) carry their own localized
+            # label keyed by rule id; fall back to the trait label, never a
+            # title-cased English guess.
+            "name": str(
+                labels.get(rule_id) or labels.get(trait_id) or rule_id or trait_id
+            ),
+            "owner": "species",
+            "cost": {
+                "slot": "",
+                "resources": (
+                    [{"resource_id": resource_id, "amount": 1}]
+                    if resource_id else []
+                ),
+                "timing": "",
+            },
+            "damage_dice": str(damage.get("dice") or "") if damage else "",
+            "damage_types": (
+                [str(damage.get("type") or "")] if damage else []
+            ),
+            "once_per_turn": False,
+        }
+        if condition is not None:
+            row["condition"] = {
+                "code": str(condition.get("code") or ""),
+                "optional": False,
+                **(
+                    {"size_at_most": size_at_most_limit}
+                    if size_at_most_limit else {}
+                ),
+            }
+        if speed_penalty is not None:
+            row["speed_penalty"] = deepcopy(dict(speed_penalty))
+        rows.append(row)
     return rows
 
 

@@ -11,6 +11,7 @@ from src.rulesets.dnd2024.features.resources import long_effect_active
 
 from .check_modes import condition_flags
 from .cover import cover_row
+from .initiative import initiative_rank
 from .spatial import (
     SpatialError,
     door_overrides,
@@ -447,8 +448,6 @@ class CombatEnvironmentMixin:
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
         @staticmethod
-        def _initiative_rank(combat: dict[str, Any], actor_id: str) -> tuple[int, str]: ...
-        @staticmethod
         def _position(combat: dict[str, Any], actor_id: str) -> int: ...
         catalog: Dnd2024CombatCatalog
         features: Dnd2024ClassFeatureResolver
@@ -479,7 +478,7 @@ class CombatEnvironmentMixin:
             target,
             self._projected_auras(instance, combat),
             distance_fn=self._distance,
-            initiative_rank_fn=self._initiative_rank,
+            initiative_rank_fn=initiative_rank,
         )
 
     def cover_level(
@@ -569,7 +568,7 @@ class CombatEnvironmentMixin:
             target,
             auras,
             distance_fn=self._distance,
-            initiative_rank_fn=self._initiative_rank,
+            initiative_rank_fn=initiative_rank,
         )
 
     def _cover_save_bonus(

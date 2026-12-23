@@ -76,6 +76,7 @@ from .primitives import (
     MAX_ATTACK_RIDERS,
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
+    SPECIES_DAMAGE_REACTION_DECISION,
     RIDER_DURATIONS,
     RIDER_KINDS,
     RIDER_PUSH_MAXIMUM_FT,
@@ -132,6 +133,7 @@ _TURN_DECISION_ERRORS = {
     RELENTLESS_RAGE_DECISION: "resolve the relentless rage decision first",
     SAVAGE_ATTACKER_DECISION: "resolve the savage attacker decision first",
     POWER_WORD_HEAL_DECISION: "resolve the target's reaction decision first",
+    SPECIES_DAMAGE_REACTION_DECISION: "resolve the species damage reaction first",
 }
 
 
@@ -160,6 +162,10 @@ class CombatValidationMixin(
 
     if TYPE_CHECKING:
         def _declared_capability(self, actor: Any, capability_id: str) -> Any: ...
+        def _validate_species_damage_reaction(
+            self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
+            intent: dict[str, Any],
+        ) -> None: ...
 
     @staticmethod
     def _validate_enemies(enemies: Any) -> None:
@@ -423,6 +429,22 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "only the assigned actor can resolve this survival decision"
                     )
+                return
+            if decision.get("kind") == SPECIES_DAMAGE_REACTION_DECISION:
+                kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
+                expected_owner = (
+                    gm_uid
+                    if kind == "companion"
+                    or (kind == "player" and is_ai_controlled(instance, raw_id))
+                    else str(decision.get("assigned_to") or raw_id)
+                )
+                if submitted_by != expected_owner:
+                    raise CombatIntentError(
+                        "only the assigned actor can resolve this species reaction"
+                    )
+                self._validate_species_damage_reaction(
+                    instance, combat, decision, intent,
+                )
                 return
             if decision.get("kind") in {HIT_TRIGGER_DECISION, HIT_REACTION_DECISION}:
                 kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
@@ -896,7 +918,7 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "this capability needs an active form"
                     )
-            if capability.origin_limit_ft > 0:
+            if capability.origin_limit_ft > 0 and capability.target_kind == "position":
                 origin = _capability_origin(intent)
                 actor_position = int(actor.get("position", 0) or 0)
                 if abs(origin - actor_position) > capability.origin_limit_ft:

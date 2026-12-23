@@ -43,6 +43,12 @@ describe('personaProfile helpers', () => {
     })
     expect(personaProfileOf(null)).toEqual(blankPersonaProfile())
     expect(personaProfileOf({ ruleset_character: { profile: 'not-an-object' } })).toEqual(blankPersonaProfile())
+    expect(personaProfileOf({
+      profile: { personality: 'Bold', notes: 'secret', ideals: 'Duty' },
+    })).toEqual({ ...blankPersonaProfile(), personality: 'Bold', ideals: 'Duty' })
+    expect(personaProfileOf({
+      character_sheet: { profile: { bonds: 'Her sister' } },
+    })).toEqual({ ...blankPersonaProfile(), bonds: 'Her sister' })
   })
 
   it('builds a full PATCH payload with trimmed values so cleared slots remove keys', () => {
@@ -63,6 +69,13 @@ describe('personaProfile helpers', () => {
     })
     expect(Object.keys(payload)).toHaveLength(PERSONA_SLOTS.length)
     expect(payload).not.toHaveProperty('notes')
+
+    const generic = personaProfilePayload(
+      { ...blankPersonaProfile(), personality: ' Steady ', backstory: 'Kept elsewhere' },
+      { includeBackstory: false },
+    )
+    expect(generic).not.toHaveProperty('backstory')
+    expect(generic.personality).toBe('Steady')
   })
 })
 
@@ -100,6 +113,19 @@ describe('PersonaProfileEditor', () => {
     const emitted = wrapper.emitted('update:modelValue')!
     expect(emitted[emitted.length - 1]).toEqual([{ ...blankPersonaProfile(), personality: long }])
     expect(wrapper.find('[data-testid="persona-profile-counter-personality"]').text()).toContain('125 / 120')
+    wrapper.unmount()
+  })
+
+  it('hides the backstory slot when the long background textarea owns it', () => {
+    const wrapper = mount(PersonaProfileEditor, {
+      props: {
+        modelValue: { ...blankPersonaProfile(), backstory: 'hidden', personality: 'Curious' },
+        hideBackstory: true,
+      },
+    })
+    expect(wrapper.findAll('[data-testid^="persona-profile-input-"]')).toHaveLength(PERSONA_SLOTS.length - 1)
+    expect(wrapper.find('[data-testid="persona-profile-input-backstory"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="persona-profile-total"]').text()).toContain(`7 / ${PERSONA_TOTAL_LIMIT}`)
     wrapper.unmount()
   })
 
