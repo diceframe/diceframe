@@ -234,10 +234,10 @@ class CombatAttackResolutionMixin:
                     character, "studied_attacks", "mode", "",
                 ) or "advantage"),
             })
-        # Pack Tactics 旧分支与 S1 被动态 `when.roll == "attack"` 的
-        # `modifier.roll` 来源都按声明序追加（显式 `trait_id` 行取代旧分支）。
+        # 被动态 `when.roll == "attack"` 的 `modifier.roll` 来源（含迁移 trait
+        # 的默认声明，见 `abilities/defaults.py`）按有效规则序追加。
         extra.extend(self._passive_attack_sources(
-            instance, combat, actor, target, legacy=True,
+            instance, combat, actor, target,
         ))
         # 猎人 7 的防御战术：两个选项都是"这一掷"的事实，不是条件，来源在
         # 各自的模块里合成（`combat/defensive_tactics.py`）。
