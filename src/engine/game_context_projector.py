@@ -13,6 +13,7 @@ from src.engine.game_state_contracts import (
     PlayerContextView,
 )
 from src.engine.language import normalize_language
+from src.engine.persona_profile import persona_profile_excerpt
 from src.engine import module_hooks
 
 
@@ -41,6 +42,9 @@ def _project_generic_character_sheet(character_sheet: dict[str, Any]) -> Charact
     }
     if character_sheet.get("background"):
         sheet["background"] = character_sheet["background"]
+    narrative = persona_profile_excerpt(character_sheet)
+    if narrative:
+        sheet["narrative_profile"] = narrative
     if character_sheet.get("deceased"):
         sheet["deceased"] = True
     return sheet
