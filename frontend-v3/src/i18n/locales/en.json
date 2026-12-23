@@ -6459,13 +6459,14 @@
   "updateReadyApplyBody": "Version v{version} has been downloaded and verified. Apply the update now?",
   "combatEnemySpellcastingLabel": "Monster Spellcasting",
   "combatEnemySpellcastingAtWill": "At Will",
-  "combatEnemySpellcastingPerDay": "{count}/Day",
   "combatEnemySpellcastingRemaining": "{count} left",
   "combatEnemySpellcastingHeader": "{name} · Spell Save DC {dc}",
-  "combatEnemySpellcastingAttackHeader": "{name} · Spell Attack +{bonus}",
+  "combatEnemySpellcastingAttackHeader": "{name} · Spell Attack {bonus}",
   "combatSpellBlockedUsageSpent": "This spell's uses are spent for this combat",
   "combatSpellBlockedMissingSaveDc": "This monster prints no spell save DC",
   "combatSpellBlockedMissingAttackBonus": "This monster prints no spell attack bonus",
   "combatSpellBlockedInvalidSlotLevel": "This spell entry has no valid slot level",
-  "combatSpellBlockedBonusActionSpent": "Required bonus action already spent"
+  "combatSpellBlockedBonusActionSpent": "Required bonus action already spent",
+  "combatSpellPreviewUnavailable": "Affected-target preview is not available for this action.",
+  "combatSpellLevelTag": "(Lv.{level})"
 }

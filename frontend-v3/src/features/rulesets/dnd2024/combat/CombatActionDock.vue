@@ -80,6 +80,9 @@ const simpleActions = computed(() => (
     .filter((entry): entry is { type: 'dash' | 'dodge' | 'disengage' | 'hide' | 'death_save'; row: RulesetCombatAction } => Boolean(entry.row))
 ))
 
+// Entering/leaving enemy spellcasting drops stale player-spell preview ids.
+watch(activeTab, (tab, prev) => { if (tab === 'enemy_spellcasting' || prev === 'enemy_spellcasting') emit('preview-affected', []) })
+
 const capabilityActions = computed(() => props.actions.filter(r => (
   r.type === 'class_capability' || r.type === 'capability'
 )))
@@ -178,6 +181,7 @@ function simpleLabel(type: string): string {
 const tabs = computed(() => [
   { id: 'attack' as const, label: t('combatWeaponLabel'), icon: Swords, show: Boolean(attackAction.value || actionLightRows.value.length || cleaveAction.value) },
   { id: 'spell' as const, label: t('combatSpellLabel'), icon: Wand2, show: Boolean(spellAction.value) },
+  // Server projects `spellcasting` only for the acting enemy when the viewer may use it.
   { id: 'enemy_spellcasting' as const, label: t('combatEnemySpellcastingLabel'), icon: Wand2, show: Boolean(enemyCastingAction.value) },
   { id: 'move' as const, label: t('combatMoveBtn'), icon: Footprints, show: Boolean(moveAction.value) },
   { id: 'item' as const, label: t('combatItemTab'), icon: Backpack, show: Boolean(itemList.value.length) },
@@ -352,7 +356,6 @@ const showHeaderBar = computed(() => Boolean(props.currentActor || endTurnAction
 
     <EnemySpellcastingPane
       v-else-if="activeTab === 'enemy_spellcasting' && enemyCastingAction"
-      :state-version="stateVersion"
       :action="enemyCastingAction"
       :current-actor="currentActor"
       :tokens="tokens"

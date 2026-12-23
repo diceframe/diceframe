@@ -18,7 +18,6 @@ import type {
 } from './types'
 
 const props = defineProps<{
-  stateVersion: number
   action: RulesetCombatAction
   currentActor: RulesetCombatActor | null
   tokens: BattleToken[]
@@ -42,6 +41,8 @@ const spells = computed<RulesetEnemySpellcastingSpell[]>(() => row.value.spells 
 const selectedSpell = computed(() => (
   spells.value.find(s => s.spell_ref === selectedSpellRef.value) || null
 ))
+const selectedSpellKey = computed(() => selectedSpell.value?.spell_ref || '')
+const unavailableSpells = computed(() => spells.value.filter(s => !s.available))
 
 watch(spells, list => {
   const current = list.find(s => s.spell_ref === selectedSpellRef.value)
@@ -51,8 +52,9 @@ watch(spells, list => {
 }, { immediate: true })
 
 const legalTargets = computed<RulesetCombatActor[]>(() => {
-  const all = row.value.targets || []
   const spell = selectedSpell.value
+  const revive = spell?.mode === 'revive'
+  const all = (row.value.targets || []).filter(actor => (revive || !actor.is_dead))
   if (!spell || !props.currentActor) return all
   if (spell.target_scope === 'self') {
     return all.filter(actor => actor.actor_id === props.currentActor?.actor_id)
@@ -62,17 +64,13 @@ const legalTargets = computed<RulesetCombatActor[]>(() => {
       ? actor.side === props.currentActor.side
       : actor.kind === props.currentActor?.kind
   )
+  if (spell.mode === 'revive') {
+    return all.filter(actor => allied(actor) && actor.kind === 'player' && actor.is_dead === true)
+  }
   if (spell.target_side === 'ally') return all.filter(allied)
   if (spell.target_side === 'enemy') return all.filter(actor => !allied(actor))
   return all
 })
-
-watch(selectedSpell, spell => {
-  if (!spell) return
-  selectedResistType.value = spell.resist_choice?.[0] || ''
-  selectedTargetCount.value = 1
-  selectedTargets.value = [legalTargets.value[0]?.actor_id || '']
-}, { immediate: true })
 
 const targetLimit = computed(() => Math.max(1, Number(selectedSpell.value?.target_count ?? 1)))
 
@@ -148,8 +146,40 @@ const placeable = computed<PlaceableArea | null>(() => {
   }
 })
 
+function resetSelection(): void {
+  const spell = selectedSpell.value
+  selectedResistType.value = spell?.resist_choice?.[0] || ''
+  selectedTargetCount.value = 1
+  selectedTargets.value = [legalTargets.value[0]?.actor_id || '']
+}
+
+// A new spell must never inherit the previous spell's grid origin/aim. This
+// watcher is declared before the placeable watcher below so Vue flushes the
+// clear before the new area (if any) is announced.
+watch(selectedSpellKey, () => {
+  props.grid.clearPlacement()
+  resetSelection()
+}, { immediate: true })
+
 watch(placeable, value => emit('placeable-change', value), { immediate: true })
-onBeforeUnmount(() => emit('placeable-change', null))
+
+// Keep the user's chosen targets across state refreshes, but drop ids that
+// are no longer legal (e.g. a target died).
+watch(
+  () => legalTargets.value.map(actor => actor.actor_id).join('|'),
+  () => {
+    const legal = new Set(legalTargets.value.map(actor => actor.actor_id))
+    const next = selectedTargets.value.map(id => (id && !legal.has(id) ? '' : id))
+    if (next.some((id, index) => id !== selectedTargets.value[index])) {
+      selectedTargets.value = next
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  props.grid.clearPlacement()
+  emit('placeable-change', null)
+})
 
 const nameOf = (id: string) => props.tokens.find(tok => tok.id === id)?.name || id
 const anchorName = computed(() => fallbackAnchorName(
@@ -160,13 +190,19 @@ const anchorName = computed(() => fallbackAnchorName(
   nameOf,
 ))
 
+const attackBonusText = computed(() => {
+  const bonus = Number(row.value.attack_bonus)
+  if (!Number.isFinite(bonus)) return ''
+  return bonus >= 0 ? `+${bonus}` : String(bonus)
+})
+
 const headerText = computed(() => {
   const label = row.value.label || t('combatEnemySpellcastingLabel')
   if (row.value.save_dc !== undefined) {
     return t('combatEnemySpellcastingHeader', { name: label, dc: row.value.save_dc })
   }
   if (row.value.attack_bonus !== undefined) {
-    return t('combatEnemySpellcastingAttackHeader', { name: label, bonus: row.value.attack_bonus })
+    return t('combatEnemySpellcastingAttackHeader', { name: label, bonus: attackBonusText.value })
   }
   return label
 })
@@ -203,7 +239,7 @@ function stageSpell(): void {
           :value="s.spell_ref"
           :disabled="!s.available"
         >
-          {{ s.name }} (Lv.{{ s.level }}) · {{ frequencyText(s) }}
+          {{ s.name }} {{ t('combatSpellLevelTag', { level: s.level }) }} · {{ frequencyText(s) }}
         </option>
       </select>
     </label>
@@ -214,6 +250,24 @@ function stageSpell(): void {
       data-testid="enemy-spellcasting-blocked"
     >
       {{ formatSpellBlockedReason(selectedSpell.blocked_reason, t) }}
+    </div>
+
+    <!-- Unavailable Spells & Server Reasons (disabled options cannot be selected) -->
+    <div
+      v-if="unavailableSpells.length"
+      class="pt-2 border-t border-[var(--border-subtle)] space-y-1"
+      data-testid="enemy-spellcasting-unavailable"
+    >
+      <div class="text-[11px] font-semibold text-[var(--text-muted)]">{{ t('combatUnavailableSpells') }}</div>
+      <div
+        v-for="s in unavailableSpells"
+        :key="s.spell_ref"
+        class="text-[11px] flex flex-wrap justify-between gap-1 text-[var(--text-secondary)]"
+        data-testid="enemy-spellcasting-unavailable-row"
+      >
+        <strong>{{ s.name }}</strong>
+        <span class="text-[var(--text-muted)]">{{ formatSpellBlockedReason(s.blocked_reason, t) }}</span>
+      </div>
     </div>
 
     <SpellPlacementPanel
@@ -231,6 +285,7 @@ function stageSpell(): void {
       :affected-names="[]"
       :preview-pending="false"
       :preview-error="''"
+      preview-unavailable
       :target-limit="targetLimit"
       :repeat-targets="Boolean(selectedSpell.repeat_targets)"
       :needs-targets="spellNeedsTargets"
@@ -244,6 +299,7 @@ function stageSpell(): void {
       <select
         v-model="selectedResistType"
         class="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 text-xs"
+        data-testid="enemy-spellcasting-resist"
       >
         <option v-for="rt in selectedSpell.resist_choice" :key="rt" :value="rt">
           {{ localizeCombatTerm(rt, t) }}

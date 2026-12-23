@@ -6457,15 +6457,16 @@
   "pushQuickAiFailed": "ИИ не вернул вариант риска. Введите его вручную.",
   "updateReadyApplyTitle": "Обновление готово к установке",
   "updateReadyApplyBody": "Версия v{version} загружена и проверена. Применить обновление сейчас?",
-  "combatEnemySpellcastingLabel": "Monster Spellcasting",
-  "combatEnemySpellcastingAtWill": "At Will",
-  "combatEnemySpellcastingPerDay": "{count}/Day",
-  "combatEnemySpellcastingRemaining": "{count} left",
-  "combatEnemySpellcastingHeader": "{name} · Spell Save DC {dc}",
-  "combatEnemySpellcastingAttackHeader": "{name} · Spell Attack +{bonus}",
+  "combatEnemySpellcastingLabel": "Колдовство монстров",
+  "combatEnemySpellcastingAtWill": "По желанию",
+  "combatEnemySpellcastingRemaining": "Осталось: {count}",
+  "combatEnemySpellcastingHeader": "{name} · СЛ спасброска заклинаний {dc}",
+  "combatEnemySpellcastingAttackHeader": "{name} · Атака заклинанием {bonus}",
   "combatSpellBlockedUsageSpent": "Заряды этого заклинания на этот бой исчерпаны",
   "combatSpellBlockedMissingSaveDc": "У этого монстра не указана СЛ спасброска заклинаний",
   "combatSpellBlockedMissingAttackBonus": "У этого монстра не указан бонус атаки заклинанием",
   "combatSpellBlockedInvalidSlotLevel": "В записи этого заклинания неверный уровень ячейки",
-  "combatSpellBlockedBonusActionSpent": "Требуемое бонусное действие уже потрачено"
+  "combatSpellBlockedBonusActionSpent": "Требуемое бонусное действие уже потрачено",
+  "combatSpellPreviewUnavailable": "Для этого действия предпросмотр затронутых целей недоступен.",
+  "combatSpellLevelTag": "(Уровень {level})"
 }

@@ -167,10 +167,8 @@ const grid = useGridCombat({
   t,
 })
 watch(selectedSpellRef, () => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() })
-watch(dockTab, mode => {
-  if (mode !== 'spell') { grid.clearPlacement(); castOriginId.value = ''; teleport.reset() }
-  if (mode !== 'enemy_spellcasting') enemyPlaceable.value = null
-})
+// Tab changes drop stale placement/origin/aim so values cannot carry over.
+watch(dockTab, mode => { grid.clearPlacement(); castOriginId.value = ''; teleport.reset(); if (mode !== 'enemy_spellcasting') enemyPlaceable.value = null })
 watch([() => Boolean(selectedSpell.value), () => grid.isGrid], () => teleport.reset())
 watch(castOriginId, () => { grid.clearPlacement(); teleport.clearCell() })
 
