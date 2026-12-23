@@ -1,0 +1,101 @@
+{
+  "$id": "diceframe:content-pack:dnd2024:monster:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "base"
+            ]
+          },
+          {
+            "required": [
+              "overrides"
+            ]
+          }
+        ]
+      },
+      "required": [
+        "abilities",
+        "name",
+        "profile_id"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "base": {},
+        "description": {},
+        "name": {},
+        "overrides": {},
+        "profile_id": {},
+        "source_ref": {}
+      },
+      "required": [
+        "base",
+        "profile_id"
+      ]
+    }
+  ],
+  "properties": {
+    "abilities": {},
+    "ability_rules": {},
+    "actions": {},
+    "armor_class": {},
+    "attacks": {},
+    "base": {},
+    "condition_immunities": {},
+    "cr": {},
+    "creature_type": {
+      "enum": [
+        "aberration",
+        "beast",
+        "celestial",
+        "construct",
+        "dragon",
+        "elemental",
+        "fey",
+        "fiend",
+        "giant",
+        "humanoid",
+        "monstrosity",
+        "ooze",
+        "plant",
+        "undead"
+      ]
+    },
+    "description": {},
+    "hit_dice": {},
+    "hp": {},
+    "immune_damage_types": {},
+    "languages": {},
+    "name": {},
+    "overrides": {},
+    "passive_perception": {},
+    "proficiency_bonus": {},
+    "profile_id": {},
+    "reactions": {},
+    "resist_damage_types": {},
+    "saving_throws": {},
+    "senses": {},
+    "size": {},
+    "skills": {},
+    "source_ref": {},
+    "speed": {},
+    "speeds": {},
+    "subtype": {},
+    "traits": {},
+    "vulnerable_damage_types": {},
+    "xp": {}
+  },
+  "title": "DiceFrame content-pack dnd2024 monster top-level shape (not full record validation)",
+  "type": "object",
+  "x-diceframe-note": "Top-level shape only: fields mapped to {} accept any value here; nested mechanics are validated by the runtime validator, see conformance fixtures. Records carrying base/overrides follow the variant branch: a minimal identity record whose overrides are a flat whitelist of stat-block keys.",
+  "x-diceframe-owner-runtime": "core:dnd2024",
+  "x-diceframe-record-id-field": "profile_id",
+  "x-diceframe-scope": "top-level-keys-only",
+  "x-diceframe-validator": "src.rulesets.dnd2024.content.contracts.validate_monster_profile"
+}
