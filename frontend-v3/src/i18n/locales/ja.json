@@ -5242,6 +5242,7 @@
   "tacticalLevelUnsupportedRuleset": "非対応ルールセット",
   "tacticalLightAngle": "照射角 (°)",
   "tacticalLightBright": "強光半径",
+  "tacticalLightColor": "ライトの色",
   "tacticalLightDim": "薄明半径",
   "tacticalLightInspector": "光源プロパティ",
   "tacticalLightIntensity": "強度",

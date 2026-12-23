@@ -5242,6 +5242,7 @@
   "tacticalLevelUnsupportedRuleset": "规则集不兼容",
   "tacticalLightAngle": "光照角度 (°)",
   "tacticalLightBright": "明亮半径",
+  "tacticalLightColor": "灯光颜色",
   "tacticalLightDim": "微光半径",
   "tacticalLightInspector": "光源属性",
   "tacticalLightIntensity": "光照强度",
