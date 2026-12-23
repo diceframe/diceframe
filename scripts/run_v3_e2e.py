@@ -97,6 +97,9 @@ def main() -> int:
             env["DICEFRAME_E2E_DATA_DIR"] = str(data_dir)
             env["TRPG_WEB_PORT"] = str(PORT)
             env["DICEFRAME_ABUSE_WRITE_PER_IP_LIMIT"] = "300"
+            # Like run_e2e.py: keep the smoke server on the locally built UI so a
+            # published UI bundle cannot hot-swap the page mid-run.
+            env["TRPG_UI_AUTO_UPDATE"] = "0"
             with log_file.open("w", encoding="utf-8") as output:
                 server = subprocess.Popen(
                     [sys.executable, str(ROOT / "web_server.py")],
