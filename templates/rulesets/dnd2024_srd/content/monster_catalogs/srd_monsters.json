@@ -44,7 +44,6 @@
         {
           "id": "rake-0",
           "name": "Rake",
-          "description": "Melee Attack Roll: +1, reach 5 ft. 1 Slashing damage.",
           "attack_bonus": 1,
           "damage": [
             {
@@ -53,7 +52,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +1, reach 5 ft. 1 Slashing damage."
         }
       ],
       "actions": [],
@@ -97,7 +97,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +1, reach 5 ft. 1 (1d4 - 1) Piercing damage.",
           "attack_bonus": 1,
           "damage": [
             {
@@ -106,7 +105,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +1, reach 5 ft. 1 (1d4 - 1) Piercing damage."
         }
       ],
       "actions": [],
@@ -160,7 +160,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -169,7 +168,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -215,7 +215,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4 to hit, reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -224,7 +223,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4 to hit, reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -275,7 +275,6 @@
         {
           "id": "scratch-0",
           "name": "Scratch",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -284,7 +283,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Slashing damage."
         }
       ],
       "actions": [],
@@ -329,7 +329,6 @@
         {
           "id": "club-0",
           "name": "Club",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Bludgeoning damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -338,7 +337,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -386,7 +386,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Bludgeoning damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -395,7 +394,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -448,7 +448,6 @@
         {
           "id": "ram-0",
           "name": "Ram",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Bludgeoning damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -457,7 +456,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -503,7 +503,6 @@
         {
           "id": "talons-0",
           "name": "Talons",
-          "description": "Melee Attack Roll: +4, reach 5 feet. 4 (1d4 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -512,7 +511,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 feet. 4 (1d4 + 2) Slashing damage."
         }
       ],
       "actions": [],
@@ -561,7 +561,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -570,7 +569,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -622,7 +622,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +1, reach 5 ft. 1 Fire damage.",
           "attack_bonus": 1,
           "damage": [
             {
@@ -631,7 +630,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +1, reach 5 ft. 1 Fire damage."
         }
       ],
       "actions": [],
@@ -728,7 +728,6 @@
         {
           "id": "ram-0",
           "name": "Ram",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Bludgeoning damage, or 2 (1d4) Bludgeoning damage if the goat moved 20+ feet straight toward the target immediately before the hit.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -737,7 +736,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Bludgeoning damage, or 2 (1d4) Bludgeoning damage if the goat moved 20+ feet straight toward the target immediately before the hit."
         }
       ],
       "actions": [],
@@ -783,7 +783,6 @@
         {
           "id": "talons-0",
           "name": "Talons",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 1 Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -792,7 +791,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 1 Slashing damage."
         }
       ],
       "actions": [],
@@ -846,7 +846,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage, and the target is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target has the Poisoned condition until the end of the homunculus's next turn. Failure by 5 or More: The target has the Poisoned condition for 1 minute. While Poisoned, the target has the Unconscious condition, which ends early if the target takes any damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -855,7 +854,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage, and the target is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target has the Poisoned condition until the end of the homunculus's next turn. Failure by 5 or More: The target has the Poisoned condition for 1 minute. While Poisoned, the target has the Unconscious condition, which ends early if the target takes any damage."
         }
       ],
       "actions": [],
@@ -902,7 +902,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 3 (1d6) Piercing damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -911,7 +910,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 3 (1d6) Piercing damage."
         }
       ],
       "actions": [],
@@ -965,7 +965,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +1, reach 5 ft. 1 (1d4 - 1) Piercing damage.",
           "attack_bonus": 1,
           "damage": [
             {
@@ -974,7 +973,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +1, reach 5 ft. 1 (1d4 - 1) Piercing damage."
         }
       ],
       "actions": [],
@@ -1025,7 +1025,6 @@
         {
           "id": "vile-slime-0",
           "name": "Vile Slime",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Poison damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -1034,7 +1033,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Poison damage."
         }
       ],
       "actions": [],
@@ -1080,7 +1080,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -1089,7 +1088,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -1121,15 +1121,12 @@
       "abilities": {
         "str": 4,
         "dex": 15,
-        "con": 0,
+        "con": 10,
         "int": 3,
         "wis": 10,
-        "cha": -3
+        "cha": 4
       },
-      "saving_throws": {
-        "con": 30,
-        "cha": -3
-      },
+      "saving_throws": {},
       "skills": {
         "perception": 2,
         "stealth": 6
@@ -1147,7 +1144,6 @@
         {
           "id": "tentacles-0",
           "name": "Tentacles",
-          "description": "Melee Attack Roll: +4, reach 5 ft. Hit: 1 Bludgeoning damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -1156,7 +1152,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. Hit: 1 Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -1211,7 +1208,6 @@
         {
           "id": "talons-0",
           "name": "Talons",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 1 Slashing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -1220,7 +1216,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 1 Slashing damage."
         }
       ],
       "actions": [],
@@ -1272,7 +1269,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -1281,7 +1277,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -1335,7 +1332,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -1344,7 +1340,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -1390,7 +1387,6 @@
         {
           "id": "beak-0",
           "name": "Beak",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -1399,7 +1395,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -1444,7 +1441,6 @@
         {
           "id": "sting-0",
           "name": "Sting",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage plus 3 (1d6) Poison damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -1457,7 +1453,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 1 Piercing damage plus 3 (1d6) Poison damage."
         }
       ],
       "actions": [],
@@ -1591,7 +1588,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage plus 2 (1d4) Poison damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -1604,7 +1600,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage plus 2 (1d4) Poison damage."
         }
       ],
       "actions": [],
@@ -1662,7 +1659,6 @@
         {
           "id": "beak-0",
           "name": "Beak",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Piercing damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -1671,7 +1667,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Piercing damage."
         }
       ],
       "actions": [],
@@ -1727,7 +1724,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 1 Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -1736,7 +1732,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 1 Piercing damage."
         }
       ],
       "actions": [],
@@ -1789,7 +1786,6 @@
         {
           "id": "slam-0",
           "name": "Slam",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Bludgeoning damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -1798,7 +1794,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Bludgeoning damage."
         }
       ],
       "actions": [
@@ -1865,7 +1862,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -1874,7 +1870,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage."
         }
       ],
       "actions": [
@@ -1962,7 +1959,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -1971,12 +1967,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage."
         },
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -1986,6 +1982,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -2060,7 +2057,6 @@
         {
           "id": "grab-0",
           "name": "Grab",
-          "description": "Melee Attack Roll: +4, reach 10 ft. 9 (2d6 + 2) Bludgeoning damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12).",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2070,6 +2066,7 @@
           ],
           "range": 10,
           "long_range": 10,
+          "description": "Melee Attack Roll: +4, reach 10 ft. 9 (2d6 + 2) Bludgeoning damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12).",
           "riders": [
             {
               "kind": "grapple",
@@ -2081,7 +2078,6 @@
         {
           "id": "light-hammer-0",
           "name": "Light Hammer",
-          "description": "Melee or Ranged Attack Roll: +4 (with Advantage if the target is Grappled by the bugbear), reach 10 ft. or range 20/60 ft. 9 (3d4 + 2) Bludgeoning damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2091,6 +2087,7 @@
           ],
           "range": 10,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +4 (with Advantage if the target is Grappled by the bugbear), reach 10 ft. or range 20/60 ft. 9 (3d4 + 2) Bludgeoning damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -2150,7 +2147,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2159,7 +2155,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage."
         }
       ],
       "actions": [
@@ -2247,7 +2244,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 12. First Failure The target has the Poisoned condition. While Poisoned, the target's Hit Point maximum doesn't return to normal when finishing a Long Rest, and it repeats the save every 24 hours that elapse, ending the effect on itself on a success. Subsequent Failures: The Poisoned target's Hit Point maximum decreases by 5 (1d10).",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2256,7 +2252,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 12. First Failure The target has the Poisoned condition. While Poisoned, the target's Hit Point maximum doesn't return to normal when finishing a Long Rest, and it repeats the save every 24 hours that elapse, ending the effect on itself on a success. Subsequent Failures: The Poisoned target's Hit Point maximum decreases by 5 (1d10)."
         }
       ],
       "actions": [
@@ -2315,7 +2312,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 8 (1d10 + 3) Piercing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -2325,6 +2321,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 8 (1d10 + 3) Piercing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -2388,7 +2385,6 @@
         {
           "id": "thorn-burst-0",
           "name": "Thorn Burst",
-          "description": "Ranged Attack Roll: +6, range 60 ft. 7 (1d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -2397,12 +2393,12 @@
             }
           ],
           "range": 60,
-          "long_range": 60
+          "long_range": 60,
+          "description": "Ranged Attack Roll: +6, range 60 ft. 7 (1d6 + 4) Piercing damage."
         },
         {
           "id": "vine-lash-0",
           "name": "Vine Lash",
-          "description": "Melee Attack Roll: +6, reach 10 ft. 8 (1d8 + 4) Slashing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -2411,10 +2407,45 @@
             }
           ],
           "range": 10,
-          "long_range": 10
+          "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 8 (1d8 + 4) Slashing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "cha",
+          "requires_components": true,
+          "save_dc": 14,
+          "spells": [
+            {
+              "spell": "animal_friendship"
+            },
+            {
+              "spell": "charm_monster"
+            },
+            {
+              "spell": "druidcraft"
+            },
+            {
+              "spell": "entangle",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "pass_without_trace",
+              "usage_limits": {
+                "per_day": 1
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The dryad casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 14):\n\n- **At Will:** Animal Friendship, Charm Monster, Druidcraft\n- **1/Day Each:** Entangle, Pass without Trace"
+        }
+      ],
       "traits": [
         {
           "id": "magic_resistance",
@@ -2468,7 +2499,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 3 (1d6) Necrotic damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2481,12 +2511,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 3 (1d6) Necrotic damage."
         },
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Slashing damage. If the target is a creature that isn't an Undead or elf, it is subjected to the following effect. Constitution Saving Throw: DC 10. Failure: The target has the Paralyzed condition until the end of its next turn.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2495,7 +2525,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Slashing damage. If the target is a creature that isn't an Undead or elf, it is subjected to the following effect. Constitution Saving Throw: DC 10. Failure: The target has the Paralyzed condition until the end of its next turn."
         }
       ],
       "actions": [
@@ -2556,7 +2587,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage plus 3 (1d6) Radiant damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -2569,7 +2599,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage plus 3 (1d6) Radiant damage."
         }
       ],
       "actions": [
@@ -2627,7 +2658,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -2636,7 +2666,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage."
         }
       ],
       "actions": [],
@@ -2685,7 +2716,6 @@
         {
           "id": "tentacles-0",
           "name": "Tentacles",
-          "description": "Melee Attack Roll: +5, reach 10 ft. 10 (2d6 + 3) Bludgeoning damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 13) from all eight tentacles. While Grappled, the target has the Restrained condition.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -2695,6 +2725,7 @@
           ],
           "range": 10,
           "long_range": 10,
+          "description": "Melee Attack Roll: +5, reach 10 ft. 10 (2d6 + 3) Bludgeoning damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 13) from all eight tentacles. While Grappled, the target has the Restrained condition.",
           "riders": [
             {
               "kind": "grapple",
@@ -2756,7 +2787,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage plus 7 (2d6) Poison damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -2769,7 +2799,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage plus 7 (2d6) Poison damage."
         }
       ],
       "actions": [],
@@ -2827,7 +2858,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 5 (2d4) Poison damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12).",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2841,6 +2871,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 5 (2d4) Poison damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12).",
           "riders": [
             {
               "kind": "grapple",
@@ -2903,7 +2934,6 @@
         {
           "id": "gouge-0",
           "name": "Gouge",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Piercing damage, and the target has the Poisoned condition until the end of its next turn.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2913,6 +2943,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Piercing damage, and the target has the Poisoned condition until the end of its next turn.",
           "riders": [
             {
               "kind": "condition",
@@ -2975,7 +3006,6 @@
         {
           "id": "scimitar-0",
           "name": "Scimitar",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2984,12 +3014,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage."
         },
         {
           "id": "shortbow-0",
           "name": "Shortbow",
-          "description": "Ranged Attack Roll: +4, range 80/320 ft. 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -2998,7 +3028,8 @@
             }
           ],
           "range": 80,
-          "long_range": 320
+          "long_range": 320,
+          "description": "Ranged Attack Roll: +4, range 80/320 ft. 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage."
         }
       ],
       "actions": [
@@ -3069,7 +3100,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 6 (2d4 + 1) Slashing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -3078,7 +3108,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 6 (2d4 + 1) Slashing damage."
         }
       ],
       "actions": [],
@@ -3124,7 +3155,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3133,7 +3163,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Slashing damage."
         }
       ],
       "actions": [
@@ -3205,7 +3236,6 @@
         {
           "id": "sting-0",
           "name": "Sting",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage plus 7 (2d6) Poison damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3218,7 +3248,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage plus 7 (2d6) Poison damage."
         }
       ],
       "actions": [],
@@ -3272,7 +3303,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3281,7 +3311,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Slashing damage."
         }
       ],
       "actions": [],
@@ -3335,7 +3366,6 @@
         {
           "id": "dagger-0",
           "name": "Dagger",
-          "description": "Melee or Ranged Attack Roll: +5, reach 5 ft. or range 20/60 ft. 5 (1d4 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3345,6 +3375,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +5, reach 5 ft. or range 20/60 ft. 5 (1d4 + 3) Piercing damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -3400,7 +3431,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage, and the target has the Poisoned condition until the start of the quasit's next turn.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3410,6 +3440,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage, and the target has the Poisoned condition until the start of the quasit's next turn.",
           "riders": [
             {
               "kind": "condition",
@@ -3481,7 +3512,6 @@
         {
           "id": "life-drain-0",
           "name": "Life Drain",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d6) Necrotic damage. If the target is a creature, its Hit Point maximum decreases by an amount equal to the damage taken.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -3490,7 +3520,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d6) Necrotic damage. If the target is a creature, its Hit Point maximum decreases by an amount equal to the damage taken."
         }
       ],
       "actions": [],
@@ -3550,7 +3581,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage plus 7 (2d6) Radiant damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3563,7 +3593,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Slashing damage plus 7 (2d6) Radiant damage."
         }
       ],
       "actions": [],
@@ -3622,7 +3653,6 @@
         {
           "id": "hand-crossbow-0",
           "name": "Hand Crossbow",
-          "description": "Ranged Attack Roll: +4, range 30/120 ft. 5 (1d6 + 2) Piercing damage plus 7 (2d6) Poison damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -3635,12 +3665,12 @@
             }
           ],
           "range": 30,
-          "long_range": 120
+          "long_range": 120,
+          "description": "Ranged Attack Roll: +4, range 30/120 ft. 5 (1d6 + 2) Piercing damage plus 7 (2d6) Poison damage."
         },
         {
           "id": "shortsword-0",
           "name": "Shortsword",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 7 (2d6) Poison damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -3653,7 +3683,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 7 (2d6) Poison damage."
         }
       ],
       "actions": [
@@ -3712,7 +3743,6 @@
         {
           "id": "bites-0",
           "name": "Bites",
-          "description": "Melee Attack Roll: +5 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 8 (2d4 + 3) Piercing damage, or 5 (1d4 + 3) Piercing damage if the swarm is Bloodied.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3721,7 +3751,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 8 (2d4 + 3) Piercing damage, or 5 (1d4 + 3) Piercing damage if the swarm is Bloodied."
         }
       ],
       "actions": [],
@@ -3780,7 +3811,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3790,6 +3820,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -3855,7 +3886,6 @@
         {
           "id": "fist-0",
           "name": "Fist",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Bludgeoning damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3864,12 +3894,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Bludgeoning damage."
         },
         {
           "id": "rock-0",
           "name": "Rock",
-          "description": "Ranged Attack Roll: +5, range 25/50 ft. 10 (2d6 + 3) Bludgeoning damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -3878,7 +3908,8 @@
             }
           ],
           "range": 25,
-          "long_range": 50
+          "long_range": 50,
+          "description": "Ranged Attack Roll: +5, range 25/50 ft. 10 (2d6 + 3) Bludgeoning damage."
         }
       ],
       "actions": [
@@ -3938,7 +3969,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -3947,7 +3977,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage."
         }
       ],
       "actions": [
@@ -4004,7 +4035,6 @@
         {
           "id": "petrifying-bite-0",
           "name": "Petrifying Bite",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 11. First Failure The target has the Restrained condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure The target has the Petrified condition, instead of the Restrained condition, for 24 hours.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4013,7 +4043,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Piercing damage. If the target is a creature, it is subjected to the following effect. Constitution Saving Throw: DC 11. First Failure The target has the Restrained condition. The target repeats the save at the end of its next turn if it is still Restrained, ending the effect on itself on a success. Second Failure The target has the Petrified condition, instead of the Restrained condition, for 24 hours."
         }
       ],
       "actions": [],
@@ -4061,7 +4092,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12). While Grappled, the target has the Restrained condition.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -4071,6 +4101,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12). While Grappled, the target has the Restrained condition.",
           "riders": [
             {
               "kind": "grapple",
@@ -4135,7 +4166,6 @@
         {
           "id": "crush-0",
           "name": "Crush",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage, and the darkmantle attaches to the target. If the target is a Medium or smaller creature and the darkmantle had Advantage on the attack roll, it covers the target, which has the Blinded condition and is suffocating while the darkmantle is attached in this way. While attached to a target, the darkmantle can attack only the target but has Advantage on its attack rolls. Its Speed becomes 0, it can't benefit from any bonus to its Speed, and it moves with the target. A creature can take an action to try to detach the darkmantle from itself, doing so with a successful DC 13 Strength (Athletics) check. On its turn, the darkmantle can detach itself by using 5 feet of movement.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -4144,7 +4174,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage, and the darkmantle attaches to the target. If the target is a Medium or smaller creature and the darkmantle had Advantage on the attack roll, it covers the target, which has the Blinded condition and is suffocating while the darkmantle is attached in this way. While attached to a target, the darkmantle can attack only the target but has Advantage on its attack rolls. Its Speed becomes 0, it can't benefit from any bonus to its Speed, and it moves with the target. A creature can take an action to try to detach the darkmantle from itself, doing so with a successful DC 13 Strength (Athletics) check. On its turn, the darkmantle can detach itself by using 5 feet of movement."
         }
       ],
       "actions": [],
@@ -4198,7 +4229,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -4207,7 +4237,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Slashing damage."
         }
       ],
       "actions": [],
@@ -4257,7 +4288,6 @@
         {
           "id": "ram-0",
           "name": "Ram",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the goat moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -4267,6 +4297,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the goat moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -4317,7 +4348,6 @@
         {
           "id": "ram-0",
           "name": "Ram",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Bludgeoning damage, or 11 (2d8 + 2) Bludgeoning damage if the seahorse moved 20+ feet straight toward the target immediately before the hit.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -4326,7 +4356,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Bludgeoning damage, or 11 (2d8 + 2) Bludgeoning damage if the seahorse moved 20+ feet straight toward the target immediately before the hit."
         }
       ],
       "actions": [],
@@ -4376,7 +4407,6 @@
         {
           "id": "sting-0",
           "name": "Sting",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 5 (2d4) Poison damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -4389,7 +4419,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage plus 5 (2d4) Poison damage."
         }
       ],
       "actions": [],
@@ -4440,7 +4471,6 @@
         {
           "id": "bone-bow-0",
           "name": "Bone Bow",
-          "description": "Ranged Attack Roll: +3, range 150/600 ft. 6 (1d10 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4449,12 +4479,12 @@
             }
           ],
           "range": 150,
-          "long_range": 600
+          "long_range": 600,
+          "description": "Ranged Attack Roll: +3, range 150/600 ft. 6 (1d10 + 1) Piercing damage."
         },
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -4463,7 +4493,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage."
         }
       ],
       "actions": [],
@@ -4511,7 +4542,6 @@
         {
           "id": "pseudopod-0",
           "name": "Pseudopod",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 10 (2d8 + 1) Acid damage. Nonmagical armor worn by the target takes a -1 penalty to the AC it offers. The armor is destroyed if the penalty reduces its AC to 10. The penalty can be removed by casting the Mending spell on the armor.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4520,7 +4550,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 10 (2d8 + 1) Acid damage. Nonmagical armor worn by the target takes a -1 penalty to the AC it offers. The armor is destroyed if the penalty reduces its AC to 10. The penalty can be removed by casting the Mending spell on the armor."
         }
       ],
       "actions": [],
@@ -4574,7 +4605,6 @@
         {
           "id": "longbow-0",
           "name": "Longbow",
-          "description": "Ranged Attack Roll: +3, range 150/600 ft. 5 (1d8 + 1) Piercing damage plus 7 (3d4) Poison damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4587,12 +4617,12 @@
             }
           ],
           "range": 150,
-          "long_range": 600
+          "long_range": 600,
+          "description": "Ranged Attack Roll: +3, range 150/600 ft. 5 (1d8 + 1) Piercing damage plus 7 (3d4) Poison damage."
         },
         {
           "id": "longsword-0",
           "name": "Longsword",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 12 (2d10 + 1) Slashing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4601,7 +4631,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 12 (2d10 + 1) Slashing damage."
         }
       ],
       "actions": [],
@@ -4661,7 +4692,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Slashing damage plus 2 (1d4) Cold damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4674,7 +4704,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Slashing damage plus 2 (1d4) Cold damage."
         }
       ],
       "actions": [
@@ -4767,7 +4798,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Slashing damage plus 3 (1d6) Fire damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4780,7 +4810,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Slashing damage plus 3 (1d6) Fire damage."
         }
       ],
       "actions": [
@@ -4866,7 +4897,6 @@
         {
           "id": "touch-0",
           "name": "Touch",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d4 + 2) Fire damage. If the target is a creature or a flammable object that isn't being worn or carried, it starts burning.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -4875,7 +4905,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d4 + 2) Fire damage. If the target is a creature or a flammable object that isn't being worn or carried, it starts burning."
         }
       ],
       "actions": [],
@@ -4923,7 +4954,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d4 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -4932,7 +4962,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d4 + 2) Piercing damage."
         }
       ],
       "actions": [],
@@ -4988,7 +5019,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d8 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -4997,7 +5027,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d8 + 1) Piercing damage."
         }
       ],
       "actions": [],
@@ -5045,7 +5076,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Slashing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -5054,7 +5084,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Slashing damage."
         }
       ],
       "actions": [
@@ -5116,7 +5147,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Bludgeoning damage. If the target is a Medium or smaller creature, the satyr pushes the target up to 10 feet straight away from itself.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -5125,7 +5155,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Bludgeoning damage. If the target is a Medium or smaller creature, the satyr pushes the target up to 10 feet straight away from itself."
         }
       ],
       "actions": [
@@ -5202,7 +5233,6 @@
         {
           "id": "longbow-0",
           "name": "Longbow",
-          "description": "Ranged Attack Roll: +4, range 150/600 ft. 6 (1d8 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -5211,12 +5241,12 @@
             }
           ],
           "range": 150,
-          "long_range": 600
+          "long_range": 600,
+          "description": "Ranged Attack Roll: +4, range 150/600 ft. 6 (1d8 + 2) Piercing damage."
         },
         {
           "id": "shortsword-0",
           "name": "Shortsword",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -5225,7 +5255,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage."
         }
       ],
       "actions": [
@@ -5296,7 +5327,6 @@
         {
           "id": "draining-swipe-0",
           "name": "Draining Swipe",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Necrotic damage, and the target's Strength score decreases by 1d4. The target dies if this reduces that score to 0. If a Humanoid is slain by this attack, a Shadow rises from the corpse 1d4 hours later.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -5305,7 +5335,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Necrotic damage, and the target's Strength score decreases by 1d4. The target dies if this reduces that score to 0. If a Humanoid is slain by this attack, a Shadow rises from the corpse 1d4 hours later."
         }
       ],
       "actions": [],
@@ -5357,7 +5388,6 @@
         {
           "id": "bites-0",
           "name": "Bites",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 6 (2d4 + 1) Poison damage, or 3 (1d4 + 1) Poison damage if the swarm is Bloodied.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -5366,7 +5396,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 6 (2d4 + 1) Poison damage, or 3 (1d4 + 1) Poison damage if the swarm is Bloodied."
         }
       ],
       "actions": [],
@@ -5422,7 +5453,6 @@
         {
           "id": "heavy-crossbow-0",
           "name": "Heavy Crossbow",
-          "description": "Ranged Attack Roll: +3, range 100/400 ft. 6 (1d10 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -5431,12 +5461,12 @@
             }
           ],
           "range": 100,
-          "long_range": 400
+          "long_range": 400,
+          "description": "Ranged Attack Roll: +3, range 100/400 ft. 6 (1d10 + 1) Piercing damage."
         },
         {
           "id": "mace-0",
           "name": "Mace",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Bludgeoning damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -5445,7 +5475,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -5496,7 +5527,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (2d4 + 4) Slashing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -5505,7 +5535,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (2d4 + 4) Slashing damage."
         }
       ],
       "actions": [],
@@ -5550,7 +5581,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (2d4 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the horse moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -5560,6 +5590,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (2d4 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the horse moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -5614,7 +5645,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 7 (1d6 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target has the Prone condition.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -5623,7 +5653,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 7 (1d6 + 4) Bludgeoning damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target has the Prone condition."
         }
       ],
       "actions": [],
@@ -5672,7 +5703,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage, and the next attack roll made against the target before the start of the worg's next turn has Advantage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -5681,7 +5711,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage, and the next attack roll made against the target before the start of the worg's next turn has Advantage."
         }
       ],
       "actions": [],
@@ -5738,7 +5769,6 @@
         {
           "id": "slash-0",
           "name": "Slash",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -5747,7 +5777,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Slashing damage."
         }
       ],
       "actions": [],
@@ -5790,7 +5821,6 @@
         {
           "id": "beak-0",
           "name": "Beak",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -5799,7 +5829,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage."
         }
       ],
       "actions": [],
@@ -5850,7 +5881,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -5859,7 +5889,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Piercing damage."
         }
       ],
       "actions": [],
@@ -5902,7 +5933,6 @@
         {
           "id": "gore-0",
           "name": "Gore",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Piercing damage. If the target is a Medium or smaller creature and the boar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Piercing damage and has the Prone condition.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -5912,6 +5942,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Piercing damage. If the target is a Medium or smaller creature and the boar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Piercing damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -5967,7 +5998,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -5976,7 +6006,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage."
         }
       ],
       "actions": [
@@ -6045,7 +6076,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 6 (1d4 + 4) Bludgeoning damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -6054,7 +6084,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 6 (1d4 + 4) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -6103,7 +6134,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Slashing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -6112,7 +6142,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Slashing damage."
         }
       ],
       "actions": [],
@@ -6159,7 +6190,6 @@
         {
           "id": "ram-0",
           "name": "Ram",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Bludgeoning damage and has the Prone condition.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -6169,6 +6199,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 3 (1d6) Bludgeoning damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -6223,7 +6254,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 6 (2d4 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -6232,7 +6262,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 6 (2d4 + 1) Piercing damage."
         }
       ],
       "actions": [],
@@ -6278,7 +6309,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -6287,7 +6317,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage."
         }
       ],
       "actions": [],
@@ -6333,7 +6364,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage, and the target has the Poisoned condition until the start of the centipede's next turn.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -6343,6 +6373,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage, and the target has the Poisoned condition until the start of the centipede's next turn.",
           "riders": [
             {
               "kind": "condition",
@@ -6398,7 +6429,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d6 + 2) Piercing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 11).",
           "attack_bonus": 3,
           "damage": [
             {
@@ -6408,6 +6438,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d6 + 2) Piercing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 11).",
           "riders": [
             {
               "kind": "grapple",
@@ -6468,7 +6499,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -6477,7 +6507,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage."
         }
       ],
       "actions": [],
@@ -6539,7 +6570,6 @@
         {
           "id": "talons-0",
           "name": "Talons",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -6548,10 +6578,35 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "wis",
+          "requires_components": false,
+          "spells": [
+            {
+              "spell": "detect_evil_and_good"
+            },
+            {
+              "spell": "detect_magic"
+            },
+            {
+              "spell": "clairvoyance",
+              "usage_limits": {
+                "per_day": 1
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The owl casts one of the following spells, requiring no spell components and using Wisdom as the spellcasting ability:\n\n- **At Will:** Detect Evil and Good, Detect Magic\n- **1/Day Each:** Clairvoyance"
+        }
+      ],
       "traits": [
         {
           "id": "flyby",
@@ -6602,7 +6657,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6, reach 10 ft. 6 (1d4 + 4) Piercing damage plus 4 (1d8) Poison damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -6615,7 +6669,8 @@
             }
           ],
           "range": 10,
-          "long_range": 10
+          "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 6 (1d4 + 4) Piercing damage plus 4 (1d8) Poison damage."
         }
       ],
       "actions": [],
@@ -6665,7 +6720,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Piercing damage plus 5 (2d4) Poison damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -6678,7 +6732,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Piercing damage plus 5 (2d4) Poison damage."
         }
       ],
       "actions": [],
@@ -6734,7 +6789,6 @@
         {
           "id": "scimitar-0",
           "name": "Scimitar",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -6743,12 +6797,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage."
         },
         {
           "id": "shortbow-0",
           "name": "Shortbow",
-          "description": "Ranged Attack Roll: +4, range 80/320 ft. 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -6757,7 +6811,8 @@
             }
           ],
           "range": 80,
-          "long_range": 320
+          "long_range": 320,
+          "description": "Ranged Attack Roll: +4, range 80/320 ft. 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage."
         }
       ],
       "actions": [
@@ -6819,7 +6874,6 @@
         {
           "id": "bone-cudgel-0",
           "name": "Bone Cudgel",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage plus 2 (1d4) Psychic damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -6832,7 +6886,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage plus 2 (1d4) Psychic damage."
         }
       ],
       "actions": [],
@@ -6881,7 +6936,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -6890,7 +6944,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Slashing damage."
         }
       ],
       "actions": [
@@ -6950,7 +7005,6 @@
         {
           "id": "mace-0",
           "name": "Mace",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Bludgeoning damage plus 2 (1d4) Radiant damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -6963,12 +7017,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Bludgeoning damage plus 2 (1d4) Radiant damage."
         },
         {
           "id": "radiant-flame-0",
           "name": "Radiant Flame",
-          "description": "Ranged Attack Roll: +4, range 60 ft. 7 (2d6) Radiant damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -6977,10 +7031,29 @@
             }
           ],
           "range": 60,
-          "long_range": 60
+          "long_range": 60,
+          "description": "Ranged Attack Roll: +4, range 60 ft. 7 (2d6) Radiant damage."
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "wis",
+          "requires_components": true,
+          "spells": [
+            {
+              "spell": "light"
+            },
+            {
+              "spell": "thaumaturgy"
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The priest casts one of the following spells, using Wisdom as the spellcasting ability:\n\n- **At Will:** Light, Thaumaturgy"
+        }
+      ],
       "traits": []
     },
     {
@@ -7030,7 +7103,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -7039,7 +7111,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage."
         }
       ],
       "actions": [
@@ -7102,7 +7175,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -7111,7 +7183,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Piercing damage."
         }
       ],
       "actions": [],
@@ -7160,7 +7233,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Bludgeoning damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -7169,7 +7241,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -7219,7 +7292,6 @@
         {
           "id": "shortbow-0",
           "name": "Shortbow",
-          "description": "Ranged Attack Roll: +5, range 80/320 ft. 6 (1d6 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -7228,12 +7300,12 @@
             }
           ],
           "range": 80,
-          "long_range": 320
+          "long_range": 320,
+          "description": "Ranged Attack Roll: +5, range 80/320 ft. 6 (1d6 + 3) Piercing damage."
         },
         {
           "id": "shortsword-0",
           "name": "Shortsword",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -7242,7 +7314,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage."
         }
       ],
       "actions": [],
@@ -7293,7 +7366,6 @@
         {
           "id": "enchanting-bow-0",
           "name": "Enchanting Bow",
-          "description": "Ranged Attack Roll: +6, range 40/160 ft. 1 Piercing damage, and the target has the Charmed condition until the start of the sprite's next turn.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -7303,6 +7375,7 @@
           ],
           "range": 40,
           "long_range": 160,
+          "description": "Ranged Attack Roll: +6, range 40/160 ft. 1 Piercing damage, and the target has the Charmed condition until the start of the sprite's next turn.",
           "riders": [
             {
               "kind": "condition",
@@ -7314,7 +7387,6 @@
         {
           "id": "needle-sword-0",
           "name": "Needle Sword",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 6 (1d4 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -7323,7 +7395,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 6 (1d4 + 4) Piercing damage."
         }
       ],
       "actions": [],
@@ -7376,7 +7449,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Slashing damage plus 2 (1d4) Fire damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -7389,7 +7461,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 2 (1d4) Slashing damage plus 2 (1d4) Fire damage."
         }
       ],
       "actions": [
@@ -7474,7 +7547,6 @@
         {
           "id": "bites-0",
           "name": "Bites",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (2d4) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -7483,7 +7555,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (2d4) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied."
         }
       ],
       "actions": [],
@@ -7535,7 +7608,6 @@
         {
           "id": "bites-0",
           "name": "Bites",
-          "description": "Melee Attack Roll: +2, reach 5 ft. 5 (2d4) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -7544,7 +7616,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +2, reach 5 ft. 5 (2d4) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied."
         }
       ],
       "actions": [],
@@ -7596,7 +7669,6 @@
         {
           "id": "beaks-0",
           "name": "Beaks",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -7605,7 +7677,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage, or 2 (1d4) Piercing damage if the swarm is Bloodied."
         }
       ],
       "actions": [],
@@ -7656,7 +7729,6 @@
         {
           "id": "rotting-touch-0",
           "name": "Rotting Touch",
-          "description": "Melee Attack Roll: +2, reach 10 ft. 4 (1d8) Necrotic damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -7665,7 +7737,8 @@
             }
           ],
           "range": 10,
-          "long_range": 10
+          "long_range": 10,
+          "description": "Melee Attack Roll: +2, reach 10 ft. 4 (1d8) Necrotic damage."
         }
       ],
       "actions": [
@@ -7724,7 +7797,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage. If the target is a Medium or smaller creature, it has the Prone condition.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -7734,6 +7806,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage. If the target is a Medium or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -7798,7 +7871,6 @@
         {
           "id": "slam-0",
           "name": "Slam",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d8 + 1) Bludgeoning damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -7807,7 +7879,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d8 + 1) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -7852,7 +7925,6 @@
         {
           "id": "light-crossbow-0",
           "name": "Light Crossbow",
-          "description": "Ranged Attack Roll: +3, range 80/320 ft. 5 (1d8 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -7861,12 +7933,12 @@
             }
           ],
           "range": 80,
-          "long_range": 320
+          "long_range": 320,
+          "description": "Ranged Attack Roll: +3, range 80/320 ft. 5 (1d8 + 1) Piercing damage."
         },
         {
           "id": "scimitar-0",
           "name": "Scimitar",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Slashing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -7875,7 +7947,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Slashing damage."
         }
       ],
       "actions": [],
@@ -7921,7 +7994,6 @@
         {
           "id": "beak-0",
           "name": "Beak",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage, or 6 (1d8 + 2) Piercing damage if the target is Bloodied.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -7930,7 +8002,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage, or 6 (1d8 + 2) Piercing damage if the target is Bloodied."
         }
       ],
       "actions": [],
@@ -7983,7 +8056,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Bludgeoning damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -7992,7 +8064,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -8042,7 +8115,6 @@
         {
           "id": "ritual-sickle-0",
           "name": "Ritual Sickle",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Slashing damage plus 1 Necrotic damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -8051,7 +8123,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Slashing damage plus 1 Necrotic damage."
         }
       ],
       "actions": [],
@@ -8098,7 +8171,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage plus 5 (2d4) Poison damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -8111,7 +8183,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 1 Piercing damage plus 5 (2d4) Poison damage."
         }
       ],
       "actions": [],
@@ -8165,7 +8238,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Bludgeoning damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 11) from one of two claws.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -8175,6 +8247,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Bludgeoning damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 11) from one of two claws.",
           "riders": [
             {
               "kind": "grapple",
@@ -8237,7 +8310,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 feet. 5 (1d4 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -8246,7 +8318,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 feet. 5 (1d4 + 3) Piercing damage."
         }
       ],
       "actions": [],
@@ -8302,7 +8375,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -8311,7 +8383,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 5 (1d4 + 3) Piercing damage."
         }
       ],
       "actions": [],
@@ -8361,7 +8434,6 @@
         {
           "id": "dagger-0",
           "name": "Dagger",
-          "description": "Melee or Ranged Attack Roll: +4, reach 5 ft. or range 20/60 ft. 4 (1d4 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -8371,6 +8443,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +4, reach 5 ft. or range 20/60 ft. 4 (1d4 + 2) Piercing damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -8433,7 +8506,6 @@
         {
           "id": "spear-0",
           "name": "Spear",
-          "description": "Melee or Ranged Attack Roll: +3, reach 5 ft. or range 20/60 ft. 4 (1d6 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -8443,6 +8515,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +3, reach 5 ft. or range 20/60 ft. 4 (1d6 + 1) Piercing damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -8494,7 +8567,6 @@
         {
           "id": "dagger-0",
           "name": "Dagger",
-          "description": "Melee or Ranged Attack Roll: +4, reach 5 ft. or range 20/60 ft. 4 (1d4 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -8504,6 +8576,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +4, reach 5 ft. or range 20/60 ft. 4 (1d4 + 2) Piercing damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -8566,7 +8639,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Piercing damage. If the target is a Medium or smaller creature, it has the Prone condition.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -8576,6 +8648,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 4 (1d6 + 1) Piercing damage. If the target is a Medium or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -8629,7 +8702,6 @@
         {
           "id": "ocean-spear-0",
           "name": "Ocean Spear",
-          "description": "Melee or Ranged Attack Roll: +2, reach 5 ft. or range 20/60 ft. 3 (1d6) Piercing damage plus 2 (1d4) Cold damage. If the target is a creature, its Speed decreases by 10 feet until the end of its next turn. HitomThe spear magically returns to the merfolk's hand immediately after a ranged attack.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -8643,6 +8715,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +2, reach 5 ft. or range 20/60 ft. 3 (1d6) Piercing damage plus 2 (1d4) Cold damage. If the target is a creature, its Speed decreases by 10 feet until the end of its next turn. HitomThe spear magically returns to the merfolk's hand immediately after a ranged attack.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -8697,7 +8770,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Bludgeoning damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -8706,7 +8778,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -8755,7 +8828,6 @@
         {
           "id": "rapier-0",
           "name": "Rapier",
-          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d8 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -8764,7 +8836,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +3, reach 5 ft. 5 (1d8 + 1) Piercing damage."
         }
       ],
       "actions": [],
@@ -8818,7 +8891,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Bludgeoning damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -8827,7 +8899,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -8873,7 +8946,6 @@
         {
           "id": "proboscis-0",
           "name": "Proboscis",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage, and the stirge attaches to the target. While attached, the stirge can't make Proboscis attacks, and the target takes 5 (2d4) Necrotic damage at the start of each of the stirge's turns. The stirge can detach itself by spending 5 feet of its movement. The target or a creature within 5 feet of it can detach the stirge as an action.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -8882,7 +8954,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage, and the stirge attaches to the target. While attached, the stirge can't make Proboscis attacks, and the target takes 5 (2d4) Necrotic damage at the start of each of the stirge's turns. The stirge can detach itself by spending 5 feet of its movement. The target or a creature within 5 feet of it can detach the stirge as an action."
         }
       ],
       "actions": [],
@@ -8928,7 +9001,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage plus 3 (1d6) Poison damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -8941,7 +9013,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 4 (1d4 + 2) Piercing damage plus 3 (1d6) Poison damage."
         }
       ],
       "actions": [],
@@ -8986,7 +9059,6 @@
         {
           "id": "spear-0",
           "name": "Spear",
-          "description": "Melee or Ranged Attack Roll: +3, reach 5 ft. or range 20/60 ft. 4 (1d6 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -8996,6 +9068,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +3, reach 5 ft. or range 20/60 ft. 4 (1d6 + 1) Piercing damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -9050,7 +9123,6 @@
         {
           "id": "slam-0",
           "name": "Slam",
-          "description": "Melee Attack Roll: +6, reach 10 ft. 13 (2d8 + 4) Bludgeoning damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9059,7 +9131,8 @@
             }
           ],
           "range": 10,
-          "long_range": 10
+          "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 13 (2d8 + 4) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -9111,7 +9184,6 @@
         {
           "id": "pistol-0",
           "name": "Pistol",
-          "description": "Ranged Attack Roll: +5, range 30/90 ft. 8 (1d10 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -9120,12 +9192,12 @@
             }
           ],
           "range": 30,
-          "long_range": 90
+          "long_range": 90,
+          "description": "Ranged Attack Roll: +5, range 30/90 ft. 8 (1d10 + 3) Piercing damage."
         },
         {
           "id": "scimitar-0",
           "name": "Scimitar",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -9134,7 +9206,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Slashing damage."
         }
       ],
       "actions": [
@@ -9213,7 +9286,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage plus 2 (1d4) Acid damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -9226,7 +9298,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage plus 2 (1d4) Acid damage."
         }
       ],
       "actions": [
@@ -9290,6 +9363,145 @@
       ]
     },
     {
+      "id": "druid",
+      "name": "Druid",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_druid",
+      "creature_type": "humanoid",
+      "subtype": "",
+      "size": "small",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 44,
+      "hit_dice": "8d8+8",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 10,
+        "dex": 12,
+        "con": 13,
+        "int": 12,
+        "wis": 16,
+        "cha": 11
+      },
+      "saving_throws": {},
+      "skills": {
+        "medicine": 5,
+        "nature": 3,
+        "perception": 5
+      },
+      "passive_perception": 15,
+      "languages": [
+        "language:common",
+        "language:sylvan"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "verdant-wisp-0",
+          "name": "Verdant Wisp",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "3d6",
+              "type": "radiant"
+            }
+          ],
+          "range": 90,
+          "long_range": 90,
+          "description": "Ranged Attack Roll: +5, range 90 ft. 10 (3d6) Radiant damage."
+        },
+        {
+          "id": "vine-staff-0",
+          "name": "Vine Staff",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d8+3",
+              "type": "bludgeoning"
+            },
+            {
+              "dice": "1d4",
+              "type": "poison"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Bludgeoning damage plus 2 (1d4) Poison damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "vine-staff-0",
+              "verdant-wisp-0"
+            ],
+            "count": 2
+          },
+          "description": "The druid makes two attacks, using Vine Staff or Verdant Wisp in any combination."
+        },
+        {
+          "id": "spellcasting",
+          "kind": "spellcasting",
+          "cost": "action",
+          "ability": "wis",
+          "requires_components": true,
+          "save_dc": 13,
+          "spells": [
+            {
+              "spell": "druidcraft"
+            },
+            {
+              "spell": "speak_with_animals"
+            },
+            {
+              "spell": "entangle",
+              "usage_limits": {
+                "per_day": 2
+              }
+            },
+            {
+              "spell": "thunderwave",
+              "usage_limits": {
+                "per_day": 2
+              }
+            },
+            {
+              "spell": "animal_messenger",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "longstrider",
+              "usage_limits": {
+                "per_day": 1
+              }
+            },
+            {
+              "spell": "moonbeam",
+              "usage_limits": {
+                "per_day": 1
+              }
+            }
+          ],
+          "name": "Spellcasting",
+          "description": "The druid casts one of the following spells, using Wisdom as the spellcasting ability (spell save DC 13):\n\n- **At Will:** Druidcraft, Speak with Animals\n- **2/Day Each:** Entangle, Thunderwave\n- **1/Day Each:** Animal Messenger, Longstrider, Moonbeam"
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "gargoyle",
       "name": "Gargoyle",
       "source_ref": "srd-5.2.1:creatures:srd-2024_gargoyle",
@@ -9337,7 +9549,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d4 + 2) Slashing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -9346,7 +9557,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (2d4 + 2) Slashing damage."
         }
       ],
       "actions": [
@@ -9411,7 +9623,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6, reach 10 ft. 11 (2d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9420,7 +9631,8 @@
             }
           ],
           "range": 10,
-          "long_range": 10
+          "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 11 (2d6 + 4) Piercing damage."
         }
       ],
       "actions": [
@@ -9517,7 +9729,6 @@
         {
           "id": "ram-0",
           "name": "Ram",
-          "description": "Melee Attack Roll: +6, reach 10 ft. 11 (2d6 + 4) Bludgeoning damage plus 5 (2d4) Radiant damage. If the target is a Huge or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9531,6 +9742,7 @@
           ],
           "range": 10,
           "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 11 (2d6 + 4) Bludgeoning damage plus 5 (2d4) Radiant damage. If the target is a Huge or smaller creature and the elk moved 20+ feet straight toward it immediately before the hit, the target takes an extra 5 (2d4) Bludgeoning damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -9595,7 +9807,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage plus 3 (1d6) Poison damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -9608,7 +9819,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage plus 3 (1d6) Poison damage."
         }
       ],
       "actions": [
@@ -9711,7 +9923,6 @@
         {
           "id": "beak-0",
           "name": "Beak",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -9720,12 +9931,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 9 (2d6 + 2) Piercing damage."
         },
         {
           "id": "tentacles-0",
           "name": "Tentacles",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12) from all four tentacles.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -9735,6 +9946,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 7 (1d10 + 2) Slashing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 12) from all four tentacles.",
           "riders": [
             {
               "kind": "grapple",
@@ -9806,7 +10018,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 8 (1d8 + 4) Piercing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 14) from both of the griffon's front claws.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9816,6 +10027,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 8 (1d8 + 4) Piercing damage. If the target is a Medium or smaller creature, it has the Grappled condition (escape DC 14) from both of the griffon's front claws.",
           "riders": [
             {
               "kind": "grapple",
@@ -9881,7 +10093,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 14 (3d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9890,7 +10101,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 14 (3d6 + 4) Piercing damage."
         }
       ],
       "actions": [],
@@ -9945,7 +10157,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 6 (1d4 + 4) Piercing damage, and the target has the Poisoned condition until the end of the merrow's next turn.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9955,6 +10166,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 6 (1d4 + 4) Piercing damage, and the target has the Poisoned condition until the end of the merrow's next turn.",
           "riders": [
             {
               "kind": "condition",
@@ -9966,7 +10178,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (2d4 + 4) Slashing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9975,12 +10186,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (2d4 + 4) Slashing damage."
         },
         {
           "id": "harpoon-0",
           "name": "Harpoon",
-          "description": "Melee or Ranged Attack Roll: +6, reach 5 ft. or range 20/60 ft. 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature, the merrow pulls the target up to 15 feet straight toward itself.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -9990,6 +10201,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +6, reach 5 ft. or range 20/60 ft. 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature, the merrow pulls the target up to 15 feet straight toward itself.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -10064,7 +10276,6 @@
         {
           "id": "gore-0",
           "name": "Gore",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10074,6 +10285,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature and the skeleton moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -10085,7 +10297,6 @@
         {
           "id": "slam-0",
           "name": "Slam",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 15 (2d10 + 4) Bludgeoning damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10094,7 +10305,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 15 (2d10 + 4) Bludgeoning damage."
         }
       ],
       "actions": [],
@@ -10142,7 +10354,6 @@
         {
           "id": "greatclub-0",
           "name": "Greatclub",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 13 (2d8 + 4) Bludgeoning damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10151,12 +10362,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 13 (2d8 + 4) Bludgeoning damage."
         },
         {
           "id": "javelin-0",
           "name": "Javelin",
-          "description": "Melee or Ranged Attack Roll: +6, reach 5 ft. or range 30/120 ft. 11 (2d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10166,6 +10377,7 @@
           ],
           "range": 5,
           "long_range": 120,
+          "description": "Melee or Ranged Attack Roll: +6, reach 5 ft. or range 30/120 ft. 11 (2d6 + 4) Piercing damage.",
           "ranged": {
             "range": 30,
             "long_range": 120
@@ -10225,7 +10437,6 @@
         {
           "id": "hooves-0",
           "name": "Hooves",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 7 (1d6 + 4) Bludgeoning damage plus 5 (2d4) Radiant damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10238,7 +10449,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 7 (1d6 + 4) Bludgeoning damage plus 5 (2d4) Radiant damage."
         }
       ],
       "actions": [],
@@ -10285,7 +10497,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6, reach 10 ft. 11 (2d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10294,7 +10505,8 @@
             }
           ],
           "range": 10,
-          "long_range": 10
+          "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 11 (2d6 + 4) Piercing damage."
         }
       ],
       "actions": [],
@@ -10353,7 +10565,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +7, reach 5 ft. 9 (1d8 + 5) Slashing damage.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -10362,7 +10573,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 9 (1d8 + 5) Slashing damage."
         }
       ],
       "actions": [
@@ -10416,7 +10628,6 @@
         {
           "id": "gore-0",
           "name": "Gore",
-          "description": "Melee Attack Roll: +7, reach 5 ft. 14 (2d8 + 5) Piercing damage. If target is a Large or smaller creature and the rhinoceros moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -10426,6 +10637,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 14 (2d8 + 5) Piercing damage. If target is a Large or smaller creature and the rhinoceros moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -10478,7 +10690,6 @@
         {
           "id": "bites-0",
           "name": "Bites",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 8 (1d8 + 4) Piercing damage—or 6 (1d4 + 4) Piercing damage if the swarm is Bloodied—plus 10 (3d6) Poison damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10491,7 +10702,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 8 (1d8 + 4) Piercing damage—or 6 (1d4 + 4) Piercing damage if the swarm is Bloodied—plus 10 (3d6) Poison damage."
         }
       ],
       "actions": [],
@@ -10548,7 +10760,6 @@
         {
           "id": "bite--0",
           "name": "Bite ",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 8 (2d4 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 11. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Wererat under the DM's control and has 10 Hit Points. Success: The target is immune to this wererat's curse for 24 hours.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -10557,12 +10768,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 8 (2d4 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 11. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Wererat under the DM's control and has 10 Hit Points. Success: The target is immune to this wererat's curse for 24 hours."
         },
         {
           "id": "hand-crossbow-0",
           "name": "Hand Crossbow",
-          "description": "Ranged Attack Roll: +5, range 30/120 ft. 6 (1d6 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -10571,12 +10782,12 @@
             }
           ],
           "range": 30,
-          "long_range": 120
+          "long_range": 120,
+          "description": "Ranged Attack Roll: +5, range 30/120 ft. 6 (1d6 + 3) Piercing damage."
         },
         {
           "id": "scratch-0",
           "name": "Scratch",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -10585,7 +10796,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Slashing damage."
         }
       ],
       "actions": [
@@ -10668,7 +10880,6 @@
         {
           "id": "tail-0",
           "name": "Tail",
-          "description": "Melee Attack Roll: +6, reach 10 ft. 9 (1d10 + 4) Bludgeoning damage. If the target is a Huge or smaller creature, it has the Prone condition.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -10678,6 +10889,7 @@
           ],
           "range": 10,
           "long_range": 10,
+          "description": "Melee Attack Roll: +6, reach 10 ft. 9 (1d10 + 4) Bludgeoning damage. If the target is a Huge or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -10749,7 +10961,6 @@
         {
           "id": "beard-0",
           "name": "Beard",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage, and the target has the Poisoned condition until the start of the devil's next turn. Until this poison ends, the target can't regain Hit Points.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -10759,6 +10970,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage, and the target has the Poisoned condition until the start of the devil's next turn. Until this poison ends, the target can't regain Hit Points.",
           "riders": [
             {
               "kind": "condition",
@@ -10770,7 +10982,6 @@
         {
           "id": "infernal-glaive-0",
           "name": "Infernal Glaive",
-          "description": "Melee Attack Roll: +5, reach 10 ft. 8 (1d10 + 3) Slashing damage. If the target is a creature and doesn't already have an infernal wound, it is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target receives an infernal wound. While wounded, the target loses 5 (1d10) Hit Points at the start of each of its turns. The wound closes after 1 minute, after a spell restores Hit Points to the target, or after the target or a creature within 5 feet of it takes an action to stanch the wound, doing so by succeeding on a DC 12 Wisdom (Medicine) check.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -10779,7 +10990,8 @@
             }
           ],
           "range": 10,
-          "long_range": 10
+          "long_range": 10,
+          "description": "Melee Attack Roll: +5, reach 10 ft. 8 (1d10 + 3) Slashing damage. If the target is a creature and doesn't already have an infernal wound, it is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target receives an infernal wound. While wounded, the target loses 5 (1d10) Hit Points at the start of each of its turns. The wound closes after 1 minute, after a spell restores Hit Points to the target, or after the target or a creature within 5 feet of it takes an action to stanch the wound, doing so by succeeding on a DC 12 Wisdom (Medicine) check."
         }
       ],
       "actions": [
@@ -10858,7 +11070,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 8 (1d10 + 3) Slashing damage plus 3 (1d6) Lightning damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -10871,7 +11082,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 8 (1d10 + 3) Slashing damage plus 3 (1d6) Lightning damage."
         }
       ],
       "actions": [
@@ -10966,7 +11178,6 @@
         {
           "id": "claw-0",
           "name": "Claw",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature, it has the Grappled condition (escape DC 13) from one of two claws.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -10976,6 +11187,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Bludgeoning damage. If the target is a Large or smaller creature, it has the Grappled condition (escape DC 13) from one of two claws.",
           "riders": [
             {
               "kind": "grapple",
@@ -10987,7 +11199,6 @@
         {
           "id": "sting-0",
           "name": "Sting",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage plus 11 (2d10) Poison damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11000,7 +11211,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage plus 11 (2d10) Poison damage."
         }
       ],
       "actions": [
@@ -11066,7 +11278,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage plus 3 (1d6) Fire damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11079,7 +11290,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Piercing damage plus 3 (1d6) Fire damage."
         }
       ],
       "actions": [
@@ -11184,7 +11396,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 21 (5d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -11193,7 +11404,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 21 (5d6 + 4) Piercing damage."
         }
       ],
       "actions": [],
@@ -11251,7 +11463,6 @@
         {
           "id": "greatsword-0",
           "name": "Greatsword",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage plus 4 (1d8) Radiant damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11264,12 +11475,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage plus 4 (1d8) Radiant damage."
         },
         {
           "id": "heavy-crossbow-0",
           "name": "Heavy Crossbow",
-          "description": "Ranged Attack Roll: +2, range 100/400 ft. 11 (2d10) Piercing damage plus 4 (1d8) Radiant damage.",
           "attack_bonus": 2,
           "damage": [
             {
@@ -11282,7 +11493,8 @@
             }
           ],
           "range": 100,
-          "long_range": 400
+          "long_range": 400,
+          "description": "Ranged Attack Roll: +2, range 100/400 ft. 11 (2d10) Piercing damage plus 4 (1d8) Radiant damage."
         }
       ],
       "actions": [
@@ -11353,7 +11565,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11362,12 +11573,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 7 (1d8 + 3) Slashing damage."
         },
         {
           "id": "tail-spike-0",
           "name": "Tail Spike",
-          "description": "Ranged Attack Roll: +5, range 100/200 ft. 7 (1d8 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11376,7 +11587,8 @@
             }
           ],
           "range": 100,
-          "long_range": 200
+          "long_range": 200,
+          "description": "Ranged Attack Roll: +5, range 100/200 ft. 7 (1d8 + 3) Piercing damage."
         }
       ],
       "actions": [
@@ -11438,7 +11650,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +7, reach 5 ft. 14 (2d8 + 5) Slashing damage.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -11447,7 +11658,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 14 (2d8 + 5) Slashing damage."
         }
       ],
       "actions": [
@@ -11518,7 +11730,6 @@
         {
           "id": "swarm-of-grasping-hands-0",
           "name": "Swarm of Grasping Hands",
-          "description": "Melee Attack Roll: +4, reach 5 ft. 20 (4d8 + 2) Necrotic damage, or 11 (2d8 + 2) Necrotic damage if the swarm is Bloodied. If the target is a Medium or smaller creature, it has the Prone condition.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -11528,6 +11739,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 20 (4d8 + 2) Necrotic damage, or 11 (2d8 + 2) Necrotic damage if the swarm is Bloodied. If the target is a Medium or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -11588,7 +11800,6 @@
         {
           "id": "greatsword-0",
           "name": "Greatsword",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11597,12 +11808,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage."
         },
         {
           "id": "heavy-crossbow-0",
           "name": "Heavy Crossbow",
-          "description": "Ranged Attack Roll: +3, range 100/400 ft. 12 (2d10 + 1) Piercing damage.",
           "attack_bonus": 3,
           "damage": [
             {
@@ -11611,7 +11822,8 @@
             }
           ],
           "range": 100,
-          "long_range": 400
+          "long_range": 400,
+          "description": "Ranged Attack Roll: +3, range 100/400 ft. 12 (2d10 + 1) Piercing damage."
         }
       ],
       "actions": [
@@ -11697,7 +11909,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Werewolf under the DM's control and has 10 Hit Points. Success: The target is immune to this werewolf's curse for 24 hours.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11706,12 +11917,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Werewolf under the DM's control and has 10 Hit Points. Success: The target is immune to this werewolf's curse for 24 hours."
         },
         {
           "id": "longbow-0",
           "name": "Longbow",
-          "description": "Ranged Attack Roll: +4, range 150/600 ft. 11 (2d8 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -11720,12 +11931,12 @@
             }
           ],
           "range": 150,
-          "long_range": 600
+          "long_range": 600,
+          "description": "Ranged Attack Roll: +4, range 150/600 ft. 11 (2d8 + 2) Piercing damage."
         },
         {
           "id": "scratch-0",
           "name": "Scratch",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -11734,7 +11945,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage."
         }
       ],
       "actions": [
@@ -11827,7 +12039,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -11837,6 +12048,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 11 (2d6 + 4) Piercing damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -11934,7 +12146,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 14 (3d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -11943,7 +12154,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 14 (3d6 + 4) Piercing damage."
         }
       ],
       "actions": [
@@ -12008,7 +12220,6 @@
         {
           "id": "javelin-0",
           "name": "Javelin",
-          "description": "Melee or Ranged Attack Roll: +6, reach 5 ft. or range 30/120 ft. 14 (3d6 + 4) Piercing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -12018,6 +12229,7 @@
           ],
           "range": 5,
           "long_range": 120,
+          "description": "Melee or Ranged Attack Roll: +6, reach 5 ft. or range 30/120 ft. 14 (3d6 + 4) Piercing damage.",
           "ranged": {
             "range": 30,
             "long_range": 120
@@ -12026,7 +12238,6 @@
         {
           "id": "longsword-0",
           "name": "Longsword",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 15 (2d10 + 4) Slashing damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -12035,7 +12246,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 15 (2d10 + 4) Slashing damage."
         }
       ],
       "actions": [
@@ -12097,7 +12309,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +7, reach 5 ft. 16 (2d10 + 5) Piercing damage.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -12106,7 +12317,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 16 (2d10 + 5) Piercing damage."
         }
       ],
       "actions": [
@@ -12183,7 +12395,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (1d10 + 4) Slashing damage plus 3 (1d6) Fire damage.",
           "attack_bonus": 6,
           "damage": [
             {
@@ -12196,7 +12407,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 9 (1d10 + 4) Slashing damage plus 3 (1d6) Fire damage."
         }
       ],
       "actions": [
@@ -12295,7 +12507,6 @@
         {
           "id": "heavy-crossbow-0",
           "name": "Heavy Crossbow",
-          "description": "Ranged Attack Roll: +4, range 100/400 ft. 13 (2d10 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -12304,12 +12515,12 @@
             }
           ],
           "range": 100,
-          "long_range": 400
+          "long_range": 400,
+          "description": "Ranged Attack Roll: +4, range 100/400 ft. 13 (2d10 + 2) Piercing damage."
         },
         {
           "id": "warhammer-0",
           "name": "Warhammer",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Bludgeoning damage. If the target is a Large or smaller creature, the tough pushes the target up to 10 feet straight away from itself.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -12318,7 +12529,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Bludgeoning damage. If the target is a Large or smaller creature, the tough pushes the target up to 10 feet straight away from itself."
         }
       ],
       "actions": [
@@ -12385,7 +12597,6 @@
         {
           "id": "gore-0",
           "name": "Gore",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Wereboar under the DM's control and has 10 Hit Points. Success: The target is immune to this wereboar's curse for 24 hours.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -12394,12 +12605,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 12. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Wereboar under the DM's control and has 10 Hit Points. Success: The target is immune to this wereboar's curse for 24 hours."
         },
         {
           "id": "javelin-0",
           "name": "Javelin",
-          "description": "Melee or Ranged Attack Roll: +5, reach 5 ft. or range 30/120 ft. 13 (3d6 + 3) Piercing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -12409,6 +12620,7 @@
           ],
           "range": 5,
           "long_range": 120,
+          "description": "Melee or Ranged Attack Roll: +5, reach 5 ft. or range 30/120 ft. 13 (3d6 + 3) Piercing damage.",
           "ranged": {
             "range": 30,
             "long_range": 120
@@ -12417,7 +12629,6 @@
         {
           "id": "tusk-0",
           "name": "Tusk",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage. If the target is a Medium or smaller creature and the wereboar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -12427,6 +12638,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage. If the target is a Medium or smaller creature and the wereboar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -12521,7 +12733,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 13. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Weretiger under the DM's control and has 10 Hit Points. Success: The target is immune to this weretiger's curse for 24 hours.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -12530,12 +12741,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 12 (2d8 + 3) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 13. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Weretiger under the DM's control and has 10 Hit Points. Success: The target is immune to this weretiger's curse for 24 hours."
         },
         {
           "id": "longbow-0",
           "name": "Longbow",
-          "description": "Ranged Attack Roll: +4, range 150/600 ft. 11 (2d8 + 2) Piercing damage.",
           "attack_bonus": 4,
           "damage": [
             {
@@ -12544,12 +12755,12 @@
             }
           ],
           "range": 150,
-          "long_range": 600
+          "long_range": 600,
+          "description": "Ranged Attack Roll: +4, range 150/600 ft. 11 (2d8 + 2) Piercing damage."
         },
         {
           "id": "scratch-0",
           "name": "Scratch",
-          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage.",
           "attack_bonus": 5,
           "damage": [
             {
@@ -12558,7 +12769,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Slashing damage."
         }
       ],
       "actions": [
@@ -12658,7 +12870,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +8, reach 5 ft. 21 (3d10 + 5) Piercing damage. If the target is a Large or smaller creature, it has the Grappled condition (escape DC 15). While Grappled, the target has the Restrained condition and can't be targeted by the crocodile's Tail.",
           "attack_bonus": 8,
           "damage": [
             {
@@ -12668,6 +12879,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +8, reach 5 ft. 21 (3d10 + 5) Piercing damage. If the target is a Large or smaller creature, it has the Grappled condition (escape DC 15). While Grappled, the target has the Restrained condition and can't be targeted by the crocodile's Tail.",
           "riders": [
             {
               "kind": "grapple",
@@ -12679,7 +12891,6 @@
         {
           "id": "tail-0",
           "name": "Tail",
-          "description": "Melee Attack Roll: +8, reach 10 ft. 18 (3d8 + 5) Bludgeoning damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "attack_bonus": 8,
           "damage": [
             {
@@ -12689,6 +12900,7 @@
           ],
           "range": 10,
           "long_range": 10,
+          "description": "Melee Attack Roll: +8, reach 10 ft. 18 (3d8 + 5) Bludgeoning damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -12770,7 +12982,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +9 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 22 (3d10 + 6) Piercing damage.",
           "attack_bonus": 9,
           "damage": [
             {
@@ -12779,7 +12990,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +9 (with Advantage if the target doesn't have all its Hit Points), reach 5 ft. 22 (3d10 + 6) Piercing damage."
         }
       ],
       "actions": [
@@ -12849,7 +13061,6 @@
         {
           "id": "spear-0",
           "name": "Spear",
-          "description": "Melee or Ranged Attack Roll: +7, reach 5 ft. or range 20/60 ft. 11 (2d6 + 4) Piercing damage.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -12859,6 +13070,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +7, reach 5 ft. or range 20/60 ft. 11 (2d6 + 4) Piercing damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -12974,7 +13186,6 @@
         {
           "id": "trash-lob-0",
           "name": "Trash Lob",
-          "description": "Ranged Attack Roll: +8, range 60/240 ft. 16 (2d10 + 5) Bludgeoning damage, and the target has the Poisoned condition until the end of its next turn.",
           "attack_bonus": 8,
           "damage": [
             {
@@ -12984,6 +13195,7 @@
           ],
           "range": 60,
           "long_range": 240,
+          "description": "Ranged Attack Roll: +8, range 60/240 ft. 16 (2d10 + 5) Bludgeoning damage, and the target has the Poisoned condition until the end of its next turn.",
           "riders": [
             {
               "kind": "condition",
@@ -12995,7 +13207,6 @@
         {
           "id": "tree-club-0",
           "name": "Tree Club",
-          "description": "Melee Attack Roll: +8, reach 10 ft. 18 (3d8 + 5) Bludgeoning damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "attack_bonus": 8,
           "damage": [
             {
@@ -13005,6 +13216,7 @@
           ],
           "range": 10,
           "long_range": 10,
+          "description": "Melee Attack Roll: +8, reach 10 ft. 18 (3d8 + 5) Bludgeoning damage. If the target is a Large or smaller creature, it has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -13068,7 +13280,6 @@
         {
           "id": "gore-0",
           "name": "Gore",
-          "description": "Melee Attack Roll: +9, reach 5 ft. 19 (2d12 + 6) Piercing damage. If the target is Huge or smaller and the triceratops moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "attack_bonus": 9,
           "damage": [
             {
@@ -13078,6 +13289,7 @@
           ],
           "range": 5,
           "long_range": 5,
+          "description": "Melee Attack Roll: +9, reach 5 ft. 19 (2d12 + 6) Piercing damage. If the target is Huge or smaller and the triceratops moved 20+ feet straight toward it immediately before the hit, the target takes an extra 9 (2d8) Piercing damage and has the Prone condition.",
           "riders": [
             {
               "kind": "prone",
@@ -13144,7 +13356,6 @@
         {
           "id": "bite-0",
           "name": "Bite",
-          "description": "Melee Attack Roll: +7, reach 5 ft. 17 (2d12 + 4) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 14. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Werebear under the DM's control and has 10 Hit Points. Success: The target is immune to this werebear's curse for 24 hours.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -13153,12 +13364,12 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 17 (2d12 + 4) Piercing damage. If the target is a Humanoid, it is subjected to the following effect. Constitution Saving Throw: DC 14. Failure: The target is cursed. If the cursed target drops to 0 Hit Points, it instead becomes a Werebear under the DM's control and has 10 Hit Points. Success: The target is immune to this werebear's curse for 24 hours."
         },
         {
           "id": "handaxe-0",
           "name": "Handaxe",
-          "description": "Melee or Ranged Attack Roll: +7, reach 5 ft or range 20/60 ft. 14 (3d6 + 4) Slashing damage.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -13168,6 +13379,7 @@
           ],
           "range": 5,
           "long_range": 60,
+          "description": "Melee or Ranged Attack Roll: +7, reach 5 ft or range 20/60 ft. 14 (3d6 + 4) Slashing damage.",
           "ranged": {
             "range": 20,
             "long_range": 60
@@ -13176,7 +13388,6 @@
         {
           "id": "rend-0",
           "name": "Rend",
-          "description": "Melee Attack Roll: +7, reach 5 ft. 13 (2d8 + 4) Slashing damage.",
           "attack_bonus": 7,
           "damage": [
             {
@@ -13185,7 +13396,8 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "description": "Melee Attack Roll: +7, reach 5 ft. 13 (2d8 + 4) Slashing damage."
         }
       ],
       "actions": [
@@ -13274,7 +13486,6 @@
     "dryad": [
       "Multiattack",
       "Speak with Beasts and Plants",
-      "Spellcasting",
       "Tree Stride (Bonus Action: movement)"
     ],
     "dust-mephit": [
@@ -13297,9 +13508,6 @@
     ],
     "giant-octopus": [
       "Ink Cloud (Reaction)"
-    ],
-    "giant-owl": [
-      "Spellcasting"
     ],
     "giant-seahorse": [
       "Bubble Dash (Bonus Action: movement)"
@@ -13362,8 +13570,7 @@
       "Multiattack"
     ],
     "priest-acolyte": [
-      "Divine Aid (Bonus Action: spell)",
-      "Spellcasting"
+      "Divine Aid (Bonus Action: spell)"
     ],
     "pseudodragon": [
       "Sting"
@@ -13485,11 +13692,9 @@
     "couatl": [
       "Constrict (rider)",
       "Divine Aid (Bonus Action: spell)",
-      "Shielded Mind",
-      "Spellcasting"
+      "Shielded Mind"
     ],
     "cultist-fanatic": [
-      "Spellcasting",
       "Spiritual Weapon (Bonus Action: spell)"
     ],
     "doppelganger": [
@@ -13497,9 +13702,6 @@
       "Read Thoughts",
       "Shape-Shift (Bonus Action: form)",
       "Unsettling Visage"
-    ],
-    "druid": [
-      "Spellcasting"
     ],
     "earth-elemental": [
       "Earth Glide",
@@ -13557,8 +13759,8 @@
       "Trample (Bonus Action: save)"
     ],
     "green-hag": [
-      "Mimicry",
-      "Spellcasting"
+      "Coven Magic",
+      "Mimicry"
     ],
     "half-dragon": [
       "Draconic Origin",
@@ -13569,12 +13771,10 @@
     ],
     "incubus": [
       "Restless Touch (rider)",
-      "Spellcasting",
       "Succubus Form"
     ],
     "lamia": [
-      "Corrupting Touch (rider)",
-      "Spellcasting"
+      "Corrupting Touch (rider)"
     ],
     "mimic": [
       "Adhesive (Object Form Only)",
@@ -13589,10 +13789,10 @@
       "Multiattack"
     ],
     "night-hag": [
+      "Coven Magic",
       "Nightmare Haunting",
       "Shape-Shift (Bonus Action: form)",
-      "Soul Bag",
-      "Spellcasting"
+      "Soul Bag"
     ],
     "nightmare": [
       "Confer Fire Resistance",
@@ -13612,8 +13812,7 @@
       "Ethereal Sight"
     ],
     "priest": [
-      "Divine Aid (Bonus Action: spell)",
-      "Spellcasting"
+      "Divine Aid (Bonus Action: spell)"
     ],
     "roper": [
       "Multiattack",
@@ -13629,6 +13828,7 @@
       "Multiattack"
     ],
     "sea-hag": [
+      "Coven Magic",
       "Illusory Appearance",
       "Vile Appearance"
     ],
@@ -13652,7 +13852,6 @@
       "Charging Horn (Legendary Action)",
       "Legendary Resistance (3/Day)",
       "Shimmering Shield (Legendary Action)",
-      "Spellcasting",
       "Unicorn's Blessing (Bonus Action: spell)"
     ],
     "vampire-familiar": [

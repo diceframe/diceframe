@@ -37,6 +37,7 @@ from .area_settlement import anchored_on_target
 from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
 from .check_modes import condition_granted_speed, marked_target_id, sense_declarations, species_senses
+from .chain_familiar import chain_familiar_forms_for_spell
 from .obscurement import actor_light_tier, affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .equipment_view import (
@@ -476,6 +477,43 @@ class CombatViewMixin(CombatFormViewMixin):
                     return dict(entry)
         return None
 
+    def _statblock_summon_forms(
+        self, effect: Mapping[str, Any], actor: dict[str, Any], spell_ref: str,
+    ) -> list[dict[str, str]]:
+        pool = effect.get("summon_form_pool") or {}
+        options: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for catalog in self.bundle.list("monster_catalog"):
+            for entry in catalog.get("entries") or []:
+                if (
+                    str(entry.get("creature_type") or "") != str(pool.get("creature_type") or "")
+                    or str(entry.get("cr") or "") != str(pool.get("cr") or "")
+                ):
+                    continue
+                form_id = str(entry.get("id") or "")
+                if not form_id or form_id in seen:
+                    continue
+                seen.add(form_id)
+                options.append({
+                    "id": form_id, "name": str(entry.get("name") or form_id),
+                })
+        extra_forms = chain_familiar_forms_for_spell(
+            self.features, self._feature_character(actor), spell_ref,
+        )
+        for form_ref in extra_forms:
+            if form_ref in seen:
+                continue
+            entry = self._statblock_by_ref(form_ref)
+            if entry is None:
+                continue
+            seen.add(form_ref)
+            options.append({
+                "id": form_ref,
+                "name": str(entry.get("name") or form_ref),
+                "creature_type": str(entry.get("creature_type") or ""),
+            })
+        return options
+
     def _player_view(
         self, uid: str, character: dict[str, Any], now_minutes: int = 0,
     ) -> dict[str, Any]:
@@ -521,13 +559,36 @@ class CombatViewMixin(CombatFormViewMixin):
         free_cast_slots = casting["free_cast_slots"]
         derived = character.get("derived") or {}
         derived_speed = max(0, int(derived.get("speed", 30) or 30))
+        # 长时效果里携带的形态事实（大型形态的 +10 速度与体形）只在持续期成立：
+        # project_long_effects 已经按世界时钟裁掉过期项，视图与规则读同一份。
+        long_effects = project_long_effects(character, now_minutes, True)
+        speed_bonus = 0
+        size_override = ""
+        for effect in long_effects.values():
+            detail = effect.get("detail") if isinstance(effect, dict) else None
+            if not isinstance(detail, dict):
+                continue
+            bonus = detail.get("speed_bonus")
+            if isinstance(bonus, int) and not isinstance(bonus, bool) and bonus > speed_bonus:
+                speed_bonus = bonus
+            declared_size = str(detail.get("size") or "")
+            if declared_size:
+                size_override = declared_size
+        effective_speed = derived_speed + speed_bonus
         view: dict[str, Any] = {
             "actor_id": _player_actor(uid), "kind": "player", "id": uid, "side": "party",
             # 尺寸是角色卡上的事实（species 的 size_options），也是"击倒只对
             # Medium 或更小生效"这类 rider 门槛的唯一依据。缺省留空表示未知，
             # 有门槛的 rider 对未知尺寸 fail closed。
-            "size": str(
+            "size": size_override or str(
                 ((character.get("identity") or {}).get("size") or "")
+            ),
+            # 物种身份随视图走：战斗里的静态物种规则（抗性、豁免优势、受擒
+            # 检定优势）都从它解析；`_feature_character` 把它带进切片。
+            "species_ref": str(
+                (character.get("sources") or {}).get("species_ref")
+                or (character.get("identity") or {}).get("species_ref")
+                or ""
             ),
             "alignment": str((character.get("identity") or {}).get("alignment") or "neutral"),
             "hp": int(resources.get("hp", 0) or 0),
@@ -541,15 +602,15 @@ class CombatViewMixin(CombatFormViewMixin):
             # 再减一遍 ``armor_training.speed_penalty``，角色卡与战斗就会报出
             # 两个不同的速度（力量 8 穿链甲：卡 20 尺、战斗 10 尺），而两边
             # 都不报错。派生值只有一份，投影只搬不重算。
-            "speed": derived_speed,
+            "speed": effective_speed,
             # 游泳速度是深水计价唯一要看的东西；派生只此一份，条件授予（speed_grants）取高。
-            "swim_speed": max(0, int(derived.get("swim_speed", 0) or 0), condition_granted_speed(self.catalog.conditions, conditions, derived_speed, "swim")),
+            "swim_speed": max(0, int(derived.get("swim_speed", 0) or 0), condition_granted_speed(self.catalog.conditions, conditions, effective_speed, "swim")),
             # 飞行不住静态派生里：long_effects 取最高（按世界时钟到期），条件授予并入。
-            "fly_speed": max(fly_speed_from(character, now_minutes), condition_granted_speed(self.catalog.conditions, conditions, derived_speed, "fly")),
+            "fly_speed": max(fly_speed_from(character, now_minutes), condition_granted_speed(self.catalog.conditions, conditions, effective_speed, "fly")),
             # 过期项不投出去：同一份视图里 fly_speed 已按到期判定归零，
             # long_effects 若原样搬出去，两个字段会互相矛盾。演员视图是
             # 内部/GM 视图，GM-only 条目不在这里裁剪。
-            "long_effects": project_long_effects(character, now_minutes, True),
+            "long_effects": long_effects,
             "armor_training": deepcopy(
                 character.get("derived", {}).get("armor_training") or {}
             ),
@@ -635,6 +696,7 @@ class CombatViewMixin(CombatFormViewMixin):
                 },
             },
             "class_resources": deepcopy(feature_projection["class_resources"]),
+            "species_resources": deepcopy(resources.get("species") or {}),
             "martial_arts_die": str(feature_projection["unarmed_damage_die"]),
             # Heroic Inspiration is a character-scoped flag: a turn-start grant
             # that combat could not read back would be re-granted every round.
@@ -1138,9 +1200,13 @@ class CombatViewMixin(CombatFormViewMixin):
                 features[feature_id] = deepcopy(stored)
         return {
             "build": actor.get("build") or {},
+            "species_ref": str(actor.get("species_ref") or ""),
             "features": features,
             "abilities": actor.get("abilities") or {},
-            "resources": {"class": class_state, "hit_dice": deepcopy(actor.get("hit_dice") or {})},
+            "resources": {
+                "class": class_state, "hit_dice": deepcopy(actor.get("hit_dice") or {}),
+                "species": deepcopy(actor.get("species_resources") or {}),
+            },
             "spellcasting": {"class": {
                 "slots_current": actor.get("slots") or {},
                 "slots_max": actor.get("slots_max") or {},
@@ -1230,6 +1296,14 @@ class CombatViewMixin(CombatFormViewMixin):
                 }
                 if "summon_kind" in effect:
                     row["summon_kind"] = str(effect.get("summon_kind") or "")
+                    if effect.get("summon_creature_types"):
+                        row["summon_creature_types"] = [
+                            str(item) for item in effect.get("summon_creature_types") or []
+                        ]
+                    if str(effect.get("summon_kind") or "") == "statblock":
+                        row["summon_forms"] = self._statblock_summon_forms(
+                            effect, actor, ref,
+                        )
                     template_id = str(effect.get("summon_template") or "")
                     template = (
                         (self.catalog.summon_templates or {}).get(template_id)

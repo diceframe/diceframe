@@ -28,6 +28,7 @@ from .effect_items import (
     ORDER_SPELL,
     EffectSource,
     damage_is_shared,
+    declared_condition_codes,
     duration_of,
     render_effect,
 )
@@ -514,6 +515,7 @@ def _settle_rule(
                 # Careful Spell 的选中者直接成功，且不掷骰：让它看起来像"运气好
                 # 的豁免"会让日志与"自动成功"混成一件事。
                 forced_outcome="success" if protected else "",
+                purpose=declared_condition_codes(items),
             )
             events.append(check)
             succeeded = bool(check.get("success"))

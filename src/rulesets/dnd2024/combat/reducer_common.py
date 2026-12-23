@@ -46,6 +46,69 @@ def canonical_actor_character(
     return companion_character(snapshot, raw_id)
 
 
+def remove_concentration_conditions(
+    snapshot: dict[str, Any], combat: dict[str, Any], owner: str,
+) -> None:
+    """Remove every condition a concentration instance applied for ``owner``.
+
+    Shared by the ordinary ``concentration.ended`` reducer and by a
+    concentrating enemy dying: death ends the spell just like a failed save,
+    and both paths must clean the same conditions off every actor.
+    """
+
+    holders: list[dict[str, Any]] = []
+    for character in (snapshot.get("characters") or {}).values():
+        if not isinstance(character, dict):
+            continue
+        conditions = character.get("conditions")
+        if isinstance(conditions, dict):
+            holders.append(conditions)
+    party = (snapshot.get("ruleset_state") or {}).get("party") or {}
+    for companion in (party.get("companions") or {}).values():
+        if not isinstance(companion, dict):
+            continue
+        character = companion.get("ruleset_character")
+        if not isinstance(character, dict):
+            continue
+        conditions = character.get("conditions")
+        if isinstance(conditions, dict):
+            holders.append(conditions)
+    for enemy in (combat.get("enemies") or {}).values():
+        if not isinstance(enemy, dict):
+            continue
+        conditions = enemy.get("conditions")
+        if isinstance(conditions, dict):
+            holders.append(conditions)
+    for conditions in holders:
+        for condition_id in [
+            key for key, value in conditions.items()
+            if isinstance(value, dict)
+            and value.get("concentration_owner") == owner
+        ]:
+            conditions.pop(condition_id, None)
+
+
+def clear_enemy_concentration(
+    snapshot: dict[str, Any], combat: dict[str, Any], actor_id: str, enemy_id: str,
+) -> None:
+    """End an enemy's concentration with the same state effects as the event.
+
+    A dead caster stops concentrating: its zones go, its ``concentration_owner``
+    conditions come off every affected actor, and the instance itself is
+    cleared.  No ``concentration.ended`` event is emitted from inside the HP
+    reducer; the death is the recorded fact and this is its state consequence.
+    """
+
+    zones = combat.get("zones") or {}
+    for zone_id, zone in list(zones.items()):
+        if str(zone.get("caster_id") or "") == actor_id and zone.get("concentration"):
+            zones.pop(zone_id, None)
+    enemy = (combat.get("enemies") or {}).get(enemy_id)
+    if isinstance(enemy, dict):
+        enemy["concentration"] = None
+    remove_concentration_conditions(snapshot, combat, actor_id)
+
+
 def release_grapples_of(
     snapshot: dict[str, Any],
     combat: dict[str, Any],
