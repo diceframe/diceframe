@@ -156,8 +156,10 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "intent_switch", "unarmed_damage_type"),
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "kind_branch", "cunning_strike"),
-    DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "kind_branch", "miss_damage"),
-    DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "kind_branch", "unimplemented"),
+    # Relocated with the S1 size split: the miss-mastery helpers moved to hit_mastery.py.
+    # Count unchanged (2 -> 2); no new debt.
+    DependencyDebt("src/rulesets/dnd2024/combat/hit_mastery.py", "kind_branch", "miss_damage"),
+    DependencyDebt("src/rulesets/dnd2024/combat/hit_mastery.py", "kind_branch", "unimplemented"),
     DependencyDebt("src/rulesets/dnd2024/combat/martial_actions.py", "feature_branch", "flurry_of_blows"),
     DependencyDebt("src/rulesets/dnd2024/combat/martial_actions.py", "feature_literal", "feature_value:heightened_focus"),
     DependencyDebt("src/rulesets/dnd2024/combat/martial_actions.py", "feature_literal", "has_feature:heightened_focus"),
