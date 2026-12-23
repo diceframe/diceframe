@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, CheckCircle2, CloudDownload, History, Package, RefreshCw, RotateCcw, Upload } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import DfMoreMenu from '@/components/ui/DfMoreMenu.vue'
+import type { DfMoreMenuItem } from '@/components/ui/moreMenu'
 import { systemApi } from '@/api/endpoints'
 import { ApiError, errorMessage } from '@/api/client'
 import { useAppLocale } from '@/lib/i18n'
@@ -28,6 +30,26 @@ const updateStore = useUpdateStore()
 const uiReleaseNotesHtml = computed(() =>
   renderMarkdown(selectReleaseNotes(updateStore.uiCheck?.release_notes, locale.value).text, { images: false }),
 )
+
+const moreItems = computed<DfMoreMenuItem[]>(() => [
+  {
+    id: 'refresh',
+    label: t('refresh'),
+    icon: RefreshCw,
+    disabled: loading.value || busy.value,
+    busy: loading.value,
+    onSelect: load,
+  },
+  {
+    id: 'rollback',
+    label: t('rollback'),
+    icon: RotateCcw,
+    disabled: busy.value,
+    busy: busy.value,
+    dividerBefore: true,
+    onSelect: rollbackBundle,
+  },
+])
 
 const cardEl = ref<HTMLElement | null>(null)
 const loading = ref(false)
@@ -217,17 +239,11 @@ watch(() => route.query.focus, () => {
           <CloudDownload class="h-3.5 w-3.5" />
           <span>{{ t('checkUiUpdate') }}</span>
         </DfButton>
-        <DfButton size="xs" variant="outline" :loading="loading" @click="load">
-          <RefreshCw class="h-3.5 w-3.5" />
-        </DfButton>
-        <DfButton size="xs" variant="outline" :loading="busy" @click="rollbackBundle">
-          <RotateCcw class="h-3.5 w-3.5" />
-          <span>{{ t('rollback') }}</span>
-        </DfButton>
         <DfButton size="xs" variant="primary" :loading="busy" @click="fileInput?.click()">
           <Upload class="h-3.5 w-3.5" />
           <span>{{ t('uiBundleUploadBtn') }}</span>
         </DfButton>
+        <DfMoreMenu :items="moreItems" :busy="loading || busy" width="w-48" />
       </div>
     </div>
 

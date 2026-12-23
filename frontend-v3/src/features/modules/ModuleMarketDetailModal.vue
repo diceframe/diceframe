@@ -275,7 +275,6 @@ async function setRating(stars: number | null) {
     </div>
 
     <template #footer>
-      <DfButton variant="ghost" @click="emit('close')">{{ t('close') }}</DfButton>
       <RouterLink v-if="item?.installed" :to="{ name: 'module-detail', params: { moduleId: item.id } }" @click="emit('close')">
         <DfButton variant="outline"><span>{{ t('open') }}</span><ArrowRight class="h-4 w-4" /></DfButton>
       </RouterLink>

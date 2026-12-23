@@ -100,7 +100,7 @@ async function handleUpload(e: Event) {
     const assetId = res.portrait?.asset_id || res.asset_id || ''
     const url = res.portrait?.url || res.url || (assetId ? `/api/avatars/${encodeURIComponent(assetId)}` : '')
     emit('select', { kind: 'upload', asset_id: assetId, url, path: res.portrait?.path || res.path })
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     await loadUserAvatars()
     emit('close')
   } catch (err) {

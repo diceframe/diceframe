@@ -111,3 +111,21 @@ export async function loadGroupedRoundImages(
     return null
   }
 }
+
+export type SectionOutcome<T> = { ok: true; value: T } | { ok: false; error: unknown }
+
+export async function settleSection<T>(promise: Promise<T>): Promise<SectionOutcome<T>> {
+  try { return { ok: true, value: await promise } }
+  catch (error) { return { ok: false, error } }
+}
+
+/** Apply a settled section result, preserving existing state and recording failures. */
+export function applySectionOutcome<T>(
+  outcome: SectionOutcome<T> | null | undefined,
+  apply: (value: T) => void,
+  errors: unknown[],
+): void {
+  if (!outcome) return
+  if (outcome.ok) apply(outcome.value)
+  else errors.push(outcome.error)
+}

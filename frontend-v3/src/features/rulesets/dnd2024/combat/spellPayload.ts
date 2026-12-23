@@ -1,6 +1,6 @@
 import type { JsonRecord } from '@/api/modules/rulesetGameplay'
 import { UNTURNED_AREA_SHAPES, type GridCell, type GridPoint } from './battleView'
-import type { CastOriginOption, RulesetCombatSpell, RulesetRangeScope } from './types'
+import type { CastOriginOption, RulesetCombatSpell, RulesetRangeScope } from '@/features/rulesets/contracts/playContract'
 
 export type { CastOriginOption }
 

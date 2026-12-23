@@ -165,7 +165,7 @@ async function save() {
       payload = buildPluginConfigPayload(effectiveFields.value, localValues.value)
     }
     await pluginsApi.updateConfig(props.config.id, payload)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
     emit('close')
   } catch (err) {
@@ -180,7 +180,7 @@ async function restartNow() {
   restarting.value = true
   try {
     await pluginsApi.restartPlugin(props.config.id)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('saved')
   } catch (err) {
     toast.error(errorMessage(err))

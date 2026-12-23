@@ -16,11 +16,25 @@ export interface ConfirmRequest {
   resolve: (value: boolean) => void
 }
 
+export type ChoiceConfirmResult = 'confirm' | 'secondary' | 'cancel'
+
+export interface ChoiceConfirmRequest {
+  title: string
+  content: string
+  confirmText?: string
+  confirmVariant?: 'primary' | 'danger'
+  secondaryText?: string
+  secondaryVariant?: 'outline' | 'danger' | 'ghost'
+  cancelText?: string
+  resolve: (choice: ChoiceConfirmResult) => void
+}
+
 let seq = 0
 
 export const useToastStore = defineStore('toast', () => {
   const items = ref<ToastItem[]>([])
   const confirmReq = ref<ConfirmRequest | null>(null)
+  const choiceReq = ref<ChoiceConfirmRequest | null>(null)
 
   function push(kind: ToastItem['kind'], text: string, duration = 3200) {
     const id = ++seq
@@ -51,9 +65,27 @@ export const useToastStore = defineStore('toast', () => {
     req?.resolve(ok)
   }
 
+  function choose(opts: Omit<ChoiceConfirmRequest, 'resolve'>): Promise<ChoiceConfirmResult> {
+    if (choiceReq.value) {
+      const prev = choiceReq.value
+      choiceReq.value = null
+      prev.resolve('cancel')
+    }
+    return new Promise((resolve) => {
+      choiceReq.value = { ...opts, resolve }
+    })
+  }
+
+  function settleChoice(choice: ChoiceConfirmResult) {
+    const req = choiceReq.value
+    choiceReq.value = null
+    req?.resolve(choice)
+  }
+
   return {
     items,
     confirmReq,
+    choiceReq,
     info: (t: string) => push('info', t),
     success: (t: string) => push('success', t),
     warning: (t: string) => push('warning', t),
@@ -61,5 +93,7 @@ export const useToastStore = defineStore('toast', () => {
     dismiss,
     confirm,
     settleConfirm,
+    choose,
+    settleChoice,
   }
 })
