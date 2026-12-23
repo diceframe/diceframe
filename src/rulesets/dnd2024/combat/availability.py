@@ -18,7 +18,7 @@ from .pact_conjure import conjure_weapon_options
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
 from . import apex, spatial
-from .summoning import summon_owner_actor_id
+from .summoning import summon_owner_actor_id, turn_intents_visible_to
 from .summon_command import forced_automatic_intent, locked_summon_rows
 from .capability_projection import project_capability_action
 from .item_dock import project_item_activation_rows
@@ -135,11 +135,7 @@ class CombatAvailabilityMixin:
             self, actor: dict[str, Any], economy: dict[str, Any],
             *, include_unavailable: bool = False,
         ) -> tuple[CombatCapabilityView, ...]: ...
-        # 造物（S0-SUMMON S3）是 capability 的第三个来源：随场上造物记录生灭。
-        def _construct_views(
-            self, actor: dict[str, Any], economy: dict[str, Any],
-            *, include_unavailable: bool = False,
-        ) -> tuple[CombatCapabilityView, ...]: ...
+        def _construct_views(self, actor: dict[str, Any], economy: dict[str, Any], *, include_unavailable: bool = False) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -200,9 +196,7 @@ class CombatAvailabilityMixin:
             *self._spell_repeat_views(
                 actor, economy, include_unavailable=include_unavailable,
             ),
-            *self._construct_views(
-                actor, economy, include_unavailable=include_unavailable,
-            ),
+            *self._construct_views(actor, economy, include_unavailable=include_unavailable),
         )
         if not views:
             return views
@@ -433,11 +427,7 @@ class CombatAvailabilityMixin:
         if current.startswith("enemy:") and not viewer_is_gm:
             return communication
         requested = _player_actor(actor_id)
-        if current.startswith("summon:"):
-            owner = summon_owner_actor_id(instance, current.removeprefix("summon:"))
-            if not (viewer_is_gm or (owner and requested == owner)):
-                return [*communication, *gm_end_combat]
-        elif requested != current and not (viewer_is_gm and current.startswith("enemy:")):
+        if not turn_intents_visible_to(instance, current, requested, viewer_is_gm):
             return [*communication, *gm_end_combat]
         pending = [
             item for item in combat.get("pending_decisions", [])
@@ -460,8 +450,7 @@ class CombatAvailabilityMixin:
             "type": "end_turn", "label": "End turn", "actor_id": current,
             "expected_version": version,
         }
-        locked = locked_summon_rows(self, instance, current, version)
-        if locked is not None:
+        if (locked := locked_summon_rows(self, instance, current, version)) is not None:
             return [*communication, *locked, *gm_end_combat]
         if "dead" in actor["conditions"]:
             return [*communication, end_turn_entry, *gm_end_combat]
@@ -1242,12 +1231,8 @@ class CombatAvailabilityMixin:
             # 失能单位不能执行动作，但它的回合照常存在（回合结束的重复豁免
             # 也靠 end_turn 触发）；直接结束回合，否则校验拒绝会卡住整条自动化。
             return end_turn
-        if actor_kind == "summon":
-            forced = forced_automatic_intent(
-                self, instance, combat, actor_raw_id, base,
-            )
-            if forced is not None:
-                return forced
+        if actor_kind == "summon" and (forced := forced_automatic_intent(self, instance, combat, actor_raw_id, base)) is not None:
+            return forced
         if actor_kind == "companion":
             # AI 队友第一阶段：确定性优先级（治疗濒危 → 攻击 → 移动 → Dodge →
             # End Turn），由 GM/server automation authority 提交，走同一权威链。

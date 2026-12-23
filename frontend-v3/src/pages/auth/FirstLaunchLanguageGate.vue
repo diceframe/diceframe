@@ -51,7 +51,7 @@ function confirm() {
   <main class="relative min-h-dvh w-full overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <div class="grid min-h-dvh w-full grid-cols-1 lg:h-dvh lg:min-h-0 lg:grid-cols-[minmax(0,1.18fr)_minmax(440px,0.82fr)]">
       <aside
-        class="relative hidden h-dvh overflow-hidden bg-[#090b10] lg:block"
+        class="relative hidden h-dvh overflow-hidden bg-[var(--auth-stage-bg)] lg:block"
         @mouseenter="scenesHovered = true"
         @mouseleave="scenesHovered = false"
         @focusin="scenesFocused = true"
@@ -68,7 +68,7 @@ function confirm() {
           :aria-hidden="scene.id === activeScene.id ? undefined : 'true'"
           @error="onSceneImageError(scene)"
         />
-        <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#05070c] via-black/25 to-black/35" />
+        <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--overlay-scrim-deep)] via-black/25 to-black/35" />
         <div class="pointer-events-none absolute inset-y-0 right-0 w-40 bg-gradient-to-r from-transparent to-[var(--bg-canvas)]" />
 
         <div class="df-on-media relative z-10 flex h-full flex-col justify-between p-10 xl:p-14">

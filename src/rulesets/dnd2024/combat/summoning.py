@@ -29,6 +29,7 @@ from src.rulesets.dnd2024.encounters.events import is_night
 from ..character.builder import ability_modifier
 from .catalog_errors import CombatCatalogError
 from .chain_familiar import chain_familiar_forms_for_spell
+from .check_modes import condition_flags
 from .effect_items import ORDER_SPELL, EffectSource, render_effect
 from .initiative import roll_initiative
 from .primitives import CombatIntentError, actor_kind, summon_actor
@@ -540,6 +541,20 @@ def summon_owner_view(
         return None
 
 
+def summon_may_act_automatically(
+    instance: Any, combat: Mapping[str, Any], summon_id: str,
+    actor_view: Any, catalog: Any,
+) -> bool:
+    """Whether the owner can still give this summon an order right now."""
+
+    owner = summon_owner_view(instance, combat, summon_id, actor_view)
+    owner_flags = (
+        condition_flags(catalog.conditions, owner.get("conditions") or {})
+        if owner is not None else {}
+    )
+    return bool(summon_owner_can_command(owner, owner_flags))
+
+
 def summon_owner_can_command(
     owner: Mapping[str, Any] | None, flag_values: Mapping[str, Any],
 ) -> bool:
@@ -572,3 +587,14 @@ def summon_owner_actor_id(instance: Any, summon_id: str) -> str:
     if not isinstance(record, Mapping):
         return ""
     return str(record.get("owner_actor_id") or "")
+
+
+def turn_intents_visible_to(
+    instance: Any, current: str, requested: str, viewer_is_gm: bool,
+) -> bool:
+    """Whether a viewer may see the offered intents while ``current`` acts."""
+
+    if current.startswith("summon:"):
+        owner = summon_owner_actor_id(instance, current.removeprefix("summon:"))
+        return viewer_is_gm or bool(owner and requested == owner)
+    return requested == current or (viewer_is_gm and current.startswith("enemy:"))

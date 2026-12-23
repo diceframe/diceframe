@@ -104,6 +104,8 @@ const { t } = useAppLocale()
           type="button"
           class="h-8 w-8 rounded-md grid place-items-center transition-colors cursor-pointer"
           :class="viewMode === 'grid' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+          :aria-label="t('overviewViewGrid')"
+          :aria-pressed="viewMode === 'grid'"
           @click="emit('set-view-mode', 'grid')"
         >
           <LayoutGrid class="h-4 w-4" />
@@ -112,6 +114,8 @@ const { t } = useAppLocale()
           type="button"
           class="h-8 w-8 rounded-md grid place-items-center transition-colors cursor-pointer"
           :class="viewMode === 'list' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+          :aria-label="t('overviewViewList')"
+          :aria-pressed="viewMode === 'list'"
           @click="emit('set-view-mode', 'list')"
         >
           <List class="h-4 w-4" />
