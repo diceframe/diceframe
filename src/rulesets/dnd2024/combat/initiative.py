@@ -12,6 +12,42 @@ from __future__ import annotations
 from typing import Any
 
 from .check_modes import mode_from_sources
+from .primitives import INITIATIVE_CHOICES
+
+
+def initiative_choices(intent: dict[str, Any]) -> dict[str, dict[str, bool]]:
+    """The per-actor declarations made when Initiative was rolled.
+
+    A declaration only says *whether* to use an optional feature.  Every
+    amount, target and die comes from the server, so a client cannot
+    declare "regain 40 Focus" or a made-up slot; anything that is not a
+    known choice name is dropped here and rejected by validation first.
+    """
+
+    raw = intent.get("initiative_choices")
+    if not isinstance(raw, dict):
+        return {}
+    choices: dict[str, dict[str, bool]] = {}
+    for actor_id, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        chosen = {
+            key: value for key, value in entry.items()
+            if key in INITIATIVE_CHOICES and value is True
+        }
+        if chosen:
+            choices[str(actor_id)] = chosen
+    return choices
+
+
+def initiative_rank(combat: dict[str, Any], actor_id: str) -> tuple[int, str]:
+    """A stable tie-break key: initiative order first, then actor id."""
+
+    order = [str(item) for item in (combat.get("initiative") or [])]
+    try:
+        return (order.index(actor_id), actor_id)
+    except ValueError:
+        return (len(order), actor_id)
 
 
 def roll_initiative(

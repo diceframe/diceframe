@@ -1326,15 +1326,6 @@ class Dnd2024CombatEngine(
         self, combat: dict[str, Any], mover: str, target: str, distance: int,
     ) -> int:
         return abs(self._position(combat, mover) + distance - self._position(combat, target))
-    @staticmethod
-    def _initiative_rank(combat: dict[str, Any], actor_id: str) -> tuple[int, str]:
-        """A stable tie-break key: initiative order first, then actor id."""
-
-        order = [str(item) for item in (combat.get("initiative") or [])]
-        try:
-            return (order.index(actor_id), actor_id)
-        except ValueError:
-            return (len(order), actor_id)
     def attacked_this_turn(
         self, combat: dict[str, Any], actor_id: str,
     ) -> set[str]:
