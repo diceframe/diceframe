@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   Check,
   Cloud,
@@ -24,10 +24,9 @@ import ProvidersPane from './ProvidersPane.vue'
 import ModelsPane from './ModelsPane.vue'
 import ExperiencePanes from './ExperiencePanes.vue'
 import InfraPanes from './InfraPanes.vue'
-import { useBeforeUnloadGuard } from '@/composables'
+import { useUnsavedGuard } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
-import { useToastStore } from '@/stores/useToastStore'
 import { useUpdateStore } from '@/stores/useUpdateStore'
 import type { SettingsPaneHandle } from './settingsDirty'
 
@@ -38,7 +37,6 @@ const router = useRouter()
 const { locale, t } = useAppLocale()
 const showEyebrow = computed(() => locale.value === 'zh-CN' || locale.value === 'ja')
 const store = useSettingsStore()
-const toast = useToastStore()
 const updateStore = useUpdateStore()
 
 const activeSection = ref<SectionId>('api')
@@ -47,7 +45,20 @@ const search = ref('')
 
 const hasUnsavedChanges = computed(() => Boolean(activePaneRef.value?.isDirty))
 const savingActivePane = computed(() => Boolean(activePaneRef.value?.saving))
-useBeforeUnloadGuard(hasUnsavedChanges)
+
+function discardActivePane() {
+  activePaneRef.value?.discard()
+}
+
+const unsavedGuard = useUnsavedGuard({
+  isDirty: hasUnsavedChanges,
+  discard: discardActivePane,
+  title: () => t('unsavedLeaveTitle'),
+  content: () => t('settingsUnsavedLeaveDesc'),
+  discardText: () => t('settingsDiscardAndLeave'),
+  cancelText: () => t('settingsKeepEditing'),
+  routeUpdate: (to, from) => to.query.section !== from.query.section,
+})
 
 const categories = computed(() => [
   {
@@ -116,44 +127,21 @@ const filteredCategories = computed(() => {
     .filter(cat => cat.items.length > 0)
 })
 
-async function confirmDiscardIfDirty(): Promise<boolean> {
-  if (!hasUnsavedChanges.value) return true
-  const ok = await toast.confirm({
-    title: t('unsavedLeaveTitle'),
-    content: t('settingsUnsavedLeaveDesc'),
-    confirmText: t('settingsDiscardAndLeave'),
-    cancelText: t('settingsKeepEditing'),
-    danger: true,
-  })
-  if (ok) activePaneRef.value?.discard()
-  return ok
-}
-
 async function selectSection(id: SectionId) {
   if (id === activeSection.value) return
-  if (!(await confirmDiscardIfDirty())) return
+  if (!(await unsavedGuard.confirmLeave({ reason: 'custom' }))) return
   activeSection.value = id
   void router.replace({ query: { ...route.query, section: id } })
 }
 
 async function refreshSettings() {
-  if (!(await confirmDiscardIfDirty())) return
+  if (!(await unsavedGuard.confirmLeave({ reason: 'custom' }))) return
   await store.load()
 }
 
 async function saveActivePane() {
   await activePaneRef.value?.save()
 }
-
-function discardActivePane() {
-  activePaneRef.value?.discard()
-}
-
-onBeforeRouteLeave(async () => confirmDiscardIfDirty())
-onBeforeRouteUpdate(async (to, from) => {
-  if (to.query.section === from.query.section) return true
-  return confirmDiscardIfDirty()
-})
 
 watch(() => route.query.section, (val) => {
   const s = String(val || '') as SectionId

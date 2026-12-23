@@ -172,7 +172,7 @@ async function saveAndActivate() {
     }
     if (apiKey.value.trim()) patch[`ai_provider_key_${pid}`] = apiKey.value.trim()
     await store.savePatch(patch)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     savedReady.value = true
     emit('saved')
   } catch (err) {

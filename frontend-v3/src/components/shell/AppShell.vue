@@ -20,7 +20,7 @@ import StartupPrivacyModal from './StartupPrivacyModal.vue'
 import ThemePanelDrawer from './ThemePanelDrawer.vue'
 import UpdatePromptModal from './UpdatePromptModal.vue'
 import V3UpgradeNoticeModal from './V3UpgradeNoticeModal.vue'
-import { useGlobalNetworkActivity, useStartupFlow, useUiPreferences } from '@/composables'
+import { useGlobalNetworkActivity, useOverlayA11y, useStartupFlow, useUiPreferences } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { platformShortcut } from '@/lib/ruleDisplay'
 import { useThemeState } from '@/lib/theme'
@@ -40,11 +40,18 @@ const { visible: networkBusy } = useGlobalNetworkActivity(220)
 
 const collapsed = ref(false)
 const mobileOpen = ref(false)
+const mobileDrawerEl = ref<HTMLElement | null>(null)
 const paletteOpen = ref(false)
 const themePanelOpen = ref(false)
 const switcherOpen = ref(false)
 const pairingModalOpen = ref(false)
 const playbookOpen = ref(false)
+useOverlayA11y({
+  active: mobileOpen,
+  container: mobileDrawerEl,
+  onClose: () => { mobileOpen.value = false },
+  trapFocus: true,
+})
 
 const routeName = computed(() => String(route.name || ''))
 const isPlayRoute = computed(() => route.name === 'play')
@@ -284,13 +291,20 @@ onBeforeUnmount(() => {
 
     <!-- Mobile Drawer (Full Quick Actions: Create, Town, Announcements, Pairing, Table Switcher) -->
     <Teleport to="body">
-      <div v-if="mobileOpen" class="fixed inset-0 z-50 md:hidden flex">
+      <div v-if="mobileOpen" class="fixed inset-0 z-[var(--z-modal)] md:hidden flex">
         <div class="fixed inset-0 bg-black/65 backdrop-blur-xs" @click="mobileOpen = false" />
-        <aside class="relative z-10 w-[280px] max-w-[85vw] bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] flex flex-col">
+        <aside
+          ref="mobileDrawerEl"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('navigationMenu')"
+          tabindex="-1"
+          class="relative z-10 w-[280px] max-w-[85vw] bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] flex flex-col outline-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        >
           <div class="h-[58px] px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
             <BrandLogo :size="28" />
-            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)]" @click="mobileOpen = false">
-              <X class="h-4 w-4" />
+            <button type="button" class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)]" :aria-label="t('close')" @click="mobileOpen = false">
+              <X class="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -354,7 +368,7 @@ onBeforeUnmount(() => {
 
     <!-- Main Column -->
     <div class="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden">
-      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-40 h-[2px] overflow-hidden bg-transparent">
+      <div v-if="networkBusy" class="pointer-events-none absolute top-0 inset-x-0 z-[var(--z-overlay)] h-[2px] overflow-hidden bg-transparent">
         <div class="h-full w-full bg-gradient-to-r from-transparent via-[var(--accent-strong)] to-transparent animate-pulse" />
       </div>
       <header
@@ -365,6 +379,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="relative md:hidden h-9 w-9 shrink-0 rounded-xl grid place-items-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            :aria-label="t('navigationMenu')"
             @click="mobileOpen = true"
           >
             <Menu class="h-5 w-5" />

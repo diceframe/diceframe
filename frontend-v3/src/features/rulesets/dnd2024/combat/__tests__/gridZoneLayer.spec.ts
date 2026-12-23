@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { i18n } from '@/lib/i18n'
 import GridCombatBoard from '../GridCombatBoard.vue'
 import GridZoneLayer from '../GridZoneLayer.vue'
-import type { RulesetGridZone } from '../types'
+import type { RulesetGridZone } from '@/features/rulesets/contracts/playContract'
 
 function zone(overrides: Partial<RulesetGridZone> = {}): RulesetGridZone {
   return {

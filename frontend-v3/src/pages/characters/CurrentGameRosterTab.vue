@@ -252,7 +252,7 @@ async function onPortraitPicked(portrait: CharacterPortrait | null) {
   busyKey.value = `npc-portrait:${target.npcId}`
   try {
     await gamesApi.updateNpcPortrait(props.gameKey, target.npcId, portrait)
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))
@@ -268,7 +268,7 @@ async function saveNpcVoice() {
   try {
     await gamesApi.updateNpcVoice(props.gameKey, target.npcId, target.voice || null)
     npcVoiceTarget.value = null
-    toast.success(t('settingsSaved'))
+    toast.success(t('saved'))
     emit('refresh')
   } catch (err) {
     toast.error(errorMessage(err))

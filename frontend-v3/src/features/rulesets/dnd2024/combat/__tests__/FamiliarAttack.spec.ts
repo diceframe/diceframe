@@ -6,7 +6,7 @@ import CombatAttackPane from '../CombatAttackPane.vue'
 import SummonControls from '../SummonControls.vue'
 import type { TeleportCast } from '../useTeleportCast'
 import type { GridCombat } from '../useGridCombat'
-import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from '../types'
+import type { RulesetCombatAction, RulesetCombatActor, RulesetCombatSpell } from '@/features/rulesets/contracts/playContract'
 
 function stubPlacement(): TeleportCast {
   return {

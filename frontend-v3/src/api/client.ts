@@ -3,6 +3,7 @@ import { ApiError, parseErrorData } from './apiError'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { getStoredPlayerPassport } from '@/utils/localCardVault'
 import {
+  applyMutationInvalidationScope,
   cacheTtlForPath,
   defaultGetTimeoutMs,
   extractFilename,
@@ -13,6 +14,7 @@ import {
   invalidateApiCache,
   isDelegateRequest,
   isPeekOnlyCachePath,
+  mutationInvalidationScope,
   setActiveGetDelta,
   subscribeActiveGets,
   type ApiRequestInit,
@@ -330,7 +332,7 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
   const cacheKey = cacheTtl > 0 ? url : ''
 
   if (method !== 'GET') {
-    invalidateApiCache()
+    applyMutationInvalidationScope(mutationInvalidationScope(path))
   } else if (cacheKey) {
     const hit = getResponseCache.get(cacheKey)
     if (hit && hit.expiresAt > Date.now()) {
@@ -395,7 +397,11 @@ export async function api<T = unknown>(path: string, init: ApiRequestInit = {}):
   }
 
   if (!cacheKey) return runFetch()
-  const promise = runFetch().finally(() => { getInFlight.delete(cacheKey) })
+  const promise: Promise<T> = runFetch().finally(() => {
+    // Only clear the entry this promise owns; an invalidation may have already
+    // replaced it with a newer in-flight request for the same cache key.
+    if (getInFlight.get(cacheKey) === promise) getInFlight.delete(cacheKey)
+  })
   getInFlight.set(cacheKey, promise)
   return promise
 }

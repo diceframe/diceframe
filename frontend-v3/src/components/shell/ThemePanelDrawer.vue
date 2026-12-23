@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Moon, Palette, Sun, X } from 'lucide-vue-next'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
+import { useOverlayA11y } from '@/composables'
 import { useAppLocale } from '@/lib/i18n'
 import { useThemeState } from '@/lib/theme'
 
@@ -13,26 +14,40 @@ const router = useRouter()
 const { t } = useAppLocale()
 const { mode, skin, ornaments, effects, skins, setThemeMode, setSkin, setOrnaments, setEffects } = useThemeState()
 
-function onKey(e: KeyboardEvent) {
-  if (props.open && e.key === 'Escape') emit('close')
-}
-
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+const dialogEl = ref<HTMLElement | null>(null)
+const isOpen = computed(() => props.open)
+useOverlayA11y({
+  active: isOpen,
+  container: dialogEl,
+  onClose: () => emit('close'),
+  trapFocus: true,
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex justify-end">
+    <div v-if="open" class="fixed inset-0 z-[var(--z-modal)] flex justify-end">
       <div class="fixed inset-0 bg-black/45" @click="emit('close')" />
-      <aside class="df-liquid-glass relative z-10 w-[340px] max-w-[92vw] h-full flex flex-col overflow-hidden border-l border-[var(--border-default)]">
+      <aside
+        ref="dialogEl"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('visualAppearanceDrawer')"
+        tabindex="-1"
+        class="df-liquid-glass relative z-10 w-[340px] max-w-[92vw] h-full flex flex-col overflow-hidden border-l border-[var(--border-default)] outline-none"
+      >
         <header class="h-13 px-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <span class="inline-flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-            <Palette class="h-4 w-4 text-[var(--accent-strong)]" />
+            <Palette class="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />
             <span>{{ t('visualAppearanceDrawer') }}</span>
           </span>
-          <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer" @click="emit('close')">
-            <X class="h-4 w-4" />
+          <button
+            type="button"
+            class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            :aria-label="t('close')"
+            @click="emit('close')"
+          >
+            <X class="h-4 w-4" aria-hidden="true" />
           </button>
         </header>
 

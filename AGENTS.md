@@ -13,6 +13,7 @@
    - [docs/adr/](docs/adr/)
 5. 涉及 `frontend-v3/` 多人协同开发、UI 规范或前端热更新包时：
    - [frontend-v3/README.md](frontend-v3/README.md)（快速上手、目录架构与一键门禁）
+   - [frontend-v3/DESIGN_SYSTEM.md](frontend-v3/DESIGN_SYSTEM.md)（修改 V3 界面前先读：控件尺寸、Df* 原语、弹层/z-index、特殊布局例外与行数基线）
    - [docs/FRONTEND_V3_COLLABORATION_SPEC.md](docs/FRONTEND_V3_COLLABORATION_SPEC.md)
    - [docs/adr/0018-frontend-bundle-hot-update.md](docs/adr/0018-frontend-bundle-hot-update.md)
 

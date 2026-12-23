@@ -346,6 +346,8 @@ export {
 
 export interface SceneHistoryManager<T> {
   push: (snapshot: T) => void
+  peekUndo: () => T | null
+  peekRedo: () => T | null
   undo: (current: T) => T | null
   redo: (current: T) => T | null
   clear: () => void
@@ -363,6 +365,14 @@ export function createSceneHistory<T>(limit = 50): SceneHistoryManager<T> {
       undoStack.push(cloneSceneDoc(snapshot))
       if (undoStack.length > limit) undoStack.shift()
       redoStack.length = 0
+    },
+    peekUndo(): T | null {
+      const prev = undoStack[undoStack.length - 1]
+      return prev ? cloneSceneDoc(prev) : null
+    },
+    peekRedo(): T | null {
+      const next = redoStack[redoStack.length - 1]
+      return next ? cloneSceneDoc(next) : null
     },
     undo(current: T): T | null {
       const prev = undoStack.pop()

@@ -2,7 +2,7 @@
 import { Gem } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import { useAppLocale } from '@/lib/i18n'
-import type { RulesetTreasureTable } from './types'
+import type { RulesetTreasureTable } from '@/features/rulesets/contracts/playContract'
 
 defineProps<{
   tables: RulesetTreasureTable[]
