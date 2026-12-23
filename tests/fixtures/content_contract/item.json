@@ -1,0 +1,125 @@
+{
+  "kind": "item",
+  "cases": [
+    {
+      "name": "minimal_valid",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "Contract Lantern",
+        "category": "equipment"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "optional_fields",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "Contract Lantern",
+        "category": "tool",
+        "source_ref": "module:contract-pack",
+        "description": "Synthetic tool.",
+        "ruleset_item_ref": "item:contract_token"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "record_not_object",
+      "record": "not-an-object",
+      "expect": {
+        "ok": false,
+        "code": "record_not_object"
+      }
+    },
+    {
+      "name": "unknown_field",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "Contract Lantern",
+        "category": "equipment",
+        "qty": 2
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown_field"
+      }
+    },
+    {
+      "name": "field_required",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "",
+        "category": "equipment"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_required"
+      }
+    },
+    {
+      "name": "field_too_long",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "category": "equipment"
+      },
+      "expect": {
+        "ok": false,
+        "code": "field_too_long"
+      }
+    },
+    {
+      "name": "invalid_id",
+      "record": {
+        "item_id": "Contract Lantern!",
+        "name": "Contract Lantern",
+        "category": "equipment"
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_id"
+      }
+    },
+    {
+      "name": "invalid_source_ref",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "Contract Lantern",
+        "category": "equipment",
+        "source_ref": "nonsense:x"
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_source_ref"
+      }
+    },
+    {
+      "name": "invalid_item_category",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "Contract Lantern",
+        "category": "weapon"
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_item_category"
+      }
+    },
+    {
+      "name": "invalid_ruleset_item_ref",
+      "record": {
+        "item_id": "contract_lantern",
+        "name": "Contract Lantern",
+        "category": "equipment",
+        "ruleset_item_ref": "equipment:contract_token"
+      },
+      "expect": {
+        "ok": false,
+        "code": "invalid_ruleset_item_ref"
+      }
+    }
+  ]
+}

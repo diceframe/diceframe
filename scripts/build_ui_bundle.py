@@ -21,7 +21,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 STATIC_V3 = ROOT / "static-v3"
 FRONTEND_PACKAGE_JSON = ROOT / "frontend-v3" / "package.json"
-API_CONTRACT_VERSION = 1
+API_CONTRACT_VERSION = 2
 _MANIFEST_FILE = "ui-manifest.json"
 
 

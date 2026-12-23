@@ -5,6 +5,7 @@
   avatar_data_invalid: "The avatar data is invalid"
   avatar_type_invalid: "Invalid avatar type"
   background_too_long: "The character background is too long (%{max_bio_chars} characters at most)"
+  invalid_persona_profile: "Invalid persona profile format or content is too long"
   builtin_avatar_number_invalid: "Invalid built-in avatar number"
   character_not_found: "Character not found"
   character_runtime_incompatible: "The character is not compatible with this game's professional ruleset version"

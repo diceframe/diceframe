@@ -29,7 +29,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Container, Sequence
+from collections.abc import Container, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -41,6 +41,8 @@ from .effect_legacy import (
     legacy_to_v2,
     looks_like_v2 as _looks_like_v2,
 )
+from .modifier_values import validate_modifier_values
+from .healing_declarations import FULL_HEALING
 from .primitives import CombatIntentError
 from .spatial import AREA_GEOMETRY_KEYS
 
@@ -54,7 +56,7 @@ from .spatial import AREA_GEOMETRY_KEYS
 #: takes 8d6"才是共享。它放在 payload 而不是应用点，因为这是规则事实——放应用点
 #: 会让同一份内容在不同调用方行为不同，而内容作者无从表达。
 DAMAGE_FIELDS = frozenset({"dice", "type", "type_choice", "type_by_alignment", "half_on_success", "parts", "shared_roll"})
-HEAL_FIELDS = frozenset({"dice", "add_ability"})
+HEAL_FIELDS = frozenset({"dice", "full", "add_ability", "prone_reaction_stand"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 #: ``extra_damage`` 的 ``type`` 是法术 ``damage_type`` 在归一那一刻的副本，结算里
 #: **没有读者**：额外那一段并进同一棵伤害树，抗性/免疫按整棵树一个类型定价
@@ -470,8 +472,23 @@ def _check_payload(key: str, value: Any, label: str) -> None:
                 raise CombatIntentError(
                     f"{label} effect item {key} type_by_alignment is invalid"
                 )
-    if key == "heal" and not str(value.get("dice") or ""):
-        raise CombatIntentError(f"{label} effect item heal needs dice")
+    if key == "heal":
+        dice = str(value.get("dice") or "")
+        full = value.get("full")
+        if full is not None and full is not True:
+            raise CombatIntentError(f"{label} effect item heal full must be true")
+        if not dice and not full:
+            raise CombatIntentError(f"{label} effect item heal needs dice")
+        if dice and full:
+            # 平直/回满二选一：同时给两种来源，读的一方只能挑一个。
+            raise CombatIntentError(
+                f"{label} effect item heal takes dice or full, not both"
+            )
+        for flag in ("add_ability", "prone_reaction_stand"):
+            if flag in value and not isinstance(value[flag], bool):
+                raise CombatIntentError(
+                    f"{label} effect item heal {flag} must be a boolean"
+                )
     if key == "temp_hp" and ("dice" in value) == ("flat" in value):
         # 二选一：同时给两种来源，读的一方只能挑一个，另一个静默失效。
         raise CombatIntentError(f"{label} effect item temp_hp takes dice or flat, not both")
@@ -531,6 +548,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
             raise CombatIntentError(f"{label} effect item area needs settlements")
     if key == "grant" and not str(value.get("resource") or ""):
         raise CombatIntentError(f"{label} effect item grant needs a resource")
+    if key == "modifier":
+        validate_modifier_values(value, label)
 
 
 def valid_ends_on_damage(value: Any) -> bool:
@@ -742,6 +761,33 @@ def normalize_effect_item(raw: Any) -> dict[str, Any] | None:
     return legacy_to_v2(raw, EFFECT_FIELDS_V2)
 
 
+def declared_condition_codes(items: Any) -> list[str]:
+    """Condition codes an effect-item list would apply once its gate is passed.
+
+    The saving-throw purpose is derived from the authoritative pending effect
+    (spell effect items, save-action outcome rows, zone settlement rules),
+    never from a client-supplied intent field.  Both the normalized v2 shape
+    (``{"condition": {"code": ...}}``) and a legacy bare string are read.
+    """
+
+    codes: list[str] = []
+    if isinstance(items, (str, bytes, Mapping)):
+        return codes
+    if not isinstance(items, Sequence):
+        return codes
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        condition = item.get("condition")
+        if isinstance(condition, Mapping):
+            code = condition.get("code")
+        else:
+            code = condition
+        if isinstance(code, str) and code and code not in codes:
+            codes.append(code)
+    return codes
+
+
 def normalize_effect_items(raw_items: Any) -> list[dict[str, Any]]:
     if not isinstance(raw_items, list):
         return []
@@ -916,6 +962,8 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # 独立的治疗掷骰；分成两项就可能算出两个不同的数。
     "heal_self_fraction",
     "healing", "add_spell_ability",
+    # S0-SP heal：律令医疗的「有 prone 时可用反应起身」骑手，归 heal 项。
+    "prone_reaction_stand",
     "temp_hp",
     "condition", "condition_duration", "condition_on_success",
     "ends_on",
@@ -1053,15 +1101,42 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
             damage["half_on_success"] = True
         items.append(_stamp({"damage": damage}))
     if effect.get("healing"):
-        heal: dict[str, Any] = {"dice": str(effect["healing"])}
+        raw_healing = str(effect["healing"])
+        heal: dict[str, Any] = (
+            {"full": True} if raw_healing == FULL_HEALING
+            else {"dice": raw_healing}
+        )
         if effect.get("add_spell_ability"):
             heal["add_ability"] = True
+        if effect.get("prone_reaction_stand"):
+            heal["prone_reaction_stand"] = True
         items.append(_stamp({"heal": heal}))
     if effect.get("temp_hp"):
         items.append(_stamp({"temp_hp": {"dice": str(effect["temp_hp"])}}))
-    if effect.get("removes_conditions"):
-        # 撤销排在施加之前：同一次施放里"解除旧的、挂上新的"就是读它的顺序。
-        items.append(_stamp({"remove_condition": list(effect["removes_conditions"])}))
+    raw_removes = effect.get("removes_conditions")
+    if raw_removes is not None:
+        # 字符串会被 `list(...)` 拆成单个字符：在归一这一步就拒绝，而不是
+        # 静默生成一串永远匹配不到的条件码。
+        if (
+            not isinstance(raw_removes, list)
+            or not raw_removes
+            or any(not isinstance(code, str) or not code for code in raw_removes)
+            or len(set(raw_removes)) != len(raw_removes)
+        ):
+            raise CombatIntentError(
+                "spell removes_conditions must be a non-empty list of unique codes"
+            )
+        if effect.get("prone_reaction_stand"):
+            if "prone" not in raw_removes:
+                raise CombatIntentError(
+                    "spell prone_reaction_stand requires prone removal"
+                )
+            # 倒地由 heal 项的 `prone_reaction_stand` 骑手按是否愿意花反应
+            # 条件解除；不能同时作为无条件 remove_condition 落下去。
+            raw_removes = [code for code in raw_removes if code != "prone"]
+        if raw_removes:
+            # 撤销排在施加之前：同一次施放里"解除旧的、挂上新的"就是读它的顺序。
+            items.append(_stamp({"remove_condition": list(raw_removes)}))
     declared_condition = effect.get("condition")
     if isinstance(declared_condition, dict):
         # 二选一的法术（Blindness/Deafness）用 {choices, picked} 表达；归一在

@@ -22,6 +22,8 @@ def item_caster_view(
         view["spell_save_dc"] = int(cast_fixed["save_dc"])
     if "attack_bonus" in cast_fixed:
         view["spell_attack_bonus"] = int(cast_fixed["attack_bonus"])
+    if "ability" in cast_fixed:
+        view["spell_ability"] = str(cast_fixed["ability"])
     conditions = actor.get("conditions")
     if isinstance(conditions, Mapping) and "innate_sorcery" in conditions:
         view["conditions"] = {
@@ -38,20 +40,22 @@ def _tag_cast_provenance(
 
     ``modifier_source`` / ``dc_source`` say ``item`` only when the number really
     came from the declaration; a caster's own spell numbers never get tagged.
+    A stat-block cast passes ``source: "statblock"`` on the same override map.
     """
 
+    source = str(cast_fixed.get("source") or "item")
     for event in events:
         if event.get("type") != "check.resolved":
             continue
         kind = str(event.get("kind") or "")
         if kind == "spell_attack" and "attack_bonus" in cast_fixed:
-            event["modifier_source"] = "item"
+            event["modifier_source"] = source
         elif (
             kind == "saving_throw"
             and "save_dc" in cast_fixed
             and str(event.get("source_actor_id") or "") == actor_id
         ):
-            event["dc_source"] = "item"
+            event["dc_source"] = source
 
 
 def item_cast_events(

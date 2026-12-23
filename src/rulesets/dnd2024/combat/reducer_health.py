@@ -8,13 +8,19 @@ from typing import Any
 from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
 from src.rulesets.dnd2024.character.book_of_shadows import clear_book_of_shadows
 from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
+from src.rulesets.dnd2024.character.species_rules import SpeciesTraitResolver
 from src.rulesets.events import EventBatchError
 
 from .effect_items import CAST_OR_ALLIES
 from .primitives import trait_ids, RELENTLESS_RAGE_DECISION
 from .primitives import actor_kind as _actor_kind
 from .primitives import actor_side as _actor_side
-from .reducer_common import EventHandler, ReduceContext, canonical_actor_character
+from .reducer_common import (
+    EventHandler,
+    ReduceContext,
+    canonical_actor_character,
+    clear_enemy_concentration,
+)
 from .reducer_summons import dismiss_owned, dismiss_summon
 
 
@@ -144,7 +150,9 @@ def _declares_swarm(enemy: dict[str, Any]) -> bool:
     return "swarm" in trait_ids(enemy.get("traits"))
 
 
-def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
+def apply_hp_change(
+    snapshot: dict[str, Any], event: dict[str, Any], bundle: Any,
+) -> None:
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
     delta = int(event["delta"])
@@ -175,6 +183,40 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
             # 狂暴都还没发生。伤害随决策挂起，等本人决定是否用这次特性。
             open_relentless_rage(snapshot, target_id, before, event, relentless)
             return
+        conditions = character.get("conditions")
+        if (
+            next_hp <= 0
+            and before > 0
+            and bundle is not None
+            and not (isinstance(conditions, dict) and "dead" in conditions)
+        ):
+            drop_id = SpeciesTraitResolver(bundle).drop_to_one_resource(character)
+            species_state = (
+                (resources.get("species") or {}).get(drop_id) if drop_id else None
+            )
+            # 立即死亡（溢出伤害 >= 生命值上限）先判，不触发“改为 1 HP”。
+            overflow_death = maximum > 0 and max(0, -delta) - before >= maximum
+            if (
+                not overflow_death
+                and drop_id
+                and isinstance(species_state, dict)
+                and int(species_state.get("current", 0) or 0) >= 1
+            ):
+                # Route the spend through the same reducer event as every
+                # other resource cost, then record it on the batch/ledger so
+                # replay and audit see why the pool dropped.  Mutating the
+                # dict directly left no trace and could not be reconciled.
+                spend_event = {
+                    "type": "dnd2024.class_resource.spent",
+                    "actor_id": target_id,
+                    "resource_id": drop_id,
+                    "amount": 1,
+                }
+                from .reducer_resources import _reduce_class_resource_spent
+
+                _reduce_class_resource_spent(snapshot, spend_event, None)  # type: ignore[arg-type]
+                snapshot.setdefault("emitted_events", []).append(spend_event)
+                next_hp = 1
         resources["hp"] = next_hp
         conditions = character.setdefault("conditions", {})
         end_damage_conditions(conditions, before, next_hp, event)
@@ -202,7 +244,8 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
             conditions.pop("stable", None)
             conditions["death_saves"] = {"successes": 0, "failures": 0}
     elif kind == "enemy":
-        enemy = snapshot["ruleset_state"]["combat"]["enemies"][raw_id]
+        combat = snapshot["ruleset_state"]["combat"]
+        enemy = combat["enemies"][raw_id]
         before_hp = int(enemy["hp"])
         # S0-MM10C：群体"不能恢复生命值"。这条路**是可达的**——圣疗与 Preserve
         # Life 都不限制阵营，群体是合法目标。所以不能抛错：一次多目标治疗会连同
@@ -217,6 +260,9 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
         )
         if enemy["hp"] <= 0:
             enemy.setdefault("conditions", {})["defeated"] = {"source": "zero_hp"}
+            # 死亡终止专注：与 concentration.ended 同一份状态清理（区域、
+            # 条件、专注实例），否则倒下怪物的区域与定身会留在场上。
+            clear_enemy_concentration(snapshot, combat, target_id, raw_id)
     elif kind == "summon":
         party = snapshot["ruleset_state"].setdefault("party", {})
         record = (party.setdefault("summons", {}) or {}).get(raw_id)
@@ -256,7 +302,7 @@ def _reduce_resource_changed(
     if str(event.get("resource") or "hp") == "temp_hp":
         apply_temp_hp_change(snapshot, event)
     else:
-        apply_hp_change(snapshot, event)
+        apply_hp_change(snapshot, event, _ctx.bundle)
 
 
 def _reduce_character_revived(

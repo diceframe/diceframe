@@ -114,6 +114,61 @@ describe('spellAim & spellPayload', () => {
     expect(grid?.summon_distance).toBeUndefined()
   })
 
+  it('sends statblock summons with form_ref and requires a creature type per form', () => {
+    const findFamiliar = {
+      spell_ref: 'spell:find_familiar',
+      mode: 'summon',
+      range: 30,
+      summon_kind: 'statblock',
+      summon_forms: [
+        { id: 'bat', name: 'Bat' },
+        { id: 'imp', name: 'Imp', creature_type: 'fiend' },
+      ],
+      summon_creature_types: ['celestial', 'fey', 'fiend'],
+    }
+    const base = {
+      actorId: 'player:gm',
+      spell: findFamiliar,
+      slotLevel: 0,
+      targets: ['player:gm'],
+      origin: null,
+      degrees: null,
+      resistType: '',
+      teleportDistance: 0,
+      spendLuck: false,
+      overchannel: false,
+      summonDistance: 5,
+    }
+    // A form without a creature type needs an explicit choice from the list.
+    expect(buildCastPayload({ ...base, summonForm: 'bat' })).toBeNull()
+    expect(buildCastPayload({ ...base, summonForm: 'bat', summonCreatureType: 'dragon' })).toBeNull()
+    const bat = buildCastPayload({ ...base, summonForm: 'bat', summonCreatureType: 'fey' })
+    expect(bat).toMatchObject({
+      form_ref: 'bat',
+      summon_creature_type: 'fey',
+      summon_distance: 5,
+    })
+    expect(bat?.summon_form).toBeUndefined()
+
+    // A special form carries its own creature type and never asks for one.
+    const imp = buildCastPayload({ ...base, summonForm: 'imp' })
+    expect(imp).toMatchObject({
+      form_ref: 'imp',
+      summon_creature_type: 'fiend',
+    })
+    expect(buildCastPayload({ ...base, summonForm: 'nope', summonCreatureType: 'fey' })).toBeNull()
+
+    // A single declared type is optional.
+    const single = {
+      ...findFamiliar,
+      summon_forms: [{ id: 'bat', name: 'Bat' }],
+      summon_creature_types: ['beast'],
+    }
+    expect(buildCastPayload({ ...base, spell: single, summonForm: 'bat' })).toMatchObject({ form_ref: 'bat' })
+    expect(buildCastPayload({ ...base, spell: single, summonForm: 'bat' })?.summon_creature_type).toBeUndefined()
+    expect(buildCastPayload({ ...base, spell: single, summonForm: 'bat', summonCreatureType: 'fiend' })).toBeNull()
+  })
+
   it('resolves borrowed origin range scopes and fallback anchor names', () => {
     const spell = {
       spell_ref: 'spell:fireball',
