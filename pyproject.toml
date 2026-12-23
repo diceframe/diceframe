@@ -16,6 +16,7 @@ addopts = ["--strict-markers"]
 markers = [
     "integration: crosses multiple application layers or persistence boundaries",
     "optional: depends on a local or unreleased fixture and may be skipped",
+    "ruleset_dnd2024: owned by the in-tree dnd2024 ruleset suite (tests/ownership.toml)",
 ]
 
 [tool.mypy]
