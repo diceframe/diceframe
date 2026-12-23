@@ -11,6 +11,7 @@ import { errorMessage, getCurrentGameKey, hasAccessToken, isPlayerShareLocation,
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import type { GameDetail, GameSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
+import { buildGameOptions } from '@/features/play/gameOptions'
 import { useToastStore } from '@/stores/useToastStore'
 
 const route = useRoute()
@@ -49,9 +50,7 @@ const backToPlayQuery = computed(() => ({
   ...(route.query.delegate ? { delegate: String(route.query.delegate) } : {}),
 }))
 
-const gameOptions = computed(() =>
-  games.value.map(g => ({ value: g.game_key, label: `${g.world_name || g.game_key} (R${g.round_number || 1})` })),
-)
+const gameOptions = computed(() => buildGameOptions(games.value))
 
 async function loadGames() {
   const seq = ++loadSeq

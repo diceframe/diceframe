@@ -30,7 +30,7 @@ npm run dev      # 默认 http://127.0.0.1:5179，API 代理至 http://127.0.0.1
 | `npm run lint` / `npm run lint:fix` | ESLint 10（`eslint-plugin-vue` + `typescript-eslint`）静态检查与自动修复 |
 | `npm run test` / `npm run test:watch` | 运行 Vitest（`happy-dom` + `@vue/test-utils`）单元与组件测试 |
 | `npm run locales:check` | 校验 5 语独立词条（`zh-CN`/`en`/`ja`/`de`/`ru`）完整性与 `t('...')` 引用存在性 |
-| `npm run audit:ui` | 设计系统守卫（禁 Naive UI / 禁无 scoped 样式 / 禁内联双语 / 禁 Emoji / 500 行棘轮，含 town 存量基线；`python ../scripts/audit_v3_design_system.py --update-baseline` 只降不增更新 town 基线） |
+| `npm run audit:ui` | 设计系统守卫（禁 Naive UI / 禁无 scoped 样式 / 禁内联双语 / 禁 Emoji / 500 行棘轮，含 town 存量基线；非 town 存量原生控件、手写 Teleport 浮层、任意数值 z-index、硬编码颜色、图标按钮缺可访问名称按计数债务基线只降不增；`python ../scripts/audit_v3_design_system.py --update-baseline` 只降不增更新两份基线，基线文件损坏时 fail-closed 不改写） |
 
 ---
 
