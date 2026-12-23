@@ -24,7 +24,7 @@ DF Agent 的统一应用动作目录、动态 descriptor、有限服务端授权
 
 [ADR-0017：世界志（Worlds）独立 AI 小镇运行时与生态桥接边界](0017-worlds-independent-town-runtime.md) — `Accepted (local implementation; unreleased)`；AI 模拟小镇采用独立 `src/town/` SQLite WAL 运行时、`/town` 全屏游戏外壳与只读 DF 角色卡/世界书桥接，不侵入 TRPG `GameInstance` 与规则集。
 
-[ADR-0019：内容机制沙箱与作者扩展 ABI](0019-content-mechanics-sandbox.md) — `Accepted (design decision; implementation pending L1–L5)`；统一 mod 贡献模型下的 `mechanics` 贡献、WASM 确定性沙箱（`wasmtime-py` 可选依赖）与 host ABI v1（hooks / 两层状态 / 单一 RNG import / effect envelope / 预算与版本）、信任三档、声明式呈现边界与版权红线。只记录设计，尚未实现；细化 ADR-0014 的贡献模型与外部运行时事务边界。
+[ADR-0019：内容机制沙箱与作者扩展 ABI](0019-content-mechanics-sandbox.md) — `Accepted (design decision; L1 implemented, L2–L5 pending)`；统一 mod 贡献模型下的 `mechanics` 贡献、WASM 确定性沙箱（`wasmtime-py` 可选依赖）与 host ABI v1（hooks / 两层状态 / 单一 RNG import / effect envelope / 预算与版本）、信任三档、声明式呈现边界与版权红线。只记录设计，尚未实现；细化 ADR-0014 的贡献模型与外部运行时事务边界。
 
 以下记录仍是提案：
 
