@@ -11,6 +11,13 @@ from src.rulesets.events import EventBatchError
 
 from . import spatial
 from .primitives import PERSISTENT_RAGE_DURATION, TURNS_SCOPED_DURATIONS
+from .legendary_actions import (
+    LEGENDARY_ACTION_USED,
+    LEGENDARY_WINDOW_CLOSED,
+    LEGENDARY_WINDOW_OPENED,
+    LEGENDARY_WINDOW_UPDATED,
+    OPTION_LIMIT_OWNER_TURN_START,
+)
 from .reducer_common import EventHandler, ReduceContext
 
 # 只在回合边界到期的条件时长；战斗结束时一并清除。
@@ -128,6 +135,18 @@ def _reduce_combat_started(
         "mark_damage_history": [],
         "mounted": deepcopy(event.get("mounted") or {}),
     }
+    legendary_pools: dict[str, Any] = {}
+    for key, entry in (state["combat"].get("enemies") or {}).items():
+        if not isinstance(entry, dict) or not entry.get("legendary_actions"):
+            continue
+        enemy_id = str(entry.get("id") or key)
+        legendary_pools[f"enemy:{enemy_id}"] = {
+            "uses_left": int(entry.get("legendary_action_uses") or 0),
+            "options_used": [],
+        }
+    if legendary_pools:
+        state["combat"]["legendary_actions"] = legendary_pools
+        state["combat"]["legendary_window"] = None
     surprise = event.get("surprise")
     if isinstance(surprise, dict):
         state["combat"]["surprise"] = deepcopy(surprise)
@@ -159,6 +178,9 @@ def _reduce_combat_ended(
         "granted_attacks",
     ):
         combat[key] = {}
+    if "legendary_actions" in combat:
+        combat["legendary_actions"] = {}
+        combat["legendary_window"] = None
     # 狂暴靠每回合攻击或附赠动作续期；按回合计时的效果也只在回合
     # 边界到期。战斗结束后没有回合，它们随之结束；``duration=combat``
     # （如 Hide 的 Invisible）同样以本场战斗为界，不能带进下一场战斗。
@@ -236,6 +258,14 @@ def _reduce_turn_advanced(
     # 换回合：整份 economy 被新的替换，``capabilities_used`` 里的
     # "本回合一次"标记随之消失，不需要单独的清理。
     combat.setdefault("reactions", {})[str(event["actor_id"])] = 1
+    new_actor = str(event["actor_id"])
+    if new_actor.startswith("enemy:"):
+        owner = (combat.get("enemies") or {}).get(new_actor.removeprefix("enemy:"))
+        if isinstance(owner, dict) and owner.get("legendary_actions"):
+            combat.setdefault("legendary_actions", {})[new_actor] = {
+                "uses_left": int(owner.get("legendary_action_uses") or 0),
+                "options_used": [],
+            }
     previous = str(event.get("previous_actor_id") or "")
     if previous.startswith("summon:"):
         summons = ((snapshot["ruleset_state"].get("party") or {}).get("summons") or {})
@@ -274,6 +304,95 @@ def _reduce_decision_cleared(
     ]
 
 
+def _reduce_legendary_window_opened(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    if isinstance(combat.get("legendary_window"), dict):
+        raise EventBatchError("legendary action window is already open")
+    combat["legendary_window"] = {
+        "window_id": str(event["window_id"]),
+        "after_actor_id": str(event["after_actor_id"]),
+        "acted_actor_ids": [],
+        "phase": "choosing",
+        "resume": None,
+    }
+
+
+def _reduce_legendary_window_updated(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    window = combat.get("legendary_window")
+    if (
+        not isinstance(window, dict)
+        or str(window.get("window_id") or "") != str(event.get("window_id") or "")
+    ):
+        raise EventBatchError("legendary action window does not match")
+    phase = str(event.get("phase") or "")
+    if phase not in {"choosing", "settling"}:
+        raise EventBatchError("legendary action window phase is invalid")
+    window["phase"] = phase
+    window["resume"] = (
+        deepcopy(event.get("resume")) if phase == "settling" else None
+    )
+
+
+def _reduce_legendary_window_closed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    window = combat.get("legendary_window")
+    if (
+        not isinstance(window, dict)
+        or str(window.get("window_id") or "") != str(event.get("window_id") or "")
+    ):
+        raise EventBatchError("legendary action window does not match")
+    combat["legendary_window"] = None
+
+
+def _reduce_legendary_action_used(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    window = combat.get("legendary_window")
+    if (
+        not isinstance(window, dict)
+        or str(window.get("window_id") or "") != str(event.get("window_id") or "")
+    ):
+        raise EventBatchError("legendary action window does not match")
+    if str(window.get("phase") or "choosing") != "choosing":
+        raise EventBatchError("legendary action window is not choosing")
+    actor_id = str(event.get("actor_id") or "")
+    pools = combat.get("legendary_actions")
+    pool = pools.get(actor_id) if isinstance(pools, dict) else None
+    if not isinstance(pool, dict):
+        raw_id = actor_id.removeprefix("enemy:") if actor_id.startswith("enemy:") else ""
+        enemy = (combat.get("enemies") or {}).get(raw_id)
+        if not isinstance(enemy, dict) or not enemy.get("legendary_actions"):
+            raise EventBatchError("legendary action actor has no uses pool")
+        pool = {
+            "uses_left": int(enemy.get("legendary_action_uses") or 0),
+            "options_used": [],
+        }
+        combat.setdefault("legendary_actions", {})[actor_id] = pool
+    cost = int(event.get("cost") or 0)
+    if cost <= 0 or int(pool.get("uses_left") or 0) < cost:
+        raise EventBatchError("not enough legendary action uses remain")
+    pool["uses_left"] = int(pool["uses_left"]) - cost
+    option_id = str(event.get("option_id") or "")
+    if event.get("option_limit") == OPTION_LIMIT_OWNER_TURN_START:
+        used = list(pool.get("options_used") or [])
+        if option_id in used:
+            raise EventBatchError("legendary action option is already locked")
+        used.append(option_id)
+        pool["options_used"] = used
+    acted = window.setdefault("acted_actor_ids", [])
+    if actor_id in acted:
+        raise EventBatchError("legendary action actor already acted in this window")
+    acted.append(actor_id)
+
+
 TURN_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.encounter.readiness.changed": _reduce_encounter_readiness_changed,
     "dnd2024.encounter.request.dismissed": _reduce_encounter_request_dismissed,
@@ -284,4 +403,8 @@ TURN_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.reaction.spent": _reduce_reaction_spent,
     "dnd2024.decision.pending": _reduce_decision_pending,
     "dnd2024.decision.cleared": _reduce_decision_cleared,
+    LEGENDARY_WINDOW_OPENED: _reduce_legendary_window_opened,
+    LEGENDARY_WINDOW_UPDATED: _reduce_legendary_window_updated,
+    LEGENDARY_WINDOW_CLOSED: _reduce_legendary_window_closed,
+    LEGENDARY_ACTION_USED: _reduce_legendary_action_used,
 }

@@ -65,6 +65,8 @@ from .area_settlement import anchored_on_target
 from .range_scope import attach_range_scopes
 from .enemy_spellcasting_view import enemy_spellcasting_rows
 from .enemy_spellcasting_ai import automatic_enemy_spellcasting
+from .legendary_window_view import legendary_window_rows
+from .legendary_action_ai import automatic_legendary_action
 from .teleport_projection import attach_teleport_rows
 from .spell_origin import cast_origins
 from .readiness import required_encounter_player_ids
@@ -406,6 +408,19 @@ class CombatAvailabilityMixin:
                         gm_pending, viewer_id=actor_id, viewer_is_gm=viewer_is_gm,
                     ),
                 }, *gm_end_combat]
+        legendary_window = combat.get("legendary_window")
+        if isinstance(legendary_window, dict):
+            if not viewer_is_gm:
+                return communication
+            if str(legendary_window.get("phase") or "choosing") != "choosing":
+                return [*communication, *gm_end_combat]
+            return [
+                *communication,
+                *legendary_window_rows(
+                    self, instance, combat, legendary_window, version=version,
+                ),
+                *gm_end_combat,
+            ]
         if current.startswith("enemy:") and not viewer_is_gm:
             return communication
         requested = _player_actor(actor_id)
@@ -1102,6 +1117,11 @@ class CombatAvailabilityMixin:
                 "decision_id": str(decision.get("decision_id") or ""),
                 "option": option,
             }
+        legendary_window = combat.get("legendary_window")
+        if isinstance(legendary_window, dict):
+            return automatic_legendary_action(
+                self, instance, combat, legendary_window, version, gm_uid,
+            )
         actor_id = self._current_actor(combat)
         actor_kind, actor_raw_id = _actor_kind(actor_id)
         if actor_kind not in {"enemy", "companion", "player", "summon"}:

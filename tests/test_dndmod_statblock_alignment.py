@@ -346,3 +346,143 @@ def test_a_module_monster_spellcasting_action_uses_the_shared_contract() -> None
         bad["actions"].append(action)
         with pytest.raises(ValueError):
             validate_monster_profile(bad)
+
+
+def _legendary_actions() -> dict:
+    return {
+        "legendary_action_uses": 3,
+        "legendary_actions": [
+            {
+                "id": "slam", "name": "Slam",
+                "description": "The brute slams a creature.",
+                "cost": 1, "option_limit": None,
+                "effect": {
+                    "kind": "attack", "attack_ids": ["slam-0"],
+                    "displacement": {
+                        "kind": "move", "fraction": "half", "provokes": True,
+                    },
+                },
+            },
+            {
+                "id": "steam_vent", "name": "Steam Vent",
+                "description": "The brute vents scalding steam.",
+                "cost": 2, "option_limit": "until_owner_turn_start",
+                "effect": {
+                    "kind": "save_action", "ability": "con", "dc": 12,
+                    "on_fail": [{"damage": [{"dice": "2d6", "type": "fire"}]}],
+                    "on_success": [{"damage": [{"dice": "1d6", "type": "fire"}]}],
+                    "area": {"shape": "cone", "size_ft": 15},
+                },
+            },
+            {
+                "id": "arcane_backlash", "name": "Arcane Backlash",
+                "description": "The brute casts Hold Monster.",
+                "cost": 1, "option_limit": None,
+                "effect": {
+                    "kind": "spellcasting", "spell": "hold_monster",
+                    "ability": "int", "save_dc": 13,
+                    "requires_components": True,
+                },
+            },
+            {
+                "id": "lunge", "name": "Lunge",
+                "description": "The brute lunges dramatically.",
+                "cost": 1, "option_limit": None,
+                "effect": {"kind": "not_automated"},
+            },
+        ],
+    }
+
+
+def test_a_module_monster_legendary_actions_use_the_shared_contract() -> None:
+    record = {**_full_monster(), **_legendary_actions()}
+    validated = validate_monster_profile(record)
+    assert validated["legendary_action_uses"] == 3
+    assert [row["id"] for row in validated["legendary_actions"]] == [
+        "slam", "steam_vent", "arcane_backlash", "lunge",
+    ]
+
+    npc = _full_monster()
+    npc.update(_legendary_actions())
+    npc.pop("profile_id")
+    npc["statblock_id"] = "clockwork_captain"
+    assert validate_npc_statblock(npc)["legendary_action_uses"] == 3
+
+    for mutate in (
+        lambda row: row.pop("legendary_action_uses"),
+        lambda row: row.update({"legendary_action_uses": 0}),
+        lambda row: row.update({"legendary_action_uses": True}),
+        lambda row: row.update({"legendary_actions": []}),
+        lambda row: row["legendary_actions"][0].update({"cost": 4}),
+        lambda row: row["legendary_actions"][0].update({"cost": True}),
+        lambda row: row["legendary_actions"][0].update({"option_limit": "forever"}),
+        lambda row: row["legendary_actions"][0].update({"unknown": 1}),
+        lambda row: row["legendary_actions"][1].update({"id": "slam"}),
+        lambda row: row["legendary_actions"][0]["effect"].update(
+            {"attack_ids": ["missing-attack"]}),
+        lambda row: row["legendary_actions"][0]["effect"].update(
+            {"displacement": {"kind": "move", "fraction": "full", "provokes": True}}),
+        lambda row: row["legendary_actions"][2]["effect"].update(
+            {"spell": "spell:hold_monster"}),
+        lambda row: row["legendary_actions"][3]["effect"].update({"dc": 12}),
+        lambda row: row["legendary_actions"][2].update(
+            {"effect": {"kind": "weird"}}),
+    ):
+        bad = {**_full_monster(), **_legendary_actions()}
+        mutate(bad)
+        with pytest.raises(ValueError):
+            validate_monster_profile(bad)
+
+
+def test_module_legendary_actions_reach_combat_start() -> None:
+    record = {
+        **_full_monster(), **_legendary_actions(), "cr": "1", "xp": 50,
+    }
+    record["attacks"] = [{
+        **record["attacks"][0],
+        "damage": [{"dice": "1d4", "type": "bludgeoning"}],
+        "riders": [],
+    }]
+    validated = validate_monster_profile(record)
+    catalog = catalog_from_sources([
+        ("module:castle-module", {"monster": {record["profile_id"]: validated}}),
+    ])
+    enemy = expand_encounter_enemies(
+        catalog, [{"ref": "monster:clockwork_brute"}],
+        default_source="module:castle-module",
+    )[0]
+    assert enemy["legendary_action_uses"] == 3
+    assert len(enemy["legendary_actions"]) == 4
+
+    runtime = Dnd2024Runtime()
+    engine = Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox())
+    instance = GameInstance(
+        game_key=("test", "statblock-alignment-la", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    choices = runtime.builder_choices(None, {"locale": "en"})
+    preset = next(
+        item for item in choices["quick_presets"]
+        if item["id"] == "relentless_vanguard"
+    )
+    sheet = runtime.finalize_character(
+        None, {**preset["draft"], "locale": "en", "name": "Arden"},
+    )
+    instance.players["gm"] = {"character_name": "Arden", "character_sheet": sheet}
+    assert instance.bind_ruleset_runtime(sheet["rule_binding"])
+
+    started = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [enemy], "mode": "sandbox",
+        "player_positions": {"gm": 30},
+    }, random.Random(7))
+    assert started["ok"] is True, started
+    started_event = next(
+        event for event in started["event_batch"]["events"]
+        if event["type"] == "dnd2024.combat.started"
+    )
+    settled_enemy = started_event["enemies"]["clockwork_brute"]
+    assert settled_enemy["legendary_action_uses"] == 3
+    assert [row["id"] for row in settled_enemy["legendary_actions"]] == [
+        "slam", "steam_vent", "arcane_backlash", "lunge",
+    ]
