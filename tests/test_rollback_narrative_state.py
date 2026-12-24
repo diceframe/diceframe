@@ -305,6 +305,25 @@ async def test_summary_generated_while_the_timeline_is_rewound_is_not_written() 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("rewritten_round", [1, 2])
+async def test_summary_drops_a_round_rewritten_in_place(rewritten_round: int) -> None:
+    instance = _two_round_log()
+
+    class RewritingLLM:
+        async def call(self, **kwargs):
+            entry = instance.log[rewritten_round - 1]
+            await instance.finish_judgment_with_swipe("他们改道去了村庄。", rewritten_round)
+            assert instance.log[rewritten_round - 1] is entry
+            assert entry["gm_response"] == "他们改道去了村庄。"
+            return _summary_response("营地遭到袭击。")
+
+    await summarize(instance, RewritingLLM())
+
+    assert narrative_notes.summary(instance) == {}
+    assert narrative_notes.key_facts(instance) == []
+
+
+@pytest.mark.asyncio
 async def test_summary_still_writes_when_new_rounds_extend_the_timeline() -> None:
     instance = _two_round_log()
 

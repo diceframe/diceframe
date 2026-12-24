@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
-from src.engine import module_hooks
-
 import logging
+from collections.abc import Sequence
 
+from src.engine import module_hooks
+from src.engine.contracts import RoundLogEntry
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text
 from src.engine.modules import progression_state
@@ -183,7 +184,10 @@ Neues Spielprotokoll:
 
 def build_summary_input(instance: GameInstance, last_n_rounds: int = 10) -> str:
     """从最近的日志中构建摘要输入。"""
-    recent = instance.log[-last_n_rounds:]
+    return _format_summary_entries(instance.log[-last_n_rounds:])
+
+
+def _format_summary_entries(recent: Sequence[RoundLogEntry]) -> str:
     lines = []
     for entry in recent:
         actions = "; ".join(
@@ -202,6 +206,16 @@ _SUMMARY_SYSTEM_PROMPT = (
 )
 
 
+def _entries_survive(log: Sequence[RoundLogEntry], entries: Sequence[RoundLogEntry]) -> bool:
+    end = next((index + 1 for index, entry in enumerate(log) if entry is entries[-1]), 0)
+    if end < len(entries):
+        return False
+    return all(
+        live is captured
+        for live, captured in zip(log[end - len(entries):end], entries, strict=True)
+    )
+
+
 def needs_summary(instance: GameInstance, interval: int = 10) -> bool:
     """判断是否需要触发摘要压缩。"""
     return progression_state.round_value(instance) > 0 and progression_state.round_value(instance) % interval == 0
@@ -217,10 +231,8 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
     摘要在后台生成；期间时间线若被回退（GM 回滚上一轮 / 重摇 / 重开），生成结果
     属于被丢弃的分支，不写回。
     """
-    log_text = build_summary_input(instance)
-    # The newest entry this summary is built from. Extending the timeline keeps
-    # it; a rewind pops it, which is what the fence below looks for.
-    summarized_tail = instance.log[-1] if instance.log else None
+    summarized_entries = instance.log[-10:]
+    log_text = _format_summary_entries(summarized_entries)
     previous_summary = module_hooks.narrative_view(instance)["summary"]
     prev_narrative = (
         sanitize_narration(previous_summary.get("narrative", ""))
@@ -259,8 +271,9 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
                 instance.record_llm_usage(billed_tokens, calls=0)
             except Exception:
                 logger.debug("Skipping background summary token accounting", exc_info=True)
-        if summarized_tail is not None and not any(
-            entry is summarized_tail for entry in instance.log
+        if summarized_entries and (
+            not _entries_survive(instance.log, summarized_entries)
+            or _format_summary_entries(summarized_entries) != log_text
         ):
             # 生成期间时间线被回退（回滚 / swipe / 重开）：这份摘要描述的是一条已被
             # 丢弃的分支。滚动摘要会把旧摘要的内容带下去，写回去就等于让被回滚的剧情
