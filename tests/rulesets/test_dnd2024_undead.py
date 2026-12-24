@@ -543,6 +543,43 @@ def test_a_invalid_remains_declarations_are_rejected(
 # --- B. cast ----------------------------------------------------------------
 
 
+def test_b_v3_projection_contract_selects_scene_object_ids_without_form() -> None:
+    engine, instance = _combat_ready()
+    _kill(engine, instance, ENEMY)
+    view = engine.gameplay_view(instance)
+    objects = view["combat"]["scene_objects"]
+    assert objects == [{
+        "id": REMAINS,
+        "kind": "remains.corpse",
+        "location": {"position": 10},
+        "size": "small",
+        "attrs": {"creature_type": "humanoid"},
+    }]
+    cast_action = next(
+        action for action in engine.available_intents(instance, "gm")
+        if action["type"] == "cast_spell"
+    )
+    spell_row = next(
+        row for row in cast_action["spells"] if row["spell_ref"] == "spell:animate_dead"
+    )
+    assert spell_row["summon_kind"] == "remains"
+    assert {form["remains_kind"] for form in spell_row["summon_forms"]} == {"corpse", "bones"}
+    # A payload shaped like V3 buildCastPayload: caster target_id plus the
+    # projected scene-object id, never summon_form.
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"cast-{_version(instance)}",
+        "type": "cast_spell", "expected_version": _version(instance),
+        "submitted_by": "gm", "actor_id": PLAYER,
+        "spell_ref": "spell:animate_dead", "slot_level": 3,
+        "target_id": PLAYER,
+        "summon_remains": [objects[0]["id"]],
+    }, SequenceRng([11]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    created = _of_type(_events(resolved), "dnd2024.summon.created")
+    assert created[0]["record"]["form_id"] == "zombie"
+
+
 def test_b_animate_dead_raises_one_zombie_from_a_defeated_goblin() -> None:
     engine, instance = _combat_ready()
     _kill(engine, instance, ENEMY)

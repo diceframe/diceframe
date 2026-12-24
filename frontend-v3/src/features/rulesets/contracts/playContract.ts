@@ -170,7 +170,7 @@ export interface RulesetCombatSpell {
   /** Summon declarations: template kind and selectable forms (when the template has forms). */
   summon_kind?: string
   /** Statblock summons: a form carrying its own `creature_type` needs no type choice. */
-  summon_forms?: Array<{ id: string; name: string; creature_type?: string }>
+  summon_forms?: Array<{ id: string; name: string; creature_type?: string; remains_kind?: string }>
   /** Statblock summons: creature types the ordinary form pool is chosen from. */
   summon_creature_types?: string[]
   /** Remains summons: the bonus-action command declaration. */
@@ -366,6 +366,15 @@ export interface RulesetCombatAction {
   [key: string]: unknown
 }
 
+/** One addressable battlefield scene object projected by gameplay (S0-SUMMON S5). */
+export interface RulesetSceneObject {
+  id: string
+  kind: string
+  location?: { cell?: { x: number; y: number }; position?: number }
+  size?: string
+  attrs?: Record<string, unknown>
+}
+
 export interface RulesetCombatState {
   status?: string
   mode?: string
@@ -377,6 +386,8 @@ export interface RulesetCombatState {
   zones?: RulesetGridZone[]
   initiative?: string[]
   actors?: RulesetCombatActor[]
+  /** Available scene objects (e.g. remains) projected by the server; absent when empty. */
+  scene_objects?: RulesetSceneObject[]
   economy?: {
     action?: boolean
     bonus_action?: boolean
