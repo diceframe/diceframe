@@ -809,19 +809,22 @@ def test_app_upgrade_keeps_external_bundle_newer_than_builtin(tmp_path: Path) ->
     (builtin_v3 / "index.html").write_text("<title>Builtin V3</title>", encoding="utf-8")
     build_ui_bundle.write_builtin_manifest(builtin_v3)
     data_dir = tmp_path / "data"
+    builtin_parts = build_ui_bundle.package_ui_version().split(".")
+    newer_version = ".".join([*builtin_parts[:-1], str(int(builtin_parts[-1]) + 1)])
+    newer_id = f"ui-{newer_version}"
 
     previous = UiBundleManager(data_dir, builtin_v3, app_version="5.0.2")
-    previous.install_zip(_make_bundle_zip("ui-3.3.0", "3.3.0", index_html="<title>Newer UI</title>"))
-    assert previous.status()["active_id"] == "ui-3.3.0"
+    previous.install_zip(_make_bundle_zip(newer_id, newer_version, index_html="<title>Newer UI</title>"))
+    assert previous.status()["active_id"] == newer_id
 
     upgraded = UiBundleManager(data_dir, builtin_v3, app_version="5.0.3")
     assert upgraded.reconcile_app_version() == "kept_external"
-    assert upgraded.status()["active_id"] == "ui-3.3.0"
+    assert upgraded.status()["active_id"] == newer_id
     assert "Newer UI" in (upgraded.resolve_active_dir() / "index.html").read_text(encoding="utf-8")
 
     restart = UiBundleManager(data_dir, builtin_v3, app_version="5.0.3")
     assert restart.reconcile_app_version() == "unchanged"
-    assert restart.status()["active_id"] == "ui-3.3.0"
+    assert restart.status()["active_id"] == newer_id
 
 
 def test_bundle_manifest_carries_min_app_version(tmp_path: Path) -> None:
