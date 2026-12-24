@@ -122,6 +122,8 @@ def test_migrated_trait_id_rules() -> None:
     ({"roll": "attack", "requires": ["flanked"]}, "requires has unknown condition"),
     ({"roll": "save"}, "save roll requires against or requires"),
     ({"roll": "save", "against": "weapon"}, "against is invalid"),
+    ({"roll": "save", "against": []}, "against is invalid"),
+    ({"roll": "save", "requires": ["ally_within_5ft"]}, "unknown condition: ally_within_5ft"),
     ({"roll": "save", "requires": []}, "requires must be a non-empty list"),
     ({"roll": "save", "requires": ["ally_within_5ft", "ally_within_5ft"]}, "repeats an entry"),
     ({"roll": "save", "requires": ["flanked"]}, "requires has unknown condition"),

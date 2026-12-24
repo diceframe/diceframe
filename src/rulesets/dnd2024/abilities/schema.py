@@ -61,6 +61,7 @@ ATTACK_KINDS = frozenset({"melee", "ranged", "any"})
 #: ``bloodied``（S0-MM13）：攻击者/豁免者当前 1 <= hp <= max_hp // 2。与攻击的
 #: ``ally_within_5ft`` 共用一套 ``requires`` 闭集，两种 roll 都可用。
 PASSIVE_ATTACK_REQUIRES = frozenset({"ally_within_5ft", "bloodied"})
+PASSIVE_SAVE_REQUIRES = frozenset({"bloodied"})
 PASSIVE_SAVE_AGAINST = frozenset({"spell"})
 
 DamageTypes = frozenset[str]
@@ -215,7 +216,7 @@ def _validate_passive_when(when: dict[str, Any], label: str) -> None:
             raise AbilityRuleError(
                 f"{label}.when attack roll requires exactly roll and requires"
             )
-        _validate_passive_requires(when.get("requires"), label)
+        _validate_passive_requires(when.get("requires"), label, PASSIVE_ATTACK_REQUIRES)
     elif roll == "save":
         if set(when) - {"roll", "against", "requires"}:
             raise AbilityRuleError(
@@ -225,22 +226,24 @@ def _validate_passive_when(when: dict[str, Any], label: str) -> None:
             raise AbilityRuleError(
                 f"{label}.when save roll requires against or requires"
             )
-        if "against" in when and when.get("against") not in PASSIVE_SAVE_AGAINST:
-            raise AbilityRuleError(f"{label}.when.against is invalid")
+        if "against" in when:
+            against = when["against"]
+            if not isinstance(against, str) or against not in PASSIVE_SAVE_AGAINST:
+                raise AbilityRuleError(f"{label}.when.against is invalid")
         if "requires" in when:
-            _validate_passive_requires(when.get("requires"), label)
+            _validate_passive_requires(when.get("requires"), label, PASSIVE_SAVE_REQUIRES)
     else:
         raise AbilityRuleError(f"{label}.when.roll is invalid")
 
 
-def _validate_passive_requires(requires: Any, label: str) -> None:
+def _validate_passive_requires(requires: Any, label: str, allowed: frozenset[str]) -> None:
     if not isinstance(requires, list) or not requires:
         raise AbilityRuleError(f"{label}.when.requires must be a non-empty list")
     if any(not isinstance(item, str) for item in requires):
         raise AbilityRuleError(f"{label}.when.requires is invalid")
     if len(requires) != len(set(requires)):
         raise AbilityRuleError(f"{label}.when.requires repeats an entry")
-    extra = [item for item in requires if item not in PASSIVE_ATTACK_REQUIRES]
+    extra = [item for item in requires if item not in allowed]
     if extra:
         raise AbilityRuleError(
             f"{label}.when.requires has unknown condition: {extra[0]}"
