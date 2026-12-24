@@ -242,7 +242,10 @@ class CombatSpeciesEffectsMixin:
         effect = breath_area_effect(shape)
         if shape not in declared or effect is None:
             return t("rulesets.dnd2024.combat.engine.breath_weapon_shape_invalid")
-        if intent.get("target_id") is not None or intent.get("target_ids") is not None:
+        if (
+            _breath_intent_field(intent, "target_id") is not None
+            or _breath_intent_field(intent, "target_ids") is not None
+        ):
             return t(
                 "rulesets.dnd2024.combat.engine.breath_weapon_targets_not_taken"
             )
