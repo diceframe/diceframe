@@ -343,6 +343,27 @@ async def test_summary_still_writes_when_new_rounds_extend_the_timeline() -> Non
     ]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rolling", [False, True])
+async def test_summary_without_a_native_prompt_keeps_the_game_language(rolling: bool) -> None:
+    instance = _two_round_log()
+    instance.language = "ru"
+    if rolling:
+        instance.set_summary_narrative("Предыдущие события.")
+    prompts = []
+
+    class RecordingLLM:
+        async def call(self, **kwargs):
+            prompts.append(kwargs["user_message"])
+            return _summary_response("Нападение на лагерь.")
+
+    await summarize(instance, RecordingLLM())
+
+    assert len(prompts) == 1
+    assert "Русский" in prompts[0]
+    assert "in English" not in prompts[0]
+
+
 # ---------- end-to-end: the prompt sent to the model ------------------------
 
 

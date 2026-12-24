@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from src.engine import module_hooks
 from src.engine.contracts import RoundLogEntry
 from src.engine.game_instance import GameInstance
-from src.engine.language import localized_text
+from src.engine.language import language_name, localized_text
 from src.engine.modules import progression_state
 from src.llm.parser import sanitize_narration
 
@@ -63,9 +63,9 @@ _SUMMARY_PROMPT_NEW_EN = """You are a TRPG session log summarizer. Read the foll
 Output format (strict JSON):
 ```json
 {{
-  "narrative": "A smooth English narrative summary of what recently happened, under 160 words.",
+  "narrative": "A smooth narrative summary in {output_language} of what recently happened, under 160 words.",
   "key_facts": [
-    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in English"}}
+    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in {output_language}"}}
   ]
 }}
 ```
@@ -79,15 +79,15 @@ _SUMMARY_PROMPT_ROLLING_EN = """You are a TRPG session log summarizer. Read the 
 Requirements:
 - Preserve important plot threads from the previous summary.
 - Connect new events naturally to the previous summary.
-- Keep the narrative summary under 180 English words.
+- Keep the narrative summary in {output_language}, under 180 words.
 - Keep still-valid old key facts and add new facts.
 
 Output format (strict JSON):
 ```json
 {{
-  "narrative": "merged narrative summary in English",
+  "narrative": "merged narrative summary in {output_language}",
   "key_facts": [
-    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in English"}}
+    {{"type": "type such as location_discovered/npc_status/item_acquired/decision_made", "content": "fact description in {output_language}"}}
   ]
 }}
 ```
@@ -233,6 +233,7 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
     """
     summarized_entries = instance.log[-10:]
     log_text = _format_summary_entries(summarized_entries)
+    output_language = language_name(instance.language)
     previous_summary = module_hooks.narrative_view(instance)["summary"]
     prev_narrative = (
         sanitize_narration(previous_summary.get("narrative", ""))
@@ -246,7 +247,7 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
             "de": _SUMMARY_PROMPT_ROLLING_DE,
         })
         prompt = template.format(
-            previous_summary=prev_narrative, log_text=log_text,
+            previous_summary=prev_narrative, log_text=log_text, output_language=output_language,
         )
     else:
         template = localized_text(instance.language, {
@@ -255,7 +256,7 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
             "ja": _SUMMARY_PROMPT_NEW_JA,
             "de": _SUMMARY_PROMPT_NEW_DE,
         })
-        prompt = template.format(log_text=log_text)
+        prompt = template.format(log_text=log_text, output_language=output_language)
 
     effective_system = system_prompt.strip() if isinstance(system_prompt, str) and system_prompt.strip() else _SUMMARY_SYSTEM_PROMPT
     try:
