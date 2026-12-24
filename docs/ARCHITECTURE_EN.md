@@ -5801,6 +5801,37 @@ because:
 
 ---
 
+## 46.4 Narrative memory is rewound with the round
+
+Rollback, abort, and swipe restore more than players / combat / world truth / adventure
+progress / the economy ledger: they also restore the narrative state a round's
+settlement writes:
+
+- the narrative-notes slot (`summary` / `key_facts` / `confirmed_items` / `game_time` / `scene`);
+- the plot tracker (`plot_tracker`: quests / relations / decisions);
+- puzzle state (`puzzle_manager`).
+
+They are captured at judgment entry (`capture_round_entity_snapshot`) alongside the
+authoritative state, persisted with the log entry as `pre_narrative_state`, restored by
+rollback after world truth, restored by abort inside `restore_round_entity_snapshot`, and
+restored by swipe before regenerating, after which the new take's `CONFIRMED` / `PUZZLE`
+effects land on the new branch. Private messages delivered by a discarded branch are
+dropped by round (GM whispers excepted). A background rolling summary whose timeline was
+rewound while it was generated is discarded instead of written.
+
+Deliberately not rolled back:
+
+- character XP / level (`snapshot_players` covers runtime-variable fields only);
+- long-term memory written by a plain round's `MEMORY` tag (only deltas attached to
+  economy decisions go through the outbox reversal);
+- resolved manual roll records (server-side facts kept for the current run).
+
+Log entries that predate `pre_narrative_state` carry no before-image: rollback leaves the
+narrative memory as it is instead of guessing, and tells the GM through the
+`GM_ROLLBACK_NARRATIVE_KEPT` health event.
+
+---
+
 # 47. Architecture Guardrails / Tests
 
 The repository does not rely on documentation alone to enforce architecture.

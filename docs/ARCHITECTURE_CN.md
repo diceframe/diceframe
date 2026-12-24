@@ -5696,6 +5696,32 @@ proposal.origin_round == N
 
 ---
 
+## 46.4 叙事记忆随回滚还原
+
+回滚、中止与 swipe 还原的不只是玩家 / 战斗 / 世界真相 / 冒险进度 / 经济账本，还有
+回合结算写入的叙事侧状态：
+
+- 叙事笔记槽（`summary` / `key_facts` / `confirmed_items` / `game_time` / `scene`）；
+- 剧情追踪器（`plot_tracker`：任务 / 关系 / 决策）；
+- 谜题状态（`puzzle_manager`）。
+
+它们在判定入口（`capture_round_entity_snapshot`）与权威状态拍同一份 before-image，
+提交时随日志条目持久化（`pre_narrative_state`）；回滚在恢复世界真相之后还原，中止在
+`restore_round_entity_snapshot` 中还原，swipe 在重新生成之前还原、再把新版本的
+`CONFIRMED` / `PUZZLE` 效果落入新分支。私密消息按轮次清理被丢弃分支交付的感知与
+经济通知（GM 私语除外）。后台滚动摘要在生成期间若时间线被回退则丢弃不写。
+
+明确不随回滚还原（有意的边界）：
+
+- 角色经验 / 等级（`snapshot_players` 只覆盖运行时可变字段）；
+- 普通回合 `MEMORY` 标签写入的长期记忆（只有挂在经济决策上的 delta 走发件箱反转）；
+- 已结算的手动投掷记录（服务端事实，按当前 run 保留）。
+
+早于 `pre_narrative_state` 的旧日志条目没有 before-image：回滚保持现状，不猜测还原，
+并通过 `GM_ROLLBACK_NARRATIVE_KEPT` 健康事件告知 GM。
+
+---
+
 # 47. Architecture Guardrails / Tests
 
 当前 repo 不是只靠文档约束架构。

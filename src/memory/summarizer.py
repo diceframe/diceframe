@@ -213,8 +213,14 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
 
     由每轮 LLM 调用后检查触发，不需要独立调度。
     滚动累积：有旧摘要时融合生成，无旧摘要时全新生成。
+
+    摘要在后台生成；期间时间线若被回退（GM 回滚上一轮 / 重摇 / 重开），生成结果
+    属于被丢弃的分支，不写回。
     """
     log_text = build_summary_input(instance)
+    # The newest entry this summary is built from. Extending the timeline keeps
+    # it; a rewind pops it, which is what the fence below looks for.
+    summarized_tail = instance.log[-1] if instance.log else None
     previous_summary = module_hooks.narrative_view(instance)["summary"]
     prev_narrative = (
         sanitize_narration(previous_summary.get("narrative", ""))
@@ -253,6 +259,17 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
                 instance.record_llm_usage(billed_tokens, calls=0)
             except Exception:
                 logger.debug("Skipping background summary token accounting", exc_info=True)
+        if summarized_tail is not None and not any(
+            entry is summarized_tail for entry in instance.log
+        ):
+            # 生成期间时间线被回退（回滚 / swipe / 重开）：这份摘要描述的是一条已被
+            # 丢弃的分支。滚动摘要会把旧摘要的内容带下去，写回去就等于让被回滚的剧情
+            # 一直留在【近期经历】里。
+            logger.info(
+                "Skipped stale summary: the log was rewound while it was generated (round=%d)",
+                progression_state.round_value(instance),
+            )
+            return
         # 解析 JSON（复用 generation/creator 的 parse_json）
         from src.generation.creator import parse_json
         data = parse_json(response.content)
