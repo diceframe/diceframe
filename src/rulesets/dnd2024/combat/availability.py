@@ -53,6 +53,7 @@ from .primitives import (
 from .validation_move_grant import move_grant_distance
 from .targeting import (
     AreaCandidate,
+    area_candidates_for_effect,
     area_placements_for_effect,
     area_sides,
     placement_fields,
@@ -1121,6 +1122,7 @@ class CombatAvailabilityMixin:
         if isinstance(legendary_window, dict):
             return automatic_legendary_action(
                 self, instance, combat, legendary_window, version, gm_uid,
+                geometry=self._legendary_area_geometry(),
             )
         actor_id = self._current_actor(combat)
         actor_kind, actor_raw_id = _actor_kind(actor_id)
@@ -1527,6 +1529,23 @@ class CombatAvailabilityMixin:
         hostiles: list[str], allies: list[str],
     ) -> list[AreaCandidate]:
         return safe_area_candidates(combat, actor_id, effect, hostiles, allies)
+
+    def _legendary_area_geometry(self) -> dict[str, Any]:
+        """Shared area-placement geometry for legendary option probing.
+
+        Kept as a method so ``legendary_action_probe`` can generate
+        save_action / spellcasting candidates without importing
+        ``targeting`` (which would put that leaf back inside the combat
+        cycle).
+        """
+
+        return {
+            "area_sides": area_sides,
+            "area_candidates": area_candidates_for_effect,
+            "safe_area_candidates": safe_area_candidates,
+            "ranked_area_candidates": ranked_area_candidates,
+            "placement_fields": placement_fields,
+        }
 
     def area_placements(
         self, instance: Any, actor_id: str, spell_ref: str,

@@ -63,6 +63,23 @@ class CombatEnemySpellcastingValidationMixin:
             actor, f"{action_id}:{spell_id}",
         )["available"]:
             raise CombatIntentError("that spell has no uses left")
+        self._validate_enemy_spell_profile(
+            instance, combat, actor, intent,
+            spell_ref=spell_ref, spell_id=spell_id,
+            action=action, entry=entry,
+        )
+
+    def _validate_enemy_spell_profile(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        intent: dict[str, Any], *, spell_ref: str, spell_id: str,
+        action: Mapping[str, Any], entry: Mapping[str, Any],
+    ) -> None:
+        """Shared spell gate: stat-block actions and legendary options alike.
+
+        ``action`` is whichever profile prints the numbers (save DC / attack
+        bonus); ``entry`` is the spell listing (slot level / target scope).
+        """
+
         spell = self.spells.get(spell_ref)
         effect = self.catalog.spell_effects.get(spell_id)
         if not isinstance(spell, Mapping) or not isinstance(effect, Mapping):

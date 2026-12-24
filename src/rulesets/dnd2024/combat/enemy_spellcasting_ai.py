@@ -48,7 +48,7 @@ def _condition_code(raw: Any) -> str:
     return ""
 
 
-def _spell_conditions(effect: Mapping[str, Any]) -> set[str]:
+def spell_conditions(effect: Mapping[str, Any]) -> set[str]:
     codes: set[str] = set()
     declared = effect.get("condition")
     choices = declared.get("choices") if isinstance(declared, Mapping) else None
@@ -86,7 +86,7 @@ def _spell_conditions(effect: Mapping[str, Any]) -> set[str]:
     return codes
 
 
-def _spell_deals_damage(effect: Mapping[str, Any]) -> bool:
+def spell_deals_damage(effect: Mapping[str, Any]) -> bool:
     if effect.get("damage"):
         return True
     for rule in effect.get("settlements") or ():
@@ -101,7 +101,7 @@ def _spell_deals_damage(effect: Mapping[str, Any]) -> bool:
     return False
 
 
-def _spell_has_hostile_output(effect: Mapping[str, Any]) -> bool:
+def spell_has_hostile_output(effect: Mapping[str, Any]) -> bool:
     """Whether the spell can actually do something to a hostile creature.
 
     Utility and pure-obscurement spells (darkness, fog cloud, dispel magic)
@@ -165,7 +165,7 @@ def automatic_enemy_spellcasting(
             effect = engine.catalog.spell_effects.get(spell_id)
             if not isinstance(effect, Mapping):
                 continue
-            if not _spell_has_hostile_output(effect):
+            if not spell_has_hostile_output(effect):
                 continue
             if effect.get("concentration") and spell_ref == active_concentration:
                 continue
@@ -215,7 +215,7 @@ def automatic_enemy_spellcasting(
         shape = shape_of(effect)
         if shape.zone is not None or str(spell.get("target_side") or "") == "ally":
             continue
-        conditions = set() if _spell_deals_damage(effect) else _spell_conditions(effect)
+        conditions = set() if spell_deals_damage(effect) else spell_conditions(effect)
         for target in ordered:
             target_id = str(target["actor_id"])
             if conditions:
