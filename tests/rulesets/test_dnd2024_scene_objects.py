@@ -204,6 +204,25 @@ def test_humanoid_enemy_death_creates_one_remains_object_with_created_event() ->
 
 def test_replaying_the_resolved_death_batch_is_a_duplicate_noop() -> None:
     engine, instance = _combat_ready()
+    dead_event = {
+        "type": "resource.changed", "resource": "hp", "target_id": ENEMY,
+        "delta": -50, "amount": 50, "damage_type": "necrotic",
+        "critical": False, "rolls": [], "source_actor_id": PLAYER,
+    }
+    batch = _batch(instance, [dead_event])
+    first = engine.apply_batch(instance, batch)
+    assert first["applied"] is True
+    assert len(first["event_batch"]["events"]) > 1
+    before = deepcopy(_objects(instance))
+    replay = engine.apply_batch(instance, batch)
+    assert replay["duplicate"] is True
+    assert replay["applied"] is False
+    assert _objects(instance) == before
+    assert "derived_events_from" not in replay["event_batch"]
+
+
+def test_replaying_the_full_recorded_death_batch_is_a_duplicate_noop() -> None:
+    engine, instance = _combat_ready()
     batch = _batch(instance, [{
         "type": "resource.changed", "resource": "hp", "target_id": ENEMY,
         "delta": -50, "amount": 50, "damage_type": "necrotic",
@@ -211,11 +230,41 @@ def test_replaying_the_resolved_death_batch_is_a_duplicate_noop() -> None:
     }])
     first = engine.apply_batch(instance, batch)
     assert first["applied"] is True
+    recorded = deepcopy(ruleset_runtime.event_ledger(instance)[-1])
+    assert recorded["derived_events_from"] == 1
+    assert len(recorded["events"]) > 1
     before = deepcopy(_objects(instance))
-    replay = engine.apply_batch(instance, batch)
+    replay = engine.apply_batch(instance, recorded)
     assert replay["duplicate"] is True
     assert replay["applied"] is False
     assert _objects(instance) == before
+    assert "derived_events_from" not in replay["event_batch"]
+
+
+def test_truncated_ordinary_batch_conflicts_instead_of_duplicating() -> None:
+    engine, instance = _combat_ready()
+    batch = _batch(instance, [
+        {
+            "type": "resource.changed", "resource": "hp", "target_id": LIVE,
+            "delta": -1, "amount": 1, "damage_type": "slashing",
+            "critical": False, "rolls": [], "source_actor_id": PLAYER,
+        },
+        {
+            "type": "resource.changed", "resource": "hp", "target_id": LIVE,
+            "delta": -1, "amount": 1, "damage_type": "slashing",
+            "critical": False, "rolls": [], "source_actor_id": PLAYER,
+        },
+    ])
+    first = engine.apply_batch(instance, batch)
+    assert first["applied"] is True
+    assert len(first["event_batch"]["events"]) == 2
+    assert "derived_events_from" not in ruleset_runtime.event_ledger(instance)[-1]
+    before = deepcopy(_state(instance))
+    truncated = {**batch, "events": batch["events"][:1]}
+    with pytest.raises(EventBatchError) as excinfo:
+        engine.apply_batch(instance, truncated)
+    assert str(excinfo.value) == "batch_id conflicts with recorded events"
+    assert _state(instance) == before
 
 
 def test_grid_death_keeps_the_actor_cell_in_the_remains_location() -> None:

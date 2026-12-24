@@ -136,8 +136,11 @@ def _retry_with_recorded_derived_events(
 ) -> dict[str, Any]:
     """Restore reducer-derived events on a retry of the resolved batch.
 
-    apply_batch records derived events (scene objects, death cleanups) after
-    the resolved batch; re-sending that resolved batch is still the same intent.
+    apply_batch appends derived events (scene objects, death cleanups) after
+    the resolved batch and records the boundary in ``derived_events_from``.
+    Only a retry that reproduces the whole submitted prefix may be padded back
+    to the ledger entry; a truncated ordinary batch must still hit the normal
+    event-content conflict check.
     """
 
     incoming = batch.get("events")
@@ -148,10 +151,14 @@ def _retry_with_recorded_derived_events(
         if not isinstance(entry, dict) or str(entry.get("batch_id") or "") != batch_id:
             continue
         recorded = entry.get("events")
+        boundary = entry.get("derived_events_from")
         if (
             isinstance(recorded, list)
-            and len(recorded) > len(incoming)
-            and recorded[:len(incoming)] == incoming
+            and isinstance(boundary, int)
+            and not isinstance(boundary, bool)
+            and 0 < boundary <= len(recorded)
+            and len(recorded) > boundary
+            and incoming == recorded[:boundary]
         ):
             return {**batch, "events": recorded}
         return batch
@@ -770,6 +777,8 @@ class Dnd2024CombatEngine(
             )
             if isinstance(stored, dict):
                 result_batch = deepcopy(stored)
+                # Internal replay boundary; never expose it on the API result.
+                result_batch.pop("derived_events_from", None)
         else:
             derived, dead_uids = _death_attunement_events(
                 before_characters, updated["characters"],
@@ -777,10 +786,12 @@ class Dnd2024CombatEngine(
             emitted = updated.pop("emitted_events", None)
             derived = [*(emitted if isinstance(emitted, list) else ()), *derived]
             if derived:
+                submitted_count = len(result_batch["events"])
                 result_batch["events"] = [*result_batch["events"], *derived]
                 for entry in reversed(ledger):
                     if str(entry.get("batch_id") or "") == str(batch["batch_id"]):
                         entry["events"] = deepcopy(result_batch["events"])
+                        entry["derived_events_from"] = submitted_count
                         break
             ruleset_state = updated["ruleset_state"]
             ruleset_state["version"] = updated["version"]
