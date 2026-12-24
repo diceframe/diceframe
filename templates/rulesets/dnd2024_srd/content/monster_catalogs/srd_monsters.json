@@ -288,7 +288,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "jumper",
+          "name": "Jumper",
+          "text": "The cat's jump distance is determined using its Dexterity rather than its Strength.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "commoner",
@@ -342,7 +349,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "training",
+          "name": "Training",
+          "text": "The commoner has proficiency in one skill of the DM's choice and has Advantage whenever it makes an ability check using that skill.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "crab",
@@ -461,7 +475,22 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "agile",
+          "name": "Agile",
+          "text": "The deer doesn't provoke an Opportunity Attack when it moves out of an enemy's reach.",
+          "trigger": "passive",
+          "effects": [
+            {
+              "modifier": {
+                "opportunity_attacks": "none"
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "eagle",
@@ -579,6 +608,12 @@
           "id": "amphibious",
           "name": "Amphibious",
           "text": "The frog can breathe air and water."
+        },
+        {
+          "id": "standing_leap",
+          "name": "Standing Leap",
+          "text": "The frog's Long Jump is up to 10 feet and its High Jump is up to 5 feet with or without a running start.",
+          "settles": false
         }
       ]
     },
@@ -859,7 +894,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "telepathic_bond",
+          "name": "Telepathic Bond",
+          "text": "While the homunculus is on the same plane of existence as its master, the two of them can communicate telepathically with each other.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "hyena",
@@ -1038,7 +1080,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "hellish_restoration",
+          "name": "Hellish Restoration",
+          "text": "If the lemure dies in the Nine Hells, it revives with all its Hit Points in 1d10 days unless it is killed by a creature under the effects of a Bless spell or its remains are sprinkled with Holy Water.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "lizard",
@@ -1158,6 +1207,12 @@
       ],
       "actions": [],
       "traits": [
+        {
+          "id": "compression",
+          "name": "Compression",
+          "text": "The octopus can move through a space as narrow as 1 inch without expending extra movement to do so.",
+          "settles": false
+        },
         {
           "id": "water_breathing",
           "name": "Water Breathing",
@@ -1345,7 +1400,22 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "agile",
+          "name": "Agile",
+          "text": "The rat doesn't provoke Opportunity Attacks when it moves out of an enemy's reach.",
+          "trigger": "passive",
+          "effects": [
+            {
+              "modifier": {
+                "opportunity_attacks": "none"
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "raven",
@@ -1400,7 +1470,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "mimicry",
+          "name": "Mimicry",
+          "text": "The raven can mimic simple sounds it has heard, such as a whisper or chitter. A hearer can discern the sounds are imitations with a successful DC 10 Wisdom (Insight) check.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "scorpion",
@@ -2451,6 +2528,12 @@
           "id": "magic_resistance",
           "name": "Magic Resistance",
           "text": "The dryad has Advantage on saving throws against spells and other magical effects."
+        },
+        {
+          "id": "speak_with_beasts_and_plants",
+          "name": "Speak with Beasts and Plants",
+          "text": "The dryad can communicate with Beasts and Plants as if they shared a language.",
+          "settles": false
         }
       ]
     },
@@ -2887,6 +2970,12 @@
           "id": "amphibious",
           "name": "Amphibious",
           "text": "The toad can breathe air and water."
+        },
+        {
+          "id": "standing_leap",
+          "name": "Standing Leap",
+          "text": "The toad's Long Jump is up to 20 feet and its High Jump is up to 10 feet with or without a running start.",
+          "settles": false
         }
       ]
     },
@@ -3337,6 +3426,12 @@
           "id": "pack_tactics",
           "name": "Pack Tactics",
           "text": "The lion has Advantage on an attack roll against a creature if at least one of the lion's allies is within 5 feet of the creature and the ally doesn't have the Incapacitated condition."
+        },
+        {
+          "id": "running_leap",
+          "name": "Running Leap",
+          "text": "With a 10-foot running start, the lion can Long Jump up to 25 feet.",
+          "settles": false
         }
       ]
     },
@@ -4293,7 +4388,33 @@
           "description": "The mephit casts the Sleep spell, requiring no spell components and using Charisma as the spellcasting ability (spell save DC 10)."
         }
       ],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "death_burst",
+          "name": "Death Burst",
+          "text": "The mephit explodes when it dies. Dexterity Saving Throw: DC 10, each creature in a 5-foot Emanation originating from the mephit. Failure: 5 (2d4) Bludgeoning damage. Success: Half damage.",
+          "trigger": "on_death",
+          "targets": {
+            "within_ft": 5
+          },
+          "effects": [
+            {
+              "gate": {
+                "save": {
+                  "ability": "dex",
+                  "dc": 10
+                }
+              },
+              "damage": {
+                "dice": "2d4",
+                "type": "bludgeoning",
+                "half_on_success": true
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "giant-goat",
@@ -4817,7 +4938,33 @@
           "description": "Constitution Saving Throw: DC 10, each creature in a 15-foot Cone. Failure: 7 (3d4) Cold damage. Success: Half damage."
         }
       ],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "death_burst",
+          "name": "Death Burst",
+          "text": "The mephit explodes when it dies. Constitution Saving Throw: DC 10, each creature in a 5-foot Emanation originating from the mephit. Failure: 5 (2d4) Cold damage. Success: Half damage.",
+          "trigger": "on_death",
+          "targets": {
+            "within_ft": 5
+          },
+          "effects": [
+            {
+              "gate": {
+                "save": {
+                  "ability": "con",
+                  "dc": 10
+                }
+              },
+              "damage": {
+                "dice": "2d4",
+                "type": "cold",
+                "half_on_success": true
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "magma-mephit",
@@ -4922,7 +5069,33 @@
           "description": "Dexterity Saving Throw: DC 11, each creature in a 15-foot Cone. Failure: 7 (2d6) Fire damage. Success: Half damage."
         }
       ],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "death_burst",
+          "name": "Death Burst",
+          "text": "The mephit explodes when it dies. Dexterity Saving Throw: DC 11, each creature in a 5-foot Emanation originating from the mephit. Failure: 7 (2d6) Fire damage. Success: Half damage.",
+          "trigger": "on_death",
+          "targets": {
+            "within_ft": 5
+          },
+          "effects": [
+            {
+              "gate": {
+                "save": {
+                  "ability": "dex",
+                  "dc": 11
+                }
+              },
+              "damage": {
+                "dice": "2d6",
+                "type": "fire",
+                "half_on_success": true
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "magmin",
@@ -4978,7 +5151,33 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "death_burst",
+          "name": "Death Burst",
+          "text": "The magmin explodes when it dies. Dexterity Saving Throw: DC 11, each creature in a 10-foot Emanation originating from the magmin. Failure: 7 (2d6) Fire damage. Success: Half damage.",
+          "trigger": "on_death",
+          "targets": {
+            "within_ft": 10
+          },
+          "effects": [
+            {
+              "gate": {
+                "save": {
+                  "ability": "dex",
+                  "dc": 11
+                }
+              },
+              "damage": {
+                "dice": "2d6",
+                "type": "fire",
+                "half_on_success": true
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "reef-shark",
@@ -5100,7 +5299,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "iron_scent",
+          "name": "Iron Scent",
+          "text": "The rust monster can pinpoint the location of ferrous metal within 30 feet of itself.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "sahuagin-warrior",
@@ -5168,7 +5374,20 @@
           "description": "The sahuagin makes two Claw attacks."
         }
       ],
-      "traits": []
+      "traits": [
+        {
+          "id": "limited_amphibiousness",
+          "name": "Limited Amphibiousness",
+          "text": "The sahuagin can breathe air and water, but it must be submerged at least once every 4 hours to avoid suffocating outside water.",
+          "settles": false
+        },
+        {
+          "id": "shark_telepathy",
+          "name": "Shark Telepathy",
+          "text": "The sahuagin can magically control sharks within 120 feet of itself, using a special telepathy.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "satyr",
@@ -5608,7 +5827,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "troll_spawn",
+          "name": "Troll Spawn",
+          "text": "The limb uncannily has the same senses as a whole troll. If the limb isn't destroyed within 24 hours, roll 1d12. On a 12, the limb turns into a Troll. Otherwise, the limb withers away.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "warhorse",
@@ -6021,7 +6247,30 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "bloodied_fury",
+          "name": "Bloodied Fury",
+          "text": "While Bloodied, the boar has Advantage on attack rolls.",
+          "trigger": "passive",
+          "when": {
+            "roll": "attack",
+            "requires": [
+              "bloodied"
+            ]
+          },
+          "effects": [
+            {
+              "modifier": {
+                "roll": {
+                  "mode": "advantage"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "constrictor-snake",
@@ -6522,6 +6771,12 @@
           "id": "amphibious",
           "name": "Amphibious",
           "text": "The frog can breathe air and water."
+        },
+        {
+          "id": "standing_leap",
+          "name": "Standing Leap",
+          "text": "The frog's Long Jump is up to 20 feet and its High Jump is up to 10 feet with or without a running start.",
+          "settles": false
         }
       ]
     },
@@ -7612,7 +7867,33 @@
           "description": "Constitution Saving Throw: DC 10, each creature in a 15-foot Cone. Failure: 5 (2d4) Fire damage, and the target's Speed decreases by 10 feet until the end of the mephit's next turn. Success: Half damage only. Failure or Success: Being underwater doesn't grant Resistance to this Fire damage."
         }
       ],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "death_burst",
+          "name": "Death Burst",
+          "text": "The mephit explodes when it dies. Dexterity Saving Throw: DC 10, each creature in a 5-foot Emanation originating from the mephit. Failure: 5 (2d4) Fire damage. Success: Half damage.",
+          "trigger": "on_death",
+          "targets": {
+            "within_ft": 5
+          },
+          "effects": [
+            {
+              "gate": {
+                "save": {
+                  "ability": "dex",
+                  "dc": 10
+                }
+              },
+              "damage": {
+                "dice": "2d4",
+                "type": "fire",
+                "half_on_success": true
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "swarm-of-bats",
@@ -7991,7 +8272,35 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "undead_fortitude",
+          "name": "Undead Fortitude",
+          "text": "If damage reduces the zombie to 0 Hit Points, it makes a Constitution saving throw (DC 5 plus the damage taken) unless the damage is Radiant or from a Critical Hit. On a successful save, the zombie drops to 1 Hit Point instead.",
+          "trigger": "on_reduced_to_0",
+          "when": {
+            "damage_type_not": [
+              "radiant"
+            ],
+            "not_from_critical": true
+          },
+          "effects": [
+            {
+              "gate": {
+                "save": {
+                  "ability": "con",
+                  "dc": {
+                    "base": 5,
+                    "plus_damage_taken": true
+                  }
+                }
+              },
+              "revive": {}
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "bandit",
@@ -8890,7 +9199,14 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "beast_of_burden",
+          "name": "Beast of Burden",
+          "text": "The mule counts as one size larger for the purpose of determining its carrying capacity.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "noble",
@@ -9192,6 +9508,120 @@
       ]
     },
     {
+      "id": "ankheg",
+      "name": "Ankheg",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_ankheg",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 14,
+      "hp": 45,
+      "hit_dice": "6d10+12",
+      "speeds": {
+        "walk": 30,
+        "burrow": 10
+      },
+      "abilities": {
+        "str": 17,
+        "dex": 11,
+        "con": 14,
+        "int": 1,
+        "wis": 13,
+        "cha": 6
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 11,
+      "languages": [],
+      "senses": {
+        "darkvision": 60,
+        "tremorsense": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d6+3",
+              "type": "slashing"
+            },
+            {
+              "dice": "1d6",
+              "type": "acid"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5 (with Advantage if the target is Grappled by the ankheg), reach 5 ft. 10 (2d6 + 3) Slashing damage plus 3 (1d6) Acid damage. If the target is a Large or smaller creature, it has the Grappled condition (escape DC 13).",
+          "riders": [
+            {
+              "kind": "grapple",
+              "escape_dc": 13,
+              "max_target_size": "large"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Acid Spray",
+          "kind": "save_action",
+          "ability": "dex",
+          "dc": 12,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "4d6",
+                  "type": "acid"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "line",
+            "size_ft": 30,
+            "width_ft": 5
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "2d6",
+                  "type": "acid"
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 6,
+              "to": 6
+            }
+          },
+          "description": "Dexterity Saving Throw: DC 12, each creature in a 30-foot-long, 5-foot-wide Line. Failure: 14 (4d6) Acid damage. Success: Half damage."
+        }
+      ],
+      "traits": [
+        {
+          "id": "tunneler",
+          "name": "Tunneler",
+          "text": "The ankheg can burrow through solid rock at half its Burrow Speed and leaves a 10-foot-diameter tunnel in its wake.",
+          "settles": false
+        }
+      ]
+    },
+    {
       "id": "awakened-tree",
       "name": "Awakened Tree",
       "source_ref": "srd-5.2.1:creatures:srd-2024_awakened-tree",
@@ -9340,6 +9770,104 @@
           "bonus": 2,
           "name": "Parry",
           "description": "The captain adds 2 to its AC against one melee attack that would hit it. To do so, the captain must see the attacker and be wielding a melee weapon."
+        }
+      ]
+    },
+    {
+      "id": "berserker",
+      "name": "Berserker",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_berserker",
+      "creature_type": "humanoid",
+      "subtype": "",
+      "size": "small",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 67,
+      "hit_dice": "9d8+27",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 16,
+        "dex": 12,
+        "con": 17,
+        "int": 9,
+        "wis": 11,
+        "cha": 9
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "greataxe-0",
+          "name": "Greataxe",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d12+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 9 (1d12 + 3) Slashing damage."
+        }
+      ],
+      "actions": [],
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "bloodied_frenzy_attack",
+          "name": "Bloodied Frenzy",
+          "text": "While Bloodied, the berserker has Advantage on attack rolls and saving throws.",
+          "trigger": "passive",
+          "when": {
+            "roll": "attack",
+            "requires": [
+              "bloodied"
+            ]
+          },
+          "effects": [
+            {
+              "modifier": {
+                "roll": {
+                  "mode": "advantage"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "bloodied_frenzy_save",
+          "name": "Bloodied Frenzy",
+          "text": "While Bloodied, the berserker has Advantage on attack rolls and saving throws.",
+          "trigger": "passive",
+          "when": {
+            "roll": "save",
+            "requires": [
+              "bloodied"
+            ]
+          },
+          "effects": [
+            {
+              "modifier": {
+                "roll": {
+                  "mode": "advantage"
+                }
+              }
+            }
+          ]
         }
       ]
     },
@@ -9800,6 +10328,90 @@
           "id": "flyby",
           "name": "Flyby",
           "text": "The gargoyle doesn't provoke an Opportunity Attack when it flies out of an enemy's reach."
+        }
+      ]
+    },
+    {
+      "id": "giant-boar",
+      "name": "Giant Boar",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_giant-boar",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 42,
+      "hit_dice": "5d10+15",
+      "speeds": {
+        "walk": 40
+      },
+      "abilities": {
+        "str": 17,
+        "dex": 10,
+        "con": 16,
+        "int": 2,
+        "wis": 7,
+        "cha": 5
+      },
+      "saving_throws": {
+        "str": 5
+      },
+      "skills": {},
+      "passive_perception": 8,
+      "languages": [],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "gore-0",
+          "name": "Gore",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d6+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +5, reach 5 ft. 10 (2d6 + 3) Piercing damage. If the target is a Large or smaller creature and the boar moved 20+ feet straight toward it immediately before the hit, the target takes an extra 7 (2d6) Piercing damage and has the Prone condition.",
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [],
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "bloodied_fury",
+          "name": "Bloodied Fury",
+          "text": "The boar has Advantage on melee attack rolls while it is Bloodied.",
+          "trigger": "passive",
+          "when": {
+            "roll": "attack",
+            "requires": [
+              "bloodied"
+            ]
+          },
+          "effects": [
+            {
+              "modifier": {
+                "roll": {
+                  "mode": "advantage"
+                }
+              }
+            }
+          ]
         }
       ]
     },
@@ -10610,6 +11222,96 @@
       "traits": []
     },
     {
+      "id": "ogre-zombie",
+      "name": "Ogre Zombie",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_ogre-zombie",
+      "creature_type": "undead",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 8,
+      "hp": 85,
+      "hit_dice": "9d10+36",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 6,
+        "con": 18,
+        "int": 3,
+        "wis": 6,
+        "cha": 5
+      },
+      "saving_throws": {
+        "wis": 0
+      },
+      "skills": {},
+      "passive_perception": 8,
+      "languages": [
+        "language:common",
+        "language:giant"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
+      "attacks": [
+        {
+          "id": "slam-0",
+          "name": "Slam",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d8+4",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 13 (2d8 + 4) Bludgeoning damage."
+        }
+      ],
+      "actions": [],
+      "traits": [],
+      "ability_rules": [
+        {
+          "id": "undead_fortitude",
+          "name": "Undead Fortitude",
+          "text": "If damage reduces the zombie to 0 Hit Points, it makes a Constitution saving throw (DC 5 plus the damage taken) unless the damage is Radiant or from a Critical Hit. On a successful save, the zombie drops to 1 Hit Point instead.",
+          "trigger": "on_reduced_to_0",
+          "when": {
+            "damage_type_not": [
+              "radiant"
+            ],
+            "not_from_critical": true
+          },
+          "effects": [
+            {
+              "gate": {
+                "save": {
+                  "ability": "con",
+                  "dc": {
+                    "base": 5,
+                    "plus_damage_taken": true
+                  }
+                }
+              },
+              "revive": {}
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "pegasus",
       "name": "Pegasus",
       "source_ref": "srd-5.2.1:creatures:srd-2024_pegasus",
@@ -11014,6 +11716,95 @@
       "traits": []
     },
     {
+      "id": "saber-toothed-tiger",
+      "name": "Saber-Toothed Tiger",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_saber-toothed-tiger",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 52,
+      "hit_dice": "7d10+14",
+      "speeds": {
+        "walk": 40
+      },
+      "abilities": {
+        "str": 18,
+        "dex": 17,
+        "con": 15,
+        "int": 3,
+        "wis": 12,
+        "cha": 8
+      },
+      "saving_throws": {
+        "str": 6,
+        "dex": 5
+      },
+      "skills": {
+        "perception": 5,
+        "stealth": 7
+      },
+      "passive_perception": 15,
+      "languages": [],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 11 (2d6 + 4) Slashing damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "rend-0",
+            "count": 2
+          },
+          "description": "The tiger makes two Rend attacks."
+        },
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ],
+          "description": "The tiger takes the Disengage or Hide action."
+        }
+      ],
+      "traits": [
+        {
+          "id": "running_leap",
+          "name": "Running Leap",
+          "text": "With a 10-foot running start, the tiger can Long Jump up to 25 feet.",
+          "settles": false
+        }
+      ]
+    },
+    {
       "id": "swarm-of-venomous-snakes",
       "name": "Swarm of Venomous Snakes",
       "source_ref": "srd-5.2.1:creatures:srd-2024_swarm-of-venomous-snakes",
@@ -11203,6 +11994,133 @@
         }
       ],
       "traits": []
+    },
+    {
+      "id": "white-dragon-wyrmling",
+      "name": "White Dragon Wyrmling",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_white-dragon-wyrmling",
+      "creature_type": "dragon",
+      "subtype": "",
+      "size": "medium",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 16,
+      "hp": 32,
+      "hit_dice": "5d8+10",
+      "speeds": {
+        "walk": 30,
+        "fly": 60,
+        "burrow": 15,
+        "swim": 30
+      },
+      "abilities": {
+        "str": 14,
+        "dex": 10,
+        "con": 14,
+        "int": 5,
+        "wis": 10,
+        "cha": 11
+      },
+      "saving_throws": {
+        "dex": 2,
+        "wis": 2
+      },
+      "skills": {
+        "perception": 4,
+        "stealth": 2
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:draconic"
+      ],
+      "senses": {
+        "darkvision": 60,
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 4,
+          "damage": [
+            {
+              "dice": "1d8+2",
+              "type": "slashing"
+            },
+            {
+              "dice": "1d4",
+              "type": "cold"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +4, reach 5 ft. 6 (1d8 + 2) Slashing damage plus 2 (1d4) Cold damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Cold Breath",
+          "kind": "save_action",
+          "ability": "con",
+          "dc": 12,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "5d8",
+                  "type": "cold"
+                }
+              ]
+            }
+          ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "5d8",
+                  "type": "cold",
+                  "half": true
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 5,
+              "to": 6
+            }
+          },
+          "description": "Constitution Saving Throw: DC 12, each creature in a 15-foot Cone. Failure: 22 (5d8) Cold damage. Success: Half damage."
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "rend-0",
+            "count": 2
+          },
+          "description": "The dragon makes two Rend attacks."
+        }
+      ],
+      "traits": [
+        {
+          "id": "ice_walk",
+          "name": "Ice Walk",
+          "text": "The dragon can move across and climb icy surfaces without needing to make an ability check. Additionally, Difficult Terrain composed of ice or snow doesn't cost it extra movement.",
+          "settles": false
+        }
+      ]
     },
     {
       "id": "ankylosaurus",
@@ -13194,6 +14112,242 @@
       "traits": []
     },
     {
+      "id": "air-elemental",
+      "name": "Air Elemental",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_air-elemental",
+      "creature_type": "elemental",
+      "subtype": "",
+      "size": "large",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 15,
+      "hp": 90,
+      "hit_dice": "12d10+24",
+      "speeds": {
+        "walk": 10,
+        "fly": 90,
+        "hover": true
+      },
+      "abilities": {
+        "str": 14,
+        "dex": 20,
+        "con": 14,
+        "int": 6,
+        "wis": 10,
+        "cha": 6
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:primordial"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "grappled",
+        "paralyzed",
+        "petrified",
+        "poisoned",
+        "prone",
+        "restrained",
+        "unconscious"
+      ],
+      "attacks": [
+        {
+          "id": "thunderous-slam-0",
+          "name": "Thunderous Slam",
+          "attack_bonus": 8,
+          "damage": [
+            {
+              "dice": "2d8+5",
+              "type": "thunder"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "description": "Melee Attack Roll: +8, reach 10 ft. 14 (2d8 + 5) Thunder damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "thunderous-slam-0",
+            "count": 2
+          },
+          "description": "The elemental makes two Thunderous Slam attacks."
+        },
+        {
+          "id": "save-0",
+          "name": "Whirlwind",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 13,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "4d10+2",
+                  "type": "thunder"
+                }
+              ]
+            },
+            {
+              "condition": "prone",
+              "duration": "until_stand"
+            }
+          ],
+          "max_target_size": "medium",
+          "on_success": [
+            {
+              "damage": [
+                {
+                  "dice": "2d10",
+                  "type": "thunder"
+                }
+              ]
+            }
+          ],
+          "usage_limits": {
+            "recharge": {
+              "from": 4,
+              "to": 6
+            }
+          },
+          "description": "Strength Saving Throw: DC 13, one Medium or smaller creature in the elemental's space. Failure: 24 (4d10 + 2) Thunder damage, and the target is pushed up to 20 feet straight away from the elemental and has the Prone condition. Success: Half damage only."
+        }
+      ],
+      "traits": [
+        {
+          "id": "air_form",
+          "name": "Air Form",
+          "text": "The elemental can enter a creature's space and stop there. It can move through a space as narrow as 1 inch without expending extra movement to do so.",
+          "settles": false
+        }
+      ]
+    },
+    {
+      "id": "earth-elemental",
+      "name": "Earth Elemental",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_earth-elemental",
+      "creature_type": "elemental",
+      "subtype": "",
+      "size": "large",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 17,
+      "hp": 147,
+      "hit_dice": "14d10+70",
+      "speeds": {
+        "walk": 30,
+        "burrow": 30
+      },
+      "abilities": {
+        "str": 20,
+        "dex": 8,
+        "con": 20,
+        "int": 5,
+        "wis": 10,
+        "cha": 5
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:primordial"
+      ],
+      "senses": {
+        "darkvision": 60,
+        "tremorsense": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "paralyzed",
+        "petrified",
+        "poisoned",
+        "unconscious"
+      ],
+      "attacks": [
+        {
+          "id": "rock-launch-0",
+          "name": "Rock Launch",
+          "attack_bonus": 8,
+          "damage": [
+            {
+              "dice": "1d6+5",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 60,
+          "long_range": 60,
+          "description": "Ranged Attack Roll: +8, range 60 ft. 8 (1d6 + 5) Bludgeoning damage. If the target is a Large or smaller creature, it has the Prone condition.",
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
+        },
+        {
+          "id": "slam-0",
+          "name": "Slam",
+          "attack_bonus": 8,
+          "damage": [
+            {
+              "dice": "2d8+5",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "description": "Melee Attack Roll: +8, reach 10 ft. 14 (2d8 + 5) Bludgeoning damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "slam-0",
+              "rock-launch-0"
+            ],
+            "count": 2
+          },
+          "description": "The elemental makes two attacks, using Slam or Rock Launch in any combination."
+        }
+      ],
+      "traits": [
+        {
+          "id": "earth_glide",
+          "name": "Earth Glide",
+          "text": "The elemental can burrow through nonmagical, unworked earth and stone. While doing so, the elemental doesn't disturb the material it moves through.",
+          "settles": false
+        },
+        {
+          "id": "siege_monster",
+          "name": "Siege Monster",
+          "text": "The elemental deals double damage to objects and structures.",
+          "settles": false
+        }
+      ]
+    },
+    {
       "id": "giant-crocodile",
       "name": "Giant Crocodile",
       "source_ref": "srd-5.2.1:creatures:srd-2024_giant-crocodile",
@@ -13803,6 +14957,128 @@
         }
       ],
       "traits": []
+    },
+    {
+      "id": "xorn",
+      "name": "Xorn",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_xorn",
+      "creature_type": "elemental",
+      "subtype": "",
+      "size": "medium",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 19,
+      "hp": 84,
+      "hit_dice": "8d8+48",
+      "speeds": {
+        "walk": 20,
+        "burrow": 20
+      },
+      "abilities": {
+        "str": 17,
+        "dex": 10,
+        "con": 22,
+        "int": 11,
+        "wis": 10,
+        "cha": 11
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 6,
+        "stealth": 6
+      },
+      "passive_perception": 16,
+      "languages": [
+        "language:primordial"
+      ],
+      "senses": {
+        "darkvision": 60,
+        "tremorsense": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "paralyzed",
+        "petrified",
+        "poisoned"
+      ],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "4d6+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 17 (4d6 + 3) Piercing damage."
+        },
+        {
+          "id": "claw-0",
+          "name": "Claw",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d10+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "description": "Melee Attack Roll: +6, reach 5 ft. 8 (1d10 + 3) Slashing damage."
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "combo": [
+            {
+              "attack_id": "bite-0",
+              "count": 1
+            },
+            {
+              "attack_id": "claw-0",
+              "count": 3
+            }
+          ],
+          "description": "The xorn makes one Bite attack and three Claw attacks."
+        },
+        {
+          "id": "move-0",
+          "name": "Charge",
+          "kind": "grant_move",
+          "cost": "bonus_action",
+          "distance": {
+            "kind": "speed",
+            "multiplier": 1
+          },
+          "provokes": true,
+          "toward": "target",
+          "description": "The xorn moves up to its Speed or Burrow Speed straight toward an enemy it can sense."
+        }
+      ],
+      "traits": [
+        {
+          "id": "earth_glide",
+          "name": "Earth Glide",
+          "text": "The xorn can burrow through nonmagical, unworked earth and stone. While doing so, the xorn doesn't disturb the material it moves through.",
+          "settles": false
+        },
+        {
+          "id": "treasure_sense",
+          "name": "Treasure Sense",
+          "text": "The xorn can pinpoint the location of precious metals and stones within 60 feet of itself.",
+          "settles": false
+        }
+      ]
     }
   ],
   "incomplete": {
@@ -13812,9 +15088,6 @@
     "blink-dog": [
       "Teleport (Recharge 4-6) (Bonus Action: movement)"
     ],
-    "boar": [
-      "Bloodied Fury"
-    ],
     "brass-dragon-wyrmling": [
       "Sleep Breath"
     ],
@@ -13822,14 +15095,8 @@
       "Abduct",
       "Light Hammer (rider)"
     ],
-    "cat": [
-      "Jumper"
-    ],
     "cockatrice": [
       "Petrifying Bite (condition without a stated duration)"
-    ],
-    "commoner": [
-      "Training"
     ],
     "copper-dragon-wyrmling": [
       "Slowing Breath"
@@ -13840,29 +15107,20 @@
     "death-dog": [
       "Bite (condition without a stated duration)"
     ],
-    "deer": [
-      "Agile"
-    ],
     "dretch": [
       "Fetid Cloud"
     ],
     "dryad": [
       "Multiattack",
-      "Speak with Beasts and Plants",
       "Tree Stride (Bonus Action: movement)"
     ],
     "dust-mephit": [
-      "Blinding Breath",
-      "Death Burst"
-    ],
-    "frog": [
-      "Standing Leap"
+      "Blinding Breath"
     ],
     "ghoul": [
       "Claw (rider)"
     ],
     "giant-frog": [
-      "Standing Leap",
       "Swallow"
     ],
     "giant-hyena": [
@@ -13878,7 +15136,6 @@
       "Web"
     ],
     "giant-toad": [
-      "Standing Leap",
       "Swallow"
     ],
     "gnoll-warrior": [
@@ -13894,35 +15151,19 @@
       "Luring Song"
     ],
     "homunculus": [
-      "Bite (rider)",
-      "Telepathic Bond"
-    ],
-    "ice-mephit": [
-      "Death Burst"
+      "Bite (rider)"
     ],
     "imp": [
       "Shape-Shift"
     ],
-    "lemure": [
-      "Hellish Restoration"
-    ],
     "lion": [
       "Multiattack",
-      "Roar",
-      "Running Leap"
-    ],
-    "magma-mephit": [
-      "Death Burst"
+      "Roar"
     ],
     "magmin": [
-      "Death Burst",
       "Ignited Illumination (Bonus Action: other)"
     ],
-    "mule": [
-      "Beast of Burden"
-    ],
     "octopus": [
-      "Compression",
       "Ink Cloud (Reaction)"
     ],
     "pirate": [
@@ -13936,24 +15177,15 @@
       "Scare",
       "Shape-Shift"
     ],
-    "rat": [
-      "Agile"
-    ],
-    "raven": [
-      "Mimicry"
-    ],
     "rust-monster": [
       "Antennae",
       "Destroy Metal",
-      "Iron Scent",
       "Multiattack",
       "Reflexive Antennae (Reaction)"
     ],
     "sahuagin-warrior": [
       "Aquatic Charge (Bonus Action: other)",
-      "Blood Frenzy",
-      "Limited Amphibiousness",
-      "Shark Telepathy"
+      "Blood Frenzy"
     ],
     "seahorse": [
       "Bubble Dash"
@@ -13975,8 +15207,7 @@
       "Heart Sight"
     ],
     "steam-mephit": [
-      "Blurred Form",
-      "Death Burst"
+      "Blurred Form"
     ],
     "stirge": [
       "Proboscis (rider)"
@@ -13985,41 +15216,27 @@
       "Cacophony"
     ],
     "troll-limb": [
-      "Regeneration",
-      "Troll Spawn"
+      "Regeneration"
     ],
     "warhorse-skeleton": [
       "Hooves (condition without a stated duration)"
-    ],
-    "zombie": [
-      "Undead Fortitude"
     ]
   },
   "skipped": {
-    "air-elemental": [
-      "Air Form"
-    ],
     "allosaurus": [
       "Claws (rider)"
     ],
     "animated-rug-of-smothering": [
       "Smother (rider)"
     ],
-    "ankheg": [
-      "Tunneler"
-    ],
     "azer-sentinel": [
       "Fire Aura"
     ],
     "barbed-devil": [
-      "Barbed Hide",
-      "Diabolical Restoration"
+      "Barbed Hide"
     ],
     "basilisk": [
       "Petrifying Gaze (Recharge 4-6) (Bonus Action: save)"
-    ],
-    "berserker": [
-      "Bloodied Frenzy"
     ],
     "black-pudding": [
       "Corrosive Form",
@@ -14041,21 +15258,15 @@
     ],
     "chuul": [
       "Multiattack",
-      "Paralyzing Tentacles",
-      "Sense Magic"
+      "Paralyzing Tentacles"
     ],
     "couatl": [
-      "Constrict (rider)",
-      "Shielded Mind"
+      "Constrict (rider)"
     ],
     "doppelganger": [
       "Multiattack",
       "Shape-Shift (Bonus Action: form)",
       "Unsettling Visage"
-    ],
-    "earth-elemental": [
-      "Earth Glide",
-      "Siege Monster"
     ],
     "elephant": [
       "Gore (condition without a stated duration)",
@@ -14069,14 +15280,11 @@
       "Morningstar (rider)"
     ],
     "fire-elemental": [
-      "Fire Aura",
-      "Fire Form",
-      "Water Susceptibility"
+      "Fire Aura"
     ],
     "flesh-golem": [
       "Aversion to Fire",
       "Berserk",
-      "Immutable Form",
       "Lightning Absorption"
     ],
     "gelatinous-cube": [
@@ -14088,12 +15296,8 @@
       "Stench"
     ],
     "ghost": [
-      "Ethereal Sight",
       "Incorporeal Movement",
       "Possession"
-    ],
-    "giant-boar": [
-      "Bloodied Fury"
     ],
     "gibbering-mouther": [
       "Aberrant Ground",
@@ -14108,11 +15312,9 @@
       "Trample (Bonus Action: save)"
     ],
     "green-hag": [
-      "Coven Magic",
-      "Mimicry"
+      "Coven Magic"
     ],
     "half-dragon": [
-      "Draconic Origin",
       "Dragon's Breath"
     ],
     "hobgoblin-captain": [
@@ -14139,33 +15341,24 @@
     ],
     "night-hag": [
       "Coven Magic",
-      "Shape-Shift (Bonus Action: form)",
-      "Soul Bag"
+      "Shape-Shift (Bonus Action: form)"
     ],
     "nightmare": [
-      "Confer Fire Resistance",
       "Ethereal Stride"
     ],
     "ochre-jelly": [
       "Split (Reaction)"
     ],
-    "ogre-zombie": [
-      "Undead Fortitude"
-    ],
     "otyugh": [
       "Bite (condition without a stated duration)"
     ],
     "phase-spider": [
-      "Ethereal Jaunt (Bonus Action: movement)",
-      "Ethereal Sight"
+      "Ethereal Jaunt (Bonus Action: movement)"
     ],
     "roper": [
       "Multiattack",
       "Reel",
       "Tentacle"
-    ],
-    "saber-toothed-tiger": [
-      "Running Leap"
     ],
     "salamander": [
       "Constrict",
@@ -14196,21 +15389,16 @@
       "Shimmering Shield (Legendary Action)"
     ],
     "vampire-familiar": [
-      "Umbral Dagger (condition without a stated duration)",
-      "Vampiric Connection"
+      "Umbral Dagger (condition without a stated duration)"
     ],
     "vampire-spawn": [
       "Bite",
-      "Multiattack",
-      "Vampire Weakness"
+      "Multiattack"
     ],
     "water-elemental": [
       "Freeze",
       "Water Form",
       "Whelm"
-    ],
-    "white-dragon-wyrmling": [
-      "Ice Walk"
     ],
     "wight": [
       "Multiattack"
@@ -14224,10 +15412,6 @@
     "wraith": [
       "Create Specter",
       "Incorporeal Movement"
-    ],
-    "xorn": [
-      "Earth Glide",
-      "Treasure Sense"
     ]
   }
 }

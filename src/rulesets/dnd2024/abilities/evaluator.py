@@ -77,22 +77,33 @@ def target_ids(
     return []
 
 
+def _requires_hold(when: dict[str, Any], context: dict[str, Any]) -> bool:
+    requires = when.get("requires")
+    known = context.get("requires")
+    if not isinstance(requires, list) or not requires:
+        return False
+    if not isinstance(known, dict):
+        return False
+    return all(known.get(name) is True for name in requires)
+
+
 def _match_passive(when: dict[str, Any], context: dict[str, Any]) -> bool:
     roll = when.get("roll")
     if roll == "attack":
         if set(when) - {"roll", "requires"}:
             return False
-        requires = when.get("requires")
-        known = context.get("requires")
-        if not isinstance(requires, list) or not requires:
-            return False
-        if not isinstance(known, dict):
-            return False
-        return all(known.get(name) is True for name in requires)
+        return _requires_hold(when, context)
     if roll == "save":
-        if set(when) - {"roll", "against"}:
+        if set(when) - {"roll", "against", "requires"}:
             return False
-        return when.get("against") == "spell" and context.get("against_spell") is True
+        if not ({"against", "requires"} & set(when)):
+            return False
+        if "against" in when:
+            if when.get("against") != "spell" or context.get("against_spell") is not True:
+                return False
+        if "requires" in when and not _requires_hold(when, context):
+            return False
+        return True
     return False
 
 

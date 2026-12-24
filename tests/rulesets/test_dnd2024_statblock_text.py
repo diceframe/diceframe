@@ -42,14 +42,33 @@ def test_every_row_carries_the_printed_text() -> None:
 
 def test_the_passive_traits_are_recorded_and_marked() -> None:
     catalog = _catalog()
+    entries = list(catalog.all())
+    declared = set(primitives.passive_traits())
     recorded = {
         trait["id"]
-        for entry in catalog.all()
+        for entry in entries
         for trait in entry.get("traits") or []
         if trait.get("settles") is False
     }
+    present = {
+        trait["id"]
+        for entry in entries
+        for trait in entry.get("traits") or []
+        if trait.get("id") in declared
+    }
 
-    assert recorded == set(primitives.passive_traits())
+    # 标了 settles:false 的只能来自闭集；闭集里出现在目录的每条都标了。
+    assert recorded <= declared
+    assert present == recorded
+    # 目录只收 CR≤5；只在 CR6+ 出现的被动 id（如五种复原说明）此时还未入库。
+    assert "demonic_restoration" not in recorded
+
+
+def test_the_trait_closed_sets_agree() -> None:
+    assert set(primitives.PASSIVE_TRAITS) <= set(primitives.TRAIT_IDS)
+    assert set(primitives.TRAIT_PARAMS) == set(primitives.TRAIT_IDS)
+    for trait_id in primitives.PASSIVE_TRAITS - {"hold_breath"}:
+        assert primitives.TRAIT_PARAMS[trait_id] == frozenset()
 
 
 def test_the_importer_and_the_engine_agree_on_the_passive_list() -> None:

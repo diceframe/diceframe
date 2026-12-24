@@ -771,3 +771,217 @@ def test_on_death_cascade_stops_at_depth_eight() -> None:
     assert _enemy_state(instance, 10)["hp"] == 1
     assert _combat(instance)["status"] == "active"
     assert not _of(events, "dnd2024.combat.ended")
+
+# ---------------------------------------------------------------------------
+# 4. S0-MM13: importer-generated trait rules settle through the real engine
+# ---------------------------------------------------------------------------
+
+
+def _attack_check(events: list[dict]) -> dict:
+    return next(
+        event for event in _of(events, "check.resolved")
+        if event.get("kind") == "attack"
+    )
+
+
+def _generated_rules(name: str, desc: str) -> list[dict]:
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "scripts/rulesets/import_srd_beasts.py"
+    spec = importlib.util.spec_from_file_location("srd_importer_for_ability_s2", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rules = module.parse_trait_ability_rules({"name": name, "desc": desc})
+    assert rules, (name, desc)
+    return rules
+
+
+_MAGMA_BURST_TEXT = (
+    "The magmin explodes when it dies. Dexterity Saving Throw: DC 11, each "
+    "creature in a 5-foot Emanation originating from the magmin. Failure: "
+    "7 (2d6) Fire damage. Success: Half damage."
+)
+_ZOMBIE_FORTITUDE_TEXT = (
+    "If damage reduces the zombie to 0 Hit Points, it makes a Constitution "
+    "saving throw (DC 5 plus the damage taken) unless the damage is Radiant "
+    "or from a Critical Hit. On a successful save, the zombie drops to 1 Hit "
+    "Point instead."
+)
+_BLOODIED_FURY_TEXT = "While Bloodied, the boar has Advantage on attack rolls."
+_BLOODIED_FRENZY_TEXT = (
+    "While Bloodied, the berserker has Advantage on attack rolls and saving "
+    "throws."
+)
+
+
+def test_importer_death_burst_settles_as_an_on_death_burst() -> None:
+    rules = _generated_rules("Death Burst", _MAGMA_BURST_TEXT)
+    engine, instance = _instance()
+    _start(engine, instance, [
+        _enemy(rules, hp=1, position=5),
+        _enemy(idx=2, hp=40, position=5),
+        _enemy(idx=3, hp=40, position=10),
+        _enemy(idx=4, hp=40, position=20),
+    ], [20, 1])
+    before_hp = _player_resources(instance)["hp"]
+    events = _player_attack(
+        engine, instance, [15, 1, 3, 3, 12, 4, 4, 10, 5, 5],
+    )
+
+    assert _enemy_state(instance)["hp"] == 0
+    burst = _rule_hp(events, "trait:death_burst")
+    assert [(e["target_id"], e["amount"]) for e in burst] == [
+        ("enemy:fiend-2", 6),
+        ("enemy:fiend-3", 4),
+        ("player:gm", 5),
+    ]
+    assert all(e["damage_type"] == "fire" for e in burst)
+    checks = _check_of(events, "saving_throw")
+    assert [(c["actor_id"], c["success"], c["target"]) for c in checks] == [
+        ("enemy:fiend-2", False, 11),
+        ("enemy:fiend-3", True, 11),
+        ("player:gm", True, 11),
+    ]
+    assert all(c["source_feature"] == "trait:death_burst" for c in checks)
+    assert _enemy_state(instance, 2)["hp"] == 34
+    assert _enemy_state(instance, 3)["hp"] == 36
+    assert _player_resources(instance)["hp"] == before_hp - 5
+
+
+def test_importer_undead_fortitude_uses_dynamic_dc_and_exclusions() -> None:
+    rules = _generated_rules("Undead Fortitude", _ZOMBIE_FORTITUDE_TEXT)
+
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=3)], [20, 1])
+    events = _player_attack(engine, instance, [15, 10])
+
+    check = _check_of(events, "saving_throw")[0]
+    assert check["actor_id"] == ENEMY and check["ability"] == "con"
+    assert check["target"] == 9  # 5 plus the 4 damage taken
+    assert check["success"] is True
+    assert check["source_feature"] == "trait:undead_fortitude"
+    assert _revived(events) == [{
+        "type": "dnd2024.character.revived", "actor_id": ENEMY,
+        "hp": 1, "source_feature": "trait:undead_fortitude",
+    }]
+    assert _enemy_state(instance)["hp"] == 1
+
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=3)], [20, 1])
+    failed = _player_attack(engine, instance, [15, 1])
+    assert _check_of(failed, "saving_throw")[0]["success"] is False
+    assert _revived(failed) == []
+    assert _enemy_state(instance)["hp"] == 0
+
+    # Radiant damage and critical hits are excluded before any roll happens.
+    for damage_type, critical in (("radiant", False), ("bludgeoning", True)):
+        engine, instance = _instance()
+        _start(engine, instance, [_enemy(rules, hp=1)], [20, 1])
+        event = {
+            "type": "resource.changed", "resource": "hp", "target_id": ENEMY,
+            "delta": -4, "amount": 4, "damage_type": damage_type,
+            "critical": critical, "rolls": [], "source_actor_id": "player:gm",
+        }
+        produced = engine._ability_rule_damage_events(
+            instance, _combat(instance), [event], SequenceRng([]), melee=False,
+        )
+        assert _check_of(produced, "saving_throw") == []
+        assert _revived(produced) == []
+
+
+def test_importer_bloodied_fury_grants_attack_advantage_only_when_bloodied() -> None:
+    rules = _generated_rules("Bloodied Fury", _BLOODIED_FURY_TEXT)
+
+    # 8 hp -> 4 after the hit: 4 <= 8 // 2, so the boar is Bloodied.
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=8)], [20, 1])
+    _player_attack(engine, instance, [15])
+    assert _enemy_state(instance)["hp"] == 4
+    _end_turn(engine, instance, "player:gm")
+    events = _enemy_attack(engine, instance, [3, 18])
+
+    check = _attack_check(events)
+    assert check["advantage_mode"] == "advantage"
+    assert [row["code"] for row in check["advantage_sources"]] == [
+        "trait:bloodied_fury",
+    ]
+
+    # 12 hp -> 8 after the hit: 8 > 12 // 2, still above half.
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=12)], [20, 1])
+    _player_attack(engine, instance, [15])
+    assert _enemy_state(instance)["hp"] == 8
+    _end_turn(engine, instance, "player:gm")
+    events = _enemy_attack(engine, instance, [3])
+    check = _attack_check(events)
+    assert check["advantage_mode"] == ""
+    assert check["advantage_sources"] == []
+
+    # Full health: the conditional passive never fires.
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=40)], [1, 20])
+    events = _enemy_attack(engine, instance, [15])
+    check = _attack_check(events)
+    assert check["advantage_mode"] == ""
+    assert check["advantage_sources"] == []
+
+
+def test_importer_bloodied_frenzy_grants_attack_and_save_advantage() -> None:
+    rules = _generated_rules("Bloodied Frenzy", _BLOODIED_FRENZY_TEXT)
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=8)], [20, 1])
+    _player_attack(engine, instance, [15])
+    assert _enemy_state(instance)["hp"] == 4
+
+    # Saving throws while Bloodied use the generated save rule.
+    combat = _combat(instance)
+    view = engine._actor_view(instance, combat, ENEMY)
+    check = engine._saving_throw_check(
+        instance, combat, view, ENEMY, "dex", 15, "player:gm",
+        [], SequenceRng([3, 18]),
+    )
+    assert check["advantage_mode"] == "advantage"
+    assert [row["code"] for row in check["advantage_sources"]] == [
+        "trait:bloodied_frenzy_save",
+    ]
+    assert check["rolls"] == [3, 18]
+
+    # Attacks while Bloodied use the attack half of the same printed trait.
+    _end_turn(engine, instance, "player:gm")
+    events = _enemy_attack(engine, instance, [3, 18])
+    attack_check = _attack_check(events)
+    assert attack_check["advantage_mode"] == "advantage"
+    assert [row["code"] for row in attack_check["advantage_sources"]] == [
+        "trait:bloodied_frenzy_attack",
+    ]
+
+    # Full health: neither half fires.
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, hp=40)], [20, 1])
+    combat = _combat(instance)
+    view = engine._actor_view(instance, combat, ENEMY)
+    plain = engine._saving_throw_check(
+        instance, combat, view, ENEMY, "dex", 15, "player:gm",
+        [], SequenceRng([3]),
+    )
+    assert plain.get("advantage_mode") in (None, "")
+    assert plain.get("advantage_sources") in (None, [])
+    assert plain["rolls"] == [3]
+
+def test_importer_agile_waives_the_opportunity_attack() -> None:
+    from test_dnd2024_monster_ability_triggers import _move, _pending_kinds
+
+    rules = _generated_rules(
+        "Agile",
+        "The deer doesn't provoke an Opportunity Attack when it moves out of "
+        "an enemy's reach.",
+    )
+    engine, instance = _instance()
+    _start(engine, instance, [_enemy(rules, position=5)], [1, 20])
+
+    events = _move(engine, instance, 20)
+
+    assert _pending_kinds(events) == []
+    assert _of(events, "dnd2024.position.changed")

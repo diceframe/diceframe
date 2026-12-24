@@ -120,8 +120,12 @@ def test_migrated_trait_id_rules() -> None:
     ({"roll": "attack"}, "attack roll requires exactly roll and requires"),
     ({"roll": "attack", "requires": []}, "requires must be a non-empty list"),
     ({"roll": "attack", "requires": ["flanked"]}, "requires has unknown condition"),
+    ({"roll": "save"}, "save roll requires against or requires"),
     ({"roll": "save", "against": "weapon"}, "against is invalid"),
-    ({"roll": "save", "against": "spell", "requires": ["ally_within_5ft"]}, "requires exactly roll and against"),
+    ({"roll": "save", "requires": []}, "requires must be a non-empty list"),
+    ({"roll": "save", "requires": ["ally_within_5ft", "ally_within_5ft"]}, "repeats an entry"),
+    ({"roll": "save", "requires": ["flanked"]}, "requires has unknown condition"),
+    ({"roll": "save", "against": "spell", "extra": 1}, "unknown field(s)"),
     ({"roll": "skill"}, "roll is invalid"),
     ({"roll": "attack", "requires": ["ally_within_5ft"], "against": "spell"}, "attack roll requires exactly roll and requires"),
 ])
@@ -144,10 +148,69 @@ def test_s1_enabled_passive_when_shapes_pass() -> None:
             when={"roll": "save", "against": "spell"},
         ),
         _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="bloodied_fury",
+            when={"roll": "attack", "requires": ["bloodied"]},
+        ),
+        _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="bloodied_frenzy_save",
+            when={"roll": "save", "requires": ["bloodied"]},
+        ),
+        _passive(
+            [{"modifier": {"roll": {"mode": "advantage"}}}],
+            id="warded_bloodied_save",
+            when={"roll": "save", "against": "spell", "requires": ["bloodied"]},
+        ),
+        _passive(
             [{"modifier": {"opportunity_attacks": "none"}}],
             id="flyer",
         ),
     ]})
+
+
+def test_bloodied_requires_is_evaluated_per_roll_and_fails_closed() -> None:
+    from src.rulesets.dnd2024.abilities import evaluator
+
+    def rule(when: dict) -> dict:
+        return {
+            "id": "bloodied", "name": "Bloodied", "text": "When bloodied.",
+            "trigger": "passive", "when": when,
+            "effects": [{"modifier": {"roll": {"mode": "advantage"}}}],
+        }
+
+    attack = rule({"roll": "attack", "requires": ["bloodied"]})
+    save = rule({"roll": "save", "requires": ["bloodied"]})
+    both = rule({
+        "roll": "save", "against": "spell", "requires": ["bloodied"],
+    })
+
+    assert evaluator.match(attack, {
+        "roll": "attack", "requires": {"bloodied": True},
+    })
+    assert not evaluator.match(attack, {
+        "roll": "attack", "requires": {"bloodied": False},
+    })
+    # Missing fact must be false, never guessed from a missing key.
+    assert not evaluator.match(attack, {"roll": "attack", "requires": {}})
+    assert not evaluator.match(attack, {"roll": "attack"})
+
+    assert evaluator.match(save, {
+        "roll": "save", "requires": {"bloodied": True},
+    })
+    assert not evaluator.match(save, {
+        "roll": "save", "requires": {"bloodied": False},
+    })
+    assert not evaluator.match(save, {"roll": "save", "against_spell": True})
+
+    assert evaluator.match(both, {
+        "roll": "save", "against_spell": True,
+        "requires": {"bloodied": True},
+    })
+    assert not evaluator.match(both, {
+        "roll": "save", "against_spell": False,
+        "requires": {"bloodied": True},
+    })
 
 
 @pytest.mark.parametrize(("rule", "needle"), [
@@ -768,3 +831,18 @@ def test_s2_enabled_table_defensive_reduced_to_0_checks() -> None:
         ], "when": {"attack_kind": "melee"}},
         "when has field not enabled: attack_kind",
     )
+
+def test_bloodied_predicate_boundaries() -> None:
+    from src.rulesets.dnd2024.combat.ability_rules import _bloodied
+
+    assert _bloodied({"hp": 20, "max_hp": 40}) is True
+    assert _bloodied({"hp": 1, "max_hp": 2}) is True
+    assert _bloodied({"hp": 1, "max_hp": 3}) is True
+    assert _bloodied({"hp": 21, "max_hp": 40}) is False
+    assert _bloodied({"hp": 40, "max_hp": 40}) is False
+    assert _bloodied({"hp": 0, "max_hp": 40}) is False
+    assert _bloodied({"hp": -1, "max_hp": 40}) is False
+    assert _bloodied({"hp": 1, "max_hp": 1}) is False
+    assert _bloodied({"hp": True, "max_hp": 40}) is False
+    assert _bloodied({"hp": 5}) is False
+    assert _bloodied({}) is False
