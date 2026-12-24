@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from src.adventures.bundle import AdventureBundleLoader
+from src.content_modules.custom_kinds import (
+    ContentKindsValidation,
+    parse_content_contributions,
+)
 from src.plugin_host.content import PluginContentCatalog
 from src.plugin_host.registry import ContributionRegistry
 from src.rulesets.module_catalogs import load_declared_module_catalog
@@ -23,6 +27,23 @@ from src.webui.services.module_validation import parse_requires
 
 def digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _first_text(record: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        value = record.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _content_kind_title(record: dict[str, Any], record_id: str) -> str:
+    return _first_text(record, ("name", "title")) or record_id
+
+
+def _content_kind_description(record: dict[str, Any]) -> str:
+    value = record.get("description") or record.get("summary")
+    return value if isinstance(value, str) else ""
 
 
 @dataclass(frozen=True)
@@ -68,6 +89,15 @@ class ModuleResources:
                     raise ValueError("runtime catalog does not expose readable records")
                 yield directory, records
 
+    def content_kinds(self, module_id: str) -> ContentKindsValidation:
+        runtime = self.runtime(module_id)
+        validation = parse_content_contributions(runtime.manifest, directory=runtime.directory)
+        if validation.blockers:
+            raise ValueError(
+                "module custom content kinds are invalid: " + "; ".join(validation.blockers)
+            )
+        return validation
+
     def list(self, module_id: str) -> dict[str, Any]:
         catalog = self.catalog(module_id)
         resources = [{"kind": item.kind, "title": item.title or item.key, "description": item.description,
@@ -89,6 +119,22 @@ class ModuleResources:
             if book.get("source_kind") == "module" and book.get("source_id") == module_id:
                 resources.append({"kind": "lorebook", "title": str(book.get("name") or book["id"]), "description": str(book.get("description") or ""),
                                   "selector": {"origin": "book", "key": book["id"]}})
+        custom = self.content_kinds(module_id)
+        for declaration in custom.declarations:
+            records = custom.records.get(declaration.content_kind, {})
+            for record_id in sorted(records):
+                record = records[record_id]
+                resources.append({
+                    "kind": declaration.content_kind,
+                    "title": _content_kind_title(record, record_id),
+                    "description": _content_kind_description(record),
+                    "selector": {
+                        "origin": "content_kind",
+                        "contribution_id": declaration.contribution_id,
+                        "kind": declaration.content_kind,
+                        "key": record_id,
+                    },
+                })
         return {"ok": True, "module_id": module_id, "resources": resources}
 
     def asset_path(self, module_id: str, selector: dict) -> Path:
@@ -115,6 +161,8 @@ class ModuleResources:
             rows.extend(["adventure", bundle.root.name, bundle.content_digest] for bundle in loader.list(""))
         for directory, records in self.catalogs(module_id):
             rows.extend([directory, kind, key, digest(record)] for (kind, key), record in records.items())
+        for kind, records in self.content_kinds(module_id).records.items():
+            rows.extend(["content_kind", kind, key, digest(record)] for key, record in records.items())
         for book in self.deps.lorebooks.lorebook.list_lorebooks():
             if book.get("source_kind") == "module" and book.get("source_id") == module_id:
                 rows.append(["book", book["id"], digest(lorebooks.export_lorebook(self.deps.lorebooks, book["id"]))])
@@ -150,6 +198,13 @@ class ModuleResources:
             if records is None or (kind, selector["key"]) not in records:
                 raise ValueError("module catalog resource not found")
             payload = deepcopy(records[(kind, selector["key"])])
+            source_digest, target = digest(payload), ""
+        elif origin == "content_kind":
+            records = self.content_kinds(module_id).records.get(kind, {})
+            key = selector.get("key")
+            if not isinstance(key, str) or key not in records:
+                raise ValueError("module content kind resource not found")
+            payload = deepcopy(records[key])
             source_digest, target = digest(payload), ""
         else:
             exported = lorebooks.export_lorebook(self.deps.lorebooks, selector["key"])

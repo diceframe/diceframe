@@ -2,6 +2,7 @@
 
 Usage:
     python scripts/content_contract.py describe-schema [kind] [--write]
+    python scripts/content_contract.py describe-schema --module <dir> [kind]
     python scripts/content_contract.py conformance [--json] [kind ...]
 """
 
@@ -54,6 +55,10 @@ def _parser() -> argparse.ArgumentParser:
         "--write", action="store_true",
         help="Regenerate every file under the committed schema directory.",
     )
+    describe.add_argument(
+        "--module", type=Path, default=None,
+        help="Describe the custom content kinds declared by a content-pack directory.",
+    )
     conformance = commands.add_parser(
         "conformance", help="Run contract conformance fixtures.",
     )
@@ -67,7 +72,77 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _describe_schema(kind: str | None, *, write: bool) -> int:
+def _describe_pack_schema(module_dir: Path, kind: str | None) -> int:
+    manifest_path = module_dir / "plugin.json"
+    if not manifest_path.is_file():
+        print(f"describe-schema error: missing plugin.json in {module_dir}", file=sys.stderr)
+        return 1
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(f"describe-schema error: invalid plugin.json: {exc}", file=sys.stderr)
+        return 1
+    if not isinstance(manifest, dict):
+        print("describe-schema error: plugin.json must be an object", file=sys.stderr)
+        return 1
+    from src.content_modules.custom_kinds import (
+        pack_owner_runtime,
+        parse_content_contributions,
+    )
+    from src.plugin_host.contributions import validate_manifest_contributions
+
+    resolved = module_dir.resolve()
+    contribution_validation = validate_manifest_contributions(manifest, directory=resolved)
+    content_validation = parse_content_contributions(manifest, directory=resolved)
+    blockers = list(dict.fromkeys([
+        *contribution_validation.blockers,
+        *content_validation.blockers,
+    ]))
+    if blockers:
+        print("describe-schema blockers:", file=sys.stderr)
+        for token in blockers:
+            print(f"  {token}", file=sys.stderr)
+        return 1
+    plugin_id = str(manifest.get("id") or "")
+    owner_runtime = pack_owner_runtime(plugin_id)
+    kinds = {
+        declaration.content_kind: {
+            "owner_runtime": owner_runtime,
+            "support_level": "supported",
+            "schema_version": declaration.schema_version,
+            "record_id_field": declaration.record_id_field,
+            "keys": sorted(declaration.keys),
+            "required_keys": sorted(declaration.required_keys),
+            "enums": {field: sorted(values) for field, values in declaration.enums},
+            "ref_fields": sorted(declaration.ref_fields),
+            "base_allowed": False,
+        }
+        for declaration in sorted(content_validation.declarations, key=lambda item: item.content_kind)
+    }
+    if kind is not None:
+        if kind not in kinds:
+            print(f"unknown kind: {kind}", file=sys.stderr)
+            return 1
+        kinds = {kind: kinds[kind]}
+    sys.stdout.write(canonical_json({
+        "contract_scope": "pack-top-level-shape",
+        "plugin_id": plugin_id,
+        "kinds": kinds,
+    }))
+    return 0
+
+
+def _describe_schema(
+    kind: str | None, *, write: bool, module: Path | None = None,
+) -> int:
+    if module is not None:
+        if write:
+            print(
+                "describe-schema error: --module and --write are mutually exclusive",
+                file=sys.stderr,
+            )
+            return 1
+        return _describe_pack_schema(module, kind)
     if write:
         try:
             documents = export_documents(
@@ -124,7 +199,7 @@ def _conformance(kinds: list[str], *, as_json: bool) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "describe-schema":
-        return _describe_schema(args.kind, write=args.write)
+        return _describe_schema(args.kind, write=args.write, module=args.module)
     if args.command == "conformance":
         return _conformance(args.kinds, as_json=args.as_json)
     return 2  # pragma: no cover - argparse enforces choices

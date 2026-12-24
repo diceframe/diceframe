@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from src.adventures import AdventureBundleError, AdventureBundleLoader
+from src.content_modules.custom_kinds import ContentKindsValidation, parse_content_contributions
 from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.plugin_host.contributions import validate_manifest_contributions
 from src.plugin_host.policy import contribution_permission_blockers
@@ -90,6 +91,7 @@ class ModulePackageValidation:
     diagnostics: tuple[dict[str, Any], ...] = ()
     contributions: tuple[dict[str, Any], ...] = ()
     trust_tier: str = "static"
+    content_kinds: tuple[dict[str, Any], ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -113,7 +115,18 @@ class ModulePackageValidation:
             "diagnostics": [dict(item) for item in self.diagnostics],
             "contributions": [dict(item) for item in self.contributions],
             "trust_tier": self.trust_tier,
+            "content_kinds": [dict(item) for item in self.content_kinds],
         }
+
+
+def _content_kind_summaries(validation: ContentKindsValidation) -> tuple[dict[str, Any], ...]:
+    summaries = [
+        declaration.to_summary(
+            records=len(validation.records.get(declaration.content_kind, {})),
+        )
+        for declaration in validation.declarations
+    ]
+    return tuple(sorted(summaries, key=lambda row: (row["contribution_id"], row["kind"])))
 
 
 def parse_requires(manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -385,6 +398,13 @@ def validate_module_package(
             trust_tier=trust_tier,
         )
 
+    content_validation = parse_content_contributions(manifest, directory=directory)
+    content_kinds = _content_kind_summaries(content_validation)
+    content_blockers = tuple(
+        token for token in content_validation.blockers
+        if token not in contribution_validation.blockers
+    )
+
     try:
         validate_content_module_profile(manifest)
         requires = parse_requires(manifest)
@@ -399,10 +419,12 @@ def validate_module_package(
                 str(exc),
                 *contribution_validation.blockers,
                 *permission_blockers,
+                *content_blockers,
             ]),
             warnings=tuple(warnings),
             contributions=contributions,
             trust_tier=trust_tier,
+            content_kinds=content_kinds,
         )
 
     for requirement in requires:
@@ -429,6 +451,7 @@ def validate_module_package(
 
     blockers.extend(contribution_validation.blockers)
     blockers.extend(permission_blockers)
+    blockers.extend(content_blockers)
 
     catalog_summaries, catalog_blockers, catalog_diagnostics = _validate_declared_catalogs(
         plugin_id, manifest, directory, effective_runtime_id,
@@ -456,6 +479,7 @@ def validate_module_package(
         diagnostics=tuple(diagnostics),
         contributions=contributions,
         trust_tier=trust_tier,
+        content_kinds=content_kinds,
     )
 
 
